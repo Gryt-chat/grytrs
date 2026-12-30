@@ -73,7 +73,7 @@ import kotlin.math.pow
 import kotlin.math.roundToInt
 import kotlin.math.sin
 
-private val STATUS = mapOf("in_voice" to msg("In Voice"), "online" to msg("Online"), "afk" to "AFK", "offline" to msg("Offline"))
+private val STATUS = mapOf("in_voice" to msg("In Voice"), "online" to msg("Online"), "afk" to msg("AFK"), "offline" to msg("Offline"))
 
 data class CardFill(val from: String, val to: String, val angle: Double)
 
@@ -235,7 +235,7 @@ fun MemberCard(shell: Shell, member: Member, connection: ServerConnection, width
                     )
                     Txt(
                         buildAnnotatedString {
-                            append(STATUS[member.presence] ?: tr("Online"))
+                            append(tr(STATUS[member.presence] ?: "Online"))
                             member.voiceChannel?.takeIf { member.presence == "in_voice" }?.let { withStyle(SpanStyle(color = muted)) { append(" · $it") } }
                         },
                         overInk ?: statusInk, 12.5.sp,
@@ -276,12 +276,12 @@ fun MemberCard(shell: Shell, member: Member, connection: ServerConnection, width
 fun MemberCardSheet(shell: Shell, open: CardOpen, connection: ServerConnection) {
     val close = { shell.card = null }
     val member = connection.member(open.member.id) ?: open.member
-    val more = open.more?.let { m -> "More" to { close(); m() } }
+    val more = open.more?.let { m -> tr("More") to { close(); m() } }
     val withThem = shell.openDm?.let { t -> connection.conversations.firstOrNull { it.id == t.id && it.kind != "group" } }?.other?.id == member.id
     val buttons = when {
         member.id == connection.me -> emptyList()
         withThem -> listOfNotNull(more)
-        else -> listOfNotNull("Message" to { close(); shell.membersOpen = false; connection.startDm(member.id) }, more)
+        else -> listOfNotNull(tr("Message") to { close(); shell.membersOpen = false; connection.startDm(member.id) }, more)
     }
     BottomSheet(close) {
         BoxWithConstraints(Modifier.fillMaxWidth().padding(bottom = 16.dp), contentAlignment = Alignment.Center) { MemberCard(shell, member, connection, min(maxWidth - 32.dp, 380.dp), buttons) }

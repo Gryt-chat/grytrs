@@ -56,7 +56,7 @@ impl File {
     }
 }
 
-fn is_sha(s: &str) -> bool {
+pub(crate) fn is_sha(s: &str) -> bool {
     s.len() == 64 && s.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
 }
 
@@ -64,7 +64,7 @@ fn plain(s: &str) -> bool {
     !s.is_empty() && s.bytes().all(|b| matches!(b, b'a'..=b'z' | b'0'..=b'9' | b'-'))
 }
 
-fn sha256(bytes: &[u8]) -> String {
+pub(crate) fn sha256(bytes: &[u8]) -> String {
     Sha256::digest(bytes).iter().map(|b| format!("{b:02x}")).collect()
 }
 
@@ -161,7 +161,7 @@ fn take(new: Index) -> bool {
     true
 }
 
-static DIR: OnceLock<PathBuf> = OnceLock::new();
+pub(crate) static DIR: OnceLock<PathBuf> = OnceLock::new();
 static CHECKED: Mutex<Option<SystemTime>> = Mutex::new(None);
 
 // Where the index and an app's pictures live. A server only wants its index here and keeps its pictures with keep().
@@ -177,13 +177,21 @@ pub fn open(dir: &Path) {
     }
 }
 
+// For a language asked for before anything else opened the folder, or in an extension that never does.
+pub fn open_first(dir: &Path) {
+    if DIR.get().is_none() {
+        open(dir);
+    }
+}
+
 pub fn open_client(dir: &Path) {
     open(dir);
+    crate::lang::download::opened();
     let dir = dir.to_path_buf();
     std::thread::spawn(move || tidy(&dir, CLIENT_MAX, UNSEEN));
 }
 
-fn save(dir: &Path, name: &str, bytes: &[u8]) -> std::io::Result<()> {
+pub(crate) fn save(dir: &Path, name: &str, bytes: &[u8]) -> std::io::Result<()> {
     std::fs::create_dir_all(dir)?;
     let part = dir.join(format!("{name}.{}.part", std::process::id()));
     std::fs::write(&part, bytes).and_then(|()| std::fs::rename(&part, dir.join(name))).inspect_err(|_| drop(std::fs::remove_file(&part)))
@@ -250,7 +258,7 @@ fn is_github(url: &str) -> bool {
     host == "github.com" || host.strip_suffix(".githubusercontent.com").is_some_and(plain)
 }
 
-async fn download(host: &str, at: &str, max: usize) -> Result<Vec<u8>, String> {
+pub(crate) async fn download(host: &str, at: &str, max: usize) -> Result<Vec<u8>, String> {
     download_watched(host, at, max, None).await
 }
 
@@ -308,7 +316,7 @@ impl Pinned {
     }
 }
 
-fn stale(checked: Option<SystemTime>, gap: Duration) -> bool {
+pub(crate) fn stale(checked: Option<SystemTime>, gap: Duration) -> bool {
     checked.is_none_or(|at| at.elapsed().map_or(true, |e| e >= gap))
 }
 
@@ -357,6 +365,7 @@ async fn fetch_index(host: &str, dir: &Path, keys: &[[u8; 32]]) -> Result<Option
 
 // For apps. done runs on its own thread, and only when there's a new index.
 pub fn refresh_soon(gap: Duration, done: impl FnOnce() + Send + 'static) {
+    crate::lang::download::look_soon(gap);
     let Some(dir) = DIR.get().filter(|_| due(gap)) else { return };
     std::thread::spawn(move || {
         let Ok(rt) = tokio::runtime::Builder::new_current_thread().enable_all().build() else { return };

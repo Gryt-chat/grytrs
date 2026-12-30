@@ -61,6 +61,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import chat.gryt.core.tr
 import chat.gryt.core.trf
+import chat.gryt.core.trn
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -192,7 +193,7 @@ private fun PageHeader(book: ReadmeView, page: ReadmePage, channel: Channel, bac
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(space(2)),
     ) {
-        RoundButton(Icon.CaretLeftBold, trf("Back to #{name}", "name" to channel.name), back)
+        RoundButton(Icon.CaretLeftBold, trf("Back to #{channel}", "channel" to channel.name), back)
         Row(Modifier.weight(1f).semantics(mergeDescendants = true) {}, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(space(2.5f))) {
             Box(Modifier.size(32.dp).clip(RoundedCornerShape(10.dp)).background(c.surfaceRaised), contentAlignment = Alignment.Center) { IconView(glyph(page), 16.dp, c.muted) }
             Column(Modifier.weight(1f)) {
@@ -230,7 +231,7 @@ private fun ReadmeTools(shell: Shell, connection: ServerConnection, book: Readme
         SheetOption(tr("Change the banner")) { photo.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
         SheetOption(tr("Remove the banner"), destructive = true) { connection.readme("readme_banner", "page_id" to page?.id) }.takeIf { (if (page == null) book.banner else page.banner) != null },
         SheetOption(tr("Delete the page"), destructive = true) {
-            shell.sheet = Sheet("Delete “${page?.title}”?", tr("What it says goes with it. This can’t be undone."), listOf(SheetOption(tr("Delete the page"), destructive = true) { connection.readme("readme_delete", "page_id" to page?.id); go(null) }))
+            shell.sheet = Sheet(trf("Delete “{page}”?", "page" to page?.title.orEmpty()), tr("What it says goes with it. This can’t be undone."), listOf(SheetOption(tr("Delete the page"), destructive = true) { connection.readme("readme_delete", "page_id" to page?.id); go(null) }))
         }.takeIf { page != null },
     )
     if (list.isNotEmpty() || change.isNotEmpty()) RoundButton(Icon.DotsThreeVerticalBold, tr("Pages and banner")) { shell.sheet = Sheet(page?.title ?: tr("Pages"), null, list + change) }
@@ -417,8 +418,8 @@ private fun ReadmeEditor(shell: Shell, connection: ServerConnection, channel: Ch
         }
         if (edit.came == null) return@Column Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Spinner(c.muted) }
         if (edit.others.isNotEmpty()) {
-            val who = if (edit.others.size == 1) edit.others[0] else edit.others.dropLast(1).joinToString(", ") + " and " + edit.others.last()
-            Txt("$who ${if (edit.others.size == 1) tr("is") else tr("are")} editing too", c.muted, 13.sp, Modifier.fillMaxWidth().padding(top = 10.dp), align = TextAlign.Center)
+            val who = android.icu.text.ListFormatter.getInstance(java.util.Locale.getDefault()).format(edit.others)
+            Txt(trn(edit.others.size, "{names} is editing too", "{names} are editing too", "names" to who), c.muted, 13.sp, Modifier.fillMaxWidth().padding(top = 10.dp), align = TextAlign.Center)
         }
         BasicTextField(
             edit.title, { t -> connection.readmeEdit = connection.readmeEdit?.copy(title = t) },

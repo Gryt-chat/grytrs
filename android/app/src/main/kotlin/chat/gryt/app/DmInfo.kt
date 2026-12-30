@@ -34,7 +34,7 @@ import chat.gryt.core.msg
 import chat.gryt.core.tr
 import chat.gryt.core.trf
 
-private val STATUS = mapOf("in_voice" to msg("In Voice"), "online" to msg("Online"), "afk" to "AFK", "offline" to msg("Offline"))
+private val STATUS = mapOf("in_voice" to msg("In Voice"), "online" to msg("Online"), "afk" to msg("AFK"), "offline" to msg("Offline"))
 private val LEVEL = mapOf("all" to msg("Everything"), "mentions" to msg("Only mentions"), "none" to msg("Muted"))
 
 // Tapping a conversation's header: who it's with, what's pinned and the pictures shared in it.
@@ -69,20 +69,20 @@ fun DmInfoSheet(shell: Shell, connection: ServerConnection, conversation: Conver
                 val importers = connection.dmImporters[conversation.id].orEmpty()
                 if (!group && connection.me !in importers && importers.isNotEmpty()) {
                     Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(Radius.md)).background(c.surfaceRaised).padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Txt("${conversation.other?.nickname ?: tr("They")} is bringing your Discord chat over", c.text, 15.5.sp, weight = FontWeight.W700)
+                        Txt(conversation.other?.nickname?.let { trf("{name} is bringing your Discord chat over", "name" to it) } ?: tr("They are bringing your Discord chat over"), c.text, 15.5.sp, weight = FontWeight.W700)
                         Txt(tr("Your half is in your own Discord data. Add your messages from here. Your files need the desktop app."), c.muted, 14.sp, lineHeight = 20.sp)
                         GrytButton(tr("Add my side"), size = ButtonSize.Small) { onClose(); shell.discordOpen = true }
                     }
                 }
                 if (group) {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Section(tr("Members"), "${conversation.members.size + 1} with you")
+                        Section(tr("Members"), trf("{count} with you", "count" to conversation.members.size + 1))
                         conversation.members.forEach { person ->
                             val presence = connection.member(person.id)?.presence
                             Row(Modifier.padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                                 Avatar(32.dp, picture = shell.picture(connection, person.id))
                                 Txt(person.nickname ?: tr("Someone"), c.text, 15.sp, Modifier.weight(1f), weight = FontWeight.W600, oneLine = true)
-                                presence?.let { p -> STATUS[p]?.let { Txt(it, presenceColor(p), 13.sp) } }
+                                presence?.let { p -> STATUS[p]?.let { Txt(tr(it), presenceColor(p), 13.sp) } }
                             }
                         }
                         Row(
@@ -148,9 +148,9 @@ private fun Notifications(shell: Shell, host: String, id: String, group: Boolean
     val level = shell.notify?.level(host, id) ?: "all"
     val choices = if (group) listOf("all", "mentions", "none") else listOf("all", "none")
     Row(
-        Modifier.fillMaxWidth().semantics { contentDescription = "Notifications, ${LEVEL[level]}" }.clickable(role = Role.Button) {
+        Modifier.fillMaxWidth().semantics { contentDescription = trf("Notifications, {level}", "level" to tr(LEVEL[level] ?: "Everything")) }.clickable(role = Role.Button) {
             shell.sheet = Sheet(tr("Notifications"), null, choices.map { value ->
-                val label = if (value == "none") tr("Nothing") else LEVEL.getValue(value)
+                val label = if (value == "none") tr("Nothing") else tr(LEVEL.getValue(value))
                 SheetOption(if (value == level) "$label ✓" else label) { shell.setNotify(mapOf("host" to host, "conversation_id" to id) + if (value == "all") emptyMap() else mapOf("level" to value)) }
             })
         }.padding(vertical = 8.dp),
@@ -158,7 +158,7 @@ private fun Notifications(shell: Shell, host: String, id: String, group: Boolean
     ) {
         IconView(if (level == "none") Icon.BellSlashFill else Icon.BellFill, 18.dp, c.muted)
         Txt(tr("Notifications"), c.text, 15.sp, Modifier.weight(1f))
-        Txt(LEVEL[level] ?: tr("Everything"), c.muted, 14.sp)
+        Txt(tr(LEVEL[level] ?: "Everything"), c.muted, 14.sp)
     }
 }
 

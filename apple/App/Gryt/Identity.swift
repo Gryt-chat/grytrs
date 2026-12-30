@@ -51,7 +51,7 @@ struct IdentityScreen: View {
                     Text(shell.words?[safe: i] ?? "••••••").font(Theme.font(16, 600)).foregroundStyle(Theme.text)
                 }
                 .accessibilityElement(children: .ignore)
-                .accessibilityLabel(shell.words?[safe: i] ?? "Hidden word \(i + 1)")
+                .accessibilityLabel(shell.words?[safe: i] ?? trf("Hidden word {number}", ["number": i + 1]))
                 .accessibilityIdentifier("recovery-word")
             }
         }
@@ -191,7 +191,7 @@ private struct ServerDevices: View {
         .alert(tr("Remove this device?"), isPresented: .init(get: { removing != nil }, set: { if !$0 { removing = nil } }), presenting: removing) { device in
             Button(tr("Remove"), role: .destructive) { connection.removeDevice(device.deviceId) }
         } message: { device in
-            Text("\(device.name.map { "“\($0)”" } ?? tr("That device")) won't get new encrypted DMs on \(server.name) anymore. The next time it connects, it deletes the encrypted DMs it has from there. To use it again, approve it like a new device.")
+            Text(trf("{device} won't get new encrypted DMs on {server} anymore. The next time it connects, it deletes the encrypted DMs it has from there. To use it again, approve it like a new device.", ["device": device.name.map { "“\($0)”" } ?? tr("That device"), "server": server.name]))
         }
     }
 
@@ -208,7 +208,7 @@ private struct ServerDevices: View {
             Spacer(minLength: 0)
             if !device.thisDevice {
                 GrytButton(title: tr("Remove"), tone: .ghost, size: .small) { removing = device }
-                    .accessibilityLabel("Remove \(device.name ?? tr("Another device"))")
+                    .accessibilityLabel(trf("Remove {name}", ["name": device.name ?? tr("Another device")]))
             }
         }
         .padding(.horizontal, 16).padding(.vertical, 12)
@@ -275,7 +275,7 @@ struct LinkScreen: View {
                     .accessibilityLabel(tr("Linking code as a QR code"))
             }
             Text(state?.code ?? "").font(Theme.font(32, 800)).tracking(4).foregroundStyle(Theme.text).frame(maxWidth: .infinity)
-                .accessibilityLabel("Linking code \(state?.code ?? "")")
+                .accessibilityLabel(trf("Linking code {code}", ["code": state?.code ?? ""]))
                 .accessibilityIdentifier("link-code")
             line(tr("On a device that already has your Gryt, open You, then Link a device, and type this code."))
         case (_, "comparing"), (_, "confirming"):
@@ -376,7 +376,7 @@ private struct LinkSteps: View {
                 }
                 .padding(.vertical, 11)
                 .accessibilityElement(children: .ignore)
-                .accessibilityLabel("\(step.title). \(["done": tr("Done"), "now": tr("In progress"), "next": "Coming up"][step.state.rawValue] ?? ""). \(step.detail ?? "")")
+                .accessibilityLabel("\(step.title). \(["done": tr("Done"), "now": tr("In progress"), "next": tr("Coming up")][step.state.rawValue] ?? ""). \(step.detail ?? "")")
             }
         }
         .padding(.horizontal, 14).padding(.vertical, 5)

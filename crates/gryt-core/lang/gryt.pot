@@ -5,16 +5,6 @@ msgstr ""
 "Content-Transfer-Encoding: 8bit\n"
 "Plural-Forms: nplurals=2; plural=(n != 1);\n"
 
-#. Android
-#: android/app/src/main/kotlin/chat/gryt/app/Admin.kt
-msgid " of "
-msgstr ""
-
-#. Android
-#: android/app/src/main/kotlin/chat/gryt/app/Admin.kt
-msgid " used"
-msgstr ""
-
 #. Android, iPhone, Everywhere
 #: android/app/src/main/kotlin/chat/gryt/app/Admin.kt
 #: apple/App/Gryt/Admin.swift
@@ -54,7 +44,7 @@ msgstr ""
 
 #. Android
 #: android/app/src/main/kotlin/chat/gryt/app/Admin.kt
-msgid "Channels using this template: "
+msgid "Channels using this template: {count}"
 msgstr ""
 
 #. Android, iPhone
@@ -221,6 +211,7 @@ msgstr ""
 #: android/app/src/main/kotlin/chat/gryt/app/Admin.kt
 #: android/app/src/main/kotlin/chat/gryt/app/DiscordImport.kt
 #: android/app/src/main/kotlin/chat/gryt/app/DmList.kt
+#: android/app/src/main/kotlin/chat/gryt/app/MainActivity.kt
 #: android/app/src/main/kotlin/chat/gryt/app/Push.kt
 #: android/app/src/main/kotlin/chat/gryt/app/You.kt
 #: apple/App/Gryt/Admin.swift
@@ -343,6 +334,13 @@ msgstr ""
 
 #. Android
 #: android/app/src/main/kotlin/chat/gryt/app/Admin.kt
+msgid "Saving changes permissions for {count} channel."
+msgid_plural "Saving changes permissions for {count} channels."
+msgstr[0] ""
+msgstr[1] ""
+
+#. Android
+#: android/app/src/main/kotlin/chat/gryt/app/Admin.kt
 msgid "Select a role, then tap a permission to cycle through inherit, deny and allow."
 msgstr ""
 
@@ -386,7 +384,7 @@ msgstr ""
 
 #. Android
 #: android/app/src/main/kotlin/chat/gryt/app/Admin.kt
-msgid "Storage: "
+msgid "Storage: {used} of {limit}"
 msgstr ""
 
 #. Android
@@ -396,7 +394,7 @@ msgstr ""
 
 #. Android
 #: android/app/src/main/kotlin/chat/gryt/app/Admin.kt
-msgid "Transfer this month: "
+msgid "Transfer this month: {used}"
 msgstr ""
 
 #. Android, iPhone
@@ -414,12 +412,41 @@ msgstr ""
 
 #. Android
 #: android/app/src/main/kotlin/chat/gryt/app/Admin.kt
+msgid "allow"
+msgstr ""
+
+#. Android
+#: android/app/src/main/kotlin/chat/gryt/app/Admin.kt
+msgid "deny"
+msgstr ""
+
+#. Android
+#: android/app/src/main/kotlin/chat/gryt/app/Admin.kt
+msgid "inherit"
+msgstr ""
+
+#. Android, iPhone
+#: android/app/src/main/kotlin/chat/gryt/app/Admin.kt
+#: android/app/src/main/kotlin/chat/gryt/app/DiscordImport.kt
+#: apple/App/Gryt/DiscordImport.swift
+msgid "{count} file"
+msgid_plural "{count} files"
+msgstr[0] ""
+msgstr[1] ""
+
+#. Android
+#: android/app/src/main/kotlin/chat/gryt/app/Admin.kt
 msgid "{label} (read only)"
 msgstr ""
 
 #. Android
-#: android/app/src/main/kotlin/chat/gryt/app/Attachments.kt
-msgid " · Deleted"
+#: android/app/src/main/kotlin/chat/gryt/app/Admin.kt
+msgid "{used} of {limit} used"
+msgstr ""
+
+#. Android
+#: android/app/src/main/kotlin/chat/gryt/app/Admin.kt
+msgid "{used} used"
 msgstr ""
 
 #. Android, iPhone, Everywhere, Desktop
@@ -499,6 +526,12 @@ msgstr ""
 msgid "Couldn’t save the image"
 msgstr ""
 
+#. Android, iPhone
+#: android/app/src/main/kotlin/chat/gryt/app/Attachments.kt
+#: apple/App/Gryt/Attachments.swift
+msgid "Deleted"
+msgstr ""
+
 #. Android
 #: android/app/src/main/kotlin/chat/gryt/app/Attachments.kt
 msgid "Full screen"
@@ -515,8 +548,9 @@ msgstr ""
 msgid "Image copied"
 msgstr ""
 
-#. Android, Desktop
+#. Android, iPhone, Desktop
 #: android/app/src/main/kotlin/chat/gryt/app/Attachments.kt
+#: apple/App/Gryt/Attachments.swift
 #: crates/gryt-desktop/src/chat.rs
 msgid "Image deleted"
 msgstr ""
@@ -535,7 +569,9 @@ msgstr ""
 
 #. Android, iPhone
 #: android/app/src/main/kotlin/chat/gryt/app/Attachments.kt
+#: android/app/src/main/kotlin/chat/gryt/app/LinkPlayer.kt
 #: apple/App/Gryt/Attachments.swift
+#: apple/App/Gryt/LinkCards.swift
 msgid "Play {name}"
 msgstr ""
 
@@ -562,6 +598,12 @@ msgstr ""
 msgid "Save image"
 msgstr ""
 
+#. Android, iPhone
+#: android/app/src/main/kotlin/chat/gryt/app/Attachments.kt
+#: apple/App/Gryt/Attachments.swift
+msgid "Saved {count} of {total} images"
+msgstr ""
+
 #. Android, iPhone, Desktop
 #: android/app/src/main/kotlin/chat/gryt/app/Attachments.kt
 #: apple/App/Gryt/Attachments.swift
@@ -586,17 +628,30 @@ msgstr ""
 #. Android, iPhone
 #: android/app/src/main/kotlin/chat/gryt/app/Attachments.kt
 #: apple/App/Gryt/Attachments.swift
+msgid "{count} image saved"
+msgid_plural "{count} images saved"
+msgstr[0] ""
+msgstr[1] ""
+
+#. Android, iPhone
+#: android/app/src/main/kotlin/chat/gryt/app/Attachments.kt
+#: apple/App/Gryt/Attachments.swift
 msgid "{name}, still being checked"
 msgstr ""
 
 #. Android, iPhone
 #: android/app/src/main/kotlin/chat/gryt/app/Attachments.kt
+#: android/app/src/main/kotlin/chat/gryt/app/DiscordImport.kt
+#: android/app/src/main/kotlin/chat/gryt/app/SettingsForm.kt
 #: apple/App/Gryt/Attachments.swift
-msgid "{saved} images saved"
+#: apple/App/Gryt/DiscordImport.swift
+#: apple/App/Gryt/SettingsForm.swift
+msgid "{number} of {total}"
 msgstr ""
 
-#. Android
+#. Android, iPhone
 #: android/app/src/main/kotlin/chat/gryt/app/AuthServer.kt
+#: apple/App/Gryt/AuthServer.swift
 msgid "A Keycloak realm. This is the URL that appears in a token's issuer."
 msgstr ""
 
@@ -633,8 +688,9 @@ msgstr ""
 msgid "Change the auth server?"
 msgstr ""
 
-#. Android
+#. Android, iPhone
 #: android/app/src/main/kotlin/chat/gryt/app/AuthServer.kt
+#: apple/App/Gryt/AuthServer.swift
 msgid "Identity service"
 msgstr ""
 
@@ -668,8 +724,9 @@ msgstr ""
 msgid "Set both, or neither — nothing is saved until you do. A token from one server posted to the other's identity service is refused with an error that does not say why."
 msgstr ""
 
-#. Android
+#. Android, iPhone
 #: android/app/src/main/kotlin/chat/gryt/app/AuthServer.kt
+#: apple/App/Gryt/AuthServer.swift
 msgid "Signs the certificate that proves your account to a Gryt server. A separate host from the auth server, so it has to be set too."
 msgstr ""
 
@@ -871,6 +928,7 @@ msgstr ""
 #: android/app/src/main/kotlin/chat/gryt/app/ChannelSearch.kt
 #: android/app/src/main/kotlin/chat/gryt/app/DmInfo.kt
 #: android/app/src/main/kotlin/chat/gryt/app/Inbox.kt
+#: android/app/src/main/kotlin/chat/gryt/app/MainActivity.kt
 #: android/app/src/main/kotlin/chat/gryt/app/Notifications.kt
 #: android/app/src/main/kotlin/chat/gryt/app/ServerScreen.kt
 #: android/app/src/main/kotlin/chat/gryt/app/Sheets.kt
@@ -934,8 +992,9 @@ msgstr ""
 msgid "Tags"
 msgstr ""
 
-#. Android, Everywhere
+#. Android, iPhone, Everywhere
 #: android/app/src/main/kotlin/chat/gryt/app/ChannelEditor.kt
+#: apple/App/Gryt/ChannelEditor.swift
 #: crates/gryt-core/src/server_confirm.rs
 msgid "This will permanently delete the channel \"{name}\" and all associated data. This action cannot be undone."
 msgstr ""
@@ -1078,9 +1137,9 @@ msgid "This server has no roles to set permissions for yet."
 msgstr ""
 
 #. Android, iPhone
-#: android/app/src/main/kotlin/chat/gryt/app/ChannelSearch.kt
-#: apple/App/Gryt/ChannelSheet.swift
-msgid "1 result"
+#: android/app/src/main/kotlin/chat/gryt/app/ChannelPermissions.kt
+#: apple/App/Gryt/ChannelPermissions.swift
+msgid "{permission} for {role}: {state}"
 msgstr ""
 
 #. Android, iPhone, Everywhere, Desktop
@@ -1139,7 +1198,7 @@ msgstr ""
 #. Android, iPhone
 #: android/app/src/main/kotlin/chat/gryt/app/ChannelSearch.kt
 #: apple/App/Gryt/ChannelSheet.swift
-msgid "Search #{name}"
+msgid "Search #{channel}"
 msgstr ""
 
 #. Android, iPhone
@@ -1179,6 +1238,14 @@ msgstr ""
 msgid "Someone"
 msgstr ""
 
+#. Android, iPhone
+#: android/app/src/main/kotlin/chat/gryt/app/ChannelSearch.kt
+#: apple/App/Gryt/ChannelSheet.swift
+msgid "{count} result in #{channel}"
+msgid_plural "{count} results in #{channel}"
+msgstr[0] ""
+msgstr[1] ""
+
 #. Android, Everywhere
 #: android/app/src/main/kotlin/chat/gryt/app/ChannelSearch.kt
 #: android/app/src/main/kotlin/chat/gryt/app/Messages.kt
@@ -1187,12 +1254,6 @@ msgstr ""
 #: crates/gryt-core/src/plan_mode.rs
 #: crates/gryt-session/src/inbox.rs
 msgid "{day} {mon}"
-msgstr ""
-
-#. Android, iPhone
-#: android/app/src/main/kotlin/chat/gryt/app/ChannelSearch.kt
-#: apple/App/Gryt/ChannelSheet.swift
-msgid "{total} results"
 msgstr ""
 
 #. Android, iPhone, Everywhere
@@ -1251,8 +1312,9 @@ msgstr ""
 msgid "Channel options"
 msgstr ""
 
-#. Android, Everywhere
+#. Android, iPhone, Everywhere
 #: android/app/src/main/kotlin/chat/gryt/app/Chat.kt
+#: apple/App/Gryt/Terms.swift
 #: crates/gryt-core/src/terms.rs
 msgid "Community Guidelines"
 msgstr ""
@@ -1299,6 +1361,12 @@ msgstr ""
 #. Android, iPhone
 #: android/app/src/main/kotlin/chat/gryt/app/Chat.kt
 #: apple/App/Gryt/ChannelScreen.swift
+msgid "Message #{channel}"
+msgstr ""
+
+#. Android, iPhone
+#: android/app/src/main/kotlin/chat/gryt/app/Chat.kt
+#: apple/App/Gryt/ChannelScreen.swift
 msgid "No messages yet."
 msgstr ""
 
@@ -1337,9 +1405,10 @@ msgstr ""
 msgid "Photos"
 msgstr ""
 
-#. Android
+#. Android, iPhone
 #: android/app/src/main/kotlin/chat/gryt/app/Chat.kt
-msgid "Please agree to the "
+#: apple/App/Gryt/Terms.swift
+msgid "Please agree to the {terms} and the {guidelines}."
 msgstr ""
 
 #. Android, iPhone, Desktop
@@ -1395,8 +1464,9 @@ msgstr ""
 msgid "Still sending the last files"
 msgstr ""
 
-#. Android, Everywhere
+#. Android, iPhone, Everywhere
 #: android/app/src/main/kotlin/chat/gryt/app/Chat.kt
+#: apple/App/Gryt/Terms.swift
 #: crates/gryt-core/src/terms.rs
 msgid "Terms of Use"
 msgstr ""
@@ -1418,13 +1488,32 @@ msgstr ""
 #. Android, iPhone
 #: android/app/src/main/kotlin/chat/gryt/app/Chat.kt
 #: apple/App/Gryt/ChannelScreen.swift
-msgid "You can send up to {max_attachments} files at once"
+msgid "You can send up to {count} files at once"
+msgstr ""
+
+#. Android, iPhone, Desktop
+#: android/app/src/main/kotlin/chat/gryt/app/Chat.kt
+#: android/app/src/main/kotlin/chat/gryt/app/DmView.kt
+#: apple/App/Gryt/ChannelScreen.swift
+#: apple/App/Gryt/DmView.swift
+#: crates/gryt-desktop/src/chat/bubbles.rs
+msgid "edited"
+msgstr ""
+
+#. Android, iPhone, Desktop
+#: android/app/src/main/kotlin/chat/gryt/app/Chat.kt
+#: android/app/src/main/kotlin/chat/gryt/app/DmView.kt
+#: apple/App/Gryt/ChannelScreen.swift
+#: apple/App/Gryt/DmView.swift
+#: crates/gryt-desktop/src/chat.rs
+#: crates/gryt-desktop/src/chat/bubbles.rs
+msgid "pinned"
 msgstr ""
 
 #. Android, iPhone
 #: android/app/src/main/kotlin/chat/gryt/app/Chat.kt
 #: apple/App/Gryt/ChannelScreen.swift
-msgid "{fresh} new. Jump to latest"
+msgid "{count} new. Jump to latest"
 msgstr ""
 
 #. Android, iPhone
@@ -1445,8 +1534,15 @@ msgstr ""
 msgid "3. Choose the .zip here the day the email comes."
 msgstr ""
 
-#. Android
+#. Android, iPhone
 #: android/app/src/main/kotlin/chat/gryt/app/DiscordImport.kt
+#: apple/App/Gryt/DiscordImport.swift
+msgid "All {messages} and {files}. Files download to this phone first, so it needs the space. Wi-Fi is best, and Gryt has to stay open."
+msgstr ""
+
+#. Android, iPhone
+#: android/app/src/main/kotlin/chat/gryt/app/DiscordImport.kt
+#: apple/App/Gryt/DiscordImport.swift
 msgid "Bring your Discord chat with {peer} over. Gryt doesn’t log in to Discord: you ask Discord for a copy of your data, and this phone reads it."
 msgstr ""
 
@@ -1518,16 +1614,6 @@ msgstr ""
 msgid "Choose the .zip"
 msgstr ""
 
-#. Android
-#: android/app/src/main/kotlin/chat/gryt/app/DiscordImport.kt
-msgid "DM"
-msgstr ""
-
-#. Android
-#: android/app/src/main/kotlin/chat/gryt/app/DiscordImport.kt
-msgid "DMs"
-msgstr ""
-
 #. Android, iPhone, Everywhere, Desktop
 #: android/app/src/main/kotlin/chat/gryt/app/DiscordImport.kt
 #: android/app/src/main/kotlin/chat/gryt/app/Feedback.kt
@@ -1563,6 +1649,18 @@ msgstr ""
 msgid "Everything on this phone"
 msgstr ""
 
+#. Android, iPhone
+#: android/app/src/main/kotlin/chat/gryt/app/DiscordImport.kt
+#: apple/App/Gryt/DiscordImport.swift
+msgid "Finishes around {time}."
+msgstr ""
+
+#. Android, iPhone
+#: android/app/src/main/kotlin/chat/gryt/app/DiscordImport.kt
+#: apple/App/Gryt/DiscordImport.swift
+msgid "Found {name} in your package: {messages} and {files}."
+msgstr ""
+
 #. Android, iPhone, Everywhere
 #: android/app/src/main/kotlin/chat/gryt/app/DiscordImport.kt
 #: android/app/src/main/kotlin/chat/gryt/app/DmInfo.kt
@@ -1584,8 +1682,9 @@ msgstr ""
 msgid "Messages now, files on desktop"
 msgstr ""
 
-#. Android
+#. Android, iPhone
 #: android/app/src/main/kotlin/chat/gryt/app/DiscordImport.kt
+#: apple/App/Gryt/DiscordImport.swift
 msgid "Only your side is in your package. {peer} sees yours come in, tagged Discord, and can add theirs from their own package."
 msgstr ""
 
@@ -1627,7 +1726,14 @@ msgstr ""
 
 #. Android, iPhone
 #: android/app/src/main/kotlin/chat/gryt/app/DiscordImport.kt
-#: android/app/src/main/kotlin/chat/gryt/app/DmInfo.kt
+#: apple/App/Gryt/DiscordImport.swift
+msgid "The {count} message with files is left for your computer. Open Gryt there, go to this chat, and import the same package."
+msgid_plural "The {count} messages with files are left for your computer. Open Gryt there, go to this chat, and import the same package."
+msgstr[0] ""
+msgstr[1] ""
+
+#. Android, iPhone
+#: android/app/src/main/kotlin/chat/gryt/app/DiscordImport.kt
 #: apple/App/Gryt/DmInfo.swift
 msgid "They"
 msgstr ""
@@ -1635,26 +1741,58 @@ msgstr ""
 #. Android, iPhone
 #: android/app/src/main/kotlin/chat/gryt/app/DiscordImport.kt
 #: apple/App/Gryt/DiscordImport.swift
-msgid "file"
-msgstr ""
+msgid "Your package has {count} DM. The one you talk most in is first. Tap the one to import."
+msgid_plural "Your package has {count} DMs. The one you talk most in is first. Tap the one to import."
+msgstr[0] ""
+msgstr[1] ""
 
 #. Android, iPhone
 #: android/app/src/main/kotlin/chat/gryt/app/DiscordImport.kt
 #: apple/App/Gryt/DiscordImport.swift
-msgid "files"
-msgstr ""
+msgid "{count} file couldn’t be downloaded, and its message says so. A newer package from Discord gets it: import it the same way."
+msgid_plural "{count} files couldn’t be downloaded, and their messages say so. A newer package from Discord gets them: import it the same way."
+msgstr[0] ""
+msgstr[1] ""
 
 #. Android, iPhone
 #: android/app/src/main/kotlin/chat/gryt/app/DiscordImport.kt
 #: apple/App/Gryt/DiscordImport.swift
-msgid "message"
-msgstr ""
+msgid "{count} file was too big for this server, and its message says so. Ask whoever runs it to raise the upload limit to at least {size} MB, then import the same package again."
+msgid_plural "{count} files were too big for this server, and their messages say so. Ask whoever runs it to raise the upload limit to at least {size} MB, then import the same package again."
+msgstr[0] ""
+msgstr[1] ""
 
 #. Android, iPhone
 #: android/app/src/main/kotlin/chat/gryt/app/DiscordImport.kt
 #: apple/App/Gryt/DiscordImport.swift
-msgid "messages"
-msgstr ""
+msgid "{count} message"
+msgid_plural "{count} messages"
+msgstr[0] ""
+msgstr[1] ""
+
+#. Android, iPhone
+#: android/app/src/main/kotlin/chat/gryt/app/DiscordImport.kt
+#: apple/App/Gryt/DiscordImport.swift
+msgid "{count} message from you"
+msgid_plural "{count} messages from you"
+msgstr[0] ""
+msgstr[1] ""
+
+#. Android, iPhone
+#: android/app/src/main/kotlin/chat/gryt/app/DiscordImport.kt
+#: apple/App/Gryt/DiscordImport.swift
+msgid "{count} message imports here in a few minutes. The {files} with files come over when you import the same package in Gryt on your computer."
+msgid_plural "{count} messages import here in a few minutes. The {files} with files come over when you import the same package in Gryt on your computer."
+msgstr[0] ""
+msgstr[1] ""
+
+#. Android, iPhone
+#: android/app/src/main/kotlin/chat/gryt/app/DiscordImport.kt
+#: apple/App/Gryt/DiscordImport.swift
+msgid "{count} message is in."
+msgid_plural "{count} messages are in."
+msgstr[0] ""
+msgstr[1] ""
 
 #. Android, iPhone
 #: android/app/src/main/kotlin/chat/gryt/app/DmActions.kt
@@ -1678,10 +1816,15 @@ msgstr ""
 msgid "More emoji"
 msgstr ""
 
-#. Android, iPhone
+#. Android, iPhone, Desktop
 #: android/app/src/main/kotlin/chat/gryt/app/DmActions.kt
+#: android/app/src/main/kotlin/chat/gryt/app/EmojiPicker.kt
+#: android/app/src/main/kotlin/chat/gryt/app/Reactions.kt
 #: apple/App/Gryt/DmActions.swift
-msgid "React with {src}"
+#: apple/App/Gryt/EmojiPicker.swift
+#: apple/App/Gryt/Reactions.swift
+#: crates/gryt-desktop/src/chat.rs
+msgid "React with {emoji}"
 msgstr ""
 
 #. Android, iPhone
@@ -1693,7 +1836,13 @@ msgstr ""
 #. Android, iPhone
 #: android/app/src/main/kotlin/chat/gryt/app/DmActions.kt
 #: apple/App/Gryt/DmActions.swift
-msgid "Remove {src}"
+msgid "Reactions: {reactions}"
+msgstr ""
+
+#. Android, iPhone
+#: android/app/src/main/kotlin/chat/gryt/app/DmActions.kt
+#: apple/App/Gryt/DmActions.swift
+msgid "Remove {emoji}"
 msgstr ""
 
 #. Android, iPhone, Everywhere
@@ -1701,6 +1850,32 @@ msgstr ""
 #: apple/App/Gryt/DmActions.swift
 #: crates/gryt-core/src/chat_view.rs
 msgid "Replied"
+msgstr ""
+
+#. Android, iPhone
+#: android/app/src/main/kotlin/chat/gryt/app/DmActions.kt
+#: apple/App/Gryt/DmActions.swift
+msgid "Replied to a message"
+msgstr ""
+
+#. Android, iPhone
+#: android/app/src/main/kotlin/chat/gryt/app/DmActions.kt
+#: apple/App/Gryt/DmActions.swift
+msgid "Replied to themself"
+msgstr ""
+
+#. Android, iPhone
+#: android/app/src/main/kotlin/chat/gryt/app/DmActions.kt
+#: apple/App/Gryt/DmActions.swift
+msgid "Replied to you"
+msgstr ""
+
+#. Android, iPhone
+#: android/app/src/main/kotlin/chat/gryt/app/DmActions.kt
+#: android/app/src/main/kotlin/chat/gryt/app/Replies.kt
+#: apple/App/Gryt/DmActions.swift
+#: apple/App/Gryt/Replies.swift
+msgid "Replying to {author}: {quote}"
 msgstr ""
 
 #. Android, iPhone
@@ -1733,33 +1908,81 @@ msgstr ""
 #. Android, iPhone
 #: android/app/src/main/kotlin/chat/gryt/app/DmActions.kt
 #: apple/App/Gryt/DmActions.swift
-msgid "and {unnamed} more"
+msgid "You replied to a message"
 msgstr ""
 
 #. Android, iPhone
 #: android/app/src/main/kotlin/chat/gryt/app/DmActions.kt
 #: apple/App/Gryt/DmActions.swift
-msgid "people"
+msgid "You replied to yourself"
 msgstr ""
 
 #. Android, iPhone
 #: android/app/src/main/kotlin/chat/gryt/app/DmActions.kt
 #: apple/App/Gryt/DmActions.swift
-msgid "person"
+msgid "You replied to {author}"
 msgstr ""
 
-#. Android, iPhone, Everywhere
+#. Android, iPhone
 #: android/app/src/main/kotlin/chat/gryt/app/DmActions.kt
+#: android/app/src/main/kotlin/chat/gryt/app/Replies.kt
 #: apple/App/Gryt/DmActions.swift
-#: crates/gryt-core/src/chat_view.rs
-msgid "{who} to a message"
+#: apple/App/Gryt/Replies.swift
+msgid "a message"
 msgstr ""
 
-#. Android, iPhone, Everywhere
+#. Android, iPhone
+#: android/app/src/main/kotlin/chat/gryt/app/DmActions.kt
+#: android/app/src/main/kotlin/chat/gryt/app/Reactions.kt
+#: apple/App/Gryt/DmActions.swift
+#: apple/App/Gryt/Reactions.swift
+msgid "and {count} more"
+msgstr ""
+
+#. Android, iPhone
+#: android/app/src/main/kotlin/chat/gryt/app/DmActions.kt
+#: android/app/src/main/kotlin/chat/gryt/app/DmList.kt
+#: android/app/src/main/kotlin/chat/gryt/app/Reactions.kt
+#: apple/App/Gryt/DmActions.swift
+#: apple/App/Gryt/DmList.swift
+#: apple/App/Gryt/Reactions.swift
+msgid "{count} person"
+msgid_plural "{count} people"
+msgstr[0] ""
+msgstr[1] ""
+
+#. Android, iPhone
 #: android/app/src/main/kotlin/chat/gryt/app/DmActions.kt
 #: apple/App/Gryt/DmActions.swift
-#: crates/gryt-core/src/chat_view.rs
-msgid "{who} to you"
+msgid "{name} replied to a message"
+msgstr ""
+
+#. Android, iPhone
+#: android/app/src/main/kotlin/chat/gryt/app/DmActions.kt
+#: apple/App/Gryt/DmActions.swift
+msgid "{name} replied to themself"
+msgstr ""
+
+#. Android, iPhone
+#: android/app/src/main/kotlin/chat/gryt/app/DmActions.kt
+#: apple/App/Gryt/DmActions.swift
+msgid "{name} replied to you"
+msgstr ""
+
+#. Android, iPhone
+#: android/app/src/main/kotlin/chat/gryt/app/DmActions.kt
+#: apple/App/Gryt/DmActions.swift
+msgid "{name} replied to {author}"
+msgstr ""
+
+#. Android, iPhone, Desktop
+#: android/app/src/main/kotlin/chat/gryt/app/DmInfo.kt
+#: android/app/src/main/kotlin/chat/gryt/app/Friends.kt
+#: android/app/src/main/kotlin/chat/gryt/app/MemberCard.kt
+#: apple/App/Gryt/Friends.swift
+#: apple/App/Gryt/MemberCard.swift
+#: crates/gryt-desktop/src/connected_user.rs
+msgid "AFK"
 msgstr ""
 
 #. Android, iPhone
@@ -1839,8 +2062,9 @@ msgstr ""
 msgid "Leave {title}?"
 msgstr ""
 
-#. Android
+#. Android, iPhone
 #: android/app/src/main/kotlin/chat/gryt/app/DmInfo.kt
+#: apple/App/Gryt/DmInfo.swift
 msgid "Muted"
 msgstr ""
 
@@ -1860,12 +2084,19 @@ msgstr ""
 msgid "Nothing shared yet."
 msgstr ""
 
+#. Android, iPhone
+#: android/app/src/main/kotlin/chat/gryt/app/DmInfo.kt
+#: apple/App/Gryt/DmInfo.swift
+msgid "Notifications, {level}"
+msgstr ""
+
 #. Android, iPhone, Everywhere, Desktop, Phones
 #: android/app/src/main/kotlin/chat/gryt/app/DmInfo.kt
 #: android/app/src/main/kotlin/chat/gryt/app/Friends.kt
 #: android/app/src/main/kotlin/chat/gryt/app/MemberCard.kt
 #: android/app/src/main/kotlin/chat/gryt/app/Members.kt
 #: apple/App/Gryt/Friends.swift
+#: apple/App/Gryt/MemberCard.swift
 #: crates/gryt-core/src/member_groups.rs
 #: crates/gryt-core/src/new_message.rs
 #: crates/gryt-desktop/src/discord_members.rs
@@ -1901,15 +2132,27 @@ msgstr ""
 msgid "Shared files"
 msgstr ""
 
+#. Android
+#: android/app/src/main/kotlin/chat/gryt/app/DmInfo.kt
+msgid "They are bringing your Discord chat over"
+msgstr ""
+
 #. Android, iPhone
 #: android/app/src/main/kotlin/chat/gryt/app/DmInfo.kt
 #: apple/App/Gryt/DmInfo.swift
 msgid "Your half is in your own Discord data. Add your messages from here. Your files need the desktop app."
 msgstr ""
 
-#. Android
-#: android/app/src/main/kotlin/chat/gryt/app/DmList.kt
-msgid ", picked"
+#. Android, iPhone
+#: android/app/src/main/kotlin/chat/gryt/app/DmInfo.kt
+#: apple/App/Gryt/DmInfo.swift
+msgid "{count} with you"
+msgstr ""
+
+#. Android, iPhone
+#: android/app/src/main/kotlin/chat/gryt/app/DmInfo.kt
+#: apple/App/Gryt/DmInfo.swift
+msgid "{name} is bringing your Discord chat over"
 msgstr ""
 
 #. Android, iPhone, Desktop
@@ -2082,7 +2325,7 @@ msgstr ""
 
 #. Android, iPhone, Everywhere, Desktop, Phones
 #: android/app/src/main/kotlin/chat/gryt/app/DmList.kt
-#: android/app/src/main/kotlin/chat/gryt/app/DmView.kt
+#: android/app/src/main/kotlin/chat/gryt/app/MainActivity.kt
 #: android/app/src/main/kotlin/chat/gryt/app/Voice.kt
 #: apple/App/Gryt/DmList.swift
 #: apple/App/Gryt/GrytApp.swift
@@ -2102,6 +2345,17 @@ msgstr ""
 #: crates/gryt-core/src/dm_rows.rs
 #: crates/gryt-session/src/inbox.rs
 msgid "now"
+msgstr ""
+
+#. Android
+#: android/app/src/main/kotlin/chat/gryt/app/DmList.kt
+msgid "picked"
+msgstr ""
+
+#. Android, iPhone
+#: android/app/src/main/kotlin/chat/gryt/app/DmList.kt
+#: apple/App/Gryt/DmList.swift
+msgid "unread"
 msgstr ""
 
 #. Android, iPhone, Everywhere
@@ -2136,6 +2390,23 @@ msgstr ""
 #: apple/App/Gryt/DmList.swift
 #: crates/gryt-core/src/dm_rows.rs
 msgid "{count}w"
+msgstr ""
+
+#. Android, iPhone
+#: android/app/src/main/kotlin/chat/gryt/app/DmList.kt
+#: apple/App/Gryt/DmList.swift
+msgid "{name} on {server}"
+msgstr ""
+
+#. Android, iPhone, Desktop, Phones
+#: android/app/src/main/kotlin/chat/gryt/app/DmTheme.kt
+#: apple/App/Gryt/DmTheme.swift
+#: crates/gryt-desktop/src/audio_settings.rs
+#: crates/gryt-desktop/src/dm_theme_sheet.rs
+#: crates/gryt-desktop/src/theme_editor.rs
+#: crates/gryt-ffi/src/dm_theme.rs
+#: crates/gryt-ffi/src/scope.rs
+msgid "Custom"
 msgstr ""
 
 #. Android, iPhone, Everywhere, Desktop, Phones
@@ -2181,6 +2452,12 @@ msgstr ""
 #: android/app/src/main/kotlin/chat/gryt/app/DmTheme.kt
 #: apple/App/Gryt/DmTheme.swift
 msgid "Theme preview"
+msgstr ""
+
+#. Android, iPhone
+#: android/app/src/main/kotlin/chat/gryt/app/DmTheme.kt
+#: apple/App/Gryt/DmInfo.swift
+msgid "Theme, {name}"
 msgstr ""
 
 #. Android, iPhone
@@ -2245,13 +2522,19 @@ msgstr ""
 #. Android, iPhone
 #: android/app/src/main/kotlin/chat/gryt/app/DmView.kt
 #: apple/App/Gryt/DmView.swift
-msgid "Message {title}"
+msgid "Message {name}"
 msgstr ""
 
 #. Android, iPhone
 #: android/app/src/main/kotlin/chat/gryt/app/DmView.kt
 #: apple/App/Gryt/DmView.swift
 msgid "Message …"
+msgstr ""
+
+#. Android, iPhone
+#: android/app/src/main/kotlin/chat/gryt/app/DmView.kt
+#: apple/App/Gryt/DmView.swift
+msgid "Pinned: {message}"
 msgstr ""
 
 #. Android, iPhone, Desktop
@@ -2297,13 +2580,66 @@ msgstr ""
 msgid "Your voice message is still here."
 msgstr ""
 
-#. Android
-#: android/app/src/main/kotlin/chat/gryt/app/DraftStore.kt
-msgid "Draft could not be saved"
+#. Android, iPhone
+#: android/app/src/main/kotlin/chat/gryt/app/EditorTools.kt
+#: apple/App/Gryt/ComposerField.swift
+msgid "Bold"
+msgstr ""
+
+#. Android, iPhone, Everywhere
+#: android/app/src/main/kotlin/chat/gryt/app/EditorTools.kt
+#: android/app/src/main/kotlin/chat/gryt/app/Identity.kt
+#: apple/App/Gryt/ComposerField.swift
+#: apple/App/Gryt/Identity.swift
+#: crates/gryt-core/src/discord_bridge.rs
+#: crates/gryt-core/src/format_bar.rs
+#: crates/gryt-core/src/pairing.rs
+msgid "Code"
+msgstr ""
+
+#. Android, iPhone
+#: android/app/src/main/kotlin/chat/gryt/app/EditorTools.kt
+#: apple/App/Gryt/ComposerField.swift
+msgid "Italic"
+msgstr ""
+
+#. Android, iPhone, Everywhere
+#: android/app/src/main/kotlin/chat/gryt/app/EditorTools.kt
+#: android/app/src/main/kotlin/chat/gryt/app/GrytCards.kt
+#: android/app/src/main/kotlin/chat/gryt/app/Identity.kt
+#: apple/App/Gryt/ComposerField.swift
+#: apple/App/Gryt/Identity.swift
+#: crates/gryt-core/src/discord_bridge.rs
+#: crates/gryt-core/src/format_bar.rs
+#: crates/gryt-core/src/theme/editor.rs
+msgid "Link"
 msgstr ""
 
 #. Android
 #: android/app/src/main/kotlin/chat/gryt/app/EditorTools.kt
+msgid "List"
+msgstr ""
+
+#. Android
+#: android/app/src/main/kotlin/chat/gryt/app/EditorTools.kt
+msgid "Numbered"
+msgstr ""
+
+#. Android, iPhone, Everywhere
+#: android/app/src/main/kotlin/chat/gryt/app/EditorTools.kt
+#: apple/App/Gryt/ComposerField.swift
+#: crates/gryt-core/src/format_bar.rs
+msgid "Quote"
+msgstr ""
+
+#. Android
+#: android/app/src/main/kotlin/chat/gryt/app/EditorTools.kt
+msgid "Strike"
+msgstr ""
+
+#. Android, iPhone
+#: android/app/src/main/kotlin/chat/gryt/app/EditorTools.kt
+#: apple/App/Gryt/ComposerField.swift
 msgid "Tap again to mention {name}"
 msgstr ""
 
@@ -2330,15 +2666,6 @@ msgstr ""
 #: android/app/src/main/kotlin/chat/gryt/app/EmojiPicker.kt
 #: apple/App/Gryt/EmojiPicker.swift
 msgid "React with"
-msgstr ""
-
-#. Android, iPhone, Desktop
-#: android/app/src/main/kotlin/chat/gryt/app/EmojiPicker.kt
-#: android/app/src/main/kotlin/chat/gryt/app/Reactions.kt
-#: apple/App/Gryt/EmojiPicker.swift
-#: apple/App/Gryt/Reactions.swift
-#: crates/gryt-desktop/src/chat.rs
-msgid "React with {emoji}"
 msgstr ""
 
 #. Android, iPhone, Desktop
@@ -2391,10 +2718,12 @@ msgstr ""
 #: android/app/src/main/kotlin/chat/gryt/app/ServerScreen.kt
 #: android/app/src/main/kotlin/chat/gryt/app/SettingsParts.kt
 #: android/app/src/main/kotlin/chat/gryt/app/Themes.kt
+#: android/app/src/main/kotlin/chat/gryt/app/Threads.kt
 #: apple/App/Gryt/Forum.swift
 #: apple/App/Gryt/ServerScreen.swift
 #: apple/App/Gryt/SettingsParts.swift
 #: apple/App/Gryt/Themes.swift
+#: apple/App/Gryt/Threads.swift
 #: crates/gryt-core/src/forum.rs
 #: crates/gryt-desktop/src/forum.rs
 #: crates/gryt-desktop/src/thread_panel.rs
@@ -2436,7 +2765,9 @@ msgstr ""
 
 #. Android, iPhone, Everywhere, Desktop
 #: android/app/src/main/kotlin/chat/gryt/app/Forum.kt
+#: android/app/src/main/kotlin/chat/gryt/app/Threads.kt
 #: apple/App/Gryt/Forum.swift
+#: apple/App/Gryt/Threads.swift
 #: crates/gryt-core/src/forum.rs
 #: crates/gryt-desktop/src/forum.rs
 #: crates/gryt-desktop/src/thread_panel.rs
@@ -2455,13 +2786,6 @@ msgstr ""
 #: android/app/src/main/kotlin/chat/gryt/app/Forum.kt
 #: apple/App/Gryt/Forum.swift
 msgid "What’s going on?"
-msgstr ""
-
-#. Android, iPhone, Desktop
-#: android/app/src/main/kotlin/chat/gryt/app/Friends.kt
-#: apple/App/Gryt/Friends.swift
-#: crates/gryt-desktop/src/connected_user.rs
-msgid "AFK"
 msgstr ""
 
 #. Android, iPhone, Everywhere, Desktop
@@ -2528,6 +2852,7 @@ msgstr ""
 
 #. Android, iPhone, Everywhere, Desktop
 #: android/app/src/main/kotlin/chat/gryt/app/Friends.kt
+#: android/app/src/main/kotlin/chat/gryt/app/MemberCard.kt
 #: android/app/src/main/kotlin/chat/gryt/app/Pins.kt
 #: apple/App/Gryt/Friends.swift
 #: apple/App/Gryt/MemberCard.swift
@@ -2548,6 +2873,7 @@ msgstr ""
 
 #. Android, iPhone, Desktop
 #: android/app/src/main/kotlin/chat/gryt/app/Friends.kt
+#: android/app/src/main/kotlin/chat/gryt/app/MemberCard.kt
 #: android/app/src/main/kotlin/chat/gryt/app/SettingsForm.kt
 #: apple/App/Gryt/DmInfo.swift
 #: apple/App/Gryt/DmList.swift
@@ -2702,17 +3028,6 @@ msgstr ""
 msgid "Copy link"
 msgstr ""
 
-#. Android, iPhone, Everywhere
-#: android/app/src/main/kotlin/chat/gryt/app/GrytCards.kt
-#: android/app/src/main/kotlin/chat/gryt/app/Identity.kt
-#: apple/App/Gryt/ComposerField.swift
-#: apple/App/Gryt/Identity.swift
-#: crates/gryt-core/src/discord_bridge.rs
-#: crates/gryt-core/src/format_bar.rs
-#: crates/gryt-core/src/theme/editor.rs
-msgid "Link"
-msgstr ""
-
 #. Android, iPhone
 #: android/app/src/main/kotlin/chat/gryt/app/GrytCards.kt
 #: apple/App/Gryt/GrytCards.swift
@@ -2745,18 +3060,9 @@ msgstr ""
 msgid "Check your other device shows these four, in this order. If it does, tap They match here and approve it there."
 msgstr ""
 
-#. Android, iPhone, Everywhere
+#. Android, iPhone
 #: android/app/src/main/kotlin/chat/gryt/app/Identity.kt
-#: apple/App/Gryt/ComposerField.swift
 #: apple/App/Gryt/Identity.swift
-#: crates/gryt-core/src/discord_bridge.rs
-#: crates/gryt-core/src/format_bar.rs
-#: crates/gryt-core/src/pairing.rs
-msgid "Code"
-msgstr ""
-
-#. Android
-#: android/app/src/main/kotlin/chat/gryt/app/Identity.kt
 msgid "Coming up"
 msgstr ""
 
@@ -2785,6 +3091,12 @@ msgstr ""
 #: apple/App/Gryt/Identity.swift
 #: crates/gryt-core/src/own_devices.rs
 msgid "Each app or browser you use for encrypted DMs is a device. Every server has its own list."
+msgstr ""
+
+#. Android, iPhone
+#: android/app/src/main/kotlin/chat/gryt/app/Identity.kt
+#: apple/App/Gryt/Identity.swift
+msgid "Hidden word {number}"
 msgstr ""
 
 #. Android, iPhone
@@ -2825,9 +3137,11 @@ msgstr ""
 #. Android, iPhone, Everywhere
 #: android/app/src/main/kotlin/chat/gryt/app/Identity.kt
 #: android/app/src/main/kotlin/chat/gryt/app/ServerScreen.kt
+#: android/app/src/main/kotlin/chat/gryt/app/Servers.kt
 #: android/app/src/main/kotlin/chat/gryt/app/You.kt
 #: apple/App/Gryt/Identity.swift
 #: apple/App/Gryt/ServerScreen.swift
+#: apple/App/Gryt/Servers.swift
 #: apple/App/Gryt/You.swift
 #: crates/gryt-core/src/pairing.rs
 #: crates/gryt-core/src/user_settings.rs
@@ -2838,6 +3152,12 @@ msgstr ""
 #: android/app/src/main/kotlin/chat/gryt/app/Identity.kt
 #: apple/App/Gryt/Identity.swift
 msgid "Linking code as a QR code"
+msgstr ""
+
+#. Android, iPhone
+#: android/app/src/main/kotlin/chat/gryt/app/Identity.kt
+#: apple/App/Gryt/Identity.swift
+msgid "Linking code {code}"
 msgstr ""
 
 #. Android, iPhone, Everywhere
@@ -3110,6 +3430,12 @@ msgstr ""
 msgid "{device} wants to link. Check it shows these four, in this order."
 msgstr ""
 
+#. Android, iPhone
+#: android/app/src/main/kotlin/chat/gryt/app/Identity.kt
+#: apple/App/Gryt/Identity.swift
+msgid "{device} won't get new encrypted DMs on {server} anymore. The next time it connects, it deletes the encrypted DMs it has from there. To use it again, approve it like a new device."
+msgstr ""
+
 #. Android, iPhone, Everywhere, Desktop
 #: android/app/src/main/kotlin/chat/gryt/app/Inbox.kt
 #: apple/App/Gryt/Inbox.swift
@@ -3175,6 +3501,12 @@ msgstr ""
 #. Android, iPhone
 #: android/app/src/main/kotlin/chat/gryt/app/LinkCards.kt
 #: apple/App/Gryt/LinkCards.swift
+msgid "Loading preview for {site}"
+msgstr ""
+
+#. Android, iPhone
+#: android/app/src/main/kotlin/chat/gryt/app/LinkCards.kt
+#: apple/App/Gryt/LinkCards.swift
 msgid "Show picture"
 msgstr ""
 
@@ -3184,16 +3516,42 @@ msgstr ""
 msgid "These load straight away. The rest wait until you tap Show picture."
 msgstr ""
 
-#. Android
-#: android/app/src/main/kotlin/chat/gryt/app/LinkPlayer.kt
-msgid "Play {title}"
+#. Android, iPhone, Desktop
+#: android/app/src/main/kotlin/chat/gryt/app/MainActivity.kt
+#: apple/App/Gryt/GrytApp.swift
+#: crates/gryt-desktop/src/phone_size.rs
+msgid "Messages, {count} unread"
+msgstr ""
+
+#. Android, iPhone, Desktop
+#: android/app/src/main/kotlin/chat/gryt/app/MainActivity.kt
+#: apple/App/Gryt/GrytApp.swift
+#: crates/gryt-desktop/src/phone_size.rs
+msgid "Notifications, {count} new"
 msgstr ""
 
 #. Android, iPhone
 #: android/app/src/main/kotlin/chat/gryt/app/MainActivity.kt
 #: apple/App/Gryt/Share.swift
-msgid "Only {max_attachments} at a time"
+msgid "Only {count} at a time"
 msgstr ""
+
+#. Android, iPhone, Everywhere, Desktop
+#: android/app/src/main/kotlin/chat/gryt/app/MainActivity.kt
+#: apple/App/Gryt/GrytApp.swift
+#: crates/gryt-core/src/bug_report.rs
+#: crates/gryt-core/src/hosted_servers.rs
+#: crates/gryt-desktop/src/phone_size.rs
+msgid "Server"
+msgstr ""
+
+#. Android, iPhone
+#: android/app/src/main/kotlin/chat/gryt/app/MainActivity.kt
+#: apple/App/Gryt/Share.swift
+msgid "{count} more file was left out."
+msgid_plural "{count} more files were left out."
+msgstr[0] ""
+msgstr[1] ""
 
 #. Android, iPhone, Desktop
 #: android/app/src/main/kotlin/chat/gryt/app/MemberCard.kt
@@ -3311,6 +3669,12 @@ msgid "The answer"
 msgstr ""
 
 #. Android, iPhone
+#: android/app/src/main/kotlin/chat/gryt/app/MessageView.kt
+#: apple/App/Gryt/MessageView.swift
+msgid "{time} · Discord"
+msgstr ""
+
+#. Android, iPhone
 #: android/app/src/main/kotlin/chat/gryt/app/Messages.kt
 #: apple/App/Gryt/Messages.swift
 msgid "Can't send yet. This phone isn't set up for end-to-end encryption here."
@@ -3402,22 +3766,25 @@ msgstr ""
 msgid "This conversation cannot be encrypted right now, so whoever runs this server will be able to read what you send, in the clear."
 msgstr ""
 
-#. Android, iPhone
+#. Android, iPhone, Desktop
 #: android/app/src/main/kotlin/chat/gryt/app/Messages.kt
 #: apple/App/Gryt/Messages.swift
-msgid "{person} changed their key"
+#: crates/gryt-desktop/src/group_dm.rs
+msgid "{who} changed their key"
 msgstr ""
 
-#. Android, iPhone
+#. Android, iPhone, Desktop
 #: android/app/src/main/kotlin/chat/gryt/app/Messages.kt
 #: apple/App/Gryt/Messages.swift
-msgid "{person} has not published a key"
+#: crates/gryt-desktop/src/group_dm.rs
+msgid "{who} has not published a key"
 msgstr ""
 
-#. Android, iPhone
+#. Android, iPhone, Desktop
 #: android/app/src/main/kotlin/chat/gryt/app/Messages.kt
 #: apple/App/Gryt/Messages.swift
-msgid "{person}'s key did not check out"
+#: crates/gryt-desktop/src/group_dm.rs
+msgid "{who}'s key did not check out"
 msgstr ""
 
 #. Android, iPhone
@@ -3499,8 +3866,30 @@ msgstr ""
 
 #. Android, iPhone
 #: android/app/src/main/kotlin/chat/gryt/app/Moderation.kt
+#: android/app/src/main/kotlin/chat/gryt/app/Poll.kt
 #: apple/App/Gryt/Moderation.swift
-msgid "1 ban"
+#: apple/App/Gryt/PollSheet.swift
+msgid "1 day"
+msgstr ""
+
+#. Android, iPhone
+#: android/app/src/main/kotlin/chat/gryt/app/Moderation.kt
+#: android/app/src/main/kotlin/chat/gryt/app/Poll.kt
+#: apple/App/Gryt/Moderation.swift
+#: apple/App/Gryt/PollSheet.swift
+msgid "1 hour"
+msgstr ""
+
+#. Android, iPhone
+#: android/app/src/main/kotlin/chat/gryt/app/Moderation.kt
+#: apple/App/Gryt/Moderation.swift
+msgid "30 days"
+msgstr ""
+
+#. Android, iPhone
+#: android/app/src/main/kotlin/chat/gryt/app/Moderation.kt
+#: apple/App/Gryt/Moderation.swift
+msgid "7 days"
 msgstr ""
 
 #. Android, iPhone, Everywhere, Desktop, Phones
@@ -3646,10 +4035,11 @@ msgstr ""
 msgid "This will disconnect {name} from the voice channel."
 msgstr ""
 
-#. Android, iPhone
+#. Android, iPhone, Everywhere
 #: android/app/src/main/kotlin/chat/gryt/app/Moderation.kt
 #: apple/App/Gryt/Moderation.swift
-msgid "Type {name} to confirm"
+#: crates/gryt-core/src/confirm_phrase.rs
+msgid "Type {phrase} to confirm"
 msgstr ""
 
 #. Android, iPhone, Everywhere
@@ -3662,7 +4052,7 @@ msgstr ""
 #. Android, iPhone
 #: android/app/src/main/kotlin/chat/gryt/app/Moderation.kt
 #: apple/App/Gryt/Moderation.swift
-msgid "Unban {who}"
+msgid "Unban {name}"
 msgstr ""
 
 #. Android, iPhone, Everywhere
@@ -3670,6 +4060,33 @@ msgstr ""
 #: apple/App/Gryt/Moderation.swift
 #: crates/gryt-core/src/report_user.rs
 msgid "What happened?"
+msgstr ""
+
+#. Android, iPhone
+#: android/app/src/main/kotlin/chat/gryt/app/Moderation.kt
+#: apple/App/Gryt/Moderation.swift
+msgid "permanent"
+msgstr ""
+
+#. Android, iPhone
+#: android/app/src/main/kotlin/chat/gryt/app/Moderation.kt
+#: apple/App/Gryt/Moderation.swift
+msgid "until {date}"
+msgstr ""
+
+#. Android, iPhone
+#: android/app/src/main/kotlin/chat/gryt/app/Moderation.kt
+#: apple/App/Gryt/Moderation.swift
+msgid "{count} ban"
+msgid_plural "{count} bans"
+msgstr[0] ""
+msgstr[1] ""
+
+#. Android, iPhone, Everywhere
+#: android/app/src/main/kotlin/chat/gryt/app/Moderation.kt
+#: apple/App/Gryt/Moderation.swift
+#: crates/gryt-core/src/moderation.rs
+msgid "{when} · by {actor}"
 msgstr ""
 
 #. Android, iPhone
@@ -3729,6 +4146,7 @@ msgstr ""
 #. Android, iPhone
 #: android/app/src/main/kotlin/chat/gryt/app/NewMessage.kt
 #: android/app/src/main/kotlin/chat/gryt/app/Staging.kt
+#: apple/App/Gryt/Identity.swift
 #: apple/App/Gryt/NewMessage.swift
 #: apple/App/Gryt/Staging.swift
 msgid "Remove {name}"
@@ -3937,6 +4355,14 @@ msgstr ""
 msgid "Reply"
 msgstr ""
 
+#. Android, iPhone
+#: android/app/src/main/kotlin/chat/gryt/app/Pins.kt
+#: apple/App/Gryt/MessageView.swift
+msgid "Save {count} image"
+msgid_plural "Save {count} images"
+msgstr[0] ""
+msgstr[1] ""
+
 #. Android, iPhone, Desktop
 #: android/app/src/main/kotlin/chat/gryt/app/Pins.kt
 #: apple/App/Gryt/ChannelScreen.swift
@@ -3959,13 +4385,34 @@ msgid "System"
 msgstr ""
 
 #. Android, iPhone
+#: android/app/src/main/kotlin/chat/gryt/app/Pins.kt
+#: apple/App/Gryt/ChannelScreen.swift
+msgid "This deletes the message and the {count} reply in its thread. You can’t undo it."
+msgid_plural "This deletes the message and the {count} replies in its thread. You can’t undo it."
+msgstr[0] ""
+msgstr[1] ""
+
+#. Android, iPhone
+#: android/app/src/main/kotlin/chat/gryt/app/Poll.kt
+#: apple/App/Gryt/PollSheet.swift
+msgid "1 week"
+msgstr ""
+
+#. Android, iPhone
+#: android/app/src/main/kotlin/chat/gryt/app/Poll.kt
+#: apple/App/Gryt/PollSheet.swift
+msgid "2 days"
+msgstr ""
+
+#. Android, iPhone
 #: android/app/src/main/kotlin/chat/gryt/app/Poll.kt
 #: apple/App/Gryt/PollSheet.swift
 msgid "Add a question first."
 msgstr ""
 
-#. Android, Desktop
+#. Android, iPhone, Desktop
 #: android/app/src/main/kotlin/chat/gryt/app/Poll.kt
+#: apple/App/Gryt/PollSheet.swift
 #: crates/gryt-desktop/src/main.rs
 msgid "Add an option"
 msgstr ""
@@ -4004,6 +4451,26 @@ msgstr ""
 msgid "Everyone else sees the results."
 msgstr ""
 
+#. Android, iPhone
+#: android/app/src/main/kotlin/chat/gryt/app/Poll.kt
+#: apple/App/Gryt/PollSheet.swift
+msgid "Move option {number} down"
+msgstr ""
+
+#. Android, iPhone
+#: android/app/src/main/kotlin/chat/gryt/app/Poll.kt
+#: apple/App/Gryt/PollSheet.swift
+msgid "Move option {number} up"
+msgstr ""
+
+#. Android, iPhone, Everywhere
+#: android/app/src/main/kotlin/chat/gryt/app/Poll.kt
+#: apple/App/Gryt/PollSheet.swift
+#: crates/gryt-core/src/invites.rs
+#: crates/gryt-core/src/server_theme.rs
+msgid "Never"
+msgstr ""
+
 #. Android, iPhone, Desktop
 #: android/app/src/main/kotlin/chat/gryt/app/Poll.kt
 #: apple/App/Gryt/PollSheet.swift
@@ -4023,6 +4490,12 @@ msgstr ""
 #: apple/App/Gryt/PollSheet.swift
 #: crates/gryt-desktop/src/poll_dialog.rs
 msgid "Only some roles can answer"
+msgstr ""
+
+#. Android, iPhone
+#: android/app/src/main/kotlin/chat/gryt/app/Poll.kt
+#: apple/App/Gryt/PollSheet.swift
+msgid "Option {number}"
 msgstr ""
 
 #. Android, iPhone, Desktop
@@ -4058,6 +4531,12 @@ msgstr ""
 msgid "Question"
 msgstr ""
 
+#. Android, iPhone
+#: android/app/src/main/kotlin/chat/gryt/app/Poll.kt
+#: apple/App/Gryt/PollSheet.swift
+msgid "Remove option {number}"
+msgstr ""
+
 #. Android, iPhone, Desktop
 #: android/app/src/main/kotlin/chat/gryt/app/Poll.kt
 #: apple/App/Gryt/Poll.swift
@@ -4072,8 +4551,9 @@ msgstr ""
 msgid "Two of the options are the same."
 msgstr ""
 
-#. Android
+#. Android, iPhone
 #: android/app/src/main/kotlin/chat/gryt/app/Poll.kt
+#: apple/App/Gryt/PollSheet.swift
 msgid "What are we playing Friday?"
 msgstr ""
 
@@ -4081,6 +4561,12 @@ msgstr ""
 #: android/app/src/main/kotlin/chat/gryt/app/Push.kt
 #: apple/App/Gryt/GrytApp.swift
 msgid "Get the notifications you'd get with the app open, even when it's closed."
+msgstr ""
+
+#. Android, iPhone
+#: android/app/src/main/kotlin/chat/gryt/app/Push.kt
+#: apple/App/Gryt/GrytApp.swift
+msgid "Notifications from {server}?"
 msgstr ""
 
 #. Android, iPhone, Everywhere
@@ -4100,20 +4586,6 @@ msgstr ""
 #: android/app/src/main/kotlin/chat/gryt/app/Reactions.kt
 msgid "See who reacted"
 msgstr ""
-
-#. Android, iPhone
-#: android/app/src/main/kotlin/chat/gryt/app/Reactions.kt
-#: apple/App/Gryt/Reactions.swift
-msgid "and {count} more"
-msgstr ""
-
-#. Android, iPhone
-#: android/app/src/main/kotlin/chat/gryt/app/Reactions.kt
-#: apple/App/Gryt/Reactions.swift
-msgid "{count} person"
-msgid_plural "{count} people"
-msgstr[0] ""
-msgstr[1] ""
 
 #. Android, iPhone, Phones
 #: android/app/src/main/kotlin/chat/gryt/app/Reactions.kt
@@ -4138,7 +4610,7 @@ msgstr ""
 #. Android, iPhone
 #: android/app/src/main/kotlin/chat/gryt/app/Readme.kt
 #: apple/App/Gryt/Readme.swift
-msgid "Back to #{name}"
+msgid "Back to #{channel}"
 msgstr ""
 
 #. Android, iPhone
@@ -4157,6 +4629,12 @@ msgstr ""
 #: android/app/src/main/kotlin/chat/gryt/app/Readme.kt
 #: apple/App/Gryt/Readme.swift
 msgid "Delete the page"
+msgstr ""
+
+#. Android, iPhone
+#: android/app/src/main/kotlin/chat/gryt/app/Readme.kt
+#: apple/App/Gryt/Readme.swift
+msgid "Delete “{page}”?"
 msgstr ""
 
 #. Android, iPhone
@@ -4327,14 +4805,10 @@ msgstr ""
 #. Android, iPhone
 #: android/app/src/main/kotlin/chat/gryt/app/Readme.kt
 #: apple/App/Gryt/Readme.swift
-msgid "are"
-msgstr ""
-
-#. Android, iPhone
-#: android/app/src/main/kotlin/chat/gryt/app/Readme.kt
-#: apple/App/Gryt/Readme.swift
-msgid "is"
-msgstr ""
+msgid "{names} is editing too"
+msgid_plural "{names} are editing too"
+msgstr[0] ""
+msgstr[1] ""
 
 #. Android, iPhone
 #: android/app/src/main/kotlin/chat/gryt/app/Replies.kt
@@ -4353,13 +4827,13 @@ msgstr ""
 #. Android, iPhone
 #: android/app/src/main/kotlin/chat/gryt/app/Replies.kt
 #: apple/App/Gryt/Replies.swift
-msgid "Replying to {author}"
+msgid "Replying to yourself"
 msgstr ""
 
 #. Android, iPhone
 #: android/app/src/main/kotlin/chat/gryt/app/Replies.kt
 #: apple/App/Gryt/Replies.swift
-msgid "Replying to {author}: {quote}"
+msgid "Replying to {author}"
 msgstr ""
 
 #. Android, iPhone
@@ -4458,6 +4932,29 @@ msgstr ""
 msgid "Channel permissions"
 msgstr ""
 
+#. Android, iPhone, Everywhere
+#: android/app/src/main/kotlin/chat/gryt/app/ServerScreen.kt
+#: apple/App/Gryt/ServerScreen.swift
+#: crates/gryt-core/src/rail_card.rs
+msgid "Connecting"
+msgstr ""
+
+#. Android, iPhone, Everywhere, Desktop
+#: android/app/src/main/kotlin/chat/gryt/app/ServerScreen.kt
+#: android/app/src/main/kotlin/chat/gryt/app/Voice.kt
+#: apple/App/Gryt/ServerScreen.swift
+#: apple/App/Gryt/Voice.swift
+#: crates/gryt-core/src/call_clock.rs
+#: crates/gryt-desktop/src/server_card.rs
+msgid "Connecting…"
+msgstr ""
+
+#. Android, iPhone
+#: android/app/src/main/kotlin/chat/gryt/app/ServerScreen.kt
+#: apple/App/Gryt/ServerScreen.swift
+msgid "Could not join"
+msgstr ""
+
 #. Android, iPhone
 #: android/app/src/main/kotlin/chat/gryt/app/ServerScreen.kt
 #: apple/App/Gryt/ServerScreen.swift
@@ -4532,6 +5029,13 @@ msgstr ""
 msgid "Opening a socket to the server."
 msgstr ""
 
+#. Android, iPhone
+#: android/app/src/main/kotlin/chat/gryt/app/ServerScreen.kt
+#: apple/App/Gryt/ChannelScreen.swift
+#: apple/App/Gryt/ServerScreen.swift
+msgid "Reconnecting…"
+msgstr ""
+
 #. Android, Desktop
 #: android/app/src/main/kotlin/chat/gryt/app/ServerScreen.kt
 #: crates/gryt-desktop/src/server_card.rs
@@ -4590,9 +5094,11 @@ msgstr ""
 msgid "Who’s about"
 msgstr ""
 
-#. Android
+#. Android, iPhone, Desktop
 #: android/app/src/main/kotlin/chat/gryt/app/ServerScreen.kt
-msgid "{here} online"
+#: apple/App/Gryt/ServerScreen.swift
+#: crates/gryt-desktop/src/phone_size.rs
+msgid "{count} online"
 msgstr ""
 
 #. Android, iPhone, Desktop
@@ -4728,6 +5234,12 @@ msgstr ""
 #: android/app/src/main/kotlin/chat/gryt/app/Servers.kt
 #: apple/App/Gryt/Servers.swift
 msgid "Link copied"
+msgstr ""
+
+#. Android, iPhone
+#: android/app/src/main/kotlin/chat/gryt/app/Servers.kt
+#: apple/App/Gryt/Servers.swift
+msgid "Link {device}"
 msgstr ""
 
 #. Android, iPhone
@@ -4983,6 +5495,12 @@ msgstr ""
 #. Android, iPhone
 #: android/app/src/main/kotlin/chat/gryt/app/Sheets.kt
 #: apple/App/Gryt/Sheets.swift
+msgid "It goes off your list. You will need an invite to come back, unless the server lets anyone join."
+msgstr ""
+
+#. Android, iPhone
+#: android/app/src/main/kotlin/chat/gryt/app/Sheets.kt
+#: apple/App/Gryt/Sheets.swift
 msgid "It’s just me keeping it running, so some things are still a bit rough around the edges. If something breaks, please tell me. There’s a Give feedback button in settings."
 msgstr ""
 
@@ -4998,8 +5516,9 @@ msgstr ""
 msgid "Leave {name}"
 msgstr ""
 
-#. Android
+#. Android, iPhone
 #: android/app/src/main/kotlin/chat/gryt/app/Sheets.kt
+#: apple/App/Gryt/Sheets.swift
 msgid "Leave {name}?"
 msgstr ""
 
@@ -5057,12 +5576,7 @@ msgstr ""
 #. Android, iPhone
 #: android/app/src/main/kotlin/chat/gryt/app/Sheets.kt
 #: apple/App/Gryt/Sheets.swift
-msgid "{addr} · already added"
-msgstr ""
-
-#. Android
-#: android/app/src/main/kotlin/chat/gryt/app/Sheets.kt
-msgid "{host}\n\nIt goes off your list. You will need an invite to come back, unless the server lets anyone join."
+msgid "{address} · already added"
 msgstr ""
 
 #. Android, iPhone
@@ -5082,7 +5596,13 @@ msgstr ""
 #. Android, iPhone
 #: android/app/src/main/kotlin/chat/gryt/app/ThemeEditor.kt
 #: apple/App/Gryt/ThemeEditor.swift
-msgid "Editing the {appearance} half of {name}. A change here saves right away."
+msgid "Editing the dark half of {name}. A change here saves right away."
+msgstr ""
+
+#. Android, iPhone
+#: android/app/src/main/kotlin/chat/gryt/app/ThemeEditor.kt
+#: apple/App/Gryt/ThemeEditor.swift
+msgid "Editing the light half of {name}. A change here saves right away."
 msgstr ""
 
 #. Android, iPhone
@@ -5107,6 +5627,24 @@ msgstr ""
 #: android/app/src/main/kotlin/chat/gryt/app/ThemeEditor.kt
 #: apple/App/Gryt/ThemeEditor.swift
 msgid "{label}, colour picker"
+msgstr ""
+
+#. Android, iPhone
+#: android/app/src/main/kotlin/chat/gryt/app/ThemeMaker.kt
+#: apple/App/Gryt/ThemeMaker.swift
+msgid "Choose the dark picture"
+msgstr ""
+
+#. Android, iPhone
+#: android/app/src/main/kotlin/chat/gryt/app/ThemeMaker.kt
+#: apple/App/Gryt/ThemeMaker.swift
+msgid "Choose the light picture"
+msgstr ""
+
+#. Android, iPhone
+#: android/app/src/main/kotlin/chat/gryt/app/ThemeMaker.kt
+#: apple/App/Gryt/ThemeMaker.swift
+msgid "Colour {number}"
 msgstr ""
 
 #. Android, iPhone, Desktop
@@ -5217,8 +5755,9 @@ msgstr ""
 msgid "Delete {name}"
 msgstr ""
 
-#. Android, Everywhere, Phones
+#. Android, iPhone, Everywhere, Phones
 #: android/app/src/main/kotlin/chat/gryt/app/Themes.kt
+#: apple/App/Gryt/Themes.swift
 #: crates/gryt-core/src/hosted_servers.rs
 #: crates/gryt-core/src/theme/library.rs
 #: crates/gryt-ffi/src/folders.rs
@@ -5306,18 +5845,6 @@ msgstr ""
 msgid "Yours"
 msgstr ""
 
-#. Android, iPhone
-#: android/app/src/main/kotlin/chat/gryt/app/Threads.kt
-#: apple/App/Gryt/Threads.swift
-msgid " · Closed"
-msgstr ""
-
-#. Android, iPhone
-#: android/app/src/main/kotlin/chat/gryt/app/Threads.kt
-#: apple/App/Gryt/Threads.swift
-msgid " · Solved"
-msgstr ""
-
 #. Android, iPhone, Desktop
 #: android/app/src/main/kotlin/chat/gryt/app/Threads.kt
 #: apple/App/Gryt/Threads.swift
@@ -5335,6 +5862,12 @@ msgstr ""
 #: android/app/src/main/kotlin/chat/gryt/app/Threads.kt
 #: apple/App/Gryt/Threads.swift
 msgid "Did the last reply answer it?"
+msgstr ""
+
+#. Android, iPhone
+#: android/app/src/main/kotlin/chat/gryt/app/Threads.kt
+#: apple/App/Gryt/Threads.swift
+msgid "Did {name}’s reply answer it?"
 msgstr ""
 
 #. Android, iPhone, Desktop
@@ -5379,7 +5912,7 @@ msgstr ""
 #. Android, iPhone
 #: android/app/src/main/kotlin/chat/gryt/app/Threads.kt
 #: apple/App/Gryt/Threads.swift
-msgid "Open thread ({replies})"
+msgid "Open thread ({count})"
 msgstr ""
 
 #. Android, iPhone, Desktop
@@ -5421,6 +5954,12 @@ msgstr ""
 msgid "Thread"
 msgstr ""
 
+#. Android, iPhone
+#: android/app/src/main/kotlin/chat/gryt/app/Threads.kt
+#: apple/App/Gryt/Threads.swift
+msgid "Thread in #{channel}"
+msgstr ""
+
 #. Android, iPhone, Desktop
 #: android/app/src/main/kotlin/chat/gryt/app/Threads.kt
 #: apple/App/Gryt/Threads.swift
@@ -5428,11 +5967,37 @@ msgstr ""
 msgid "View thread"
 msgstr ""
 
+#. Android, iPhone
+#: android/app/src/main/kotlin/chat/gryt/app/Threads.kt
+#: apple/App/Gryt/Threads.swift
+msgid "{count} naming you"
+msgstr ""
+
+#. Android, iPhone
+#: android/app/src/main/kotlin/chat/gryt/app/Threads.kt
+#: apple/App/Gryt/Threads.swift
+msgid "{count} new"
+msgstr ""
+
+#. Android, iPhone
+#: android/app/src/main/kotlin/chat/gryt/app/Threads.kt
+#: apple/App/Gryt/Threads.swift
+msgid "{count} reply"
+msgid_plural "{count} replies"
+msgstr[0] ""
+msgstr[1] ""
+
 #. Android, iPhone, Everywhere
 #: android/app/src/main/kotlin/chat/gryt/app/Tour.kt
 #: apple/App/Gryt/TourOverlay.swift
 #: crates/gryt-core/src/tour.rs
 msgid "Skip"
+msgstr ""
+
+#. Android, iPhone
+#: android/app/src/main/kotlin/chat/gryt/app/TwitchCard.kt
+#: apple/App/Gryt/TwitchCard.swift
+msgid "LIVE"
 msgstr ""
 
 #. Android, iPhone
@@ -5445,6 +6010,26 @@ msgstr ""
 #: android/app/src/main/kotlin/chat/gryt/app/TwoPane.kt
 #: apple/App/Gryt/TwoPane.swift
 msgid "No channels to read here yet."
+msgstr ""
+
+#. Android, iPhone
+#: android/app/src/main/kotlin/chat/gryt/app/TwoPane.kt
+#: apple/App/Gryt/Threads.swift
+msgid "{count} mention"
+msgid_plural "{count} mentions"
+msgstr[0] ""
+msgstr[1] ""
+
+#. Android, iPhone
+#: android/app/src/main/kotlin/chat/gryt/app/TwoPane.kt
+#: apple/App/Gryt/Threads.swift
+msgid "{count} unread"
+msgstr ""
+
+#. Android, iPhone
+#: android/app/src/main/kotlin/chat/gryt/app/Voice.kt
+#: apple/App/Gryt/Voice.swift
+msgid "Asking the server…"
 msgstr ""
 
 #. Android
@@ -5521,6 +6106,13 @@ msgstr ""
 #: android/app/src/main/kotlin/chat/gryt/app/Voice.kt
 #: apple/App/Gryt/Voice.swift
 msgid "Opens it fullscreen"
+msgstr ""
+
+#. Android, Everywhere
+#: android/app/src/main/kotlin/chat/gryt/app/Voice.kt
+#: crates/gryt-core/src/storage.rs
+#: crates/gryt-core/src/whats_new.rs
+msgid "Other"
 msgstr ""
 
 #. Android
@@ -5637,9 +6229,10 @@ msgstr ""
 msgid "You are server muted by an admin."
 msgstr ""
 
-#. Android
+#. Android, iPhone
 #: android/app/src/main/kotlin/chat/gryt/app/Voice.kt
-msgid "{from_name} is calling"
+#: apple/App/Gryt/Voice.swift
+msgid "{name} is calling"
 msgstr ""
 
 #. Android, iPhone, Desktop
@@ -5649,6 +6242,26 @@ msgstr ""
 #: crates/gryt-desktop/src/discord_import.rs
 #: crates/gryt-desktop/src/media_player.rs
 msgid "Pause"
+msgstr ""
+
+#. Android, iPhone
+#: android/app/src/main/kotlin/chat/gryt/app/VoiceNotes.kt
+#: apple/App/Gryt/VoiceNotes.swift
+msgid "Play voice message, {time}"
+msgstr ""
+
+#. Android, iPhone, Desktop
+#: android/app/src/main/kotlin/chat/gryt/app/VoiceNotes.kt
+#: apple/App/Gryt/VoiceNotes.swift
+#: crates/gryt-desktop/src/voice_recorder.rs
+msgid "Recorded, {time}"
+msgstr ""
+
+#. Android, iPhone, Desktop
+#: android/app/src/main/kotlin/chat/gryt/app/VoiceNotes.kt
+#: apple/App/Gryt/VoiceNotes.swift
+#: crates/gryt-desktop/src/voice_recorder.rs
+msgid "Recording, {time}"
 msgstr ""
 
 #. Android, iPhone, Desktop
@@ -5785,6 +6398,14 @@ msgstr ""
 #. Android, iPhone, Desktop
 #: android/app/src/main/kotlin/chat/gryt/app/You.kt
 #: apple/App/Gryt/You.swift
+#: crates/gryt-desktop/src/language.rs
+#: crates/gryt-desktop/src/noise_model.rs
+msgid "Couldn't download it. Check your connection and try again."
+msgstr ""
+
+#. Android, iPhone, Desktop
+#: android/app/src/main/kotlin/chat/gryt/app/You.kt
+#: apple/App/Gryt/You.swift
 #: crates/gryt-desktop/src/server_theme_ui.rs
 #: crates/gryt-desktop/src/theme_editor.rs
 msgid "Dark"
@@ -5801,6 +6422,14 @@ msgstr ""
 #: android/app/src/main/kotlin/chat/gryt/app/You.kt
 #: apple/App/Gryt/You.swift
 msgid "Documentation"
+msgstr ""
+
+#. Android, iPhone, Everywhere, Desktop
+#: android/app/src/main/kotlin/chat/gryt/app/You.kt
+#: apple/App/Gryt/You.swift
+#: crates/gryt-core/src/update_toast.rs
+#: crates/gryt-desktop/src/language.rs
+msgid "Downloading…"
 msgstr ""
 
 #. Android, iPhone, Everywhere, Desktop
@@ -5845,11 +6474,6 @@ msgstr ""
 #: crates/gryt-core/src/member_facts.rs
 #: crates/gryt-desktop/src/user_settings.rs
 msgid "Gryt account"
-msgstr ""
-
-#. Android
-#: android/app/src/main/kotlin/chat/gryt/app/You.kt
-msgid "Gryt {version_name} ({long_version_code}) · Android {release}"
 msgstr ""
 
 #. Android, iPhone
@@ -6105,6 +6729,13 @@ msgstr ""
 msgid "Your messages"
 msgstr ""
 
+#. Android, iPhone, Desktop
+#: android/app/src/main/kotlin/chat/gryt/app/You.kt
+#: apple/App/Gryt/You.swift
+#: crates/gryt-desktop/src/you.rs
+msgid "on {name}"
+msgstr ""
+
 #. Android, iPhone
 #: android/app/src/main/kotlin/chat/gryt/app/You.kt
 #: apple/App/Gryt/You.swift
@@ -6165,12 +6796,6 @@ msgstr ""
 
 #. iPhone
 #: apple/App/Gryt/ChannelScreen.swift
-#: apple/App/Gryt/ServerScreen.swift
-msgid "Reconnecting…"
-msgstr ""
-
-#. iPhone
-#: apple/App/Gryt/ChannelScreen.swift
 msgid "Some draft attachments are no longer available."
 msgstr ""
 
@@ -6206,11 +6831,6 @@ msgstr ""
 msgid "{name} isn’t connected"
 msgstr ""
 
-#. iPhone
-#: apple/App/Gryt/ComposerField.swift
-msgid "Bold"
-msgstr ""
-
 #. iPhone, Everywhere
 #: apple/App/Gryt/ComposerField.swift
 #: crates/gryt-core/src/format_bar.rs
@@ -6240,21 +6860,10 @@ msgstr ""
 msgid "Heading 3"
 msgstr ""
 
-#. iPhone
-#: apple/App/Gryt/ComposerField.swift
-msgid "Italic"
-msgstr ""
-
 #. iPhone, Everywhere
 #: apple/App/Gryt/ComposerField.swift
 #: crates/gryt-core/src/format_bar.rs
 msgid "Numbered list"
-msgstr ""
-
-#. iPhone, Everywhere
-#: apple/App/Gryt/ComposerField.swift
-#: crates/gryt-core/src/format_bar.rs
-msgid "Quote"
 msgstr ""
 
 #. iPhone
@@ -6262,54 +6871,10 @@ msgstr ""
 msgid "Strikethrough"
 msgstr ""
 
-#. iPhone
-#: apple/App/Gryt/ComposerField.swift
-msgid "Tap again to mention {sigil}{name}"
-msgstr ""
-
-#. iPhone
-#: apple/App/Gryt/DiscordImport.swift
-msgid "Bring your Discord chat with {peer_name} over. Gryt doesn’t log in to Discord: you ask Discord for a copy of your data, and this phone reads it."
-msgstr ""
-
-#. iPhone
-#: apple/App/Gryt/DiscordImport.swift
-msgid "Only your side is in your package. {peer_name} sees yours come in, tagged Discord, and can add theirs from their own package."
-msgstr ""
-
-#. iPhone
-#: apple/App/Gryt/DmActions.swift
-msgid "a message"
-msgstr ""
-
-#. iPhone, Everywhere
-#: apple/App/Gryt/DmInfo.swift
-#: crates/gryt-core/src/discord_import.rs
-msgid "{by} is bringing your Discord chat over"
-msgstr ""
-
 #. iPhone, Desktop
 #: apple/App/Gryt/Friends.swift
 #: crates/gryt-desktop/src/user_settings.rs
 msgid "Unblock {name}"
-msgstr ""
-
-#. iPhone
-#: apple/App/Gryt/GrytApp.swift
-msgid "Messages, {waiting} unread"
-msgstr ""
-
-#. iPhone
-#: apple/App/Gryt/GrytApp.swift
-msgid "Notifications, {unseen} new"
-msgstr ""
-
-#. iPhone, Everywhere, Desktop
-#: apple/App/Gryt/GrytApp.swift
-#: crates/gryt-core/src/bug_report.rs
-#: crates/gryt-core/src/hosted_servers.rs
-#: crates/gryt-desktop/src/phone_size.rs
-msgid "Server"
 msgstr ""
 
 #. iPhone
@@ -6320,23 +6885,6 @@ msgstr ""
 #. iPhone
 #: apple/App/Gryt/Identity.swift
 msgid "Your twenty-four words, separated by spaces"
-msgstr ""
-
-#. iPhone
-#: apple/App/Gryt/MessageView.swift
-msgid "{time} · Discord"
-msgstr ""
-
-#. iPhone
-#: apple/App/Gryt/Moderation.swift
-msgid "{when} · by {by}"
-msgstr ""
-
-#. iPhone, Everywhere
-#: apple/App/Gryt/PollSheet.swift
-#: crates/gryt-core/src/invites.rs
-#: crates/gryt-core/src/server_theme.rs
-msgid "Never"
 msgstr ""
 
 #. iPhone
@@ -6352,30 +6900,6 @@ msgstr ""
 #. iPhone
 #: apple/App/Gryt/Readme.swift
 msgid "Kind of page"
-msgstr ""
-
-#. iPhone
-#: apple/App/Gryt/Replies.swift
-msgid "Replying to yourself"
-msgstr ""
-
-#. iPhone, Everywhere
-#: apple/App/Gryt/ServerScreen.swift
-#: crates/gryt-core/src/rail_card.rs
-msgid "Connecting"
-msgstr ""
-
-#. iPhone, Everywhere, Desktop
-#: apple/App/Gryt/ServerScreen.swift
-#: apple/App/Gryt/Voice.swift
-#: crates/gryt-core/src/call_clock.rs
-#: crates/gryt-desktop/src/server_card.rs
-msgid "Connecting…"
-msgstr ""
-
-#. iPhone
-#: apple/App/Gryt/ServerScreen.swift
-msgid "Could not join"
 msgstr ""
 
 #. iPhone
@@ -6395,12 +6919,12 @@ msgstr ""
 
 #. iPhone
 #: apple/App/Gryt/ServerScreen.swift
-msgid "{name}. Server menu"
+msgid "{name}, folder"
 msgstr ""
 
 #. iPhone
 #: apple/App/Gryt/ServerScreen.swift
-msgid "{online} online"
+msgid "{name}. Server menu"
 msgstr ""
 
 #. iPhone
@@ -6416,6 +6940,11 @@ msgstr ""
 #. iPhone
 #: apple/App/Gryt/Servers.swift
 msgid "Gryt couldn’t restore from those words."
+msgstr ""
+
+#. iPhone
+#: apple/App/Gryt/Servers.swift
+msgid "Gryt couldn’t start a connection."
 msgstr ""
 
 #. iPhone
@@ -6444,21 +6973,6 @@ msgid "Local network access is off, so nothing here can be found. Turn it on in 
 msgstr ""
 
 #. iPhone
-#: apple/App/Gryt/Terms.swift
-msgid "Please agree to the Terms of Use and the Community Guidelines."
-msgstr ""
-
-#. iPhone
-#: apple/App/Gryt/Terms.swift
-msgid "Please agree to the [Terms of Use](https://gryt.chat/terms) and the [Community Guidelines](https://gryt.chat/community-guidelines)."
-msgstr ""
-
-#. iPhone
-#: apple/App/Gryt/Voice.swift
-msgid "Asking the server…"
-msgstr ""
-
-#. iPhone
 #: apple/App/Gryt/Voice.swift
 msgid "Hold for mute, deafen and leave"
 msgstr ""
@@ -6476,7 +6990,17 @@ msgstr ""
 
 #. iPhone
 #: apple/App/Gryt/Voice.swift
-msgid "{caller} is calling"
+msgid "deafened"
+msgstr ""
+
+#. iPhone
+#: apple/App/Gryt/Voice.swift
+msgid "muted"
+msgstr ""
+
+#. iPhone
+#: apple/App/Gryt/Voice.swift
+msgid "speaking"
 msgstr ""
 
 #. Everywhere
@@ -7741,6 +8265,16 @@ msgid "Your older messages aren’t on this device yet. Open Gryt on one that ha
 msgstr ""
 
 #. Everywhere
+#: crates/gryt-core/src/chat_view.rs
+msgid "{who} to a message"
+msgstr ""
+
+#. Everywhere
+#: crates/gryt-core/src/chat_view.rs
+msgid "{who} to you"
+msgstr ""
+
+#. Everywhere
 #: crates/gryt-core/src/claim_outcome.rs
 msgid "Moved the guest to your account."
 msgstr ""
@@ -7866,11 +8400,6 @@ msgstr ""
 #. Everywhere
 #: crates/gryt-core/src/cloud.rs
 msgid "{server} was closed by its owner"
-msgstr ""
-
-#. Everywhere
-#: crates/gryt-core/src/confirm_phrase.rs
-msgid "Type {phrase} to confirm"
 msgstr ""
 
 #. Everywhere
@@ -8461,6 +8990,11 @@ msgstr ""
 #. Everywhere
 #: crates/gryt-core/src/discord_import.rs
 msgid "the day the email comes"
+msgstr ""
+
+#. Everywhere
+#: crates/gryt-core/src/discord_import.rs
+msgid "{by} is bringing your Discord chat over"
 msgstr ""
 
 #. Everywhere, Desktop
@@ -10645,11 +11179,6 @@ msgstr ""
 #: crates/gryt-core/src/moderation.rs
 #: crates/gryt-core/src/server_overview.rs
 msgid "Who can join"
-msgstr ""
-
-#. Everywhere
-#: crates/gryt-core/src/moderation.rs
-msgid "{when} · by {actor}"
 msgstr ""
 
 #. Everywhere
@@ -13825,12 +14354,6 @@ msgstr ""
 msgid "Older than"
 msgstr ""
 
-#. Everywhere
-#: crates/gryt-core/src/storage.rs
-#: crates/gryt-core/src/whats_new.rs
-msgid "Other"
-msgstr ""
-
 #. Everywhere, Desktop
 #: crates/gryt-core/src/storage.rs
 #: crates/gryt-core/src/theme/editor.rs
@@ -14402,11 +14925,6 @@ msgstr ""
 #. Everywhere
 #: crates/gryt-core/src/update_toast.rs
 msgid "Download failed · "
-msgstr ""
-
-#. Everywhere
-#: crates/gryt-core/src/update_toast.rs
-msgid "Downloading…"
 msgstr ""
 
 #. Everywhere
@@ -15767,15 +16285,6 @@ msgstr ""
 msgid "Compressor is active — dynamic peaks will be tamed"
 msgstr ""
 
-#. Desktop, Phones
-#: crates/gryt-desktop/src/audio_settings.rs
-#: crates/gryt-desktop/src/dm_theme_sheet.rs
-#: crates/gryt-desktop/src/theme_editor.rs
-#: crates/gryt-ffi/src/dm_theme.rs
-#: crates/gryt-ffi/src/scope.rs
-msgid "Custom"
-msgstr ""
-
 #. Desktop
 #: crates/gryt-desktop/src/audio_settings.rs
 msgid "Devices"
@@ -16458,12 +16967,6 @@ msgstr ""
 
 #. Desktop
 #: crates/gryt-desktop/src/chat.rs
-#: crates/gryt-desktop/src/chat/bubbles.rs
-msgid "pinned"
-msgstr ""
-
-#. Desktop
-#: crates/gryt-desktop/src/chat.rs
 msgid "press Escape to cancel"
 msgstr ""
 
@@ -16499,11 +17002,6 @@ msgstr ""
 #. Desktop
 #: crates/gryt-desktop/src/chat.rs
 msgid " · Deleted"
-msgstr ""
-
-#. Desktop
-#: crates/gryt-desktop/src/chat/bubbles.rs
-msgid "edited"
 msgstr ""
 
 #. Desktop
@@ -17397,22 +17895,7 @@ msgstr ""
 
 #. Desktop
 #: crates/gryt-desktop/src/group_dm.rs
-msgid "{who} changed their key"
-msgstr ""
-
-#. Desktop
-#: crates/gryt-desktop/src/group_dm.rs
-msgid "{who} has not published a key"
-msgstr ""
-
-#. Desktop
-#: crates/gryt-desktop/src/group_dm.rs
 msgid "{who} has the same key as another member here"
-msgstr ""
-
-#. Desktop
-#: crates/gryt-desktop/src/group_dm.rs
-msgid "{who}'s key did not check out"
 msgstr ""
 
 #. Desktop
@@ -18123,11 +18606,6 @@ msgstr ""
 
 #. Desktop
 #: crates/gryt-desktop/src/noise_model.rs
-msgid "Couldn't download it. Check your connection and try again."
-msgstr ""
-
-#. Desktop
-#: crates/gryt-desktop/src/noise_model.rs
 msgid "Install ({mb} MB)"
 msgstr ""
 
@@ -18366,21 +18844,6 @@ msgstr ""
 #. Desktop
 #: crates/gryt-desktop/src/panels.rs
 msgid "Voice settings"
-msgstr ""
-
-#. Desktop
-#: crates/gryt-desktop/src/phone_size.rs
-msgid "Messages, {count} unread"
-msgstr ""
-
-#. Desktop
-#: crates/gryt-desktop/src/phone_size.rs
-msgid "Notifications, {count} new"
-msgstr ""
-
-#. Desktop
-#: crates/gryt-desktop/src/phone_size.rs
-msgid "{count} online"
 msgstr ""
 
 #. Desktop
@@ -19976,16 +20439,6 @@ msgstr ""
 
 #. Desktop
 #: crates/gryt-desktop/src/voice_recorder.rs
-msgid "Recorded, {time}"
-msgstr ""
-
-#. Desktop
-#: crates/gryt-desktop/src/voice_recorder.rs
-msgid "Recording, {time}"
-msgstr ""
-
-#. Desktop
-#: crates/gryt-desktop/src/voice_recorder.rs
 msgid "You’re in a call. Hang up to record a voice message."
 msgstr ""
 
@@ -20112,11 +20565,6 @@ msgstr ""
 #. Desktop
 #: crates/gryt-desktop/src/whats_new.rs
 msgid "Couldn’t load what’s new. Try again in a moment."
-msgstr ""
-
-#. Desktop
-#: crates/gryt-desktop/src/you.rs
-msgid "on {name}"
 msgstr ""
 
 #. Phones

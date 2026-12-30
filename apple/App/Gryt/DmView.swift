@@ -70,7 +70,7 @@ struct DmPins: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .accessibilityLabel("Pinned: \(shown.text)")
+        .accessibilityLabel(trf("Pinned: {message}", ["message": shown.text]))
         .onChange(of: pins.count) { at = 0 }
     }
 }
@@ -147,7 +147,7 @@ struct BubbleRow: View {
 
     var body: some View {
         let right = mine && shell.ownSide == "right"
-        let marks = [pinned ? "pinned" : nil, message.edited == true ? "edited" : nil].compactMap { $0 }
+        let marks = [pinned ? tr("pinned") : nil, message.edited == true ? tr("edited") : nil].compactMap { $0 }
         let reacted = message.reactions?.isEmpty == false
         HStack(alignment: .bottom, spacing: 12) {
             if !right {
@@ -275,7 +275,7 @@ struct DmComposer: View {
                         .padding(.leading, 5).padding(.bottom, 4.5)
                         .accessibilityLabel(tr("Add a picture or a file"))
                     }
-                    ComposerField(text: $draft, selection: $selection, focused: $focused, label: trf("Message {title}", ["title": conversation.title]), size: 17, connection: connection)
+                    ComposerField(text: $draft, selection: $selection, focused: $focused, label: trf("Message {name}", ["name": conversation.title]), size: 17, connection: connection)
                         .overlay(alignment: .leading) {
                             if draft.isEmpty { Text(label).font(Theme.font(17)).foregroundStyle(Theme.muted).allowsHitTesting(false).accessibilityHidden(true) }
                         }
@@ -351,7 +351,7 @@ struct DmComposer: View {
         }
         .onChange(of: phase) { _, now in if now == .background { recorder?.stop() } }
         .onDisappear { recorder?.stop() }
-        .sheet(isPresented: $choosingEmoji) { EmojiPicker(connection: connection, title: tr("Emoji")) { insert($0) } }
+        .sheet(isPresented: $choosingEmoji) { EmojiPicker(connection: connection, title: msg("Emoji")) { insert($0) } }
     }
 
     private func small(_ icon: Icon) -> some View { IconView(icon, size: 24).frame(width: 40, height: 43).contentShape(Rectangle()) }

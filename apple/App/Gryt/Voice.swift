@@ -258,7 +258,7 @@ private struct CallTile: View {
         .sheet(isPresented: $louder) { VolumeSheet(connection: connection, person: person) }
         .accessibilityElement(children: .ignore)
         .accessibilityActions { if !mine { Button(tr("Volume"), action: open) } }
-        .accessibilityLabel([person.name, person.speaking ? "speaking" : nil, person.deafened ? "deafened" : person.muted ? "muted" : nil].compactMap { $0 }.joined(separator: ", "))
+        .accessibilityLabel([person.name, person.speaking ? tr("speaking") : nil, person.deafened ? tr("deafened") : person.muted ? tr("muted") : nil].compactMap { $0 }.joined(separator: ", "))
     }
 
     private func open() {
@@ -447,7 +447,7 @@ struct IncomingCallCard: View {
                 Avatar(size: 40, picture: connection.picture(of: ring.from.id))
                 VStack(alignment: .leading, spacing: 1) {
                     Text(connection.title(of: ring.conversationId, or: caller)).font(Theme.font(17, 600)).foregroundStyle(Theme.text).lineLimit(1)
-                    Text(trf("{caller} is calling", ["caller": caller])).font(Theme.font(13)).foregroundStyle(Theme.muted).lineLimit(1)
+                    Text(trf("{name} is calling", ["name": caller])).font(Theme.font(13)).foregroundStyle(Theme.muted).lineLimit(1)
                 }
                 Spacer(minLength: 0)
             }

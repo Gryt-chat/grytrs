@@ -37,12 +37,12 @@ struct YouScreen: View {
                     }
                     YouGroup(tr("Messages")) {
                         ForEach(MessageStyle.layouts, id: \.value) { option in
-                            ChoiceRow(label: option.label, hint: option.hint, chosen: shell.messageLayout == option.value, preview: AnyView(MessageStylePreview(layout: option.value, side: shell.ownSide))) { shell.messageLayout = option.value }
+                            ChoiceRow(label: tr(option.label), hint: tr(option.hint), chosen: shell.messageLayout == option.value, preview: AnyView(MessageStylePreview(layout: option.value, side: shell.ownSide))) { shell.messageLayout = option.value }
                         }
                     }
                     YouGroup(tr("Your messages")) {
                         ForEach(MessageStyle.sides, id: \.value) { option in
-                            ChoiceRow(label: option.label, hint: option.hint, chosen: shell.ownSide == option.value, preview: AnyView(MessageStylePreview(layout: shell.messageLayout, side: option.value))) { shell.ownSide = option.value }
+                            ChoiceRow(label: tr(option.label), hint: tr(option.hint), chosen: shell.ownSide == option.value, preview: AnyView(MessageStylePreview(layout: shell.messageLayout, side: option.value))) { shell.ownSide = option.value }
                         }
                     }
                     YouGroup(tr("Notifications")) {
@@ -55,15 +55,15 @@ struct YouScreen: View {
                     }
                     YouGroup(tr("Appearance")) {
                         ForEach(Appearance.options, id: \.value) { option in
-                            ChoiceRow(label: option.label, hint: option.hint, chosen: shell.appearance == option.value) { shell.appearance = option.value }
+                            ChoiceRow(label: tr(option.label), hint: tr(option.hint), chosen: shell.appearance == option.value) { shell.appearance = option.value }
                         }
                     }
                     LanguageChoice()
                     YouGroup(tr("Emoji style")) {
                         ForEach(EmojiChoice.all, id: \.on) { option in
-                            ChoiceRow(label: option.label, hint: option.hint, chosen: GrytEmoji.shared.on == option.on, preview: AnyView(EmojiChoicePreview(gryt: option.on))) { GrytEmoji.shared.on = option.on }
+                            ChoiceRow(label: tr(option.label), hint: tr(option.hint), chosen: GrytEmoji.shared.on == option.on, preview: AnyView(EmojiChoicePreview(gryt: option.on))) { GrytEmoji.shared.on = option.on }
                         }
-                        Text(GrytEmoji.credit).font(Theme.font(12)).foregroundStyle(Theme.muted).frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 16).padding(.top, 4).padding(.bottom, 12)
+                        Text(tr(GrytEmoji.credit)).font(Theme.font(12)).foregroundStyle(Theme.muted).frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 16).padding(.top, 4).padding(.bottom, 12)
                     }
                     YouGroup(tr("Theme")) {
                         YouRow(.paletteFill, tr("Theme"), detail: shell.themeName) { shell.youPath.append(.theme) }
@@ -185,7 +185,7 @@ private struct CardHeader: View {
     }
 
     private var servers: String {
-        shell.server.map { "on \($0.name)" } ?? tr("On this device")
+        shell.server.map { trf("on {name}", ["name": $0.name]) } ?? tr("On this device")
     }
 }
 
@@ -255,11 +255,19 @@ private struct LinkRow: View {
 private struct LanguageChoice: View {
     @Environment(Shell.self) private var shell
 
+    private var state: String? {
+        switch shell.languageGetting {
+        case "now": tr("Downloading…")
+        case "failed": tr("Couldn't download it. Check your connection and try again.")
+        default: nil
+        }
+    }
+
     var body: some View {
         if Lang.languages.count > 1 {
             YouGroup(tr("Language")) {
                 ForEach([Language(code: "system", name: tr("System"))] + Lang.languages, id: \.code) { option in
-                    ChoiceRow(label: option.name, hint: nil, chosen: shell.language == option.code) { shell.language = option.code }
+                    ChoiceRow(label: option.name, hint: shell.language == option.code ? state : nil, chosen: shell.language == option.code) { shell.language = option.code }
                 }
             }
         }

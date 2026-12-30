@@ -16,7 +16,7 @@ struct ThemeEditorScreen: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
                     if let editor = shell.themeEditor {
-                        Text(trf("Editing the {appearance} half of {name}. A change here saves right away.", ["appearance": editor.appearance, "name": editor.name]))
+                        Text(editor.appearance == "dark" ? trf("Editing the dark half of {name}. A change here saves right away.", ["name": editor.name]) : trf("Editing the light half of {name}. A change here saves right away.", ["name": editor.name]))
                             .font(Theme.font(15)).foregroundStyle(Theme.muted).lineSpacing(4)
                         ForEach(editor.groups, id: \.title) { group in
                             VStack(alignment: .leading, spacing: 8) {

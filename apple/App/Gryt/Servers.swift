@@ -254,7 +254,7 @@ final class ServerConnection {
 
     func start() {
         guard let session = try? GrytSession(storage: .app) else {
-            status = .error(code: nil, message: "Gryt couldn’t start a connection.")
+            status = .error(code: nil, message: tr("Gryt couldn’t start a connection."))
             return
         }
         self.session = session
@@ -648,7 +648,7 @@ final class ServerConnection {
             ringing = nil
             onRingEnded(r.conversationId, nil)
         }
-        if status != .ready || gaveUp { status = .error(code: nil, message: unreachable) }
+        if status != .ready || gaveUp { status = .error(code: nil, message: tr(unreachable)) }
     }
 
     private func callFailed(_ message: String) {
@@ -1087,6 +1087,8 @@ final class Shell {
     }
     var appearance: String { didSet { UserDefaults.standard.set(appearance, forKey: "gryt.appearance") } }
     var language: String { didSet { UserDefaults.standard.set(language, forKey: "gryt.language"); speak() } }
+    private(set) var languageGetting: String?
+    private(set) var languageCame = 0
     let micCheck = MicCheck()
     var messageLayout: String { didSet { UserDefaults.standard.set(messageLayout, forKey: "gryt.messageLayout") } }
     var ownSide: String { didSet { UserDefaults.standard.set(ownSide, forKey: "gryt.ownSide") } }
@@ -1299,11 +1301,14 @@ final class Shell {
     }
 
     private func speak() {
+        AppGroup.defaults?.set(language, forKey: "gryt.language")
         #if DEBUG
-        Lang.set(language, unfinished: true)
+        let changed = Lang.set(language, unfinished: true)
         #else
-        Lang.set(language)
+        let changed = Lang.set(language)
         #endif
+        if changed { languageCame += 1 }
+        languageGetting = Lang.getting
     }
 
     private func startYou() {
@@ -1317,13 +1322,14 @@ final class Shell {
         try? session.send(.account)
         try? session.send(.notifyPrefs)
         askInbox()
-        try? session.send(.themeStore(dir: URL.cachesDirectory.appending(path: "themes").path, previews: Bundle.main.path(forResource: "thumbs", ofType: nil)))
+        try? session.send(.themeStore(dir: AppGroup.themes.path, previews: Bundle.main.path(forResource: "thumbs", ofType: nil)))
         try? session.send(.theme(id: themeId))
         try? session.send(.themePresets)
     }
 
     private func applyYou(_ event: Event) {
         switch event {
+        case .language: speak()
         case let .profile(name): named(name)
         case let .reportForm(form): reportForm = form
         case let .reportSent(error): reportResult = ReportResult(error: error)
@@ -1526,7 +1532,7 @@ final class Shell {
         guard match else { try? pairing?.send(.approveStop(reason: "mismatch")); return }
         approving = true
         let session = pairing
-        OwnerCheck.ask("Link \(link?.device?.name ?? "this device")") { [weak self] ok in
+        OwnerCheck.ask((link?.device?.name).map { trf("Link {device}", ["device": $0]) } ?? tr("Link this device")) { [weak self] ok in
             guard let self, session === pairing, link?.phase == "confirming" else { return }
             approving = false
             guard ok else { return show(tr("Not linked yet"), tr("Unlock to approve it, or tap They don't match.")) }

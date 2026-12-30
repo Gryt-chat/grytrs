@@ -52,6 +52,7 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import chat.gryt.core.tr
+import chat.gryt.core.trn
 import kotlinx.coroutines.delay
 import org.json.JSONObject
 import java.time.ZoneId
@@ -121,7 +122,7 @@ fun ChannelSearch(shell: Shell, connection: ServerConnection, channel: Channel) 
                 keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.None, autoCorrectEnabled = false, imeAction = ImeAction.Search),
                 decorationBox = { inner ->
                     Box(Modifier.fillMaxSize().clip(field).background(c.bg).border(1.dp, c.accent, field).padding(horizontal = 14.dp), contentAlignment = Alignment.CenterStart) {
-                        if (query.isEmpty()) Txt(trf("Search #{name}", "name" to channel.name), c.muted, 16.sp, oneLine = true)
+                        if (query.isEmpty()) Txt(trf("Search #{channel}", "channel" to channel.name), c.muted, 16.sp, oneLine = true)
                         inner()
                     }
                 },
@@ -129,7 +130,7 @@ fun ChannelSearch(shell: Shell, connection: ServerConnection, channel: Channel) 
         }
         if (hits.isNotEmpty()) {
             val total = answer?.optInt("total") ?: 0
-            Txt("${if (total == 1) tr("1 result") else trf("{total} results", "total" to total)} in #${channel.name}", c.muted, 13.sp, Modifier.padding(start = 20.dp, end = 20.dp, bottom = space(2)))
+            Txt(trn(total, "{count} result in #{channel}", "{count} results in #{channel}", "channel" to channel.name), c.muted, 13.sp, Modifier.padding(start = 20.dp, end = 20.dp, bottom = space(2)))
         }
         when {
             term.isEmpty() -> {}

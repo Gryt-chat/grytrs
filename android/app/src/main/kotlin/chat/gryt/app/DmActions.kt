@@ -79,6 +79,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import chat.gryt.core.tr
 import chat.gryt.core.trf
+import chat.gryt.core.trn
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
@@ -188,7 +189,7 @@ fun DmReactions(shell: Shell, connection: ServerConnection, message: ChatMessage
     val count = message.reactions.sumOf { it.count }
     Row(
         modifier.clip(CircleShape).background(c.surfaceRaised).border(1.dp, c.border, CircleShape)
-            .semantics(mergeDescendants = true) { contentDescription = "Reactions: ${message.reactions.joinToString(", ") { it.label }}" }
+            .semantics(mergeDescendants = true) { contentDescription = trf("Reactions: {reactions}", "reactions" to message.reactions.joinToString(", ") { it.label }) }
             .clickable(role = Role.Button) { open = true }.widthIn(min = 28.dp).height(24.dp).padding(horizontal = 6.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp, Alignment.CenterHorizontally),
     ) {
@@ -223,7 +224,7 @@ private fun DmReactionSheet(shell: Shell, connection: ServerConnection, message:
                 }
                 val unnamed = r.count - r.people.size
                 if (unnamed > 0) Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Txt(if (r.people.isEmpty()) "$unnamed ${if (unnamed == 1) tr("person") else tr("people")}" else trf("and {unnamed} more", "unnamed" to unnamed), c.muted, 15.sp, Modifier.weight(1f))
+                    Txt(if (r.people.isEmpty()) trn(unnamed, "{count} person", "{count} people") else trf("and {count} more", "count" to unnamed), c.muted, 15.sp, Modifier.weight(1f))
                     EmojiGlyph(r.src, 28, shell.movingImage(connection.emojiPicture(r.src)))
                 }
             }
@@ -233,13 +234,14 @@ private fun DmReactionSheet(shell: Shell, connection: ServerConnection, message:
 
 fun replyLabel(message: ChatMessage, parent: ChatMessage?, me: String?, group: Boolean): String {
     val mine = message.sender == me
-    val who = if (mine) tr("You replied") else if (group) "${message.name} replied" else tr("Replied")
+    val name = message.name
     return when {
-        parent == null -> trf("{who} to a message", "who" to who)
-        parent.sender == message.sender -> "$who to ${if (mine) "yourself" else "themself"}"
-        parent.sender == me -> trf("{who} to you", "who" to who)
-        group -> "$who to ${parent.name}"
-        else -> who
+        parent == null -> if (mine) tr("You replied to a message") else if (group) trf("{name} replied to a message", "name" to name) else tr("Replied to a message")
+        parent.sender == message.sender -> if (mine) tr("You replied to yourself") else if (group) trf("{name} replied to themself", "name" to name) else tr("Replied to themself")
+        parent.sender == me -> if (group) trf("{name} replied to you", "name" to name) else tr("Replied to you")
+        !group -> if (mine) tr("You replied") else tr("Replied")
+        mine -> trf("You replied to {author}", "author" to parent.name)
+        else -> trf("{name} replied to {author}", "name" to name, "author" to parent.name)
     }
 }
 
@@ -250,7 +252,7 @@ fun DmQuote(shell: Shell, connection: ServerConnection, message: ChatMessage, pa
     val line = @Composable { Box(Modifier.fillMaxHeight().width(4.dp).clip(CircleShape).background(c.text.copy(alpha = 0.3f))) }
     Column(
         Modifier.padding(bottom = 6.dp).then(if (jump != null) Modifier.clickable(remember { MutableInteractionSource() }, null, role = Role.Button, onClick = jump) else Modifier)
-            .semantics(mergeDescendants = true) { contentDescription = "Replying to ${parent?.name ?: tr("Someone")}: ${parent?.quote?.ifEmpty { null } ?: "a message"}" },
+            .semantics(mergeDescendants = true) { contentDescription = trf("Replying to {author}: {quote}", "author" to (parent?.name ?: tr("Someone")), "quote" to (parent?.quote?.ifEmpty { null } ?: tr("a message"))) },
         horizontalAlignment = if (right) Alignment.End else Alignment.Start, verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         Txt(replyLabel(message, parent, connection.me, group), c.text, 12.5.sp, Modifier.onPill())
@@ -324,7 +326,7 @@ fun DmHoldMenu(shell: Shell, connection: ServerConnection, held: Held, bounds: R
                 connection.quickReactions.forEach { src ->
                     val on = m.reactions.any { it.src == src && it.mine }
                     Box(
-                        Modifier.weight(1f).fillMaxHeight().semantics { contentDescription = if (on) trf("Remove {src}", "src" to src) else trf("React with {src}", "src" to src) }.clickable(remember { MutableInteractionSource() }, null, role = Role.Button) { onClose(); connection.react(m, src, record = true) },
+                        Modifier.weight(1f).fillMaxHeight().semantics { contentDescription = if (on) trf("Remove {emoji}", "emoji" to src) else trf("React with {emoji}", "emoji" to src) }.clickable(remember { MutableInteractionSource() }, null, role = Role.Button) { onClose(); connection.react(m, src, record = true) },
                         contentAlignment = Alignment.Center,
                     ) {
                         EmojiGlyph(src, 28, shell.movingImage(connection.emojiPicture(src)))

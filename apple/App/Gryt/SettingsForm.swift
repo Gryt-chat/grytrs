@@ -314,7 +314,7 @@ private struct SettingsField: View {
     private func left() { if part.live != true, text != part.value { save(text) } }
 
     var body: some View {
-        AdminField(label: part.label ?? "", count: part.kind == "lines" ? part.limit.map { "\(text.count) of \($0)" } ?? "" : "", text: $text, placeholder: part.placeholder ?? "", keyboard: part.kind == "number" ? .decimalPad : .default, lines: part.kind == "lines", done: left)
+        AdminField(label: part.label ?? "", count: part.kind == "lines" ? part.limit.map { trf("{number} of {total}", ["number": text.count, "total": $0]) } ?? "" : "", text: $text, placeholder: part.placeholder ?? "", keyboard: part.kind == "number" ? .decimalPad : .default, lines: part.kind == "lines", done: left)
             // An echo of an earlier key would take back what was typed since.
             .onChange(of: part.value) { if part.live != true { text = part.value ?? "" } }
             .onChange(of: text) {

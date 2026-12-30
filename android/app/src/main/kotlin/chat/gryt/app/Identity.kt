@@ -109,7 +109,7 @@ fun IdentityScreen(shell: Shell) {
                 Row {
                     listOf(row, row + 12).forEach { i ->
                         val word = words?.getOrNull(i)
-                        Row(Modifier.weight(1f).semantics { contentDescription = word ?: "Hidden word ${i + 1}" }, horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Row(Modifier.weight(1f).semantics { contentDescription = word ?: trf("Hidden word {number}", "number" to i + 1) }, horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
                             Txt("${i + 1}.", c.muted, 13.sp)
                             Txt(word ?: "••••••", c.text, 16.sp, weight = FontWeight.W600)
                         }
@@ -211,7 +211,7 @@ fun DevicesScreen(shell: Shell) {
                         if (!d.thisDevice) GrytButton(tr("Remove"), Tone.Ghost, size = ButtonSize.Small) {
                             shell.sheet = Sheet(
                                 tr("Remove this device?"),
-                                "${d.name?.let { "“$it”" } ?: tr("That device")} won't get new encrypted DMs on ${server.name} anymore. The next time it connects, it deletes the encrypted DMs it has from there. To use it again, approve it like a new device.",
+                                trf("{device} won't get new encrypted DMs on {server} anymore. The next time it connects, it deletes the encrypted DMs it has from there. To use it again, approve it like a new device.", "device" to (d.name?.let { "“$it”" } ?: tr("That device")), "server" to server.name),
                                 listOf(SheetOption(tr("Remove"), destructive = true) { conn.removeDevice(d.id) }),
                             )
                         }
@@ -278,7 +278,7 @@ fun LinkScreen(shell: Shell, role: LinkRole) {
                 shell.linkQr?.let {
                     Image(it, tr("Linking code as a QR code"), Modifier.size(220.dp).align(Alignment.CenterHorizontally), filterQuality = FilterQuality.None)
                 }
-                Txt(state?.code.orEmpty(), c.text, 32.sp, Modifier.fillMaxWidth().semantics { contentDescription = "Linking code ${state?.code.orEmpty()}" }, weight = FontWeight.W800, align = TextAlign.Center, letterSpacing = 4.sp)
+                Txt(state?.code.orEmpty(), c.text, 32.sp, Modifier.fillMaxWidth().semantics { contentDescription = trf("Linking code {code}", "code" to state?.code.orEmpty()) }, weight = FontWeight.W800, align = TextAlign.Center, letterSpacing = 4.sp)
                 Line(tr("On a device that already has your Gryt, open You, then Link a device, and type this code."))
             }
             role to "comparing", role to "confirming" -> {

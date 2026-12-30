@@ -147,10 +147,10 @@ private fun YouHome(shell: Shell) {
             LinkPicturesRow(shell)
         }
         YouGroup(tr("Messages")) {
-            for ((value, label, hint) in MESSAGE_LAYOUTS) ChoiceRow(label, hint, shell.messageLayout == value, { MessageStylePreview(value, shell.ownSide) }) { shell.pickMessageLayout(value) }
+            for ((value, label, hint) in MESSAGE_LAYOUTS) ChoiceRow(tr(label), tr(hint), shell.messageLayout == value, { MessageStylePreview(value, shell.ownSide) }) { shell.pickMessageLayout(value) }
         }
         YouGroup(tr("Your messages")) {
-            for ((value, label, hint) in OWN_SIDES) ChoiceRow(label, hint, shell.ownSide == value, { MessageStylePreview(shell.messageLayout, value) }) { shell.pickOwnSide(value) }
+            for ((value, label, hint) in OWN_SIDES) ChoiceRow(tr(label), tr(hint), shell.ownSide == value, { MessageStylePreview(shell.messageLayout, value) }) { shell.pickOwnSide(value) }
         }
         YouGroup(tr("Notifications")) {
             YouRow(tr("Notifications"), icon = Icon.BellSimpleFill) { shell.youPage = YouPage.Notifications }
@@ -161,16 +161,21 @@ private fun YouHome(shell: Shell) {
             YouRow(tr("Microphone test"), tr("Check the phone hears you, without joining a call"), Icon.MicrophoneFill) { shell.youPage = YouPage.MicTest }
         }
         YouGroup(tr("Appearance")) {
-            for ((value, label, hint) in APPEARANCES) ChoiceRow(label, hint, shell.appearance == value) { shell.pickAppearance(value) }
+            for ((value, label, hint) in APPEARANCES) ChoiceRow(tr(label), tr(hint), shell.appearance == value) { shell.pickAppearance(value) }
         }
         // One language and there's nothing to choose.
         if (Lang.languages.size > 1) YouGroup(tr("Language")) {
-            for ((code, name) in listOf(Language("system", tr("System"))) + Lang.languages) ChoiceRow(name, null, shell.language == code) { shell.pickLanguage(code) }
+            val state = when (shell.languageGetting) {
+                "now" -> tr("Downloading…")
+                "failed" -> tr("Couldn't download it. Check your connection and try again.")
+                else -> null
+            }
+            for ((code, name) in listOf(Language("system", tr("System"))) + Lang.languages) ChoiceRow(name, state.takeIf { shell.language == code }, shell.language == code) { shell.pickLanguage(code) }
         }
         if (GrytEmoji.supported) YouGroup(tr("Emoji style")) {
             ChoiceRow("Gryt", tr("The same on every computer and phone."), GrytEmoji.on, { EmojiChoicePreview(true) }) { shell.pickEmojiStyle(true) }
             ChoiceRow(tr("System"), tr("The ones that come with your phone."), !GrytEmoji.on, { EmojiChoicePreview(false) }) { shell.pickEmojiStyle(false) }
-            Txt(EMOJI_CREDIT, colors.muted, 12.sp, Modifier.padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 12.dp), lineHeight = 16.sp)
+            Txt(tr(EMOJI_CREDIT), colors.muted, 12.sp, Modifier.padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 12.dp), lineHeight = 16.sp)
         }
         YouGroup(tr("Theme")) {
             YouRow(tr("Theme"), shell.themeName, Icon.PaletteFill) { shell.youPage = YouPage.Theme }
@@ -239,7 +244,7 @@ private fun CardHeader(shell: Shell) {
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
             keyboardActions = KeyboardActions(onDone = { focus.clearFocus() }),
         )
-        Txt(connection?.let { "on ${shell.serverName(it.server.host)}" } ?: tr("On this device"), c.muted, 14.sp)
+        Txt(connection?.let { trf("on {name}", "name" to shell.serverName(it.server.host)) } ?: tr("On this device"), c.muted, 14.sp)
     }
 }
 
@@ -289,7 +294,7 @@ private fun BuildRow() {
     var copied by remember { mutableStateOf(false) }
     val details = remember {
         val info = context.packageManager.getPackageInfo(context.packageName, 0)
-        trf("Gryt {version_name} ({long_version_code}) · Android {release}", "version_name" to info.versionName.orEmpty(), "long_version_code" to info.longVersionCode, "release" to Build.VERSION.RELEASE)
+        "Gryt ${info.versionName.orEmpty()} (${info.longVersionCode}) · Android ${Build.VERSION.RELEASE}"
     }
     Row(
         Modifier.fillMaxWidth().semantics(mergeDescendants = true) { contentDescription = trf("Copy build details: {details}", "details" to details) }
@@ -328,8 +333,8 @@ fun YouHeader(title: String, trailing: (@Composable () -> Unit)? = null, onBack:
 }
 
 enum class ContactChoice(val title: String) {
-    Messages(tr("Who can send me messages")),
-    Calls(tr("Who can call me"));
+    Messages(msg("Who can send me messages")),
+    Calls(msg("Who can call me"));
 
     val choices: List<Triple<String, String, String>>
         get() {
@@ -357,7 +362,7 @@ private fun PrivacyScreen(shell: Shell) {
         YouHeader(tr("Privacy")) { shell.youPage = null }
         Column(Modifier.verticalScroll(rememberScrollState()).padding(space(4)), verticalArrangement = Arrangement.spacedBy(space(5))) {
             ContactChoice.entries.forEach { kind ->
-                YouGroup(kind.title) {
+                YouGroup(tr(kind.title)) {
                     val current = if (kind == ContactChoice.Messages) shell.contact.messages else shell.contact.sentCalls
                     kind.choices.forEach { (value, label, hint) ->
                         ChoiceRow(label, hint, current == value) {

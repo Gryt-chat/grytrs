@@ -50,7 +50,7 @@ extension Shell {
         guard let incoming = ShareInbox.consume() else { return }
         share = incoming
         let d = incoming.dropped
-        if d > 0 { show(trf("Only {max_attachments} at a time", ["max_attachments": maxAttachments]), "\(d) more \(d == 1 ? "file was" : "files were") left out.") }
+        if d > 0 { show(trf("Only {count} at a time", ["count": maxAttachments]), trn(d, "{count} more file was left out.", "{count} more files were left out.")) }
     }
 
     func shareTo(host: String, channel: Channel) {

@@ -9,15 +9,15 @@ final class SampleHandler: RPBroadcastSampleHandler {
     override func broadcastStarted(withSetupInfo setupInfo: [String: NSObject]?) {
         guard let group = Bundle.main.object(forInfoDictionaryKey: "GrytAppGroup") as? String,
               let container = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: group) else {
-            return finish(tr("Gryt could not open its shared container. Try reinstalling the app."))
+            return finish(msg("Gryt could not open its shared container. Try reinstalling the app."))
         }
         guard let socket = SocketConnection(path: container.appending(path: ScreenShareInbox.socketName).path) else {
-            return finish(tr("Gryt could not reach the app."))
+            return finish(msg("Gryt could not reach the app."))
         }
         socket.didClose = { [weak self] error in
-            self?.finish(error == nil ? tr("Gryt stopped sharing.") : tr("Gryt lost its connection to the app."))
+            self?.finish(error == nil ? msg("Gryt stopped sharing.") : msg("Gryt lost its connection to the app."))
         }
-        guard socket.open() else { return finish(tr("Start the screen share from inside Gryt, in a voice channel.")) }
+        guard socket.open() else { return finish(msg("Start the screen share from inside Gryt, in a voice channel.")) }
         connection = socket
         uploader = SampleUploader(connection: socket)
     }
@@ -33,6 +33,7 @@ final class SampleHandler: RPBroadcastSampleHandler {
     }
 
     private func finish(_ reason: String) {
-        finishBroadcastWithError(NSError(domain: Bundle.main.bundleIdentifier ?? "chat.gryt.app.broadcast", code: 0, userInfo: [NSLocalizedDescriptionKey: reason]))
+        Lang.set(AppGroup.defaults?.string(forKey: "gryt.language") ?? "system")
+        finishBroadcastWithError(NSError(domain: Bundle.main.bundleIdentifier ?? "chat.gryt.app.broadcast", code: 0, userInfo: [NSLocalizedDescriptionKey: tr(reason)]))
     }
 }

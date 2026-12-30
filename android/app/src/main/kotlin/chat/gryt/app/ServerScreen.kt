@@ -88,8 +88,8 @@ private fun ServerHeader(shell: Shell, connection: ServerConnection) {
     val status = connection.status
     val line = when {
         status is ConnectionStatus.Error -> (if (status.code != null) tr("Couldn’t join") else tr("Can’t reach it")) to c.warning8
-        status == ConnectionStatus.Ready && !connection.online -> "Reconnecting…" to c.warning8
-        status == ConnectionStatus.Connecting -> "Connecting…" to c.muted
+        status == ConnectionStatus.Ready && !connection.online -> tr("Reconnecting…") to c.warning8
+        status == ConnectionStatus.Connecting -> tr("Connecting…") to c.muted
         else -> null
     }
     val here = connection.members.count { it.presence.isNotEmpty() && it.presence != "offline" }
@@ -125,7 +125,7 @@ private fun ServerHeader(shell: Shell, connection: ServerConnection) {
                         Txt(line.first, ink ?: line.second, 13.sp, weight = FontWeight.W500, oneLine = true)
                     }
                 } else if (here > 0) {
-                    Txt(trf("{here} online", "here" to here), ink ?: c.muted, 13.sp, oneLine = true)
+                    Txt(trf("{count} online", "count" to here), ink ?: c.muted, 13.sp, oneLine = true)
                 }
             }
             if (!membersColumn(shell)) {
@@ -171,8 +171,8 @@ private fun Status(shell: Shell, connection: ServerConnection, status: Connectio
         return
     }
     val (title, detail) = when (status) {
-        is ConnectionStatus.Error -> "Could not join" to status.message
-        else -> "Connecting" to tr("Opening a socket to the server.")
+        is ConnectionStatus.Error -> tr("Could not join") to status.message
+        else -> tr("Connecting") to tr("Opening a socket to the server.")
     }
     Column(
         Modifier.fillMaxSize().padding(space(8)),

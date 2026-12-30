@@ -223,13 +223,13 @@ private struct DeletedFile: View {
             if file.state == "image_deleted" {
                 VStack(spacing: 4) {
                     IconView(.imageFill, size: 20, color: Theme.muted)
-                    Text(verbatim: "Image deleted").font(Theme.font(12)).foregroundStyle(Theme.muted)
+                    Text(tr("Image deleted")).font(Theme.font(12)).foregroundStyle(Theme.muted)
                 }
                 .frame(width: 240, height: 140)
             } else {
                 HStack(spacing: 8) {
                     IconView(.fileFill, size: 18, color: Theme.muted)
-                    (Text(verbatim: file.name).strikethrough() + Text(verbatim: " · Deleted")).font(Theme.font(13)).foregroundStyle(Theme.muted).lineLimit(1)
+                    (Text(verbatim: file.name).strikethrough() + Text(verbatim: " · \(tr("Deleted"))")).font(Theme.font(13)).foregroundStyle(Theme.muted).lineLimit(1)
                 }
                 .padding(8)
             }
@@ -277,7 +277,7 @@ private struct Lightbox: View {
                 chrome(.xBold, tr("Close")) { dismiss() }
                 Spacer()
                 if files.count > 1 {
-                    Text(verbatim: "\(page + 1) of \(files.count)").font(Theme.font(12)).foregroundStyle(.white.opacity(0.6))
+                    Text(trf("{number} of {total}", ["number": page + 1, "total": files.count])).font(Theme.font(12)).foregroundStyle(.white.opacity(0.6))
                 }
                 Spacer()
                 Menu {
@@ -333,7 +333,7 @@ extension Shell {
                 let done: Void? = try? await PHPhotoLibrary.shared().performChanges { PHAssetCreationRequest.forAsset().addResource(with: .photo, fileURL: url, options: nil) }
                 if done != nil { saved += 1 }
             }
-            show(saved == 0 ? tr("Couldn’t save the image") : saved < files.count ? "Saved \(saved) of \(files.count) images" : saved == 1 ? tr("Image saved") : trf("{saved} images saved", ["saved": saved]))
+            show(saved == 0 ? tr("Couldn’t save the image") : saved < files.count ? trf("Saved {count} of {total} images", ["count": saved, "total": files.count]) : saved == 1 ? tr("Image saved") : trn(saved, "{count} image saved", "{count} images saved"))
         }
     }
 }
