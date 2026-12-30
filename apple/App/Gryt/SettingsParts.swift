@@ -194,7 +194,7 @@ struct SettingsPreview: View {
         let channel = connection.channels.first { $0.id == preview.id }
         switch preview.kind {
         case "channels":
-            AdminCard { ForEach(around) { c in
+            AdminCard { ForEach(around, id: \.id) { c in
                 HStack(spacing: 12) {
                     ChannelGlyph(channel: c, size: 20)
                     EmojiText(c.name, size: 15).font(Theme.font(15, c.id == preview.id ? 600 : 400)).foregroundStyle(c.id == preview.id ? Theme.text : Theme.muted)
