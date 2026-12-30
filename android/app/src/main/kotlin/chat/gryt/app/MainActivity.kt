@@ -277,6 +277,7 @@ private fun Screens(shell: Shell) {
         SlidePage(connection?.takeIf { shell.settingsOpen }, { it.server.host }, { shell.settingsOpen = false }, shell.bare) { ServerSettingsScreen(shell, it.server, it) }
         SlidePage(connection?.scopeChannel, { it.id }, { connection?.scopeChannel = null }, shell.bare) { channel -> connection?.let { ChannelPermissionsScreen(it, channel) } }
         shell.channelEditing?.let { e -> connection?.let { ChannelEditor(shell, it, e) } }
+        SlidePage(connection?.let { shell.channelSettings }, { it }, { shell.channelSettings = null }, shell.bare) { id -> connection?.let { SettingsFormScreen(shell, it, "channel:$id") { shell.channelSettings = null } } }
         shell.moderating?.let { m -> connection?.let { ModerationSheet(shell, it, m) } }
         if (shell.callOpen) shell.inCall?.let { c -> c.call?.let { CallSheet(shell, c, it, shell.audio) } }
         if (!shell.welcomeSeen) Welcome(shell)

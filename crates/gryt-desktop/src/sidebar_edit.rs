@@ -19,15 +19,7 @@ pub enum Menu {
     Icon,
 }
 
-pub const BITRATES: [(&str, Option<i64>); 7] = [
-    ("Default", None),
-    ("32 kbps", Some(32_000)),
-    ("64 kbps", Some(64_000)),
-    ("96 kbps", Some(96_000)),
-    ("128 kbps", Some(128_000)),
-    ("256 kbps", Some(256_000)),
-    ("510 kbps", Some(510_000)),
-];
+pub use gryt_core::channel_kind::BITRATES;
 
 fn shell(
     id: &'static str,
