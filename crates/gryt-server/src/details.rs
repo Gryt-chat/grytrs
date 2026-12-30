@@ -324,6 +324,7 @@ pub(crate) fn send_details(state: &State, conn: &Conn) {
     details.insert("channels".into(), chans.into());
     details.insert("server_info".into(), Value::Object(info));
     conn.emit("server:details", Value::Object(details));
+    crate::backgrounds::send(&db, conn);
 }
 
 #[cfg(test)]

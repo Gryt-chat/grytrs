@@ -151,3 +151,5 @@ table	tips_seen	tips_seen	CREATE TABLE tips_seen (\n      gryt_user_id TEXT NOT 
 index	sqlite_autoindex_tips_seen_1	tips_seen	
 table	message_requests	message_requests	CREATE TABLE message_requests (\n      from_gryt_user_id TEXT NOT NULL,\n      to_gryt_user_id TEXT NOT NULL,\n      state TEXT NOT NULL,\n      sent_at TEXT,\n      PRIMARY KEY (from_gryt_user_id, to_gryt_user_id)\n    )
 index	sqlite_autoindex_message_requests_1	message_requests	
+table	browser_backgrounds	browser_backgrounds	CREATE TABLE browser_backgrounds (\n      id TEXT PRIMARY KEY,\n      file_id TEXT NOT NULL,\n      name TEXT NOT NULL,\n      grp TEXT NOT NULL DEFAULT '',\n      added_by TEXT,\n      added_at TEXT NOT NULL,\n      position INTEGER NOT NULL\n    )
+index	sqlite_autoindex_browser_backgrounds_1	browser_backgrounds	
