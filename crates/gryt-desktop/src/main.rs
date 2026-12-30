@@ -5044,6 +5044,11 @@ impl Client {
         self.gains.iter().map(|(id, g)| (*id, *g)).chain(voice_view::share_gains()).map(|(id, g)| format!("{id}={g}")).collect::<Vec<_>>().join(" ")
     }
 
+    pub fn turn_share(&mut self, audio: u32, percent: u32) {
+        voice_view::keep_share_volume(audio, percent);
+        self.set_share_volume(audio, percent);
+    }
+
     pub fn set_share_volume(&mut self, audio: u32, percent: u32) {
         voice_view::set_share_volume(audio, percent);
         let line = self.gains_line();
