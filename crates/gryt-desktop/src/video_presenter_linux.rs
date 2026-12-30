@@ -49,6 +49,10 @@ pub fn preview_view(id: u64) -> u64 {
 }
 
 pub fn video_tile(id: u64, radius: f32) -> impl IntoElement {
+    video_tile_in(id, radius, radius)
+}
+
+pub fn video_tile_in(id: u64, top: f32, radius: f32) -> impl IntoElement {
     let image = SHOWN.lock().unwrap().as_ref().and_then(|s| s.get(&id)).map(|s| s.image.clone());
     let camera = id & 0xff == 0;
     let framing = FRAMING.lock().unwrap().as_ref().and_then(|m| m.get(&id).copied()).unwrap_or((0.5, 0.5));
@@ -56,8 +60,9 @@ pub fn video_tile(id: u64, radius: f32) -> impl IntoElement {
         .size_full()
         .relative()
         .overflow_hidden()
-        .rounded(gpui::px(radius))
-        .children(image.clone().filter(|_| !camera).map(|i| img(i).object_fit(ObjectFit::Contain).size_full().rounded(gpui::px(radius))))
+        .rounded_t(gpui::px(top))
+        .rounded_b(gpui::px(radius))
+        .children(image.clone().filter(|_| !camera).map(|i| img(i).object_fit(ObjectFit::Contain).size_full().rounded_t(gpui::px(top)).rounded_b(gpui::px(radius))))
         .children(image.filter(|_| camera).map(|i| {
             canvas(|_, _, _| {}, move |b, _, window, _| {
                 let p = i.size(0);

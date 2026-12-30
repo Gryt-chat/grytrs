@@ -23,12 +23,39 @@ const LAYERS: u8 = 3;
 const DEMAND: u8 = 4;
 const CODECS: u8 = 5;
 const MAX_RESEND: usize = 32;
+pub const INPUT_VERSION: u8 = 4;
+const INPUT_MOVE: u8 = 1;
+const INPUT_EVENT: u8 = 2;
+const INPUT_ACK: u8 = 3;
+pub(crate) const INPUT_STATE: u8 = 4;
+pub(crate) const INPUT_RATE: f64 = 500.0;
+pub(crate) const INPUT_BURST: f64 = 100.0;
+
+// Some(None) reaches the whole room; Some(Some(id)) is for one member.
+pub(crate) fn input_reach(b: &[u8]) -> Option<Option<u32>> {
+    if b.len() < HEADER || b.len() > HEADER + MAX_PIECE {
+        return None;
+    }
+    match b[1] {
+        INPUT_MOVE if b.len() <= HEADER + MAX_LOOK => Some(None),
+        INPUT_STATE => Some(None),
+        INPUT_EVENT | INPUT_ACK => Some(Some(u32::from_be_bytes([b[4], b[5], b[6], b[7]]))),
+        _ => None,
+    }
+}
+// What a move may carry: how its sender's cursor is drawn.
+const MAX_LOOK: usize = 8;
 const LAYERS_ALL: u8 = 0xff;
 const LAYERS_NONE: u8 = 0xfe;
 const KEYFRAME_GAP: Duration = Duration::from_millis(300);
 const KEEP: usize = 4096;
 const DEMAND_GAP: Duration = Duration::from_millis(100);
 pub(crate) const AUDIO_TRACK: u8 = 0x80;
+
+pub(crate) fn is_picture(b: &[u8]) -> bool {
+    matches!(b, [2, _, track, ..] if track & AUDIO_TRACK == 0)
+}
+
 pub(crate) const RESEND_CREDIT_MAX: usize = 1 << 20;
 pub(crate) const CONTROL_RATE: f64 = 500.0;
 pub(crate) const CONTROL_BURST: f64 = 50.0;

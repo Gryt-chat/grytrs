@@ -50,6 +50,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
@@ -76,6 +77,9 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import chat.gryt.core.tr
+import chat.gryt.core.trf
+import chat.gryt.core.trn
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
@@ -185,7 +189,7 @@ fun DmReactions(shell: Shell, connection: ServerConnection, message: ChatMessage
     val count = message.reactions.sumOf { it.count }
     Row(
         modifier.clip(CircleShape).background(c.surfaceRaised).border(1.dp, c.border, CircleShape)
-            .semantics(mergeDescendants = true) { contentDescription = "Reactions: ${message.reactions.joinToString(", ") { it.label }}" }
+            .semantics(mergeDescendants = true) { contentDescription = trf("Reactions: {reactions}", "reactions" to message.reactions.joinToString(", ") { it.label }) }
             .clickable(role = Role.Button) { open = true }.widthIn(min = 28.dp).height(24.dp).padding(horizontal = 6.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp, Alignment.CenterHorizontally),
     ) {
@@ -200,7 +204,7 @@ private fun DmReactionSheet(shell: Shell, connection: ServerConnection, message:
     val c = colors
     val can = connection.may(message.conversation, "add_reactions")
     FloatingSheet(onClose, 0.55f) {
-        Txt("Reactions", c.text, 17.sp, Modifier.align(Alignment.CenterHorizontally).padding(top = 6.dp, bottom = 12.dp).semantics { heading() }, weight = FontWeight.W700)
+        Txt(tr("Reactions"), c.text, 17.sp, Modifier.align(Alignment.CenterHorizontally).padding(top = 6.dp, bottom = 12.dp).semantics { heading() }, weight = FontWeight.W700)
         Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState())) {
             message.reactions.forEach { r ->
                 r.people.forEach { p ->
@@ -213,14 +217,14 @@ private fun DmReactionSheet(shell: Shell, connection: ServerConnection, message:
                         Avatar(44.dp, picture = shell.picture(connection, p.id))
                         Column(Modifier.weight(1f)) {
                             Txt(p.nickname.orEmpty(), c.text, 16.sp, weight = FontWeight.W600, oneLine = true)
-                            if (mine) Txt("Tap to remove", c.muted, 13.sp)
+                            if (mine) Txt(tr("Tap to remove"), c.muted, 13.sp)
                         }
                         EmojiGlyph(r.src, 28, shell.movingImage(connection.emojiPicture(r.src)))
                     }
                 }
                 val unnamed = r.count - r.people.size
                 if (unnamed > 0) Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Txt(if (r.people.isEmpty()) "$unnamed ${if (unnamed == 1) "person" else "people"}" else "and $unnamed more", c.muted, 15.sp, Modifier.weight(1f))
+                    Txt(if (r.people.isEmpty()) trn(unnamed, "{count} person", "{count} people") else trf("and {count} more", "count" to unnamed), c.muted, 15.sp, Modifier.weight(1f))
                     EmojiGlyph(r.src, 28, shell.movingImage(connection.emojiPicture(r.src)))
                 }
             }
@@ -230,13 +234,14 @@ private fun DmReactionSheet(shell: Shell, connection: ServerConnection, message:
 
 fun replyLabel(message: ChatMessage, parent: ChatMessage?, me: String?, group: Boolean): String {
     val mine = message.sender == me
-    val who = if (mine) "You replied" else if (group) "${message.name} replied" else "Replied"
+    val name = message.name
     return when {
-        parent == null -> "$who to a message"
-        parent.sender == message.sender -> "$who to ${if (mine) "yourself" else "themself"}"
-        parent.sender == me -> "$who to you"
-        group -> "$who to ${parent.name}"
-        else -> who
+        parent == null -> if (mine) tr("You replied to a message") else if (group) trf("{name} replied to a message", "name" to name) else tr("Replied to a message")
+        parent.sender == message.sender -> if (mine) tr("You replied to yourself") else if (group) trf("{name} replied to themself", "name" to name) else tr("Replied to themself")
+        parent.sender == me -> if (group) trf("{name} replied to you", "name" to name) else tr("Replied to you")
+        !group -> if (mine) tr("You replied") else tr("Replied")
+        mine -> trf("You replied to {author}", "author" to parent.name)
+        else -> trf("{name} replied to {author}", "name" to name, "author" to parent.name)
     }
 }
 
@@ -247,7 +252,7 @@ fun DmQuote(shell: Shell, connection: ServerConnection, message: ChatMessage, pa
     val line = @Composable { Box(Modifier.fillMaxHeight().width(4.dp).clip(CircleShape).background(c.text.copy(alpha = 0.3f))) }
     Column(
         Modifier.padding(bottom = 6.dp).then(if (jump != null) Modifier.clickable(remember { MutableInteractionSource() }, null, role = Role.Button, onClick = jump) else Modifier)
-            .semantics(mergeDescendants = true) { contentDescription = "Replying to ${parent?.name ?: "Someone"}: ${parent?.quote?.ifEmpty { null } ?: "a message"}" },
+            .semantics(mergeDescendants = true) { contentDescription = trf("Replying to {author}: {quote}", "author" to (parent?.name ?: tr("Someone")), "quote" to (parent?.quote?.ifEmpty { null } ?: tr("a message"))) },
         horizontalAlignment = if (right) Alignment.End else Alignment.Start, verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         Txt(replyLabel(message, parent, connection.me, group), c.text, 12.5.sp, Modifier.onPill())
@@ -264,8 +269,8 @@ fun DmQuote(shell: Shell, connection: ServerConnection, message: ChatMessage, pa
                 ) {
                     if (parent.text.isEmpty() && file != null) {
                         IconView(if (file.voice != null) Icon.MicrophoneFill else if (file.state == "video") Icon.PlayFill else Icon.FileFill, 16.dp, c.muted)
-                        Txt(if (file.voice != null) "Voice message" else if (file.state == "video") "Video" else file.name, c.muted, 15.sp, oneLine = true)
-                    } else Txt(parent.text.replace(MENTION, "$1").ifEmpty { "Encrypted message" }, c.muted, 15.sp, lineHeight = 20.sp, maxLines = 3)
+                        Txt(if (file.voice != null) tr("Voice message") else if (file.state == "video") tr("Video") else file.name, c.muted, 15.sp, oneLine = true)
+                    } else Txt(parent.text.replace(MENTION, "$1").ifEmpty { tr("Encrypted message") }, c.muted, 15.sp, lineHeight = 20.sp, maxLines = 3)
                 }
             }
             if (right) line()
@@ -299,10 +304,7 @@ fun DmHoldMenu(shell: Shell, connection: ServerConnection, held: Held, bounds: R
         up.animateTo(1f, spring(dampingRatio = 0.78f, stiffness = 430f))
     }
     BackHandler(onBack = onClose)
-    val dark = c.bg.luminance() < 0.5f
-    // Before Android 12 there's no blur, so the cover has to hide the chat by itself.
-    val cover = (if (dark) Color.Black else c.bg).copy(alpha = if (Build.VERSION.SDK_INT >= 31) 0.6f else 0.94f)
-    BoxWithConstraints(Modifier.fillMaxSize().alpha(up.value.coerceIn(0f, 1f)).background(cover).clickable(remember { MutableInteractionSource() }, null, onClickLabel = "Close", onClick = onClose)) {
+    BoxWithConstraints(Modifier.fillMaxSize().alpha(up.value.coerceIn(0f, 1f)).background(holdCover()).clickable(remember { MutableInteractionSource() }, null, onClickLabel = tr("Close"), onClick = onClose)) {
         val density = LocalDensity.current
         val (w, h) = with(density) { bounds.width.toDp() to bounds.height.toDp() }
         val bar = if (react) BAR + GAP else 0.dp
@@ -324,7 +326,7 @@ fun DmHoldMenu(shell: Shell, connection: ServerConnection, held: Held, bounds: R
                 connection.quickReactions.forEach { src ->
                     val on = m.reactions.any { it.src == src && it.mine }
                     Box(
-                        Modifier.weight(1f).fillMaxHeight().semantics { contentDescription = if (on) "Remove $src" else "React with $src" }.clickable(remember { MutableInteractionSource() }, null, role = Role.Button) { onClose(); connection.react(m, src, record = true) },
+                        Modifier.weight(1f).fillMaxHeight().semantics { contentDescription = if (on) trf("Remove {emoji}", "emoji" to src) else trf("React with {emoji}", "emoji" to src) }.clickable(remember { MutableInteractionSource() }, null, role = Role.Button) { onClose(); connection.react(m, src, record = true) },
                         contentAlignment = Alignment.Center,
                     ) {
                         EmojiGlyph(src, 28, shell.movingImage(connection.emojiPicture(src)))
@@ -332,7 +334,7 @@ fun DmHoldMenu(shell: Shell, connection: ServerConnection, held: Held, bounds: R
                     }
                 }
                 Box(
-                    Modifier.weight(1f).fillMaxHeight().semantics { contentDescription = "More emoji" }.clickable(remember { MutableInteractionSource() }, null, role = Role.Button) { onClose(); connection.pickEmoji(m) },
+                    Modifier.weight(1f).fillMaxHeight().semantics { contentDescription = tr("More emoji") }.clickable(remember { MutableInteractionSource() }, null, role = Role.Button) { onClose(); connection.pickEmoji(m) },
                     contentAlignment = Alignment.Center,
                 ) { IconView(Icon.PlusBold, 20.dp, c.muted) }
             }
@@ -349,6 +351,41 @@ fun DmHoldMenu(shell: Shell, connection: ServerConnection, held: Held, bounds: R
             val at = messageInstant(m.createdAt)
             HoldList("${dayLabel(at)} ${messageTime(at.toString())}", 190.dp, actions, grow(0f), onClose)
         }
+    }
+}
+
+// Before Android 12 there's no blur, so the cover has to hide what's behind by itself.
+@Composable
+private fun holdCover() = (if (colors.bg.luminance() < 0.5f) Color.Black else colors.bg).copy(alpha = if (Build.VERSION.SDK_INT >= 31) 0.6f else 0.94f)
+
+fun Modifier.behindLift(shell: Shell) = if (shell.heldDm != null || shell.heldServer != null) blur(32.dp) else this
+
+// What you hold lifts out of a blurred screen, with what you can do under it.
+@Composable
+fun HoldLift(bounds: Rect, actions: List<Action>, onClose: () -> Unit, held: @Composable () -> Unit) {
+    val up = remember { Animatable(0f) }
+    LaunchedEffect(Unit) { up.animateTo(1f, spring(dampingRatio = 0.78f, stiffness = 430f)) }
+    BackHandler(onBack = onClose)
+    BoxWithConstraints(Modifier.fillMaxSize().alpha(up.value.coerceIn(0f, 1f)).background(holdCover()).clickable(remember { MutableInteractionSource() }, null, onClickLabel = tr("Close"), onClick = onClose)) {
+        val density = LocalDensity.current
+        val (x, y) = with(density) { bounds.left.toDp() to bounds.top.toDp() }
+        val (w, h) = with(density) { bounds.width.toDp() to bounds.height.toDp() }
+        val from = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + 8.dp
+        val to = maxHeight - WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() - 8.dp
+        val (top, _) = holdSpot(y.value, h.value, 0f, (HOLD_ROW * actions.size + 16.dp).value, GAP.value, from.value, to.value)
+        Box(Modifier.offset(x, top.dp).size(w, h)) {
+            held()
+            Box(Modifier.matchParentSize().clickable(remember { MutableInteractionSource() }, null) {})
+        }
+        HoldList(
+            null, 240.dp, actions,
+            Modifier.offset(maxOf(x, 14.dp), top.dp + h + GAP).graphicsLayer {
+                scaleX = 0.7f + 0.3f * up.value
+                scaleY = scaleX
+                transformOrigin = TransformOrigin(0f, 0f)
+            },
+            onClose,
+        )
     }
 }
 

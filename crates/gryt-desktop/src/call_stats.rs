@@ -14,13 +14,16 @@ struct State {
     device_ms: Option<(f32, f32)>,
     concealed: HashMap<u32, f32>,
     lost: Option<f64>,
+    lost_before: f64,
+    lossy: Vec<String>,
+    worst_buffer_seen: f64,
 }
 
 static STATE: Mutex<Option<State>> = Mutex::new(None);
 
 fn with<T>(f: impl FnOnce(&mut State) -> T) -> T {
     let mut held = STATE.lock().expect("call stats");
-    f(held.get_or_insert_with(|| State { timeline: CallTimeline::default(), in_call: false, rtt_ms: None, worst_rtt_ms: None, worst_buffered_ms: None, worst_path_ms: None, device_ms: None, concealed: HashMap::new(), lost: None }))
+    f(held.get_or_insert_with(|| State { timeline: CallTimeline::default(), in_call: false, rtt_ms: None, worst_rtt_ms: None, worst_buffered_ms: None, worst_path_ms: None, device_ms: None, concealed: HashMap::new(), lost: None, lost_before: 0.0, lossy: Vec::new(), worst_buffer_seen: 0.0 }))
 }
 
 pub fn note_rtt(rtt: &HashMap<u32, f32>) {
@@ -87,12 +90,21 @@ pub fn tick(in_call: bool, socket_rtt_ms: Option<i64>, focused: bool, denoise: b
                     ..Sample::default()
                 };
                 s.timeline.record(sample, now);
+                let lost = s.lost.unwrap_or(0.0);
+                if lost > s.lost_before && s.lossy.len() < LOSSY_MAX {
+                    s.lossy.extend(s.timeline.lines().last().cloned());
+                }
+                s.lost_before = lost;
+                s.worst_buffer_seen = s.worst_buffer_seen.max(s.worst_buffered_ms.unwrap_or(0.0));
             }
             (true, false) => {
                 s.timeline.end(now);
-                save(s.timeline.lines().to_vec(), now);
+                let lines = with_losses(s.timeline.lines(), &s.lossy);
+                println!("calls    {} | lost {} in {} seconds | worst buffer {}ms", lines[lines.len() - 1], s.lost.unwrap_or(0.0), s.lossy.len(), s.worst_buffer_seen.round());
+                save(lines, now);
                 s.rtt_ms = None;
                 (s.concealed, s.lost) = (HashMap::new(), None);
+                (s.lost_before, s.lossy, s.worst_buffer_seen) = (0.0, Vec::new(), 0.0);
             }
             (false, false) => {}
         }
@@ -105,6 +117,18 @@ pub fn lines() -> Vec<String> {
 }
 
 const KEPT: usize = 30;
+const LOSSY_MAX: usize = 3000;
+
+// The timeline keeps the last few minutes; every second that lost frames is kept for the whole call.
+fn with_losses(lines: &[String], lossy: &[String]) -> Vec<String> {
+    let mut out = lines.to_vec();
+    if !lossy.is_empty() {
+        out.push(String::new());
+        out.push(format!("seconds with loss, whole call ({}):", lossy.len()));
+        out.extend(lossy.iter().cloned());
+    }
+    out
+}
 
 pub fn reports_dir() -> Option<PathBuf> {
     Some(crate::local_store::config_base()?.join("gryt-rs").join("calls"))
@@ -133,7 +157,15 @@ fn prune(dir: &std::path::Path) {
 
 #[cfg(test)]
 mod tests {
-    use super::{grown, prune, KEPT};
+    use super::{grown, prune, with_losses, KEPT};
+
+    #[test]
+    fn a_report_lists_every_lossy_second_after_the_timeline() {
+        let lines = ["call started x".to_string(), "+1s | lost +0".into(), "call ended after 1s".into()];
+        assert_eq!(with_losses(&lines, &[]), lines.to_vec());
+        let out = with_losses(&lines, &["+0s | lost +3".into()]);
+        assert_eq!(out[3..], ["".to_string(), "seconds with loss, whole call (1):".into(), "+0s | lost +3".into()]);
+    }
 
     #[test]
     fn someone_leaving_does_not_take_their_lost_frames_back() {

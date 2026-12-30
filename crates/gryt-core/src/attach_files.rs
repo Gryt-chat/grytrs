@@ -1,3 +1,6 @@
+use crate::lang::{Msg, msg, tr};
+use crate::trf;
+
 pub fn mime_for(name: &str) -> &'static str {
     let ext = name.rsplit_once('.').map(|(_, e)| e.to_ascii_lowercase()).unwrap_or_default();
     match ext.as_str() {
@@ -31,22 +34,22 @@ pub fn mime_for(name: &str) -> &'static str {
     }
 }
 
-const NO_STORAGE: &str = "This server can't store files yet, so pictures and files can't be sent here. Let whoever runs it know that file storage isn't set up.";
-const UPLOADS_OFF: &str = "File uploads are turned off on this server. Let whoever runs it know if you need them.";
+const NO_STORAGE: Msg = msg("This server can't store files yet, so pictures and files can't be sent here. Let whoever runs it know that file storage isn't set up.");
+const UPLOADS_OFF: Msg = msg("File uploads are turned off on this server. Let whoever runs it know if you need them.");
 
 pub fn upload_refused(body: &[u8], status: u16) -> String {
     let data: serde_json::Value = serde_json::from_slice(body).unwrap_or_default();
     let text = |k: &str| data.get(k).and_then(serde_json::Value::as_str).filter(|s| !s.is_empty());
     let code = text("error").and_then(|e| match e {
-        "s3_not_configured" | "S3_BUCKET not configured" => Some(NO_STORAGE),
-        "s3_disabled" => Some(UPLOADS_OFF),
+        "s3_not_configured" | "S3_BUCKET not configured" => Some(tr(NO_STORAGE)),
+        "s3_disabled" => Some(tr(UPLOADS_OFF)),
         _ => None,
     });
     match (text("message"), code) {
         (Some(m), _) if !m.contains("S3_BUCKET") && !m.contains("DISABLE_S3") => m.to_string(),
         (_, Some(c)) => c.to_string(),
         (Some(m), None) => m.to_string(),
-        (None, None) => text("error").map_or_else(|| format!("Upload failed ({status})"), str::to_string),
+        (None, None) => text("error").map_or_else(|| trf!("Upload failed ({status})", status), str::to_string),
     }
 }
 
@@ -63,8 +66,8 @@ mod tests {
 
     #[test]
     fn storage_config_words_become_something_a_member_can_pass_on() {
-        assert_eq!(upload_refused(br#"{"error":"s3_disabled"}"#, 503), UPLOADS_OFF);
-        assert_eq!(upload_refused(br#"{"error":"s3_not_configured","message":"S3_BUCKET missing"}"#, 503), NO_STORAGE);
+        assert_eq!(upload_refused(br#"{"error":"s3_disabled"}"#, 503), tr(UPLOADS_OFF));
+        assert_eq!(upload_refused(br#"{"error":"s3_not_configured","message":"S3_BUCKET missing"}"#, 503), tr(NO_STORAGE));
         assert_eq!(upload_refused(br#"{"message":"File too large"}"#, 413), "File too large");
         assert_eq!(upload_refused(b"", 500), "Upload failed (500)");
     }

@@ -1,25 +1,29 @@
+use crate::lang::{Msg, msg, tr};
+use crate::trf;
 use crate::member_facts::RoleSummary;
 use crate::server_roles::outranked;
 
-pub const DISCONNECT: &str = "Disconnect";
-pub const KICK: &str = "Kick";
-pub const BAN: &str = "Ban";
-pub const KICK_TEXT: &str = "They will be removed from the server and can rejoin later.";
-pub const BAN_TEXT: &str = "They will be removed and cannot rejoin until the ban lifts.";
-pub const ROLES_KICK_TEXT: &str = "They are disconnected and can join again straight away.";
-pub const ROLES_BAN_TEXT: &str = "They are removed and cannot rejoin until the ban lifts.";
-pub const REASON_LABEL: &str = "Reason (optional \u{2014} shown to them)";
-pub const KICK_PLACEHOLDER: &str = "Spamming the general channel";
-pub const BAN_PLACEHOLDER: &str = "Repeated harassment after a warning";
+pub const DISCONNECT: Msg = msg("Disconnect");
+pub const KICK: Msg = msg("Kick");
+pub const BAN: Msg = msg("Ban");
+pub const KICK_TEXT: Msg = msg("They will be removed from the server and can rejoin later.");
+pub const BAN_TEXT: Msg = msg("They will be removed and cannot rejoin until the ban lifts.");
+pub const ROLES_KICK_TEXT: Msg = msg("They are disconnected and can join again straight away.");
+pub const ROLES_BAN_TEXT: Msg = msg("They are removed and cannot rejoin until the ban lifts.");
+pub const MAKE_OWNER: Msg = msg("Make owner");
+pub const MAKE_OWNER_TEXT: Msg = msg("They can do everything you can, except add or remove owners. Only you can take it back.");
+pub const REASON_LABEL: Msg = msg("Reason (optional \u{2014} shown to them)");
+pub const KICK_PLACEHOLDER: Msg = msg("Spamming the general channel");
+pub const BAN_PLACEHOLDER: Msg = msg("Repeated harassment after a warning");
 pub const REASON_MAX: usize = 200;
-pub const DURATION: &str = "Duration";
-pub const DELETE_CONTENT: &str = "Delete their messages and reactions";
-pub const MESSAGES_STAY: &str = "Their messages stay. Unbanning restores access but never restores deleted messages, so this is the only chance to keep them.";
+pub const DURATION: Msg = msg("Duration");
+pub const DELETE_CONTENT: Msg = msg("Delete their messages and reactions");
+pub const MESSAGES_STAY: Msg = msg("Their messages stay. Unbanning restores access but never restores deleted messages, so this is the only chance to keep them.");
 pub const DEFAULT_DURATION: usize = 4;
 
-pub const FOLDER_MOVE_TITLE: &str = "Follow the folder's permissions?";
-pub const FOLLOW_FOLDER: &str = "Follow folder";
-pub const KEEP_ITS_OWN: &str = "Keep its own";
+pub const FOLDER_MOVE_TITLE: Msg = msg("Follow the folder's permissions?");
+pub const FOLLOW_FOLDER: Msg = msg("Follow folder");
+pub const KEEP_ITS_OWN: Msg = msg("Keep its own");
 
 pub fn folder_move_text(channel: &str, folder: Option<&str>) -> String {
     let channel = if channel.is_empty() { "channel" } else { channel };
@@ -29,32 +33,36 @@ pub fn folder_move_text(channel: &str, folder: Option<&str>) -> String {
     }
 }
 
-pub const DELETE: &str = "Delete";
-pub const DELETE_ITEM_TEXT: &str = "This will remove this item from the sidebar. This action cannot be undone.";
+pub const DELETE: Msg = msg("Delete");
+pub const DELETE_ITEM_TEXT: Msg = msg("This will remove this item from the sidebar. This action cannot be undone.");
 
 pub fn delete_title(channel: bool) -> &'static str {
-    if channel { "Delete channel?" } else { "Delete item?" }
+    if channel { tr("Delete channel?") } else { tr("Delete item?") }
 }
 
 pub fn delete_channel_text(name: &str) -> String {
     let name = if name.is_empty() { "this channel" } else { name };
-    format!("This will permanently delete the channel \"{name}\" and all associated data. This action cannot be undone.")
+    trf!("This will permanently delete the channel \"{name}\" and all associated data. This action cannot be undone.", name)
 }
 
 pub fn disconnect_title(name: &str) -> String {
-    format!("Disconnect {name}?")
+    trf!("Disconnect {name}?", name)
 }
 
 pub fn disconnect_text(name: &str) -> String {
-    format!("This will disconnect {name} from the voice channel.")
+    trf!("This will disconnect {name} from the voice channel.", name)
+}
+
+pub fn owner_title(name: &str) -> String {
+    trf!("Make {name} an owner?", name)
 }
 
 pub fn kick_title(name: &str) -> String {
-    format!("Kick {name}?")
+    trf!("Kick {name}?", name)
 }
 
 pub fn ban_title(name: &str) -> String {
-    format!("Ban {name}?")
+    trf!("Ban {name}?", name)
 }
 
 pub fn phrase_label(name: &str) -> [String; 3] {
@@ -73,13 +81,13 @@ pub enum Item {
 impl Item {
     pub fn label(self) -> &'static str {
         match self {
-            Item::Disconnect => "Disconnect from voice",
-            Item::Mute { muted: false } => "Server mute",
-            Item::Mute { muted: true } => "Remove server mute",
-            Item::Deafen { deafened: false } => "Server deafen",
-            Item::Deafen { deafened: true } => "Remove server deafen",
-            Item::Kick => "Kick from server",
-            Item::Ban => "Ban from server",
+            Item::Disconnect => tr("Disconnect from voice"),
+            Item::Mute { muted: false } => tr("Server mute"),
+            Item::Mute { muted: true } => tr("Remove server mute"),
+            Item::Deafen { deafened: false } => tr("Server deafen"),
+            Item::Deafen { deafened: true } => tr("Remove server deafen"),
+            Item::Kick => tr("Kick from server"),
+            Item::Ban => tr("Ban from server"),
         }
     }
 

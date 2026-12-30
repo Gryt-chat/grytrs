@@ -1,3 +1,4 @@
+use gryt_core::lang::tr;
 use gpui::{div, prelude::*, px, AnyElement, Context, MouseButton, Pixels, Point};
 use crate::theme::rgb;
 
@@ -26,21 +27,21 @@ pub fn menu(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
     let items = match open.kind {
         Kind::Row => {
             let (h, id) = (open.host.clone(), open.server_user_id.clone());
-            let message = item_in("friend-menu-message", None, "Message".into(), t::TEXT, true, close, move |this, _, _| this.message_person(&h, &id), cx);
+            let message = item_in("friend-menu-message", None, tr("Message").into(), t::TEXT, true, close, move |this, _, _| this.start_direct_message(&h, &id), cx);
             let (h, id) = (open.host.clone(), open.server_user_id.clone());
-            let remove = item_in("friend-menu-remove", None, "Remove friend".into(), t::TEXT, true, close, move |this, _, _| this.friend_action(&h, "remove", &id), cx);
+            let remove = item_in("friend-menu-remove", None, tr("Remove friend").into(), t::TEXT, true, close, move |this, _, _| this.friend_action(&h, "remove", &id), cx);
             vec![group_label(&open.name), message, rule(), remove]
         }
         Kind::Home { member } => {
             let (h, id) = (open.host.clone(), open.server_user_id.clone());
-            let message = item_in("home-menu-message", Some((icons::CHAT_TEARDROP_TEXT_FILL, 16.0, 8.0)), "Message".into(), t::TEXT, true, close, move |this, _, _| this.message_person(&h, &id), cx);
+            let message = item_in("home-menu-message", Some((icons::CHAT_TEARDROP_TEXT_FILL, 16.0, 8.0)), tr("Message").into(), t::TEXT, true, close, move |this, _, _| this.start_direct_message(&h, &id), cx);
             let (h, id) = (open.host.clone(), open.server_user_id.clone());
-            let call = item_in("home-menu-call", Some((icons::PHONE_FILL, 16.0, 8.0)), "Call".into(), t::TEXT, true, close, move |this, _, _| {
+            let call = item_in("home-menu-call", Some((icons::PHONE_FILL, 16.0, 8.0)), tr("Call").into(), t::TEXT, true, close, move |this, _, _| {
                 crate::call_request::request(&h, &id);
-                this.message_person(&h, &id);
+                this.start_direct_message(&h, &id);
             }, cx);
             let id = open.server_user_id.clone();
-            let card = member.then(|| item_in("home-menu-card", Some((icons::USERS_THREE_FILL, 16.0, 8.0)), "Open card".into(), t::TEXT, true, close, move |this, _, _| this.toggle_card(&id), cx));
+            let card = member.then(|| item_in("home-menu-card", Some((icons::USERS_THREE_FILL, 16.0, 8.0)), tr("Open card").into(), t::TEXT, true, close, move |this, _, _| this.toggle_card(&id), cx));
             [message, call].into_iter().chain(card).collect::<Vec<_>>()
         }
     };

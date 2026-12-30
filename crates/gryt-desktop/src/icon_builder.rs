@@ -1,3 +1,4 @@
+use gryt_core::lang::tr;
 use std::sync::{Arc, Mutex};
 
 use gpui::{div, prelude::*, px, AnyElement, Context, MouseButton, RenderImage};
@@ -127,7 +128,7 @@ fn pattern_grid(spec: &Spec, cx: &mut Context<Client>) -> AnyElement {
             .when(spec.pattern == id, |d| d.border_color(rgb(t::ACCENT_9)))
             .cursor_pointer()
             .hover(|d| d.bg(rgb(t::SURFACE_HOVER)))
-            .tooltip(ui::tip(if id == "none" { "No pattern".to_string() } else { id.replace('-', " ") }))
+            .tooltip(ui::tip(if id == "none" { tr("No pattern").to_string() } else { id.replace('-', " ") }))
             .child(face)
             .on_release(move |_, window, _| {
                 edit(|s| s.pattern = id.to_string());
@@ -160,7 +161,7 @@ pub fn panel(cx: &mut Context<Client>) -> Option<AnyElement> {
     let swatches = div().flex().flex_wrap().gap_3().children(
         art::SWATCHES
             .iter()
-            .chain(std::iter::once(&("ink", "Pattern colour")))
+            .chain(std::iter::once(&("ink", tr("Pattern colour"))))
             .map(|(k, name)| {
                 let key = SWATCH_KEYS.iter().find(|s| s.trim_start_matches("icon-") == *k).copied().unwrap_or("icon-body");
                 swatch(key, name, spec.swatch(k), cx)
@@ -173,26 +174,26 @@ pub fn panel(cx: &mut Context<Client>) -> Option<AnyElement> {
         .flex()
         .flex_wrap()
         .gap_x_5()
-        .child(control("Pattern strength", format!("{}%", pct(spec.ink_alpha)), "icon-ink-alpha", pct(spec.ink_alpha), |s, v| s.ink_alpha = v, cx))
-        .child(control("Pattern size", format!("{:.1}x", spec.pattern_scale), "icon-pattern-scale", pct((spec.pattern_scale - 1.0) / 11.0), |s, v| s.pattern_scale = 1.0 + v * 11.0, cx));
+        .child(control(tr("Pattern strength"), format!("{}%", pct(spec.ink_alpha)), "icon-ink-alpha", pct(spec.ink_alpha), |s, v| s.ink_alpha = v, cx))
+        .child(control(tr("Pattern size"), format!("{:.1}x", spec.pattern_scale), "icon-pattern-scale", pct((spec.pattern_scale - 1.0) / 11.0), |s, v| s.pattern_scale = 1.0 + v * 11.0, cx));
     let apple = (spec.corners - art::APPLE_CORNERS).abs() < 0.005;
     let corners = div()
         .flex()
         .items_end()
         .gap_4()
-        .child(control("Corners", if apple { "Apple".into() } else { format!("{}%", pct(spec.corners)) }, "icon-corners", pct(spec.corners), |s, v| s.corners = v, cx))
-        .child(chips("icon-corners-preset", &[("0%", 0.0), ("Apple", art::APPLE_CORNERS), ("100%", 1.0)], if apple { art::APPLE_CORNERS } else { spec.corners }, |s, v| s.corners = v));
+        .child(control(tr("Corners"), if apple { tr("Apple").into() } else { format!("{}%", pct(spec.corners)) }, "icon-corners", pct(spec.corners), |s, v| s.corners = v, cx))
+        .child(chips("icon-corners-preset", &[("0%", 0.0), (tr("Apple"), art::APPLE_CORNERS), ("100%", 1.0)], if apple { art::APPLE_CORNERS } else { spec.corners }, |s, v| s.corners = v));
     let glass_sliders = (spec.owl == Owl::Glass).then(|| {
         div()
             .flex()
             .flex_wrap()
             .gap_x_5()
-            .child(control("Blur", format!("{}%", pct(spec.frost)), "icon-frost", pct(spec.frost), |s, v| s.frost = v, cx))
-            .child(control("Colour fill", format!("{}%", pct(spec.fill)), "icon-fill", pct(spec.fill), |s, v| s.fill = v, cx))
-            .child(control("Glass strength", format!("{}%", pct(spec.refraction)), "icon-refraction", pct(spec.refraction), |s, v| s.refraction = v, cx))
+            .child(control(tr("Blur"), format!("{}%", pct(spec.frost)), "icon-frost", pct(spec.frost), |s, v| s.frost = v, cx))
+            .child(control(tr("Colour fill"), format!("{}%", pct(spec.fill)), "icon-fill", pct(spec.fill), |s, v| s.fill = v, cx))
+            .child(control(tr("Glass strength"), format!("{}%", pct(spec.refraction)), "icon-refraction", pct(spec.refraction), |s, v| s.refraction = v, cx))
     });
 
-    let save = ui::button("icon-save", ui::Tone::Primary, ui::Size::Small).child("Save and use").on_release({
+    let save = ui::button("icon-save", ui::Tone::Primary, ui::Size::Small).child(tr("Save and use")).on_release({
         let editing = editing.clone();
         move |_, window, cx| {
             let Some(spec) = DRAFT.lock().expect("icon draft").as_ref().map(|d| d.spec.clone()) else { return };
@@ -202,12 +203,12 @@ pub fn panel(cx: &mut Context<Client>) -> Option<AnyElement> {
             window.refresh();
         }
     });
-    let cancel = ui::button("icon-cancel", ui::Tone::Neutral, ui::Size::Small).child("Cancel").on_release(|_, window, _| {
+    let cancel = ui::button("icon-cancel", ui::Tone::Neutral, ui::Size::Small).child(tr("Cancel")).on_release(|_, window, _| {
         close();
         window.refresh();
     });
     let delete = editing.clone().map(|id| {
-        ui::button("icon-delete", ui::Tone::Danger, ui::Size::Small).child("Delete").on_release(move |_, window, cx| {
+        ui::button("icon-delete", ui::Tone::Danger, ui::Size::Small).child(tr("Delete")).on_release(move |_, window, cx| {
             crate::app_icon::delete_custom(&id, window, cx);
             close();
             window.refresh();
@@ -224,16 +225,16 @@ pub fn panel(cx: &mut Context<Client>) -> Option<AnyElement> {
             .border_1()
             .border_color(rgb(t::BORDER))
             .bg(rgb(t::SURFACE))
-            .child(div().text_size(px(t::TEXT_SM)).line_height(px(20.0)).font_family(t::font_body_medium()).font_weight(gpui::FontWeight::MEDIUM).child(if editing.is_some() { "Edit icon" } else { "New icon" }))
+            .child(div().text_size(px(t::TEXT_SM)).line_height(px(20.0)).font_family(t::font_body_medium()).font_weight(gpui::FontWeight::MEDIUM).child(if editing.is_some() { tr("Edit icon") } else { tr("New icon") }))
             .child(
                 div()
                     .flex()
                     .gap_5()
                     .child(preview)
-                    .child(div().flex().flex_col().gap_3().flex_1().min_w_0().child(div().flex().flex_col().gap_1().child(label("Owl")).child(owl)).child(swatches).children(glass_sliders)),
+                    .child(div().flex().flex_col().gap_3().flex_1().min_w_0().child(div().flex().flex_col().gap_1().child(label(tr("Owl"))).child(owl)).child(swatches).children(glass_sliders)),
             )
             .child(corners)
-            .child(div().flex().flex_col().gap_2().child(label("Pattern")).child(pattern_sliders).child(pattern_grid(&spec, cx)))
+            .child(div().flex().flex_col().gap_2().child(label(tr("Pattern"))).child(pattern_sliders).child(pattern_grid(&spec, cx)))
             .child(div().flex().gap_2().child(save).child(cancel).children(delete))
             .into_any_element(),
     )

@@ -1,3 +1,4 @@
+use crate::lang::{Msg, msg, tr};
 use ring::aead::{Aad, LessSafeKey, Nonce, UnboundKey, AES_256_GCM};
 use serde::{Deserialize, Serialize};
 
@@ -59,14 +60,14 @@ pub fn seal(bytes: &[u8], conversation_id: &str, name: Option<&str>, mime: Optio
 }
 
 pub fn open(ciphertext: &[u8], conversation_id: &str, meta: &SealedAttachmentKey) -> Result<Vec<u8>, String> {
-    const BROKEN: &str = "This file is damaged and can't be opened.";
-    let key = base64url_decode(&meta.key).ok_or(BROKEN)?;
-    let iv: [u8; 12] = base64url_decode(&meta.iv).and_then(|v| v.try_into().ok()).ok_or(BROKEN)?;
-    let key = UnboundKey::new(&AES_256_GCM, &key).map_err(|_| BROKEN)?;
+    const BROKEN: Msg = msg("This file is damaged and can't be opened.");
+    let key = base64url_decode(&meta.key).ok_or(tr(BROKEN))?;
+    let iv: [u8; 12] = base64url_decode(&meta.iv).and_then(|v| v.try_into().ok()).ok_or(tr(BROKEN))?;
+    let key = UnboundKey::new(&AES_256_GCM, &key).map_err(|_| tr(BROKEN))?;
     let mut buf = ciphertext.to_vec();
     let plain = LessSafeKey::new(key)
         .open_in_place(Nonce::assume_unique_for_key(iv), Aad::from(context(conversation_id, &meta.id)), &mut buf)
-        .map_err(|_| BROKEN)?;
+        .map_err(|_| tr(BROKEN))?;
     Ok(plain.to_vec())
 }
 

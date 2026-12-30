@@ -33,6 +33,9 @@ pub fn owl_png(url: &str) -> Option<String> {
     if url.starts_with(crate::readme::SCENE_URL) {
         return crate::readme::scene_png(url);
     }
+    if url.starts_with(crate::editors::SWATCH_URL) {
+        return crate::editors::swatch_png(url);
+    }
     let mut parts = url.strip_prefix(OWL_URL)?.split('/');
     let bytes = gryt_core::md_image::percent_decode(parts.next()?)?;
     owl(&json!({ "nickname": bytes, "worn": parts.next(), "px": 192 }))["png"].as_str().map(String::from)
@@ -81,7 +84,7 @@ fn add_png(out: &mut Value, command: &Value) {
     out["png"] = png(svg, px as u32).into();
 }
 
-fn png(svg: &str, px: u32) -> Option<String> {
+pub fn png(svg: &str, px: u32) -> Option<String> {
     png_sized(svg, px, px)
 }
 

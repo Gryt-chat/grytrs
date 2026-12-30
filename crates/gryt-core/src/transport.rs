@@ -1,3 +1,4 @@
+use crate::lang::tr;
 use std::collections::HashMap;
 
 use futures_util::{SinkExt, StreamExt};
@@ -62,7 +63,7 @@ pub struct MlsChannels<'a> {
 }
 
 fn offline() -> Reply {
-    Reply { data: vec![json!({ "ok": false, "error": "offline", "message": "Not signed in to this server yet." })], binary: vec![] }
+    Reply { data: vec![json!({ "ok": false, "error": "offline", "message": tr("Not signed in to this server yet.") })], binary: vec![] }
 }
 
 pub async fn refuse_while_down(requests: &mut UnboundedReceiver<Request>) {

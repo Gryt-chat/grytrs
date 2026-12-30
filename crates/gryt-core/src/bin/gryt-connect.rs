@@ -277,7 +277,7 @@ async fn main() {
             }
             true
         }
-        Event::DiscordPeople | Event::Framing { .. } | Event::PluginMessage { .. } | Event::ApproveAsked { .. } | Event::ApproveDenied => true,
+        Event::DiscordPeople | Event::Browser(_) | Event::BrowserError(_) | Event::BrowserBackgrounds(_) | Event::BrowserRoom(_) | Event::Framing { .. } | Event::PluginMessage { .. } | Event::ApproveAsked { .. } | Event::ApproveDenied => true,
         Event::Members(ms) => {
             println!("members  {}", ms.len());
             for m in ms {
@@ -902,7 +902,7 @@ async fn video(offer: gryt_core::sfu::VideoOffer, send: Option<String>, recv: bo
                         (frames, keys, bytes) = (frames + 1, keys + f.keyframe as usize, bytes + f.data.len());
                     }
                 }
-                Ok(Incoming::Piece { .. }) => {}
+                Ok(Incoming::Piece { .. } | Incoming::Input { .. }) => {}
                 Ok(Incoming::KeyframeAsked { track }) => {
                     println!("video    a viewer asked for a keyframe of track {track}");
                     restart.store(true, std::sync::atomic::Ordering::Relaxed);

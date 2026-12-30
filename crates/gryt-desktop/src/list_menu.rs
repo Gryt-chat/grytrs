@@ -1,3 +1,4 @@
+use gryt_core::lang::tr;
 use gpui::{div, prelude::*, px, AnyElement, Context, MouseButton, Pixels, Point};
 use crate::theme::{rgb};
 
@@ -12,11 +13,11 @@ pub fn menu(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
         return None;
     }
     let items: Vec<AnyElement> = vec![
-        item_in("list-menu-channel", None, "Add channel".into(), t::TEXT, true, close, |this, window, cx| this.open_create_channel(gryt_core::channel_kind::Kind::Chat, None, window, cx), cx),
-        item_in("list-menu-folder", None, "Add folder".into(), t::TEXT, true, close, |this, window, cx| this.open_new_folder(window, cx), cx),
+        item_in("list-menu-channel", None, tr("Add channel").into(), t::TEXT, true, close, |this, window, cx| this.open_create_channel(gryt_core::channel_kind::Kind::Chat, None, window, cx), cx),
+        item_in("list-menu-folder", None, tr("Add folder").into(), t::TEXT, true, close, |this, window, cx| this.open_new_folder(window, cx), cx),
         rule(),
-        item_in("list-menu-separator", None, "Add separator".into(), t::TEXT, true, close, |this, _, _| this.add_from_palette("separator"), cx),
-        item_in("list-menu-spacer", None, "Add spacer".into(), t::TEXT, true, close, |this, _, _| this.add_from_palette("spacer"), cx),
+        item_in("list-menu-separator", None, tr("Add separator").into(), t::TEXT, true, close, |this, _, _| this.add_from_palette("separator"), cx),
+        item_in("list-menu-spacer", None, tr("Add spacer").into(), t::TEXT, true, close, |this, _, _| this.add_from_palette("spacer"), cx),
     ];
 
     crate::confirm_dialog::escape_closes(cx, |c, _, _| c.close_list_menu());

@@ -1,3 +1,4 @@
+use crate::lang::tr;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
@@ -25,7 +26,7 @@ pub const STEPS: [Step; 4] = [
 ];
 
 pub const OWNER_STEPS: [Step; 4] = [
-    step("owner-menu", "server-switcher", "Your server's settings are here", "Hold the server's name for its menu. Server settings is in there.", "open", Some("tab:server")),
+    step("owner-menu", "server-menu", "Your server's settings are here", "Tap the server's name for its menu. Server settings is in there.", "open", Some("tab:server")),
     step("owner-invites", "server-settings-invites", "Invites let people in", "Make a code to share with friends, and see who has used it.", "open", Some("server-settings")),
     step("owner-emojis", "server-settings-emoji", "Your server's own emoji", "Add pictures everyone here can use in messages and reactions.", "open", None),
     step("owner-roles", "server-settings-roles", "Roles decide who can do what", "Give your moderators what they need here, and keep the rest for yourself.", "wink", None),
@@ -48,9 +49,9 @@ const COLUMN_WIDTH: f64 = 300.0;
 pub fn script() -> Value {
     json!({
         "type": "tour_script",
-        "steps": STEPS, "hello": "Hi! Let me show you around.", "bye": "Goodbye! Enjoy Gryt!",
-        "owner_steps": OWNER_STEPS, "owner_hello": crate::tour::OWNER_ASK, "owner_bye": "That's the tour. Have fun with your server!",
-        "not_now": crate::tour::NOT_NOW, "show": crate::tour::SHOW_ME_AROUND, "later": crate::tour::OWNER_LATER, "first_ask": "Want me to show you around?", "first_later": "Okay! You'll find the tour under You if you want it later.",
+        "steps": STEPS, "hello": tr("Hi! Let me show you around."), "bye": tr("Goodbye! Enjoy Gryt!"),
+        "owner_steps": OWNER_STEPS, "owner_hello": tr(crate::tour::OWNER_ASK), "owner_bye": tr("That's the tour. Have fun with your server!"),
+        "not_now": tr(crate::tour::NOT_NOW), "show": tr(crate::tour::SHOW_ME_AROUND), "later": tr(crate::tour::OWNER_LATER), "first_ask": tr("Want me to show you around?"), "first_later": tr("Okay! You'll find the tour under You if you want it later."),
         "halo": HALO, "settle_ms": SETTLE_MS, "poll_ms": POLL_MS, "target_wait_ms": TARGET_WAIT_MS, "prompt_grace_ms": PROMPT_GRACE_MS,
         "hello_ms": HELLO_MS, "bye_ms": BYE_MS, "fly_ms": FLY_MS, "force_ms": FORCE_MS, "size": SIZE,
         "owl": crate::guide_owl::paths(), "viewbox": crate::guide_owl::VIEWBOX,

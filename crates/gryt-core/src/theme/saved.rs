@@ -1,3 +1,4 @@
+use crate::lang::tr;
 use super::document::{decode_gryt_theme, GrytTheme};
 use super::presets::preset;
 use super::share::theme_json;
@@ -89,7 +90,7 @@ impl SavedThemes {
 
     pub fn save(&mut self, id: String, name: &str, theme: &GrytTheme, now_ms: f64) -> String {
         let trimmed = crate::js::trim(name);
-        let label = if trimmed.is_empty() { "Imported theme".to_string() } else { trimmed.to_string() };
+        let label = if trimmed.is_empty() { tr("Imported theme").to_string() } else { trimmed.to_string() };
         self.reread();
         self.themes.push(SavedTheme { id: id.clone(), name: label.clone(), theme: GrytTheme { name: Some(label), ..theme.clone() }, saved_at: now_ms });
         self.active_id = Some(id.clone());

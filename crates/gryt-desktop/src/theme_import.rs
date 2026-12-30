@@ -1,3 +1,4 @@
+use gryt_core::lang::{Msg, msg, tr};
 use std::sync::Mutex;
 
 use gpui::{div, prelude::*, px, AnyElement, Context, MouseButton, Window};
@@ -9,16 +10,16 @@ use gryt_core::theme::library as lib;
 use crate::theme::{self as t, rgb};
 use crate::{ui, Client};
 
-pub const TITLE: &str = "Import a theme";
-pub const TEXT: &str = "Paste a link from the theme generator, or the JSON it exports.";
+pub const TITLE: Msg = msg("Import a theme");
+pub const TEXT: Msg = msg("Paste a link from the theme generator, or the JSON it exports.");
 pub const PLACEHOLDER: &str = "https://ui.gryt.chat/theme/generator?accent=\u{2026}";
-pub const NAME_PLACEHOLDER: &str = "Imported theme";
-pub const READ: &str = "Read it";
-pub const BUILD_ONE: &str = "Build one on ui.gryt.chat";
-pub const PREVIEW: &str = "Preview";
-pub const SAVE: &str = "Save and use it";
-pub const NO_JSON: &str = "There is no theme in that JSON.";
-pub const NO_LINK: &str = "There is no theme in that link. Copy it from the generator with Copy link.";
+pub const NAME_PLACEHOLDER: Msg = msg("Imported theme");
+pub const READ: Msg = msg("Read it");
+pub const BUILD_ONE: Msg = msg("Build one on ui.gryt.chat");
+pub const PREVIEW: Msg = msg("Preview");
+pub const SAVE: Msg = msg("Save and use it");
+pub const NO_JSON: Msg = msg("There is no theme in that JSON.");
+pub const NO_LINK: Msg = msg("There is no theme in that link. Copy it from the generator with Copy link.");
 const BUBBLES: [(&str, bool); 2] =
     [("The SFU is dropping its second rebroadcast layer on Firefox again.", false), ("Only on the 4-person calls, which is why nobody noticed.", true)];
 
@@ -52,8 +53,8 @@ pub fn flip() {
 
 pub fn read(c: &mut Client, window: &mut Window, cx: &mut Context<Client>) {
     let text = c.theme_import_input.read(cx).text().to_string();
-    let got = gryt_core::theme::document::decode_gryt_theme(&text).ok_or(if text.trim().starts_with('{') { NO_JSON } else { NO_LINK });
-    let name = got.as_ref().ok().map(|(theme, _)| theme.name.clone().unwrap_or_else(|| NAME_PLACEHOLDER.into()));
+    let got = gryt_core::theme::document::decode_gryt_theme(&text).ok_or(if text.trim().starts_with('{') { tr(NO_JSON) } else { tr(NO_LINK) });
+    let name = got.as_ref().ok().map(|(theme, _)| theme.name.clone().unwrap_or_else(|| tr(NAME_PLACEHOLDER).into()));
     with(|s| match got {
         Ok((theme, appearance)) => {
             s.incoming = Some(theme);
@@ -126,14 +127,14 @@ fn preview(theme: &GrytTheme, light: bool) -> AnyElement {
                     .flex_wrap()
                     .items_center()
                     .gap_2()
-                    .child(button("import-join", ui::Tone::Primary, "Join"))
-                    .child(button("import-invite", ui::Tone::Secondary, "Invite"))
-                    .child(button("import-cancel-demo", ui::Tone::Neutral, "Cancel"))
-                    .child(button("import-leave", ui::Tone::Danger, "Leave"))
+                    .child(button("import-join", ui::Tone::Primary, tr("Join")))
+                    .child(button("import-invite", ui::Tone::Secondary, tr("Invite")))
+                    .child(button("import-cancel-demo", ui::Tone::Neutral, tr("Cancel")))
+                    .child(button("import-leave", ui::Tone::Danger, tr("Leave")))
                     .child(chip),
             )
             .children(bubbles)
-            .child(div().text_size(px(t::TEXT_XS)).text_color(rgb(t::MUTED)).child("Muted text, on the page it will sit on."))
+            .child(div().text_size(px(t::TEXT_XS)).text_color(rgb(t::MUTED)).child(tr("Muted text, on the page it will sit on.")))
             .into_any_element()
     })
 }
@@ -149,7 +150,7 @@ pub fn dialog(c: &Client, cx: &mut Context<Client>) -> Option<AnyElement> {
     }
     crate::confirm_dialog::escape_closes(cx, |_, _, _| close());
     let typed = !c.theme_import_input.read(cx).text().trim().is_empty();
-    let read_button = ui::button("import-read", ui::Tone::Primary, ui::Size::Small).child(READ);
+    let read_button = ui::button("import-read", ui::Tone::Primary, ui::Size::Small).child(tr(READ));
     let read_button = if typed {
         read_button.on_release(cx.listener(|this, _, window, cx| {
             read(this, window, cx);
@@ -169,7 +170,7 @@ pub fn dialog(c: &Client, cx: &mut Context<Client>) -> Option<AnyElement> {
                     .items_center()
                     .justify_between()
                     .gap_3()
-                    .child(div().text_size(px(t::TEXT_SM)).font_family(t::font_body_medium()).font_weight(gpui::FontWeight::MEDIUM).child(PREVIEW))
+                    .child(div().text_size(px(t::TEXT_SM)).font_family(t::font_body_medium()).font_weight(gpui::FontWeight::MEDIUM).child(tr(PREVIEW)))
                     .child(
                         div()
                             .id("import-light")
@@ -179,7 +180,7 @@ pub fn dialog(c: &Client, cx: &mut Context<Client>) -> Option<AnyElement> {
                             .cursor_pointer()
                             .text_size(px(t::TEXT_XS))
                             .text_color(rgb(t::MUTED))
-                            .child("Light")
+                            .child(tr("Light"))
                             .child(ui::switch("import-light-switch", light))
                             .on_release(cx.listener(|_, _, _, cx| {
                                 flip();
@@ -193,11 +194,11 @@ pub fn dialog(c: &Client, cx: &mut Context<Client>) -> Option<AnyElement> {
                     .flex()
                     .flex_col()
                     .gap(px(6.0))
-                    .child(div().text_size(px(t::TEXT_SM)).font_family(t::font_body_medium()).font_weight(gpui::FontWeight::MEDIUM).child("Name"))
+                    .child(div().text_size(px(t::TEXT_SM)).font_family(t::font_body_medium()).font_weight(gpui::FontWeight::MEDIUM).child(tr("Name")))
                     .child(c.theme_import_name.clone()),
             )
     });
-    let save_button = ui::button("import-save", ui::Tone::Primary, ui::Size::Small).child(SAVE);
+    let save_button = ui::button("import-save", ui::Tone::Primary, ui::Size::Small).child(tr(SAVE));
     let save_button = if incoming.is_some() {
         save_button.on_release(cx.listener(|this, _, _, cx| save(this, cx)))
     } else {
@@ -214,15 +215,15 @@ pub fn dialog(c: &Client, cx: &mut Context<Client>) -> Option<AnyElement> {
         .overflow_y_scroll()
         .p(px(20.0))
         .rounded(px(t::radius_surface()))
-        .map(crate::ui::glass)
+        .map(crate::ui::dialog)
         .text_color(rgb(t::TEXT))
         .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
         .child(
             div()
                 .flex()
                 .flex_col()
-                .child(div().text_size(px(t::TEXT_LG)).font_family(t::font_body_semibold()).font_weight(gpui::FontWeight::SEMIBOLD).child(TITLE))
-                .child(div().mt_2().text_size(px(t::TEXT_SM)).text_color(rgb(t::MUTED)).child(TEXT)),
+                .child(div().text_size(px(t::TEXT_LG)).font_family(t::font_body_semibold()).font_weight(gpui::FontWeight::SEMIBOLD).child(tr(TITLE)))
+                .child(div().mt_2().text_size(px(t::TEXT_SM)).text_color(rgb(t::MUTED)).child(tr(TEXT))),
         )
         .child(
             div()
@@ -238,7 +239,7 @@ pub fn dialog(c: &Client, cx: &mut Context<Client>) -> Option<AnyElement> {
                             .text_color(rgb(t::ACCENT_11))
                             .underline()
                             .cursor_pointer()
-                            .child(BUILD_ONE)
+                            .child(tr(BUILD_ONE))
                             .on_release(|_, _, cx| cx.open_url(lib::GENERATOR)),
                     ),
                 )
@@ -251,7 +252,7 @@ pub fn dialog(c: &Client, cx: &mut Context<Client>) -> Option<AnyElement> {
                 .flex_wrap()
                 .justify_between()
                 .gap_3()
-                .child(ui::button("import-cancel", ui::Tone::Ghost, ui::Size::Small).child("Cancel").on_release(cx.listener(|_, _, _, cx| {
+                .child(ui::button("import-cancel", ui::Tone::Ghost, ui::Size::Small).child(tr("Cancel")).on_release(cx.listener(|_, _, _, cx| {
                     close();
                     cx.notify();
                 })))

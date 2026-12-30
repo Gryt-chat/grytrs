@@ -1,3 +1,4 @@
+use gryt_core::lang::tr;
 use std::collections::BTreeSet;
 use std::sync::{Arc, Mutex};
 
@@ -153,7 +154,7 @@ fn use_owl(c: &mut Client, cx: &mut Context<Client>) {
     close();
     match png {
         Some(png) => crate::avatar_change::upload_owl(c, &tab, png, worn),
-        None => c.toast_bad("owl-draw", "Couldn't draw your owl. Try again."),
+        None => c.toast_bad("owl-draw", tr("Couldn't draw your owl. Try again.")),
     }
 }
 
@@ -161,7 +162,7 @@ fn copy_link(c: &Client, cx: &mut Context<Client>) {
     let Some(look) = with(|d| d.look.clone()) else { return };
     let link = od::share_link(&c.profile_name.read(cx).text(), &look);
     cx.write_to_clipboard(gpui::ClipboardItem::new_string(link));
-    with(|d| d.note = Some((od::COPIED, crate::now_ms() + 1600)));
+    with(|d| d.note = Some((tr(od::COPIED), crate::now_ms() + 1600)));
     cx.spawn(async move |this, cx| {
         cx.background_executor().timer(std::time::Duration::from_millis(1600)).await;
         let _ = this.update(cx, |_, cx| cx.notify());
@@ -201,7 +202,7 @@ fn save_as(c: &Client, id: &'static str, to: Option<std::path::PathBuf>, cx: &mu
     let write = move |path: std::path::PathBuf| match std::fs::write(&path, &bytes) {
         Ok(()) => println!("owl      saved {}", path.display()),
         Err(_) => {
-            with(|d| d.failed = Some(od::SAVE_FAILED.into()));
+            with(|d| d.failed = Some(tr(od::SAVE_FAILED).into()));
         }
     };
     if let Some(path) = to {
@@ -335,22 +336,22 @@ fn choice(c: &Client, cx: &mut Context<Client>) -> AnyElement {
         .w(px(480.0))
         .max_w_full()
         .rounded(px(t::radius_surface()))
-        .map(crate::ui::glass)
+        .map(crate::ui::dialog)
         .text_color(rgb(t::TEXT))
         .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-        .child(div().text_size(px(t::TEXT_LG)).font_family(t::font_body_semibold()).font_weight(gpui::FontWeight::SEMIBOLD).child(od::CHOICE_TITLE))
-        .child(div().mt_2().mb_4().text_size(px(t::TEXT_SM)).text_color(rgb(t::MUTED)).child(od::CHOICE_TEXT))
+        .child(div().text_size(px(t::TEXT_LG)).font_family(t::font_body_semibold()).font_weight(gpui::FontWeight::SEMIBOLD).child(tr(od::CHOICE_TITLE)))
+        .child(div().mt_2().mb_4().text_size(px(t::TEXT_SM)).text_color(rgb(t::MUTED)).child(tr(od::CHOICE_TEXT)))
         .child(
             div()
                 .flex()
                 .gap_3()
-                .child(choice_card("avatar-choice-design", owl_art, od::DESIGN, od::DESIGN_TEXT).on_release(
+                .child(choice_card("avatar-choice-design", owl_art, tr(od::DESIGN), tr(od::DESIGN_TEXT)).on_release(
                     cx.listener(|_, _, _, cx| {
                         design();
                         cx.notify();
                     }),
                 ))
-                .child(choice_card("avatar-choice-upload", camera, od::UPLOAD, od::UPLOAD_TEXT).on_release(
+                .child(choice_card("avatar-choice-upload", camera, tr(od::UPLOAD), tr(od::UPLOAD_TEXT)).on_release(
                     cx.listener(|this, _, _, cx| {
                         choose_upload(this, cx);
                         cx.notify();
@@ -488,7 +489,7 @@ fn grid(seed: &str, d: &Designer, cx: &mut Context<Client>) -> Vec<AnyElement> {
             .text_size(px(10.4))
             .when(bare, |s| s.border_2().border_color(rgb(t::ACCENT)).bg(rgb(t::SURFACE_RAISED)).text_color(rgb(t::TEXT)))
             .when(!bare, |s| s.border_1().border_dashed().border_color(rgb(t::BORDER)).text_color(rgb(t::MUTED)).hover(|s| s.bg(rgb(t::SURFACE_HOVER))))
-            .child(od::NOTHING)
+            .child(tr(od::NOTHING))
             .on_release(cx.listener(move |_, _, _, cx| {
                 wear(slot, None);
                 cx.notify();
@@ -523,7 +524,7 @@ fn wardrobe_row(seed: &str, d: &Designer, cx: &mut Context<Client>) -> Option<An
                     .rounded(px(t::radius_md()))
                     .overflow_hidden()
                     .cursor_pointer()
-                    .tooltip(ui::tip(od::WEAR_AGAIN))
+                    .tooltip(ui::tip(tr(od::WEAR_AGAIN)))
                     .when(on, |s| s.border_2().border_color(rgb(t::ACCENT)))
                     .when(!on, |s| s.border_1().border_color(rgb(t::BORDER)).hover(|s| s.border_color(rgb(t::ACCENT))))
                     .children(picture(seed, &past).map(|a| gpui::img(a).size_full().rounded(px(t::radius_md()))))
@@ -550,7 +551,7 @@ fn wardrobe_row(seed: &str, d: &Designer, cx: &mut Context<Client>) -> Option<An
                     .cursor_pointer()
                     .invisible()
                     .group_hover(group, |s| s.visible())
-                    .tooltip(ui::tip(od::FORGET_LOOK))
+                    .tooltip(ui::tip(tr(od::FORGET_LOOK)))
                     .child(icons::icon(icons::TRASH_FILL, 10.0, t::MUTED))
                     .on_release(cx.listener(move |_, _, _, cx| {
                         cx.stop_propagation();
@@ -570,7 +571,7 @@ fn wardrobe_row(seed: &str, d: &Designer, cx: &mut Context<Client>) -> Option<An
             .border_t_1()
             .border_color(rgb(t::BORDER))
             .pt_3()
-            .child(label(od::WORN_BEFORE))
+            .child(label(tr(od::WORN_BEFORE)))
             .child(div().id("owl-wardrobe").flex().gap_2().p(px(6.0)).overflow_x_scroll().children(looks))
             .into_any_element(),
     )
@@ -584,7 +585,7 @@ fn designer(c: &Client, d: &Designer, saving: bool, cx: &mut Context<Client>) ->
     let seed = seed(c, cx);
     let nickname = c.profile_name.read(cx).text().to_string();
     let mut rail: Vec<AnyElement> = od::PANES.iter().map(|&(p, l)| rail_tab(p, l, d, cx)).collect();
-    rail.push(rail_tab(od::COLOUR, od::COLOUR_LABEL, d, cx));
+    rail.push(rail_tab(od::COLOUR, tr(od::COLOUR_LABEL), d, cx));
     let colour_fields = (d.pane == od::COLOUR).then(|| {
         let schemes = SCHEMES.iter().map(|&s| pill(format!("owl-scheme-{s}"), d.look.scheme.as_deref() == Some(s), s, move || {
             with(|d| d.look.scheme = Some(s.into()));
@@ -592,7 +593,7 @@ fn designer(c: &Client, d: &Designer, saving: bool, cx: &mut Context<Client>) ->
         let ears = EAR_STYLES.iter().map(|&e| pill(format!("owl-ears-{e}"), d.look.ears.as_deref() == Some(e), e, move || {
             with(|d| d.look.ears = Some(e.into()));
         }, cx)).collect();
-        div().flex().flex_wrap().gap_4().child(field(od::TIME_OF_DAY, schemes)).child(field(od::EARS, ears))
+        div().flex().flex_wrap().gap_4().child(field(tr(od::TIME_OF_DAY), schemes)).child(field(tr(od::EARS), ears))
     });
     let middle = div()
         .flex()
@@ -688,19 +689,19 @@ fn designer(c: &Client, d: &Designer, saving: bool, cx: &mut Context<Client>) ->
                         .text_color(rgb(t::TEXT))
                         .hover(|s| s.bg(rgb(t::SURFACE_HOVER)))
                         .child(icons::icon(icons::SHUFFLE_BOLD, 15.0, t::TEXT))
-                        .child(od::SURPRISE_ME)
+                        .child(tr(od::SURPRISE_ME))
                         .on_release(cx.listener(|_, _, _, cx| {
                             surprise();
                             cx.notify();
                         })),
                 )
-                .child(ui::button("owl-use", ui::Tone::Primary, ui::Size::Small).child(if saving { od::SAVING } else { od::USE_THIS_OWL }).when(!saving, |b| {
+                .child(ui::button("owl-use", ui::Tone::Primary, ui::Size::Small).child(if saving { od::SAVING } else { tr(od::USE_THIS_OWL) }).when(!saving, |b| {
                     b.on_release(cx.listener(|this, _, _, cx| {
                         use_owl(this, cx);
                         cx.notify();
                     }))
                 }))
-                .child(ui::button("owl-link", ui::Tone::Neutral, ui::Size::Small).child(note.unwrap_or(od::COPY_LINK)).on_release(
+                .child(ui::button("owl-link", ui::Tone::Neutral, ui::Size::Small).child(note.unwrap_or(tr(od::COPY_LINK))).on_release(
                     cx.listener(|this, _, _, cx| {
                         copy_link(this, cx);
                         cx.notify();
@@ -711,7 +712,7 @@ fn designer(c: &Client, d: &Designer, saving: bool, cx: &mut Context<Client>) ->
                 .child(
                     ui::button("owl-save-as", ui::Tone::Neutral, ui::Size::Small)
                         .child(icons::icon(icons::DOWNLOAD_SIMPLE_BOLD, 15.0, t::TEXT))
-                        .child(od::SAVE_AS)
+                        .child(tr(od::SAVE_AS))
                         .on_mouse_down(MouseButton::Left, cx.listener(|_, e: &gpui::MouseDownEvent, _, cx| {
                             if with(|d| {
                                 d.menu = !d.menu;
@@ -722,7 +723,7 @@ fn designer(c: &Client, d: &Designer, saving: bool, cx: &mut Context<Client>) ->
                             cx.notify();
                         })),
                 )
-                .child(ui::button("owl-cancel", ui::Tone::Neutral, ui::Size::Small).child(od::CANCEL).on_release(
+                .child(ui::button("owl-cancel", ui::Tone::Neutral, ui::Size::Small).child(tr(od::CANCEL)).on_release(
                     cx.listener(|_, _, _, cx| {
                         close();
                         cx.notify();
@@ -737,7 +738,7 @@ fn designer(c: &Client, d: &Designer, saving: bool, cx: &mut Context<Client>) ->
         .max_h(px(736.0))
         .overflow_hidden()
         .rounded(px(t::radius_surface()))
-        .map(crate::ui::sheet)
+        .map(crate::ui::sheet_dialog)
         .text_color(rgb(t::TEXT))
         .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
         .child(div().flex().flex_col().flex_none().w(px(192.0)).gap_1().p_3().border_r_1().border_color(rgb(t::BORDER)).bg(rgb(t::SURFACE)).rounded_l(t::inner(t::radius_surface())).children(rail))

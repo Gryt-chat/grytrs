@@ -65,6 +65,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import chat.gryt.core.tr
 import java.time.Duration
 import java.time.Instant
 import java.time.ZoneId
@@ -129,10 +130,10 @@ fun dmNotice(mode: DmMode?, conversation: Conversation): String? {
     return when {
         mode == null -> null
         mode.mode == "refused" && mode.reason == "not_ready" -> null
-        mode.mode == "refused" && mode.reason == "peer_left_mls" -> "Can't send. $peer's app stopped using end-to-end encryption here."
-        mode.mode == "refused" && mode.reason == "server_dropped_mls" -> "Can't send. This server stopped supporting end-to-end encryption."
-        mode.mode == "refused" -> "Can't send yet. This phone isn't set up for end-to-end encryption here."
-        mode.mode == "sealed_v1" -> "Can't send yet. $peer's app doesn't use end-to-end encryption here, and this app only sends encrypted."
+        mode.mode == "refused" && mode.reason == "peer_left_mls" -> trf("Can't send. {peer}'s app stopped using end-to-end encryption here.", "peer" to peer)
+        mode.mode == "refused" && mode.reason == "server_dropped_mls" -> tr("Can't send. This server stopped supporting end-to-end encryption.")
+        mode.mode == "refused" -> tr("Can't send yet. This phone isn't set up for end-to-end encryption here.")
+        mode.mode == "sealed_v1" -> trf("Can't send yet. {peer}'s app doesn't use end-to-end encryption here, and this app only sends encrypted.", "peer" to peer)
         else -> null
     }
 }
@@ -168,17 +169,17 @@ fun ServerConnection.named(m: ChatMessage, c: Conversation): ChatMessage {
 fun pinnedIn(connection: ServerConnection, conversation: String?): Set<String> = connection.pins[conversation].let { remember(it) { it.orEmpty().map { m -> m.id }.toSet() } }
 
 fun sendFailure(code: String?): String = when (code) {
-    "peer_unverified" -> "Not sent. Their keys couldn't be checked."
-    "other_identity" -> "Not sent. This phone needs to be linked to your account's key first."
-    "waiting_for_welcome" -> "Not sent. This phone isn't in this conversation yet. It's asked to be added, so try again in a bit."
-    else -> "Not sent."
+    "peer_unverified" -> tr("Not sent. Their keys couldn't be checked.")
+    "other_identity" -> tr("Not sent. This phone needs to be linked to your account's key first.")
+    "waiting_for_welcome" -> tr("Not sent. This phone isn't in this conversation yet. It's asked to be added, so try again in a bit.")
+    else -> tr("Not sent.")
 }
 
 @Composable
 fun DmScreen(shell: Shell, connection: ServerConnection, conversation: Conversation) {
     val c = colors
     val group = conversation.kind == "group"
-    DisposableEffect(conversation.id) { onDispose { shell.held = null; shell.dmInfoOpen = false; shell.closeDmThemes(); shell.discordOpen = false; connection.discordStop(); connection.chain = null } }
+    DisposableEffect(conversation.id) { onDispose { shell.held = null; shell.dmInfoOpen = false; shell.closeDmThemes(); shell.discordOpen = false; shell.comparing = false; connection.discordStop(); connection.chain = null } }
     LaunchedEffect(connection.status, connection.mlsReady, conversation.id) {
         if (connection.status == ConnectionStatus.Ready) { connection.open(conversation.id); if (!group) connection.openDm(conversation) }
     }
@@ -197,18 +198,18 @@ fun DmScreen(shell: Shell, connection: ServerConnection, conversation: Conversat
     LaunchedEffect(held) {
         if (held == null) return@LaunchedEffect
         val who = held.blocked.map {
-            val person = people.firstOrNull { p -> p.id == it.memberId }?.nickname ?: connection.member(it.memberId)?.name ?: "Somebody in this conversation"
+            val person = people.firstOrNull { p -> p.id == it.memberId }?.nickname ?: connection.member(it.memberId)?.name ?: tr("Somebody in this conversation")
             when (it.reason) {
-                "changed" -> "$person changed their key"
-                "unusable" -> "$person's key did not check out"
-                else -> "$person has not published a key"
+                "changed" -> trf("{who} changed their key", "who" to person)
+                "unusable" -> trf("{who}'s key did not check out", "who" to person)
+                else -> trf("{who} has not published a key", "who" to person)
             }
         }
-        val base = "This conversation cannot be encrypted right now, so whoever runs this server will be able to read what you send, in the clear."
+        val base = tr("This conversation cannot be encrypted right now, so whoever runs this server will be able to read what you send, in the clear.")
         shell.sheet = Sheet(
-            "Send this without encryption?",
+            tr("Send this without encryption?"),
             if (who.isEmpty()) base else "$base ${who.joinToString(", ")}.",
-            listOf(SheetOption("Send unencrypted", destructive = true) { connection.sendHeld(true) }),
+            listOf(SheetOption(tr("Send unencrypted"), destructive = true) { connection.sendHeld(true) }),
         ) { connection.sendHeld(false) }
     }
     // The chat runs under the bars, so its theme fills the whole screen.
@@ -220,7 +221,7 @@ fun DmScreen(shell: Shell, connection: ServerConnection, conversation: Conversat
             val messages = remember(connection.messages[conversation.id], connection.dms[conversation.id], connection.dmOlder[conversation.id]) { dmList(connection, conversation.id, group) }
             when {
                 messages == null -> {}
-                messages.isEmpty() -> Box(Modifier.fillMaxSize().padding(space(8)), contentAlignment = Alignment.Center) { Txt("No messages yet. Say something.", c.muted, 15.sp, Modifier.onPill(), lineHeight = 21.sp, align = TextAlign.Center) }
+                messages.isEmpty() -> Box(Modifier.fillMaxSize().padding(space(8)), contentAlignment = Alignment.Center) { Txt(tr("No messages yet. Say something."), c.muted, 15.sp, Modifier.onPill(), lineHeight = 21.sp, align = TextAlign.Center) }
                 else -> {
                     val newestFirst = messages.asReversed()
                     val list = rememberLazyListState()
@@ -236,7 +237,7 @@ fun DmScreen(shell: Shell, connection: ServerConnection, conversation: Conversat
                         val id = shell.jumpTo?.takeIf { !group && messages.none { m -> m.id == it } } ?: return@LaunchedEffect
                         connection.refreshDm(conversation.id, through = id)
                         delay(3000)
-                        if (shell.jumpTo == id) { shell.jumpTo = null; shell.show("That message isn’t there any more") }
+                        if (shell.jumpTo == id) { shell.jumpTo = null; shell.show(tr("That message isn’t there any more")) }
                     }
                     val pinned = pinnedIn(connection, conversation.id)
                     val places = remember(messages) { messagePlaces(messages) }
@@ -245,7 +246,7 @@ fun DmScreen(shell: Shell, connection: ServerConnection, conversation: Conversat
                     LazyColumn(Modifier.fillMaxSize(), list, reverseLayout = true, contentPadding = PaddingValues(top = above, bottom = below + 8.dp)) {
                         itemsIndexed(newestFirst, key = { _, m -> m.id }) { i, m ->
                             Column {
-                                if (messages.getOrNull(messages.lastIndex - i - 1)?.importedFrom != null && m.importedFrom == null) DayDivider("Discord history ends here")
+                                if (messages.getOrNull(messages.lastIndex - i - 1)?.importedFrom != null && m.importedFrom == null) DayDivider(tr("Discord history ends here"))
                                 val parent = m.replyTo?.let(byId::get)?.let { connection.named(it, conversation) }
                                 val shown = connection.named(m, conversation)
                                 MessageView(
@@ -259,7 +260,7 @@ fun DmScreen(shell: Shell, connection: ServerConnection, conversation: Conversat
                     }
                     if (away) Box(
                         Modifier.align(Alignment.BottomEnd).padding(end = 16.dp, bottom = below + 12.dp).size(44.dp).shadow(6.dp, CircleShape).background(c.surface, CircleShape).border(1.dp, c.border, CircleShape).clip(CircleShape)
-                            .semantics { contentDescription = "Go to the newest message" }.clickable(role = Role.Button) { scope.launch { list.animateScrollToItem(0) } },
+                            .semantics { contentDescription = tr("Go to the newest message") }.clickable(role = Role.Button) { scope.launch { list.animateScrollToItem(0) } },
                         contentAlignment = Alignment.Center,
                     ) { IconView(Icon.ArrowDownBold, 20.dp, c.text) }
                 }
@@ -280,7 +281,8 @@ fun DmScreen(shell: Shell, connection: ServerConnection, conversation: Conversat
                 Txt(it, c.dangerText, 13.sp, align = TextAlign.Center)
                 problem?.actions?.forEach { a ->
                     GrytButton(a.label, Tone.Neutral, size = ButtonSize.Small) {
-                        if (a.action == "remove_devices") {
+                        if (a.action == "compare") shell.comparing = true
+                        else if (a.action == "remove_devices") {
                             shell.openDm = null
                             shell.tab = Tab.You
                             shell.youPage = YouPage.Devices

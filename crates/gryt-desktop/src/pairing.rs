@@ -1,3 +1,4 @@
+use gryt_core::lang::tr;
 use crate::identity_prompts::{backdrop, button, popup, title};
 use crate::{theme as t, toasts, ui, Client, Shared};
 use gpui::{div, prelude::*, px, AnyElement, Context, Entity};
@@ -75,13 +76,13 @@ fn words_panel(field: &Entity<crate::composer::Composer>, lost: bool, cx: &mut C
         .flex()
         .flex_col()
         .gap_3()
-        .child(div().flex().flex_col().gap_1().child(crate::create_channel::field_label(p::WORDS_LABEL, false)).child(field.clone()))
+        .child(div().flex().flex_col().gap_1().child(crate::create_channel::field_label(tr(p::WORDS_LABEL), false)).child(field.clone()))
         .child(
             row()
                 .items_center()
                 .child({
                     let field = field.clone();
-                    ui::button("pair-words-use", ui::Tone::Primary, ui::Size::Small).child(p::WORDS_USE).on_release(
+                    ui::button("pair-words-use", ui::Tone::Primary, ui::Size::Small).child(tr(p::WORDS_USE)).on_release(
                         cx.listener(move |c, _, _, cx| {
                             let typed = field.read(cx).text().to_string();
                             crate::account_key::restore(c, &typed);
@@ -89,15 +90,15 @@ fn words_panel(field: &Entity<crate::composer::Composer>, lost: bool, cx: &mut C
                         }),
                     )
                 })
-                .child(button("pair-words-cancel", ui::Tone::Neutral, ui::Size::Small, p::BACK, |c| {
+                .child(button("pair-words-cancel", ui::Tone::Neutral, ui::Size::Small, tr(p::BACK), |c| {
                     edit(c, |s| s.words = false);
                 }, cx))
-                .children(lost.then(|| div().ml_auto().child(text_link("signin-lost", p::SIGN_IN_LOST, crate::account_key::reset, cx)))),
+                .children(lost.then(|| div().ml_auto().child(text_link("signin-lost", tr(p::SIGN_IN_LOST), crate::account_key::reset, cx)))),
         )
 }
 
 fn show_code(id: &'static str, tone: ui::Tone, cx: &mut Context<Client>) -> crate::fade::Fade {
-    button(id, tone, ui::Size::Medium, p::SHOW_CODE, |c| {
+    button(id, tone, ui::Size::Medium, tr(p::SHOW_CODE), |c| {
         let mut st = c.shared.lock().expect("ui state");
         st.linking.inline = false;
         st.linking.link = Some(crate::linking::NewDevice::Warn);
@@ -176,7 +177,7 @@ pub fn scan_to_sign_in(c: &Client, cx: &mut Context<Client>) -> AnyElement {
     use gryt_core::user_settings as us;
     let st = c.shared.lock().expect("ui state").clone();
     if guests_here() {
-        return button("account-sign-in-phone", ui::Tone::Neutral, ui::Size::Small, us::SIGN_IN_PHONE, |c| {
+        return button("account-sign-in-phone", ui::Tone::Neutral, ui::Size::Small, tr(us::SIGN_IN_PHONE), |c| {
             c.shared.lock().expect("ui state").linking.link = Some(N::Warn);
         }, cx)
         .self_start()
@@ -196,8 +197,8 @@ pub fn scan_to_sign_in(c: &Client, cx: &mut Context<Client>) -> AnyElement {
             .flex()
             .flex_col()
             .gap_2()
-            .child(div().text_size(px(t::TEXT_SM)).child(us::SCAN_FAILED))
-            .child(div().child(button("account-scan-retry", ui::Tone::Neutral, ui::Size::Small, "Try again", |c| {
+            .child(div().text_size(px(t::TEXT_SM)).child(tr(us::SCAN_FAILED)))
+            .child(div().child(button("account-scan-retry", ui::Tone::Neutral, ui::Size::Small, tr("Try again"), |c| {
                 let mut st = c.shared.lock().expect("ui state");
                 st.linking.link = None;
                 st.linking.inline = false;
@@ -257,8 +258,8 @@ pub fn scan_to_sign_in(c: &Client, cx: &mut Context<Client>) -> AnyElement {
                 .flex_col()
                 .min_w(px(0.0))
                 .gap_1()
-                .child(div().text_size(px(t::TEXT_SM)).font_family(t::font_body_medium()).font_weight(gpui::FontWeight::MEDIUM).child(us::SIGN_IN_PHONE))
-                .child(div().text_size(px(t::TEXT_XS)).text_color(rgb(t::MUTED)).child(us::SCAN_TEXT))
+                .child(div().text_size(px(t::TEXT_SM)).font_family(t::font_body_medium()).font_weight(gpui::FontWeight::MEDIUM).child(tr(us::SIGN_IN_PHONE)))
+                .child(div().text_size(px(t::TEXT_XS)).text_color(rgb(t::MUTED)).child(tr(us::SCAN_TEXT)))
                 .children(no_camera)
                 .children(copy),
         )
@@ -283,17 +284,17 @@ pub fn sign_in(view: &Shared, field: &Entity<crate::composer::Composer>, cx: &mu
     }
     let link = view.linking.link.as_ref().filter(|_| view.linking.inline);
     let (heading, body) = if view.pairing.words {
-        (p::OTHER_WAYS, words_panel(field, reset_at.is_none(), cx))
+        (tr(p::OTHER_WAYS), words_panel(field, reset_at.is_none(), cx))
     } else if link.is_none() && guests_here() {
-        (p::CODE_TITLE, div().flex().child(show_code("signin-code", ui::Tone::Primary, cx)))
+        (tr(p::CODE_TITLE), div().flex().child(show_code("signin-code", ui::Tone::Primary, cx)))
     } else {
         let again = |c: &mut Client| {
             let mut st = c.shared.lock().expect("ui state");
             st.linking.link = None;
             st.linking.inline = false;
         };
-        let other = button("signin-other", ui::Tone::Ghost, ui::Size::XSmall, p::OTHER_WAYS, |c| edit(c, |s| s.words = true), cx);
-        (p::CODE_TITLE, crate::linking::code_screen(link, again, Some(other.into_any_element()), view, cx))
+        let other = button("signin-other", ui::Tone::Ghost, ui::Size::XSmall, tr(p::OTHER_WAYS), |c| edit(c, |s| s.words = true), cx);
+        (tr(p::CODE_TITLE), crate::linking::code_screen(link, again, Some(other.into_any_element()), view, cx))
     };
     let body = div().flex().flex_col().gap_4().children(reset_at.map(|at| alert(Severity::Info, p::sign_in_reset_note(&short_date(at))))).child(body);
     Some(crate::linking::frame("sign-in-approval", 448.0, heading.into(), later, body, cx))
@@ -310,18 +311,18 @@ pub fn warning(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
         .child(p::warning_body(&short_date(at)))
         .child(
             row()
-                .child(button("warning-stop", ui::Tone::Danger, ui::Size::Medium, p::WARNING_STOP, crate::account_key::stop, cx))
-                .child(button("warning-me", ui::Tone::Neutral, ui::Size::Medium, p::WARNING_ME, |c| {
+                .child(button("warning-stop", ui::Tone::Danger, ui::Size::Medium, tr(p::WARNING_STOP), crate::account_key::stop, cx))
+                .child(button("warning-me", ui::Tone::Neutral, ui::Size::Medium, tr(p::WARNING_ME), |c| {
                     edit(c, |s| s.warning = None);
                 }, cx)),
         );
-    Some(backdrop("sign-in-warning", popup(448.0).child(title(p::WARNING_TITLE)).child(body)))
+    Some(backdrop("sign-in-warning", popup(448.0).child(title(tr(p::WARNING_TITLE))).child(body)))
 }
 
 pub fn new_key(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
     let day = view.pairing.new_key.clone()?;
     let date = key_book::day_ms(&day).map_or(day, |ms| crate::locale_skeleton(ms, "MMMd", gryt_core::lang::tr("{mon} {day}")));
-    let change = ui::button("new-key-password", ui::Tone::Neutral, ui::Size::Medium).child(key_book::CHANGE_PASSWORD).on_release(
+    let change = ui::button("new-key-password", ui::Tone::Neutral, ui::Size::Medium).child(tr(key_book::CHANGE_PASSWORD)).on_release(
         cx.listener(|c, _, _, cx| {
             edit(c, |s| s.new_key = None);
             cx.open_url(&gryt_core::oidc::account_url(&crate::account::issuer()));
@@ -334,10 +335,10 @@ pub fn new_key(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
         .gap_4()
         .text_size(px(t::TEXT_SM))
         .child(div().text_color(rgb(t::MUTED)).child(key_book::body(&date)))
-        .child(row().justify_end().child(change).child(button("new-key-me", ui::Tone::Primary, ui::Size::Medium, key_book::I_RESET_IT, |c| {
+        .child(row().justify_end().child(change).child(button("new-key-me", ui::Tone::Primary, ui::Size::Medium, tr(key_book::I_RESET_IT), |c| {
             edit(c, |s| s.new_key = None);
         }, cx)));
-    Some(backdrop("key-book-new-key", popup(448.0).child(title(key_book::TITLE)).child(body)))
+    Some(backdrop("key-book-new-key", popup(448.0).child(title(tr(key_book::TITLE))).child(body)))
 }
 
 pub fn not_me(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
@@ -407,7 +408,7 @@ pub fn linked_toast(st: &mut Shared, device_id: &str, name: Option<&str>, server
         toasts::Toast {
             id: format!("linked-device-{device_id}"),
             text: p::linked_device_toast_text(name, servers),
-            action: Some((p::LINKED_YOUR_DEVICES.into(), toasts::Action::YourDevices)),
+            action: Some((tr(p::LINKED_YOUR_DEVICES).into(), toasts::Action::YourDevices)),
             until: now + p::LINKED_TOAST_MS,
             tone: toasts::Tone::Plain,
             stacked: true,

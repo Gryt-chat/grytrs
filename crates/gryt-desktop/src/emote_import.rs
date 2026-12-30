@@ -1,3 +1,5 @@
+use gryt_core::lang::tr;
+use gryt_core::trf;
 use gpui::{div, prelude::*, px, AnimationExt, AnyElement, Context};
 use crate::ui::Release;
 use crate::theme::{rgb, rgba};
@@ -134,7 +136,7 @@ fn outcome(row: &Row, jobs: &[EmojiJob]) -> Option<(Status, Option<String>)> {
     match job.status.as_str() {
         "done" => Some((Status::Done, None)),
         "error" => Some((Status::Error, Some(job.error_message.clone().unwrap_or_else(|| "Processing failed".into())))),
-        "superseded" => Some((Status::Error, Some("Replaced by a newer upload".into()))),
+        "superseded" => Some((Status::Error, Some(tr("Replaced by a newer upload").into()))),
         _ => None,
     }
 }
@@ -156,9 +158,9 @@ fn in_run(rows: &[Row], at: usize) -> bool {
 pub fn short_reason(why: &str) -> &str {
     let w = why.to_lowercase();
     if w.contains("failed to fetch") {
-        "Couldn't download"
+        tr("Couldn't download")
     } else if w.contains("staging failed") || w.contains("connection") || w.contains("os error") {
-        "Connection closed"
+        tr("Connection closed")
     } else {
         why.split(':').next().unwrap_or(why)
     }
@@ -469,9 +471,9 @@ pub fn pane(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
                         .font_family(t::font_body_semibold())
                         .font_weight(gpui::FontWeight::MEDIUM)
                         .text_color(rgb(t::TEXT))
-                        .child("Import from a link"),
+                        .child(tr("Import from a link")),
                 )
-                .child(line(core::SOURCES, t::MUTED)),
+                .child(line(tr(core::SOURCES), t::MUTED)),
         )
         .child(
             ui::button("emote-import-open", Tone::Neutral, Size::XSmall)
@@ -514,11 +516,11 @@ pub fn dialog(
                 .text_size(px(t::TEXT_LG))
                 .font_family(t::font_body_semibold())
                 .font_weight(gpui::FontWeight::SEMIBOLD)
-                .child(if view.import_local { "Upload emoji" } else { "Import from a link" }),
+                .child(if view.import_local { tr("Upload emoji") } else { tr("Import from a link") }),
         )
         .child(
             ui::icon_button("emote-import-close", Tone::Ghost, Size::XSmall)
-                .aria_label("Close")
+                .aria_label(tr("Close"))
                 .child(icons::icon(icons::X_REGULAR, 16.0, t::MUTED))
                 .on_release(cx.listener(|this, _, window, cx| this.close_import(window, cx))),
         );
@@ -531,7 +533,7 @@ pub fn dialog(
         .child(
             ui::button("emote-fetch", Tone::Neutral, Size::Small)
                 .map(|b| if fetching || busy || empty { crate::ui::off(b) } else { b })
-                .child(if fetching { "Fetching..." } else { "Fetch" })
+                .child(if fetching { "Fetching..." } else { tr("Fetch") })
                 .on_release(cx.listener(move |this, _, window, cx| {
                     if !fetching && !busy && !empty {
                         this.fetch_emotes(window, cx);
@@ -576,12 +578,12 @@ pub fn dialog(
             .when(!running, |d| {
                 d.child(
                     ui::button("emote-all", Tone::Ghost, Size::XSmall)
-                        .child(crate::ui::lift("Select all"))
+                        .child(crate::ui::lift(tr("Select all")))
                         .on_release(cx.listener(|this, _, window, cx| this.toggle_all_emotes(true, window, cx))),
                 )
                 .child(
                     ui::button("emote-none", Tone::Ghost, Size::XSmall)
-                        .child(crate::ui::lift("Select none"))
+                        .child(crate::ui::lift(tr("Select none")))
                         .on_release(cx.listener(|this, _, window, cx| this.toggle_all_emotes(false, window, cx))),
                 )
             })
@@ -589,7 +591,7 @@ pub fn dialog(
 
     let grid = div().id("emote-grid").size_full().pr(px(14.0)).overflow_y_scroll().track_scroll(&GRID.with(|g| g.clone())).map(|d| {
         if rows.is_empty() {
-            d.child(line(core::SOURCES, t::MUTED))
+            d.child(line(tr(core::SOURCES), t::MUTED))
         } else if running {
             let ids = (0..rows.len()).filter(|&at| in_run(rows, at)).collect();
             d.child(div().pt(px(6.0)).child(lazy_grid(ids, 8, RUN_H, |at| Some(run_tile(at, &rows[at], now)))))
@@ -607,9 +609,9 @@ pub fn dialog(
     let finished = running && !busy;
     let summary = match (finished, failed) {
         (true, 0) => format!("{done} imported"),
-        (true, f) => format!("{done} imported \u{b7} {f} failed"),
-        (false, 0) => format!("{done} of {total} imported"),
-        (false, f) => format!("{done} of {total} imported \u{b7} {f} failed"),
+        (true, f) => trf!("{done} imported \u{b7} {f} failed", done, f),
+        (false, 0) => trf!("{done} of {total} imported", done, total),
+        (false, f) => trf!("{done} of {total} imported \u{b7} {f} failed", done, total, f),
     };
     let share = (done + failed) as f32 / total.max(1) as f32;
 
@@ -645,14 +647,14 @@ pub fn dialog(
                 d.when(!rows.is_empty(), |d| {
                     d.child(
                         ui::button("emote-cancel", Tone::Neutral, Size::Small)
-                            .child(crate::ui::lift("Cancel"))
+                            .child(crate::ui::lift(tr("Cancel")))
                             .on_release(cx.listener(|this, _, window, cx| this.finish_import(window, cx))),
                     )
                     .child(
                         ui::button("emote-import", Tone::Primary, Size::Small)
                             .map(|b| if valid == 0 { crate::ui::off(b) } else { b })
                             .child(icons::icon(icons::DOWNLOAD_SIMPLE_FILL, 14.0, t::ON_ACCENT))
-                            .child(format!("{} {valid} emoji", if view.import_local { "Upload" } else { "Import" }))
+                            .child(format!("{} {valid} emoji", if view.import_local { tr("Upload") } else { tr("Import") }))
                             .on_release(cx.listener(move |this, _, _, cx| {
                                 if valid > 0 {
                                     this.import_emotes(cx);
@@ -668,12 +670,12 @@ pub fn dialog(
                     d.child(pill(
                         "emote-retry",
                         (t::WARNING_8, t::WARNING_2, t::WARNING_11),
-                        format!("Retry {failed} failed"),
+                        trf!("Retry {failed} failed", failed),
                         |c, _, cx| c.import_emotes(cx),
                         cx,
                     ))
                 })
-                .child(pill("emote-done", (t::SUCCESS_9, t::SUCCESS_9, t::NEUTRAL_1), "Done".into(), |c, w, cx| c.finish_import(w, cx), cx))
+                .child(pill("emote-done", (t::SUCCESS_9, t::SUCCESS_9, t::NEUTRAL_1), tr("Done").into(), |c, w, cx| c.finish_import(w, cx), cx))
             }
         });
 
@@ -688,7 +690,7 @@ pub fn dialog(
         .max_h(px(820.0))
         .p(px(20.0))
         .rounded(px(t::radius_surface()))
-        .map(crate::ui::glass)
+        .map(crate::ui::dialog)
         .text_color(rgb(t::TEXT))
         .child(header)
         .when(!view.import_local, |d| d.child(link))
@@ -895,7 +897,7 @@ pub fn fetch_listing(
             .map(str::to_string)
     });
     let note = (data.get("truncated") == Some(&serde_json::Value::Bool(true))).then(|| {
-        "That profile has more than this import will read in one go \u{2014} the newest are listed."
+        tr("That profile has more than this import will read in one go \u{2014} the newest are listed.")
             .to_string()
     });
     Some((title, emotes, note))
@@ -941,7 +943,7 @@ pub fn take_one(
             return false;
         }
         Err(e) => {
-            fail(shared, at, format!("Failed to fetch emote file: {e}"));
+            fail(shared, at, trf!("Failed to fetch emote file: {e}", e));
             return false;
         }
     };
@@ -995,7 +997,7 @@ pub fn take_one(
     let mut sent = rt.block_on(gryt_core::http::send_watched("POST", &url, 64 * 1024, bearer, Some(&body), Some(&watch)));
     // Windows loses a refusal sent before the upload finished (os error 10054); a post with no file gets the same answer whole.
     if sent.is_err() {
-        let empty = format!("--{boundary}\r\nContent-Disposition: form-data; name=\"name\"\r\n\r\n{name}\r\n--{boundary}--\r\n");
+        let empty = trf!("--{boundary}\r\nContent-Disposition: form-data; name=\"name\"\r\n\r\n{name}\r\n--{boundary}--\r\n", boundary, name);
         let probe = gryt_core::http::Body { content_type: body.content_type, bytes: empty.as_bytes() };
         if let Ok(r) = rt.block_on(gryt_core::http::send_watched("POST", &url, 64 * 1024, bearer, Some(&probe), None)) {
             if !(r.status == 400 && String::from_utf8_lossy(&r.body).contains("file_required")) {
@@ -1029,7 +1031,7 @@ pub fn take_one(
             false
         }
         Err(e) => {
-            fail(shared, at, format!("Staging failed: {e}"));
+            fail(shared, at, trf!("Staging failed: {e}", e));
             false
         }
     }
@@ -1040,7 +1042,7 @@ fn staged_job(body: &[u8]) -> Result<Option<String>, String> {
     let answer: serde_json::Value = serde_json::from_slice(body).unwrap_or_default();
     let Some(job) = answer["jobs"].get(0) else { return Ok(None) };
     if job["ok"] == false {
-        return Err(job["message"].as_str().unwrap_or("Failed to stage emoji.").to_string());
+        return Err(job["message"].as_str().unwrap_or(tr("Failed to stage emoji.")).to_string());
     }
     Ok(job["job_id"].as_str().filter(|_| job["status"] == "queued").map(str::to_string))
 }

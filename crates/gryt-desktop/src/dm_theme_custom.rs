@@ -1,3 +1,5 @@
+use gryt_core::lang::{Msg, msg, tr};
+use gryt_core::trf;
 use std::sync::Mutex;
 
 use gpui::{div, prelude::*, px, AnyElement, Context, MouseButton};
@@ -9,17 +11,17 @@ use crate::theme::{self as t, rgb};
 use crate::ui::Release;
 use crate::{icons, ui, Client};
 
-pub const TITLE: &str = "Make a theme";
-const PICTURES: &str = "Pictures";
-const COLOUR: &str = "Colours";
-const PATTERN: &str = "Pattern";
-const BUBBLES: &str = "Your bubbles";
-const BACKGROUND: &str = "Background";
-const CUSTOMISE: &str = "Customise pattern";
-const HARD_TO_READ: &str = "Text is hard to read on this. Pick one to fix it.";
-const NO_ROOM: &str = "The pattern would make small text hard to read on this background.";
-const DARKEN: &str = "Darken the background";
-const OWN_INK: &str = "Use the theme\u{2019}s own";
+pub const TITLE: Msg = msg("Make a theme");
+const PICTURES: Msg = msg("Pictures");
+const COLOUR: Msg = msg("Colours");
+const PATTERN: Msg = msg("Pattern");
+const BUBBLES: Msg = msg("Your bubbles");
+const BACKGROUND: Msg = msg("Background");
+const CUSTOMISE: Msg = msg("Customise pattern");
+const HARD_TO_READ: Msg = msg("Text is hard to read on this. Pick one to fix it.");
+const NO_ROOM: Msg = msg("The pattern would make small text hard to read on this background.");
+const DARKEN: Msg = msg("Darken the background");
+const OWN_INK: Msg = msg("Use the theme\u{2019}s own");
 const SURPRISE_FROM: [&str; 4] = ["#be185d", "#1d4ed8", "#15803d", "#6d28d9"];
 const SURPRISE_TO: [&str; 4] = ["#9333ea", "#0369a1", "#0f766e", "#c2410c"];
 const FALLBACK: &str = "#4338ca";
@@ -246,8 +248,8 @@ fn colour_pane(c: &Custom, cx: &mut Context<Client>) -> Vec<AnyElement> {
     let ink = dt::text(&fill);
     let keys: &[(&'static str, &String)] = if c.gradient { &[("dm-sent-a", &c.a), ("dm-sent-b", &c.b)] } else { &[("dm-sent-a", &c.a)] };
     let wells: Vec<AnyElement> = keys.iter().map(|(k, v)| well(k, v, !ok && contrast(v, ink) < dt::MIN_CONTRAST, cx)).collect();
-    let mut bubbles = section(BUBBLES)
-        .child(div().flex().child(ui::tab_list().child(choice("dm-sent-solid", "Solid", !c.gradient, |c| c.gradient = false, cx)).child(choice("dm-sent-gradient", "Gradient", c.gradient, |c| c.gradient = true, cx))))
+    let mut bubbles = section(tr(BUBBLES))
+        .child(div().flex().child(ui::tab_list().child(choice("dm-sent-solid", tr("Solid"), !c.gradient, |c| c.gradient = false, cx)).child(choice("dm-sent-gradient", tr("Gradient"), c.gradient, |c| c.gradient = true, cx))))
         .child(div().flex().gap(px(10.0)).children(wells));
     if !ok {
         let fix = |id: &'static str, for_white: bool, cx: &mut Context<Client>| {
@@ -267,7 +269,7 @@ fn colour_pane(c: &Custom, cx: &mut Context<Client>) -> Vec<AnyElement> {
                 .font_family(t::font_body_semibold())
                 .font_weight(gpui::FontWeight::SEMIBOLD)
                 .cursor_pointer()
-                .child("Aa")
+                .child(tr("Aa"))
                 .on_release(cx.listener(move |_, _, _, cx| {
                     let (a, b) = (a.clone(), b.clone());
                     edit(move |c| (c.a, c.b) = (a, b));
@@ -285,7 +287,7 @@ fn colour_pane(c: &Custom, cx: &mut Context<Client>) -> Vec<AnyElement> {
                 .border_1()
                 .border_color(rgb(t::WARNING_7))
                 .bg(rgb(t::WARNING_3))
-                .child(div().flex().gap_2().text_size(px(t::TEXT_SM)).child(icons::icon(icons::WARNING_FILL, 16.0, t::WARNING_9)).child(HARD_TO_READ))
+                .child(div().flex().gap_2().text_size(px(t::TEXT_SM)).child(icons::icon(icons::WARNING_FILL, 16.0, t::WARNING_9)).child(tr(HARD_TO_READ)))
                 .child(div().flex().gap_2().child(fix("dm-fix-white", true, cx)).child(fix("dm-fix-black", false, cx))),
         );
     }
@@ -295,13 +297,13 @@ fn colour_pane(c: &Custom, cx: &mut Context<Client>) -> Vec<AnyElement> {
         Bg::Gradient => &[("dm-bg-1", &c.bg1), ("dm-bg-2", &c.bg2)],
     };
     let bg_wells: Vec<AnyElement> = bg_keys.iter().map(|(k, v)| well(k, v, false, cx)).collect();
-    let background = section(BACKGROUND)
+    let background = section(tr(BACKGROUND))
         .child(
             div().flex().child(
                 ui::tab_list()
-                    .child(choice("dm-bg-yours", "Yours", c.bg == Bg::Yours, |c| c.bg = Bg::Yours, cx))
-                    .child(choice("dm-bg-solid", "Solid", c.bg == Bg::Solid, |c| c.bg = Bg::Solid, cx))
-                    .child(choice("dm-bg-gradient", "Gradient", c.bg == Bg::Gradient, |c| c.bg = Bg::Gradient, cx)),
+                    .child(choice("dm-bg-yours", tr("Yours"), c.bg == Bg::Yours, |c| c.bg = Bg::Yours, cx))
+                    .child(choice("dm-bg-solid", tr("Solid"), c.bg == Bg::Solid, |c| c.bg = Bg::Solid, cx))
+                    .child(choice("dm-bg-gradient", tr("Gradient"), c.bg == Bg::Gradient, |c| c.bg = Bg::Gradient, cx)),
             ),
         )
         .children((!bg_wells.is_empty()).then(|| div().flex().gap(px(10.0)).children(bg_wells)));
@@ -320,7 +322,7 @@ fn pattern_pane(c: &Custom, cx: &mut Context<Client>) -> Vec<AnyElement> {
     let mode = if c.light { Mode::Light } else { Mode::Dark };
     let allowed: Vec<&str> = dt::pattern_ids().collect();
     let all: Vec<_> = ce::patterns().into_iter().filter(|p| p.0 == "none" || allowed.contains(&p.0)).collect();
-    let name = all.iter().find(|p| p.0 == c.p.id).map_or("None", |p| p.1);
+    let name = all.iter().find(|p| p.0 == c.p.id).map_or(tr("None"), |p| p.1);
     let auto = if t::is_light() { "#000000" } else { "#ffffff" };
     let surface = t::hex(t::SURFACE);
     let mut picker = div()
@@ -334,7 +336,7 @@ fn pattern_pane(c: &Custom, cx: &mut Context<Client>) -> Vec<AnyElement> {
                 .border_color(rgb(t::BORDER))
                 .text_size(px(t::TEXT_XS))
                 .text_color(rgb(t::MUTED))
-                .child(gpui::StyledText::new(format!("{}{name}", ce::SELECTED)).with_highlights(vec![(ce::SELECTED.len()..ce::SELECTED.len() + name.len(), gpui::HighlightStyle { color: Some(rgb(t::TEXT).into()), font_weight: Some(gpui::FontWeight::BOLD), ..Default::default() })])),
+                .child(gpui::StyledText::new(format!("{}{name}", tr(ce::SELECTED))).with_highlights(vec![(tr(ce::SELECTED).len()..tr(ce::SELECTED).len() + name.len(), gpui::HighlightStyle { color: Some(rgb(t::TEXT).into()), font_weight: Some(gpui::FontWeight::BOLD), ..Default::default() })])),
         );
     for group in ce::PATTERN_GROUPS {
         let items: Vec<_> = all.iter().filter(|p| p.2 == group).collect();
@@ -377,7 +379,7 @@ fn pattern_pane(c: &Custom, cx: &mut Context<Client>) -> Vec<AnyElement> {
         picker = picker.child(div().flex().flex_col().gap(px(6.0)).child(div().text_size(px(t::TEXT_XS)).font_family(t::font_body_bold()).font_weight(gpui::FontWeight::BOLD).text_color(rgb(t::MUTED)).child(group)).children(rows));
     }
     let boxed = ui::with_bar("dm-patterns", div().id("dm-patterns").max_h(px(300.0)).overflow_y_scroll().rounded(px(12.0)).border_1().border_color(rgb(t::BORDER)).p(px(10.0)).child(picker));
-    let mut out = vec![section(PATTERN).child(boxed).into_any_element()];
+    let mut out = vec![section(tr(PATTERN)).child(boxed).into_any_element()];
     if ce::is_tunable(&c.p.id) {
         let (_, alpha) = t::scoped(&crate::appearance::vars(c.light), c.light, || crate::dm_pattern::ink_and_alpha(&Pattern { opacity: Some(dt::OPACITY.1), ..c.p.clone() }, &stage_surface(c, mode), mode));
         let held = (alpha * 100.0).round() as i64;
@@ -388,14 +390,14 @@ fn pattern_pane(c: &Custom, cx: &mut Context<Client>) -> Vec<AnyElement> {
             .collect();
         let label = |s: &'static str| div().w(px(80.0)).text_size(px(t::TEXT_XS)).font_family(t::font_body_bold()).font_weight(gpui::FontWeight::BOLD).text_color(rgb(t::MUTED)).child(s);
         let ink = c.p.ink.clone().unwrap_or_else(|| auto.into());
-        let tuning = section(CUSTOMISE)
-            .child(crate::card_page::range("dm-p-scale", "Size", (dt::SCALE.0 as u32, dt::SCALE.1 as u32, 1), c.p.scale.unwrap_or(100) as u32, "%", |_, v| edit(|c| c.p.scale = Some(i64::from(v))), cx))
-            .child(crate::card_page::range("dm-p-rotate", "Rotation", (dt::ROTATE.0 as u32, dt::ROTATE.1 as u32, 1), c.p.rotate.unwrap_or(0) as u32, "\u{b0}", |_, v| edit(|c| c.p.rotate = Some(i64::from(v))), cx))
-            .child(crate::card_page::range("dm-p-stroke", "Line weight", (dt::STROKE.0 as u32, dt::STROKE.1 as u32, 1), c.p.stroke.unwrap_or(100) as u32, "%", |_, v| edit(|c| c.p.stroke = Some(i64::from(v))), cx))
-            .child(crate::card_page::range("dm-p-opacity", "Strength", (dt::OPACITY.0 as u32, dt::OPACITY.1 as u32, 1), opacity.min(held).max(0) as u32, "%", |_, v| edit(|c| c.p.opacity = Some(i64::from(v))), cx))
-            .children((opacity > held && held > 0).then(|| div().text_size(px(t::TEXT_XS)).text_color(rgb(t::MUTED)).child(format!("Held at {held}% so small text stays readable."))))
+        let tuning = section(tr(CUSTOMISE))
+            .child(crate::card_page::range("dm-p-scale", tr("Size"), (dt::SCALE.0 as u32, dt::SCALE.1 as u32, 1), c.p.scale.unwrap_or(100) as u32, "%", |_, v| edit(|c| c.p.scale = Some(i64::from(v))), cx))
+            .child(crate::card_page::range("dm-p-rotate", tr("Rotation"), (dt::ROTATE.0 as u32, dt::ROTATE.1 as u32, 1), c.p.rotate.unwrap_or(0) as u32, "\u{b0}", |_, v| edit(|c| c.p.rotate = Some(i64::from(v))), cx))
+            .child(crate::card_page::range("dm-p-stroke", tr("Line weight"), (dt::STROKE.0 as u32, dt::STROKE.1 as u32, 1), c.p.stroke.unwrap_or(100) as u32, "%", |_, v| edit(|c| c.p.stroke = Some(i64::from(v))), cx))
+            .child(crate::card_page::range("dm-p-opacity", tr("Strength"), (dt::OPACITY.0 as u32, dt::OPACITY.1 as u32, 1), opacity.min(held).max(0) as u32, "%", |_, v| edit(|c| c.p.opacity = Some(i64::from(v))), cx))
+            .children((opacity > held && held > 0).then(|| div().text_size(px(t::TEXT_XS)).text_color(rgb(t::MUTED)).child(trf!("Held at {held}% so small text stays readable.", held))))
             .children((held == 0).then(|| {
-                div().flex().flex_wrap().items_center().gap(px(10.0)).child(div().text_size(px(t::TEXT_XS)).text_color(rgb(t::MUTED)).child(NO_ROOM)).child(button("dm-darken", DARKEN).on_release(cx.listener(|_, _, _, cx| {
+                div().flex().flex_wrap().items_center().gap(px(10.0)).child(div().text_size(px(t::TEXT_XS)).text_color(rgb(t::MUTED)).child(tr(NO_ROOM))).child(button("dm-darken", tr(DARKEN)).on_release(cx.listener(|_, _, _, cx| {
                     edit(|c| match c.bg {
                         Bg::Yours => (c.bg, c.bg1) = (Bg::Solid, darker(&base(false, t::SURFACE))),
                         _ => (c.bg1, c.bg2) = (darker(&c.bg1), darker(&c.bg2)),
@@ -403,20 +405,20 @@ fn pattern_pane(c: &Custom, cx: &mut Context<Client>) -> Vec<AnyElement> {
                     cx.notify();
                 })))
             }))
-            .child(div().flex().items_center().gap(px(10.0)).child(label("Fade")).child(div().min_w(px(200.0)).child(crate::select::select("dm-p-fade", ce::fade_label(c.p.fade.as_deref().unwrap_or("none")), fades, cx))))
+            .child(div().flex().items_center().gap(px(10.0)).child(label(tr("Fade"))).child(div().min_w(px(200.0)).child(crate::select::select("dm-p-fade", ce::fade_label(c.p.fade.as_deref().unwrap_or("none")), fades, cx))))
             .child(
                 div()
                     .flex()
                     .flex_wrap()
                     .items_center()
                     .gap(px(10.0))
-                    .child(label("Colour"))
+                    .child(label(tr("Colour")))
                     .child(well("dm-p-ink", &ink, false, cx))
-                    .children(c.p.ink.is_some().then(|| button("dm-p-own", OWN_INK).on_release(cx.listener(|_, _, _, cx| {
+                    .children(c.p.ink.is_some().then(|| button("dm-p-own", tr(OWN_INK)).on_release(cx.listener(|_, _, _, cx| {
                         edit(|c| c.p.ink = None);
                         cx.notify();
                     }))))
-                    .child(button("dm-p-reset", ce::RESET).on_release(cx.listener(|_, _, _, cx| {
+                    .child(button("dm-p-reset", tr(ce::RESET)).on_release(cx.listener(|_, _, _, cx| {
                         edit(|c| c.p = Pattern { id: c.p.id.clone(), icon: c.p.icon.clone(), emoji: c.p.emoji.clone(), ..Default::default() });
                         cx.notify();
                     }))),
@@ -448,11 +450,11 @@ fn preview(c: &Custom, cx: &mut Context<Client>) -> AnyElement {
     let who = if c.server { "general".to_string() } else { c.who.clone() };
     let face = who.chars().next().map(|ch| ch.to_uppercase().to_string()).unwrap_or_default();
     let stages = ui::tab_list()
-        .child(ui::tab("dm-stage-light", "Light app", c.light).on_release(cx.listener(|_, _, _, cx| {
+        .child(ui::tab("dm-stage-light", tr("Light app"), c.light).on_release(cx.listener(|_, _, _, cx| {
             edit(|c| c.light = true);
             cx.notify();
         })))
-        .child(ui::tab("dm-stage-dark", "Dark app", !c.light).on_release(cx.listener(|_, _, _, cx| {
+        .child(ui::tab("dm-stage-dark", tr("Dark app"), !c.light).on_release(cx.listener(|_, _, _, cx| {
             edit(|c| c.light = false);
             cx.notify();
         })));
@@ -507,15 +509,15 @@ fn preview(c: &Custom, cx: &mut Context<Client>) -> AnyElement {
                             .gap(px(6.0))
                             .px_3()
                             .py(px(10.0))
-                            .child(bubble("are we still on for tonight?", crate::dm_theme_sheet::colour(&look.received).into(), dt::text(&Fill::Solid { color: look.received.clone() }), false))
-                            .child(bubble("yes! 8 at the usual place", crate::dm_theme_sheet::paint(&look.sent), dt::text(&look.sent), true))
-                            .child(pill_text("Today", true))
-                            .children((!c.server).then(|| pill_text("You changed the theme", false)))
-                            .child(bubble("ooh, nice", crate::dm_theme_sheet::colour(&look.received).into(), dt::text(&Fill::Solid { color: look.received.clone() }), false)),
+                            .child(bubble(tr("are we still on for tonight?"), crate::dm_theme_sheet::colour(&look.received).into(), dt::text(&Fill::Solid { color: look.received.clone() }), false))
+                            .child(bubble(tr("yes! 8 at the usual place"), crate::dm_theme_sheet::paint(&look.sent), dt::text(&look.sent), true))
+                            .child(pill_text(tr("Today"), true))
+                            .children((!c.server).then(|| pill_text(tr("You changed the theme"), false)))
+                            .child(bubble(tr("ooh, nice"), crate::dm_theme_sheet::colour(&look.received).into(), dt::text(&Fill::Solid { color: look.received.clone() }), false)),
                     )
-                    .child(div().flex_none().px_3().pb_3().child(div().flex().items_center().h(px(36.0)).px(px(14.0)).rounded_full().border_1().border_color(rgb(t::BORDER)).bg(crate::dm_theme_sheet::colour(&bg)).text_size(px(t::TEXT_SM)).text_color(rgb(t::MUTED)).child(format!("Message {who}")))),
+                    .child(div().flex_none().px_3().pb_3().child(div().flex().items_center().h(px(36.0)).px(px(14.0)).rounded_full().border_1().border_color(rgb(t::BORDER)).bg(crate::dm_theme_sheet::colour(&bg)).text_size(px(t::TEXT_SM)).text_color(rgb(t::MUTED)).child(trf!("Message {who}", who)))),
             )
-            .child(div().text_size(px(11.0)).font_family(t::font_body_bold()).font_weight(gpui::FontWeight::BOLD).text_color(rgb(t::MUTED)).child("IN THE LIST"))
+            .child(div().text_size(px(11.0)).font_family(t::font_body_bold()).font_weight(gpui::FontWeight::BOLD).text_color(rgb(t::MUTED)).child(tr("IN THE LIST")))
             .child(
                 div()
                     .flex()
@@ -553,18 +555,18 @@ pub fn dialog(window_h: f32, cx: &mut Context<Client>) -> Option<AnyElement> {
         .py_3()
         .border_b_1()
         .border_color(rgb(t::BORDER))
-        .child(div().text_size(px(t::TEXT_LG)).font_family(t::font_body_semibold()).font_weight(gpui::FontWeight::SEMIBOLD).child(TITLE))
+        .child(div().text_size(px(t::TEXT_LG)).font_family(t::font_body_semibold()).font_weight(gpui::FontWeight::SEMIBOLD).child(tr(TITLE)))
         .child(
             div()
                 .flex()
                 .gap_2()
                 .children(done.map(|theme| {
-                    ui::button("dm-custom-use", ui::Tone::Primary, ui::Size::Small).child(crate::theme_pictures::USE).on_release(cx.listener(move |this, _, _, cx| {
+                    ui::button("dm-custom-use", ui::Tone::Primary, ui::Size::Small).child(tr(crate::theme_pictures::USE)).on_release(cx.listener(move |this, _, _, cx| {
                         wear(this, theme.clone());
                         cx.notify();
                     }))
                 }))
-                .child(button("dm-custom-close", ce::CLOSE).on_release(cx.listener(|_, _, _, cx| {
+                .child(button("dm-custom-close", tr(ce::CLOSE)).on_release(cx.listener(|_, _, _, cx| {
                     close();
                     cx.notify();
                 }))),
@@ -596,11 +598,11 @@ pub fn dialog(window_h: f32, cx: &mut Context<Client>) -> Option<AnyElement> {
                 .pt_3()
                 .child(
                     ui::tab_list()
-                        .child(pane_tab("dm-pane-pictures", icons::IMAGE_FILL, PICTURES, Pane::Pictures, cx))
-                        .child(pane_tab("dm-pane-colour", icons::PALETTE_FILL, COLOUR, Pane::Colours, cx))
-                        .child(pane_tab("dm-pane-pattern", icons::SQUARES_FOUR_FILL, PATTERN, Pane::Pattern, cx)),
+                        .child(pane_tab("dm-pane-pictures", icons::IMAGE_FILL, tr(PICTURES), Pane::Pictures, cx))
+                        .child(pane_tab("dm-pane-colour", icons::PALETTE_FILL, tr(COLOUR), Pane::Colours, cx))
+                        .child(pane_tab("dm-pane-pattern", icons::SQUARES_FOUR_FILL, tr(PATTERN), Pane::Pattern, cx)),
                 )
-                .children((c.pane != Pane::Pictures).then(|| ui::button("dm-surprise", ui::Tone::Neutral, ui::Size::Small).child(icons::icon(icons::SHUFFLE_BOLD, 14.0, t::TEXT)).child(ce::SURPRISE).on_release(cx.listener(|_, _, _, cx| {
+                .children((c.pane != Pane::Pictures).then(|| ui::button("dm-surprise", ui::Tone::Neutral, ui::Size::Small).child(icons::icon(icons::SHUFFLE_BOLD, 14.0, t::TEXT)).child(tr(ce::SURPRISE)).on_release(cx.listener(|_, _, _, cx| {
                     let n = crate::now_ms() as usize;
                     let ids: Vec<&str> = dt::pattern_ids().collect();
                     edit(|c| {
@@ -625,7 +627,7 @@ pub fn dialog(window_h: f32, cx: &mut Context<Client>) -> Option<AnyElement> {
                     .h(px(736.0_f32.min(window_h - 32.0)))
                     .overflow_hidden()
                     .rounded(px(t::radius_surface()))
-                    .map(ui::sheet)
+                    .map(ui::sheet_dialog)
                     .text_color(rgb(t::TEXT))
                     .child(header)
                     .child(div().flex().flex_1().min_h(px(0.0)).child(editor).child(figure)),

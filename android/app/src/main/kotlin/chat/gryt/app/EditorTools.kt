@@ -23,8 +23,11 @@ import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import chat.gryt.core.msg
+import chat.gryt.core.tr
 import org.json.JSONObject
 import chat.gryt.core.GrytSession
+import chat.gryt.core.trf
 import java.util.UUID
 
 internal class Editor(val value: TextFieldValue, val change: (TextFieldValue) -> Unit)
@@ -41,8 +44,8 @@ internal fun rememberEditor(connection: ServerConnection, key: String, edit: Str
 }
 
 private val formats = listOf(
-    "Bold" to "bold", "Italic" to "italic", "Strike" to "strike", "Code" to "code", "Link" to "link",
-    "H1" to "h1", "H2" to "h2", "H3" to "h3", "List" to "list", "Numbered" to "olist", "Quote" to "quote",
+    msg("Bold") to "bold", msg("Italic") to "italic", msg("Strike") to "strike", msg("Code") to "code", msg("Link") to "link",
+    "H1" to "h1", "H2" to "h2", "H3" to "h3", msg("List") to "list", msg("Numbered") to "olist", msg("Quote") to "quote",
 )
 
 private fun formatted(value: TextFieldValue, format: String): TextFieldValue {
@@ -84,7 +87,7 @@ internal fun EditorTools(field: Editor, connection: ServerConnection, channel: S
     if (!value.selection.collapsed) {
         Row(Modifier.horizontalScroll(rememberScrollState())) {
             for ((label, format) in formats) {
-                Txt(label, colors.accentText, 14.sp, Modifier.clickable(role = Role.Button) { field.change(formatted(value, format)) }.padding(12.dp))
+                Txt(tr(label), colors.accentText, 14.sp, Modifier.clickable(role = Role.Button) { field.change(formatted(value, format)) }.padding(12.dp))
             }
         }
         return
@@ -124,7 +127,7 @@ internal fun EditorTools(field: Editor, connection: ServerConnection, channel: S
     if (picks.isEmpty()) return
     Row(Modifier.horizontalScroll(rememberScrollState())) {
         for ((name, insert) in picks) {
-            Txt(if (confirming == insert) "Tap again to mention $name" else name, colors.accentText, 14.sp, Modifier.clickable(role = Role.Button) {
+            Txt(if (confirming == insert) trf("Tap again to mention {name}", "name" to name) else name, colors.accentText, 14.sp, Modifier.clickable(role = Role.Button) {
                 if (insert in listOf("[@everyone](mention:everyone) ", "[@here](mention:here) ") && confirming != insert) {
                     confirming = insert
                 } else {
