@@ -786,7 +786,7 @@ fn start(private: bool, commands: &Commands) {
     let _ = commands.send(Command::OpenBrowser { private });
 }
 
-pub fn dialog(cx: &mut Context<Client>) -> Option<AnyElement> {
+pub fn dialog(view: &crate::Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
     use crate::{icons, theme as t, ui};
     use std::sync::atomic::Ordering;
     if !CHOOSING.load(Ordering::Relaxed) {
@@ -831,8 +831,8 @@ pub fn dialog(cx: &mut Context<Client>) -> Option<AnyElement> {
             div()
                 .flex()
                 .gap_3()
-                .child(kind("browser-private", icons::EYE_SLASH_FILL, "Private", PRIVATE, true, cx))
-                .child(kind("browser-public", icons::USERS_THREE_FILL, "Public", PUBLIC, false, cx)),
+                .children(view.may_in_call("open_private_browser").then(|| kind("browser-private", icons::EYE_SLASH_FILL, "Private", PRIVATE, true, cx)))
+                .children(view.may_in_call("open_public_browser").then(|| kind("browser-public", icons::USERS_THREE_FILL, "Public", PUBLIC, false, cx))),
         )
         .child(
             ui::icon_button("browser-choose-close", ui::Tone::Ghost, ui::Size::XSmall)
@@ -870,7 +870,7 @@ pub fn call_button(view: &crate::Shared, small: bool, cx: &mut Context<Client>) 
     use gryt_core::call_controls::State;
     let b = view.browser.clone();
     let open = view.in_voice.as_deref().is_some_and(|v| b.is_open_in(v));
-    if !open && !(b.available && view.may_here("share_screen")) {
+    if !open && !(b.available && ["open_private_browser", "open_public_browser"].iter().any(|p| view.may_in_call(p))) {
         return None;
     }
     let inside = open && b.live && crate::share_ui::is_watched(&b.host, TRACK);

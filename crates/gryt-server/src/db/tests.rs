@@ -114,6 +114,28 @@ fn external_emojis_go_to_whoever_could_already_post() {
 }
 
 #[test]
+fn only_roles_that_manage_channels_start_out_opening_browsers() {
+    let dir = scratch();
+    open(&dir).unwrap();
+    let conn = Connection::open(dir.join("gryt.db")).unwrap();
+    let perms = |role: &str| {
+        let held = conn.query_row("SELECT permissions FROM role_definitions WHERE role_id = ?1", [role], |r| r.get::<_, String>(0)).unwrap();
+        crate::permissions::parse_permissions(Some(&held)).into_iter().filter(|p| p.ends_with("_browser")).collect::<Vec<_>>()
+    };
+    let all = ["open_private_browser", "open_public_browser", "join_browser"];
+    let held = || ["owner", "admin", "mod", "member", "guest"].map(|r| perms(r));
+    let want = [&all[..], &all, &all[2..], &all[2..], &[]];
+    assert_eq!(held(), want, "a new server");
+    for p in all {
+        conn.execute("UPDATE role_definitions SET permissions = replace(permissions, ?1, '')", [format!("\"{p}\",")]).unwrap();
+    }
+    conn.execute("UPDATE schema_meta SET value = '12' WHERE key = 'permission_schema_version'", []).unwrap();
+    assert!(held().concat().is_empty());
+    open(&dir).unwrap();
+    assert_eq!(held(), want, "a server from before");
+}
+
+#[test]
 fn an_unknown_object_or_migration_is_refused() {
     let dir = scratch();
     open(&dir).unwrap();
@@ -125,8 +147,8 @@ fn an_unknown_object_or_migration_is_refused() {
     assert_eq!(left, 0, "a refused file is left as it was");
     conn.execute_batch("DELETE FROM schema_meta WHERE key = 'from_the_future'; INSERT INTO schema_meta VALUES ('default_channels_seeded', '1')").unwrap();
     open(&dir).expect("TS stamps this once it has seeded channels");
-    conn.execute_batch("UPDATE schema_meta SET value = '13' WHERE key = 'permission_schema_version'").unwrap();
-    assert_eq!(schema_error(&dir), [r#"permission_schema_version is "13", not "12""#]);
+    conn.execute_batch("UPDATE schema_meta SET value = '14' WHERE key = 'permission_schema_version'").unwrap();
+    assert_eq!(schema_error(&dir), [r#"permission_schema_version is "14", not "13""#]);
     conn.execute_batch("CREATE TABLE extra (x); ALTER TABLE users ADD COLUMN y TEXT").unwrap();
     assert_eq!(schema_error(&dir), ["table users differs", "unknown table extra"]);
 }

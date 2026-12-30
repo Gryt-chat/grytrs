@@ -1063,7 +1063,7 @@ fn focused(view: &Shared, here: &[Tile], shares: &[ShareTile], f: Focus, padding
         .pb(px(controls))
         .children(browser.map(|(host, track)| {
             let me = view.members.iter().find(|m| m.id == view.me).map_or_else(|| crate::shared_browser::Person { name: "You".into(), worn: None, picture: None }, |m| person(view, m));
-            let role = crate::shared_browser::Role { private: view.browser.owner.is_some(), mine: view.browser.owner.as_deref() == Some(view.me.as_str()), everyone: view.browser.everyone, may_close: view.may_here("share_screen") };
+            let role = crate::shared_browser::Role { private: view.browser.owner.is_some(), mine: view.browser.owner.as_deref() == Some(view.me.as_str()), everyone: view.browser.everyone, may_close: view.may_in_call("open_public_browser") };
             crate::shared_browser::bar(host, track, me, browser_people(view), role, cx)
         }))
         .child(main)

@@ -15,6 +15,9 @@ pub static LABELS: &[(&str, &str, &str)] = &[
     ("speak", "Speak", "Be unmuted once in. Without it, they can listen."),
     ("share_video", "Share video", "Turn a camera on."),
     ("share_screen", "Share screen", "Start a screen share."),
+    ("open_private_browser", "Open a private browser", "Open the server's browser with their own saved tabs, and choose who else can use it."),
+    ("open_public_browser", "Open a public browser", "Open the server's browser empty, for everyone in the channel who may join it."),
+    ("join_browser", "Join a browser", "Watch a browser someone opened, and use it when they're let in. Without it, they only see that one is open."),
     ("start_calls", "Start calls", "Ring somebody in a direct message. Answering one is Join voice, so a role without this can still be called."),
     ("change_nickname", "Change nickname", "Rename themselves on this server."),
     ("set_activity", "Set what you are doing", "Write a line about themselves under their name, which everybody here reads. A plugin can write it for them."),
@@ -49,7 +52,7 @@ pub static LABELS: &[(&str, &str, &str)] = &[
 
 pub static GROUPS: &[(&str, &str, &[&str])] = &[
     ("Text", "Reading is a permission of its own — a role without it is here and cannot see the place.", &["read_messages", "send_messages", "edit_own_messages", "delete_own_messages", "attach_files", "add_reactions", "use_external_emojis", "send_direct_messages", "create_groups", "report_messages", "use_link_previews", "mention_everyone"]),
-    ("Voice", "Joining and speaking are separate, so a role can listen without being heard.", &["join_voice", "speak", "share_video", "share_screen", "start_calls"]),
+    ("Voice", "Joining and speaking are separate, so a role can listen without being heard.", &["join_voice", "speak", "share_video", "share_screen", "open_private_browser", "open_public_browser", "join_browser", "start_calls"]),
     ("Themselves and each other", "What somebody may change about their own presence, and who they can see.", &["change_nickname", "set_activity", "change_avatar", "upload_avatar_image", "upload_banner_image", "view_members", "create_invite"]),
     ("Moderation", "Acting on other people. All of these still refuse against an equal or higher role.", &["manage_messages", "kick_members", "ban_members", "view_bans", "mute_members", "deafen_members", "disconnect_members", "view_reports", "manage_reports", "manage_join_requests", "manage_invites"]),
     ("Administration", "Changing the server itself.", &["manage_channels", "manage_sidebar", "manage_emojis", "manage_webhooks", "view_audit_log", "view_server_status", "view_diagnostics", "manage_roles", "manage_bots", "manage_server", "replace_identity"]),
@@ -91,7 +94,7 @@ mod tests {
 
     #[test]
     fn the_catalogue_came_across_whole() {
-        assert_eq!(LABELS.len(), 46);
+        assert_eq!(LABELS.len(), 49);
     }
 
     #[test]
