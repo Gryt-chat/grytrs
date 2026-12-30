@@ -1,0 +1,67 @@
+use serde_json::Value;
+
+// The browser a voice channel has open. A private one has an owner, whose data it shows; a public one is everyone's.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct ChannelBrowser {
+    pub available: bool,
+    pub channel: Option<String>,
+    pub host: String,
+    pub live: bool,
+    pub here: Vec<String>,
+    pub owner: Option<String>,
+    pub everyone: bool,
+}
+
+// What the server tells the browser itself: where to be, whose data to load and who may use the page.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct HostRoom {
+    pub channel: String,
+    pub profile: Option<String>,
+    pub owner: Option<String>,
+    pub everyone: bool,
+}
+
+impl HostRoom {
+    pub fn parse(v: &Value) -> Option<HostRoom> {
+        let text = |k: &str| v[k].as_str().filter(|s| !s.is_empty()).map(String::from);
+        Some(HostRoom { channel: text("channelId")?, profile: text("profile"), owner: text("ownerId"), everyone: v["everyone"] == true })
+    }
+}
+
+pub const TRACK: u8 = 1;
+
+impl ChannelBrowser {
+    pub fn parse(v: &Value) -> ChannelBrowser {
+        let text = |k: &str| v[k].as_str().filter(|s| !s.is_empty()).map(String::from);
+        ChannelBrowser {
+            available: v["available"] == true,
+            channel: text("channelId"),
+            host: text("hostId").unwrap_or_default(),
+            live: v["live"] == true,
+            here: v["here"].as_array().into_iter().flatten().filter_map(|p| p.as_str().map(String::from)).collect(),
+            owner: text("ownerId"),
+            everyone: v["everyone"] == true,
+        }
+    }
+
+    pub fn may_use(&self, me: &str) -> bool {
+        self.everyone || self.owner.as_deref() == Some(me)
+    }
+
+    pub fn is_open_in(&self, channel: &str) -> bool {
+        self.channel.as_deref() == Some(channel)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_state_reads_back_and_an_empty_one_is_closed() {
+        let b = ChannelBrowser::parse(&serde_json::json!({ "available": true, "channelId": "v", "hostId": "h", "live": true, "here": ["mia"], "ownerId": "mia", "everyone": false }));
+        assert!(b.may_use("mia") && !b.may_use("leo"));
+        assert!(b.available && b.live && b.is_open_in("v") && b.host == "h" && b.here == ["mia"]);
+        assert_eq!(ChannelBrowser::parse(&serde_json::json!({ "channelId": null })), ChannelBrowser::default());
+    }
+}

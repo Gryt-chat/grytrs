@@ -35,6 +35,10 @@ fn identified(c: Option<&Client>) -> Option<String> {
 }
 
 fn may_in_room(db: &Connection, c: Option<&Client>, permission: &'static str, room: &str) -> bool {
+    // room_request only lets the shared browser into the channel that opened it.
+    if c.is_some_and(|c| c.browser) {
+        return true;
+    }
     crate::permissions::may_in_channel(db, room, c.and_then(|c| c.server_user_id.as_deref()), permission, c.and_then(|c| c.gryt_user_id.as_deref()))
 }
 
@@ -75,7 +79,8 @@ fn in_room(state: &State, conn: &Conn, room: &str) -> bool {
 }
 
 pub(crate) fn capabilities(db: &Connection, state: &State, channel_id: &str, sid: Option<&str>, gryt: Option<&str>) -> Vec<String> {
-    let may = |p: &'static str| crate::permissions::may_in_channel(db, channel_id, sid, p, gryt);
+    let browser = gryt.is_some_and(|g| state.cfg.is_browser(g));
+    let may = |p: &'static str| browser || crate::permissions::may_in_channel(db, channel_id, sid, p, gryt);
     let mut caps: Vec<String> = Vec::new();
     let server_muted = sid.and_then(|s| crate::db::members::user_by_server_id(db, s).ok().flatten()).is_some_and(|u| u.moderation(crate::time::now_ms()).0);
     if !server_muted && may("speak") {
@@ -275,6 +280,17 @@ pub(crate) fn stream_set(state: &State, conn: &Conn, p: &Value) {
     crate::members::announce(state);
 }
 
+// SFU_WS_HOST may name the SFU's port for servers, where nobody can join a call. 9092 and 5005 are its defaults.
+fn browser_urls(inside: &str, public: &[String]) -> Vec<String> {
+    let first = match inside.trim_end_matches('/').strip_suffix(":9092") {
+        Some(host) => format!("{host}:5005"),
+        None => inside.to_string(),
+    };
+    let mut all = vec![first];
+    all.extend(public.iter().filter(|p| **p != all[0] && *p != inside).cloned().collect::<Vec<_>>());
+    all
+}
+
 fn public_urls(state: &State) -> (Value, Value) {
     (state.cfg.sfu_hosts.first().cloned().into(), json!(state.cfg.sfu_hosts))
 }
@@ -317,7 +333,12 @@ pub(crate) fn room_request(state: &State, conn: &Conn, p: &Value) {
     let Some(db) = &state.db else { return };
     let result = (|| -> rusqlite::Result<Option<Value>> {
         let db = db.lock().unwrap();
-        let kind = match crate::chat::conversation_access(&db, room, &sid)? {
+        let browser = c.as_ref().is_some_and(|c| c.browser);
+        if browser && !state.browser.is_in(room) {
+            return Ok(Some(json!({ "error": "forbidden", "message": "Nobody opened the browser there." })));
+        }
+        let access = if browser { Ok("channel") } else { crate::chat::conversation_access(&db, room, &sid)? };
+        let kind = match access {
             Err(refusal) => {
                 let mut r = json!({ "error": refusal["error"], "message": refusal["message"] });
                 if refusal["error"] == "unavailable" {
@@ -346,7 +367,7 @@ pub(crate) fn room_request(state: &State, conn: &Conn, p: &Value) {
                 }
             }
         }
-        if let Some(refusal) = crate::readme::refusal(&db, &crate::permissions::effective_standing(&db, &sid, c.as_ref().and_then(|c| c.gryt_user_id.as_deref()))) {
+        if !browser && let Some(refusal) = crate::readme::refusal(&db, &crate::permissions::effective_standing(&db, &sid, c.as_ref().and_then(|c| c.gryt_user_id.as_deref()))) {
             return Ok(Some(refusal));
         }
         if !may_in_room(&db, c.as_ref(), "join_voice", room) {
@@ -357,9 +378,13 @@ pub(crate) fn room_request(state: &State, conn: &Conn, p: &Value) {
         if !sfu.connected() {
             return Ok(Some("Voice service temporarily unavailable".into()));
         }
-        if let Some(limit) = state.cfg.voice_seat_limit {
-            let active = sfu.active_users();
-            let used = active.len() as i64 - i64::from(active.contains_key(&sid));
+        if !browser && let Some(limit) = state.cfg.voice_seat_limit {
+            let mut active = sfu.active_users();
+            active.remove(&sid);
+            if let Some(host) = crate::browser::host_id(state) {
+                active.remove(&host);
+            }
+            let used = active.len() as i64;
             if used >= limit {
                 return Ok(Some(json!({ "error": "server_full", "message": format!("No seats left ({used}/{limit})."), "used": used, "max": limit })));
             }
@@ -395,7 +420,11 @@ pub(crate) fn room_request(state: &State, conn: &Conn, p: &Value) {
                 c.voice.screen_shares.clear();
             }
         });
-        let (url, urls) = public_urls(state);
+        let (mut url, mut urls) = public_urls(state);
+        if browser && let Some(inside) = &state.cfg.sfu_ws_host {
+            let all = browser_urls(inside, &state.cfg.sfu_hosts);
+            (url, urls) = (json!(all[0]), json!(all));
+        }
         conn.emit("voice:room:granted", json!({ "room_id": unique, "join_token": token, "sfu_url": url, "sfu_urls": urls, "timestamp": crate::time::now_ms() }));
         Ok(None)
     })();
@@ -1073,6 +1102,14 @@ pub(crate) fn leave_channel(state: &State, socket_id: &str, forget: bool) {
 
 #[cfg(test)]
 mod room_kind_tests {
+    #[test]
+    fn the_browser_joins_calls_where_the_sfu_takes_people() {
+        let public = ["wss://sfu.example".to_string()];
+        assert_eq!(super::browser_urls("ws://sfu:9092", &public), ["ws://sfu:5005", "wss://sfu.example"]);
+        assert_eq!(super::browser_urls("ws://sfu:5005", &public), ["ws://sfu:5005", "wss://sfu.example"]);
+        assert_eq!(super::browser_urls("ws://sfu:9092", &["ws://sfu:9092".into()]), ["ws://sfu:5005"]);
+    }
+
     #[test]
     fn only_voice_channels_and_the_configured_one_take_a_call() {
         let db = rusqlite::Connection::open_in_memory().unwrap();
