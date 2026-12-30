@@ -193,11 +193,21 @@ pub fn bots(st: &ServerState, toast: Option<String>) -> Value {
         })
         .collect();
     sections.push(if waiting.is_empty() { section(b::WAITING_TITLE, vec![note(b::NOTHING_WAITING)]) } else { cards(b::WAITING_TITLE, waiting) });
+    let create = json!({ "kind": "form", "key": "bot", "label": b::NAME_LABEL, "placeholder": b::NAME_PLACEHOLDER, "text": b::CREATE, "command": { "type": "bot_create" } });
+    sections.push(section(b::AHEAD_TITLE, vec![note(b::AHEAD_BODY), create]));
+    if let Some((name, token)) = &st.bot_token {
+        let actions = [act("Copy token", false, json!({ "type": "copy", "text": token, "toast": b::COPIED }), None), act(b::TOKEN_DISMISS, false, json!({ "type": "bot_token_seen" }), None)];
+        sections.push(cards("", vec![json!({ "id": "token", "title": format!("{name}{}", b::TOKEN_READY), "chips": [], "lines": [{ "text": token, "note": b::token_body() }], "actions": actions })]));
+    }
     sections.push(if answered.is_empty() { section(b::ANSWERED, vec![note(b::NO_BOTS)]) } else { cards(b::ANSWERED, answered) });
     page("bots", sections, toast)
 }
 
 pub fn tick(st: &mut ServerState, command: &Value) -> Option<Value> {
+    if command["type"] == "bot_token_seen" {
+        st.bot_token = None;
+        return Some(bots(st, None));
+    }
     let (id, permission) = (command["id"].as_str()?, command["permission"].as_str()?);
     let bot = st.bots.as_ref()?.iter().find(|b| b.registration_id == id)?;
     if !bot.requested.iter().chain(&bot.more).any(|p| p == permission) {
@@ -211,6 +221,10 @@ pub fn tick(st: &mut ServerState, command: &Value) -> Option<Value> {
 pub fn decide(st: &ServerState, command: &Value) -> Option<Command> {
     if command["type"] == "bot_policy" {
         return Some(Command::BotPolicy(if command["on"] == "true" { Policy::Request } else { Policy::Disabled }));
+    }
+    if command["type"] == "bot_create" {
+        let name: String = command["value"].as_str()?.trim().chars().take(b::MAX_NICKNAME).collect();
+        return b::can_create(&name, false).then_some(Command::RegisterBot(name));
     }
     let id = command["id"].as_str()?;
     match command["type"].as_str()? {
@@ -275,7 +289,7 @@ mod tests {
         let bot = |id: &str, status: &str, requested: Value, granted: Value, more: Value| serde_json::from_value(json!({ "registrationId": id, "botId": format!("bot-{id}"), "nickname": id, "status": status, "requested": requested, "granted": granted, "more": more, "rank": 5 })).unwrap();
         st.apply_bots(vec![bot("new", "pending", json!(["read_messages", "send_messages"]), json!([]), json!([])), bot("old", "approved", json!([]), json!(["read_messages"]), json!(["kick_members"]))], Policy::Request);
         let shown = bots(&st, None)["page"]["sections"].clone();
-        assert_eq!((shown[2]["cards"].as_array().unwrap().len(), shown[3]["cards"].as_array().unwrap().len()), (2, 1));
+        assert_eq!((shown[2]["cards"].as_array().unwrap().len(), shown[4]["cards"].as_array().unwrap().len()), (2, 1));
         assert_eq!(shown[2]["cards"][0]["parts"][1]["on"], true);
         assert!(tick(&mut st, &shown[2]["cards"][0]["parts"][1]["command"]).is_some());
         assert!(tick(&mut st, &json!({ "id": "new", "permission": "manage_server" })).is_none());
@@ -284,6 +298,11 @@ mod tests {
         assert_eq!(sent(&st, &shown[2]["cards"][1]["actions"][0]["command"]), (vec!["read_messages".to_string(), "kick_members".into()], Some(5), true));
         assert!(matches!(decide(&st, &json!({ "type": "bot_policy", "on": "false" })), Some(Command::BotPolicy(Policy::Disabled))));
         assert!(decide(&st, &json!({ "type": "bot_revoke", "id": "gone" })).is_none());
+        assert!(matches!(decide(&st, &json!({ "type": "bot_create", "value": " Deploybot " })), Some(Command::RegisterBot(n)) if n == "Deploybot"));
+        assert!(decide(&st, &json!({ "type": "bot_create", "value": " " })).is_none());
+        st.apply_bot_registered("Deploybot".into(), "secret".into());
+        assert!(bots(&st, None).to_string().contains("secret"));
+        assert!(!tick(&mut st, &json!({ "type": "bot_token_seen" })).unwrap().to_string().contains("secret"), "shown once");
     }
 
     #[test]

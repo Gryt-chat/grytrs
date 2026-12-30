@@ -67,6 +67,26 @@ pub fn fallback_letter(name: &str) -> String {
     name.chars().next().map(String::from).unwrap_or_else(|| "W".to_string())
 }
 
+// Uploads a picture for a webhook and gives back its id, or what to say when it didn't work.
+pub async fn upload_avatar(base: &str, token: &str, name: &str, mime: &str, bytes: &[u8]) -> Result<String, String> {
+    let failed = || AVATAR_FAILED.to_string();
+    if !AVATAR_TYPES.contains(&mime) {
+        return Err(failed());
+    }
+    let boundary = crate::http::boundary();
+    let form = crate::http::multipart(&[], "file", name, mime, bytes, &boundary);
+    let body = crate::http::Body { content_type: &format!("multipart/form-data; boundary={boundary}"), bytes: &form };
+    let r = crate::http::send("POST", &format!("{base}/api/uploads/webhook-avatar"), 64 * 1024, Some(token), Some(&body)).await.map_err(|_| failed())?;
+    if r.status == 404 {
+        return Err(AVATAR_NEEDS_UPDATE.to_string());
+    }
+    let data: serde_json::Value = serde_json::from_slice(&r.body).unwrap_or_default();
+    match data["fileId"].as_str() {
+        Some(id) if (200..300).contains(&r.status) => Ok(id.to_string()),
+        _ => Err(data["message"].as_str().filter(|m| !m.is_empty()).map_or_else(failed, str::to_string)),
+    }
+}
+
 pub fn channel_option(name: &str) -> String {
     format!("# {name}")
 }

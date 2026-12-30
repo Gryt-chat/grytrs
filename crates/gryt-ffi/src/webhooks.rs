@@ -8,11 +8,11 @@ use serde_json::{json, Value};
 use crate::moderation_pages::{act, cards, page};
 use crate::picture::Upload;
 use crate::settings_form::{note, pick, section, typed};
-use crate::{push, Events};
+use crate::{push, Events, FileUrl};
 
-pub const COMMANDS: &[&str] = &["webhook_create", "webhook_delete", "webhook_name", "webhook_channel"];
+pub const COMMANDS: &[&str] = &["webhook_create", "webhook_delete", "webhook_name", "webhook_channel", "webhook_picture"];
 
-fn view(hooks: &[wh::Webhook], channels: &[(String, String)], base: &str, toast: Option<&str>) -> Value {
+fn view(hooks: &[wh::Webhook], channels: &[(String, String)], base: &str, link: FileUrl, toast: Option<&str>) -> Value {
     let create = act(wh::CREATE, false, json!({ "type": "webhook_create" }), None);
     let head = json!({ "id": "create", "title": wh::HEADING, "chips": [], "lines": [{ "text": null, "note": wh::INTRO }], "actions": [create] });
     let mut sections = vec![if channels.is_empty() { section("", vec![note(wh::INTRO), note(wh::NO_TEXT_CHANNELS)]) } else { cards("", vec![head]) }];
@@ -25,8 +25,10 @@ fn view(hooks: &[wh::Webhook], channels: &[(String, String)], base: &str, toast:
             let mut channel = pick(&format!("channel-{}", h.webhook_id), wh::CHANNEL, &h.channel_id, channels.iter().cloned());
             channel["command"] = own("webhook_channel", h);
             let copy = act("Copy URL", false, json!({ "type": "copy", "text": wh::url(h, base), "toast": wh::COPIED }), None);
+            let picture = act("Change picture", false, own("webhook_picture", h), None);
+            let face = json!({ "url": h.avatar_file_id.as_deref().map(|id| link(id, true)), "letter": wh::fallback_letter(&h.display_name) });
             let confirm = (format!("Delete {}?", h.display_name), "Whatever posts with its URL stops working.".to_string(), "Delete");
-            json!({ "id": h.webhook_id, "title": h.display_name, "chips": [], "lines": [], "parts": [name, channel], "actions": [copy, act("Delete", true, own("webhook_delete", h), Some(confirm))] })
+            json!({ "id": h.webhook_id, "title": h.display_name, "face": face, "chips": [], "lines": [], "parts": [name, channel], "actions": [copy, picture, act("Delete", true, own("webhook_delete", h), Some(confirm))] })
         })
         .collect();
     sections.push(if list.is_empty() { section("", vec![note(wh::NO_WEBHOOKS)]) } else { cards("", list) });
@@ -42,12 +44,13 @@ fn request(command: &Value, first_channel: Option<&str>) -> Option<(&'static str
         "webhook_delete" => ("DELETE", format!("/{}", id?), None, Some(wh::DELETED), wh::DELETE_FAILED),
         "webhook_name" => ("PATCH", format!("/{}", id?), Some(json!({ "display_name": value? }).to_string()), None, wh::SAVE_FAILED),
         "webhook_channel" => ("PATCH", format!("/{}", id?), Some(json!({ "channel_id": value? }).to_string()), None, wh::SAVE_FAILED),
+        "webhook_picture" => ("PATCH", format!("/{}", id?), None, Some(wh::AVATAR_UPDATED), wh::SAVE_FAILED),
         _ => return None,
     })
 }
 
 // Does what was asked, if anything, and answers with the page as the server has it afterwards.
-pub fn run(upload: &Upload, state: &Arc<Mutex<ServerState>>, events: &Events, command: &Value) -> Option<Value> {
+pub fn run(upload: &Upload, state: &Arc<Mutex<ServerState>>, files: &crate::sealed::Files, events: &Events, command: &Value) -> Option<Value> {
     let failed = |message: &str| Some(json!({ "type": "chat_error", "message": message }));
     let (channels, allowed) = {
         let st = state.lock().expect("state");
@@ -56,16 +59,27 @@ pub fn run(upload: &Upload, state: &Arc<Mutex<ServerState>>, events: &Events, co
     };
     let Some((base, token)) = upload.lock().expect("upload").clone().filter(|_| allowed) else { return failed(wh::LOAD_FAILED) };
     let change = if command["type"] == "settings_page" { None } else { Some(request(command, channels.first().map(|c| c.0.as_str()))?) };
-    let events = events.clone();
+    let (events, files) = (events.clone(), files.clone());
+    let picture = (command["type"] == "webhook_picture").then(|| ["path", "name", "mime"].map(|k| command[k].as_str().unwrap_or_default().to_string()));
     std::thread::spawn(move || {
         let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().expect("runtime");
         let ask = |method: &str, path: &str, body: Option<&str>| {
             let body = body.map(|b| Body::json(b.as_bytes()));
             rt.block_on(send(method, &format!("{base}/api/webhooks{path}"), 256 * 1024, Some(&token), body.as_ref())).ok().filter(|r| (200..300).contains(&r.status))
         };
-        let toast = change.and_then(|(method, path, body, done, failed)| if ask(method, &path, body.as_deref()).is_some() { done } else { Some(failed) });
+        let sent = picture.map(|[path, name, mime]| {
+            let bytes = std::fs::read(&path).map_err(|_| wh::AVATAR_FAILED.to_string());
+            let _ = std::fs::remove_file(&path);
+            let id = rt.block_on(wh::upload_avatar(&base, &token, &name, &mime, &bytes?))?;
+            Ok::<_, String>(json!({ "avatar_file_id": id }).to_string())
+        });
+        let toast = change.and_then(|(method, path, body, done, failed)| match sent.transpose() {
+            Err(why) => Some(why),
+            Ok(picture) => if ask(method, &path, picture.or(body).as_deref()).is_some() { done.map(String::from) } else { Some(failed.into()) },
+        });
+        let link = |id: &str, thumb: bool| crate::sealed::link(&files, id, thumb).unwrap_or_default();
         push(&events, match ask("GET", "", None).and_then(|r| serde_json::from_slice::<wh::List>(&r.body).ok()) {
-            Some(list) => view(&list.items, &channels, &base, toast),
+            Some(list) => view(&list.items, &channels, &base, &link, toast.as_deref()),
             None => json!({ "type": "chat_error", "message": wh::LOAD_FAILED }),
         });
     });
@@ -79,7 +93,8 @@ mod tests {
     #[test]
     fn a_card_carries_what_its_fields_and_buttons_change() {
         let hook = wh::Webhook { webhook_id: "w1".into(), token: "t".into(), channel_id: "c1".into(), display_name: "Builds".into(), ..Default::default() };
-        let v = view(&[hook], &[("c1".into(), "# general".into())], "https://h", None);
+        let v = view(&[hook], &[("c1".into(), "# general".into())], "https://h", &|id, _| id.into(), None);
+        assert_eq!(v["page"]["sections"][1]["cards"][0]["face"], json!({ "url": null, "letter": "B" }));
         let card = &v["page"]["sections"][1]["cards"][0];
         assert_eq!(card["actions"][0]["command"]["text"], "https://h/api/webhooks/w1/t");
         let mut rename = card["parts"][0]["command"].clone();
