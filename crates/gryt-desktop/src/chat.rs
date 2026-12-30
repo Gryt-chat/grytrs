@@ -2339,14 +2339,18 @@ fn embed(
     if crate::webview::not_found(&key) {
         return None;
     }
+    let mut width = crate::embeds::max_width(large(view));
     let card = match provider {
         Some(provider) if live && !own && !crate::embeds::asked(view, url, &provider) => crate::embeds::consent(n, url, &provider, large(view), cx),
-        Some(provider) if player => crate::embeds::player(n, &key, url, &provider, own, tail, view, cx),
+        Some(provider) if player => {
+            width = crate::embeds::player_width(&key, url, large(view)).map_or(width, |w| w.min(width));
+            crate::embeds::player(n, &key, url, &provider, own, tail, view, cx)
+        }
         _ if kind != Embed::Image => link_card(ix, n, url, own, tail, view, cx)?,
         Some(provider) if !own && !crate::embeds::asked(view, url, &provider) => crate::embeds::consent(n, url, &provider, large(view), cx),
         _ => crate::embeds::image(n, url, large(view), cx),
     };
-    Some(div().relative().max_w(px(crate::embeds::max_width(large(view)))).group(crate::embeds::EMBED_GROUP).child(card).child(crate::embeds::dismiss(n, &m.message_id, url, cx)).into_any_element())
+    Some(div().relative().max_w(px(width)).group(crate::embeds::EMBED_GROUP).child(card).child(crate::embeds::dismiss(n, &m.message_id, url, cx)).into_any_element())
 }
 
 fn link_card(

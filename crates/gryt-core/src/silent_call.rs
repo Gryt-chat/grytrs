@@ -10,6 +10,7 @@ const PROBE: u8 = 2;
 const PING: u8 = 1;
 const PONG: u8 = 2;
 const EVERY: Duration = Duration::from_millis(500);
+const QUIET: Duration = Duration::from_secs(20);
 
 fn pong(clear: &[u8], secret: &[u8]) -> Option<[u8; 7]> {
     let ping = clear.get(5)? & PROBE != 0 && secret.len() == 5 && secret[0] == PING;
@@ -19,28 +20,33 @@ fn pong(clear: &[u8], secret: &[u8]) -> Option<[u8; 7]> {
 // The SFU sends a member video over UDP only once their audio address has answered its ping, so a caller with no microphone still needs this.
 pub async fn hold(udp: AudioUdp, mut proven: impl FnMut()) -> io::Result<()> {
     let bad = |what: &str| io::Error::other(what.to_string());
-    let to = udp.addrs.first().ok_or_else(|| bad("the audio offer has no address"))?;
-    let to = tokio::net::lookup_host(to).await?.next().ok_or_else(|| bad("the audio address doesn't resolve"))?;
+    let addrs = crate::video_link::resolve(&udp.addrs).await.ok_or_else(|| bad("the audio offer has no address that resolves"))?;
     let mut session = Session::new(udp.session, &udp.key).ok_or_else(|| bad("the audio offer's key is unusable"))?;
-    let socket = tokio::net::UdpSocket::bind(crate::video_link::local_for(to)).await?;
+    let socket = tokio::net::UdpSocket::bind(crate::video_link::local_for(crate::video_link::farthest(&addrs))).await?;
+    let mut answered: Option<(std::net::SocketAddr, tokio::time::Instant)> = None;
     let mut tick = tokio::time::interval(EVERY);
     let mut buf = vec![0u8; 2048];
     loop {
         tokio::select! {
             _ = tick.tick() => {
                 let b = session.seal(&[1, 0, 0, 0, 0, 0, 0, 0], &[]).ok_or_else(|| bad("the audio session ran out of packets"))?;
-                let _ = socket.send_to(&b, to).await;
+                // The one that answers, or all of them until one does. A gap is asked about again.
+                let to = answered.filter(|(_, at)| at.elapsed() < QUIET).map(|(a, _)| a);
+                for a in addrs.iter().filter(|a| to.is_none_or(|t| t == **a)) {
+                    let _ = socket.send_to(&b, *a).await;
+                }
             }
             got = socket.recv_from(&mut buf) => {
                 let Ok((n, from)) = got else { continue };
-                if from != to {
+                if !addrs.contains(&from) {
                     continue;
                 }
                 let Some((clear, secret)) = session.open(&buf[..n], FROM_SFU) else { continue };
+                answered = Some((from, tokio::time::Instant::now()));
                 if let Some(answer) = pong(&clear, &secret)
                     && let Some(b) = session.seal(&[1, PROBE, 0, 0, 0, 0, 0, 0], &answer)
                 {
-                    let _ = socket.send_to(&b, to).await;
+                    let _ = socket.send_to(&b, from).await;
                     proven();
                 }
             }

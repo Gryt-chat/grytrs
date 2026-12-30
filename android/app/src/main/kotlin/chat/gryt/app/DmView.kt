@@ -69,6 +69,7 @@ import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import chat.gryt.core.msg
 import chat.gryt.core.tr
 import chat.gryt.core.trf
 import kotlinx.coroutines.Dispatchers
@@ -124,7 +125,7 @@ fun DmPins(pins: List<ChatMessage>, onJump: (String) -> Unit) {
     val shown = pins[at.coerceAtMost(pins.lastIndex)]
     val text = shown.text.ifEmpty { if (shown.sealed) tr("Encrypted message") else tr("Attachment") }
     Row(
-        Modifier.fillMaxWidth().height(58.dp).background(c.text.copy(alpha = 0.05f)).semantics(mergeDescendants = true) { contentDescription = "Pinned: $text" }
+        Modifier.fillMaxWidth().height(58.dp).background(c.text.copy(alpha = 0.05f)).semantics(mergeDescendants = true) { contentDescription = trf("Pinned: {message}", "message" to text) }
             .clickable(role = Role.Button) { onJump(shown.id); at = (at + 1) % pins.size }.padding(start = 7.dp, end = 16.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp),
     ) {
@@ -141,7 +142,7 @@ fun DmPins(pins: List<ChatMessage>, onJump: (String) -> Unit) {
 fun DmLine(message: ChatMessage, me: String?, onThemes: () -> Unit) {
     val c = colors
     val theme = THEME_LINE.containsMatchIn(message.text)
-    val own = me?.let { message.text.indexOf("](mention:$it)").takeIf { at -> at > 0 && message.text.startsWith("[@") && "]" !in message.text.take(at) }?.let { at -> tr("You") + message.text.drop(at + "](mention:$me)".length) } }
+    val own = me?.let { message.text.indexOf("](mention:$it)").takeIf { at -> at > 0 && message.text.startsWith("[@") && "]" !in message.text.take(at) }?.let { at -> "You" + message.text.drop(at + "](mention:$me)".length) } }
     val words = (own ?: message.text).replace(MENTION, "$1").replace("@", "")
     Box(Modifier.fillMaxWidth().padding(start = 24.dp, end = 24.dp, top = 14.dp, bottom = 6.dp), contentAlignment = Alignment.Center) {
         Row(Modifier.onPill(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -194,7 +195,7 @@ fun BubbleRow(
                     Modifier.padding(bottom = drop).dmPull(pull, reply.takeIf { !right }).onGloballyPositioned { bounds[0] = Rect(it.positionInWindow(), it.size.toSize()) }
                         .onHold(message.id) { shell.held = Held(message, bounds[0].top, bounds[0], place) },
                 ) { DmBody(shell, connection, message, place, right, mine) }
-                if (marks) Txt(listOfNotNull("pinned".takeIf { pinned }, "edited".takeIf { message.edited }).joinToString(" · "), c.muted, 12.sp, Modifier.onPill())
+                if (marks) Txt(listOfNotNull(tr("pinned").takeIf { pinned }, tr("edited").takeIf { message.edited }).joinToString(" · "), c.muted, 12.sp, Modifier.onPill())
                 thread?.let { RepliesLine(shell, connection, it) }
             }
         }
@@ -339,7 +340,7 @@ fun DmComposer(shell: Shell, connection: ServerConnection, conversation: Convers
                 ) { IconView(Icon.PlusBold, 20.dp, if (themed) c.onAccent else c.text) }
                 BasicTextField(
                     field.value, field.change,
-                    Modifier.weight(1f).keepsDrags().heightIn(max = 140.dp).focusRequester(focus).semantics { contentDescription = if (editing != null) tr("Edit your message") else trf("Message {title}", "title" to conversation.title) },
+                    Modifier.weight(1f).keepsDrags().heightIn(max = 140.dp).focusRequester(focus).semantics { contentDescription = if (editing != null) tr("Edit your message") else trf("Message {name}", "name" to conversation.title) },
                     textStyle = TextStyle(color = c.text, fontSize = 17.sp, fontFamily = Atkinson, lineHeightStyle = UNTRIMMED),
                     visualTransformation = rememberLook(17.sp),
                     cursorBrush = SolidColor(c.accent),
@@ -386,7 +387,7 @@ fun DmComposer(shell: Shell, connection: ServerConnection, conversation: Convers
         }
         if (recorder != null) problem?.let { Txt(it, c.dangerText, 13.sp, Modifier.background(c.surface, CircleShape).padding(horizontal = 12.dp, vertical = 6.dp)) }
     }
-    if (choosingEmoji) EmojiPicker(shell, connection, tr("Emoji"), { choosingEmoji = false }) { emoji ->
+    if (choosingEmoji) EmojiPicker(shell, connection, msg("Emoji"), { choosingEmoji = false }) { emoji ->
         val v = field.value
         field.change(TextFieldValue(v.text.replaceRange(v.selection.min, v.selection.max, emoji), TextRange(v.selection.min + emoji.length)))
         focus.requestFocus()

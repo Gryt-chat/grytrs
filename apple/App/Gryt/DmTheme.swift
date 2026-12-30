@@ -238,7 +238,7 @@ struct DmThemeSheet: View {
                     grid {
                         if section.id == shell.dmThemes.first?.id {
                             tile(tr("Default"), nil, on: picked == nil) { pick(nil) }
-                            if let picked, picked.name == "Custom" { tile(picked.name, picked.look(scheme), on: true) {} }
+                            if let picked, picked.name == "Custom" { tile(tr("Custom"), picked.look(scheme), on: true) {} }
                             ThemeMakerTile()
                         }
                         ForEach(section.themes) { theme in

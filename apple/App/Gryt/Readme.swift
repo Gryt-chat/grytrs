@@ -108,7 +108,7 @@ struct ReadmeScreen: View {
         HStack(spacing: 8) {
             Button { picked = nil } label: { IconView(.caretLeftBold, size: 20).frame(width: 40, height: 40).glass(in: Circle()) }
                 .buttonStyle(PressScale())
-                .accessibilityLabel(trf("Back to #{name}", ["name": channel.name]))
+                .accessibilityLabel(trf("Back to #{channel}", ["channel": channel.name]))
             HStack(spacing: 10) {
                 IconView(page.rules ? .listChecksFill : .fileTextFill, size: 16, color: Theme.muted)
                     .frame(width: 32, height: 32).background(Theme.surfaceRaised, in: RoundedRectangle(cornerRadius: 10))
@@ -168,7 +168,7 @@ struct ReadmeTools: View {
                     .buttonStyle(PressScale()).accessibilityLabel(tr("Pages and banner"))
             }
         }
-        .alert("Delete “\(page?.title ?? "")”?", isPresented: $deleting) {
+        .alert(trf("Delete “{page}”?", ["page": page?.title ?? ""]), isPresented: $deleting) {
             Button(tr("Delete the page"), role: .destructive) {
                 guard let page else { return }
                 connection.ask(.readmeDelete(pageId: page.id))
@@ -411,7 +411,7 @@ private struct ReadmeEditor: View {
                 ProgressView().tint(Theme.muted).frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
                 if !edit.others.isEmpty {
-                    Text("\(edit.others.formatted(.list(type: .and))) \(edit.others.count == 1 ? tr("is") : tr("are")) editing too").font(Theme.font(13)).foregroundStyle(Theme.muted).padding(.top, 10)
+                    Text(trn(edit.others.count, "{names} is editing too", "{names} are editing too", ["names": edit.others.formatted(.list(type: .and).locale(Lang.locale))])).font(Theme.font(13)).foregroundStyle(Theme.muted).padding(.top, 10)
                 }
                 TextField("", text: field(\.title), prompt: Text(tr("Title")).foregroundStyle(Theme.muted))
                     .font(Theme.font(24, 800)).foregroundStyle(Theme.text).padding(.horizontal, 20).padding(.vertical, 14)

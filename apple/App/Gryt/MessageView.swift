@@ -167,7 +167,7 @@ struct HoldMenu: ViewModifier {
                     let close = { self.held = nil }
                     let pictures = (m.files ?? []).filter { $0.state == "image" }
                     let ofPictures = pictures.isEmpty ? [] : (pictures.count == 1 ? [DmAction(icon: .imageFill, label: tr("Copy image")) { shell.copyPicture(pictures[0]) }] : [])
-                        + [DmAction(icon: .downloadSimpleFill, label: pictures.count == 1 ? tr("Save image") : "Save \(pictures.count) images") { shell.savePictures(pictures) }]
+                        + [DmAction(icon: .downloadSimpleFill, label: pictures.count == 1 ? tr("Save image") : trn(pictures.count, "Save {count} image", "Save {count} images")) { shell.savePictures(pictures) }]
                     if let frame = held.frame {
                         DmHoldMenu(held: DmHeld(message: m, place: held.place, frame: frame), connection: connection, actions: [
                             can.reply.map { DmAction(icon: .arrowBendUpLeftBold, label: tr("Reply"), run: $0) },

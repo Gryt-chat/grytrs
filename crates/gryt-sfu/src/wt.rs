@@ -47,11 +47,18 @@ pub const WS_READ_LIMIT: usize = 4 + 8 + 1275;
 pub const VIDEO_WS_QUEUE: usize = 1024;
 pub const VIDEO_WS_READ_LIMIT: usize = 4 + crate::video::HEADER + crate::video::MAX_PIECE;
 
-struct QueueOut(tokio::sync::mpsc::Sender<tokio_tungstenite::tungstenite::Message>);
+type Queue = tokio::sync::mpsc::Sender<tokio_tungstenite::tungstenite::Message>;
+
+// One connection carries everything, so sound and requests go ahead of pictures that wait for room.
+struct QueueOut {
+    first: Queue,
+    pictures: Queue,
+}
 
 impl Out for QueueOut {
     fn send(&self, b: &[u8]) {
-        let _ = self.0.try_send(tokio_tungstenite::tungstenite::Message::Binary(Bytes::copy_from_slice(b)));
+        let queue = if crate::video::is_picture(&b[4..]) { &self.pictures } else { &self.first };
+        let _ = queue.try_send(tokio_tungstenite::tungstenite::Message::Binary(Bytes::copy_from_slice(b)));
     }
 }
 
@@ -61,12 +68,19 @@ pub async fn websocket(hub: Arc<Hub>, peer_id: String, room_id: String, ws: crat
     use tokio_tungstenite::tungstenite::{Error, Message};
     let (mut sink, mut stream) = ws.split();
     let (tx, mut rx) = tokio::sync::mpsc::channel(queue);
+    let (pictures, mut behind) = tokio::sync::mpsc::channel(queue);
     let stop = Arc::new(tokio::sync::Notify::new());
     let s = stop.clone();
-    let Some(m) = hub.join_checked(&room_id, &peer_id, Box::new(QueueOut(tx.clone())), Some(Box::new(move || s.notify_one()))) else { return };
+    let Some(m) = hub.join_checked(&room_id, &peer_id, Box::new(QueueOut { first: tx.clone(), pictures }), Some(Box::new(move || s.notify_one()))) else { return };
     let writer_stop = stop.clone();
     let mut writer = tokio::spawn(async move {
-        while let Some(msg) = rx.recv().await {
+        loop {
+            let next = tokio::select! {
+                biased;
+                m = rx.recv() => m,
+                Some(m) = behind.recv() => Some(m),
+            };
+            let Some(msg) = next else { return };
             let close = matches!(msg, Message::Close(_));
             if !matches!(tokio::time::timeout(Duration::from_secs(2), sink.send(msg)).await, Ok(Ok(()))) || close {
                 return writer_stop.notify_one();
@@ -207,6 +221,27 @@ async fn refuse(stream: &mut Stream, status: StatusCode, body: &'static str) {
 
 #[cfg(test)]
 mod tests {
+    use super::Out;
+
+    #[test]
+    fn sound_and_requests_do_not_queue_with_pictures() {
+        let (first, mut ahead) = tokio::sync::mpsc::channel(1);
+        let (pictures, mut behind) = tokio::sync::mpsc::channel(1);
+        let out = super::QueueOut { first, pictures };
+        let sent = |head: [u8; 3]| [&[0, 0, 0, 7], &head[..], &[0; 17]].concat();
+        let (picture, sound, request) = (sent([2, 0, 1]), sent([2, 0, 0x81]), sent([3, 1, 1]));
+        for b in [&picture, &picture, &sound] {
+            out.send(b);
+        }
+        assert_eq!(ahead.try_recv().unwrap().into_data(), sound, "a full picture queue dropped the sound");
+        assert_eq!(behind.try_recv().unwrap().into_data(), picture);
+        out.send(&request);
+        assert_eq!(ahead.try_recv().unwrap().into_data(), request);
+        let voice = [&[0, 0, 0, 7, 1][..], &[0; 9]].concat();
+        out.send(&voice);
+        assert_eq!(ahead.try_recv().unwrap().into_data(), voice);
+    }
+
     #[test]
     fn a_ticket_redeems_once() {
         let t = super::Tickets::default();

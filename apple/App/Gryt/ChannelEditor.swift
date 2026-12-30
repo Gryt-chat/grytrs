@@ -44,7 +44,7 @@ struct ChannelEditor: View {
             .padding(16).padding(.top, 8)
             ScrollView {
                 VStack(alignment: .leading, spacing: 18) {
-                    field("Name") { TextField("", text: $name).focused($naming).submitLabel(.done).accessibilityLabel(tr("Name")) }
+                    field(tr("Name")) { TextField("", text: $name).focused($naming).submitLabel(.done).accessibilityLabel(tr("Name")) }
                     if tried, trimmed.isEmpty { Text(tr("Give the channel a name.")).font(Theme.font(13)).foregroundStyle(Theme.dangerText).padding(.top, -10) }
                     VStack(alignment: .leading, spacing: 6) {
                         label(tr("Kind"))
@@ -68,7 +68,7 @@ struct ChannelEditor: View {
                         .overlay(RoundedRectangle(cornerRadius: Theme.radiusLg).strokeBorder(Theme.border))
                         if let hint = connection.kinds.first(where: { $0.id == kind })?.hint { Text(hint).font(Theme.font(13)).foregroundStyle(Theme.muted) }
                     }
-                    field("Description") { TextField("", text: $about, axis: .vertical).lineLimit(1 ... 5).accessibilityLabel(tr("Description")) }
+                    field(tr("Description")) { TextField("", text: $about, axis: .vertical).lineLimit(1 ... 5).accessibilityLabel(tr("Description")) }
                     if let channel = editing.channel {
                         AdminRow(icon: .paletteFill, label: channel.type == "forum" || channel.type == "readme" ? tr("Icon and colour") : tr("Icon, colour and poster"), hint: tr("How it looks to everyone")) { more = More(id: "look:\(channel.id)") }
                         if channel.type == "forum" { AdminRow(icon: .tagFill, label: tr("Tags"), hint: tr("What people pick from when they post")) { more = More(id: "tags:\(channel.id)") } }
@@ -116,6 +116,6 @@ struct DeleteChannel: ViewModifier {
                 done()
             }
             Button(tr("Cancel"), role: .cancel) {}
-        } message: { Text("This will permanently delete the channel \"\($0.name)\" and all associated data. This action cannot be undone.") }
+        } message: { Text(trf("This will permanently delete the channel \"{name}\" and all associated data. This action cannot be undone.", ["name": $0.name])) }
     }
 }

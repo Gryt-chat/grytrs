@@ -3,7 +3,7 @@ import Gryt
 
 // Your camera encoded to H.264 for the call, and shown on your own tile; the simulator has no camera, so it draws a moving test picture.
 nonisolated final class CameraSender: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate, @unchecked Sendable {
-    private let queue = DispatchQueue(label: tr("camera"))
+    private let queue = DispatchQueue(label: "camera")
     private var capture: AVCaptureSession?
     private let encoder: H264Sender
     private var stopped = false

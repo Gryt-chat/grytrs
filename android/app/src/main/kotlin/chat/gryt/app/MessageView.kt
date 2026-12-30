@@ -21,6 +21,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import chat.gryt.core.tr
+import chat.gryt.core.trf
 
 // One message in any chat, in the layout picked in Settings, with the day or time above it.
 @Composable
@@ -37,7 +38,7 @@ fun MessageView(
         val mine = message.sender == connection.me
         val picture by remember(connection, message.sender, message.senderPicture) { derivedStateOf { shell.picture(connection, message.sender) ?: shell.image(message.senderPicture, FACE) } }
         val thread = connection.threads[message.id]?.takeIf { threads && it.replies > 0 && message.threadId == null }
-        if (bubbles) place.time?.let { DmTime(if (discord) "$it · Discord" else it) } else place.day?.let { DayDivider(it, discord) }
+        if (bubbles) place.time?.let { DmTime(if (discord) trf("{time} · Discord", "time" to it) else it) } else place.day?.let { DayDivider(it, discord) }
         if (message.sender == "system") DmLine(message, connection.me) { themes?.invoke() }
         else if (bubbles) BubbleRow(shell, connection, message, place, mine, named, pinned, picture, parent, answer, thread, jump, reply)
         else SwipeToReply(reply != null, { reply?.invoke() }) {

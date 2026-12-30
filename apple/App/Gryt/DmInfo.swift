@@ -1,7 +1,7 @@
 import Gryt
 import SwiftUI
 
-private let levelLabel = ["all": msg("Everything"), "mentions": msg("Only mentions"), "none": "Muted"]
+private let levelLabel = ["all": msg("Everything"), "mentions": msg("Only mentions"), "none": msg("Muted")]
 
 // Tapping a conversation's header: who it's with, what's pinned and the pictures shared in it.
 struct DmInfoSheet: View {
@@ -87,12 +87,12 @@ struct DmInfoSheet: View {
                 IconView(level == "none" ? .bellSlashFill : .bellFill, size: 18, color: Theme.muted)
                 Text(tr("Notifications")).font(Theme.font(15)).foregroundStyle(Theme.text)
                 Spacer(minLength: 0)
-                Text(levelLabel[level] ?? tr("Everything")).font(Theme.font(14)).foregroundStyle(Theme.muted)
+                Text(tr(levelLabel[level] ?? "Everything")).font(Theme.font(14)).foregroundStyle(Theme.muted)
             }
             .padding(.vertical, 8).contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .accessibilityLabel("Notifications, \(levelLabel[level] ?? tr("Everything"))")
+        .accessibilityLabel(trf("Notifications, {level}", ["level": tr(levelLabel[level] ?? "Everything")]))
         .confirmationDialog(tr("Notifications"), isPresented: $choosing, titleVisibility: .visible) {
             ForEach(group ? ["all", "mentions", "none"] : ["all", "none"], id: \.self) { value in
                 Button(value == level ? "\(choice(value)) ✓" : choice(value)) {
@@ -117,12 +117,12 @@ struct DmInfoSheet: View {
                 .padding(.vertical, 8).contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .accessibilityLabel("Theme, \(conversation.theme?.name ?? tr("Default"))")
+            .accessibilityLabel(trf("Theme, {name}", ["name": conversation.theme?.name ?? tr("Default")]))
         }
 
         if let by = askedBy {
             VStack(alignment: .leading, spacing: 8) {
-                Text(trf("{by} is bringing your Discord chat over", ["by": by])).font(Theme.font(15.5, 700)).foregroundStyle(Theme.text)
+                Text(trf("{name} is bringing your Discord chat over", ["name": by])).font(Theme.font(15.5, 700)).foregroundStyle(Theme.text)
                 Text(tr("Your half is in your own Discord data. Add your messages from here. Your files need the desktop app."))
                     .font(Theme.font(14)).lineSpacing(4).foregroundStyle(Theme.muted).fixedSize(horizontal: false, vertical: true)
                 GrytButton(title: tr("Add my side"), size: .small, action: startImport)
@@ -133,14 +133,14 @@ struct DmInfoSheet: View {
 
         if group {
             VStack(alignment: .leading, spacing: 8) {
-                section(tr("Members"), "\(conversation.members.count + 1) with you")
+                section(tr("Members"), trf("{count} with you", ["count": conversation.members.count + 1]))
                 ForEach(conversation.members, id: \.id) { person in
                     let status = connection.members.first { $0.id == person.id }?.presence
                     HStack(spacing: 10) {
                         Avatar(size: 32, picture: connection.picture(of: person.id))
                         Text(person.nickname ?? tr("Someone")).font(Theme.font(15, 600)).foregroundStyle(Theme.text).lineLimit(1)
                         Spacer(minLength: 0)
-                        if let label = status.flatMap({ presenceLabel[$0] }) { Text(label).font(Theme.font(13)).foregroundStyle(presenceColor(status)) }
+                        if let label = status.flatMap({ presenceLabel[$0] }) { Text(tr(label)).font(Theme.font(13)).foregroundStyle(presenceColor(status)) }
                     }
                     .padding(.vertical, 4)
                     .accessibilityElement(children: .combine)
@@ -215,7 +215,7 @@ struct DmInfoSheet: View {
         importing = true
     }
 
-    private func choice(_ value: String) -> String { value == "none" ? tr("Nothing") : levelLabel[value] ?? value }
+    private func choice(_ value: String) -> String { value == "none" ? tr("Nothing") : tr(levelLabel[value] ?? value) }
 
     private func editGroup() {
         open = false

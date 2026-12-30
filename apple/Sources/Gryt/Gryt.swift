@@ -2027,6 +2027,7 @@ private struct DmChange: Encodable {
 
 public enum Event: Decodable, Sendable, Equatable {
     case pong(id: Int?)
+    case language
     case error(String)
     case connecting
     case dropped(error: String, misses: Int, gaveUp: Bool)
@@ -2319,6 +2320,7 @@ public enum Event: Decodable, Sendable, Equatable {
                 chat: try c.decodeIfPresent(DmTheme.self, forKey: .chat),
                 error: try c.decodeIfPresent(String.self, forKey: .error)
             )
+        case "language": self = .language
         case "theme_presets": self = .themePresets(try c.decode([ThemeCollection].self, forKey: .collections), yours: try c.decodeIfPresent([ThemeCollection.Entry].self, forKey: .yours) ?? [])
         case "theme_read":
             self = .themeRead(

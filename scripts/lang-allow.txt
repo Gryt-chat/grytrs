@@ -51,6 +51,39 @@ crates/gryt-core/src/socketio.rs
 crates/gryt-core/src/video_link.rs
 crates/gryt-core/src/zip.rs
 
+# Ids, a page for the web view, and build details people paste into reports
+"cozy"
+"compact"
+"bubbles"
+"left"
+"right"
+"system"
+"light"
+"dark"
+"Deprecated in Java"
+"Draft could not be saved"
+"pulse"
+"sheet"
+"step"
+"press"
+"spin"
+"turn"
+"members"
+"fold"
+"drawer"
+"twitch"
+"sweep"
+"typing"
+"dot"
+"camera"
+"screen"
+"Gryt {} · iOS {}"
+"Gryt {} ({}) · Android {}"
+
+# The server writes the rest of this line in English
+"You{}"
+
+apple/App/Gryt/LinkPlayer.swift
 apple/App/Gryt/Icon.swift
 apple/Sources/
 android/app/src/main/kotlin/chat/gryt/app/Icon.kt
