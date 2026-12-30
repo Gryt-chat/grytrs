@@ -693,10 +693,14 @@ pub fn surface(page: Page, people: HashMap<u32, Person>, site: (String, String),
             let steps = |v: Pixels| (-f32::from(v)).clamp(-32_000.0, 32_000.0) as i16;
             act(host, track, at, &Action::Wheel { dx: steps(delta.x), dy: steps(delta.y), mods: mods_of(&e.modifiers) });
         })
-        .on_key_down(move |e, _, cx| {
+        .on_key_down(move |e, window, cx| {
             cx.stop_propagation();
             let k = &e.keystroke;
             if let Some(action) = tab_key(k, &page_of(host)) {
+                if matches!(action, Action::CloseTab(id) if is_last(host, id)) {
+                    let _ = this.update(cx, |c, cx| exit(c, window, cx));
+                    return;
+                }
                 return act(host, track, (0, 0), &action);
             }
             match clip_of(k) {
@@ -861,6 +865,7 @@ pub fn changed(st: &mut crate::Shared, b: ChannelBrowser, commands: &Commands) {
         *PANEL.lock().unwrap() = None;
     }
     *SERVER.lock().unwrap() = Some((b.clone(), commands.clone()));
+    *ME.lock().unwrap() = st.me.clone();
     let owner = b.owner.as_ref().and_then(|o| st.state.members.iter().find(|m| &m.id == o)).map_or("the person who opened it", |m| m.name.as_str());
     let why = (!b.host.is_empty() && !b.may_use(&st.me)).then(|| format!("Only people {owner} lets in can use this browser."));
     let mut held = NOT_YOURS.lock().unwrap();
@@ -953,6 +958,29 @@ fn watch(b: &ChannelBrowser, on: bool) {
 
 pub fn leave(b: &ChannelBrowser) {
     watch(b, false);
+}
+
+static ME: Mutex<String> = Mutex::new(String::new());
+
+// Whether it should close when this person goes: there's nobody else in it, and it's theirs to close.
+fn closes_behind(b: &ChannelBrowser, me: &str) -> bool {
+    b.here.iter().all(|p| p == me) && b.owner.as_ref().map_or(b.may_use(me), |o| o == me)
+}
+
+fn exit(this: &mut Client, window: &mut gpui::Window, cx: &mut Context<Client>) {
+    let Some((b, commands)) = SERVER.lock().unwrap().clone() else { return };
+    this.set_voice_fullscreen(false, window, cx);
+    crate::browser_tile::minimise(&mut this.shared.lock().expect("ui state"));
+    leave(&b);
+    if closes_behind(&b, &ME.lock().unwrap()) {
+        let _ = commands.send(Command::CloseBrowser);
+    }
+    cx.notify();
+}
+
+// Closing the last tab closes the browser, as anywhere else.
+fn is_last(host: u32, id: u32) -> bool {
+    matches!(page_of(host).tabs.as_slice(), [only] if only.id == id) && NOT_YOURS.lock().unwrap().is_none()
 }
 
 // Out of sight, the picture stops coming and the sound goes on.
@@ -1215,9 +1243,9 @@ pub fn round_button(id: impl Into<gpui::ElementId>, icon: &'static str, label: &
         .child(icons::icon(icon, 16.0, t::TEXT))
 }
 
-fn strip(host: u32, track: u8, site: &Site, people: &HashMap<u32, Person>, address: gpui::FocusHandle) -> AnyElement {
+fn strip(host: u32, track: u8, site: &Site, people: &HashMap<u32, Person>, address: gpui::FocusHandle, cx: &mut Context<Client>) -> AnyElement {
     use crate::{icons, theme as t};
-    let tab = |tab: &Tab| {
+    let tab = |tab: &Tab, cx: &mut Context<Client>| {
         let (id, on, title) = (tab.id, tab.id == site.at, tab.name());
         let by = people.get(&tab.by).filter(|_| on);
         div()
@@ -1241,7 +1269,7 @@ fn strip(host: u32, track: u8, site: &Site, people: &HashMap<u32, Person>, addre
             .text_color(t::rgb(if on { t::TEXT } else { t::MUTED }))
             .map(|d| if on { d.bg(t::rgb(t::NEUTRAL_4)) } else { d.hover(|s| s.bg(t::rgb(t::NEUTRAL_3))) })
             .on_click(move |_, _, _| act(host, track, (0, 0), &Action::ShowTab(id)))
-            .on_mouse_down(gpui::MouseButton::Middle, move |_, _, _| act(host, track, (0, 0), &Action::CloseTab(id)))
+            .on_mouse_down(gpui::MouseButton::Middle, cx.listener(move |this, _, window, cx| if is_last(host, id) { exit(this, window, cx) } else { act(host, track, (0, 0), &Action::CloseTab(id)) }))
             .child(site_icon(tab.icon, 16.0))
             .child(div().flex_1().min_w(px(0.0)).truncate().child(title))
             .children(tab.playing.then(|| icons::icon(icons::SPEAKER_HIGH_FILL, 14.0, if on { t::TEXT } else { t::MUTED })))
@@ -1260,10 +1288,10 @@ fn strip(host: u32, track: u8, site: &Site, people: &HashMap<u32, Person>, addre
                     .when(!on, |d| d.invisible().group_hover("browser-tab", |s| s.visible()))
                     .hover(|s| s.bg(t::rgb(t::NEUTRAL_7)))
                     .child(icons::icon(icons::X_BOLD, 10.0, t::TEXT))
-                    .on_click(move |_, _, cx| {
+                    .on_click(cx.listener(move |this, _, window, cx| {
                         cx.stop_propagation();
-                        act(host, track, (0, 0), &Action::CloseTab(id));
-                    }),
+                        if is_last(host, id) { exit(this, window, cx) } else { act(host, track, (0, 0), &Action::CloseTab(id)) }
+                    })),
             )
     };
     div()
@@ -1274,7 +1302,7 @@ fn strip(host: u32, track: u8, site: &Site, people: &HashMap<u32, Person>, addre
         .h(px(46.0))
         .px(px(10.0))
         .overflow_hidden()
-        .children(site.tabs.iter().map(tab))
+        .children(site.tabs.iter().map(|t| tab(t, cx)).collect::<Vec<_>>())
         .child(round_button("browser-new-tab", icons::PLUS_BOLD, "New tab").mb(px(2.0)).ml(px(4.0)).on_click(move |_, window, cx| {
             act(host, track, (0, 0), &Action::NewTab);
             window.focus(&address, cx);
@@ -1623,6 +1651,30 @@ fn address(url: &str, big: bool, field: &gpui::Entity<crate::composer::Composer>
         .into_any_element()
 }
 
+const CITY: [&[u8]; 10] = [
+    include_bytes!("../assets/gryt-city/coffee-in-the-rain.webp"),
+    include_bytes!("../assets/gryt-city/dawn-market.webp"),
+    include_bytes!("../assets/gryt-city/downhill-delivery.webp"),
+    include_bytes!("../assets/gryt-city/duck-crossing.webp"),
+    include_bytes!("../assets/gryt-city/gryt-city.webp"),
+    include_bytes!("../assets/gryt-city/gryt-on-air.webp"),
+    include_bytes!("../assets/gryt-city/night-tram.webp"),
+    include_bytes!("../assets/gryt-city/rooftop-band.webp"),
+    include_bytes!("../assets/gryt-city/slow-snail.webp"),
+    include_bytes!("../assets/gryt-city/the-endless-scarf.webp"),
+];
+
+// A picture from Gryt City. Each new tab gets the next one, and it stays while the tab does.
+fn city(tab: u32) -> std::sync::Arc<gpui::Image> {
+    static NOW: Mutex<Option<(usize, std::sync::Arc<gpui::Image>)>> = Mutex::new(None);
+    let at = tab as usize % CITY.len();
+    let mut now = NOW.lock().unwrap();
+    match now.as_ref().filter(|(i, _)| *i == at) {
+        Some((_, picture)) => picture.clone(),
+        None => now.insert((at, std::sync::Arc::new(gpui::Image::from_bytes(gpui::ImageFormat::Webp, CITY[at].to_vec())))).1.clone(),
+    }
+}
+
 // Covers the empty page. The address stands where people look, with the places this browser has been.
 pub fn empty_tab(host: u32, track: u8, edge: f32, cx: &mut Context<Client>) -> Option<AnyElement> {
     use crate::theme as t;
@@ -1632,6 +1684,7 @@ pub fn empty_tab(host: u32, track: u8, edge: f32, cx: &mut Context<Client>) -> O
         return None;
     }
     let visited = room(|r| r.visited.clone());
+    let beside = focus(cx);
     let place = |(i, v): (usize, Visited)| {
         div()
             .id(("browser-visited", i as u64))
@@ -1666,9 +1719,12 @@ pub fn empty_tab(host: u32, track: u8, edge: f32, cx: &mut Context<Client>) -> O
             .bg(t::rgb(t::NEUTRAL_2))
             .cursor_default()
             .occlude()
-            .child(div().text_size(px(22.0)).font_family(t::font_body_bold()).font_weight(gpui::FontWeight::BOLD).child("Where to?"))
-            .child(div().flex().w_full().max_w(px(520.0)).child(address("", true, &field, cx)))
-            .child(div().flex().gap(px(10.0)).h(px(92.0)).children(visited.into_iter().enumerate().map(place)))
+            // A click beside the field leaves it.
+            .on_mouse_down(gpui::MouseButton::Left, move |_, window, cx| window.focus(&beside, cx))
+            .child(gpui::img(city(page.at)).absolute().inset_0().size_full().rounded_b(px(edge)).object_fit(gpui::ObjectFit::Cover).opacity(0.25))
+            .child(div().relative().text_size(px(22.0)).font_family(t::font_body_bold()).font_weight(gpui::FontWeight::BOLD).child("Where to?"))
+            .child(div().id("browser-search").relative().flex().w_full().max_w(px(520.0)).on_mouse_down(gpui::MouseButton::Left, |_, _, cx| cx.stop_propagation()).child(address("", true, &field, cx)))
+            .child(div().relative().flex().gap(px(10.0)).h(px(92.0)).children(visited.into_iter().enumerate().map(place)))
             .into_any_element(),
     )
 }
@@ -1751,8 +1807,10 @@ pub fn bar(host: u32, track: u8, b: &ChannelBrowser, look: Look, cx: &mut Contex
         .child(round_button("browser-fullscreen", if full { icons::CORNERS_IN_FILL } else { icons::CORNERS_OUT_FILL }, if full { "Exit fullscreen" } else { "Fullscreen" }).on_click(cx.listener(move |this, _, window, cx| {
             this.set_voice_fullscreen(!full, window, cx);
             cx.notify();
-        })));
-    let tabs = strip(host, track, &page, &look.people, field.read(cx).focus_handle.clone());
+        })))
+        .child(round_button("browser-exit", icons::X_BOLD, "Exit the browser").on_click(cx.listener(|this, _, window, cx| exit(this, window, cx))));
+    let handle = field.read(cx).focus_handle.clone();
+    let tabs = strip(host, track, &page, &look.people, handle, cx);
     let bar = div().flex().flex_col().flex_none().child(tabs).child(tools).into_any_element();
     (bar, panel.map(|p| gpui::deferred(div().absolute().right(px(10.0)).top(px(104.0)).child(p)).with_priority(2).into_any_element()))
 }
@@ -1802,5 +1860,12 @@ mod tests {
             visit(&mut all, &page(url, title));
         }
         assert_eq!(all.iter().map(|v| v.title.as_str()).collect::<Vec<_>>(), ["Three", "Two"]);
+    }
+
+    #[test]
+    fn leaving_closes_it_only_when_nobody_else_is_there() {
+        let b = |here: &[&str], owner: Option<&str>| ChannelBrowser { here: here.iter().map(|h| h.to_string()).collect(), owner: owner.map(String::from), users: vec!["mia".into(), "leo".into()], ..Default::default() };
+        assert!(closes_behind(&b(&["mia"], None), "mia") && closes_behind(&b(&["mia"], Some("mia")), "mia"));
+        assert!(!closes_behind(&b(&["mia", "leo"], None), "mia") && !closes_behind(&b(&["leo"], Some("mia")), "leo") && !closes_behind(&b(&["tor"], None), "tor"));
     }
 }
