@@ -11,7 +11,7 @@ use super::server::{Drawn, Shared};
 use super::{gpu, h264};
 use crate::Stats;
 use crate::compositor::{Memory, Picture};
-use crate::control::{Control, LEAST_BITRATE, paced, worth_reopening};
+use crate::control::{Control, LEAST_BITRATE, paced, quality, worth_reopening};
 use crate::nv12;
 
 const STILL_FOR: Duration = Duration::from_millis(100);
@@ -88,12 +88,13 @@ struct Sender<C, O> {
     threads: usize,
     own: SenderDelay,
     pace: u32,
+    pixels: u32,
 }
 
 impl<C: Fn() -> u32, O: FnMut(Header, Vec<u8>)> Sender<C, O> {
     fn new(job: Job, counters: Arc<Counters>, clock: C, out: O) -> Self {
         let threads = std::thread::available_parallelism().map_or(1, usize::from).div_ceil(2).min(4);
-        Sender { kbps: job.kbps, own: SenderDelay::default(), pace: job.fps, job, counters, clock, out, encoder: None, opened: Instant::now(), frame: 0, threads }
+        Sender { kbps: job.kbps, own: SenderDelay::default(), pace: job.fps, pixels: job.size.0 * job.size.1, job, counters, clock, out, encoder: None, opened: Instant::now(), frame: 0, threads }
     }
 
     fn run(mut self) {
@@ -121,7 +122,7 @@ impl<C: Fn() -> u32, O: FnMut(Header, Vec<u8>)> Sender<C, O> {
                 let own = self.own.take_ms();
                 let viewer = control.report().map(|(loss, delay, rate)| (loss, (delay - own).max(0.0), rate));
                 want = (rate.update(at, self.counters.bytes.load(Relaxed), viewer) / 1000.0) as u32;
-                self.pace = paced(want, self.job.fps, self.job.size.1);
+                self.pace = paced(want, self.job.fps, self.pixels, quality());
                 auto.update(at, f64::from(want) * 1000.0, rate.sent, self.job.fps);
             }
             if control.unwatched() {
@@ -175,6 +176,7 @@ impl<C: Fn() -> u32, O: FnMut(Header, Vec<u8>)> Sender<C, O> {
 
     fn one(&mut self, drawn: Option<&Drawn>, want: u32, height: u32, stamp: u32) -> Result<(), String> {
         if let Some(d) = drawn {
+            self.pixels = d.picture.width * d.picture.height;
             match &*d.picture.memory {
                 Memory::Dmabuf { .. } => self.on_gpu(&d.picture, want, height)?,
                 Memory::Shared(fd) => self.on_cpu(&d.picture, fd, want)?,

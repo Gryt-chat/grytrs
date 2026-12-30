@@ -8,7 +8,7 @@ use gryt_core::channel_browser::{ChannelBrowser, TRACK};
 use gryt_core::lang::tr;
 use gryt_core::session::Command;
 use gryt_core::cursor_look::{self, CursorLook, SHAPES, SIZES, Shape};
-use gryt_core::shared_input::{self as si, Action, Blob, Button, Head, Inbox, Joiner, Outbox};
+use gryt_core::shared_input::{self as si, Action, Blob, Button, Head, Inbox, Joiner, Outbox, Quality};
 
 use crate::Client;
 use crate::ui::Release;
@@ -34,6 +34,7 @@ struct Site {
     url: String,
     tabs: Vec<Tab>,
     at: u32,
+    quality: Option<Quality>,
 }
 
 #[derive(Clone, Default)]
@@ -188,7 +189,7 @@ pub fn incoming(sender: u32, bytes: &[u8]) {
         si::STATE => {
             let Ok(v) = serde_json::from_slice::<serde_json::Value>(body) else { return };
             let text = |k: &str| v[k].as_str().unwrap_or_default().to_string();
-            let page = Site { url: text("url"), tabs: v["tabs"].as_array().into_iter().flatten().filter_map(Tab::read).take(40).collect(), at: v["at"].as_u64().unwrap_or(0) as u32 };
+            let page = Site { url: text("url"), tabs: v["tabs"].as_array().into_iter().flatten().filter_map(Tab::read).take(40).collect(), at: v["at"].as_u64().unwrap_or(0) as u32, quality: v["quality"].as_u64().and_then(|q| Quality::from_byte(q as u8)) };
             room(|r| {
                 visit(&mut r.visited, &page);
                 r.pages.insert(sender, page);
@@ -229,6 +230,7 @@ fn from_page(host: u32, action: Action) {
 
 // A new connection to the call. What the browser shows is still the same.
 pub fn reset() {
+    *TOLD.lock().unwrap() = None;
     room(|r| {
         let old = std::mem::take(r);
         (r.pages, r.icons, r.pictures, r.visited) = (old.pages, old.icons, old.pictures, old.visited);
@@ -611,6 +613,33 @@ fn tab_key(k: &gpui::Keystroke, site: &Site) -> Option<Action> {
     }
 }
 
+struct Told {
+    host: u32,
+    size: (u16, u16),
+    since: Instant,
+    sent: bool,
+}
+
+static TOLD: Mutex<Option<Told>> = Mutex::new(None);
+const SETTLED: Duration = Duration::from_millis(250);
+
+// Tells the browser how big its page is here, once that has stopped changing. Returns whether to look again.
+fn fits(host: u32, track: u8, size: (u16, u16)) -> bool {
+    let mut told = TOLD.lock().unwrap();
+    let t = match told.as_mut().filter(|t| t.host == host && t.size == size) {
+        Some(t) => t,
+        None => told.insert(Told { host, size, since: Instant::now(), sent: false }),
+    };
+    if t.sent || NOT_YOURS.lock().unwrap().is_some() {
+        return false;
+    }
+    t.sent = t.since.elapsed() >= SETTLED;
+    if t.sent {
+        act(host, track, (0, 0), &Action::Window { width: size.0, height: size.1 });
+    }
+    !t.sent
+}
+
 fn focus(cx: &mut gpui::App) -> gpui::FocusHandle {
     FOCUS.with(|f| f.borrow_mut().get_or_insert_with(|| cx.focus_handle()).clone())
 }
@@ -639,7 +668,19 @@ pub fn surface(page: Page, people: HashMap<u32, Person>, site: (String, String),
         .inset_0()
         .track_focus(&handle)
         .cursor_default()
-        .child(canvas(|b, _, _| *AREA.lock().unwrap() = Some(b), |_, _, _, _| {}).absolute().size_full())
+        .child(
+            canvas(
+                move |b, window, _| {
+                    *AREA.lock().unwrap() = Some(b);
+                    if fits(host, track, (f32::from(b.size.width) as u16, f32::from(b.size.height) as u16)) {
+                        window.request_animation_frame();
+                    }
+                },
+                |_, _, _, _| {},
+            )
+            .absolute()
+            .size_full(),
+        )
         .on_mouse_move(move |e, _, _| {
             if let Some(at) = on_page(e.position, picture_of(underlay), e.pressed_button.is_some()) {
                 moved(host, track, at);
@@ -1095,6 +1136,8 @@ pub fn door(b: &ChannelBrowser, owner: Option<&str>, people: Vec<Person>, kept_o
         })
 }
 
+const PICTURES: [(&str, &str); 3] = [("Auto", "Sharp for reading, smooth when a video plays."), ("Sharp", "Every letter crisp. Fewer pictures a second."), ("Smooth", "Best for video and games.")];
+
 const MINIMISE: &str = "Minimise and keep listening";
 
 // What the browser goes by in the call: the page it's on.
@@ -1391,7 +1434,7 @@ fn let_in(role: &Role, cx: &mut Context<Client>) -> Vec<AnyElement> {
     rows
 }
 
-fn menu(b: &ChannelBrowser, role: &Role, cx: &mut Context<Client>) -> AnyElement {
+fn menu(host: u32, track: u8, b: &ChannelBrowser, role: &Role, cx: &mut Context<Client>) -> AnyElement {
     use crate::{icons, theme as t, ui};
     let shut = || *PANEL.lock().unwrap() = None;
     let title = |text: &'static str| div().px(px(10.0)).pt(px(8.0)).pb(px(4.0)).text_size(px(13.0)).text_color(t::rgb(t::MUTED)).child(text).into_any_element();
@@ -1419,6 +1462,46 @@ fn menu(b: &ChannelBrowser, role: &Role, cx: &mut Context<Client>) -> AnyElement
         cx.notify();
     };
     let mut rows = vec![];
+    // An older server doesn't say what it is, and can't change it.
+    if let Some(now) = page_of(host).quality.filter(|_| role.may_close) {
+        rows.push(title("Picture"));
+        rows.push(
+            div()
+                .flex()
+                .flex_none()
+                .gap(px(2.0))
+                .mx(px(6.0))
+                .p(px(4.0))
+                .rounded(px(t::radius_md()))
+                .bg(t::rgb(t::NEUTRAL_1))
+                .children(PICTURES.iter().enumerate().map(|(i, (label, _))| {
+                    let (q, on) = (Quality::ALL[i], Quality::ALL[i] == now);
+                    div()
+                        .id(("browser-quality", i as u64))
+                        .role(gpui::Role::RadioButton)
+                        .aria_label(*label)
+                        .flex()
+                        .flex_1()
+                        .h(px(34.0))
+                        .items_center()
+                        .justify_center()
+                        .rounded(px(9.0))
+                        .cursor_pointer()
+                        .font_family(t::font_body_semibold())
+                        .font_weight(gpui::FontWeight::SEMIBOLD)
+                        .map(|d| if on { d.bg(t::rgb(t::NEUTRAL_6)) } else { d.text_color(t::rgb(t::MUTED)).hover(|s| s.bg(t::rgb(t::NEUTRAL_4))) })
+                        .child(*label)
+                        .on_click(cx.listener(move |_, _, _, cx| {
+                            act(host, track, (0, 0), &Action::Quality(q));
+                            room(|r| r.pages.get_mut(&host).map(|p| p.quality = Some(q)));
+                            cx.notify();
+                        }))
+                }))
+                .into_any_element(),
+        );
+        rows.push(div().px(px(10.0)).pt(px(7.0)).text_size(px(13.0)).text_color(t::rgb(t::MUTED)).child(PICTURES[now as usize].1).into_any_element());
+        rows.push(line());
+    }
     if let Some(v) = crate::browser_tile::volume("browser-menu", b, cx) {
         rows.push(title("Sound"));
         rows.push(div().flex().items_center().gap_2().pr(px(14.0)).children(crate::browser_tile::mute_button("browser-menu-mute", b, cx)).child(div().flex_1().child(v)).into_any_element());
@@ -1450,7 +1533,7 @@ fn menu(b: &ChannelBrowser, role: &Role, cx: &mut Context<Client>) -> AnyElement
     }
     ui::popover("browser-menu")
         .w(px(300.0))
-        .max_h(px((crate::voice_view::panel_height() - 130.0).clamp(200.0, 640.0)))
+        .max_h(px((crate::voice_view::panel_height() - 130.0).clamp(200.0, 720.0)))
         .overflow_y_scroll()
         .p(px(8.0))
         .text_size(px(t::TEXT_SM))
@@ -1636,7 +1719,7 @@ pub fn bar(host: u32, track: u8, b: &ChannelBrowser, look: Look, cx: &mut Contex
         Panel::Cursor => cursor_panel(&look.me, cx),
         Panel::Clear => clear_panel(host, track, cx),
         Panel::Close => close_panel(look.role.private, cx),
-        Panel::Menu => menu(b, &look.role, cx),
+        Panel::Menu => menu(host, track, b, &look.role, cx),
     });
     let full = look.fullscreen;
     let tools = div()
@@ -1685,7 +1768,7 @@ mod tests {
 
     #[test]
     fn browser_shortcuts_work_on_the_shared_tabs() {
-        let site = Site { url: String::new(), tabs: [4, 9].map(|id| Tab { id, ..Default::default() }).into(), at: 9 };
+        let site = Site { url: String::new(), tabs: [4, 9].map(|id| Tab { id, ..Default::default() }).into(), at: 9, quality: None };
         let key = |k: &'static str| tab_key(&gpui::Keystroke::parse(k).unwrap(), &site);
         assert_eq!((key("ctrl-t"), key("ctrl-w")), (Some(Action::NewTab), Some(Action::CloseTab(9))));
         assert_eq!((key("ctrl-tab"), key("ctrl-shift-tab")), (Some(Action::ShowTab(4)), Some(Action::ShowTab(4))));
@@ -1711,7 +1794,7 @@ mod tests {
     #[test]
     fn a_site_is_remembered_once_with_the_latest_page_first() {
         let mut all = vec![];
-        let page = |url: &str, title: &str| Site { url: url.into(), at: 1, tabs: vec![Tab { id: 1, title: title.into(), ..Default::default() }] };
+        let page = |url: &str, title: &str| Site { url: url.into(), at: 1, tabs: vec![Tab { id: 1, title: title.into(), ..Default::default() }], quality: None };
         for (url, title) in [("https://a.b/1", "One"), ("https://c.d/", "Two"), ("https://a.b/2", "Three"), ("about:blank", "No"), ("https://e.f/", "")] {
             visit(&mut all, &page(url, title));
         }

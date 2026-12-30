@@ -12,7 +12,7 @@ use tokio::sync::mpsc::UnboundedSender;
 use tokio_tungstenite::tungstenite::Message;
 
 use crate::carry::Out;
-use crate::hub::Hub;
+use crate::hub::{Hub, HostEvent};
 use crate::page::{Driver, MAX_TABS, PAGE_SCRIPT, Tab, Tabs, copy_script, origin_of, paste_files_script, paste_script, safe_name};
 
 const ACTED: Duration = Duration::from_secs(5);
@@ -84,11 +84,12 @@ pub struct Run {
     pub looks: crate::sound::Looks,
     pub recorded: HashSet<String>,
     pub visited: HashSet<String>,
+    pub resize: Box<dyn Fn((u32, u32)) + Send>,
 }
 
 impl Run {
     fn tell(&self, tabs: &Tabs) {
-        let _ = self.out.send(Out::Request(tabs.datagram()));
+        let _ = self.out.send(Out::Request(tabs.datagram(crate::control::quality())));
     }
 
     fn save(&mut self, tabs: &Tabs) {
@@ -141,6 +142,7 @@ pub async fn drive(socket: &str, run: &mut Run) -> Result<(), String> {
     let ask = |v: Value| drop(direct.send(v));
     let blank = "about:blank";
     let mut driver = Driver::new(run.size);
+    let mut fit = crate::fit::Fit::new(run.size);
     let mut tabs = Tabs::default();
     let mut frames: HashMap<String, String> = HashMap::new();
     let mut copying: HashMap<u64, u32> = HashMap::new();
@@ -324,8 +326,13 @@ pub async fn drive(socket: &str, run: &mut Run) -> Result<(), String> {
             _ = tick.tick() => {
                 // Input waits until the saved tabs are open, or a tab that is restored late would undo it.
                 for e in if run.first.is_empty() { hub.events() } else { vec![] } {
+                    if let HostEvent::Left(who) = e {
+                        fit.left(who);
+                    }
                     queue.extend(driver.take(e, Instant::now()));
                 }
+                let used = driver.acted.filter(|(_, at)| at.elapsed() < Duration::from_millis(50)).and_then(|(who, at)| fit.used(who, at));
+                let mut resized = used;
                 queue.extend(driver.abandoned(Instant::now()));
                 queue.extend(driver.flush());
                 for (who, action) in std::mem::take(&mut driver.asked) {
@@ -346,6 +353,11 @@ pub async fn drive(socket: &str, run: &mut Run) -> Result<(), String> {
                                 queue.push_back(("Target.closeTarget", json!({ "targetId": tab.target })));
                             }
                         }
+                        Action::Window { width, height } => resized = fit.window(who, (width.into(), height.into()), Instant::now()).or(resized),
+                        Action::Quality(q) => {
+                            crate::control::set_quality(q);
+                            run.tell(&tabs);
+                        }
                         Action::ClearData => {
                             for origin in run.visited.drain() {
                                 ask(on(&shown, "Storage.clearDataForOrigin", json!({ "origin": origin, "storageTypes": "all" })));
@@ -364,6 +376,10 @@ pub async fn drive(socket: &str, run: &mut Run) -> Result<(), String> {
                         }
                         _ => {}
                     }
+                }
+                if let Some(size) = resized {
+                    driver.size = size;
+                    (run.resize)(size);
                 }
                 for (who, what, bytes) in driver.blobs.drain(..) {
                     match what {
