@@ -18,32 +18,9 @@ pub fn open(this: &Client, peer: &str, name: &str) {
     this.shared.lock().expect("ui state").compare = Some(Compare { peer: peer.into(), name: name.into(), different: false, offer: false });
 }
 
-pub fn shown_key(decision: &gryt_core::peer_pins::Decision) -> Option<(String, String)> {
-    use gryt_core::peer_pins::Decision;
-    match decision {
-        Decision::Known { pin, .. } => Some((pin.thumbprint.clone(), pin.dm_public_key.clone())),
-        Decision::Changed { verified, .. } => Some((verified.identity_thumbprint.clone(), gryt_core::identity::b64url(&verified.dm_public_key))),
-        _ => None,
-    }
-}
-
-fn theirs(view: &Shared, peer: &str) -> Option<(String, String, Option<i64>)> {
-    let decision = &view.key_states.get(peer)?.decision;
-    let (thumb, dm) = shown_key(decision)?;
-    let at = match decision {
-        gryt_core::peer_pins::Decision::Known { pin, .. } => pin.compared_at,
-        _ => None,
-    };
-    Some((thumb, dm, at))
-}
-
 pub fn code(view: &Shared, peer: &str) -> Option<(String, Option<i64>)> {
-    use gryt_core::comparison_code::{comparison_code, Side};
-    let (own_thumb, own_dm) = view.own_compare.as_ref()?;
-    let (thumb, dm, at) = theirs(view, peer)?;
-    let mine = Side { thumbprint: own_thumb, dm_public_key: own_dm, person_public_key: None };
-    let them = Side { thumbprint: &thumb, dm_public_key: &dm, person_public_key: None };
-    Some((comparison_code(&mine, &them), at))
+    let (thumbprint, dm_public_key) = view.own_compare.as_ref()?;
+    gryt_core::comparison_code::code_with((thumbprint, dm_public_key), &view.key_states.get(peer)?.decision)
 }
 
 fn set(this: &Client, f: impl FnOnce(&mut Compare)) {
@@ -68,8 +45,8 @@ pub fn dialog(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
             .child(text(trf!("Read these numbers to each other on a call, show them with a screen share, or compare in person. If {name} sees the same ones, nobody is in between.", name)))
             .child(
                 div()
-                    .flex()
-                    .flex_wrap()
+                    .grid()
+                    .grid_cols(4)
                     .p_4()
                     .gap_y(px(10.0))
                     .rounded(px(t::radius_md()))
@@ -77,7 +54,7 @@ pub fn dialog(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
                     .font_family(t::font_mono())
                     .text_size(px(t::TEXT_LG))
                     .text_color(rgb(t::ACCENT_12))
-                    .children(code.split_whitespace().map(|g| div().w(px(416.0 / 4.0 - 8.0)).flex().justify_center().child(g.to_string()))),
+                    .children(code.split_whitespace().map(|g| div().flex().justify_center().child(g.to_string()))),
             )
             .children(c.different.then(|| crate::pairing::alert(crate::pairing::Severity::Warning, trf!("Don\u{2019}t trust this key. Somebody may be between you and {name}. Check again on another app or in person.", name))))
             .children(compared.filter(|_| !c.different).map(|at| text(gryt_core::trf!("You compared codes on {date}.", date = crate::at_pattern(at, gryt_core::lang::tr("{mon} {day}, {year}"))))))
@@ -103,7 +80,7 @@ pub fn dialog(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
                 cx.notify();
             })));
             let (p, n) = (peer.clone(), name.clone());
-            let (thumbprint, dm_public_key) = theirs(view, &peer).map(|(t, d, _)| (t, d)).unwrap_or_default();
+            let (thumbprint, dm_public_key) = view.key_states.get(&peer).and_then(|k| k.decision.shown_key()).unwrap_or_default();
             row = row.child(button("compare-match", ui::Tone::Primary, tr("They match").into()).on_release(cx.listener(move |this, _, _, cx| {
                 if let Some(mls) = this.shared.lock().expect("ui state").mls.clone() {
                     let _ = mls.send(crate::mls_desktop::Job::MarkCompared { peer: p.clone(), name: n.clone(), thumbprint: thumbprint.clone(), dm_public_key: dm_public_key.clone() });
