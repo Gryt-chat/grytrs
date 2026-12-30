@@ -14404,8 +14404,9 @@ msgstr ""
 msgid "Download failed · "
 msgstr ""
 
-#. Everywhere
+#. Everywhere, Desktop
 #: crates/gryt-core/src/update_toast.rs
+#: crates/gryt-desktop/src/language.rs
 msgid "Downloading…"
 msgstr ""
 
@@ -17531,6 +17532,12 @@ msgid "These 24 words are your encryption key. On a new device, sign in to Gryt 
 msgstr ""
 
 #. Desktop
+#: crates/gryt-desktop/src/language.rs
+#: crates/gryt-desktop/src/noise_model.rs
+msgid "Couldn't download it. Check your connection and try again."
+msgstr ""
+
+#. Desktop
 #: crates/gryt-desktop/src/latency_panel.rs
 msgid "Available out"
 msgstr ""
@@ -18119,11 +18126,6 @@ msgstr ""
 #. Desktop
 #: crates/gryt-desktop/src/my_servers.rs
 msgid "Voice currently advertises"
-msgstr ""
-
-#. Desktop
-#: crates/gryt-desktop/src/noise_model.rs
-msgid "Couldn't download it. Check your connection and try again."
 msgstr ""
 
 #. Desktop
