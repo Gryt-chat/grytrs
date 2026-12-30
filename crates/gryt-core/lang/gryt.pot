@@ -28614,6 +28614,30 @@ msgid "You can't use the browser right now."
 msgstr ""
 
 #. Server
+#: crates/gryt-server/src/browser_page.rs
+msgctxt "server"
+msgid "No such picture"
+msgstr ""
+
+#. Server
+#: crates/gryt-server/src/browser_page.rs
+msgctxt "server"
+msgid "Only the shared browser sends pages."
+msgstr ""
+
+#. Server
+#: crates/gryt-server/src/browser_page.rs
+msgctxt "server"
+msgid "Too big"
+msgstr ""
+
+#. Server
+#: crates/gryt-server/src/browser_page.rs
+msgctxt "server"
+msgid "You're not in the shared browser."
+msgstr ""
+
+#. Server
 #: crates/gryt-server/src/calls.rs
 msgctxt "server"
 msgid "A channel does not need ringing — just join it."
