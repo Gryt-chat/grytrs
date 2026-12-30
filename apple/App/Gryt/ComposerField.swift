@@ -33,7 +33,7 @@ struct ComposerTools: View {
                         ForEach(picks, id: \.insert) { pick in
                             let mass = pick.kind == "everyone" || pick.kind == "here"
                             let sigil = pick.kind == "channel" ? "#" : "@"
-                            Button(confirming == pick.insert ? trf("Tap again to mention {sigil}{name}", ["sigil": sigil, "name": pick.name]) : "\(sigil)\(pick.name)\(pick.tag ?? "")") {
+                            Button(confirming == pick.insert ? trf("Tap again to mention {name}", ["name": sigil + pick.name]) : "\(sigil)\(pick.name)\(pick.tag ?? "")") {
                                 if mass && confirming != pick.insert {
                                     confirming = pick.insert
                                     return
@@ -85,7 +85,7 @@ struct ComposerTools: View {
             if formats { ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 4) {
                     ForEach(marks, id: \.0) { label, mark in
-                        Button(label) {
+                        Button(tr(label)) {
                             var next = edit
                             next.format(mark)
                             (text, selection) = (next.text, next.selection)

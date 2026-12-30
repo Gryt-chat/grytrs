@@ -123,7 +123,7 @@ fun MicTestScreen(shell: Shell) {
             }
             Column(verticalArrangement = Arrangement.spacedBy(space(2))) {
                 Txt(tr("WHAT THIS IS"), c.muted, 13.sp, weight = FontWeight.W600)
-                for (line in ABOUT) Txt(line, c.muted, 13.sp, lineHeight = 19.sp)
+                for (line in ABOUT) Txt(tr(line), c.muted, 13.sp, lineHeight = 19.sp)
             }
             Spacer(Modifier.height(Bar.space()))
         }

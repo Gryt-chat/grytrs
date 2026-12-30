@@ -12736,6 +12736,7 @@ impl Render for Client {
         }
         google_fonts::sync(window, cx);
         theme_art::sync(cx);
+        language::sync(cx);
         #[cfg(any(target_os = "macos", target_os = "linux", windows))]
         media_player::sweep(window);
         images::sweep(window, cx);

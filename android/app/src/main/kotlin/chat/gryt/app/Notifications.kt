@@ -42,13 +42,13 @@ private val LOUDNESS = mapOf("none" to 0, "mentions" to 1, "all" to 2)
 fun pickServerLevel(shell: Shell, server: JoinedServer) {
     val now = shell.notify?.servers?.get(server.host)
     val option = { level: String?, label: String -> SheetOption(if (level == now) "$label ✓" else label) { shell.setNotify(mapOf("host" to server.host) + (level?.let { mapOf("level" to it) } ?: emptyMap())) } }
-    shell.sheet = Sheet(server.name, tr("Notifications"), listOf(option(null, tr("Default"))) + LEVELS.map { (value, label) -> option(value, label) })
+    shell.sheet = Sheet(server.name, tr("Notifications"), listOf(option(null, tr("Default"))) + LEVELS.map { (value, label) -> option(value, tr(label)) })
 }
 
 private fun serverLine(global: String, own: String?): String = when {
     (LOUDNESS[global] ?: 2) < (LOUDNESS[own ?: "all"] ?: 2) ->
         if (global == "none") tr("Muted by your notification level") else tr("Limited to mentions by your notification level")
-    own != null -> LEVELS.firstOrNull { it.first == own }?.second ?: own
+    own != null -> LEVELS.firstOrNull { it.first == own }?.second?.let(::tr) ?: own
     else -> tr("Default")
 }
 
@@ -62,7 +62,7 @@ fun NotificationsScreen(shell: Shell) {
         YouHeader(tr("Notifications")) { shell.youPage = null }
         Column(Modifier.verticalScroll(rememberScrollState()).padding(space(4)), verticalArrangement = Arrangement.spacedBy(space(5))) {
             Group(tr("Notification level"), tr("Applies to every server. It can only quieten one, never make one louder — a server you have already muted stays muted.")) {
-                for ((value, label) in LEVELS) ChoiceRow(label, null, global == value) { shell.setNotify(mapOf("level" to value)) }
+                for ((value, label) in LEVELS) ChoiceRow(tr(label), null, global == value) { shell.setNotify(mapOf("level" to value)) }
             }
             Group(tr("Message sound"), tr("Plays while Gryt is open. With the app closed, a notification uses the phone’s own sound.")) {
                 SoundPicker(shell, "message", prefs?.messageSounds.orEmpty(), prefs?.messageSound)

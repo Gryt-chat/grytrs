@@ -62,7 +62,7 @@ fun ThemeEditorScreen(shell: Shell) {
         YouHeader(tr("Edit colours")) { shell.youPage = YouPage.Theme }
         Column(Modifier.verticalScroll(rememberScrollState()).padding(space(4)), verticalArrangement = Arrangement.spacedBy(space(4))) {
             shell.themeEditor?.let { editor ->
-                Txt(trf("Editing the {appearance} half of {name}. A change here saves right away.", "appearance" to editor.appearance, "name" to editor.name), c.muted, 15.sp, lineHeight = 21.sp)
+                Txt(if (editor.appearance == "dark") trf("Editing the dark half of {name}. A change here saves right away.", "name" to editor.name) else trf("Editing the light half of {name}. A change here saves right away.", "name" to editor.name), c.muted, 15.sp, lineHeight = 21.sp)
                 editor.groups.forEach { group ->
                     val shape = RoundedCornerShape(Radius.md)
                     Column(verticalArrangement = Arrangement.spacedBy(space(2))) {

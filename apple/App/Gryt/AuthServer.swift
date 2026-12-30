@@ -34,8 +34,8 @@ struct AuthServerScreen: View {
                 VStack(alignment: .leading, spacing: 20) {
                     Text(tr("Where Gryt accounts on this phone come from. Leave both empty to use Gryt’s own. Changes save when you leave a field, and signing out is part of it — a session from one server means nothing to another."))
                         .font(Theme.font(15)).foregroundStyle(Theme.muted).lineSpacing(4).fixedSize(horizontal: false, vertical: true)
-                    field("Auth server", "A Keycloak realm. This is the URL that appears in a token's issuer.", AuthServer.defaultIssuer, $issuer, 0)
-                    field("Identity service", "Signs the certificate that proves your account to a Gryt server. A separate host from the auth server, so it has to be set too.", AuthServer.defaultIdentity, $identity, 1)
+                    field(tr("Auth server"), tr("A Keycloak realm. This is the URL that appears in a token's issuer."), AuthServer.defaultIssuer, $issuer, 0)
+                    field(tr("Identity service"), tr("Signs the certificate that proves your account to a Gryt server. A separate host from the auth server, so it has to be set too."), AuthServer.defaultIdentity, $identity, 1)
                     if halfSet {
                         callout(.shieldWarningFill, Theme.warning, tr("Set both, or neither — nothing is saved until you do. A token from one server posted to the other's identity service is refused with an error that does not say why."))
                     }

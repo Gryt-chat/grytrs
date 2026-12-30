@@ -177,7 +177,7 @@ struct ServerActions: View {
         Menu(tr("Notifications")) {
             Picker(tr("Notifications"), selection: Binding { shell.notify?.servers[server.host] } set: { shell.setNotify(.notifySet(host: server.host, level: $0)) }) {
                 Text(tr("Default")).tag(String?.none)
-                ForEach(notifyLevels, id: \.0) { Text($1).tag(String?.some($0)) }
+                ForEach(notifyLevels, id: \.0) { Text(tr($1)).tag(String?.some($0)) }
             }
         }
         if let c = shell.connections[server.host] {
@@ -195,17 +195,17 @@ struct ServerDialogs: ViewModifier {
         content
             .confirmationDialog(shell.levelFor?.name ?? "", isPresented: present($shell.levelFor), titleVisibility: .visible, presenting: shell.levelFor) { server in
                 let now = shell.notify?.servers[server.host]
-                ForEach([(String?.none, tr("Default"))] + notifyLevels.map { ($0, $1) }, id: \.1) { level, label in
+                ForEach([(String?.none, tr("Default"))] + notifyLevels.map { ($0, tr($1)) }, id: \.1) { level, label in
                     Button(level == now ? "\(label) ✓" : label) { shell.setNotify(.notifySet(host: server.host, level: level)) }
                 }
             } message: { _ in Text(tr("Notifications")) }
-            .alert("Leave \(shell.leaving?.name ?? "")?", isPresented: present($shell.leaving), presenting: shell.leaving) { server in
+            .alert(trf("Leave {name}?", ["name": shell.leaving?.name ?? ""]), isPresented: present($shell.leaving), presenting: shell.leaving) { server in
                 Button(tr("Leave"), role: .destructive) {
                     shell.leave(server.host)
                     shell.switcherOpen = false
                 }
                 Button(tr("Cancel"), role: .cancel) {}
-            } message: { Text("\($0.host)\n\nIt goes off your list. You will need an invite to come back, unless the server lets anyone join.") }
+            } message: { Text("\($0.host)\n\n" + tr("It goes off your list. You will need an invite to come back, unless the server lets anyone join.")) }
     }
 
     private func present(_ item: Binding<JoinedServer?>) -> Binding<Bool> {
@@ -310,7 +310,7 @@ struct AddServerSheet: View {
                     HStack {
                         Text(found.name).font(Theme.font(14, 600)).foregroundStyle(Theme.text)
                         Spacer()
-                        Text(added ? trf("{addr} · already added", ["addr": found.addr]) : found.addr).font(Theme.font(12)).foregroundStyle(Theme.muted)
+                        Text(added ? trf("{address} · already added", ["address": found.addr]) : found.addr).font(Theme.font(12)).foregroundStyle(Theme.muted)
                     }
                     .padding(.horizontal, 14)
                     .frame(minHeight: 40)

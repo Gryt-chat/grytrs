@@ -21,6 +21,8 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
+import chat.gryt.core.msg
+import chat.gryt.core.trf
 import kotlinx.coroutines.delay
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -139,7 +141,7 @@ private fun PollBody(poll: JSONObject, vote: (List<Int>) -> Unit) {
 
 data class PollRole(val id: String, val name: String, val color: String?)
 
-private val durations = listOf("1 hour" to 3600, "1 day" to 86400, "2 days" to 172_800, "1 week" to 604_800, "Never" to null)
+private val durations = listOf(msg("1 hour") to 3600, msg("1 day") to 86400, msg("2 days") to 172_800, msg("1 week") to 604_800, msg("Never") to null)
 
 // TS PollSheet: one empty option stays at the end to type into, up to ten.
 @Composable
@@ -194,11 +196,11 @@ fun PollSheet(connection: ServerConnection, conversationId: String) {
                 Txt(tr("Options"), c.muted, 13.sp, weight = FontWeight.W700)
                 options.forEachIndexed { i, o ->
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        PollField(o, if (i < 2) "Option ${i + 1}" else tr("Add an option"), "Option ${i + 1}", Modifier.weight(1f)) { setOption(i, it) }
+                        PollField(o, if (i < 2) trf("Option {number}", "number" to i + 1) else tr("Add an option"), trf("Option {number}", "number" to i + 1), Modifier.weight(1f)) { setOption(i, it) }
                         if (o.isNotBlank()) {
-                            PollIcon(Icon.ArrowUpBold, "Move option ${i + 1} up", i > 0) { move(i, i - 1) }
-                            PollIcon(Icon.ArrowDownBold, "Move option ${i + 1} down", options.getOrNull(i + 1)?.isNotBlank() == true) { move(i, i + 1) }
-                            PollIcon(Icon.XBold, "Remove option ${i + 1}", true) { options = options.filterIndexed { j, _ -> j != i }.let { it + List(maxOf(0, 2 - it.size)) { "" } } }
+                            PollIcon(Icon.ArrowUpBold, trf("Move option {number} up", "number" to i + 1), i > 0) { move(i, i - 1) }
+                            PollIcon(Icon.ArrowDownBold, trf("Move option {number} down", "number" to i + 1), options.getOrNull(i + 1)?.isNotBlank() == true) { move(i, i + 1) }
+                            PollIcon(Icon.XBold, trf("Remove option {number}", "number" to i + 1), true) { options = options.filterIndexed { j, _ -> j != i }.let { it + List(maxOf(0, 2 - it.size)) { "" } } }
                         }
                     }
                 }
@@ -224,7 +226,7 @@ fun PollSheet(connection: ServerConnection, conversationId: String) {
             }
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Txt(tr("Ends"), c.muted, 13.sp, weight = FontWeight.W700)
-                Pills { durations.forEach { (label, seconds) -> PollPill(duration == seconds, { duration = seconds }) { Txt(label, c.text, 14.sp, oneLine = true) } } }
+                Pills { durations.forEach { (label, seconds) -> PollPill(duration == seconds, { duration = seconds }) { Txt(tr(label), c.text, 14.sp, oneLine = true) } } }
             }
         }
     }

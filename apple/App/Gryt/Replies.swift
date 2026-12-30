@@ -56,7 +56,7 @@ struct ReplyStub: View {
 
     var body: some View {
         let author = parent?.author ?? tr("Someone")
-        let quote = parent?.quote.flatMap { $0.isEmpty ? nil : $0 } ?? "a message"
+        let quote = parent?.quote.flatMap { $0.isEmpty ? nil : $0 } ?? tr("a message")
         HStack(spacing: 6) {
             IconView(.arrowBendUpLeftBold, size: 12, color: Theme.muted)
             EmojiText(author, size: 12.5).font(Theme.font(12.5, 600)).foregroundStyle(Theme.text).lineLimit(1).layoutPriority(1)

@@ -114,7 +114,7 @@ fun SwipeToReply(enabled: Boolean, onReply: () -> Unit, content: @Composable () 
 fun ReplyStub(parent: ChatMessage?, onJump: (() -> Unit)?) {
     val c = colors
     val author = parent?.let { if (it.sender == "system") tr("System") else it.name.ifEmpty { it.sender } } ?: tr("Someone")
-    val quote = parent?.quote?.ifEmpty { null } ?: "a message"
+    val quote = parent?.quote?.ifEmpty { null } ?: tr("a message")
     Row(
         Modifier.padding(bottom = 2.dp).then(if (onJump != null) Modifier.clickable(role = Role.Button, onClick = onJump) else Modifier)
             .semantics(mergeDescendants = true) { contentDescription = trf("Replying to {author}: {quote}", "author" to author, "quote" to quote) },
@@ -129,8 +129,8 @@ fun ReplyStub(parent: ChatMessage?, onJump: (() -> Unit)?) {
 
 @Composable
 fun ReplyBar(shell: Shell, parent: ChatMessage, mine: Boolean, onCancel: () -> Unit) {
-    val author = if (mine) "yourself" else if (parent.sender == "system") tr("System") else parent.name.ifEmpty { parent.sender }
-    ComposerContext(trf("Replying to {author}", "author" to author), parent.quote, tr("Cancel reply"), onCancel, shell.image(parent.files.firstOrNull { it.state == "image" }?.url, PICTURE))
+    val author = if (parent.sender == "system") tr("System") else parent.name.ifEmpty { parent.sender }
+    ComposerContext(if (mine) tr("Replying to yourself") else trf("Replying to {author}", "author" to author), parent.quote, tr("Cancel reply"), onCancel, shell.image(parent.files.firstOrNull { it.state == "image" }?.url, PICTURE))
 }
 
 @Composable

@@ -95,7 +95,7 @@ fun TwitchCard(shell: Shell, url: String, channel: TwitchChannel, player: LinkPl
 private fun Screen(shell: Shell, channel: TwitchChannel) = Box(Modifier.fillMaxWidth().aspectRatio(16f / 9).background(colors.surfaceHover)) {
     shell.image(channel.thumb)?.let { Image(it, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop) }
     Row(Modifier.padding(space(2)), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        Pill("LIVE", LIVE)
+        Pill(tr("LIVE"), LIVE)
         channel.watching?.let { Pill(it, SHADE) }
     }
     Box(Modifier.align(Alignment.Center).size(48.dp).background(SHADE, CircleShape), contentAlignment = Alignment.Center) { IconView(Icon.PlayFill, 22.dp, Color.White) }
