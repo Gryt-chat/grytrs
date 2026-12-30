@@ -267,7 +267,8 @@ private struct LanguageChoice: View {
                     let hint = coming.state == .getting ? tr("Downloading…") : coming.state == .failed ? tr("Couldn't download it. Check your connection and try again.") : nil
                     ChoiceRow(label: coming.name, hint: hint, chosen: true) { shell.language = coming.code }
                 }
-                YouRow(.globeFill, tr("Add a language…")) { shell.addingLanguage = true }
+                Theme.border.frame(height: 1)
+                YouRow(.plusBold, tr("Add a language…")) { shell.addingLanguage = true }
             }
         }
     }

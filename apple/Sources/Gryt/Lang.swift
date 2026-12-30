@@ -16,6 +16,7 @@ public struct LanguageOffer: Decodable, Sendable, Equatable {
     public let code: String
     public let name: String
     public let english: String
+    public let hello: String
     public let size: String
     public let state: State
     public let percent: Int?
@@ -34,11 +35,12 @@ public enum AppGroup {
 public enum Lang {
     private struct Answer: Decodable, Sendable {
         var code = "en"
+        var spoken = "en"
         var languages: [Language] = []
         var lines: [String: [String]] = [:]
         var offers: [LanguageOffer] = []
         var locale = Locale.current
-        enum CodingKeys: CodingKey { case code, languages, offers, lines }
+        enum CodingKeys: CodingKey { case code, spoken, languages, offers, lines }
     }
 
     private static let current = OSAllocatedUnfairLock(initialState: Answer())
@@ -60,6 +62,8 @@ public enum Lang {
     }
 
     public static var code: String { current.withLock { $0.code } }
+    // The phone's own language, or the nearest there is.
+    public static var spoken: String { current.withLock { $0.spoken } }
     // The ones that are here.
     public static var languages: [Language] { current.withLock { $0.languages } }
     public static var offers: [LanguageOffer] { current.withLock { $0.offers } }

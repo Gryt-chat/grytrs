@@ -1629,7 +1629,7 @@ pub extern "C" fn gryt_lang(request_json: *const c_char) -> *mut c_char {
         }
     });
     let languages: Vec<Value> = lang::here(unfinished).iter().map(|(code, name)| json!({ "code": code, "name": name })).collect();
-    let answer = json!({ "code": code, "languages": languages, "offers": lang_offers(), "lines": lang::lines() });
+    let answer = json!({ "code": code, "spoken": lang::spoken(&system), "languages": languages, "offers": lang_offers(), "lines": lang::lines() });
     CString::new(answer.to_string()).map_or(std::ptr::null_mut(), CString::into_raw)
 }
 

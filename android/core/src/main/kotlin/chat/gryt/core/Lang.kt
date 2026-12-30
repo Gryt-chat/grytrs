@@ -7,15 +7,18 @@ import java.util.Locale
 data class Language(val code: String, val name: String)
 
 // state is away, getting, failed or here.
-data class LanguageOffer(val code: String, val name: String, val english: String, val size: String, val state: String, val percent: Int)
+data class LanguageOffer(val code: String, val name: String, val english: String, val hello: String, val size: String, val state: String, val percent: Int)
 
 fun languageOffers(list: JSONArray) = List(list.length()) {
-    list.getJSONObject(it).run { LanguageOffer(getString("code"), getString("name"), getString("english"), getString("size"), getString("state"), optInt("percent")) }
+    list.getJSONObject(it).run { LanguageOffer(getString("code"), getString("name"), getString("english"), getString("hello"), getString("size"), getString("state"), optInt("percent")) }
 }
 
 object Lang {
     @Volatile private var lines: Map<String, List<String>> = emptyMap()
     @Volatile var code = "en"
+        private set
+    // The phone's own language, or the nearest there is.
+    var spoken = "en"
         private set
     var offers = emptyList<LanguageOffer>()
         private set
@@ -33,6 +36,7 @@ object Lang {
         val strings = answer.getJSONObject("lines")
         lines = strings.keys().asSequence().associateWith { key -> strings.getJSONArray(key).let { a -> List(a.length()) { a.getString(it) } } }
         code = answer.getString("code")
+        spoken = answer.getString("spoken")
         offers = languageOffers(answer.getJSONArray("offers"))
         languages = answer.getJSONArray("languages").let { a -> List(a.length()) { a.getJSONObject(it).run { Language(getString("code"), getString("name")) } } }
         val spoken = Locale.forLanguageTag(code.removeSuffix("-XA"))
