@@ -15200,6 +15200,11 @@ msgid "Preset 2"
 msgstr ""
 
 #. Everywhere
+#: crates/gryt-core/src/voice_grip.rs
+msgid "Preset 3"
+msgstr ""
+
+#. Everywhere
 #: crates/gryt-core/src/voice_lifecycle.rs
 msgid "Could not reach the voice server after several attempts. This network may not allow voice traffic through, which is common on mobile data."
 msgstr ""
