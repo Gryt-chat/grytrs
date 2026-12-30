@@ -56,7 +56,7 @@ private val HOME = spring<Float>(dampingRatio = 0.9f, stiffness = 440f)
 fun leaves(at: Float, speed: Float, width: Float) = at + speed * 0.2f > width / 2
 
 // Nothing on top that back should close before the page.
-val Shell.bare get() = sheet == null && moderating == null && editingColour == null && !importingTheme && !switcherOpen && !addServerOpen
+val Shell.bare get() = sheet == null && moderating == null && editingColour == null && !importingTheme && !addingLanguage && !switcherOpen && !addServerOpen
 
 private enum class Going { No, Off, Under }
 

@@ -110,7 +110,7 @@ pub fn imported_keys() -> Result<Vec<Key>, String> {
     let raw = match cached {
         Some(raw) => raw,
         None => {
-            let raw = read_imported().map_err(|e| trf!("Couldn't read your imported identities: {e}", e))?;
+            let raw = read_imported().map_err(|e| trf!("Couldn't read your imported identities: {why}", why = e))?;
             IMPORTED_CACHE.lock().unwrap().get_or_insert(raw).clone()
         }
     };
@@ -156,27 +156,27 @@ fn write_imported(text: Option<&str>) -> Result<(), String> {
             None => security_framework::passwords::delete_generic_password(&crate::accounts::service(), IMPORTED).or_else(|e| if e.code() == NOT_FOUND { Ok(()) } else { Err(e) }),
             Some(t) => security_framework::passwords::set_generic_password(&crate::accounts::service(), IMPORTED, t.as_bytes()),
         };
-        return saved.map_err(|e| trf!("Couldn't save your identity to the keychain: {e}", e));
+        return saved.map_err(|e| trf!("Couldn't save your identity to the keychain: {why}", why = e));
     }
     #[cfg(target_os = "linux")]
     if dev_seed_file().is_none() {
-        return crate::secret_service::save(IMPORTED, &file(IMPORTED)?, text.map(str::as_bytes), true).map_err(|e| trf!("Couldn't save your identity: {e}", e));
+        return crate::secret_service::save(IMPORTED, &file(IMPORTED)?, text.map(str::as_bytes), true).map_err(|e| trf!("Couldn't save your identity: {why}", why = e));
     }
     #[cfg(windows)]
     if dev_seed_file().is_none() {
-        return crate::dpapi::save(&file(IMPORTED)?, text.map(str::as_bytes), true).map_err(|e| trf!("Couldn't save your identity: {e}", e));
+        return crate::dpapi::save(&file(IMPORTED)?, text.map(str::as_bytes), true).map_err(|e| trf!("Couldn't save your identity: {why}", why = e));
     }
     let path = file(IMPORTED)?;
     let Some(text) = text else {
         return match std::fs::remove_file(&path) {
-            Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(trf!("Couldn't save your identity: {e}", e)),
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(trf!("Couldn't save your identity: {why}", why = e)),
             _ => Ok(()),
         };
     };
     let next = path.with_extension("next");
     let _ = std::fs::remove_file(&next);
     write_private(&next, text.as_bytes())?;
-    std::fs::rename(&next, path).map_err(|e| trf!("Couldn't save your identity: {e}", e))
+    std::fs::rename(&next, path).map_err(|e| trf!("Couldn't save your identity: {why}", why = e))
 }
 
 // Uncached, for an account that isn't the one in use. iCloud's copy stays: the phone uses it.
@@ -214,9 +214,9 @@ pub fn replace(seed: &[u8; SEED_BYTES]) -> Result<(), String> {
         #[cfg(target_os = "macos")]
         None => write(seed),
         #[cfg(target_os = "linux")]
-        None => crate::secret_service::save(ACCOUNT, &path()?, Some(to_hex(seed).as_bytes()), true).map_err(|e| trf!("Couldn't save your identity: {e}", e)),
+        None => crate::secret_service::save(ACCOUNT, &path()?, Some(to_hex(seed).as_bytes()), true).map_err(|e| trf!("Couldn't save your identity: {why}", why = e)),
         #[cfg(windows)]
-        None => crate::dpapi::save(&path()?, Some(to_hex(seed).as_bytes()), true).map_err(|e| trf!("Couldn't save your identity: {e}", e)),
+        None => crate::dpapi::save(&path()?, Some(to_hex(seed).as_bytes()), true).map_err(|e| trf!("Couldn't save your identity: {why}", why = e)),
     }?;
     *SEED.lock().unwrap() = Some(*seed);
     Ok(())
@@ -226,7 +226,7 @@ fn replace_file(path: &std::path::Path, seed: &[u8]) -> Result<(), String> {
     let next = path.with_extension("next");
     let _ = std::fs::remove_file(&next);
     write_file(&next, seed)?;
-    std::fs::rename(&next, path).map_err(|e| trf!("Couldn't save your identity: {e}", e))
+    std::fs::rename(&next, path).map_err(|e| trf!("Couldn't save your identity: {why}", why = e))
 }
 
 fn from_hex(mut text: Vec<u8>) -> Result<[u8; SEED_BYTES], String> {
@@ -318,7 +318,7 @@ fn read() -> Result<Option<[u8; SEED_BYTES]>, String> {
 #[cfg(target_os = "macos")]
 fn write(seed: &[u8]) -> Result<(), String> {
     security_framework::passwords::set_generic_password(&crate::accounts::service(), ACCOUNT, to_hex(seed).as_bytes())
-        .map_err(|e| trf!("Couldn't save your identity to the keychain: {e}", e))
+        .map_err(|e| trf!("Couldn't save your identity to the keychain: {why}", why = e))
 }
 
 #[cfg(not(target_os = "macos"))]
@@ -340,7 +340,7 @@ fn read() -> Result<Option<[u8; SEED_BYTES]>, String> {
 
 #[cfg(target_os = "linux")]
 fn write(seed: &[u8]) -> Result<(), String> {
-    crate::secret_service::save(ACCOUNT, &path()?, Some(to_hex(seed).as_bytes()), false).map_err(|e| trf!("Couldn't save your identity: {e}", e))
+    crate::secret_service::save(ACCOUNT, &path()?, Some(to_hex(seed).as_bytes()), false).map_err(|e| trf!("Couldn't save your identity: {why}", why = e))
 }
 
 #[cfg(windows)]
@@ -356,7 +356,7 @@ fn read() -> Result<Option<[u8; SEED_BYTES]>, String> {
 
 #[cfg(windows)]
 fn write(seed: &[u8]) -> Result<(), String> {
-    crate::dpapi::save(&path()?, Some(to_hex(seed).as_bytes()), false).map_err(|e| trf!("Couldn't save your identity: {e}", e))
+    crate::dpapi::save(&path()?, Some(to_hex(seed).as_bytes()), false).map_err(|e| trf!("Couldn't save your identity: {why}", why = e))
 }
 
 fn read_file(path: &std::path::Path) -> Result<Option<[u8; SEED_BYTES]>, String> {
@@ -372,7 +372,7 @@ fn write_file(path: &std::path::Path, seed: &[u8]) -> Result<(), String> {
 }
 
 fn write_private(path: &std::path::Path, bytes: &[u8]) -> Result<(), String> {
-    let fail = |e: std::io::Error| trf!("Couldn't save your identity: {e}", e);
+    let fail = |e: std::io::Error| trf!("Couldn't save your identity: {why}", why = e);
     std::fs::create_dir_all(path.parent().expect("has a parent")).map_err(fail)?;
     let mut options = std::fs::OpenOptions::new();
     options.write(true).create_new(true);

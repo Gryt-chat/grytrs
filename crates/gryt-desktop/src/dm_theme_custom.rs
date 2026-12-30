@@ -336,10 +336,10 @@ fn pattern_pane(c: &Custom, cx: &mut Context<Client>) -> Vec<AnyElement> {
                 .border_color(rgb(t::BORDER))
                 .text_size(px(t::TEXT_XS))
                 .text_color(rgb(t::MUTED))
-                .child(gpui::StyledText::new(format!("{}{name}", tr(ce::SELECTED))).with_highlights(vec![(tr(ce::SELECTED).len()..tr(ce::SELECTED).len() + name.len(), gpui::HighlightStyle { color: Some(rgb(t::TEXT).into()), font_weight: Some(gpui::FontWeight::BOLD), ..Default::default() })])),
+                .child(crate::ui::bold_in(gryt_core::spans!(ce::SELECTED, name), t::TEXT)),
         );
     for group in ce::PATTERN_GROUPS {
-        let items: Vec<_> = all.iter().filter(|p| p.2 == group).collect();
+        let items: Vec<_> = all.iter().filter(|p| group == p.2).collect();
         if items.is_empty() {
             continue;
         }
@@ -376,7 +376,7 @@ fn pattern_pane(c: &Custom, cx: &mut Context<Client>) -> Vec<AnyElement> {
             let pad = 8 - cells.len();
             rows.push(div().flex().gap(px(6.0)).children(cells).children((0..pad).map(|_| div().flex_1())));
         }
-        picker = picker.child(div().flex().flex_col().gap(px(6.0)).child(div().text_size(px(t::TEXT_XS)).font_family(t::font_body_bold()).font_weight(gpui::FontWeight::BOLD).text_color(rgb(t::MUTED)).child(group)).children(rows));
+        picker = picker.child(div().flex().flex_col().gap(px(6.0)).child(div().text_size(px(t::TEXT_XS)).font_family(t::font_body_bold()).font_weight(gpui::FontWeight::BOLD).text_color(rgb(t::MUTED)).child(tr(group))).children(rows));
     }
     let boxed = ui::with_bar("dm-patterns", div().id("dm-patterns").max_h(px(300.0)).overflow_y_scroll().rounded(px(12.0)).border_1().border_color(rgb(t::BORDER)).p(px(10.0)).child(picker));
     let mut out = vec![section(tr(PATTERN)).child(boxed).into_any_element()];
@@ -395,7 +395,7 @@ fn pattern_pane(c: &Custom, cx: &mut Context<Client>) -> Vec<AnyElement> {
             .child(crate::card_page::range("dm-p-rotate", tr("Rotation"), (dt::ROTATE.0 as u32, dt::ROTATE.1 as u32, 1), c.p.rotate.unwrap_or(0) as u32, "\u{b0}", |_, v| edit(|c| c.p.rotate = Some(i64::from(v))), cx))
             .child(crate::card_page::range("dm-p-stroke", tr("Line weight"), (dt::STROKE.0 as u32, dt::STROKE.1 as u32, 1), c.p.stroke.unwrap_or(100) as u32, "%", |_, v| edit(|c| c.p.stroke = Some(i64::from(v))), cx))
             .child(crate::card_page::range("dm-p-opacity", tr("Strength"), (dt::OPACITY.0 as u32, dt::OPACITY.1 as u32, 1), opacity.min(held).max(0) as u32, "%", |_, v| edit(|c| c.p.opacity = Some(i64::from(v))), cx))
-            .children((opacity > held && held > 0).then(|| div().text_size(px(t::TEXT_XS)).text_color(rgb(t::MUTED)).child(trf!("Held at {held}% so small text stays readable.", held))))
+            .children((opacity > held && held > 0).then(|| div().text_size(px(t::TEXT_XS)).text_color(rgb(t::MUTED)).child(trf!("Held at {percent}% so small text stays readable.", percent = held))))
             .children((held == 0).then(|| {
                 div().flex().flex_wrap().items_center().gap(px(10.0)).child(div().text_size(px(t::TEXT_XS)).text_color(rgb(t::MUTED)).child(tr(NO_ROOM))).child(button("dm-darken", tr(DARKEN)).on_release(cx.listener(|_, _, _, cx| {
                     edit(|c| match c.bg {

@@ -1,4 +1,5 @@
-use crate::lang::tr;
+use crate::trn;
+use crate::lang::{Msg, msg, tr};
 use crate::trf;
 
 pub fn built_in_rank(role_id: &str) -> Option<i64> {
@@ -70,7 +71,7 @@ impl Tier {
 
 pub fn describe_renames(count: Option<i64>, at: Option<&str>, now_ms: i64, date: &dyn Fn(i64) -> String) -> Option<String> {
     let count = count.filter(|c| *c >= 1)?;
-    let times = if count == 1 { tr("Renamed once").to_string() } else { format!("Renamed {count} times") };
+    let times = trn!(count, "Renamed once", "Renamed {count} times");
     let Some(when) = at.and_then(crate::protocol::iso_to_ms) else { return Some(times) };
     let minutes = (now_ms - when).div_euclid(60_000);
     if minutes < 60 {
@@ -78,21 +79,21 @@ pub fn describe_renames(count: Option<i64>, at: Option<&str>, now_ms: i64, date:
     }
     let hours = minutes / 60;
     if hours < 24 {
-        return Some(format!("{times}, last {hours} hour{} ago", if hours == 1 { "" } else { "s" }));
+        return Some(trn!(hours, "{times}, last {count} hour ago", "{times}, last {count} hours ago", times));
     }
     let days = hours / 24;
     if days < 30 {
-        return Some(format!("{times}, last {days} day{} ago", if days == 1 { "" } else { "s" }));
+        return Some(trn!(days, "{times}, last {count} day ago", "{times}, last {count} days ago", times));
     }
-    Some(format!("{times}, last {}", date(when)))
+    Some(trf!("{times}, last {date}", times, date = date(when)))
 }
 
-pub const BAN_DURATIONS: &[(&str, &str, Option<i64>)] = &[
-    ("1h", "1 hour", Some(60)),
-    ("1d", "1 day", Some(1440)),
-    ("7d", "7 days", Some(10080)),
-    ("30d", "30 days", Some(43200)),
-    ("permanent", "Permanent", None),
+pub const BAN_DURATIONS: &[(&str, Msg, Option<i64>)] = &[
+    ("1h", msg("1 hour"), Some(60)),
+    ("1d", msg("1 day"), Some(1440)),
+    ("7d", msg("7 days"), Some(10080)),
+    ("30d", msg("30 days"), Some(43200)),
+    ("permanent", msg("Permanent"), None),
 ];
 
 #[cfg(test)]

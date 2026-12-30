@@ -1,3 +1,4 @@
+use crate::lang::{Msg, msg, tr};
 use std::collections::BTreeMap;
 
 use base64::Engine as _;
@@ -5,6 +6,7 @@ use serde_json::{json, Map, Value};
 
 use crate::history_chunks::{self, Manifest};
 
+pub const NEWER: Msg = msg("This device was linked from a newer version of Gryt. Update this one first.");
 pub const VERSION: u64 = 1;
 pub const MAX_BYTES: usize = 256 * 1024;
 const KEY_BYTES: usize = 32;
@@ -197,7 +199,7 @@ pub fn decode(bytes: &[u8]) -> Result<Envelope, String> {
         return refuse("encoding");
     }
     match raw.get("v").and_then(Value::as_f64) {
-        Some(v) if v > VERSION as f64 => return Err("This device was linked from a newer version of Gryt. Update this one first.".into()),
+        Some(v) if v > VERSION as f64 => return Err(tr(NEWER).into()),
         Some(v) if v == VERSION as f64 => {}
         _ => return refuse("version"),
     }

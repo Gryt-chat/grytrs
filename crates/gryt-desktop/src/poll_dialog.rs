@@ -1,16 +1,16 @@
-use gryt_core::lang::tr;
+use gryt_core::lang::{Msg, msg, tr};
 use gpui::{div, prelude::*, px, AnyElement, Context};
 use crate::ui::Release;
 use crate::theme::{rgb};
 
 use crate::{icons, theme as t, Client, Shared};
 
-pub const DURATIONS: [(&str, Option<i64>); 5] = [
-    ("1 hour", Some(60 * 60)),
-    ("1 day", Some(24 * 60 * 60)),
-    ("2 days", Some(2 * 24 * 60 * 60)),
-    ("1 week", Some(7 * 24 * 60 * 60)),
-    ("Never", None),
+pub const DURATIONS: [(Msg, Option<i64>); 5] = [
+    (msg("1 hour"), Some(60 * 60)),
+    (msg("1 day"), Some(24 * 60 * 60)),
+    (msg("2 days"), Some(2 * 24 * 60 * 60)),
+    (msg("1 week"), Some(7 * 24 * 60 * 60)),
+    (msg("Never"), None),
 ];
 
 pub const DEFAULT_DURATION: Option<i64> = DURATIONS[1].1;
@@ -113,6 +113,7 @@ fn toggle(
             div()
                 .flex()
                 .flex_col()
+                .min_w_0()
                 .child(div().child(title))
                 .child(hint(sub.to_string(), false)),
         )
@@ -401,7 +402,7 @@ pub fn dialog(
                             .text_size(px(14.0))
                             .text_color(rgb(t::NEUTRAL_12))
                             .cursor_pointer()
-                            .child(*text)
+                            .child(tr(*text))
                             .on_release(
                                 cx.listener(move |this, _, _, cx| {
                                     this.shared.lock().expect("ui state").poll.ends_in_seconds =

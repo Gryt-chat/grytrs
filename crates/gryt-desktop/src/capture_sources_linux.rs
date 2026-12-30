@@ -1,3 +1,4 @@
+use gryt_core::trf;
 use std::os::fd::OwnedFd;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
@@ -15,7 +16,7 @@ pub enum Source {
 impl Source {
     pub fn label(&self, index: usize) -> String {
         match self {
-            Source::Monitor { .. } => format!("Screen {}", index + 1),
+            Source::Monitor { .. } => trf!("Screen {number}", number = index + 1),
             Source::Window { title, .. } => title.clone(),
         }
     }
@@ -130,7 +131,7 @@ async fn pick() -> ashpd::Result<Vec<Source>> {
             let (width, height) = s.size().map_or((1920, 1080), |(w, h)| (w.max(2) as u32, h.max(2) as u32));
             let node = s.pipe_wire_node_id();
             match s.source_type() {
-                Some(SourceType::Window) => Source::Window { session: id, node, title: format!("Window {}", n + 1), width, height },
+                Some(SourceType::Window) => Source::Window { session: id, node, title: trf!("Window {number}", number = n + 1), width, height },
                 _ => Source::Monitor { session: id, node, width, height },
             }
         })

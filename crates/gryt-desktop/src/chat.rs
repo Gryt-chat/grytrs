@@ -16,7 +16,7 @@ pub(crate) mod bubbles;
 pub(crate) mod imessage;
 use crate::theme as t;
 use gryt_core::webhook_cards;
-use gryt_core::lang::tr;
+use gryt_core::lang::{msg, tr};
 use gryt_core::{trf, trn};
 use crate::{clock, Client, Panel, Shared};
 
@@ -403,9 +403,10 @@ impl gpui::Element for Pills {
             .iter()
             .filter_map(|(range, url)| {
                 let font = f32::from(layout.line_layout_for_index(range.start)?.font_size());
-                let (a, b) = (layout.position_for_index(range.start)?, layout.position_for_index(range.end)?);
+                let (mut a, b) = (layout.position_for_index(range.start)?, layout.position_for_index(range.end)?);
+                // One that wraps starts its row, where the index before it still says the end of the last row.
                 if a.y != b.y {
-                    return None;
+                    a = gpui::point(px(left), b.y);
                 }
                 let side = font * self.emoji_em;
                 let picture = emoji_picture(url, cx);
@@ -878,7 +879,7 @@ fn single_image(
         }
         return div()
             .id(("single-waiting", ix as u64))
-            .when(file.processing, |d| d.role(gpui::Role::Image).aria_label(format!("{} is still being processed", file.name())))
+            .when(file.processing, |d| d.role(gpui::Role::Image).aria_label(trf!("{file} is still being processed", file = file.name())))
             .relative()
             .flex_none()
             .w(px(w))
@@ -940,7 +941,7 @@ pub(crate) fn attachment_elements(
                 .bg(rgb(t::NEUTRAL_3))
                 .text_size(px(t::TEXT_XS))
                 .text_color(rgb(t::MUTED))
-                .child(format!("{} is still being processed", f.name()))
+                .child(trf!("{file} is still being processed", file = f.name()))
                 .into_any_element(),
         );
     }
@@ -953,7 +954,7 @@ pub(crate) fn attachment_elements(
                 .bg(rgb(t::NEUTRAL_3))
                 .text_size(px(t::TEXT_XS))
                 .text_color(rgb(t::DANGER_11))
-                .child(format!("{} could not be processed", f.name()))
+                .child(trf!("{file} could not be processed", file = f.name()))
                 .into_any_element(),
         );
     }
@@ -1371,7 +1372,7 @@ impl gpui::Render for ReactionCard {
                             .child(crate::ui::avatar_for(name, worn.as_deref(), picture.clone(), 20.0).flex_none().text_size(px(9.0)))
                             .child(div().min_w(px(0.0)).overflow_hidden().text_ellipsis().whitespace_nowrap().text_size(px(t::TEXT_SM)).text_color(rgb(t::TEXT)).child(name.clone()))
                     }))
-                    .when(more > 0, |d| d.child(div().text_size(px(t::TEXT_XS)).text_color(rgb(t::MUTED)).child(trf!("and {more} more", more)))),
+                    .when(more > 0, |d| d.child(div().text_size(px(t::TEXT_XS)).text_color(rgb(t::MUTED)).child(trf!("and {count} more", count = more)))),
             )
     }
 }
@@ -1969,22 +1970,14 @@ pub(crate) fn poll_card(
                                 .text_right()
                                 .text_size(px(13.0))
                                 .text_color(rgb(t::NEUTRAL_11))
-                                .child(format!(
-                                    "{} vote{}",
-                                    o.count,
-                                    if o.count == 1 { "" } else { "s" }
-                                )),
+                                .child(trn!(o.count, "{count} vote", "{count} votes")),
                         );
                 }
                 row.child(inner)
             })),
     );
 
-    let votes = format!(
-        "{} vote{}",
-        poll.voter_count,
-        if poll.voter_count == 1 { "" } else { "s" }
-    );
+    let votes = trn!(poll.voter_count, "{count} vote", "{count} votes");
     let mut line = if ended {
         trf!("Final results \u{b7} {votes}", votes)
     } else {
@@ -1994,7 +1987,8 @@ pub(crate) fn poll_card(
         }
     };
     if poll.anonymous {
-        line.push_str(tr(" \u{b7} anonymous"));
+        line.push_str(" \u{b7} ");
+        line.push_str(tr("anonymous"));
     }
 
     let mut foot = div()
@@ -2032,7 +2026,7 @@ pub(crate) fn poll_card(
                 div()
                     .text_size(px(13.0))
                     .text_color(rgb(t::NEUTRAL_11))
-                    .child(format!("Only {} can answer", polls::list_of(roles)))
+                    .child(trf!("Only {roles} can answer", roles = polls::list_of(roles)))
             }),
     ));
 
@@ -2986,9 +2980,9 @@ fn fold_toggle(ix: usize, hidden: usize, open: bool, cx: &mut Context<Client>) -
         .map(|d| if open {
             d.child(tr("Show less"))
         } else {
-            d.child(tr("Show"))
-                .child(div().text_color(rgb(t::NEUTRAL_12)).child(hidden.to_string()))
-                .child(if hidden == 1 { "more line" } else { "more lines" })
+            let (one, more) = (msg("Show {number} more line"), msg("Show {number} more lines"));
+            let (text, at) = gryt_core::spans!(if hidden == 1 { one } else { more }, number = hidden);
+            d.child(gpui::StyledText::new(text).with_highlights(vec![(at[0].clone(), gpui::HighlightStyle { color: Some(rgb(t::NEUTRAL_12).into()), ..Default::default() })]))
         })
         .child(icons::icon(
             if open { icons::FOLD_CHEVRON_UP } else { icons::FOLD_CHEVRON_DOWN },
@@ -3072,7 +3066,7 @@ fn loading_older_line() -> AnyElement {
 fn edited_note(ix: usize, m: &Message) -> AnyElement {
     div()
         .id(("edited", ix))
-        .when_some(m.edited_at_ms(), |d, ms| d.tooltip(crate::ui::tip(format!("Edited {}", crate::locale_stamp(ms)))))
+        .when_some(m.edited_at_ms(), |d, ms| d.tooltip(crate::ui::tip(trf!("Edited {when}", when = crate::locale_stamp(ms)))))
         .text_size(px(10.0))
         .line_height(gpui::relative(1.5))
         .text_color(rgb(t::NEUTRAL_8))
@@ -3187,7 +3181,7 @@ fn note_divider(icon: &'static str, text: &'static str) -> AnyElement {
 fn you_first(body: &str, me: &str) -> String {
     let tail = format!("](mention:{me})");
     match body.find(&tail).filter(|_| body.starts_with("[@") && !me.is_empty()) {
-        Some(at) if !body[..at].contains(']') => format!("You{}", &body[at + tail.len()..]),
+        Some(at) if !body[..at].contains(']') => format!("{}{}", tr("You"), &body[at + tail.len()..]),
         _ => body.to_string(),
     }
 }
@@ -3383,10 +3377,10 @@ fn origin_tags(ix: usize, m: &Message) -> Vec<AnyElement> {
     let shared = m.shared_by.as_ref().map(|by| {
         div()
             .id(("shared-by", ix))
-            .tooltip(crate::ui::tip(trf!("From {by}\u{2019}s copy of this conversation", by)))
+            .tooltip(crate::ui::tip(trf!("From {name}\u{2019}s copy of this conversation", name = by)))
             .text_size(px(10.0))
             .text_color(rgb(t::NEUTRAL_8))
-            .child(trf!("shared by {by}", by))
+            .child(trf!("shared by {name}", name = by))
             .into_any_element()
     });
     discord.into_iter().chain(shared).collect()
@@ -3427,7 +3421,7 @@ fn row_inner(
         m.profanity_matches.as_deref().unwrap_or_default().iter().map(|r| (r.start, r.end)).collect()
     };
     let marked = crate::smiley_prefs::convert(&markdown::with_profanity(m.body(), &flagged));
-    let marked = if system { you_first(&marked, &view.me) } else { marked };
+    let marked = if system { you_first(&gryt_core::lang::server(&marked), &view.me) } else { marked };
     let seen: Vec<(String, String)> = view
         .channels
         .iter()
@@ -3713,10 +3707,7 @@ fn row_inner(
             div()
                 .text_size(px(t::TEXT_XS))
                 .text_color(rgb(t::SECONDARY_11))
-                .child(format!(
-                    "{attachments} {}",
-                    if attachments == 1 { "file" } else { "files" }
-                ))
+                .child(trn!(attachments, "{count} file", "{count} files"))
         }))
         .children((!m.files().is_empty()).then(|| {
             div()
@@ -3941,7 +3932,7 @@ fn welcome(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
             gryt_core::chat_view::dm_history_line(&view.server),
         ),
         None => (
-            format!("{}{name} is open.", if voice { "" } else { "#" }),
+            trf!("{channel} is open.", channel = format!("{}{name}", if voice { "" } else { "#" })),
             tr("There\u{2019}s nothing to catch up on. Start wherever you like.").to_string(),
             tr("The first message begins the history.").to_string(),
         ),
@@ -4035,7 +4026,7 @@ pub(crate) fn open_dm_title(view: &Shared) -> Option<String> {
     }
     let id = view.dm_open.as_deref()?;
     let held = crate::dm_feeds::store().for_host(&view.host);
-    Some(held.iter().find(|c| c.conversation_id == id).map(gryt_core::dm::conversation_title).unwrap_or_else(|| "Direct message".into()))
+    Some(held.iter().find(|c| c.conversation_id == id).map(gryt_core::dm::conversation_title).unwrap_or_else(|| tr("Direct message").into()))
 }
 
 pub(crate) fn dm_peer(view: &Shared) -> Option<String> {
@@ -4116,7 +4107,7 @@ fn call_action(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
                 .font_weight(gpui::FontWeight::SEMIBOLD)
                 .text_color(rgb(t::SUCCESS_11))
                 .child(icons::icon(icons::PHONE_FILL, 14.0, t::SUCCESS_11))
-                .child(format!("In the call \u{b7} {}", gryt_core::call_clock::call_clock(seconds)))
+                .child(trf!("In the call \u{b7} {time}", time = gryt_core::call_clock::call_clock(seconds)))
                 .on_release(cx.listener(|this, _, _, cx| {
                     this.show_call();
                     cx.notify();
@@ -5072,7 +5063,7 @@ fn local_history_line(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElem
                     .items_start()
                     .gap(px(6.0))
                     .child(div().flex_none().mt(px(1.0)).child(icons::icon(icons::WARNING_FILL, 13.0, t::WARNING_11)))
-                    .child(format!("{} Until then, you can't send messages here. Nothing has been deleted.", tr(mn::LOCAL_HISTORY_PROBLEM))),
+                    .child(tr("Gryt couldn't open your local history on this device. Until then, you can't send messages here. Nothing has been deleted.")),
             )
             .child(div().flex().flex_wrap().gap_2().child(retry).child(clear))
             .into_any_element(),

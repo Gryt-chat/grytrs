@@ -13,10 +13,25 @@ struct GrytApp: App {
         WindowGroup {
             if let shell = delegate.accounts.shell {
                 ShellView().id("\(delegate.accounts.list?.active ?? "") \(shell.language) \(shell.languageCame)").environment(shell).environment(delegate.accounts)
+                    .overlay { if shell.awaitingLanguage { Splash().environment(shell).transition(.opacity) } }
+                    .animation(.easeOut(duration: 0.25), value: shell.awaitingLanguage)
+                    // Out here, so it stays open when a language arrives and the rest is drawn again.
+                    .sheet(isPresented: Bindable(shell).addingLanguage) { LanguageAdd().environment(shell) }
             } else {
                 Switching(name: delegate.accounts.switching ?? "")
             }
         }
+    }
+}
+
+private struct Splash: View {
+    @Environment(Shell.self) private var shell
+
+    var body: some View {
+        Theme.bg.ignoresSafeArea()
+            .overlay { Image(uiImage: UIImage(named: "logo") ?? UIImage()).resizable().frame(width: 72, height: 72).clipShape(Circle()).ignoresSafeArea() }
+            .accessibilityHidden(true)
+            .task { if (try? await Task.sleep(for: .seconds(5))) != nil { shell.awaitingLanguage = false } }
     }
 }
 
@@ -122,7 +137,7 @@ private struct ShellSheets: View {
     var body: some View {
         @Bindable var shell = shell
         Color.clear
-            .sheet(isPresented: Binding { !shell.welcomeSeen } set: { if !$0 { shell.welcomeSeen = true } }) { Welcome() }
+            .sheet(isPresented: Binding { !shell.welcomeSeen && !shell.awaitingLanguage } set: { if !$0 { shell.welcomeSeen = true } }) { Welcome() }
             .sheet(isPresented: present($shell.card)) {
                 if let open = shell.card, let c = shell.connections[open.host] { MemberCardSheet(open: open, connection: c) }
             }

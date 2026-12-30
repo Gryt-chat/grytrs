@@ -1,3 +1,4 @@
+use crate::trf;
 use crate::lang::tr;
 use std::collections::BTreeMap;
 
@@ -175,7 +176,7 @@ pub fn menu_choices(stored: &Stored, kind: Kind) -> Vec<(String, Option<Rule>)> 
     };
     let mut out: Vec<(String, Option<Rule>)> =
         [Rule::Everyone, Rule::Friends, Rule::Nobody].into_iter().map(|r| (words(kind, r).to_string(), Some(r))).collect();
-    out.push((format!("Default ({})", words(kind, inherited).to_lowercase()), None));
+    out.push((trf!("Default ({choice})", choice = words(kind, inherited).to_lowercase()), None));
     out
 }
 

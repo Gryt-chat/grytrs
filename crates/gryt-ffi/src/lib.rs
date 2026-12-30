@@ -1,3 +1,4 @@
+use gryt_core::trn;
 use gryt_core::lang::tr;
 use gryt_core::trf;
 use std::collections::{BTreeMap, HashMap, VecDeque};
@@ -182,7 +183,7 @@ impl Storage for HostStorage {
         let status = self.with(|c| Ok((c.get_seed)(c.ctx, &mut out)))?;
         if status == SEED_UNREACHABLE {
             push(&self.1, json!({ "type": "backup_unreachable" }));
-            return Err(BACKUP_UNREACHABLE.into());
+            return Err(tr(BACKUP_UNREACHABLE).into());
         }
         done("unlock your identity", status)?;
         out.0.map(|b| b.try_into().map_err(|_| "the saved identity isn't 32 bytes".to_string())).transpose()
@@ -298,7 +299,9 @@ fn thread_json(t: &gryt_core::protocol::Thread) -> Value {
 }
 
 fn message_json(st: &ServerState, m: &Message, url: FileUrl) -> Value {
-    let mut out = json!({ "type": "message", "conversation_id": m.conversation_id, "message_id": m.message_id, "sender_id": m.sender_id, "nickname": m.sender_nickname, "text": m.body(), "thread_id": m.thread_id, "created_at": m.created_at, "files": files_json(m, url), "reply_to": m.reply_to, "edited": m.edited_at.is_some() });
+    let translated = m.is_system_line().then(|| gryt_core::lang::server(m.body()));
+    let body = translated.as_deref().unwrap_or(m.body());
+    let mut out = json!({ "type": "message", "conversation_id": m.conversation_id, "message_id": m.message_id, "sender_id": m.sender_id, "nickname": m.sender_nickname, "text": body, "thread_id": m.thread_id, "created_at": m.created_at, "files": files_json(m, url), "reply_to": m.reply_to, "edited": m.edited_at.is_some() });
     if m.sealed.is_some() {
         let state = m.sealed_state.unwrap_or(SealedState::Opening);
         out["sealed"] = json!(format!("{state:?}").to_lowercase());
@@ -307,14 +310,14 @@ fn message_json(st: &ServerState, m: &Message, url: FileUrl) -> Value {
         if m.sender_id.as_deref() != Some("system") {
             out["links"] = json!(previews::urls(&m.body()));
         }
-        out["blocks"] = markdown::blocks(st, m.body()).unwrap_or(Value::Null);
-        out["draft"] = json!(markdown::draft(st, &m.body()));
+        out["blocks"] = markdown::blocks(st, body).unwrap_or(Value::Null);
+        out["draft"] = json!(markdown::draft(st, body));
     }
     channels::add_sender(st, m, url, &mut out);
     if m.mls_placeholder.is_some() {
         out["placeholder"] = json!(true);
     }
-    out["quote"] = json!(markdown::quote(st, &m.body(), m.files().len()));
+    out["quote"] = json!(markdown::quote(st, body, m.files().len()));
     out["reactions"] = reactions::json(st, m);
     if let Some(p) = &m.poll {
         (out["poll"], out["text"], out["blocks"], out["links"]) = (poll::view(st, &m.conversation_id, p, now_ms()), json!(""), Value::Null, json!([]));
@@ -1460,9 +1463,9 @@ fn trouble(kind: &str, message: String, st: &ServerState) -> Value {
 fn typing_json(st: &ServerState) -> Value {
     let label = |typers: &[(String, String)]| match typers {
         [] => None,
-        [(_, a)] => Some(trf!("{a} is typing…", a)),
-        [(_, a), (_, b)] => Some(trf!("{a} and {b} are typing…", a, b)),
-        [(_, a), (_, b), rest @ ..] => Some(format!("{a}, {b} and {} more are typing…", rest.len())),
+        [(_, a)] => Some(trf!("{name} is typing…", name = a)),
+        [(_, a), (_, b)] => Some(trf!("{names} are typing…", names = gryt_core::lang::list(&[a, b]))),
+        [(_, a), (_, b), rest @ ..] => Some(trn!(rest.len(), "{names} and {count} more are typing…", "{names} and {count} more are typing…", names = format!("{a}, {b}"))),
     };
     json!({ "type": "typing", "conversation_id": st.open, "label": label(&st.typing), "thread_id": st.thread_shown(), "thread_label": label(&st.thread_typing) })
 }
@@ -1595,6 +1598,19 @@ pub extern "C" fn gryt_session_send_video(session: *mut GrytSession, track: u8, 
     video::send(&session.video, track, keyframe != 0, unsafe { std::slice::from_raw_parts(data, len) })
 }
 
+fn lang_offers() -> Vec<Value> {
+    use lang::download::{offers, size_text, State};
+    offers().iter().map(|o| {
+        let (state, percent) = match o.state {
+            State::Away => ("away", None),
+            State::Getting(percent) => ("getting", Some(percent)),
+            State::Failed => ("failed", None),
+            State::Here => ("here", None),
+        };
+        json!({ "code": o.language.code, "name": o.language.name, "english": o.language.english, "hello": o.language.hello, "size": size_text(o.language), "state": state, "percent": percent })
+    }).collect()
+}
+
 // Whoever hears that a language arrived, asks gryt_lang again.
 static LANG_EVENTS: Mutex<Option<Events>> = Mutex::new(None);
 
@@ -1606,18 +1622,22 @@ pub extern "C" fn gryt_lang(request_json: *const c_char) -> *mut c_char {
     if let Some(dir) = ask["dir"].as_str() {
         gryt_core::packs::open_first(std::path::Path::new(dir));
     }
-    let code = lang::download::follow(ask["choice"].as_str().unwrap_or(lang::SYSTEM), &system, unfinished, || {
+    for (key, act) in [("get", lang::download::get as fn(&str)), ("remove", lang::download::remove)] {
+        if let Some(code) = ask[key].as_str() {
+            act(code);
+            return CString::new(json!({ "offers": lang_offers() }).to_string()).map_or(std::ptr::null_mut(), CString::into_raw);
+        }
+    }
+    let code = lang::download::follow(ask["choice"].as_str().unwrap_or(lang::SYSTEM), &system, unfinished, |change| {
         if let Some(events) = LANG_EVENTS.lock().expect("language events").as_ref() {
-            push(events, json!({ "type": "language" }));
+            push(events, match change {
+                lang::download::Change::Text => json!({ "type": "language" }),
+                lang::download::Change::Offers => json!({ "type": "languages", "offers": lang_offers(), "settling": lang::download::settling() }),
+            });
         }
     });
-    let getting = match lang::download::getting() {
-        lang::download::Getting::Nothing => None,
-        lang::download::Getting::Now => Some("now"),
-        lang::download::Getting::Failed => Some("failed"),
-    };
-    let languages: Vec<Value> = lang::available(unfinished).iter().map(|(code, name)| json!({ "code": code, "name": name })).collect();
-    let answer = json!({ "code": code, "languages": languages, "getting": getting, "lines": lang::lines() });
+    let languages: Vec<Value> = lang::here(unfinished).iter().map(|(code, name)| json!({ "code": code, "name": name })).collect();
+    let answer = json!({ "code": code, "spoken": lang::spoken(&system), "settling": lang::download::settling(), "languages": languages, "offers": lang_offers(), "lines": lang::lines() });
     CString::new(answer.to_string()).map_or(std::ptr::null_mut(), CString::into_raw)
 }
 
@@ -1852,7 +1872,7 @@ mod tests {
         let s = gryt_session_new(c"{}".as_ptr(), &storage);
         assert_eq!(gryt_session_send_json(s, c"{\"type\":\"connect\",\"host\":\"127.0.0.1:1\"}".as_ptr()), 0);
         assert_eq!(poll(s), Some(json!({ "type": "backup_unreachable" })));
-        assert_eq!(poll(s).unwrap()["message"], BACKUP_UNREACHABLE);
+        assert_eq!(poll(s).unwrap()["message"], tr(BACKUP_UNREACHABLE));
         gryt_session_free(s);
     }
 

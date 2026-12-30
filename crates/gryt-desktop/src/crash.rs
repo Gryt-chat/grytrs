@@ -150,7 +150,7 @@ pub fn ask(c: &crate::Client, window: &mut gpui::Window, cx: &mut gpui::Context<
         .unwrap_or_else(|| vec![message]));
     let copy = if restarted { gryt_core::bug_report::TRAY_RESTART } else { gryt_core::bug_report::CRASH };
     c.open_bug_report(gryt_core::bug_report::Kind::Bug, "", window, cx);
-    c.bug_message.update(cx, |f, _| f.set_placeholder(copy.placeholder));
+    c.bug_message.update(cx, |f, _| f.set_placeholder(copy.placeholder.english()));
     if let Some(form) = c.shared.lock().expect("ui state").bug_report.as_mut() {
         form.crashed = true;
         form.restarted = restarted;

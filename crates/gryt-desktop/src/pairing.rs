@@ -236,15 +236,12 @@ pub fn scan_to_sign_in(c: &Client, cx: &mut Context<Client>) -> AnyElement {
     };
     let copy = showing.as_ref().map(|(_, code)| div().mt_1().child(crate::linking::copy_code("account-scan-copy", ui::Size::Small, code.clone(), &st, cx)));
     let no_camera = showing.map(|(_, code)| {
+        let (text, at) = gryt_core::spans!(us::SCAN_NO_CAMERA, code);
+        let marks = at.iter().map(|r| (r.clone(), gpui::HighlightStyle { color: Some(rgb(t::TEXT).into()), ..Default::default() })).collect::<Vec<_>>();
         div()
-            .flex()
-            .flex_wrap()
-            .gap(px(4.0))
             .text_size(px(t::TEXT_XS))
             .text_color(rgb(t::MUTED))
-            .child(us::SCAN_NO_CAMERA.0)
-            .child(div().font_family(t::font_mono()).text_color(rgb(t::TEXT)).child(code))
-            .child(us::SCAN_NO_CAMERA.1)
+            .child(gpui::StyledText::new(text).with_highlights(marks).with_font_family_overrides(at.into_iter().map(|r| (r, t::font_mono().into())).collect::<Vec<_>>()))
     });
     div()
         .flex()
@@ -346,7 +343,7 @@ pub fn not_me(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
     if !view.pairing.not_me {
         return None;
     }
-    let change = ui::button("not-me-password", ui::Tone::Primary, ui::Size::Medium).child(at::CHANGE_PASSWORD).on_release(
+    let change = ui::button("not-me-password", ui::Tone::Primary, ui::Size::Medium).child(tr(at::CHANGE_PASSWORD)).on_release(
         cx.listener(|c, _, _, cx| {
             edit(c, |s| s.not_me = false);
             cx.open_url(&gryt_core::oidc::account_url(&crate::account::issuer()));
@@ -358,9 +355,9 @@ pub fn not_me(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
         .flex_col()
         .gap_4()
         .text_size(px(t::TEXT_SM))
-        .child(div().text_color(rgb(t::MUTED)).child(at::NOT_ME_BODY))
-        .child(row().justify_end().child(button("not-me-later", ui::Tone::Neutral, ui::Size::Medium, at::LATER, |c| edit(c, |s| s.not_me = false), cx)).child(change));
-    Some(backdrop("approve-not-me", popup(448.0).child(title(at::NOT_ME_TITLE)).child(body)))
+        .child(div().text_color(rgb(t::MUTED)).child(tr(at::NOT_ME_BODY)))
+        .child(row().justify_end().child(button("not-me-later", ui::Tone::Neutral, ui::Size::Medium, tr(at::LATER), |c| edit(c, |s| s.not_me = false), cx)).child(change));
+    Some(backdrop("approve-not-me", popup(448.0).child(title(tr(at::NOT_ME_TITLE))).child(body)))
 }
 
 pub fn denied(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
@@ -368,14 +365,14 @@ pub fn denied(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
     if !view.pairing.denied {
         return None;
     }
-    let words = text_link("denied-words", at::USE_WORDS, |c| {
+    let words = text_link("denied-words", tr(at::USE_WORDS), |c| {
         edit(c, |s| {
             s.denied = false;
             s.sign_in = Some(None);
             s.words = true;
         })
     }, cx);
-    let again = button("denied-again", ui::Tone::Primary, ui::Size::Medium, at::ASK_AGAIN, |c| {
+    let again = button("denied-again", ui::Tone::Primary, ui::Size::Medium, tr(at::ASK_AGAIN), |c| {
         edit(c, |s| s.denied = false);
         crate::account::resume_pending(c.shared.clone());
     }, cx);
@@ -386,8 +383,8 @@ pub fn denied(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
         .gap(px(6.0))
         .text_size(px(t::TEXT_SM))
         .text_color(rgb(t::MUTED))
-        .child(at::DENIED_BODY)
-        .child(at::DENIED_MISTAKE)
+        .child(tr(at::DENIED_BODY))
+        .child(tr(at::DENIED_MISTAKE))
         .child(
             div()
                 .mt_4()
@@ -397,9 +394,9 @@ pub fn denied(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
                 .justify_between()
                 .gap_2()
                 .child(words)
-                .child(row().child(button("denied-close", ui::Tone::Neutral, ui::Size::Medium, at::CLOSE, |c| edit(c, |s| s.denied = false), cx)).child(again)),
+                .child(row().child(button("denied-close", ui::Tone::Neutral, ui::Size::Medium, tr(at::CLOSE), |c| edit(c, |s| s.denied = false), cx)).child(again)),
         );
-    Some(backdrop("approve-denied", popup(448.0).child(title(at::DENIED_TITLE)).child(body)))
+    Some(backdrop("approve-denied", popup(448.0).child(title(tr(at::DENIED_TITLE))).child(body)))
 }
 
 pub fn linked_toast(st: &mut Shared, device_id: &str, name: Option<&str>, servers: usize, now: i64) {

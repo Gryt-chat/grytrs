@@ -1,3 +1,4 @@
+use crate::trn;
 use crate::lang::{Msg, msg, tr};
 use crate::trf;
 
@@ -6,11 +7,11 @@ pub use crate::settings_index_data::INDEX;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Entry {
     pub id: &'static str,
-    pub title: &'static str,
-    pub description: &'static str,
+    pub title: Msg,
+    pub description: Msg,
     pub destination: &'static str,
     pub page: Option<&'static str>,
-    pub section: &'static str,
+    pub section: Msg,
     pub panel: bool,
     pub advanced: bool,
     pub keywords: &'static [&'static str],
@@ -19,35 +20,35 @@ pub struct Entry {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Page {
     pub value: &'static str,
-    pub label: &'static str,
+    pub label: Msg,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Destination {
     pub value: &'static str,
-    pub label: &'static str,
-    pub section: Option<&'static str>,
+    pub label: Msg,
+    pub section: Option<Msg>,
     pub pages: &'static [Page],
     pub pin_bottom: bool,
 }
 
-const fn p(value: &'static str, label: &'static str) -> Page {
+const fn p(value: &'static str, label: Msg) -> Page {
     Page { value, label }
 }
 
 pub const DESTINATIONS: [Destination; 12] = [
-    Destination { value: "profile", label: "Profile", section: Some("You"), pages: &[p("profile", "Profile"), p("card", "Edit my card")], pin_bottom: false },
-    Destination { value: "devices", label: "Your devices", section: Some("You"), pages: &[p("devices", "Your devices")], pin_bottom: false },
-    Destination { value: "account", label: "Account & security", section: Some("You"), pages: &[p("account", "Account"), p("security", "Security"), p("privacy", "Privacy")], pin_bottom: false },
-    Destination { value: "chat-notifications", label: "Chat & notifications", section: Some("App"), pages: &[p("chat", "Chat"), p("notifications", "Notifications")], pin_bottom: false },
-    Destination { value: "sound-video", label: "Voice & video", section: Some("App"), pages: &[p("audio", "Audio"), p("voice", "Voice"), p("camera", "Camera"), p("screen", "Screen share")], pin_bottom: false },
-    Destination { value: "appearance", label: "Appearance", section: Some("App"), pages: &[p("theme", "Theme"), p("display", "Display"), p("messages", "Messages")], pin_bottom: false },
-    Destination { value: "behaviour", label: "General", section: Some("App"), pages: &[p("desktop", "Desktop"), p("hotkeys", "Hotkeys"), p("advanced", "Advanced")], pin_bottom: false },
-    Destination { value: "developer", label: "Developer", section: Some("App"), pages: &[], pin_bottom: false },
-    Destination { value: "extensions", label: "Addons", section: Some("App"), pages: &[], pin_bottom: false },
-    Destination { value: "about", label: "About", section: Some("App"), pages: &[p("about", "About"), p("updates", "Updates")], pin_bottom: false },
-    Destination { value: "servers", label: "Your servers", section: Some("Servers"), pages: &[p("my-servers", "My servers"), p("adding-servers", "Adding servers"), p("identities", "Server identities")], pin_bottom: false },
-    Destination { value: "support", label: "Support Gryt", section: None, pages: &[], pin_bottom: true },
+    Destination { value: "profile", label: msg("Profile"), section: Some(msg("You")), pages: &[p("profile", msg("Profile")), p("card", msg("Edit my card"))], pin_bottom: false },
+    Destination { value: "devices", label: msg("Your devices"), section: Some(msg("You")), pages: &[p("devices", msg("Your devices"))], pin_bottom: false },
+    Destination { value: "account", label: msg("Account & security"), section: Some(msg("You")), pages: &[p("account", msg("Account")), p("security", msg("Security")), p("privacy", msg("Privacy"))], pin_bottom: false },
+    Destination { value: "chat-notifications", label: msg("Chat & notifications"), section: Some(msg("App")), pages: &[p("chat", msg("Chat")), p("notifications", msg("Notifications"))], pin_bottom: false },
+    Destination { value: "sound-video", label: msg("Voice & video"), section: Some(msg("App")), pages: &[p("audio", msg("Audio")), p("voice", msg("Voice")), p("camera", msg("Camera")), p("screen", msg("Screen share"))], pin_bottom: false },
+    Destination { value: "appearance", label: msg("Appearance"), section: Some(msg("App")), pages: &[p("theme", msg("Theme")), p("display", msg("Display")), p("messages", msg("Messages"))], pin_bottom: false },
+    Destination { value: "behaviour", label: msg("General"), section: Some(msg("App")), pages: &[p("desktop", msg("Desktop")), p("hotkeys", msg("Hotkeys")), p("advanced", msg("Advanced"))], pin_bottom: false },
+    Destination { value: "developer", label: msg("Developer"), section: Some(msg("App")), pages: &[], pin_bottom: false },
+    Destination { value: "extensions", label: msg("Addons"), section: Some(msg("App")), pages: &[], pin_bottom: false },
+    Destination { value: "about", label: msg("About"), section: Some(msg("App")), pages: &[p("about", msg("About")), p("updates", msg("Updates"))], pin_bottom: false },
+    Destination { value: "servers", label: msg("Your servers"), section: Some(msg("Servers")), pages: &[p("my-servers", msg("My servers")), p("adding-servers", msg("Adding servers")), p("identities", msg("Server identities"))], pin_bottom: false },
+    Destination { value: "support", label: msg("Support Gryt"), section: None, pages: &[], pin_bottom: true },
 ];
 
 pub const DEFAULT_DESTINATION: &str = "profile";
@@ -64,7 +65,7 @@ pub const SIGN_IN_KEEPS: Msg = msg("Signing in keeps the servers you have alread
 pub const SIGN_IN: Msg = msg("Sign in with Gryt");
 pub const SIGN_IN_PHONE: Msg = msg("Sign in with your phone");
 pub const SCAN_TEXT: Msg = msg("Point your phone\u{2019}s camera at the code. Gryt opens there, and your account, servers and messages come over to this computer.");
-pub const SCAN_NO_CAMERA: (&str, &str) = ("No camera? Type", "in Link a device.");
+pub const SCAN_NO_CAMERA: Msg = msg("No camera? Type {code} in Link a device.");
 pub const SCAN_FAILED: Msg = msg("Couldn\u{2019}t get a code to sign in with your phone.");
 pub const SCAN_LABEL: Msg = msg("Code to scan with your phone");
 pub const DESKTOP_TITLE: Msg = msg("Desktop");
@@ -126,7 +127,7 @@ pub fn anchor_id(title: &str) -> String {
 }
 
 fn words(text: &str) -> Vec<String> {
-    text.to_lowercase().split(|c: char| !(c.is_ascii_lowercase() || c.is_ascii_digit())).filter(|w| !w.is_empty()).map(str::to_string).collect()
+    text.to_lowercase().split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty()).map(str::to_string).collect()
 }
 
 fn within(a: &str, b: &str, max: usize) -> bool {
@@ -160,15 +161,16 @@ pub(crate) fn fuzzy(term: &str, text: &str) -> bool {
 
 fn term_score(term: &str, e: &Entry) -> u32 {
     let keywords = e.keywords.join(" ").to_lowercase();
-    let title = e.title.to_lowercase();
-    let section = e.section.to_lowercase();
+    let both = |m: Msg| if tr(m) == m.english() { tr(m).to_lowercase() } else { format!("{}\n{}", m.english(), tr(m)).to_lowercase() };
+    let title = both(e.title);
+    let section = both(e.section);
     if title.contains(term) {
         8
     } else if keywords.contains(term) {
         6
     } else if section.contains(term) {
         4
-    } else if e.description.to_lowercase().contains(term) {
+    } else if both(e.description).contains(term) {
         2
     } else if fuzzy(term, &title) {
         5
@@ -213,7 +215,7 @@ pub fn picker_value(active: &str, page: Option<&str>) -> String {
 
 pub fn picker_label(active: &str, page: Option<&str>) -> &'static str {
     let Some(d) = DESTINATIONS.iter().find(|d| d.value == active) else { return "" };
-    page.and_then(|p| d.pages.iter().find(|x| x.value == p)).map(|p| p.label).unwrap_or(d.label)
+    page.and_then(|p| d.pages.iter().find(|x| x.value == p)).map_or(tr(d.label), |p| tr(p.label))
 }
 
 pub const DEVICES_TITLE: Msg = msg("Your devices");
@@ -241,7 +243,7 @@ pub const RESET_LABEL: Msg = msg("Type \u{201c}start again\u{201d} to confirm");
 pub const RESET_MISMATCH: Msg = msg("Type \"start again\" to confirm.");
 pub const RESET_WARNING: Msg = msg("This makes a new message key. Everything already sealed with the old one stays unreadable \u{2014} on this device and every other. Nobody can undo it, including us. That is the same property that stops us reading your messages in the first place.");
 pub const SAVE_WORDS_FIRST: Msg = msg("Save your 24 words first");
-pub const IF_YOU_WANT: Msg = msg(" if you want to keep them.");
+pub const SAVE_WORDS: Msg = msg("{save} if you want to keep them.");
 pub const START_AGAIN: Msg = msg("Start again");
 pub const RESET_DONE: Msg = msg("New message key set. Older conversations stay unreadable. Gryt has to restart before it can send or read encrypted messages again.");
 pub const RESET_FAILED: Msg = msg("Could not reset the message key.");
@@ -251,13 +253,12 @@ pub fn reset_guests(count: usize) -> (String, &'static str) {
     if count == 0 {
         return (
             tr("It also replaces your identity on any server you joined without an account.").into(),
-            tr(" This device has no record of those, which does not mean there are none \u{2014} a device set up from a 24-word phrase never has one. You would arrive at any such server as a stranger, and any roles or ownership there are gone with no way back. "),
+            tr("This device has no record of those, which does not mean there are none \u{2014} a device set up from a 24-word phrase never has one. You would arrive at any such server as a stranger, and any roles or ownership there are gone with no way back."),
         );
     }
-    let s = if count == 1 { "" } else { "s" };
     (
-        format!("It also replaces your identity on {count} server{s} you joined without an account."),
-        tr(" You would arrive there as a stranger, and any roles or ownership you had are gone with no way back. "),
+        trn!(count, "It also replaces your identity on {count} server you joined without an account.", "It also replaces your identity on {count} servers you joined without an account."),
+        tr("You would arrive there as a stranger, and any roles or ownership you had are gone with no way back."),
     )
 }
 
@@ -312,7 +313,7 @@ pub fn blocked_on(date: &str) -> String {
 
 pub fn expected(first_seen: Option<&str>) -> String {
     match first_seen {
-        Some(d) => trf!("Expected, first seen {d}", d),
+        Some(d) => trf!("Expected, first seen {date}", date = d),
         None => tr("Expected").into(),
     }
 }
@@ -348,15 +349,15 @@ pub const WHO_MESSAGES: Msg = msg("Who can send me messages");
 pub const WHO_MESSAGES_TEXT: Msg = msg("Friends are people you've added on that server. Until you add your first one there, anybody you've written to one-to-one counts. Nobody also stops friend requests. This counts for every server, and you can right-click a server to give it its own answer. A server finds out the next time you connect to it. Your app checks every message too, so a server that ignores this still can't get them to you.");
 pub const WHO_CALLS: Msg = msg("Who can call me");
 pub const WHO_CALLS_TEXT: Msg = msg("Somebody who can't message you can't call you either. Your app checks every ring too, and one it wouldn't let through never rings.");
-pub const MESSAGE_CHOICES: [(&str, &str); 3] = [("Anyone on the server", "everyone"), ("Friends", "friends"), ("Nobody", "nobody")];
-pub const CALL_CHOICES: [(&str, &str); 3] = [("Anyone who can message me", "everyone"), ("Friends", "friends"), ("Nobody", "nobody")];
+pub const MESSAGE_CHOICES: [(Msg, &str); 3] = [(msg("Anyone on the server"), "everyone"), (msg("Friends"), "friends"), (msg("Nobody"), "nobody")];
+pub const CALL_CHOICES: [(Msg, &str); 3] = [(msg("Anyone who can message me"), "everyone"), (msg("Friends"), "friends"), (msg("Nobody"), "nobody")];
 
 pub const MY_SERVERS_TITLE: Msg = msg("My servers");
 pub const NO_BUNDLED_SERVER: Msg = msg("This build does not have a server bundled with it, so there is nothing to run here. Joining somebody else\u{2019}s works as normal.");
 
 pub const ABOUT_TITLE: Msg = msg("About");
 pub const COPYRIGHT: Msg = msg("\u{a9} 2022\u{2013}2026 Sivert Gullberg Hansen");
-pub const LICENSED_UNDER: Msg = msg("Licensed under ");
+pub const LICENSED_UNDER: Msg = msg("Licensed under {license}");
 pub const LICENSE: &str = "AGPL-3.0-or-later";
 pub const LICENSE_URL: &str = "https://github.com/Gryt-chat/gryt/blob/main/LICENSE";
 pub const TERMS_OF_USE: Msg = msg("Terms of use");
@@ -458,7 +459,7 @@ mod tests {
     fn anchors_match_the_index() {
         assert_eq!(anchor_id("Push to talk key: F1"), "push-to-talk-key");
         for e in INDEX.iter().filter(|e| !e.panel) {
-            assert_eq!(anchor_id(e.title), e.id, "{}", e.title);
+            assert_eq!(anchor_id(e.title.english()), e.id);
         }
     }
 }

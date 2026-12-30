@@ -1,3 +1,5 @@
+use crate::trf;
+use crate::trn;
 use crate::lang::{Msg, msg, tr};
 use crate::permission_labels::{describe, GROUPS};
 use crate::role_order::{ONLY_OWNERS, OWNER_ROLE, owner_only};
@@ -47,7 +49,7 @@ pub const NEWER_DESCRIPTION: Msg =
 
 // What only owners can do, as a last group that nobody can switch on for another role.
 pub fn owner_group(roles: &mut [GridRole], several_owners: bool) -> Group {
-    let permissions: Vec<Meta> = owner_only(several_owners).iter().enumerate().map(|(i, line)| Meta { id: format!("owner-only-{i}"), label: (*line).into(), description: String::new() }).collect();
+    let permissions: Vec<Meta> = owner_only(several_owners).iter().enumerate().map(|(i, line)| Meta { id: format!("owner-only-{i}"), label: tr(*line).into(), description: String::new() }).collect();
     for r in roles.iter_mut().filter(|r| r.id == OWNER_ROLE) {
         r.permissions.extend(permissions.iter().map(|p| p.id.clone()));
     }
@@ -58,8 +60,8 @@ pub fn group_permissions(available: &[String]) -> Vec<Group> {
     let mut groups: Vec<Group> = GROUPS
         .iter()
         .map(|(title, description, ids)| Group {
-            title: (*title).to_string(),
-            description: (*description).to_string(),
+            title: tr(*title).to_string(),
+            description: tr(*description).to_string(),
             permissions: ids
                 .iter()
                 .filter(|id| available.iter().any(|a| a == *id))
@@ -159,7 +161,7 @@ pub fn shown(groups: &[Group]) -> usize {
 }
 
 pub fn count_line(comparing: bool, shown: usize, total: usize) -> String {
-    if comparing { format!("{shown} differ") } else { format!("{shown} of {total}") }
+    if comparing { trn!(shown, "{count} differs", "{count} differ") } else { trf!("{done} of {total}", done = shown, total) }
 }
 
 pub fn empty_line(comparing: bool) -> &'static str {
@@ -226,27 +228,23 @@ pub fn save_payload(role: &crate::invites::Definition, permissions: &[String]) -
     out
 }
 
-pub fn rung_line(step: &Step) -> Option<(&'static str, String, &'static str)> {
-    let below = step.below.clone()?;
-    Some((
-        tr("Everything "),
-        below,
-        if step.added.is_empty() { tr(" has \u{2014} and nothing more.") } else { tr(" has, and:") },
-    ))
+pub fn rung_line(step: &Step) -> Option<(String, Vec<std::ops::Range<usize>>)> {
+    let role = step.below.clone()?;
+    Some(if step.added.is_empty() { crate::spans!("Everything {role} has \u{2014} and nothing more.", role) } else { crate::spans!("Everything {role} has, and:", role) })
 }
 
 pub fn permission_count(n: usize) -> String {
-    format!("{n} {}", if n == 1 { "permission" } else { "permissions" })
+    trn!(n, "{count} permission", "{count} permissions")
 }
 
 pub const FILTER_PLACEHOLDER: Msg = msg("Filter permissions");
 pub const ONLY_WHERE: Msg = msg("Only where");
-pub const DIFFERS_FROM: &str = "differs from";
+pub const DIFFERS_FROM: Msg = msg("differs from");
 pub const SAME: Msg = msg("Those two roles have exactly the same permissions.");
 pub const NO_MATCH: Msg = msg("No permission matches that.");
 pub const PERMISSION_HEADER: Msg = msg("Permission");
 pub const FLOOR: Msg = msg("The floor. Somebody with no role at all.");
-pub const TAKES_AWAY: Msg = msg("Takes away: ");
+pub const TAKES_AWAY: Msg = msg("Takes away: {permissions}");
 pub const SECTION_TITLE: Msg = msg("What each role may do");
 pub const SECTION_NOTE: Msg = msg("Every role at once. A column is a role, a row is a permission, and rank orders the columns. On a narrow window this becomes one role at a time, each showing what it adds to the rank below it.");
 
@@ -256,7 +254,7 @@ mod tests {
 
     #[test]
     fn only_the_owner_has_the_last_group() {
-        assert!(owner_only(true).last().unwrap().contains("owners") && owner_only(false).len() + 1 == owner_only(true).len());
+        assert!(owner_only(true).last().unwrap().english().contains("owners") && owner_only(false).len() + 1 == owner_only(true).len());
         let mut roles = vec![role("owner", 100, &["speak"]), role("admin", 80, &["speak"])];
         let group = owner_group(&mut roles, true);
         assert!(group.permissions.iter().all(|p| roles[0].permissions.contains(&p.id) && !roles[1].permissions.contains(&p.id)));
@@ -396,9 +394,9 @@ mod tests {
         let steps = ladder(&roles, &strings(&["read_messages", "send_messages"]));
         assert_eq!(steps[1].removed, strings(&["send_messages"]));
         assert!(steps[1].added.is_empty());
-        let (_, name, tail) = rung_line(&steps[1]).unwrap();
-        assert_eq!(name, "MEMBER");
-        assert!(tail.contains("nothing more"));
+        let (line, at) = rung_line(&steps[1]).unwrap();
+        assert_eq!(&line[at[0].clone()], "MEMBER");
+        assert!(line.contains("nothing more"));
         assert_eq!(rung_line(&steps[0]), None);
     }
 

@@ -249,15 +249,12 @@ fn handle(corner: Corner, cx: &mut Context<Client>) -> AnyElement {
         .border_1()
         .border_color(rgba(0x0a0b0f59))
         .cursor(if west == north { gpui::CursorStyle::ResizeUpLeftDownRight } else { gpui::CursorStyle::ResizeUpRightDownLeft })
-        .tooltip(ui::tip(format!(
-            "Resize from the {}",
-            match corner {
-                Corner::Nw => "top left",
-                Corner::Ne => "top right",
-                Corner::Sw => "bottom left",
-                Corner::Se => "bottom right",
-            }
-        )))
+        .tooltip(ui::tip(match corner {
+            Corner::Nw => tr("Resize from the top left"),
+            Corner::Ne => tr("Resize from the top right"),
+            Corner::Sw => tr("Resize from the bottom left"),
+            Corner::Se => tr("Resize from the bottom right"),
+        }))
         .on_mouse_down(MouseButton::Left, cx.listener(start(Some(corner))));
     let e = if west { e.left(px(-7.0)) } else { e.right(px(-7.0)) };
     (if north { e.top(px(-7.0)) } else { e.bottom(px(-7.0)) }).into_any_element()
@@ -373,8 +370,8 @@ pub fn dialog(c: &Client, window: &mut gpui::Window, cx: &mut Context<Client>) -
         .map(crate::ui::dialog)
         .text_color(rgb(t::TEXT))
         .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-        .child(div().text_size(px(t::TEXT_LG)).child(shape.title))
-        .child(div().text_size(px(t::TEXT_XS)).text_color(rgb(t::MUTED)).child(format!("{} {}", shape.hint, pc::best_size(shape))))
+        .child(div().text_size(px(t::TEXT_LG)).child(tr(shape.title)))
+        .child(div().text_size(px(t::TEXT_XS)).text_color(rgb(t::MUTED)).child(format!("{} {}", tr(shape.hint), pc::best_size(shape))))
         .child(div().flex().flex_wrap().items_start().when(side.is_none(), |d| d.justify_center()).gap_4().child(frame).children(side))
         .child(
             div()

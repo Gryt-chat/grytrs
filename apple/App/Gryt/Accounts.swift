@@ -151,7 +151,7 @@ final class Accounts {
     }
 
     func addGuest() {
-        do { add(try make()) } catch { shell?.show(trf("Couldn't make the account: {e}", ["e": error.localizedDescription])) }
+        do { add(try make()) } catch { shell?.show(trf("Couldn't make the account: {why}", ["why": error.localizedDescription])) }
     }
 
     // The new account signs in on its own storage and is only listed once that worked, so a sign-in you leave adds nothing.
@@ -173,7 +173,7 @@ final class Accounts {
                 }
             }
         } catch {
-            shell.show(trf("Couldn't make the account: {e}", ["e": error.localizedDescription]))
+            shell.show(trf("Couldn't make the account: {why}", ["why": error.localizedDescription]))
         }
     }
 

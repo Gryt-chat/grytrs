@@ -1,3 +1,5 @@
+use gryt_core::trn;
+use gryt_core::trf;
 use gryt_core::lang::tr;
 use gpui::{div, prelude::*, px, AnyElement, Context, MouseButton};
 use gryt_core::dm_theme::Fill;
@@ -64,7 +66,7 @@ pub fn stamp(messages: &[Message], ix: usize) -> Option<AnyElement> {
 
 pub fn system_row(ix: usize, m: &Message, me: &str, cx: &mut Context<Client>) -> AnyElement {
     let theme = m.is_theme_line();
-    let said = gryt_core::mentions::plain_text(&super::you_first(m.body(), me), &|_, _| None);
+    let said = gryt_core::mentions::plain_text(&super::you_first(&gryt_core::lang::server(m.body()), me), &|_, _| None);
     let said = said.strip_prefix('@').unwrap_or(&said);
     let line = bare(("sys-line", ix))
         .flex()
@@ -215,7 +217,7 @@ pub fn row(
         d.children(p.body).when(p.hidden > 0, |d| d.child(div().flex().child(super::fold_toggle(ix, p.hidden, p.open, cx))))
     });
 
-    let edited = m.was_edited().then(|| bare(("edited", ix)).when_some(m.edited_at_ms(), |d, ms| d.tooltip(crate::ui::tip(format!("Edited {}", crate::locale_stamp(ms))))).child(tr("edited")));
+    let edited = m.was_edited().then(|| bare(("edited", ix)).when_some(m.edited_at_ms(), |d, ms| d.tooltip(crate::ui::tip(trf!("Edited {when}", when = crate::locale_stamp(ms))))).child(tr("edited")));
     let pinned = m.pinned_at.is_some().then(|| bare(("pinned", ix)).flex().items_center().gap_1().child(icons::icon(icons::PUSH_PIN_FILL, 10.0, t::NEUTRAL_11)).child(tr("pinned")));
     let marks = (edited.is_some() || pinned.is_some()).then(|| div().flex().gap(px(6.0)).children(pinned).children(edited));
     let marked = view.jump_mark.as_ref().is_some_and(|(at, until)| *at == id && crate::now_ms() < *until);
@@ -250,7 +252,7 @@ pub fn row(
         .max_w_full()
         .children((view.dm_group && gryt_core::chat_view::marked_unencrypted(m) && !view.dm_open.as_deref().is_some_and(|d| crate::not_encrypted::marks_hidden(&view.host, d))).then(|| super::unencrypted_dot(ix, right)))
         .children(bubble)
-        .children((attachments > 0 && m.files().is_empty()).then(|| bare(("files-count", ix)).child(format!("{attachments} {}", if attachments == 1 { "file" } else { "files" }))))
+        .children((attachments > 0 && m.files().is_empty()).then(|| bare(("files-count", ix)).child(trn!(attachments, "{count} file", "{count} files"))))
         .children((!m.files().is_empty()).then(|| items(div().flex().flex_col().gap_1()).children(super::attachment_elements(ix, m, view, cx))))
         .children(super::poll_card(ix, m, poll_first, view, cx))
         .children(super::webhook_cards(ix, m, actions, view, cx))
