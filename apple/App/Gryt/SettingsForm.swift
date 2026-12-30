@@ -70,6 +70,8 @@ struct SettingsFormScreen: View {
         .toolbar(.hidden, for: .navigationBar)
         .navigationDestination(item: $next) { SettingsFormScreen(connection: connection, value: $0.id) }
         .sheet(item: $sheetFor) { SettingsFormScreen(connection: connection, value: $0.id, sheet: true).sheetLook([.medium, .large]) }
+        // Not kept: what was half typed isn't there the next time it opens.
+        .onDisappear { if sheet || value.hasPrefix("look:") { connection.settingsPages[value] = nil } }
         .onChange(of: connection.settingsDone) { _, done in if done == value { dismiss() } }
         .onChange(of: connection.sidebar) { if value == "folders" { connection.ask(.settingsPage(value)) } }
         .onChange(of: connection.refusals) { if value.hasPrefix("channel:") { connection.ask(.settingsPage(value)) } }
@@ -113,7 +115,7 @@ struct SettingsFormScreen: View {
     }
 
     private func parts(_ section: SettingsForm.Section) -> some View {
-        ForEach(Array(section.parts.enumerated()), id: \.element.key) { i, p in
+        ForEach(section.parts.enumerated().map { (id: $1.key ?? $1.command?["value"] ?? "\($0)", at: $0, part: $1) }, id: \.id) { _, i, p in
             if i > 0, p.kind == "link" { Theme.border.frame(height: 1) }
             part(p, in: section.title)
         }

@@ -84,6 +84,8 @@ fun SettingsFormScreen(shell: Shell, connection: ServerConnection, value: String
         }
     }
     LaunchedEffect(value) { connection.settingsDone = null }
+    // Not kept: what was half typed isn't there the next time it opens.
+    if (sheet || value.startsWith("look:")) DisposableEffect(value) { onDispose { connection.settingsPages.remove(value) } }
     LaunchedEffect(connection.settingsDone) { if (connection.settingsDone == value) back() }
     LaunchedEffect(value, connection.sidebar.takeIf { value == "folders" }, connection.refusals.takeIf { again }) { if (loading) connection.ask(JSONObject(mapOf("type" to "settings_page", "value" to value))) }
     val tabs = form?.optJSONArray("tabs")?.objects().orEmpty()
