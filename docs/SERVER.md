@@ -81,15 +81,22 @@ The server can't read a DM, so it goes by what it sees: who sends, how many, how
 ## The shared browser
 
 The server can run a Chromium that people in a voice channel use together. It's off until
-`GRYT_BROWSER=on`, and there's one browser per server at a time. It comes in the server's image.
+`GRYT_BROWSER=on`, and there's one browser per server at a time. It needs the image
+`ghcr.io/gryt-chat/server-browser-rs`, which is the same server with Chromium in it, about 430 MB to
+download. `server-rs` is about 22 MB and has no browser. If you turn it on there, the server runs as
+usual and its log says which image to use. Both get the same version numbers.
+
 Chromium's own sandbox needs a few system calls Docker blocks, so the container needs the settings in
 [`docker/browser/compose.yml`](../crates/gryt-server/docker/browser/compose.yml).
 Don't run it with `--no-sandbox` instead.
 
 - **Private** keeps its opener's tabs and sign-ins in `DATA_DIR/browser/people`. Only they can use
-  it unless they let others. It closes when they leave the channel. Whoever runs the server can
-  read what's stored there.
-- **Public** starts empty and everyone in the channel can use it. It's deleted when everyone has left.
+  it until they let someone in, one by one or everyone in the channel. It closes when they leave the
+  channel. Whoever runs the server can read what's stored there.
+- **Public** starts empty and everyone who joins can use it. It's deleted when everyone has left.
+
+Three permissions decide who gets to: Open a private browser, Open a public browser and Join a browser.
+Someone without the last one is told that a browser is open, but gets no picture of it.
 
 Pages can't reach the server itself or its local network.
 
