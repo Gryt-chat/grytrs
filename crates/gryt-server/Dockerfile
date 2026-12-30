@@ -38,6 +38,8 @@ COPY crates/gryt-desktop/src/h264_linux.rs crates/gryt-desktop/src/h264_linux.rs
 RUN sed -i 's|^members = .*|members = ["crates/gryt-core", "crates/gryt-browser"]|' Cargo.toml \
  && RUSTFLAGS="-C target-feature=-crt-static" cargo build --release -p gryt-browser \
  && strip -o /gryt-browser target/release/gryt-browser
+COPY crates/gryt-server/docker/browser/pwrite.c ./
+RUN cc -O2 -Wall -Werror -shared -fPIC -o /gryt-pwrite.so pwrite.c
 
 FROM alpine:3.24@sha256:294b683cb724975bec92580e1e685676bd4b50bda910ddb8c51d4cabeaec77e6
 # GNU tar, as in the TS image: the archive commands pass -C twice, and busybox tar honours only the last.
@@ -46,6 +48,8 @@ RUN apk add --no-cache tar
 RUN apk add --no-cache chromium ffmpeg-libavcodec ffmpeg-libavfilter libgcc mesa-gbm mesa-egl mesa-gles mesa-va-gallium font-liberation font-noto font-noto-emoji \
  && if [ "$(uname -m)" = x86_64 ]; then apk add --no-cache intel-media-driver; fi
 COPY crates/gryt-server/docker/browser/policy.json /etc/chromium/policies/managed/gryt.json
+COPY crates/gryt-server/docker/browser/chromium.conf /etc/chromium/gryt.conf
+COPY --from=browser /gryt-pwrite.so /usr/local/lib/gryt-pwrite.so
 # uid 1001, as in the TS image, so a volume either one wrote stays readable by the other.
 RUN addgroup -g 1001 gryt && adduser -D -u 1001 -G gryt -h /app -s /sbin/nologin gryt \
  && mkdir -p /data && chown gryt:gryt /data
