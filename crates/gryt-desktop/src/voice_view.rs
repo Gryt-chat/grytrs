@@ -203,6 +203,7 @@ pub fn panel(
 
     // Over the chat, the call covers the chat's own button for the servers and channels.
 
+    let browsing = fullscreen && focused_item(view, &tiles, &shares).is_some_and(|f| f.browser.is_some());
     let body = if here.is_empty() && connected {
         crate::skeletons::voice_view()
     } else if here.is_empty() {
@@ -234,7 +235,8 @@ pub fn panel(
                             d
                         } else if fullscreen {
                             let server = if view.server.is_empty() { view.host.clone() } else { view.server.clone() };
-                            d.child(fullscreen_label(&name, &server, here.len(), shown))
+                            // A browser has its tabs there.
+                            d.children((!browsing).then(|| fullscreen_label(&name, &server, here.len(), shown)))
                         } else {
                             d.child(header(&name, &view.http_base(), here.len(), text_chat.then(|| text_chat_button(&name, open, cx)), (connected && !popout && width < CORNER_FULLSCREEN_MIN).then(|| crate::shared_browser::call_button(view, true, cx)).flatten()))
                         }
