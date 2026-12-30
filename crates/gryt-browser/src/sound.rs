@@ -10,7 +10,9 @@ use serde_json::{Value, json};
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
 use tokio_tungstenite::tungstenite::Message;
 
+const LOADED_ID: u64 = 6;
 const READY_ID: u64 = 10;
+const LOADED: &str = "location.protocol === 'chrome-extension:' && document.readyState === 'complete'";
 // Now and then Chromium never loads the page. Waiting longer doesn't help, but another page does.
 const TRIES: [Duration; 3] = [Duration::from_secs(3), Duration::from_secs(5), Duration::from_secs(8)];
 
@@ -195,6 +197,13 @@ async fn begin(socket: &str, made: &mut Option<Value>) -> Result<(Socket, String
         tell(&mut ws, 100, None, "Target.closeTarget", json!({ "targetId": stuck })).await?;
     }
     let session = open_page(&mut ws, made).await?;
+    // Until the page is there, scripts run in an empty one that has none of what they need.
+    while tell(&mut ws, LOADED_ID, Some(&session), "Runtime.evaluate", evaluate(LOADED)).await.is_ok() {
+        if until(&mut ws, |v| v["id"] == LOADED_ID).await.is_ok_and(|v| v["result"]["result"]["value"] == true) {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(30)).await;
+    }
     for (id, method, params) in [
         (7, "Emulation.setFocusEmulationEnabled", json!({ "enabled": true })),
         (8, "Runtime.enable", json!({})),
@@ -214,10 +223,11 @@ async fn listen(socket: &str, ready: &Sender<Result<(), String>>, mut adds: Unbo
     let (mut made, mut begun) = (None, None);
     for within in TRIES {
         match tokio::time::timeout(within, begin(socket, &mut made)).await {
-            Ok(r) => {
-                begun = Some(r?);
+            Ok(Ok(b)) => {
+                begun = Some(b);
                 break;
             }
+            Ok(Err(e)) => eprintln!("browser  the sound page failed, trying another: {e}"),
             Err(_) => eprintln!("browser  the sound page didn't load in {} s, trying another", within.as_secs()),
         }
     }
