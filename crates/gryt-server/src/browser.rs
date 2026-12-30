@@ -150,22 +150,27 @@ fn refuse(conn: &Conn, message: &str) {
     conn.emit("browser:error", json!({ "message": message }));
 }
 
-// The voice channel this connection is in, when it may run a browser there.
-fn may(state: &State, conn: &Conn) -> Result<(String, String), &'static str> {
+// The voice channel this connection is in, when it has the permission there.
+fn may(state: &State, conn: &Conn, permission: crate::permissions::Permission) -> Result<(String, String), &'static str> {
     let c = state.clients.lock().unwrap().get(&conn.id).cloned().filter(|c| !c.browser && c.permissions.is_some()).ok_or("You're not signed in to this server.")?;
     let (Some(sid), Some(channel)) = (c.server_user_id.clone(), channel_of(&c)) else { return Err("Join a voice channel first.") };
     if channel.starts_with("dm_") {
         return Err("The browser only works in voice channels.");
     }
     let db = state.db.as_ref().ok_or("The server isn't ready yet.")?.lock().unwrap();
-    if !crate::permissions::may_in_channel(&db, channel, Some(&sid), "share_screen", c.gryt_user_id.as_deref()) {
-        return Err("You don't have permission to open a browser here.");
+    if !crate::permissions::may_in_channel(&db, channel, Some(&sid), permission, c.gryt_user_id.as_deref()) {
+        return Err(match permission {
+            "open_private_browser" => "You don't have permission to open a private browser here.",
+            "open_public_browser" => "You don't have permission to open a public browser here.",
+            _ => "You don't have permission to join a browser here.",
+        });
     }
     Ok((sid, channel.to_string()))
 }
 
 pub(crate) fn open(state: &State, conn: &Conn, p: &Value) {
-    let (sid, channel) = match may(state, conn) {
+    let private = p["private"] == true;
+    let (sid, channel) = match may(state, conn, if private { "open_private_browser" } else { "open_public_browser" }) {
         Ok(m) => m,
         Err(e) => return refuse(conn, e),
     };
@@ -174,7 +179,7 @@ pub(crate) fn open(state: &State, conn: &Conn, p: &Value) {
         if host_in(&clients).is_none() {
             return refuse(conn, "The browser isn't running on this server.");
         }
-        let owner = match (p["private"] == true, clients.get(&conn.id).and_then(|c| c.gryt_user_id.clone())) {
+        let owner = match (private, clients.get(&conn.id).and_then(|c| c.gryt_user_id.clone())) {
             (false, _) => None,
             (true, Some(gryt)) => Some(Owner { sid: sid.clone(), gryt }),
             (true, None) => return refuse(conn, "You're not signed in to this server."),
@@ -195,7 +200,7 @@ pub(crate) fn open(state: &State, conn: &Conn, p: &Value) {
 
 pub(crate) fn close(state: &State, conn: &Conn) {
     if !owns(state, conn) {
-        match may(state, conn) {
+        match may(state, conn, "open_public_browser") {
             Ok((_, channel)) => {
                 let mut inner = state.browser.0.lock().unwrap();
                 match &inner.open {

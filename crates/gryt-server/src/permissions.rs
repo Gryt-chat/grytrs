@@ -13,7 +13,8 @@ pub type Permission = &'static str;
 pub const PERMISSIONS: &[Permission] = &[
     "read_messages", "send_messages", "send_direct_messages", "create_groups", "edit_own_messages",
     "delete_own_messages", "attach_files", "add_reactions", "use_external_emojis", "report_messages",
-    "use_link_previews", "mention_everyone", "join_voice", "speak", "share_video", "share_screen", "start_calls",
+    "use_link_previews", "mention_everyone", "join_voice", "speak", "share_video", "share_screen", "open_private_browser",
+    "open_public_browser", "join_browser", "start_calls",
     "change_nickname", "set_activity", "change_avatar", "upload_avatar_image", "upload_banner_image",
     "view_members", "create_invite", "manage_invites", "manage_messages", "kick_members", "ban_members",
     "view_bans", "mute_members", "deafen_members", "disconnect_members", "view_reports", "manage_reports",
@@ -25,7 +26,7 @@ pub const PERMISSIONS: &[Permission] = &[
 pub const CHANNEL_PERMISSIONS: &[Permission] = &[
     "read_messages", "send_messages", "edit_own_messages", "delete_own_messages", "attach_files",
     "add_reactions", "report_messages", "use_link_previews", "mention_everyone", "manage_messages",
-    "join_voice", "speak", "share_video", "share_screen",
+    "join_voice", "speak", "share_video", "share_screen", "open_private_browser", "open_public_browser", "join_browser",
 ];
 
 pub const OWNER_ROLE_ID: &str = "owner";
@@ -280,6 +281,19 @@ mod tests {
 
     use serde_json::{Value, json};
 
+    // The corpora come from the TS server, which has no browser.
+    fn as_ts(held: &[super::Permission]) -> Vec<super::Permission> {
+        held.iter().copied().filter(|p| !p.ends_with("_browser")).collect()
+    }
+
+    #[test]
+    fn every_permission_has_a_label_and_a_group() {
+        use gryt_core::permission_labels::{GROUPS, LABELS};
+        for p in super::PERMISSIONS {
+            assert!(LABELS.iter().any(|l| l.0 == *p) && GROUPS.iter().any(|g| g.2.contains(p)), "{p}");
+        }
+    }
+
     #[test]
     fn standing_matches_ts_step_by_step() {
         let d: Value = serde_json::from_str(include_str!("standing_corpus.json")).unwrap();
@@ -293,7 +307,7 @@ mod tests {
             }
             let sid = s["serverUserId"].as_str().unwrap();
             let st = super::effective_standing(&db, sid, s["grytUserId"].as_str());
-            let got = json!({ "roleId": st.role_id, "roleIds": st.role_ids, "rank": st.rank, "permissions": st.permissions, "isOwner": st.is_owner });
+            let got = json!({ "roleId": st.role_id, "roleIds": st.role_ids, "rank": st.rank, "permissions": as_ts(&st.permissions), "isOwner": st.is_owner });
             assert_eq!(got, s["standing"], "{sid} {:?}", s["grytUserId"]);
         }
     }
@@ -331,7 +345,8 @@ mod tests {
         for p in d["people"].as_array().unwrap() {
             let (sid, gryt) = (p["sid"].as_str(), p["gryt"].as_str());
             let held = super::channel_permissions_by_channel(&db, sid, gryt);
-            assert_eq!(json!(held), p["held"], "{sid:?} held");
+            let as_ts: Vec<_> = held.iter().map(|(id, l)| (id, as_ts(l))).collect();
+            assert_eq!(json!(as_ts), p["held"], "{sid:?} held");
             let keep = super::keeps_empty_folders(&db, sid, gryt);
             assert_eq!(json!(keep), p["keep"], "{sid:?} keep");
             let may: Vec<bool> = asks.iter().map(|a| {
