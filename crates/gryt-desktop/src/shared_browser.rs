@@ -4,6 +4,7 @@ use std::time::{Duration, Instant};
 
 use gpui::{AnyElement, Bounds, Context, Pixels, canvas, div, point, prelude::*, px};
 use gryt_core::channel_browser::{ChannelBrowser, TRACK};
+use gryt_core::lang::tr;
 use gryt_core::session::Command;
 use gryt_core::cursor_look::{self, CursorLook, SHAPES, SIZES, Shape};
 use gryt_core::shared_input::{self as si, Action, Blob, Button, Head, Inbox, Joiner, Outbox};
@@ -306,10 +307,17 @@ pub fn verb(line: &str) -> serde_json::Value {
                 let _ = commands.send(Command::ShareBrowser(words.get(1) == Some(&"on")));
             }
         }
-        Some(word @ ("open" | "join" | "leave" | "close")) => {
+        Some("let") => {
+            if let (Some((_, commands)), Some(user)) = (SERVER.lock().unwrap().as_ref(), words.get(1)) {
+                let _ = commands.send(Command::LetIntoBrowser { user: user.to_string(), on: words.get(2) != Some(&"out") });
+            }
+        }
+        Some(word @ ("choose" | "open" | "join" | "agree" | "leave" | "close")) => {
             let Some((b, commands)) = SERVER.lock().unwrap().clone() else { return json!({ "error": "no browser on this server" }) };
             match word {
-                "open" => start(words.get(1) == Some(&"private"), &commands),
+                "choose" => CHOOSING.store(true, std::sync::atomic::Ordering::Relaxed),
+                "open" => start(words.get(1) == Some(&"private")),
+                "agree" => go_on(&commands),
                 "join" => join(&b),
                 "leave" => watch(&b, false),
                 _ => drop(commands.send(Command::CloseBrowser)),
@@ -322,7 +330,7 @@ pub fn verb(line: &str) -> serde_json::Value {
         Some("cleardata") => act(host, 1, (0, 0), &Action::ClearData),
         Some("look") => set_look(|l| *l = CursorLook::from_json(&serde_json::from_str(line.trim_start().trim_start_matches("look ")).unwrap_or_default())),
         Some("panel") => {
-            *PANEL.lock().unwrap() = words.get(1).map(|w| match *w { "clear" => Panel::Clear, "close" => Panel::Close, _ => Panel::Cursor });
+            *PANEL.lock().unwrap() = words.get(1).map(|w| match *w { "clear" => Panel::Clear, "people" => Panel::People, "close" => Panel::Close, _ => Panel::Cursor });
             crate::wake();
         }
         Some("goto") => {
@@ -356,7 +364,7 @@ pub fn verb(line: &str) -> serde_json::Value {
             "host": host,
             "copied": copied,
             "url": r.pages.get(&host).map(|p| p.url.clone()),
-            "server": SERVER.lock().unwrap().as_ref().map(|(b, _)| json!({ "available": b.available, "channel": b.channel, "live": b.live, "here": b.here })),
+            "server": SERVER.lock().unwrap().as_ref().map(|(b, _)| json!({ "available": b.available, "channel": b.channel, "live": b.live, "here": b.here, "users": b.users, "keptOut": b.kept_out })),
             "tabs": r.pages.get(&host).map(|p| p.tabs.clone()),
             "at": r.pages.get(&host).map(|p| p.at),
             "cursors": r.cursors.iter().map(|(id, c)| json!({ "sender": id, "who": crate::video_receive::user_of(*id), "x": c.at.0, "y": c.at.1, "agoMs": c.heard.elapsed().as_millis() as u64 })).collect::<Vec<_>>(),
@@ -694,7 +702,7 @@ fn cursors(host: u32, underlay: u64, people: HashMap<u32, Person>) -> impl IntoE
                 let k = 1.0 - (-dt / GLIDE).exp();
                 let mut moving = false;
                 let mut drawn = vec![];
-                for (id, c) in r.cursors.iter_mut().filter(|(id, c)| **id != host && c.to == host) {
+                for (id, c) in r.cursors.iter_mut().filter(|(id, c)| **id != host && c.to == host && people.contains_key(id)) {
                     let quiet = now.duration_since(c.heard);
                     if quiet >= GONE_AFTER {
                         continue;
@@ -711,15 +719,14 @@ fn cursors(host: u32, underlay: u64, people: HashMap<u32, Person>) -> impl IntoE
             if moving {
                 window.request_animation_frame();
             }
-            let guest = Person { name: "Guest".into(), worn: None, picture: None };
             drawn
                 .into_iter()
-                .map(|(id, (x, y), look, alpha)| {
+                .filter_map(|(id, (x, y), look, alpha)| {
                     let (dx, dy) = tip_of(look.shape, SIDES[usize::from(look.size.min(2))]);
                     let at = area.origin + point(area.size.width * x - px(dx), area.size.height * y - px(dy));
-                    let mut drawing = pointer(people.get(&id).unwrap_or(&guest), &look).opacity(alpha).into_any_element();
+                    let mut drawing = pointer(people.get(&id)?, &look).opacity(alpha).into_any_element();
                     drawing.prepaint_as_root(at, gpui::size(gpui::AvailableSpace::MinContent, gpui::AvailableSpace::MinContent), window, cx);
-                    drawing
+                    Some(drawing)
                 })
                 .collect::<Vec<_>>()
         },
@@ -748,21 +755,87 @@ pub fn changed(st: &mut crate::Shared, b: ChannelBrowser, commands: &Commands) {
     }
     *SERVER.lock().unwrap() = Some((b.clone(), commands.clone()));
     let owner = b.owner.as_ref().and_then(|o| st.state.members.iter().find(|m| &m.id == o)).map_or("the person who opened it", |m| m.name.as_str());
-    let why = (!b.host.is_empty() && !b.may_use(&st.me)).then(|| format!("Only {owner} can use this browser."));
+    let why = (!b.host.is_empty() && !b.may_use(&st.me)).then(|| format!("Only people {owner} lets in can use this browser."));
     let mut held = NOT_YOURS.lock().unwrap();
     if held.as_ref().map(|(w, _)| w) != why.as_ref() {
         *held = why.and_then(|w| Some((w, Instant::now().checked_sub(ASKED_FOR * 2)?)));
     }
     drop(held);
     let mine = st.in_voice.as_deref().is_some_and(|v| b.is_open_in(v));
-    if mine && b.live && JOIN_WHEN_LIVE.swap(false, Ordering::Relaxed) {
+    if mine && b.here.contains(&st.me) && AGREED_TO_OPEN.swap(false, Ordering::Relaxed) {
+        *AGREED.lock().unwrap() = b.opened;
+    }
+    if mine && b.live && JOIN_WHEN_LIVE.swap(false, Ordering::Relaxed) && *AGREED.lock().unwrap() == b.opened {
         watch(&b, true);
     }
     crate::voice_view::make_room(st, mine && b.here.contains(&st.me));
-    let watching = b.live && crate::share_ui::is_watched(&b.host, TRACK);
+    let mut watching = b.live && crate::share_ui::is_watched(&b.host, TRACK);
+    if watching && !b.may_join(&st.me) {
+        watch(&b, false);
+        watching = false;
+    }
     if mine && b.live && watching != b.here.contains(&st.me) {
         let _ = commands.send(Command::BrowserHere(watching));
     }
+}
+
+// What someone is about to do when they're warned, and the opening they last said yes to.
+#[derive(Clone, Copy, PartialEq)]
+enum Ask {
+    Open { private: bool },
+    Join { opened: i64 },
+}
+
+static ASKING: Mutex<Option<Ask>> = Mutex::new(None);
+static AGREED: Mutex<i64> = Mutex::new(0);
+static AGREED_TO_OPEN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+fn go_on(commands: &Commands) {
+    use std::sync::atomic::Ordering;
+    let Some(ask) = ASKING.lock().unwrap().take() else { return };
+    match ask {
+        Ask::Open { private } => {
+            AGREED_TO_OPEN.store(true, Ordering::Relaxed);
+            JOIN_WHEN_LIVE.store(true, Ordering::Relaxed);
+            let _ = commands.send(Command::OpenBrowser { private });
+        }
+        Ask::Join { opened } => {
+            *AGREED.lock().unwrap() = opened;
+            let b = SERVER.lock().unwrap().as_ref().map(|(b, _)| b.clone());
+            if let Some(b) = b {
+                join(&b);
+            }
+        }
+    }
+}
+
+pub fn warning(view: &crate::Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
+    use crate::theme as t;
+    use gryt_core::channel_browser as cb;
+    let ask = (*ASKING.lock().unwrap())?;
+    let b = &view.browser;
+    let stands = match ask {
+        Ask::Open { .. } => view.in_voice.is_some(),
+        Ask::Join { opened } => b.opened == opened && b.may_join(&view.me) && view.in_voice.as_deref().is_some_and(|v| b.is_open_in(v)),
+    };
+    if !stands {
+        *ASKING.lock().unwrap() = None;
+        return None;
+    }
+    let yes = cx.listener(|this, _, _, cx| {
+        go_on(&this.call_server().1);
+        cx.notify();
+    });
+    let no = cx.listener(|_, _, _, cx| {
+        *ASKING.lock().unwrap() = None;
+        cx.notify();
+    });
+    let mut c = crate::confirm_dialog::Confirm::new("browser-warning", tr(cb::WARNING_TITLE), tr(cb::WARNING_GO_ON), Box::new(yes), Box::new(no));
+    c.tone = crate::ui::Tone::Primary;
+    c.cancel_label = tr(cb::WARNING_LEAVE).into();
+    c.width = 440.0;
+    c.description = Some(div().flex().flex_col().gap_3().text_color(t::rgb(t::TEXT)).children(cb::WARNING.map(|w| div().child(tr(w)))).into_any_element());
+    Some(crate::confirm_dialog::confirm(c))
 }
 
 fn watch(b: &ChannelBrowser, on: bool) {
@@ -771,6 +844,10 @@ fn watch(b: &ChannelBrowser, on: bool) {
 }
 
 fn join(b: &ChannelBrowser) {
+    if *AGREED.lock().unwrap() != b.opened {
+        *ASKING.lock().unwrap() = Some(Ask::Join { opened: b.opened });
+        return;
+    }
     if b.live {
         watch(b, true);
     } else {
@@ -780,10 +857,9 @@ fn join(b: &ChannelBrowser) {
 
 static CHOOSING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
-fn start(private: bool, commands: &Commands) {
+fn start(private: bool) {
     CHOOSING.store(false, std::sync::atomic::Ordering::Relaxed);
-    JOIN_WHEN_LIVE.store(true, std::sync::atomic::Ordering::Relaxed);
-    let _ = commands.send(Command::OpenBrowser { private });
+    *ASKING.lock().unwrap() = Some(Ask::Open { private });
 }
 
 pub fn dialog(view: &crate::Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
@@ -800,6 +876,7 @@ pub fn dialog(view: &crate::Shared, cx: &mut Context<Client>) -> Option<AnyEleme
             .aria_label(title)
             .flex()
             .flex_1()
+            .min_w(px(0.0))
             .flex_col()
             .gap_2()
             .p_4()
@@ -810,8 +887,8 @@ pub fn dialog(view: &crate::Shared, cx: &mut Context<Client>) -> Option<AnyEleme
             .child(icons::icon(icon, 24.0, t::TEXT))
             .child(div().text_size(px(16.0)).font_weight(gpui::FontWeight::BOLD).child(title))
             .children(facts.map(|f| div().text_size(px(t::TEXT_SM)).text_color(t::rgb(t::MUTED)).child(f)))
-            .on_click(cx.listener(move |this, _, _, cx| {
-                start(private, &this.call_server().1);
+            .on_click(cx.listener(move |_, _, _, cx| {
+                start(private);
                 cx.notify();
             }))
     };
@@ -851,12 +928,12 @@ pub fn dialog(view: &crate::Shared, cx: &mut Context<Client>) -> Option<AnyEleme
 
 const PRIVATE: [&str; 3] = [
     "Your own tabs and sign-ins, saved on this server. Whoever runs the server can get to them.",
-    "Only you can use it, unless you let others.",
-    "Everyone in the channel can see the page.",
+    "Only you can use it until you let someone in.",
+    "People in the channel can join and watch.",
 ];
 const PUBLIC: [&str; 3] = [
-    "Starts empty. Everyone in the channel can use it.",
-    "If someone signs in to a site, everyone here can use that account until the browser closes.",
+    "Starts empty. Everyone who joins can use it.",
+    "If someone signs in to a site, everyone in the browser can use that account until it closes.",
     "Everything in it is deleted when everyone leaves.",
 ];
 
@@ -871,6 +948,9 @@ pub fn call_button(view: &crate::Shared, small: bool, cx: &mut Context<Client>) 
     let b = view.browser.clone();
     let open = view.in_voice.as_deref().is_some_and(|v| b.is_open_in(v));
     if !open && !(b.available && ["open_private_browser", "open_public_browser"].iter().any(|p| view.may_in_call(p))) {
+        return None;
+    }
+    if open && !b.may_join(&view.me) {
         return None;
     }
     let inside = open && b.live && crate::share_ui::is_watched(&b.host, TRACK);
@@ -904,9 +984,10 @@ fn faces(people: &[Person], side: f32, rim: u32) -> gpui::Div {
 }
 
 // Gryt's own surface with the faces of everyone inside, where a member's share wears that member's colour.
-pub fn door(b: &ChannelBrowser, owner: Option<&str>, people: Vec<Person>, can_join: bool, small: bool, cx: &mut Context<Client>) -> gpui::Div {
+pub fn door(b: &ChannelBrowser, owner: Option<&str>, people: Vec<Person>, kept_out: bool, can_join: bool, small: bool, cx: &mut Context<Client>) -> gpui::Div {
     use crate::{icons, theme as t, ui};
     let who = match people.as_slice() {
+        _ if kept_out => tr("You can't join browsers here.").to_string(),
         [] if owner.is_some() => "Nobody is watching".to_string(),
         [] => "Open to everyone here".to_string(),
         [a] => format!("{} is here", a.name),
@@ -921,8 +1002,8 @@ pub fn door(b: &ChannelBrowser, owner: Option<&str>, people: Vec<Person>, can_jo
     base.child(icons::icon(icons::GLOBE_BOLD, 32.0, t::TEXT))
         .child(div().text_size(px(t::TEXT_SM)).font_weight(gpui::FontWeight::BOLD).text_color(t::rgb(t::TEXT)).child(owner.map_or("Public browser".to_string(), |o| format!("{o}\u{2019}s browser"))))
         .when(!people.is_empty(), |d| d.child(faces(&people, 24.0, t::SURFACE_RAISED)))
-        .child(div().max_w_full().px_2().truncate().text_size(px(t::TEXT_XS)).text_color(t::rgb(t::MUTED)).child(if b.live { who } else { "Starting\u{2026}".into() }))
-        .when(can_join && b.live, |d| {
+        .child(div().max_w_full().px_2().text_center().when(!kept_out, |d| d.truncate()).text_size(px(t::TEXT_XS)).text_color(t::rgb(t::MUTED)).child(if b.live { who } else { "Starting\u{2026}".into() }))
+        .when(can_join && !kept_out && b.live, |d| {
             d.child(ui::button("browser-join", ui::Tone::Primary, ui::Size::Small).child("Join").on_release(cx.listener(move |_, _, _, cx| {
                 join(&b);
                 cx.notify();
@@ -954,6 +1035,7 @@ enum Panel {
     Cursor,
     Clear,
     Close,
+    People,
 }
 
 static PANEL: Mutex<Option<Panel>> = Mutex::new(None);
@@ -1160,12 +1242,71 @@ fn clear_panel(host: u32, track: u8, cx: &mut Context<Client>) -> AnyElement {
         .into_any_element()
 }
 
+fn people_panel(role: &Role, cx: &mut Context<Client>) -> AnyElement {
+    use crate::{theme as t, ui};
+    let row = |face: Option<AnyElement>, name: String, end: AnyElement| {
+        div()
+            .flex()
+            .items_center()
+            .gap_2()
+            .min_h(px(36.0))
+            .text_size(px(t::TEXT_SM))
+            .children(face)
+            .child(div().flex_1().min_w(px(0.0)).truncate().child(name))
+            .child(div().flex_none().child(end))
+    };
+    let switch = |id: gpui::ElementId, on: bool, command: Command, cx: &mut Context<Client>| {
+        ui::switch(id, on)
+            .cursor_pointer()
+            .on_click(cx.listener(move |this, _, _, cx| {
+                let _ = this.call_server().1.send(command.clone());
+                cx.notify();
+            }))
+            .into_any_element()
+    };
+    let everyone = switch("browser-everyone".into(), role.everyone, Command::ShareBrowser(!role.everyone), cx);
+    let people: Vec<AnyElement> = role
+        .others
+        .iter()
+        .map(|o| {
+            let face = ui::avatar_for(&o.who.name, o.who.worn.as_deref(), o.who.picture.clone(), 24.0).into_any_element();
+            let end = if o.kept_out {
+                div().text_size(px(t::TEXT_XS)).text_color(t::rgb(t::MUTED)).child(tr("Can't join browsers")).into_any_element()
+            } else {
+                switch(gpui::ElementId::Name(format!("browser-let-{}", o.id).into()), o.uses, Command::LetIntoBrowser { user: o.id.clone(), on: !o.uses }, cx)
+            };
+            row(Some(face), o.who.name.clone(), end).into_any_element()
+        })
+        .collect();
+    ui::popover("browser-people")
+        .w(px(300.0))
+        .occlude()
+        .on_mouse_down_out(cx.listener(|_, _, _, cx| {
+            *PANEL.lock().unwrap() = None;
+            cx.notify();
+        }))
+        .child(ui::popover_title(tr("Who can use it")))
+        .child(div().mt_2().child(row(None, tr("Everyone here").into(), everyone)))
+        .when(people.is_empty(), |d| d.child(ui::popover_description(tr("You're the only one in the call."))))
+        .child(div().id("browser-people-list").max_h(px(260.0)).overflow_y_scroll().children(people))
+        .into_any_element()
+}
+
+// Someone else in the call, for the owner of a private browser to let in or take out.
+pub struct Other {
+    pub id: String,
+    pub who: Person,
+    pub uses: bool,
+    pub kept_out: bool,
+}
+
 // What the one looking at it may do with the browser itself.
 pub struct Role {
     pub private: bool,
     pub mine: bool,
     pub everyone: bool,
     pub may_close: bool,
+    pub others: Vec<Other>,
 }
 
 pub fn bar(host: u32, track: u8, me: Person, here: Vec<Person>, role: Role, cx: &mut Context<Client>) -> AnyElement {
@@ -1197,6 +1338,7 @@ pub fn bar(host: u32, track: u8, me: Person, here: Vec<Person>, role: Role, cx: 
         Panel::Cursor => cursor_panel(&me, cx),
         Panel::Clear => clear_panel(host, track, cx),
         Panel::Close => close_panel(role.private, cx),
+        Panel::People => people_panel(&role, cx),
     });
     let tabs = strip(host, track, &page, handle.clone());
     div()
@@ -1219,21 +1361,7 @@ pub fn bar(host: u32, track: u8, me: Person, here: Vec<Person>, role: Role, cx: 
                 .child(div().flex_1().min_w(px(120.0)).child(field.clone()))
                 .child(open("browser-look", icons::PALETTE_FILL, "Your cursor", Panel::Cursor, cx))
                 .children((role.mine || !role.private).then(|| open("browser-clear-data", icons::TRASH_SIMPLE_BOLD, "Clear browsing data", Panel::Clear, cx)))
-                .children(role.mine.then(|| {
-                    let on = role.everyone;
-                    div()
-                        .flex()
-                        .flex_none()
-                        .items_center()
-                        .gap_2()
-                        .px_2()
-                        .text_size(px(crate::theme::TEXT_SM))
-                        .child("Others can use it")
-                        .child(crate::ui::switch("browser-share", on).cursor_pointer().on_click(cx.listener(move |this, _, _, cx| {
-                            let _ = this.call_server().1.send(Command::ShareBrowser(!on));
-                            cx.notify();
-                        })))
-                }))
+                .children(role.mine.then(|| open("browser-people-open", icons::USERS_THREE_FILL, tr("Who can use it"), Panel::People, cx)))
                 .children((role.mine || !role.private && role.may_close).then(|| open("browser-close-all", icons::X_BOLD, "Close the browser", Panel::Close, cx))),
         )
         .children(panel.map(|p| gpui::deferred(div().absolute().right_0().top_full().child(p)).with_priority(2)))

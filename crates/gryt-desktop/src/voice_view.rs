@@ -428,12 +428,18 @@ pub fn focus_browser(on: bool) {
 fn browser_door(view: &Shared, w: f32, h: f32, cx: &mut Context<Client>) -> AnyElement {
     let can_join = view.in_voice.as_deref().is_some_and(|v| view.browser.is_open_in(v));
     let radius = px(voice_layout::tile_radius(h));
-    div().flex_none().w(px(w)).h(px(h)).rounded(radius).overflow_hidden().border_1().border_color(rgb(t::NEUTRAL_6)).child(crate::shared_browser::door(&view.browser, browser_owner(view), browser_people(view), can_join, h < 150.0, cx)).into_any_element()
+    div().flex_none().w(px(w)).h(px(h)).rounded(radius).overflow_hidden().border_1().border_color(rgb(t::NEUTRAL_6)).child(crate::shared_browser::door(&view.browser, browser_owner(view), browser_people(view), !view.browser.may_join(&view.me), can_join, h < 150.0, cx)).into_any_element()
 }
 
 fn browser_owner(view: &Shared) -> Option<&str> {
     let owner = view.browser.owner.as_ref()?;
     Some(view.members.iter().find(|m| &m.id == owner).map_or("Someone", |m| m.name.as_str()))
+}
+
+fn browser_others(view: &Shared, here: &[Tile]) -> Vec<crate::shared_browser::Other> {
+    let b = &view.browser;
+    let others = here.iter().filter(|t| t.id != view.me && t.id != b.host).filter_map(|t| view.members.iter().find(|m| m.id == t.id));
+    others.map(|m| crate::shared_browser::Other { id: m.id.clone(), who: person(view, m), uses: b.may_use(&m.id), kept_out: !b.may_join(&m.id) }).collect()
 }
 
 fn browser_people(view: &Shared) -> Vec<crate::shared_browser::Person> {
@@ -956,7 +962,7 @@ fn focused(view: &Shared, here: &[Tile], shares: &[ShareTile], f: Focus, padding
         }))
         .children(underlay.map(|id| crate::video_presenter::video_tile(id, if on { 0.0 } else { t::radius_md() })))
         .children(browser.zip(underlay).map(|((host, track), id)| {
-            let people = view.members.iter().filter_map(|m| Some((crate::video_receive::sender_of(&m.id)?, person(view, m)))).collect();
+            let people = view.members.iter().filter(|m| view.browser.may_use(&m.id)).filter_map(|m| Some((crate::video_receive::sender_of(&m.id)?, person(view, m)))).collect();
             crate::shared_browser::surface(crate::shared_browser::Page { host, track, underlay: id }, people, (view.http_base(), view.token.clone()), cx)
         }))
         .child(
@@ -1063,7 +1069,7 @@ fn focused(view: &Shared, here: &[Tile], shares: &[ShareTile], f: Focus, padding
         .pb(px(controls))
         .children(browser.map(|(host, track)| {
             let me = view.members.iter().find(|m| m.id == view.me).map_or_else(|| crate::shared_browser::Person { name: "You".into(), worn: None, picture: None }, |m| person(view, m));
-            let role = crate::shared_browser::Role { private: view.browser.owner.is_some(), mine: view.browser.owner.as_deref() == Some(view.me.as_str()), everyone: view.browser.everyone, may_close: view.may_in_call("open_public_browser") };
+            let role = crate::shared_browser::Role { private: view.browser.owner.is_some(), mine: view.browser.owner.as_deref() == Some(view.me.as_str()), everyone: view.browser.everyone, may_close: view.browser.may_use(&view.me), others: browser_others(view, here) };
             crate::shared_browser::bar(host, track, me, browser_people(view), role, cx)
         }))
         .child(main)
