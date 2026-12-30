@@ -282,7 +282,13 @@ impl RateControl {
         if queued || viewer_loss > OUTAGE_LOSS {
             let went = if rate > 0.0 { rate } else { self.target };
             let deeper = if !self.bad && viewer_loss > HEAVY_LOSS { 1.0 - viewer_loss / 2.0 } else { 1.0 };
-            let from = if received > 0.0 { self.target.min(went).min(received) } else { self.target.min(went) };
+            // A quiet picture sends next to nothing, so its rate says nothing about what the link carries.
+            let quiet = rate < self.target * UNCAPPED_SHARE && viewer_loss <= LOSS_LIMIT && delay < QUEUE_DELAY_MS;
+            let from = match received {
+                _ if quiet => self.target,
+                r if r > 0.0 => self.target.min(went).min(r),
+                _ => self.target.min(went),
+            };
             let drain = 1.0 - (delay / 1000.0).min(0.5);
             self.target = self.min.max(from * BACK_OFF * deeper * drain);
             self.ceiling = Some(self.ceiling.filter(|_| at < self.hold_until).map_or(from, |c| c.max(from)));
@@ -329,6 +335,17 @@ mod tests {
     }
 
     use super::*;
+
+    #[test]
+    fn a_short_delay_on_a_quiet_share_does_not_cut_to_what_it_sent() {
+        let quiet = |delay| {
+            let mut c = RateControl::new(40e6, MIN_BITRATE, 40e6);
+            c.update(0.0, 0, None);
+            c.update(250.0, 3_000, Some((0.0, delay, 100_000.0)))
+        };
+        assert!(quiet(32.0) > 30e6, "{}", quiet(32.0));
+        assert_eq!(quiet(QUEUE_DELAY_MS), MIN_BITRATE, "a real queue still cuts to what went through");
+    }
 
     #[test]
     fn a_tally_gives_resends_and_queueing_once_a_second() {

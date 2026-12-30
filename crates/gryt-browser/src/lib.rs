@@ -1,0 +1,40 @@
+pub mod compositor;
+pub mod control;
+pub mod devtools;
+pub mod launch;
+pub mod nv12;
+pub mod shelf;
+pub mod wire;
+
+use std::path::PathBuf;
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Gpu {
+    Auto,
+    Off,
+    Node(PathBuf),
+}
+
+#[derive(Debug, Clone)]
+pub struct Opening {
+    pub exe: String,
+    pub profile: PathBuf,
+    pub url: String,
+    pub size: (u32, u32),
+    pub fps: u32,
+    pub gpu: Gpu,
+    pub mute: bool,
+    pub extra: Vec<String>,
+    // Without a GPU, keep to what a processor manages.
+    pub capped: bool,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct Stats {
+    pub drawn: u64,
+    pub skipped: u64,
+    pub sent: u64,
+    pub bytes: u64,
+    pub encode_us: u64,
+    pub drawn_to_sent_us: u64,
+}
