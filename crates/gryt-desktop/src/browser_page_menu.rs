@@ -1,3 +1,5 @@
+use gryt_core::lang::tr;
+use gryt_core::trf;
 use std::sync::Mutex;
 
 use gpui::{AnyElement, ClipboardItem, Context, CursorStyle, Pixels, Point, div, prelude::*, px};
@@ -98,18 +100,18 @@ pub fn menu(page: Page, site: (String, String), cx: &mut Context<Client>) -> Opt
 fn row(pick: Pick, u: &Under, page: Page, site: &(String, String), cx: &mut Context<Client>) -> AnyElement {
     let short = |s: &str| if s.chars().count() > 24 { format!("{}\u{2026}", s.chars().take(24).collect::<String>()) } else { s.to_string() };
     let (id, icon, label) = match pick {
-        Pick::OpenLink => ("page-open-link", icons::ARROW_SQUARE_OUT_FILL, "Open link in new tab".to_string()),
-        Pick::CopyLink => ("page-copy-link", icons::LINK_FILL, "Copy link address".into()),
-        Pick::OpenImage => ("page-open-image", icons::IMAGE_FILL, "Open image in new tab".into()),
-        Pick::CopyImage => ("page-copy-image", icons::COPY_FILL, "Copy image address".into()),
-        Pick::Cut => ("page-cut", icons::SCISSORS_FILL, "Cut".into()),
-        Pick::Copy => ("page-copy", icons::COPY_FILL, "Copy".into()),
-        Pick::Paste => ("page-paste", icons::CLIPBOARD_TEXT_FILL, "Paste".into()),
-        Pick::SelectAll => ("page-select-all", icons::SELECTION_ALL_FILL, "Select all".into()),
-        Pick::Search => ("page-search", icons::MAGNIFYING_GLASS_BOLD, format!("Search Google for \u{201c}{}\u{201d}", short(&u.text))),
-        Pick::Back => ("page-back", icons::CARET_LEFT_BOLD, "Back".into()),
-        Pick::Forward => ("page-forward", icons::CARET_RIGHT_BOLD, "Forward".into()),
-        Pick::Reload => ("page-reload", icons::ARROWS_CLOCKWISE_BOLD, "Reload".into()),
+        Pick::OpenLink => ("page-open-link", icons::ARROW_SQUARE_OUT_FILL, tr("Open link in new tab").to_string()),
+        Pick::CopyLink => ("page-copy-link", icons::LINK_FILL, tr("Copy link address").into()),
+        Pick::OpenImage => ("page-open-image", icons::IMAGE_FILL, tr("Open image in new tab").into()),
+        Pick::CopyImage => ("page-copy-image", icons::COPY_FILL, tr("Copy image address").into()),
+        Pick::Cut => ("page-cut", icons::SCISSORS_FILL, tr("Cut").into()),
+        Pick::Copy => ("page-copy", icons::COPY_FILL, tr("Copy").into()),
+        Pick::Paste => ("page-paste", icons::CLIPBOARD_TEXT_FILL, tr("Paste").into()),
+        Pick::SelectAll => ("page-select-all", icons::SELECTION_ALL_FILL, tr("Select all").into()),
+        Pick::Search => ("page-search", icons::MAGNIFYING_GLASS_BOLD, trf!("Search Google for \u{201c}{text}\u{201d}", text = short(&u.text))),
+        Pick::Back => ("page-back", icons::CARET_LEFT_BOLD, tr("Back").into()),
+        Pick::Forward => ("page-forward", icons::CARET_RIGHT_BOLD, tr("Forward").into()),
+        Pick::Reload => ("page-reload", icons::ARROWS_CLOCKWISE_BOLD, tr("Reload").into()),
     };
     let (u, site) = (u.clone(), site.clone());
     menu_item(id, icon, label, t::TEXT, move |_, _, cx| {

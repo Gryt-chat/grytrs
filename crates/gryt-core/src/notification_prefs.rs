@@ -1,3 +1,5 @@
+use crate::trf;
+use crate::trn;
 use crate::lang::{Msg, msg, tr};
 use std::collections::BTreeMap;
 
@@ -220,7 +222,7 @@ pub fn stored_json(p: &Prefs) -> String {
 pub const TITLE: Msg = msg("Notifications");
 pub const LEVEL_TITLE: Msg = msg("Notification level");
 pub const LEVEL_TEXT: Msg = msg("Applies to every server. It can only quieten one, never make one louder \u{2014} a server you have already muted stays muted.");
-pub const GLOBAL_LEVELS: &[(&str, Level)] = &[("Everything", Level::All), ("Only mentions", Level::Mentions), ("Nothing", Level::None)];
+pub const GLOBAL_LEVELS: &[(Msg, Level)] = &[(msg("Everything"), Level::All), (msg("Only mentions"), Level::Mentions), (msg("Nothing"), Level::None)];
 pub const PER_SERVER_TITLE: Msg = msg("Per server");
 pub const PER_SERVER_TEXT: Msg = msg("How loud each server is on its own. Set from the right-click menu too \u{2014} this is the same setting, in one place.");
 pub const NO_SERVERS: Msg = msg("No servers yet. Join one and it will show up here.");
@@ -244,21 +246,20 @@ pub fn notification_body(plain: &str, attachments: usize) -> String {
     }
     match attachments {
         0 => tr("Sent a message").into(),
-        1 => tr("Sent an attachment").into(),
-        n => format!("Sent {n} attachments"),
+        n => trn!(n, "Sent an attachment", "Sent {count} attachments"),
     }
 }
-pub const CHOICES: &[(&str, Option<Level>)] = &[("Default", None), ("Everything", Some(Level::All)), ("Only mentions", Some(Level::Mentions)), ("Nothing", Some(Level::None))];
+pub const CHOICES: &[(Msg, Option<Level>)] = &[(msg("Default"), None), (msg("Everything"), Some(Level::All)), (msg("Only mentions"), Some(Level::Mentions)), (msg("Nothing"), Some(Level::None))];
 
 pub fn choice_label(level: Option<Level>) -> &'static str {
-    CHOICES.iter().find(|(_, l)| *l == level).map(|(n, _)| *n).unwrap_or(tr("Default"))
+    tr(CHOICES.iter().find(|(_, l)| *l == level).map_or(msg("Default"), |(n, _)| *n))
 }
 
 pub fn level_words(level: Level) -> &'static str {
     match level {
-        Level::All => "everything",
-        Level::Mentions => "only mentions",
-        Level::None => "nothing",
+        Level::All => tr("everything"),
+        Level::Mentions => tr("only mentions"),
+        Level::None => tr("nothing"),
     }
 }
 
@@ -267,7 +268,7 @@ pub fn menu_choices(inherited: Level) -> Vec<(String, Option<Level>)> {
         (tr("Everything").into(), Some(Level::All)),
         (tr("Only mentions").into(), Some(Level::Mentions)),
         (tr("Nothing").into(), Some(Level::None)),
-        (format!("Default ({})", level_words(inherited)), None),
+        (trf!("Default ({choice})", choice = level_words(inherited)), None),
     ]
 }
 

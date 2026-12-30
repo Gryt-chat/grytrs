@@ -32,7 +32,8 @@ pub const WELCOME_TITLE: Msg = msg("Welcome to Gryt");
 pub const WELCOME_BODY: Msg = msg("Glad you’re here. Got an invite from a friend? Paste it below. Or start a server of your own.");
 pub const WELCOME_JOIN: Msg = msg("Join with an invite");
 pub const WELCOME_OR: Msg = msg("or start your own");
-pub const WELCOME_NO_HOST: (&str, &str, &str) = ("Or run one on your own computer with the ", "desktop app", ".");
+pub const WELCOME_NO_HOST: Msg = msg("Or run one on your own computer with the {app}.");
+pub const DESKTOP_APP: Msg = msg("desktop app");
 pub const CLOUD_HINT: Msg = msg("Your own server, always online. We run it for you.");
 pub const SOON: Msg = msg("Soon");
 pub const DOWNLOAD_URL: &str = "https://gryt.chat/download";
@@ -45,7 +46,7 @@ pub const PREFS_SWITCH: Msg = msg("Offer it when adding a server");
 
 pub fn official_line(host: &str, members: Option<&str>, answered_with_info: bool) -> String {
     match (answered_with_info, members) {
-        (true, Some(m)) => format!("Run by us. {}.", members_line(m)),
+        (true, Some(m)) => if m == "1" { trf!("Run by us. {members} member.", members = m) } else { trf!("Run by us. {members} members.", members = m) },
         _ => trf!("Run by us. {host}", host),
     }
 }
@@ -148,13 +149,13 @@ pub fn describe_join_error(error: &str, message: Option<&str>) -> (Refused, Stri
         "invite_rate_limited" | "rate_limited" => (Refused::Error, or(tr("Too many attempts. Please wait and try again."))),
         "connect_error" => (Refused::Error, or(tr("Could not connect to the server. Check the address and your network."))),
         "timeout" => (Refused::Error, or(tr("Connection timed out. The server may be down or unreachable."))),
-        other => (Refused::Error, message.filter(|m| !m.is_empty()).map(str::to_string).unwrap_or_else(|| trf!("Failed to join server: {other}", other))),
+        other => (Refused::Error, message.filter(|m| !m.is_empty()).map(str::to_string).unwrap_or_else(|| trf!("Failed to join server: {why}", why = other))),
     }
 }
 
 pub fn wrong_host_message(claimed: Option<&str>, dialled: &str) -> String {
     let claimed = claimed.unwrap_or("undefined");
-    trf!("This server identified itself as \"{claimed}\" but you connected to \"{dialled}\". Not signing in.", claimed, dialled)
+    trf!("This server identified itself as \"{identity}\" but you connected to \"{address}\". Not signing in.", identity = claimed, address = dialled)
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -201,7 +202,7 @@ pub fn account_chip(lookup: Option<&Lookup>) -> Option<(&'static str, bool)> {
 }
 
 pub fn members_line(members: &str) -> String {
-    format!("{members} {}", if members == "1" { "member" } else { "members" })
+    if members == "1" { trf!("{members} member", members) } else { trf!("{members} members", members) }
 }
 
 #[cfg(test)]

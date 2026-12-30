@@ -1,3 +1,4 @@
+use crate::lang::{Msg, msg};
 use serde_json::{json, Value};
 
 use crate::card_pattern::{self, Draw};
@@ -12,7 +13,7 @@ pub enum Owl {
 }
 
 impl Owl {
-    pub const ALL: [(Owl, &'static str); 3] = [(Owl::Solid, "Solid"), (Owl::Outline, "Outline"), (Owl::Glass, "Glass")];
+    pub const ALL: [(Owl, Msg); 3] = [(Owl::Solid, msg("Solid")), (Owl::Outline, msg("Outline")), (Owl::Glass, msg("Glass"))];
 
     fn key(self) -> &'static str {
         match self {
@@ -49,19 +50,19 @@ pub struct Spec {
     pub corners: f64,
 }
 
-pub const STYLES: [(&str, &str); 8] = [
-    ("flat", "Flat"),
-    ("night", "Night"),
-    ("light", "Light"),
-    ("gradient", "Gradient"),
-    ("inverse", "Inverse"),
-    ("outline", "Outline"),
-    ("sunset", "Sunset"),
-    ("glass", "Glass"),
+pub const STYLES: [(&str, Msg); 8] = [
+    ("flat", msg("Flat")),
+    ("night", msg("Night")),
+    ("light", msg("Light")),
+    ("gradient", msg("Gradient")),
+    ("inverse", msg("Inverse")),
+    ("outline", msg("Outline")),
+    ("sunset", msg("Sunset")),
+    ("glass", msg("Glass")),
 ];
 
-pub const SWATCHES: [(&str, &str); 6] =
-    [("tile0", "Background top"), ("tile1", "Background bottom"), ("body", "Owl"), ("face", "Face"), ("wing", "Wings"), ("eye", "Eyes")];
+pub const SWATCHES: [(&str, Msg); 6] =
+    [("tile0", msg("Background top")), ("tile1", msg("Background bottom")), ("body", msg("Owl")), ("face", msg("Face")), ("wing", msg("Wings")), ("eye", msg("Eyes"))];
 
 fn rgb(hex: &str) -> [f64; 3] {
     let h = hex.trim_start_matches('#');

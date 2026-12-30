@@ -1,3 +1,4 @@
+use crate::trn;
 use crate::lang::{Msg, msg};
 use crate::trf;
 
@@ -23,20 +24,17 @@ pub fn call_countdown(seconds_alone: i64, alone_seconds: i64) -> Countdown {
 }
 
 pub fn alone_line(seconds_left: i64) -> String {
-    trf!("You\u{2019}re the only one here. Ending the call in {seconds_left}s.", seconds_left)
+    trf!("You\u{2019}re the only one here. Ending the call in {seconds}s.", seconds = seconds_left)
 }
 
 pub const STAY_LABEL: Msg = msg("Stay in the call");
 
 pub fn people_line(n: usize) -> String {
-    format!("{n} {}", if n == 1 { "person" } else { "people" })
+    trn!(n, "{count} person", "{count} people")
 }
 
-pub fn overflow_lines(hidden: usize) -> (String, &'static str) {
-    (
-        format!("+{hidden}"),
-        if hidden == 1 { "other" } else { "others" },
-    )
+pub fn overflow_lines(hidden: usize) -> (String, String) {
+    (format!("+{hidden}"), trn!(hidden, "other", "others"))
 }
 
 pub fn peers_in_channel(roster: &crate::held_presence::Roster, channel: &str, me: &str) -> std::collections::BTreeSet<String> {
@@ -126,8 +124,8 @@ mod tests {
         assert_eq!(people_line(1), "1 person");
         assert_eq!(people_line(0), "0 people");
         assert_eq!(people_line(4), "4 people");
-        assert_eq!(overflow_lines(1), ("+1".into(), "other"));
-        assert_eq!(overflow_lines(7), ("+7".into(), "others"));
+        assert_eq!(overflow_lines(1), ("+1".into(), "other".into()));
+        assert_eq!(overflow_lines(7), ("+7".into(), "others".into()));
         assert!(alone_line(12).ends_with("in 12s."));
     }
 }

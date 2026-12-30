@@ -77,7 +77,7 @@ pub struct Spec {
     pub file: &'static str,
     pub stored_default: f64,
     pub reset_to: u32,
-    pub presets: Option<&'static [(&'static str, &'static str)]>,
+    pub presets: Option<&'static [(&'static str, gryt_core::lang::Msg)]>,
     builtin: fn(&str) -> &'static [u8],
 }
 

@@ -1,3 +1,4 @@
+use gryt_core::trf;
 use gryt_core::lang::tr;
 use gpui::{div, prelude::*, px, AnyElement, Context};
 use crate::ui::Release;
@@ -262,7 +263,7 @@ pub fn toast_request(st: &mut Shared, server_user_id: &str, nickname: &str, now:
         ask: fb::Ask::default(),
     };
     toasted(|all| all.insert(id.clone(), shown));
-    let mut toast = crate::toasts::line(&id, format!("{name} {}", tr(fb::WANTS)), crate::toasts::Tone::Plain, now);
+    let mut toast = crate::toasts::line(&id, trf!(fb::WANTS, name), crate::toasts::Tone::Plain, now);
     toast.until = until;
     toast.action = Some((tr(fb::ACCEPT).into(), crate::toasts::Action::OpenFriendRequest { host, server_user_id: server_user_id.to_string() }));
     crate::toasts::push(st, toast);
@@ -293,7 +294,7 @@ fn answer_toast(c: &mut Client, id: &str, action: &str) {
     let now = crate::now_ms();
     let bad = |c: &Client, key: &str, text: String| crate::toasts::push(&mut c.shared.lock().expect("ui state"), crate::toasts::line(key, text, crate::toasts::Tone::Bad, now));
     let Some(still) = waiting(&shown.host, &shown.server_user_id) else {
-        return bad(c, "friend:offline", fb::offline(&shown.server, action));
+        return bad(c, "friend:offline", fb::offline(&shown.server, action == "accept"));
     };
     if shown.ask.busy(still) {
         return bad(c, "friend:busy", tr(fb::STILL_WAITING).into());
@@ -314,6 +315,8 @@ pub fn toast_card(toast: &crate::toasts::Toast, cx: &mut Context<Client>) -> Opt
     let icon = crate::server_icon_image(&shown.host, shown.secure, shown.icon.as_deref()).unwrap_or_else(|| crate::owls::for_server(&shown.server));
     let ellipsis = |d: gpui::Div| d.overflow_hidden().text_ellipsis().whitespace_nowrap();
     let (open_id, open) = (toast.id.clone(), toast.action.clone());
+    let (text, at) = gryt_core::spans!(if friend_now { fb::FRIEND_NOW } else { fb::WANTS }, name = shown.name);
+    let words = |s: &str| (!s.trim().is_empty()).then(|| div().flex_none().text_color(rgb(t::MUTED)).child(s.trim().to_string()));
     let who = div()
         .id(gpui::SharedString::from(format!("friend-toast-open-{}", toast.id)))
         .flex()
@@ -338,8 +341,9 @@ pub fn toast_card(toast: &crate::toasts::Toast, cx: &mut Context<Client>) -> Opt
                         .gap_3()
                         .text_size(px(t::TEXT_SM))
                         .line_height(px(20.0))
+                        .children(words(&text[..at[0].start]))
                         .child(ellipsis(div().min_w(px(0.0))).font_family(t::font_body_semibold()).font_weight(gpui::FontWeight::SEMIBOLD).child(shown.name.clone()))
-                        .child(div().flex_none().text_color(rgb(t::MUTED)).child(if friend_now { tr(fb::FRIEND_NOW) } else { tr(fb::WANTS) })),
+                        .children(words(&text[at[0].end..])),
                 )
                 .child(
                     div()

@@ -1,3 +1,4 @@
+use gryt_core::trf;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -186,7 +187,7 @@ fn set_status(state: HostState, holder: Option<Holder>) {
     }
     *s = (state, holder.clone());
     drop(s);
-    let note = format!("connection: {}{}", state.word(), holder.map(|h| format!(", held by {}", h.name)).unwrap_or_default());
+    let note = holder.map_or_else(|| trf!("connection: {state}", state = state.word()), |h| trf!("connection: {state}, held by {app}", state = state.word(), app = h.name));
     with_board(|b| {
         let reset = (state != HostState::Holding).then(|| b.reset(now_ms())).flatten();
         b.note(&note, now_ms());

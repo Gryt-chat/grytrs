@@ -1,3 +1,4 @@
+use crate::trn;
 use crate::lang::tr;
 use crate::trf;
 use serde::{Deserialize, Serialize};
@@ -110,14 +111,6 @@ pub fn options(templates: &[(String, Option<String>)]) -> Vec<(String, String)> 
     out
 }
 
-fn listed(names: &[String]) -> String {
-    match names.len() {
-        0 => String::new(),
-        1 => names[0].clone(),
-        n => format!("{} and {}", names[..n - 1].join(", "), names[n - 1]),
-    }
-}
-
 fn hidden_and_others(rules: &[Rule], role_names: &[(String, String)]) -> (Vec<String>, usize) {
     let name_of = |id: &str| -> String {
         role_names
@@ -135,27 +128,19 @@ fn hidden_and_others(rules: &[Rule], role_names: &[(String, String)]) -> (Vec<St
     (hidden, others)
 }
 
-fn plural(n: usize) -> &'static str {
-    if n == 1 { "" } else { "s" }
-}
-
 pub fn describe_rules(rules: &[Rule], role_names: &[(String, String)]) -> String {
     if rules.is_empty() {
         return tr("Everyone on the server can see and use this channel.").into();
     }
     let (hidden, others) = hidden_and_others(rules, role_names);
     if hidden.is_empty() {
-        return format!(
-            "{others} change{} to what roles can do here.",
-            plural(others)
-        );
+        return trn!(others, "{count} change to what roles can do here.", "{count} changes to what roles can do here.");
     }
-    let rest = if others > 0 {
-        format!(", and {others} other change{}", plural(others))
-    } else {
-        String::new()
-    };
-    format!("{} will not see this channel at all{rest}.", listed(&hidden))
+    let roles = crate::lang::list(&hidden);
+    if others == 0 {
+        return trf!("{roles} will not see this channel at all.", roles);
+    }
+    trn!(others, "{roles} will not see this channel at all, and {count} other change.", "{roles} will not see this channel at all, and {count} other changes.", roles)
 }
 
 pub fn describe_folder_rules(rules: &[Rule], role_names: &[(String, String)]) -> String {
@@ -164,31 +149,27 @@ pub fn describe_folder_rules(rules: &[Rule], role_names: &[(String, String)]) ->
     }
     let (hidden, others) = hidden_and_others(rules, role_names);
     if hidden.is_empty() {
-        return format!(
-            "{others} change{} to what roles can do in this folder's channels.",
-            plural(others)
-        );
+        return trn!(others, "{count} change to what roles can do in this folder's channels.", "{count} changes to what roles can do in this folder's channels.");
     }
-    let rest = if others > 0 {
-        format!(", and {others} other change{}", plural(others))
-    } else {
-        String::new()
-    };
-    format!(
-        "{} won't see this folder or anything in it{rest}.",
-        listed(&hidden)
-    )
+    let roles = crate::lang::list(&hidden);
+    if others == 0 {
+        return trf!("{roles} won't see this folder or anything in it.", roles);
+    }
+    trn!(others, "{roles} won't see this folder or anything in it, and {count} other change.", "{roles} won't see this folder or anything in it, and {count} other changes.", roles)
 }
 
 pub fn folder_phrase(name: Option<&str>) -> String {
     match name.filter(|n| !n.is_empty()) {
         Some(name) => trf!("the {name} folder", name),
-        None => "its folder".to_string(),
+        None => tr("its folder").to_string(),
     }
 }
 
 pub fn folder_follow_note(name: Option<&str>) -> String {
-    format!("Has its own permissions instead of {}'s.", folder_phrase(name))
+    match name.filter(|n| !n.is_empty()) {
+        Some(folder) => trf!("Has its own permissions instead of the {folder} folder's.", folder),
+        None => tr("Has its own permissions instead of its folder's.").into(),
+    }
 }
 
 pub fn follow_folder_label(name: Option<&str>) -> String {
@@ -223,7 +204,7 @@ pub fn following_folder_description(
     };
     let lead = trf!("{folder} decides who can use this channel.", folder);
     match template_name {
-        Some(name) => trf!("{lead} It uses the {name} template.", lead, name),
+        Some(name) => format!("{lead} {}", trf!("It uses the {template} template.", template = name)),
         None => format!("{lead} {}", describe_folder_rules(rules, role_names)),
     }
 }

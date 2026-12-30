@@ -46,9 +46,9 @@ pub fn upload_refused(body: &[u8], status: u16) -> String {
         _ => None,
     });
     match (text("message"), code) {
-        (Some(m), _) if !m.contains("S3_BUCKET") && !m.contains("DISABLE_S3") => m.to_string(),
+        (Some(m), _) if !m.contains("S3_BUCKET") && !m.contains("DISABLE_S3") => crate::lang::server(m),
         (_, Some(c)) => c.to_string(),
-        (Some(m), None) => m.to_string(),
+        (Some(m), None) => crate::lang::server(m),
         (None, None) => text("error").map_or_else(|| trf!("Upload failed ({status})", status), str::to_string),
     }
 }

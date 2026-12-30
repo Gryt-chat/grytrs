@@ -1,3 +1,4 @@
+use gryt_core::trf;
 use gryt_core::lang::{Msg, msg, tr};
 use std::sync::Mutex;
 
@@ -173,7 +174,7 @@ fn poster(l: &Look, takes_icon: bool) -> Vec<Value> {
     }
     let (media, gradient) = (text("image").is_some(), text("fill") == Some("gradient"));
     let fill = if media || l.picture { "media" } else if gradient { "gradient" } else { "solid" };
-    let fills: &[(&str, &str)] = if takes_icon { &[(tr("Solid"), "solid"), (tr("Gradient"), "gradient"), (tr("Picture"), "media")] } else { &cp::FILLS[..2] };
+    let fills: &[(Msg, &str)] = if takes_icon { &[(msg("Solid"), "solid"), (msg("Gradient"), "gradient"), (msg("Picture"), "media")] } else { &cp::FILLS[..2] };
     let mut back = vec![segment("fill", "", fill, fills)];
     if fill == "media" {
         back.push(json!({ "kind": "button", "label": if media { tr("Choose another file") } else { tr("Choose a picture or video") }, "command": { "type": "edit", "page": format!("look:{}", l.channel), "key": "media", "pick": "media" } }));
@@ -272,7 +273,7 @@ fn tag_page(d: &TagDraft) -> Value {
     let edit = |key: &str| json!({ "type": "edit", "page": value, "key": key });
     let mut foot = vec![act(if d.id.is_some() { tr("Save") } else { tr("Add tag") }, false, edit("save"), None)];
     if d.id.is_some() {
-        foot.push(act(tr("Delete tag"), true, edit("delete"), Some((format!("Delete {}?", d.tag.name), tr("Topics that have it lose it.").into(), tr("Delete")))));
+        foot.push(act(tr("Delete tag"), true, edit("delete"), Some((trf!("Delete {name}?", name = d.tag.name), tr("Topics that have it lose it.").into(), tr("Delete")))));
     }
     let mut body = section("", parts);
     body["bare"] = json!(true);

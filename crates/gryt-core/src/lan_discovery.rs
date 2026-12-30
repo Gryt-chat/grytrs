@@ -1,3 +1,5 @@
+use crate::lang::{Msg, msg, tr};
+use crate::trn;
 use std::collections::HashMap;
 
 pub const MDNS_ADDR: [u8; 4] = [224, 0, 0, 251];
@@ -313,21 +315,21 @@ fn strip_service(ptr: &str) -> String {
     ptr.to_string()
 }
 
-pub const TITLE: &str = "Servers on your network";
-pub const INTRO: &str = "Gryt servers announce themselves on the local network. Anything running on the same Wi-Fi or LAN turns up here on its own \u{2014} no invite needed for the ones that are open to it.";
-pub const SEARCHING: &str = "Searching\u{2026}";
-pub const STILL_LOOKING: &str = "Still looking \u{2014} one will appear here as soon as it starts. If you have an invite link, add it directly instead.";
-pub const ADD_SERVER: &str = "Add a server";
-pub const LOOK_AGAIN: &str = "Look again";
-pub const JOIN: &str = "Join";
-pub const JOINING: &str = "Joining";
-pub const USE_INVITE: &str = "Use an invite";
+pub const TITLE: Msg = msg("Servers on your network");
+pub const INTRO: Msg = msg("Gryt servers announce themselves on the local network. Anything running on the same Wi-Fi or LAN turns up here on its own \u{2014} no invite needed for the ones that are open to it.");
+pub const SEARCHING: Msg = msg("Searching\u{2026}");
+pub const STILL_LOOKING: Msg = msg("Still looking \u{2014} one will appear here as soon as it starts. If you have an invite link, add it directly instead.");
+pub const ADD_SERVER: Msg = msg("Add a server");
+pub const LOOK_AGAIN: Msg = msg("Look again");
+pub const JOIN: Msg = msg("Join");
+pub const JOINING: Msg = msg("Joining");
+pub const USE_INVITE: Msg = msg("Use an invite");
 
 pub fn nothing_new(hidden: usize) -> String {
     if hidden > 0 {
-        format!("Nothing new on your network. {hidden} {} already in your sidebar.", if hidden == 1 { "server is" } else { "servers are" })
+        trn!(hidden, "Nothing new on your network. {count} server is already in your sidebar.", "Nothing new on your network. {count} servers are already in your sidebar.")
     } else {
-        "No servers found on your network.".into()
+        tr("No servers found on your network.").into()
     }
 }
 

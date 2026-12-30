@@ -180,7 +180,7 @@ fn detection(cx: &mut Context<Client>) -> AnyElement {
         .bg(rgb(t::NEUTRAL_3))
         .child(heading(tr(copy::DETECT_TITLE), true))
         .child(muted(tr(copy::DETECT_TEXT)))
-        .child(disclosure("rp-detect-how", gryt_core::watched_programs::HOW_IT_WORKS, &DETECT_HOW_OPEN, vec![tr(copy::DETECT_HOW_1), tr(copy::DETECT_HOW_2)], cx))
+        .child(disclosure("rp-detect-how", tr(gryt_core::watched_programs::HOW_IT_WORKS), &DETECT_HOW_OPEN, vec![tr(copy::DETECT_HOW_1), tr(copy::DETECT_HOW_2)], cx))
         .child(div().flex().items_center().gap_2().mt_1().child(small_button("rp-detect", if on { tr(copy::TURN_OFF) } else { tr(copy::TURN_ON) }, if on { ui::Tone::Neutral } else { ui::Tone::Primary }, cx, move |_, _| game_detect::set_enabled(!on))))
         .children((!rows.is_empty()).then(|| {
             div().flex().flex_col().gap_1().mt_1().children(rows.into_iter().enumerate().map(|(i, (id, name, shown))| {
@@ -199,7 +199,7 @@ fn detection(cx: &mut Context<Client>) -> AnyElement {
                     .bg(rgb(t::NEUTRAL_4))
                     .child(icon)
                     .child(div().flex_1().min_w_0().truncate().text_size(px(t::TEXT_SM)).line_height(px(20.0)).child(label))
-                    .child(muted(if shown { copy::SHOWN } else { copy::NEVER_SHOWN }))
+                    .child(muted(tr(if shown { copy::SHOWN } else { copy::NEVER_SHOWN })))
                     .child(small_button(("rp-answer", i), if shown { tr(copy::DONT_SHOW) } else { tr(copy::SHOW) }, ui::Tone::Neutral, cx, move |_, _| game_detect::answer(&a, Some(if shown { "hide" } else { "show" }))))
                     .child(small_button(("rp-forget", i), tr(copy::REMOVE), ui::Tone::Neutral, cx, move |_, _| game_detect::answer(&b, None)))
             }))
@@ -242,7 +242,7 @@ pub fn section(c: &Client, cx: &mut Context<Client>) -> Option<AnyElement> {
                 .gap_2()
                 .child(heading(tr(copy::TITLE), false))
                 .child(muted(tr(copy::ASK)))
-                .child(disclosure("rp-how", gryt_core::watched_programs::HOW_IT_WORKS, &HOW_OPEN, vec![tr(copy::HOW_1), tr(copy::HOW_2)], cx))
+                .child(disclosure("rp-how", tr(gryt_core::watched_programs::HOW_IT_WORKS), &HOW_OPEN, vec![tr(copy::HOW_1), tr(copy::HOW_2)], cx))
                 .child(div().flex().items_center().gap_2().mt_1().child(small_button("rp-on", tr(copy::TURN_ON), ui::Tone::Primary, cx, |_, _| rp::set_consent(true))))
                 .into_any_element(),
         );

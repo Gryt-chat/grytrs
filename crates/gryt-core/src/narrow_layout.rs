@@ -2,7 +2,8 @@ const SIDEBAR_WIDTH: i64 = 200;
 const VOICE_SIDEBAR_WIDTH: i64 = 600;
 const MIN_CHAT_WIDTH: i64 = 200;
 
-const RAIL_WIDTH: i64 = 32;
+// voice_view::RAIL in the desktop app; the member list and Preset 3 only line up while these match.
+const RAIL_WIDTH: i64 = 40;
 const PAGE_PADDING: i64 = 16 * 2;
 const GAP: i64 = 16;
 
@@ -53,6 +54,8 @@ pub fn has_room_for_member_list(
 
 pub const AVATAR_COLUMN_WIDTH: i64 = 40;
 pub const MIN_CHAT_BESIDE_CALL: i64 = 440;
+// How much narrower the member list gets folding from names to the row of faces.
+pub const MEMBER_FOLD: i64 = SIDEBAR_WIDTH - AVATAR_COLUMN_WIDTH;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum MemberListMode {
@@ -90,7 +93,8 @@ pub fn member_list_mode(
             + GAP
             + members
     };
-    if row(MIN_CHAT_BESIDE_CALL, SIDEBAR_WIDTH) <= window_width {
+    // Strict, so Preset 3, which sits on this exact width, already has the faces.
+    if row(MIN_CHAT_BESIDE_CALL, SIDEBAR_WIDTH) < window_width {
         return MemberListMode::Full;
     }
     if row(MIN_CHAT_WIDTH, AVATAR_COLUMN_WIDTH) <= window_width {
@@ -168,8 +172,8 @@ mod tests {
     fn a_thread_beside_the_chat_asks_for_a_readable_chat_not_a_minimal_one() {
         assert!(has_room_for_member_list(1100, 0, 0));
         assert!(!has_room_for_member_list(1100, 0, THREAD_PANEL_WIDTH));
-        assert!(has_room_for_member_list(1332, 0, THREAD_PANEL_WIDTH));
-        assert!(!has_room_for_member_list(1331, 0, THREAD_PANEL_WIDTH));
+        assert!(has_room_for_member_list(1340, 0, THREAD_PANEL_WIDTH));
+        assert!(!has_room_for_member_list(1339, 0, THREAD_PANEL_WIDTH));
     }
 
     #[test]
