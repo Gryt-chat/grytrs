@@ -1,3 +1,4 @@
+use crate::trn;
 use crate::lang::{Msg, msg};
 use crate::trf;
 use crate::lang::{dates::Moment, tr};
@@ -29,13 +30,13 @@ pub fn banner(mode: Option<&str>, owner: bool, d: &Dates, now: i64) -> Option<(&
     match mode {
         Some("read_only") if owner => Some((
             tr("Server is read-only"),
-            d.paused_at.map_or_else(|| "Renew to turn posting back on".into(), |at| format!("Server pauses in {} days", in_days(at, now))),
+            d.paused_at.map_or_else(|| tr("Renew to turn posting back on").into(), |at| trn!(in_days(at, now), "Server pauses in {count} day", "Server pauses in {count} days")),
         )),
         Some("read_only") => Some(("Read-only", tr("You can read and listen. Posting is off.").into())),
         Some("active") if owner => d
             .read_only_at
             .filter(|at| *at > now)
-            .map(|at| (tr("Card declined"), format!("Server becomes read-only in {} days", in_days(at, now)))),
+            .map(|at| (tr("Card declined"), trn!(in_days(at, now), "Server becomes read-only in {count} day", "Server becomes read-only in {count} days"))),
         _ => None,
     }
 }
@@ -44,7 +45,7 @@ pub fn paused_text(owner: bool, d: &Dates) -> String {
     if !owner {
         return tr("The owner needs to renew it.").into();
     }
-    d.deleted_at.map_or_else(|| "Renew it to open it again.".into(), |at| format!("Deleted on {} unless you renew.", day(at)))
+    d.deleted_at.map_or_else(|| tr("Renew it to open it again.").into(), |at| trf!("Deleted on {date} unless you renew.", date = day(at)))
 }
 
 pub fn plan_line(mode: Option<&str>, owner: bool, server: &str) -> Option<String> {
@@ -65,7 +66,7 @@ pub fn paused_title(server: &str) -> String {
 
 pub fn renew_label(amount: Option<f64>) -> String {
     match amount.filter(|a| *a > 0.0) {
-        Some(a) => format!("Renew \u{b7} \u{20ac}{}", fmt_amount(a)),
+        Some(a) => trf!("Renew \u{b7} \u{20ac}{amount}", amount = fmt_amount(a)),
         None => tr("Renew").into(),
     }
 }
@@ -85,7 +86,7 @@ pub const CAUSES: [Msg; 3] = [msg("The card has expired"), msg("Your bank blocke
 
 pub fn what_happened(server: &str, amount: Option<f64>, failed_on: Option<i64>) -> String {
     match (amount.filter(|a| *a > 0.0), failed_on.filter(|f| *f > 0)) {
-        (Some(a), Some(at)) => format!("\u{20ac}{} for {server} didn\u{2019}t go through on {}", fmt_amount(a), day_year(at)),
+        (Some(a), Some(at)) => trf!("\u{20ac}{amount} for {server} didn\u{2019}t go through on {date}", amount = fmt_amount(a), server, date = day_year(at)),
         _ => trf!("The payment for {server} didn\u{2019}t go through.", server),
     }
 }
@@ -93,8 +94,8 @@ pub fn what_happened(server: &str, amount: Option<f64>, failed_on: Option<i64>) 
 pub fn steps(d: &Dates) -> Vec<(String, &'static str, u8)> {
     let mut out = Vec::new();
     if let Some(at) = d.read_only_at {
-        out.push((format!("Until {}", day(at)), tr("Works as normal"), 0));
-        out.push((day(at), "Read-only", 1));
+        out.push((trf!("Until {date}", date = day(at)), tr("Works as normal"), 0));
+        out.push((day(at), tr("Read-only"), 1));
     }
     if let Some(at) = d.paused_at {
         out.push((day(at), tr("Paused, deleted after 30 days"), 2));

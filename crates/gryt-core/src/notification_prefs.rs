@@ -1,3 +1,5 @@
+use crate::trf;
+use crate::trn;
 use crate::lang::{Msg, msg, tr};
 use std::collections::BTreeMap;
 
@@ -244,8 +246,7 @@ pub fn notification_body(plain: &str, attachments: usize) -> String {
     }
     match attachments {
         0 => tr("Sent a message").into(),
-        1 => tr("Sent an attachment").into(),
-        n => format!("Sent {n} attachments"),
+        n => trn!(n, "Sent an attachment", "Sent {count} attachments"),
     }
 }
 pub const CHOICES: &[(Msg, Option<Level>)] = &[(msg("Default"), None), (msg("Everything"), Some(Level::All)), (msg("Only mentions"), Some(Level::Mentions)), (msg("Nothing"), Some(Level::None))];
@@ -267,7 +268,7 @@ pub fn menu_choices(inherited: Level) -> Vec<(String, Option<Level>)> {
         (tr("Everything").into(), Some(Level::All)),
         (tr("Only mentions").into(), Some(Level::Mentions)),
         (tr("Nothing").into(), Some(Level::None)),
-        (format!("Default ({})", level_words(inherited)), None),
+        (trf!("Default ({choice})", choice = level_words(inherited)), None),
     ]
 }
 

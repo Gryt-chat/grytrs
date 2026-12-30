@@ -351,7 +351,7 @@ pub fn live_sections(view: &Shared, b: &Bridge, cx: &mut Context<Client>) -> Any
                 .flex()
                 .items_center()
                 .gap_2()
-                .child(div().flex_1().flex().text_size(px(t::TEXT_SM)).child(medium(tr("Channels"))).child(div().text_color(rgb(t::MUTED)).child(db::channels_summary(linked, total - linked))))
+                .child(div().flex_1().flex().text_size(px(t::TEXT_SM)).child(medium(tr("Channels"))).child(div().text_color(rgb(t::MUTED)).child(format!(" \u{b7} {}", db::channels_summary(linked, total - linked)))))
                 .child(button("discord-edit-matches", ui::Tone::Ghost, if editing { tr("Close") } else { tr("Edit matches") }, move |c, _| c.shared.lock().expect("ui state").discord.setup.editing = !editing, cx)),
         )
         .child(muted(tr(db::CHANNELS_BODY)))

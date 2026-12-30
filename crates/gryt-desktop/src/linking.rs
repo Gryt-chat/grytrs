@@ -170,7 +170,7 @@ fn code_path() -> gpui::Div {
     let parts = p::CODE_PATH.iter().enumerate().flat_map(|(i, part)| {
         let caret = (i > 0).then(|| icons::icon(icons::CARET_RIGHT_BOLD, 10.0, t::NEUTRAL_10).into_any_element());
         let ink = if i == last { t::TEXT } else { t::MUTED };
-        let word = div().text_color(rgb(ink)).when(i == last, |d| d.font_family(t::font_body_semibold()).font_weight(gpui::FontWeight::SEMIBOLD)).child(*part);
+        let word = div().text_color(rgb(ink)).when(i == last, |d| d.font_family(t::font_body_semibold()).font_weight(gpui::FontWeight::SEMIBOLD)).child(tr(*part));
         caret.into_iter().chain([word.into_any_element()])
     });
     div().flex().items_center().justify_center().gap_2().text_size(px(15.0)).children(parts)

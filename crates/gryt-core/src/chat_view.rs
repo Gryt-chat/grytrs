@@ -1,3 +1,4 @@
+use crate::trn;
 use crate::lang::{Msg, msg, tr};
 use crate::trf;
 
@@ -60,12 +61,13 @@ pub fn placeholder_for(s: &Placeholder) -> String {
         return tr(READ_ONLY_LINE).into();
     }
     if s.wait_seconds > 0 {
-        return format!("Please wait {} seconds...", s.wait_seconds);
+        return trn!(s.wait_seconds, "Please wait {count} second...", "Please wait {count} seconds...");
     }
     match s.channel_name.filter(|n| !n.is_empty()) {
         None => tr("Chat with your friends!").into(),
-        Some(name) if !s.dm => format!("Message #{}", without_emoji_codes(name)),
-        Some(name) => format!("Message {name}{}", if s.in_clear { tr(" (not encrypted)") } else { "" }),
+        Some(name) if !s.dm => trf!("Message #{channel}", channel = without_emoji_codes(name)),
+        Some(name) if s.in_clear => trf!("Message {name} (not encrypted)", name),
+        Some(name) => trf!("Message {name}", name),
     }
 }
 
@@ -325,7 +327,7 @@ pub fn delete_description(replies: u64) -> String {
     if replies == 0 {
         return tr("This deletes the message for everyone. You can't undo it.").into();
     }
-    format!("This deletes the message and the {replies} {} in its thread. You can't undo it.", if replies == 1 { "reply" } else { "replies" })
+    trn!(replies, "This deletes the message and the {count} reply in its thread. You can't undo it.", "This deletes the message and the {count} replies in its thread. You can't undo it.")
 }
 
 pub fn reacted_by(users: &[String], me: &str, name_of: impl Fn(&str) -> Option<String>) -> String {

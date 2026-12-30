@@ -1,4 +1,3 @@
-use gryt_core::lang::tr;
 use gryt_core::picture_crop::{best_size, initial_box, move_box, resize_box, scale_box, Box, Corner, AVATAR};
 use serde_json::Value;
 

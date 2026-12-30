@@ -44,7 +44,7 @@ pub(crate) fn button(
 
 pub fn claim(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
     let (server, last_used) = view.claim_ask.clone()?;
-    let (before, name, after) = ip::claim_description(&server, last_used, crate::now_ms());
+    let (text, at) = ip::claim_description(&server, last_used, crate::now_ms());
     let host = view.host.clone();
     let p = popup(576.0)
         .child(title(tr(ip::CLAIM_TITLE)))
@@ -55,8 +55,8 @@ pub fn claim(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
                 .text_size(px(t::TEXT_SM))
                 .text_color(rgb(t::MUTED))
                 .child(
-                    gpui::StyledText::new(format!("{before}{name}{after}")).with_highlights(vec![(
-                        before.len()..before.len() + name.len(),
+                    gpui::StyledText::new(text).with_highlights(vec![(
+                        at[0].clone(),
                         gpui::HighlightStyle { color: Some(rgb(t::TEXT).into()), ..Default::default() },
                     )]),
                 ),

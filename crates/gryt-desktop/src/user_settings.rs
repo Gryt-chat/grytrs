@@ -1,5 +1,4 @@
 use gryt_core::lang::{Msg, msg};
-use gryt_core::trf;
 use crate::identity_prompts::title;
 use crate::{icons, theme as t, ui, Client, Shared};
 use gpui::{div, prelude::*, px, AnyElement, Context, Entity};

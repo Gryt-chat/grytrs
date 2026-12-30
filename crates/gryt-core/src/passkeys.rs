@@ -1,3 +1,4 @@
+use crate::trf;
 use crate::lang::{Msg, msg, tr};
 use serde_json::Value;
 
@@ -36,7 +37,7 @@ impl Passkey {
     }
 
     pub fn added(&self) -> String {
-        format!("Added {}", crate::oidc::registered(self.created_ms.div_euclid(1000)))
+        trf!("Added {date}", date = crate::oidc::registered(self.created_ms.div_euclid(1000)))
     }
 }
 

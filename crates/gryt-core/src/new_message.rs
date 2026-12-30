@@ -159,7 +159,7 @@ pub fn no_one_text(
     if nobody {
         tr("There\u{2019}s nobody else on your servers yet.").into()
     } else {
-        format!("Nobody matches \u{201c}{}\u{201d}.", query.trim())
+        trf!("Nobody matches \u{201c}{query}\u{201d}.", query = query.trim())
     }
 }
 

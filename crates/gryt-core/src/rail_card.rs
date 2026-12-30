@@ -1,3 +1,4 @@
+use crate::trn;
 use crate::lang::tr;
 use serde_json::Value;
 
@@ -75,14 +76,13 @@ pub fn in_voice_line(names: &[String]) -> String {
     if names.len() <= 4 {
         return names.join(", ");
     }
-    format!("{} and {} more", names[..3].join(", "), names.len() - 3)
+    trn!(names.len() - 3, "{names} and {count} more", "{names} and {count} more", names = names[..3].join(", "))
 }
 
 pub fn duplicate_line(others: usize) -> Option<String> {
     match others {
         0 => None,
-        1 => Some(tr("Also in your list under another address").into()),
-        n => Some(format!("Also in your list under {n} other addresses")),
+        n => Some(trn!(n, "Also in your list under another address", "Also in your list under {count} other addresses")),
     }
 }
 

@@ -171,7 +171,7 @@ function lineCounter(src) {
 
 // ── Collecting ────────────────────────────────────────────────────────────
 
-const WRAPS = new Set(["tr", "trc", "trf", "trf!", "trn", "trn!", "msg", "msgc", "plural"]);
+const WRAPS = new Set(["tr", "trc", "trf", "trf!", "spans!", "trn", "trn!", "msg", "msgc", "plural"]);
 const gapsIn = (s) => [...new Set([...s.matchAll(/\{([a-z0-9_]+)\}/g)].map((m) => m[1]))].sort();
 const problems = [];
 
@@ -195,7 +195,7 @@ function collect() {
         entry.plural = next?.value ?? "";
       }
       if (s.holes || (next?.holes && (entry.plural !== null || entry.context))) problems.push(`${where}: put values in named gaps, as in trf("{name} left"), not in the string itself`);
-      if (name === "trf" || name === "trn") {
+      if (name === "trf" || name === "spans" || name === "trn") {
         const given = new Set([...s.args.matchAll(/[A-Za-z_][A-Za-z0-9_]*/g)].map((m) => m[0]));
         const lost = gapsIn(entry.id + (entry.plural ?? "")).filter((g) => !given.has(g) && !(name === "trn" && g === "count"));
         if (lost.length) problems.push(`${where}: nothing given for {${lost.join("}, {")}}`);

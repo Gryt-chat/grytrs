@@ -1,3 +1,4 @@
+use crate::trn;
 use crate::lang::{Msg, msg, tr};
 use crate::trf;
 use crate::invites::normalize_host;
@@ -37,7 +38,7 @@ pub const CLOUD_URL: &str = "https://gryt.chat/cloud";
 pub const MANAGE_IN_SETTINGS: Msg = msg("Manage in settings");
 
 pub fn already_running(n: usize) -> String {
-    if n == 1 { tr("Already running one.").into() } else { format!("Already running {n}.") }
+    trn!(n, "Already running one.", "Already running {count}.")
 }
 
 pub const DEFAULT_NAME: Msg = msg("My Server");
@@ -86,8 +87,7 @@ pub fn update_line(version: &str) -> String {
 pub fn waits_line(in_calls: u64) -> String {
     match in_calls {
         0 => tr("The update finishes in a moment.").into(),
-        1 => tr("The update waits for the call to end. One person drops for a moment if you update now.").into(),
-        n => format!("The update waits for the call to end. {n} people drop for a moment if you update now."),
+        n => trn!(n, "The update waits for the call to end. One person drops for a moment if you update now.", "The update waits for the call to end. {count} people drop for a moment if you update now."),
     }
 }
 

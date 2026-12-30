@@ -1,3 +1,4 @@
+use crate::trn;
 use crate::lang::{Msg, msg};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -135,7 +136,7 @@ impl MassAsk {
     }
 
     pub fn title(&self) -> String {
-        format!("Notify up to {} people?", self.reach())
+        trn!(self.reach(), "Notify up to {count} person?", "Notify up to {count} people?")
     }
 
     pub fn description(&self) -> String {

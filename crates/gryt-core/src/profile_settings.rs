@@ -1,3 +1,4 @@
+use crate::trn;
 use crate::lang::{Msg, msg, tr};
 use crate::trf;
 
@@ -121,25 +122,21 @@ pub const REMOVED_FOR_LATER: Msg = msg("Avatar removed. Your servers catch up ne
 pub const REMOVE_TITLE: Msg = msg("Remove avatar?");
 pub const REMOVE: Msg = msg("Remove");
 pub const PLAYING_TEXT: Msg = msg("Two ways to show it: games that report it themselves, and programs you add by hand.");
-pub const BEST_SIZE: &str = "Best at 256 \u{d7} 256 px or bigger.";
+pub const BEST_SIZE: Msg = msg("Best at 256 \u{d7} 256 px or bigger.");
 
 pub fn remove_description(server: Option<&str>) -> String {
-    format!("Your avatar will be removed{}. This action cannot be undone.", server.map(|s| format!(" from {s}")).unwrap_or_default())
-}
-
-fn servers(n: usize) -> &'static str {
-    if n > 1 { "servers" } else { "server" }
+    server.map_or_else(|| tr("Your avatar will be removed. This action cannot be undone.").into(), |server| trf!("Your avatar will be removed from {server}. This action cannot be undone.", server))
 }
 
 pub fn synced(n: usize) -> String {
-    format!("Profile synced to {n} {}", servers(n))
+    trn!(n, "Profile synced to {count} server", "Profile synced to {count} servers")
 }
 
 pub fn sync_failed(picture: bool, failed: usize, of: usize) -> String {
     if picture {
-        format!("Synced, but avatar failed on {failed}/{of} {}", servers(of))
+        trn!(of, "Synced, but avatar failed on {failed}/{count} server", "Synced, but avatar failed on {failed}/{count} servers", failed)
     } else {
-        format!("Synced, but the avatar could not be cleared on {failed}/{of} {}", servers(of))
+        trn!(of, "Synced, but the avatar could not be cleared on {failed}/{count} server", "Synced, but the avatar could not be cleared on {failed}/{count} servers", failed)
     }
 }
 

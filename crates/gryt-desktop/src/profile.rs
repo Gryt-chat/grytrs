@@ -337,7 +337,7 @@ fn editor(c: &Client, tab: &str, cx: &mut Context<Client>) -> AnyElement {
                         .id("profile-avatar")
                         .relative()
                         .when(!working, |d| d.cursor_pointer())
-                        .tooltip(ui::tip(ps::BEST_SIZE))
+                        .tooltip(ui::tip(tr(ps::BEST_SIZE)))
                         .child(match moving {
                             Some(face) => ui::avatar_frame(96.0).child(face).into_any_element(),
                             None => ui::avatar_for(&draft, worn.as_deref(), picture, 96.0).into_any_element(),

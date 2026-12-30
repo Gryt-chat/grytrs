@@ -1,3 +1,4 @@
+use crate::trn;
 use crate::lang::tr;
 use crate::trf;
 use serde::Deserialize;
@@ -158,7 +159,7 @@ pub fn row_line(topic: &Topic) -> String {
 pub fn too_long(body: &str) -> Option<String> {
     let over = body.chars().count().saturating_sub(BODY_MAX);
     (over > 0).then(|| {
-        format!("That message is {over} characters over the {BODY_MAX} limit.")
+        trn!(over, "That message is {count} character over the {max} limit.", "That message is {count} characters over the {max} limit.", max = BODY_MAX)
     })
 }
 
