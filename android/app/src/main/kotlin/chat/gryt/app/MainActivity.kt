@@ -228,7 +228,7 @@ private fun Screens(shell: Shell) {
     val width = with(LocalDensity.current) { paneWidth().toPx() }
     val pull = remember(pager) { SwitcherPull({ pager.currentPage == 0 && pager.settledPage == 0 }, { width }, { shell.switcherPull = it }) { shell.switcherOpen = true } }
     Box(Modifier.fillMaxSize().background(colors.bg)) {
-        HorizontalPager(pager, Modifier.fillMaxSize().nestedScroll(pull), beyondViewportPageCount = 1, overscrollEffect = null) { page ->
+        HorizontalPager(pager, Modifier.fillMaxSize().behindLift(shell).nestedScroll(pull), beyondViewportPageCount = 1, overscrollEffect = null) { page ->
             when (Tab.entries[page]) {
                 Tab.Server -> ServerTab(shell)
                 Tab.Messages -> MessagesScreen(shell)
@@ -242,7 +242,7 @@ private fun Screens(shell: Shell) {
         val channel = connection?.let { if (beside) openChannel(shell, it) else it.channels.firstOrNull { c -> c.id == shell.channelId && shell.tab == Tab.Server } }
         val dm = shell.openDm?.takeIf { shell.tab == Tab.Messages }?.let { t -> shell.connections[t.host]?.let { conn -> conn.conversations.firstOrNull { it.id == t.id }?.let { conn to it } } }
         val left = navigationWidth()
-        TabBar(shell, pager, if (left == null) Modifier.align(Alignment.BottomCenter) else Modifier.align(Alignment.BottomStart).width(left))
+        TabBar(shell, pager, Modifier.behindLift(shell).then(if (left == null) Modifier.align(Alignment.BottomCenter) else Modifier.align(Alignment.BottomStart).width(left)))
         val over = connection?.takeIf { channel != null && !beside }
         SlidePage(over?.let { it to channel!! }, { (on, c) -> on.server.host to c.id }, { shell.channelId = null }, shell.bare) { (on, c) -> ChannelScreen(shell, on, c) }
         SlidePage(openChain(over, channel?.id), { it.summary.threadId }, { over?.chain = null }, shell.bare) { t -> if (over != null) ThreadScreen(shell, over, channel, t, false) }
@@ -268,6 +268,7 @@ private fun Screens(shell: Shell) {
         if (shell.importingTheme) ThemeImportSheet(shell)
         shell.editingColour?.let { ColourSheet(shell, it) }
         shell.heldDm?.let { ChatRowMenu(shell, it) }
+        shell.heldServer?.let { ServerHoldMenu(shell, it) }
         SlidePage(Unit.takeIf { shell.requestsOpen }, { it }, { shell.requestsOpen = false }, shell.bare) { RequestsScreen(shell) }
         SlidePage(Unit.takeIf { shell.messageRequestsOpen }, { it }, { shell.messageRequestsOpen = false }, shell.bare) { MessageRequestsScreen(shell) }
         SlidePage(Unit.takeIf { shell.newMessageOpen }, { it }, { shell.newMessageOpen = false }, shell.bare) { NewMessageScreen(shell) }

@@ -19,7 +19,6 @@ extension Shell {
     func openSettings(at page: AdminPage? = nil) {
         settingsPath = page.map { [$0] } ?? []
         settingsOpen = true
-        menuFor = nil
     }
 
     func copyInvite(_ link: String) {

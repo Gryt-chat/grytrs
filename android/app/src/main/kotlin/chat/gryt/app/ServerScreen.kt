@@ -208,7 +208,7 @@ private fun ServerBody(shell: Shell, connection: ServerConnection) {
             Modifier.alpha(if (offline) 0.45f else 1f).padding(start = space(4), end = space(4), top = space(2)).fillMaxWidth(),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            for (block in listBlocks(channels, connection.sidebar) { "$host $it" in shell.closedFolders }) when (block.row.kind) {
+            for (block in listBlocks(channels, connection.sidebar, connection.hideMuted) { "$host $it" in shell.closedFolders }) when (block.row.kind) {
                 "folder" -> FolderRow(shell, connection, block.row, "$host ${block.row.id}" in shell.closedFolders)
                 "spacer" -> Spacer(Modifier.height((block.row.spacer ?: 16).coerceIn(0, 500).dp))
                 "separator" -> Row(Modifier.padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(space(3))) {
@@ -219,6 +219,9 @@ private fun ServerBody(shell: Shell, connection: ServerConnection) {
                     }
                 }
                 else -> ChannelCard(shell, connection, block, shown)
+            }
+            if (connection.hideMuted && connection.sidebar.none { it.kind == "channel" }) {
+                GrytButton("Show muted channels", Tone.Neutral, Modifier.align(Alignment.CenterHorizontally).padding(top = space(6)), ButtonSize.Medium) { connection.ask(JSONObject(mapOf("type" to "hide_muted", "on" to false))) }
             }
         }
         if (offline) {

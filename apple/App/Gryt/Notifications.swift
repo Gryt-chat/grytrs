@@ -9,7 +9,6 @@ private func levelLabel(_ level: String) -> String { notifyLevels.first { $0.0 =
 
 struct NotificationsScreen: View {
     @Environment(Shell.self) private var shell
-    @State private var picking: JoinedServer?
     @State private var preview: AVAudioPlayer?
 
     var body: some View {
@@ -37,7 +36,7 @@ struct NotificationsScreen: View {
                     Section("Per server", hint: "How loud each server is on its own. Set from its long-press menu too — this is the same setting, in one place.") {
                         if shell.servers.isEmpty { Empty("No servers yet. Join one and it will show up here.") }
                         ForEach(shell.servers) { server in
-                            YouRow(nil, server.name, detail: line(global, prefs?.servers[server.host])) { picking = server }
+                            YouRow(nil, server.name, detail: line(global, prefs?.servers[server.host])) { shell.levelFor = server }
                         }
                     }
                     Section("When the app is closed", hint: "A server you turn on here can wake this phone for whatever your notification settings let through. The others never reach the push service at all.") {
@@ -59,12 +58,6 @@ struct NotificationsScreen: View {
         .toolbar(.hidden, for: .navigationBar)
         .onAppear { try? shell.you?.send(.notifyPrefs) }
         .onDisappear { preview?.stop() }
-        .confirmationDialog(picking?.name ?? "", isPresented: Binding(get: { picking != nil }, set: { if !$0 { picking = nil } }), titleVisibility: .visible, presenting: picking) { server in
-            Button("Default") { shell.setNotify(.notifySet(host: server.host, level: nil)) }
-            ForEach(notifyLevels, id: \.0) { value, label in
-                Button(label) { shell.setNotify(.notifySet(host: server.host, level: value)) }
-            }
-        } message: { _ in Text("Notifications") }
     }
 
     private func pick(ringtone: Bool, _ id: String, first: String?) {

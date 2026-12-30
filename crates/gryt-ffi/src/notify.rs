@@ -93,6 +93,23 @@ pub fn menu(store: Option<&dyn Storage>, host: &str, st: &ServerState, id: &str)
     json!({ "type": "notify_menu", "host": host, "conversation_id": id, "message": format!("{name}\n\nNow: {now}"), "choices": choices })
 }
 
+fn hide_key(host: &str) -> String {
+    format!("hideMuted:{host}")
+}
+
+pub fn set_hide_muted(store: Option<&dyn Storage>, host: &str, on: bool) {
+    let _ = store.map(|s| if on { s.put(&hide_key(host), b"1") } else { s.delete(&hide_key(host)) });
+}
+
+// The rows to leave out when muted channels are hidden. The open one and any that mention you stay.
+pub fn hidden_rows(store: Option<&dyn Storage>, host: &str, st: &ServerState) -> Option<std::collections::BTreeSet<String>> {
+    store?.get(&hide_key(host)).ok().flatten()?;
+    let mine = st.roster.iter().map(|(_, c)| c).filter(|c| c["serverUserId"] == json!(st.me)).filter_map(|c| c["voiceChannelId"].as_str().map(String::from));
+    let keep: Vec<String> = st.open.iter().chain(st.mentions.iter().filter(|(_, n)| **n > 0).map(|(id, _)| id)).cloned().chain(mine).collect();
+    let defaults: Vec<(String, Option<Level>)> = levels(st).into_iter().map(|(id, l)| (id.to_string(), l)).collect();
+    Some(gryt_core::notification_prefs::hidden_muted_rows(&prefs(store), host, &crate::sidebar::items(st), &defaults, &keep).0)
+}
+
 pub fn muted(store: Option<&dyn Storage>, host: &str, st: &ServerState) -> std::collections::HashSet<String> {
     muted_conversations(&prefs(store), host, &levels(st)).into_iter().collect()
 }

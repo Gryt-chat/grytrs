@@ -78,6 +78,10 @@ final class ServerHeaderUITests: GrytUITestCase {
         XCTAssert(app.buttons["Only mentions"].isSelected, "the level wasn't kept")
         app.buttons["Default"].tap()
         app.buttons["Switch server"].tap()
-        XCTAssert(app.buttons["Options for \(server)"].waitForExistence(timeout: 3), "the icon doesn't open the server list")
+        let row = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "\(server), ")).firstMatch
+        XCTAssert(row.waitForExistence(timeout: 3), "the icon doesn't open the server list")
+        row.press(forDuration: 1)
+        XCTAssert(app.buttons["Copy address"].waitForExistence(timeout: 3), "holding a server shows no menu")
+        shot("server-held")
     }
 }
