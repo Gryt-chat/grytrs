@@ -1,0 +1,180 @@
+use std::collections::HashMap;
+
+use serde::{Deserialize, Serialize};
+
+// Left, top, width and height, on the page.
+pub type Rect = [f32; 4];
+
+// A page as the server hands it out: plain things to draw, first to last. The apps draw these and decide nothing.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct Page {
+    pub width: f32,
+    pub height: f32,
+    pub items: Vec<Item>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Item {
+    pub at: Rect,
+    // Nothing is drawn outside this.
+    pub clip: Rect,
+    pub fade: f32,
+    // Stays where it is on the screen when the page scrolls.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub fixed: bool,
+    pub what: What,
+}
+
+// Colours are RGBA. Corners go clockwise from the top left, sides from the top.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub enum What {
+    Box { round: [f32; 4], fill: u32 },
+    Gradient { round: [f32; 4], angle: f32, from: (u32, f32), to: (u32, f32) },
+    Border { round: [f32; 4], wide: [f32; 4], color: [u32; 4] },
+    Shadow { round: [f32; 4], color: u32, x: f32, y: f32, blur: f32, spread: f32 },
+    Text(Text),
+    Picture { round: [f32; 4], picture: String, fit: Fit },
+    // A picture used as a stencil for a colour.
+    Stencil { picture: String, color: u32, fit: Fit },
+    Video,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct Text {
+    pub text: String,
+    pub family: String,
+    pub size: f32,
+    pub weight: u16,
+    pub italic: bool,
+    pub color: u32,
+    pub under: Option<u32>,
+    // Ends in "…" where it's cut off.
+    pub cut: bool,
+    // Its box is only room for it, not how wide the words are.
+    pub loose: bool,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub enum Length {
+    Auto,
+    Px(f32),
+    Part(f32),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub enum Fit {
+    Stretch,
+    Cover,
+    Contain,
+    Tile { size: [Length; 2], place: [Length; 2], repeat: bool },
+}
+
+impl Fit {
+    // Where a picture of this size goes in its box, before it's repeated.
+    pub fn lay(self, at: Rect, (w, h): (f32, f32)) -> Rect {
+        let [x, y, bw, bh] = at;
+        let (w, h) = (w.max(1.0), h.max(1.0));
+        let middle = |w: f32, h: f32| [x + (bw - w) / 2.0, y + (bh - h) / 2.0, w, h];
+        match self {
+            Fit::Stretch => at,
+            Fit::Cover | Fit::Contain => {
+                let (a, b) = (bw / w, bh / h);
+                let by = if self == Fit::Cover { a.max(b) } else { a.min(b) };
+                middle(w * by, h * by)
+            }
+            Fit::Tile { size, place, .. } => {
+                let long = |l: Length, of: f32| match l { Length::Auto => None, Length::Px(v) => Some(v), Length::Part(p) => Some(of * p) };
+                let (tw, th) = match (long(size[0], bw), long(size[1], bh)) {
+                    (Some(a), Some(b)) => (a, b),
+                    (Some(a), None) => (a, h * a / w),
+                    (None, Some(b)) => (w * b / h, b),
+                    (None, None) => (w, h),
+                };
+                let from = |l: Length, room: f32| match l { Length::Px(v) => v, Length::Part(p) => room * p, Length::Auto => 0.0 };
+                [x + from(place[0], bw - tw), y + from(place[1], bh - th), tw, th]
+            }
+        }
+    }
+}
+
+// The next page, told from the one before it.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub enum Step {
+    // This many of the old things, from here on.
+    Keep(u32, u32),
+    New(Vec<Item>),
+}
+
+pub fn changes(old: &[Item], new: &[Item]) -> Vec<Step> {
+    let key = |i: &Item| serde_json::to_string(i).unwrap_or_default();
+    let mut places: HashMap<String, Vec<u32>> = HashMap::new();
+    for (i, item) in old.iter().enumerate() {
+        places.entry(key(item)).or_default().push(i as u32);
+    }
+    let mut steps: Vec<Step> = vec![];
+    let mut next = 0;
+    for item in new {
+        let found = places.get(&key(item)).map(|at| at.iter().copied().find(|i| *i >= next).unwrap_or(at[0]));
+        match (found, steps.last_mut()) {
+            (Some(i), Some(Step::Keep(from, n))) if *from + *n == i => *n += 1,
+            (Some(i), _) => steps.push(Step::Keep(i, 1)),
+            (None, Some(Step::New(items))) => items.push(item.clone()),
+            (None, _) => steps.push(Step::New(vec![item.clone()])),
+        }
+        next = found.map_or(next, |i| i + 1);
+    }
+    steps
+}
+
+// None when the steps don't fit the page, which means one was missed.
+pub fn follow(old: &[Item], steps: &[Step]) -> Option<Vec<Item>> {
+    let mut out = vec![];
+    for step in steps {
+        match step {
+            Step::Keep(from, n) => out.extend_from_slice(old.get(*from as usize..from.checked_add(*n)? as usize)?),
+            Step::New(items) => out.extend_from_slice(items),
+        }
+    }
+    Some(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn item(n: u32) -> Item {
+        Item { at: [n as f32, 0.0, 1.0, 1.0], clip: [0.0, 0.0, 9.0, 9.0], fade: 1.0, fixed: false, what: What::Box { round: [0.0; 4], fill: n } }
+    }
+
+    #[test]
+    fn a_hover_sends_only_what_changed() {
+        let old: Vec<Item> = (0..300).map(item).collect();
+        let mut new = old.clone();
+        new[40] = item(1000);
+        new.insert(200, item(1001));
+        new.remove(10);
+        let steps = changes(&old, &new);
+        assert_eq!(steps.iter().map(|s| match s { Step::New(i) => i.len(), _ => 0 }).sum::<usize>(), 2);
+        assert_eq!(follow(&old, &steps), Some(new));
+        assert_eq!(changes(&old, &old), [Step::Keep(0, 300)]);
+        assert_eq!(follow(&old[..5], &steps), None, "a page that was missed");
+    }
+
+    #[test]
+    fn the_same_thing_twice_comes_back_in_place() {
+        let old = vec![item(1), item(2), item(1), item(3)];
+        for new in [vec![item(1), item(1), item(3)], vec![item(3), item(1), item(2)], vec![]] {
+            assert_eq!(follow(&old, &changes(&old, &new)), Some(new));
+        }
+    }
+
+    #[test]
+    fn pictures_are_placed_as_a_browser_does() {
+        let at = [10.0, 10.0, 100.0, 50.0];
+        assert_eq!(Fit::Cover.lay(at, (50.0, 50.0)), [10.0, -15.0, 100.0, 100.0]);
+        assert_eq!(Fit::Contain.lay(at, (50.0, 50.0)), [35.0, 10.0, 50.0, 50.0]);
+        let tile = |size, place| Fit::Tile { size, place, repeat: false };
+        assert_eq!(tile([Length::Auto; 2], [Length::Part(1.0), Length::Px(-5.0)]).lay(at, (20.0, 10.0)), [90.0, 5.0, 20.0, 10.0]);
+        assert_eq!(tile([Length::Px(40.0), Length::Auto], [Length::Part(0.5); 2]).lay(at, (20.0, 10.0)), [40.0, 25.0, 40.0, 20.0]);
+    }
+}
