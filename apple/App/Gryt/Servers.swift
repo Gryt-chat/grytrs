@@ -163,6 +163,7 @@ final class ServerConnection {
     var typing: (conversationId: String, label: String)?
     var threadTyping: (threadId: String, label: String)?
     var searchAnswer: SearchTab?
+    @ObservationIgnored private(set) var searched = ""
     var hasOlder: Set<String> = []
     var detached: Set<String> = []
     var newBelow: [String: Int] = [:]
@@ -674,6 +675,12 @@ final class ServerConnection {
 
     func findDms(_ query: String) {
         if query.isEmpty { dmHits = ("", []) } else { try? session?.send(.dmFind(query: query)) }
+    }
+
+    // Only the newest search is answered, so an answer always belongs to `searched`.
+    func search(_ query: String, in channel: String? = nil) {
+        (searchAnswer, searched) = (nil, query)
+        if !query.isEmpty { try? session?.send(.search(query: query, conversationId: channel)) }
     }
 
     func askReachable() {

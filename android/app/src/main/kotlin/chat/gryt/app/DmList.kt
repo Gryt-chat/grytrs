@@ -304,7 +304,24 @@ fun PersonRow(shell: Shell, person: PersonPick, picked: Boolean? = null, onClick
 @Composable
 fun ListTitle(title: String) = Txt(title, colors.text, 17.sp, Modifier.padding(start = space(4), end = space(4), top = space(4), bottom = space(1.5f)).semantics { heading() }, weight = FontWeight.W700)
 
-private class Hit(val entry: DmEntry, val hit: DmHit)
+// A message in a chat on this phone, or in a channel on one of the servers.
+private class Hit(val host: String, val connection: ServerConnection, val spot: Spot, val title: String, val sender: String?, val text: String, val at: String, val chat: DmEntry? = null)
+
+private fun found(connection: ServerConnection, host: String, query: String, chats: Map<String, DmEntry>): List<Hit> {
+    fun name(id: String, known: String? = null) = if (id == connection.me) "You" else connection.member(id)?.name ?: known
+    val direct = connection.dmHits.takeIf { it.first == query }?.second.orEmpty().mapNotNull { h ->
+        val chat = chats["$host/${h.conversation}"] ?: return@mapNotNull null
+        val sender = if (h.sender == connection.me || chat.conversation.kind == "group") name(h.sender) else null
+        Hit(host, connection, Spot(h.conversation, h.message, null), chat.conversation.title, sender, h.text, h.createdAt, chat)
+    }
+    val answer = connection.searchAnswer?.takeIf { connection.searched == query }?.optJSONArray("hits")?.objects().orEmpty()
+    return direct + answer.mapNotNull { h ->
+        val sender = h.optString("sender_id")
+        val channel = connection.channels.firstOrNull { it.id == h.getString("conversation_id") } ?: return@mapNotNull null
+        if (sender == "system" || connection.blocked.any { it.id == sender }) return@mapNotNull null
+        Hit(host, connection, Spot(channel.id, h.getString("message_id"), h.text("thread_id")), channel.name, name(sender, h.text("name")), h.optString("snippet").ifEmpty { "Attachment" }, h.optString("created_at"))
+    }
+}
 
 // Friends and the people you write with before you type, then chats, people and the messages on this phone.
 @Composable
@@ -313,21 +330,31 @@ private fun DmResults(shell: Shell, query: String, done: () -> Unit) {
     LaunchedEffect(Unit) { shell.askReachable() }
     LaunchedEffect(query) {
         delay(200)
-        shell.connections.values.forEach { it.findDms(query) }
+        shell.connections.values.forEach { it.findDms(query); it.search(query) }
     }
     val needle = query.lowercase()
     val all = dmEntries(shell)
     val chats = if (needle.isEmpty()) emptyList() else all.filter { it.conversation.title.lowercase().contains(needle) }
     val written = chats.mapNotNull { e -> e.conversation.other?.let { "${e.host}/${it.id}" } }.toSet()
     val people = shell.people().filter { needle.isEmpty() || it.name.lowercase().contains(needle) && it.key !in written }
-    val hits = if (needle.isEmpty()) emptyList() else all.flatMap { e -> e.connection.dmHits.takeIf { it.first == query }?.second.orEmpty().filter { it.conversation == e.conversation.id }.map { Hit(e, it) } }.sortedByDescending { it.hit.createdAt }
+    val chatsByKey = all.associateBy { it.key }
+    val hits = if (needle.isEmpty()) emptyList() else shell.connections.entries.flatMap { (host, it) -> found(it, host, query, chatsByKey) }.sortedByDescending { it.at }
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = Bar.space() + space(6))) {
         if (chats.isNotEmpty()) item { ListTitle("Chats") }
         items(chats, key = { "c/${it.key}" }) { e -> WithServerEmoji(shell, e.connection) { ChatRow(shell, e, true, false) { done(); shell.openDm = DmTarget(e.host, e.conversation.id) } } }
         if (people.isNotEmpty()) item { ListTitle(if (needle.isEmpty()) "Suggested" else "People") }
         items(people, key = { "p/${it.key}" }) { p -> WithServerEmoji(shell, p.connection) { PersonRow(shell, p) { done(); p.connection.startDm(p.id) } } }
         if (hits.isNotEmpty()) item { ListTitle("Messages") }
-        items(hits, key = { "m/${it.entry.key}/${it.hit.message}" }) { h -> WithServerEmoji(shell, h.entry.connection) { FoundMessage(shell, h) { done(); shell.jumpTo = h.hit.message; shell.openDm = DmTarget(h.entry.host, h.entry.conversation.id) } } }
+        items(hits, key = { "m/${it.host}/${it.spot.message}" }) { h ->
+            WithServerEmoji(shell, h.connection) {
+                FoundMessage(shell, h) {
+                    done()
+                    if (h.chat == null) return@FoundMessage shell.openChannel(h.host, h.spot)
+                    shell.jumpTo = h.spot.message
+                    shell.openDm = DmTarget(h.host, h.spot.conversation)
+                }
+            }
+        }
         if (chats.isEmpty() && people.isEmpty() && hits.isEmpty()) item { Txt(if (needle.isEmpty()) "Search your chats, people and messages." else "Nothing matches “$query”.", c.muted, 14.sp, Modifier.padding(space(4))) }
     }
 }
@@ -335,23 +362,21 @@ private fun DmResults(shell: Shell, query: String, done: () -> Unit) {
 @Composable
 private fun FoundMessage(shell: Shell, h: Hit, onClick: () -> Unit) {
     val c = colors
-    val conn = h.entry.connection
-    val from = when {
-        h.hit.sender == conn.me -> "You: "
-        h.entry.conversation.kind == "group" -> conn.member(h.hit.sender)?.let { "${it.name}: " }.orEmpty()
-        else -> ""
-    }
     Row(
         Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = onClick).padding(horizontal = space(4), vertical = space(2)),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(space(3)),
     ) {
-        DmFace(shell, conn, h.entry.conversation, 46.dp)
+        if (h.chat != null) DmFace(shell, h.connection, h.chat.conversation, 46.dp)
+        else shell.servers.firstOrNull { it.host == h.host }?.let { ServerIcon(shell, it, 46.dp) }
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Txt(h.entry.conversation.title, c.text, 16.sp, Modifier.weight(1f), weight = FontWeight.W600, oneLine = true)
-                Txt(shortAgo(h.hit.createdAt), c.muted, 13.sp)
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Txt(h.title, c.text, 16.sp, Modifier.weight(1f, fill = false), weight = FontWeight.W600, oneLine = true)
+                    if (h.chat == null) Txt("· ${shell.serverName(h.host)}", c.muted, 14.sp, oneLine = true)
+                }
+                Txt(shortAgo(h.at), c.muted, 13.sp)
             }
-            Txt(marked(from, h.hit.text, SpanStyle(color = c.text, fontWeight = FontWeight.W700)), c.muted, 14.5.sp, maxLines = 2)
+            Txt(marked(h.sender?.let { "$it: " }.orEmpty(), h.text, SpanStyle(color = c.text, fontWeight = FontWeight.W700)), c.muted, 14.5.sp, maxLines = 2)
         }
     }
 }
