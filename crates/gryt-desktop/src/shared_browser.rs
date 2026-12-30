@@ -46,12 +46,14 @@ pub struct Tab {
     icon: u16,
     playing: bool,
     by: u32,
+    // None from a server too old to mute or move one.
+    muted: Option<bool>,
 }
 
 impl Tab {
     fn read(v: &serde_json::Value) -> Option<Tab> {
         let number = |i: usize| v[i].as_u64().unwrap_or(0) as u32;
-        Some(Tab { id: v[0].as_u64()? as u32, title: v[1].as_str()?.into(), icon: number(2) as u16, playing: number(3) != 0, by: number(4) })
+        Some(Tab { id: v[0].as_u64()? as u32, title: v[1].as_str()?.into(), icon: number(2) as u16, playing: number(3) != 0, by: number(4), muted: v[5].as_u64().map(|m| m != 0) })
     }
 
     fn name(&self) -> String {
@@ -1267,6 +1269,52 @@ pub fn round_button(id: impl Into<gpui::ElementId>, icon: &'static str, label: &
         .child(icons::icon(icon, 16.0, t::TEXT))
 }
 
+// Silences only this tab, for everyone in the browser.
+fn speaker(host: u32, track: u8, tab: &Tab, on: bool) -> AnyElement {
+    use crate::{icons, theme as t};
+    let (id, muted) = (tab.id, tab.muted == Some(true));
+    let icon = icons::icon(if muted { icons::SPEAKER_SLASH_FILL } else { icons::SPEAKER_HIGH_FILL }, 14.0, if on { t::TEXT } else { t::MUTED });
+    if tab.muted.is_none() {
+        return icon.into_any_element();
+    }
+    let label = if muted { "Unmute this tab" } else { "Mute this tab" };
+    div()
+        .id(("browser-tab-sound", u64::from(id)))
+        .role(gpui::Role::Button)
+        .aria_label(label)
+        .tooltip(crate::ui::tip(label))
+        .flex()
+        .flex_none()
+        .items_center()
+        .justify_center()
+        .size(px(24.0))
+        .rounded(px(7.0))
+        .hover(|s| s.bg(t::rgb(t::NEUTRAL_7)))
+        .child(icon)
+        .on_click(move |_, _, cx| {
+            cx.stop_propagation();
+            act(host, track, (0, 0), &Action::MuteTab { id, on: !muted });
+        })
+        .into_any_element()
+}
+
+const STRIP: &str = "browser-tabs";
+
+// Moves it here at once, before the server has answered.
+fn move_tab(host: u32, track: u8, from: usize, to: usize) {
+    let id = room(|r| {
+        let tabs = &mut r.pages.get_mut(&host)?.tabs;
+        (from < tabs.len() && to < tabs.len()).then(|| {
+            let tab = tabs.remove(from);
+            tabs.insert(to, tab.clone());
+            tab.id
+        })
+    });
+    if let Some(id) = id {
+        act(host, track, (0, 0), &Action::MoveTab { id, to: to as u8 });
+    }
+}
+
 fn strip(host: u32, track: u8, site: &Site, people: &HashMap<u32, Person>, address: gpui::FocusHandle, cx: &mut Context<Client>) -> AnyElement {
     use crate::{icons, theme as t};
     let tab = |tab: &Tab, cx: &mut Context<Client>| {
@@ -1294,7 +1342,7 @@ fn strip(host: u32, track: u8, site: &Site, people: &HashMap<u32, Person>, addre
             .on_mouse_down(gpui::MouseButton::Middle, cx.listener(move |this, _, window, cx| if is_last(host, id) { exit(this, window, cx) } else { act(host, track, (0, 0), &Action::CloseTab(id)) }))
             .child(site_icon(tab.icon, 16.0))
             .child(div().flex_1().min_w(px(0.0)).truncate().child(title))
-            .children(tab.playing.then(|| icons::icon(icons::SPEAKER_HIGH_FILL, 14.0, if on { t::TEXT } else { t::MUTED })))
+            .children((tab.playing || tab.muted == Some(true)).then(|| speaker(host, track, tab, on)))
             .children(by.map(|p| div().id(("browser-tab-by", u64::from(id))).flex_none().tooltip(crate::ui::tip(format!("{} opened this", p.name))).child(crate::ui::avatar_for(&p.name, p.worn.as_deref(), p.picture.clone(), 18.0))))
             .child(
                 div()
@@ -1316,19 +1364,26 @@ fn strip(host: u32, track: u8, site: &Site, people: &HashMap<u32, Person>, addre
                     })),
             )
     };
-    div()
+    let tabs = div()
         .flex()
         .flex_none()
         .items_end()
         .h(px(46.0))
         .px(px(10.0))
         .overflow_hidden()
-        .children(crate::tab_motion::row(host, &site.tabs).into_iter().map(|(t, pose)| crate::tab_motion::slot(pose, tab(&t, cx))).collect::<Vec<_>>())
+        .children(crate::tab_motion::row(host, &site.tabs).into_iter().map(|(t, pose)| {
+            let (drawn, n) = (tab(&t, cx).into_any_element(), site.tabs.len());
+            let drawn = match site.tabs.iter().position(|x| x.id == t.id) {
+                Some(ix) => crate::drag_list::row(STRIP, crate::drag_list::Axis::X, ix, n, &t.id.to_string(), n > 1 && t.muted.is_some(), drawn, |d| d.shadow_md(), cx),
+                None => drawn,
+            };
+            crate::tab_motion::slot(pose, drawn)
+        }).collect::<Vec<_>>())
         .child(round_button("browser-new-tab", icons::PLUS_BOLD, "New tab").mb(px(2.0)).ml(px(4.0)).on_click(move |_, window, cx| {
             act(host, track, (0, 0), &Action::NewTab);
             window.focus(&address, cx);
-        }))
-        .into_any_element()
+        }));
+    crate::drag_list::list(STRIP, tabs, move |_: &mut Client, from, to, _| move_tab(host, track, from, to), cx).into_any_element()
 }
 
 fn choice(id: (&'static str, u64), label: &'static str, on: bool, inside: AnyElement) -> gpui::Stateful<gpui::Div> {
