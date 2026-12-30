@@ -1,0 +1,227 @@
+use std::collections::HashSet;
+use std::io::Write;
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+use base64::Engine as _;
+use futures_util::{SinkExt, StreamExt};
+use gryt_core::http::{Body, send};
+use gryt_core::page_list::{Page, Step, Update, What, changes};
+use serde_json::{Value, json};
+use sha2::Digest;
+use tokio::sync::{Notify, watch};
+use tokio_tungstenite::tungstenite::Message;
+use tokio_tungstenite::tungstenite::protocol::WebSocketConfig;
+
+use crate::drive::SITE;
+use crate::translate;
+
+type Socket = tokio_tungstenite::WebSocketStream<tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>>;
+
+const QUICKEST: Duration = Duration::from_millis(16);
+const SLOWEST: Duration = Duration::from_millis(200);
+const ASK_AGAIN: Duration = Duration::from_secs(1);
+const ANSWER: Duration = Duration::from_secs(10);
+const MAX_ANSWER: usize = 256 << 20;
+const MAX_PICTURE: usize = 16 << 20;
+// A whole page now and then, so someone new doesn't have to follow hundreds of changes.
+const WHOLE_EVERY: u32 = 200;
+
+// An icon as the page shows it now: its colours can come from styles far away from it.
+const ICON: &str = r#"function(){const k=this.cloneNode(true),of=e=>[e,...e.querySelectorAll('*')],to=of(k);of(this).forEach((e,i)=>{const s=getComputedStyle(e);for(const p of ['fill','stroke','stroke-width','opacity','color','fill-rule','clip-rule','display','stroke-linecap','stroke-linejoin'])to[i].style.setProperty(p,s.getPropertyValue(p))});
+k.querySelectorAll('use').forEach(u=>{const h=u.getAttribute('href')||u.getAttribute('xlink:href'),t=h&&h[0]==='#'&&this.ownerDocument.querySelector(h);if(t)u.replaceWith(...t.cloneNode(true).childNodes)});
+const r=this.getBoundingClientRect();k.setAttribute('xmlns','http://www.w3.org/2000/svg');k.setAttribute('width',r.width);k.setAttribute('height',r.height);k.style.cssText+=';margin:0;position:static;transform:none';return new XMLSerializer().serializeToString(k)}"#;
+
+// Reads the page that's shown and gives the server what changed, for as long as somebody asks for it.
+pub struct Source {
+    pub socket: String,
+    // Whose browser this is, as the server names it.
+    pub room: String,
+    pub shown: watch::Receiver<Option<String>>,
+    // Somebody did something, so the page is likely about to change.
+    pub poked: Arc<Notify>,
+}
+
+struct Devtools {
+    ws: Socket,
+    id: u64,
+    session: String,
+}
+
+impl Devtools {
+    async fn open(socket: &str, target: &str) -> Result<Devtools, String> {
+        let limits = WebSocketConfig::default().max_message_size(Some(MAX_ANSWER)).max_frame_size(Some(MAX_ANSWER));
+        let (ws, _) = tokio_tungstenite::connect_async_with_config(socket, Some(limits), false).await.map_err(|e| e.to_string())?;
+        let mut d = Devtools { ws, id: 0, session: String::new() };
+        let made = d.ask("Target.attachToTarget", json!({ "targetId": target, "flatten": true })).await?;
+        d.session = made["sessionId"].as_str().ok_or("no session")?.into();
+        for method in ["Page.enable", "DOM.enable", "DOMSnapshot.enable"] {
+            d.ask(method, json!({})).await?;
+        }
+        Ok(d)
+    }
+
+    async fn ask(&mut self, method: &str, params: Value) -> Result<Value, String> {
+        self.id += 1;
+        let mut v = json!({ "id": self.id, "method": method, "params": params });
+        if !self.session.is_empty() {
+            v["sessionId"] = self.session.clone().into();
+        }
+        self.ws.send(Message::Text(v.to_string().into())).await.map_err(|e| e.to_string())?;
+        let heard = async {
+            while let Some(m) = self.ws.next().await {
+                let Ok(Message::Text(t)) = m else { continue };
+                let Ok(mut v) = serde_json::from_str::<Value>(&t) else { continue };
+                if v["id"] == self.id {
+                    return if v["error"].is_object() { Err(format!("{method}: {}", v["error"]["message"])) } else { Ok(v["result"].take()) };
+                }
+            }
+            Err("the browser closed".to_string())
+        };
+        tokio::time::timeout(ANSWER, heard).await.map_err(|_| format!("{method}: no answer"))?
+    }
+
+    async fn picture(&mut self, frame: &str, name: &str) -> Option<Vec<u8>> {
+        if let Some(node) = name.strip_prefix(translate::ICON).and_then(|n| n.split(':').next()) {
+            let object = self.ask("DOM.resolveNode", json!({ "backendNodeId": node.parse::<i64>().ok()? })).await.ok()?;
+            let id = object["object"]["objectId"].as_str()?;
+            let drawn = self.ask("Runtime.callFunctionOn", json!({ "objectId": id, "functionDeclaration": ICON, "returnByValue": true })).await.ok()?;
+            let _ = self.ask("Runtime.releaseObject", json!({ "objectId": id })).await;
+            return drawn["result"]["value"].as_str().map(|s| s.as_bytes().to_vec());
+        }
+        if let Some(data) = name.strip_prefix("data:") {
+            return written_out(data);
+        }
+        let got = self.ask("Page.getResourceContent", json!({ "frameId": frame, "url": name })).await.ok()?;
+        let text = got["content"].as_str()?;
+        if got["base64Encoded"] == true { base64::engine::general_purpose::STANDARD.decode(text).ok() } else { Some(text.as_bytes().to_vec()) }
+    }
+}
+
+// A picture written into the page itself, after its "data:".
+fn written_out(data: &str) -> Option<Vec<u8>> {
+    let (head, body) = data.split_once(',')?;
+    let mut out = vec![];
+    let mut b = body.bytes();
+    while let Some(c) = b.next() {
+        let hex = |c: Option<u8>| char::from(c?).to_digit(16);
+        out.push(if c == b'%' { (hex(b.next())? << 4 | hex(b.next())?) as u8 } else { c });
+    }
+    if head.ends_with(";base64") { base64::engine::general_purpose::STANDARD.decode(out).ok() } else { Some(out) }
+}
+
+// The apps never learn a picture's address, as it can say who the browser is signed in as.
+fn name_of(tab: &str, name: &str) -> String {
+    let own = if name.starts_with(translate::ICON) { tab } else { "" };
+    sha2::Sha256::digest(format!("{own} {name}")).iter().map(|b| format!("{b:02x}")).collect()
+}
+
+fn pack(update: &Update) -> Vec<u8> {
+    let mut z = flate2::write::GzEncoder::new(vec![], flate2::Compression::fast());
+    let _ = z.write_all(&serde_json::to_vec(update).unwrap_or_default());
+    z.finish().unwrap_or_default()
+}
+
+struct Answer {
+    took: bool,
+    looking: bool,
+}
+
+async fn give(path: &str, body: &[u8]) -> Result<Answer, String> {
+    let (server, token) = SITE.lock().unwrap().clone().ok_or("not signed in yet")?;
+    let r = send("POST", &format!("http://{server}/api/browser/page{path}"), 64 * 1024, Some(&token), Some(&Body { content_type: "application/octet-stream", bytes: body })).await.map_err(|e| e.to_string())?;
+    let v: Value = serde_json::from_slice(&r.body).unwrap_or_default();
+    if r.status == 200 { Ok(Answer { took: v["took"] == true, looking: v["looking"] == true }) } else { Err(format!("the server answered {}", r.status)) }
+}
+
+impl Source {
+    pub async fn run(mut self) {
+        loop {
+            let looking = give(&format!("?room={}", self.room), &[]).await.is_ok_and(|a| a.looking);
+            let target = self.shown.borrow_and_update().clone();
+            if let (true, Some(target)) = (looking, target) {
+                if let Err(e) = self.show(&target).await {
+                    eprintln!("browser  the page couldn't be read: {e}");
+                }
+                if !self.shown.has_changed().unwrap_or(false) {
+                    tokio::time::sleep(Duration::from_millis(200)).await;
+                }
+            } else {
+                tokio::time::sleep(ASK_AGAIN).await;
+            }
+        }
+    }
+
+    async fn show(&mut self, target: &str) -> Result<(), String> {
+        let mut d = Devtools::open(&self.socket, target).await?;
+        let (mut last, mut steps, mut wait) = (None::<Page>, WHOLE_EVERY, QUICKEST);
+        let mut sent: HashSet<String> = HashSet::new();
+        loop {
+            let started = Instant::now();
+            let shot = d.ask("DOMSnapshot.captureSnapshot", translate::ask()).await?;
+            let mut page = translate::page(&shot);
+            drop(shot);
+            let mut missing = vec![];
+            for item in &mut page.items {
+                if let What::Picture { picture, .. } | What::Stencil { picture, .. } = &mut item.what {
+                    let known = name_of(target, picture);
+                    let name = std::mem::replace(picture, known.clone());
+                    if sent.insert(known.clone()) {
+                        missing.push((known, name));
+                    }
+                }
+            }
+            if last.as_ref() != Some(&page) {
+                let whole = steps >= WHOLE_EVERY || last.is_none();
+                let old = last.as_ref().filter(|_| !whole).map(|p| p.items.as_slice()).unwrap_or_default();
+                let update = Update { width: page.width, height: page.height, view: page.view, scroll: page.scroll, steps: if whole { vec![Step::New(page.items.clone())] } else { changes(old, &page.items) } };
+                let answer = give(&format!("?room={}&whole={}", self.room, u8::from(whole)), &pack(&update)).await?;
+                if !answer.looking {
+                    return Ok(());
+                }
+                steps = if !answer.took { WHOLE_EVERY } else if whole { 0 } else { steps + 1 };
+                (last, wait) = (Some(page), QUICKEST);
+            } else {
+                wait = (wait * 3 / 2).min(SLOWEST);
+            }
+            if !missing.is_empty() {
+                let frame = d.ask("Page.getFrameTree", json!({})).await?["frameTree"]["frame"]["id"].as_str().unwrap_or_default().to_string();
+                for (known, name) in missing {
+                    // One that can't be had is told too, or the apps would wait for it.
+                    let b = d.picture(&frame, &name).await.filter(|b| b.len() <= MAX_PICTURE).unwrap_or_default();
+                    give(&format!("/{known}?room={}", self.room), &b).await?;
+                }
+            }
+            tokio::select! {
+                // Half the time at most goes to reading, so the page itself gets to run.
+                () = tokio::time::sleep(wait.max(started.elapsed())) => {}
+                () = self.poked.notified() => wait = QUICKEST,
+                changed = self.shown.changed() => {
+                    changed.map_err(|_| "the browser closed")?;
+                    return Ok(());
+                }
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn pictures_written_into_the_page_are_read() {
+        assert_eq!(written_out("image/svg+xml,%3Csvg/%3E").unwrap(), b"<svg/>");
+        assert_eq!(written_out("image/png;base64,aGk=").unwrap(), b"hi");
+        assert_eq!(written_out("image/png;base64,aGk%3D").unwrap(), b"hi");
+        assert_eq!((written_out("image/png"), written_out("x,%4")), (None, None));
+    }
+
+    #[test]
+    fn a_pictures_address_is_never_told() {
+        let known = name_of("t1", "https://example.com/me.png?key=secret");
+        assert!(known.len() == 64 && known.bytes().all(|b| b.is_ascii_hexdigit()));
+        assert_eq!(known, name_of("t2", "https://example.com/me.png?key=secret"));
+        assert_ne!(name_of("t1", "icon:5:"), name_of("t2", "icon:5:"), "two tabs can have the same number");
+    }
+}
