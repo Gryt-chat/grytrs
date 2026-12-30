@@ -1135,6 +1135,8 @@ final class Shell {
     var settingsPath: [AdminPage] = []
     var menuFor: JoinedServer?
     var leaving: JoinedServer?
+    var reportForm: ReportForm?
+    var reportResult: ReportResult?
     var channelEditing: ChannelEditing?
     var toast: Toast?
     var approveAsks: [(host: String, ask: ApproveAsk)] = []
@@ -1291,6 +1293,8 @@ final class Shell {
     private func applyYou(_ event: Event) {
         switch event {
         case let .profile(name): named(name)
+        case let .reportForm(form): reportForm = form
+        case let .reportSent(error): reportResult = ReportResult(error: error)
         case let .account(signedIn, email, error):
             let changed = accountKnown && signedIn != (account != nil)
             account = signedIn ? GrytAccount(email: email) : nil

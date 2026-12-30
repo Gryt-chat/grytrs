@@ -33,6 +33,7 @@ mod history;
 mod dm;
 mod dm_theme;
 mod editor;
+mod feedback;
 mod identity;
 mod inbox;
 mod lan;
@@ -396,6 +397,11 @@ impl GrytSession {
             (Some("discord_start"), Some(Link { mls: Some(mls), upload, state, .. })) => discord::start(mls, upload, state.lock().expect("state").me.clone(), &self.events, &command),
             (Some("discord_start"), _) => Some(json!({ "type": "discord_done", "conversation_id": command.get("conversation_id"), "error": "Wait until you're connected." })),
             (Some("planet"), _) => Some(art::planet(&command)),
+            (Some("report_form"), _) => Some(feedback::form(self.storage.as_deref().map(|s| s as &dyn Storage), &command)),
+            (Some("report_send"), _) => {
+                feedback::send(self.storage.as_deref().map(|s| s as &dyn Storage), &self.events, &command);
+                None
+            }
             (Some("mic_test"), _) => voice::mic_test(&self.mic_test, &self.events, &command),
             (Some("user_volumes"), l) => voice::volume(l.as_ref().map(|l| &l.call), self.storage.as_deref().map(|s| s as &dyn Storage), &command),
             (Some("notify_prefs"), _) => Some(notify::view(self.storage.as_deref().map(|s| s as &dyn Storage))),
