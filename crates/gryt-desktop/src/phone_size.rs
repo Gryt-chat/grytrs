@@ -342,7 +342,8 @@ fn card(view: &Shared, channels: Vec<(&Row, &ChannelRow)>, cx: &mut Context<Clie
         .into_iter()
         .enumerate()
         .map(|(i, (row, c))| {
-            let seats: Vec<AnyElement> = crate::connected_user::seats(&view.roster, &c.id).iter().map(|s| crate::connected_user::row(view, s, &c.id, false, 0.0, cx)).collect();
+            let mut seats: Vec<AnyElement> = crate::connected_user::seats(&view.roster, &c.id).iter().map(|s| crate::connected_user::row(view, s, &c.id, false, 0.0, cx)).collect();
+            seats.extend(crate::browser_tile::row(view, &c.id, cx));
             let line = i < last && seats.is_empty();
             let under = (i < last && !seats.is_empty()).then(|| div().h(px(1.0)).bg(rgb(t::BORDER)));
             div().flex().flex_col().child(channel_row(view, row, c, line, (i == 0, i == last && seats.is_empty()), cx)).when(!seats.is_empty(), |d| d.child(div().pl(px(34.0)).pb_2().children(seats))).children(under).into_any_element()

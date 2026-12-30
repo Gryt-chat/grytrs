@@ -134,10 +134,14 @@ pub fn popout_view(id: u64) -> u64 {
 }
 
 pub fn video_tile(id: u64, radius: f32) -> impl IntoElement {
+    video_tile_in(id, radius, radius)
+}
+
+pub fn video_tile_in(id: u64, top: f32, bottom: f32) -> impl IntoElement {
     div()
         .size_full()
         .relative()
-        .child(gpui::surface(gpui::SurfaceSource::Underlay(id)).size_full().rounded(gpui::px(radius)))
+        .child(gpui::surface(gpui::SurfaceSource::Underlay(id)).size_full().rounded_t(gpui::px(top)).rounded_b(gpui::px(bottom)))
         .child(
             canvas(
                 move |bounds: Bounds<Pixels>, window, _| {
