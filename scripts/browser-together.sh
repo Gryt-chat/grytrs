@@ -16,6 +16,7 @@ docker run -d --name try-server --network try --init --shm-size 1g --memory "${M
   -e GRYT_BROWSER=on -e GRYT_BROWSER_LOG=1 -e GRYT_BROWSER_LINGER_SECONDS=3 -e GRYT_BROWSER_ALLOW=site.test:8099 gryt-server:try
 for _ in $(seq 60); do curl -fsS http://127.0.0.1:5000/health >/dev/null 2>&1 && break; sleep 0.5; done
 cargo run -q -p gryt-browser --example together -- 127.0.0.1:5000
+if docker logs try-server 2>&1 | grep 'Uncaught SyntaxError'; then echo "FAILED: a script put into pages doesn't parse"; exit 1; fi
 docker exec try-server sh -c 'echo "memory peak $(($(cat /sys/fs/cgroup/memory.peak) / 1048576)) MB"; grep oom_kill /sys/fs/cgroup/memory.events'
 if docker exec try-server chromium --headless --disable-gpu --user-data-dir=/tmp/peek --dump-dom file:///etc/passwd 2>/dev/null | grep -q root:; then
   echo "FAILED: a page can open the server's files"; exit 1

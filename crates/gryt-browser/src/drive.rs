@@ -248,7 +248,8 @@ pub async fn drive(socket: &str, run: &mut Run) -> Result<(), String> {
                         (Some("Target.attachedToTarget"), _) => {
                             let (info, child) = (&p["targetInfo"], p["sessionId"].as_str().unwrap_or_default());
                             let (kind, url) = (info["type"].as_str().unwrap_or_default(), info["url"].as_str().unwrap_or_default());
-                            let page = kind == "page" && url != crate::sound::PAGE;
+                            // The policy blocks chrome://, which makes Chromium's own address bar popup look like a tab.
+                            let page = kind == "page" && url != crate::sound::PAGE && !url.starts_with("chrome://");
                             if page || kind == "iframe" {
                                 for (method, params) in [
                                     ("Page.enable", json!({})),
@@ -330,7 +331,8 @@ pub async fn drive(socket: &str, run: &mut Run) -> Result<(), String> {
             },
             Some(v) = direct_out.recv() => ask(v),
             _ = tick.tick() => {
-                for e in hub.events() {
+                // Input waits until the saved tabs are open, or a tab that is restored late would undo it.
+                for e in if run.first.is_empty() { hub.events() } else { vec![] } {
                     queue.extend(driver.take(e, Instant::now()));
                 }
                 queue.extend(driver.abandoned(Instant::now()));
