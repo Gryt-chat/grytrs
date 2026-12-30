@@ -94,6 +94,7 @@ struct DmScreen: View {
     let conversation: Conversation
     @State private var held: HeldMessage?
     @State private var infoOpen = false
+    @State private var comparing = false
     @State private var jump: String?
     @State private var atEnd = true
 
@@ -131,13 +132,14 @@ struct DmScreen: View {
             .sheet(isPresented: Binding { shell.dmDraft?.trying == false } set: { if !$0, shell.dmDraft?.trying == false { shell.dmDraft = nil } }) {
                 DmThemeSheet().sheetLook([.fraction(0.45), .large], at: Binding { shell.dmDraft?.size ?? .fraction(0.45) } set: { shell.dmDraft?.size = $0 })
             }
+        .modifier(CompareCodes(connection: connection, conversation: conversation, open: $comparing))
         .overlay { DmInfoSheet(server: server, connection: connection, conversation: conversation, open: $infoOpen) { jump = $0 } }
         .sheet(isPresented: Binding { connection.picking != nil } set: { if !$0 { connection.picking = nil } }) {
             EmojiPicker(connection: connection, quick: connection.quickReactions) { src in if let m = connection.picking { connection.react(m, src, record: true) } }
         }
         .modifier(HoldMenu(held: $held, connection: connection, pinned: pinned) { allowed($0) })
         .modifier(ThreadPages(server: server, connection: connection, conversation: conversation, pinned: pinned, can: allowed))
-        .onChange(of: conversation.id) { (held, infoOpen) = (nil, false) }
+        .onChange(of: conversation.id) { (held, infoOpen, comparing) = (nil, false, false) }
         .alert(tr("Send this without encryption?"), isPresented: Binding(get: { connection.held?.conversationId == conversation.id }, set: { _ in }), presenting: connection.held) { _ in
             Button(tr("Send unencrypted"), role: .destructive) { connection.sendHeld(true) }
             Button(tr("Cancel"), role: .cancel) { connection.sendHeld(false) }
@@ -191,6 +193,7 @@ struct DmScreen: View {
     private func openThemes() { shell.openDmThemes(DmTarget(host: server.host, id: conversation.id), conversation.theme) }
 
     private func act(_ action: String) {
+        if action == "compare" { comparing = true; return }
         guard action == "remove_devices" else { return connection.dmAsk(conversation.id, action, peer: problem?.peer ?? conversation.title) }
         shell.tab = .you
         shell.youPath = [.devices]

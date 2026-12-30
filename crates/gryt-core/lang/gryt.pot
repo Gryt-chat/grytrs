@@ -477,12 +477,14 @@ msgstr ""
 #: android/app/src/main/kotlin/chat/gryt/app/BottomSheet.kt
 #: android/app/src/main/kotlin/chat/gryt/app/ChannelEditor.kt
 #: android/app/src/main/kotlin/chat/gryt/app/DmActions.kt
+#: android/app/src/main/kotlin/chat/gryt/app/DmInfo.kt
 #: android/app/src/main/kotlin/chat/gryt/app/Forum.kt
 #: android/app/src/main/kotlin/chat/gryt/app/Groups.kt
 #: android/app/src/main/kotlin/chat/gryt/app/Members.kt
 #: android/app/src/main/kotlin/chat/gryt/app/Share.kt
 #: apple/App/Gryt/Attachments.swift
 #: apple/App/Gryt/DmActions.swift
+#: apple/App/Gryt/DmInfo.swift
 #: apple/App/Gryt/Forum.swift
 #: apple/App/Gryt/Groups.swift
 #: apple/App/Gryt/Members.swift
@@ -2060,6 +2062,43 @@ msgstr ""
 msgid "Anybody here can rename it or add people."
 msgstr ""
 
+#. Android, iPhone, Desktop
+#: android/app/src/main/kotlin/chat/gryt/app/DmInfo.kt
+#: apple/App/Gryt/DmInfo.swift
+#: crates/gryt-desktop/src/compare_codes.rs
+msgid "Call {name}"
+msgstr ""
+
+#. Android, iPhone, Everywhere, Desktop
+#: android/app/src/main/kotlin/chat/gryt/app/DmInfo.kt
+#: apple/App/Gryt/DmInfo.swift
+#: crates/gryt-core/src/dm_info.rs
+#: crates/gryt-core/src/mls_notice.rs
+#: crates/gryt-desktop/src/not_encrypted.rs
+msgid "Compare codes"
+msgstr ""
+
+#. Android, iPhone, Desktop
+#: android/app/src/main/kotlin/chat/gryt/app/DmInfo.kt
+#: apple/App/Gryt/DmInfo.swift
+#: crates/gryt-desktop/src/compare_codes.rs
+msgid "Compare codes with {name}"
+msgstr ""
+
+#. Android, iPhone, Everywhere
+#: android/app/src/main/kotlin/chat/gryt/app/DmInfo.kt
+#: apple/App/Gryt/DmInfo.swift
+#: crates/gryt-core/src/dm_info.rs
+msgid "Compared"
+msgstr ""
+
+#. Android, iPhone, Desktop
+#: android/app/src/main/kotlin/chat/gryt/app/DmInfo.kt
+#: apple/App/Gryt/DmInfo.swift
+#: crates/gryt-desktop/src/compare_codes.rs
+msgid "Don’t trust this key. Somebody may be between you and {name}. Check again on another app or in person."
+msgstr ""
+
 #. Android, iPhone, Everywhere
 #: android/app/src/main/kotlin/chat/gryt/app/DmInfo.kt
 #: apple/App/Gryt/DmInfo.swift
@@ -2113,6 +2152,13 @@ msgstr ""
 #: android/app/src/main/kotlin/chat/gryt/app/DmInfo.kt
 #: apple/App/Gryt/DmInfo.swift
 msgid "Muted"
+msgstr ""
+
+#. Android, iPhone, Desktop
+#: android/app/src/main/kotlin/chat/gryt/app/DmInfo.kt
+#: apple/App/Gryt/DmInfo.swift
+#: crates/gryt-desktop/src/compare_codes.rs
+msgid "Not the same"
 msgstr ""
 
 #. Android, iPhone, Everywhere
@@ -2177,13 +2223,44 @@ msgstr ""
 #. Android, iPhone, Desktop
 #: android/app/src/main/kotlin/chat/gryt/app/DmInfo.kt
 #: apple/App/Gryt/DmInfo.swift
+#: crates/gryt-desktop/src/compare_codes.rs
+msgid "Read these numbers to each other on a call, show them with a screen share, or compare in person. If {name} sees the same ones, nobody is in between."
+msgstr ""
+
+#. Android, iPhone, Desktop
+#: android/app/src/main/kotlin/chat/gryt/app/DmInfo.kt
+#: apple/App/Gryt/DmInfo.swift
 #: crates/gryt-desktop/src/dm_info.rs
 msgid "Shared files"
+msgstr ""
+
+#. Android, iPhone, Desktop
+#: android/app/src/main/kotlin/chat/gryt/app/DmInfo.kt
+#: apple/App/Gryt/DmInfo.swift
+#: crates/gryt-desktop/src/compare_codes.rs
+msgid "There’s no key from {name} on this device yet, so there’s nothing to compare."
 msgstr ""
 
 #. Android
 #: android/app/src/main/kotlin/chat/gryt/app/DmInfo.kt
 msgid "They are bringing your Discord chat over"
+msgstr ""
+
+#. Android, iPhone, Everywhere, Desktop
+#: android/app/src/main/kotlin/chat/gryt/app/DmInfo.kt
+#: android/app/src/main/kotlin/chat/gryt/app/Identity.kt
+#: apple/App/Gryt/DmInfo.swift
+#: apple/App/Gryt/Identity.swift
+#: crates/gryt-core/src/pairing.rs
+#: crates/gryt-desktop/src/compare_codes.rs
+msgid "They match"
+msgstr ""
+
+#. Android, iPhone, Desktop
+#: android/app/src/main/kotlin/chat/gryt/app/DmInfo.kt
+#: apple/App/Gryt/DmInfo.swift
+#: crates/gryt-desktop/src/compare_codes.rs
+msgid "You compared codes on {date}."
 msgstr ""
 
 #. Android, iPhone
@@ -3365,14 +3442,6 @@ msgstr ""
 #: android/app/src/main/kotlin/chat/gryt/app/Identity.kt
 #: apple/App/Gryt/Identity.swift
 msgid "They don't match"
-msgstr ""
-
-#. Android, iPhone, Everywhere, Desktop
-#: android/app/src/main/kotlin/chat/gryt/app/Identity.kt
-#: apple/App/Gryt/Identity.swift
-#: crates/gryt-core/src/pairing.rs
-#: crates/gryt-desktop/src/compare_codes.rs
-msgid "They match"
 msgstr ""
 
 #. Android, iPhone, Everywhere
@@ -10463,18 +10532,6 @@ msgstr ""
 msgid "No answer"
 msgstr ""
 
-#. Everywhere, Desktop
-#: crates/gryt-core/src/dm_info.rs
-#: crates/gryt-core/src/mls_notice.rs
-#: crates/gryt-desktop/src/not_encrypted.rs
-msgid "Compare codes"
-msgstr ""
-
-#. Everywhere
-#: crates/gryt-core/src/dm_info.rs
-msgid "Compared"
-msgstr ""
-
 #. Everywhere
 #: crates/gryt-core/src/dm_info.rs
 msgid "Encrypting older messages"
@@ -14838,7 +14895,22 @@ msgstr ""
 
 #. Everywhere
 #: crates/gryt-core/src/peer_pins.rs
+msgid "Codes compared"
+msgstr ""
+
+#. Everywhere
+#: crates/gryt-core/src/peer_pins.rs
+msgid "Their key changed while you were checking. Compare the new code."
+msgstr ""
+
+#. Everywhere
+#: crates/gryt-core/src/peer_pins.rs
 msgid "This member proved this key before, and this binding doesn't."
+msgstr ""
+
+#. Everywhere
+#: crates/gryt-core/src/peer_pins.rs
+msgid "Trusted {name}’s new key"
 msgstr ""
 
 #. Everywhere
@@ -22725,42 +22797,7 @@ msgstr ""
 
 #. Desktop
 #: crates/gryt-desktop/src/compare_codes.rs
-msgid "Call {name}"
-msgstr ""
-
-#. Desktop
-#: crates/gryt-desktop/src/compare_codes.rs
-msgid "Compare codes with {name}"
-msgstr ""
-
-#. Desktop
-#: crates/gryt-desktop/src/compare_codes.rs
-msgid "Don’t trust this key. Somebody may be between you and {name}. Check again on another app or in person."
-msgstr ""
-
-#. Desktop
-#: crates/gryt-desktop/src/compare_codes.rs
-msgid "Not the same"
-msgstr ""
-
-#. Desktop
-#: crates/gryt-desktop/src/compare_codes.rs
-msgid "Read these numbers to each other on a call, show them with a screen share, or compare in person. If {name} sees the same ones, nobody is in between."
-msgstr ""
-
-#. Desktop
-#: crates/gryt-desktop/src/compare_codes.rs
 msgid "Send them your copy"
-msgstr ""
-
-#. Desktop
-#: crates/gryt-desktop/src/compare_codes.rs
-msgid "There’s no key from {name} on this device yet, so there’s nothing to compare."
-msgstr ""
-
-#. Desktop
-#: crates/gryt-desktop/src/compare_codes.rs
-msgid "You compared codes on {date}."
 msgstr ""
 
 #. Desktop
@@ -24534,11 +24571,6 @@ msgstr ""
 msgid "You outrank them"
 msgstr ""
 
-#. Desktop
-#: crates/gryt-desktop/src/mls_desktop.rs
-msgid "Codes compared"
-msgstr ""
-
 #. Desktop, Everywhere
 #: crates/gryt-desktop/src/mls_desktop.rs
 #: crates/gryt-session/src/mls_dm.rs
@@ -24587,11 +24619,6 @@ msgstr ""
 msgid "Send my copy"
 msgstr ""
 
-#. Desktop
-#: crates/gryt-desktop/src/mls_desktop.rs
-msgid "Their key changed while you were checking. Compare the new code."
-msgstr ""
-
 #. Desktop, Everywhere
 #: crates/gryt-desktop/src/mls_desktop.rs
 #: crates/gryt-session/src/mls_dm.rs
@@ -24602,11 +24629,6 @@ msgstr ""
 #: crates/gryt-desktop/src/mls_desktop.rs
 #: crates/gryt-session/src/mls_dm.rs
 msgid "This device's message archive isn't open."
-msgstr ""
-
-#. Desktop
-#: crates/gryt-desktop/src/mls_desktop.rs
-msgid "Trusted {name}’s new key"
 msgstr ""
 
 #. Desktop

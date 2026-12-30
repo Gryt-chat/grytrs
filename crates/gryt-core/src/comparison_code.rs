@@ -1,5 +1,7 @@
 use sha2::{Digest, Sha256};
 
+use crate::peer_pins::Decision;
+
 const GROUPS: usize = 12;
 const DIGITS_PER_GROUP: usize = 5;
 pub const DIGITS: usize = GROUPS * DIGITS_PER_GROUP;
@@ -8,6 +10,14 @@ pub struct Side<'a> {
     pub thumbprint: &'a str,
     pub dm_public_key: &'a str,
     pub person_public_key: Option<&'a str>,
+}
+
+pub fn code_with(own: (&str, &str), decision: &Decision) -> Option<(String, Option<i64>)> {
+    let (thumbprint, dm_public_key) = decision.shown_key()?;
+    let at = if let Decision::Known { pin, .. } = decision { pin.compared_at } else { None };
+    let mine = Side { thumbprint: own.0, dm_public_key: own.1, person_public_key: None };
+    let them = Side { thumbprint: &thumbprint, dm_public_key: &dm_public_key, person_public_key: None };
+    Some((comparison_code(&mine, &them), at))
 }
 
 pub fn comparison_code(a: &Side, b: &Side) -> String {

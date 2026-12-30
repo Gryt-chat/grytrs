@@ -179,7 +179,7 @@ fun sendFailure(code: String?): String = when (code) {
 fun DmScreen(shell: Shell, connection: ServerConnection, conversation: Conversation) {
     val c = colors
     val group = conversation.kind == "group"
-    DisposableEffect(conversation.id) { onDispose { shell.held = null; shell.dmInfoOpen = false; shell.closeDmThemes(); shell.discordOpen = false; connection.discordStop(); connection.chain = null } }
+    DisposableEffect(conversation.id) { onDispose { shell.held = null; shell.dmInfoOpen = false; shell.closeDmThemes(); shell.discordOpen = false; shell.comparing = false; connection.discordStop(); connection.chain = null } }
     LaunchedEffect(connection.status, connection.mlsReady, conversation.id) {
         if (connection.status == ConnectionStatus.Ready) { connection.open(conversation.id); if (!group) connection.openDm(conversation) }
     }
@@ -281,7 +281,8 @@ fun DmScreen(shell: Shell, connection: ServerConnection, conversation: Conversat
                 Txt(it, c.dangerText, 13.sp, align = TextAlign.Center)
                 problem?.actions?.forEach { a ->
                     GrytButton(a.label, Tone.Neutral, size = ButtonSize.Small) {
-                        if (a.action == "remove_devices") {
+                        if (a.action == "compare") shell.comparing = true
+                        else if (a.action == "remove_devices") {
                             shell.openDm = null
                             shell.tab = Tab.You
                             shell.youPage = YouPage.Devices
