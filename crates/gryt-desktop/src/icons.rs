@@ -390,6 +390,7 @@ pub const SHIELD_SLASH_FILL: &str = "icons/shield-slash-fill.svg";
 pub const SHIELD_WARNING_FILL: &str = "icons/shield-warning-fill.svg";
 pub const SIGN_IN_FILL: &str = "icons/sign-in-fill.svg";
 pub const GLOBE_BOLD: &str = "icons/globe-bold.svg";
+pub const GLOBE_FILL: &str = "icons/globe-fill.svg";
 pub const SIGN_OUT_FILL: &str = "icons/sign-out-fill.svg";
 pub const SMILEY_BOLD: &str = "icons/smiley-bold.svg";
 pub const SMILEY_WINK_BOLD: &str = "icons/smiley-wink-bold.svg";
