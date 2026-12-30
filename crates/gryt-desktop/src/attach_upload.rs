@@ -249,11 +249,20 @@ pub fn upload_bytes(base: &str, token: &str, name: &str, mime: &str, bytes: &[u8
     rt.block_on(upload(base, token, name, mime, bytes, &[]))
 }
 
+pub fn to_browser(base: &str, token: &str, host: &str, name: &str, bytes: &[u8]) -> Result<String, String> {
+    let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().map_err(|e| e.to_string())?;
+    rt.block_on(post_file(&format!("{base}/api/browser/files?to={host}"), base, token, name, gryt_core::attach_files::mime_for(name), bytes, &[]))
+}
+
 async fn upload(base: &str, token: &str, name: &str, mime: &str, bytes: &[u8], fields: &[(&str, &str)]) -> Result<String, String> {
+    post_file(&format!("{base}/api/uploads"), base, token, name, mime, bytes, fields).await
+}
+
+async fn post_file(url: &str, base: &str, token: &str, name: &str, mime: &str, bytes: &[u8], fields: &[(&str, &str)]) -> Result<String, String> {
     let boundary = gryt_core::http::boundary();
     let form = gryt_core::http::multipart(fields, "file", name, mime, bytes, &boundary);
     let body = gryt_core::http::Body { content_type: &format!("multipart/form-data; boundary={boundary}"), bytes: &form };
-    let r = gryt_core::http::send("POST", &format!("{base}/api/uploads"), 64 * 1024, (!token.is_empty()).then_some(token), Some(&body))
+    let r = gryt_core::http::send("POST", url, 64 * 1024, (!token.is_empty()).then_some(token), Some(&body))
         .await
         .map_err(|e| e.to_string())?;
     if !(200..300).contains(&r.status) {
