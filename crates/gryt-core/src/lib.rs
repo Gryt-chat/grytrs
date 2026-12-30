@@ -258,6 +258,8 @@ pub mod storage;
 pub mod service_status;
 pub mod screen_items;
 pub mod session;
+pub mod public_ip;
+pub mod channel_browser;
 pub mod shared_input;
 pub mod session_recovery;
 pub mod settings_index_data;

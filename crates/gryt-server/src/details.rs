@@ -17,6 +17,7 @@ fn public_voice_room<'a>(id: &'a str, visible: Option<&HashSet<&str>>) -> &'a st
 pub(crate) fn public_client_list(clients: &HashMap<String, Client>, visible: Option<&HashSet<&str>>) -> Map<String, Value> {
     let mut joined: Vec<(&String, &Client)> = clients
         .iter()
+        .filter(|(_, c)| !c.browser)
         .filter(|(_, c)| c.server_user_id.as_deref().is_some_and(|s| !s.is_empty() && !s.starts_with("temp_")))
         .collect();
     joined.sort_by_key(|(_, c)| c.seq);
