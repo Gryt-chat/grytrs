@@ -1,3 +1,4 @@
+pub mod carry;
 pub mod compositor;
 pub mod control;
 pub mod devtools;
@@ -5,6 +6,13 @@ pub mod launch;
 pub mod nv12;
 pub mod shelf;
 pub mod wire;
+
+#[cfg(target_os = "linux")]
+mod linux;
+#[cfg(target_os = "linux")]
+pub use linux::{Screen, Share, open};
+#[cfg(all(test, target_os = "linux"))]
+use linux::camera_synth;
 
 use std::path::PathBuf;
 
