@@ -158,7 +158,7 @@ pub fn takes_replies(thread: &Thread) -> bool {
 
 pub fn subtitle(thread: &Thread) -> (String, Option<(&'static str, u32)>) {
     let n = thread.reply_count;
-    let count = format!("{n} {}", if n == 1 { "reply" } else { "replies" });
+    let count = gryt_core::thread_summaries::replies_label(n as u64);
     let badge = if thread.status == "solved" {
         Some((tr("Solved"), t::ACCENT_11))
     } else if !takes_replies(thread) {

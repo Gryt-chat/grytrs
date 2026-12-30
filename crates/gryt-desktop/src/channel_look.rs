@@ -56,7 +56,7 @@ fn icon_picker(view: &Shared, channel: Option<&ChannelRow>, search: &gpui::Entit
     let button = div()
         .id("look-icon")
         .role(gpui::Role::Button)
-        .aria_label(format!("Icon: {}", icon_label(view.edit_icon)))
+        .aria_label(trf!("Icon: {icon}", icon = icon_label(view.edit_icon)))
         .aria_expanded(open)
         .flex()
         .w_full()
@@ -201,7 +201,7 @@ pub fn choose_media(cx: &mut Context<Client>) {
 }
 
 pub fn upload_media(this: &mut Client, path: &std::path::Path) {
-    let read = std::fs::read(path).map_err(|_| "Couldn't open that file.").and_then(|b| media_mime(&b).map(|m| (b, m)).ok_or(tr("Pick a picture or a video.")));
+    let read = std::fs::read(path).map_err(|_| tr("Couldn't open that file.")).and_then(|b| media_mime(&b).map(|m| (b, m)).ok_or(tr("Pick a picture or a video.")));
     let mut st = this.shared.lock().expect("ui state");
     let (bytes, mime) = match read {
         Ok(r) => r,
@@ -464,8 +464,8 @@ pub fn page(view: &Shared, icon_search: &gpui::Entity<crate::composer::Composer>
         }
     }
 
-    let chosen = |list: &[(&str, &str)], v: &str| list.iter().find(|(_, w)| *w == v).map_or(String::new(), |(l, _)| (*l).to_string());
-    let options = |list: &[(&str, &str)]| list.iter().map(|(l, v)| ((*l).to_string(), Some((*v).to_string()))).collect::<Vec<_>>();
+    let chosen = |list: &[(Msg, &str)], v: &str| list.iter().find(|(_, w)| *w == v).map_or(String::new(), |(l, _)| tr(*l).to_string());
+    let options = |list: &[(Msg, &str)]| list.iter().map(|(l, v)| (tr(*l).to_string(), Some((*v).to_string()))).collect::<Vec<_>>();
     let column: gpui::Length = if two { px(224.0).into() } else { gpui::relative(1.0).into() };
     let mut controls = div().flex().flex_col().gap_4().w(column).flex_none();
     controls = controls.children(shows_poster.then(|| field(
@@ -512,7 +512,7 @@ pub fn page(view: &Shared, icon_search: &gpui::Entity<crate::composer::Composer>
         ));
         if gradient && !quiet {
             controls = controls.child(field(
-                "Second colour",
+                tr("Second colour"),
                 swatches("look-c2", c2.as_deref(), false, |this, c| if let Some(c) = c { edit(this, json!({ "c2": c })) }, cx),
             ));
             controls = controls.child(field(&trf!("Angle {angle}\u{b0}", angle), crate::display::slider("look-angle", angle as u32, 0, 360, 15, |this, v| edit(this, json!({ "angle": v })), cx).into_any_element()));
@@ -528,7 +528,7 @@ pub fn page(view: &Shared, icon_search: &gpui::Entity<crate::composer::Composer>
             ),
         );
         if media && words {
-            controls = controls.child(field(&trf!("Shade {shade}%", shade), crate::display::slider("look-shade", shade.into(), 0, 100, 5, |this, v| edit(this, json!({ "shade": v })), cx).into_any_element()));
+            controls = controls.child(field(&trf!("Shade {percent}%", percent = shade), crate::display::slider("look-shade", shade.into(), 0, 100, 5, |this, v| edit(this, json!({ "shade": v })), cx).into_any_element()));
         }
     }
     controls = controls.children(takes_icon.then(|| field("Icon", icon_picker(view, channel, icon_search, cx)))).child(

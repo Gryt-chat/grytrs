@@ -19,21 +19,21 @@ pub const STYLE_TEXT: Msg = msg("How messages look in channels and direct messag
 pub const SIDE_GROUP: Msg = msg("Your messages");
 pub const SIDE_TEXT: Msg = msg("Where the messages you send sit. Everyone else's stay on the left.");
 
-pub const STYLES: [(Style, &str, &str); 3] = [
-    (Style::Cozy, "Cozy", "Pictures and names, like it's always been."),
-    (Style::Compact, "Compact", "No pictures, one line per message."),
-    (Style::Bubbles, "Bubbles", "Each message in its own bubble."),
+pub const STYLES: [(Style, Msg, Msg); 3] = [
+    (Style::Cozy, msg("Cozy"), msg("Pictures and names, like it's always been.")),
+    (Style::Compact, msg("Compact"), msg("No pictures, one line per message.")),
+    (Style::Bubbles, msg("Bubbles"), msg("Each message in its own bubble.")),
 ];
-pub const SIDES: [(Side, &str, &str); 2] = [
-    (Side::Left, "On the left", "With everyone else's."),
-    (Side::Right, "On the right", "Easier to spot what you said."),
+pub const SIDES: [(Side, Msg, Msg); 2] = [
+    (Side::Left, msg("On the left"), msg("With everyone else's.")),
+    (Side::Right, msg("On the right"), msg("Easier to spot what you said.")),
 ];
 
 pub const OTHERS: [u32; 2] = [0xe58aa8, 0x8cc0ea];
 pub const MINE: u32 = 0xe8a96b;
 
 pub fn parse_style(s: &str) -> Option<Style> {
-    STYLES.iter().find(|(_, label, _)| label.eq_ignore_ascii_case(s)).map(|(v, ..)| *v)
+    STYLES.iter().find(|(_, label, _)| label.english().eq_ignore_ascii_case(s)).map(|(v, ..)| *v)
 }
 
 pub fn parse_side(s: &str) -> Option<Side> {

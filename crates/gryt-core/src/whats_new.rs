@@ -1,3 +1,4 @@
+use crate::trn;
 use crate::lang::{Msg, msg, tr};
 use crate::trf;
 use crate::security_notices::compare_versions;
@@ -152,7 +153,7 @@ mod tests {
     fn thanks_bolds_only_the_name() {
         let (text, name) = thanks("Mira");
         assert_eq!(text, "Thanks to Mira for sponsoring this release.");
-        assert_eq!(&text[name], "Mira");
+        assert_eq!(&text[name[0].clone()], "Mira");
     }
 
     #[test]
@@ -220,14 +221,14 @@ pub fn ordered(changes: &[Change]) -> Vec<Change> {
     order.into_iter().flat_map(|k| changes.iter().filter(move |c| c.kind == k).cloned()).collect()
 }
 
-pub const AREAS: [(&str, &str); 7] = [
-    ("voice", "Voice & video"),
-    ("chat", "Chat"),
-    ("notifications", "Notifications"),
-    ("servers", "Servers & invites"),
-    ("settings", "Settings & app"),
-    ("phone", "Phone"),
-    ("self-hosting", "Self-hosting"),
+pub const AREAS: [(&str, Msg); 7] = [
+    ("voice", msg("Voice & video")),
+    ("chat", msg("Chat")),
+    ("notifications", msg("Notifications")),
+    ("servers", msg("Servers & invites")),
+    ("settings", msg("Settings & app")),
+    ("phone", msg("Phone")),
+    ("self-hosting", msg("Self-hosting")),
 ];
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -254,7 +255,7 @@ pub fn grouped(changes: &[Change]) -> Vec<AreaGroup> {
         .chain(unknown)
         .chain(none)
         .map(|area| AreaGroup {
-            label: AREAS.iter().find(|(k, _)| *k == area).map(|(_, l)| l.to_string()).unwrap_or_else(|| if area.is_empty() { tr("Other").into() } else { area.clone() }),
+            label: AREAS.iter().find(|(k, _)| *k == area).map(|(_, l)| tr(*l).to_string()).unwrap_or_else(|| if area.is_empty() { tr("Other").into() } else { area.clone() }),
             changes: changes.iter().filter(|c| area_of(c) == area).cloned().collect(),
             area,
         })
@@ -271,17 +272,17 @@ pub fn readable_date(iso: &str) -> String {
 
 pub fn ahead_line(count: usize, capped: bool, latest: &str) -> String {
     if count == 0 {
-        trf!("The newest is {latest}", latest)
+        trf!("The newest is {version}", version = latest)
     } else if capped {
-        format!("The newest {count} releases, up to {latest}")
+        trn!(count, "The newest {count} release, up to {version}", "The newest {count} releases, up to {version}", version = latest)
     } else {
-        format!("{count} newer {}, up to {latest}", if count == 1 { "release" } else { "releases" })
+        trn!(count, "{count} newer release, up to {version}", "{count} newer releases, up to {version}", version = latest)
     }
 }
 
 pub fn greeting(several: bool, since: Option<&str>) -> String {
     match since.filter(|_| several) {
-        Some(v) => trf!("What\u{2019}s new since {v}", v),
+        Some(v) => trf!("What\u{2019}s new since {version}", version = v),
         None => tr("Here\u{2019}s what\u{2019}s new in Gryt Chat").into(),
     }
 }
@@ -289,8 +290,8 @@ pub fn greeting(several: bool, since: Option<&str>) -> String {
 pub fn meta(releases: &[Release], several: bool, capped: bool) -> String {
     match (several, releases.first()) {
         (false, Some(r)) => format!("{} \u{b7} {}", r.version, readable_date(&r.date)),
-        _ if capped => format!("The {} newest releases", releases.len()),
-        _ => format!("{} releases", releases.len()),
+        _ if capped => trn!(releases.len(), "The {count} newest release", "The {count} newest releases"),
+        _ => trn!(releases.len(), "{count} release", "{count} releases"),
     }
 }
 
@@ -313,9 +314,8 @@ pub fn foot_link(several: bool, newest: &str, changelog_href: Option<&str>) -> (
 pub const READ_POST: Msg = msg("Read the post");
 
 // The thank-you line and the byte range of the sponsor's name, which is set bold.
-pub fn thanks(sponsor: &str) -> (String, std::ops::Range<usize>) {
-    let start = tr("Thanks to ").len();
-    (trf!("Thanks to {sponsor} for sponsoring this release.", sponsor), start..start + sponsor.len())
+pub fn thanks(sponsor: &str) -> (String, Vec<std::ops::Range<usize>>) {
+    crate::spans!("Thanks to {sponsor} for sponsoring this release.", sponsor)
 }
 pub const DONE: Msg = msg("Done");
 pub const SECURITY: Msg = msg("Security");
@@ -324,12 +324,12 @@ pub const NOT_YET: Msg = msg("Not on this server yet");
 pub const HOW_TO_UPDATE: Msg = msg("How to update");
 pub const HOSTED_HERE: Msg = msg("This app hosts the server, so there\u{2019}s nothing to do. It updates by itself.");
 pub const DEPENDS: Msg = msg("It depends on how the server is run.");
-pub const ROUTES: &[(&str, Option<&str>, &str, Option<&str>)] = &[
-    ("Gryt CLI", None, "gryt pull <server>", Some("gryt list")),
-    ("Docker Compose", Some("In the folder with the compose file:"), "docker compose pull\ndocker compose up -d", None),
-    ("Gryt desktop app", Some("Nothing to do. It updates by itself."), "", None),
+pub const ROUTES: &[(Msg, Option<Msg>, &str, Option<&str>)] = &[
+    (msg("Gryt CLI"), None, "gryt pull <server>", Some("gryt list")),
+    (msg("Docker Compose"), Some(msg("In the folder with the compose file:")), "docker compose pull\ndocker compose up -d", None),
+    (msg("Gryt desktop app"), Some(msg("Nothing to do. It updates by itself.")), "", None),
 ];
-pub const SHOWS_THE_NAME: Msg = msg(" shows the name.");
+pub const SHOWS_THE_NAME: Msg = msg("{command} shows the name.");
 pub const UPDATED: Msg = msg("Gryt updated");
 pub const NO_NOTES: Msg = msg("No notes for this version yet.");
 pub const NO_NOTES_YET: Msg = msg("There aren\u{2019}t any notes for these releases yet.");
@@ -340,11 +340,11 @@ pub fn chip(latest: &str) -> String {
 }
 
 pub fn server_runs(running: &str) -> String {
-    trf!("This server runs {running}", running)
+    trf!("This server runs {version}", version = running)
 }
 
 pub fn ahead_lead(latest: &str) -> String {
-    trf!("None of this is on the server yet. Updating to {latest} adds all of it.", latest)
+    trf!("None of this is on the server yet. Updating to {version} adds all of it.", version = latest)
 }
 
 #[cfg(test)]

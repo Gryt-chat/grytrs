@@ -20,8 +20,8 @@ fn same(got: Box, want: &Value) -> bool {
 fn boxes_match_gryt() {
     let f: Value = serde_json::from_str(include_str!("picture_crop_fixtures.json")).unwrap();
     assert_eq!(f["bestSize"], best_size(&AVATAR));
-    assert_eq!(f["hint"], AVATAR.hint);
-    assert_eq!(f["title"], AVATAR.title);
+    assert_eq!(f["hint"], AVATAR.hint.english());
+    assert_eq!(f["title"], AVATAR.title.english());
     for (n, k) in f["cases"].as_array().unwrap().iter().enumerate() {
         let (w, h, a, min) = (num(&k["W"]), num(&k["H"]), num(&k["aspect"]), num(&k["min"]));
         let b = Box { x: num(&k["b"]["x"]), y: num(&k["b"]["y"]), w: num(&k["b"]["w"]) };

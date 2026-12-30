@@ -301,7 +301,7 @@ fn row(view: &Shared, hit: &Hit, i: usize, on: bool, cx: &mut Context<Client>) -
             (crate::dm_list::disc(view, &c.host, &c.nickname, c.avatar_worn.as_deref(), c.avatar_file_id.as_deref(), &c.server_user_id, FACE), c.nickname.clone(), None, Some(from.into_any_element()))
         }
         Hit::Message(f) => {
-            let (text, marks) = crate::search_panel::snippet(&f.hit, if f.mine { tr("You: ") } else { "" }, gpui::transparent_black());
+            let (text, marks) = crate::search_panel::snippet(&f.hit, &if f.mine { trf!("You: {message}", message = "") } else { String::new() }, gpui::transparent_black());
             let text = crate::chat::marked(text, marks, rgb(t::TEXT).into(), 0.0, 0.0);
             let chat = f.channel.is_none().then(|| crate::dm_feeds::store().all().into_iter().find(|e| e.host == f.host && e.conversation.conversation_id == f.hit.conversation_id)).flatten();
             let (face, name) = match &chat {

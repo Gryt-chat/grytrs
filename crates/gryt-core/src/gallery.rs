@@ -1,3 +1,4 @@
+use crate::trf;
 use crate::lang::tr;
 use crate::protocol::Attachment;
 
@@ -58,7 +59,7 @@ pub fn invite_state(invite: &MemberInvite) -> InviteState {
     let dead = invite.revoked != Some(false);
     let mut hint = vec![invite.code.clone()].into_iter().filter(|c| !c.is_empty()).collect::<Vec<_>>();
     if let Some(max) = invite.max_uses.filter(|m| *m > 0) {
-        hint.push(format!("{} of {max} used", invite.uses_consumed.unwrap_or(0)));
+        hint.push(trf!("{used} of {max} used", used = invite.uses_consumed.unwrap_or(0), max));
     }
     InviteState {
         label: invite.note.clone().filter(|n| !n.is_empty()).unwrap_or_else(|| invite.code.clone()),

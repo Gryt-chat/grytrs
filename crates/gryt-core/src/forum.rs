@@ -1,3 +1,4 @@
+use crate::trn;
 use crate::lang::tr;
 use crate::trf;
 use serde::Deserialize;
@@ -145,20 +146,20 @@ pub fn row_line(topic: &Topic) -> String {
         .creator_nickname
         .clone()
         .filter(|n| !n.is_empty())
-        .unwrap_or_else(|| "Someone".to_string());
+        .unwrap_or_else(|| tr("Someone").to_string());
     let replies = topic.reply_count;
     let people = topic.participant_count;
     format!(
-        "{who} \u{b7} {replies} {} \u{b7} {people} {}",
-        if replies == 1 { "reply" } else { "replies" },
-        if people == 1 { "participant" } else { "participants" }
+        "{who} \u{b7} {} \u{b7} {}",
+        trn!(replies, "{count} reply", "{count} replies"),
+        trn!(people, "{count} participant", "{count} participants")
     )
 }
 
 pub fn too_long(body: &str) -> Option<String> {
     let over = body.chars().count().saturating_sub(BODY_MAX);
     (over > 0).then(|| {
-        format!("That message is {over} characters over the {BODY_MAX} limit.")
+        trn!(over, "That message is {count} character over the {max} limit.", "That message is {count} characters over the {max} limit.", max = BODY_MAX)
     })
 }
 

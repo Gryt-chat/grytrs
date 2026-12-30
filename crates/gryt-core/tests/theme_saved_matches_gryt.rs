@@ -71,7 +71,7 @@ fn saved_themes_match_gryt() {
             }
             "choices" => {
                 let stacks: Vec<&str> = FONT_CHOICES.iter().map(|c| c.stack).collect();
-                let labels: Vec<&str> = FONT_CHOICES.iter().map(|c| c.label).collect();
+                let labels: Vec<&str> = FONT_CHOICES.iter().map(|c| c.label.english()).collect();
                 let want = |k: &str| f[k].as_array().unwrap().iter().map(|v| v.as_str().unwrap().to_string()).collect::<Vec<_>>();
                 assert_eq!(stacks, want("stacks"));
                 assert_eq!(labels, want("labels"));

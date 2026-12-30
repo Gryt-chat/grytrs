@@ -1,3 +1,4 @@
+use gryt_core::trf;
 use gryt_core::lang::{Msg, msg, tr};
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
@@ -68,7 +69,7 @@ pub fn offered() -> Result<Offer, String> {
     let read = |beta: bool| -> Result<Offer, String> {
         let r = crate::updater::block_on(gryt_core::http::get_following(&format!("{}{}", base(), sp::manifest_asset(platform, beta)), 64 * 1024)).map_err(|e| e.0)?;
         if r.status != 200 {
-            return Err(format!("the server program's list answered {}", r.status));
+            return Err(trf!("the server program's list answered {status}", status = r.status));
         }
         Ok(Offer { list: sp::open(&r.body)?, sealed: r.body })
     };

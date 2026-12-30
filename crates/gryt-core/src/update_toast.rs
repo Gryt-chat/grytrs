@@ -89,15 +89,15 @@ pub const UP_TO_DATE: Msg = msg("Gryt is up to date");
 
 pub fn subtitle(shown: &Shown) -> (String, Option<&'static str>) {
     match shown.phase {
-        Phase::Store => (tr("Can take a day or two to reach the Store \u{b7} ").into(), Some(tr("open the Microsoft Store"))),
-        Phase::Waiting => (tr("Automatic updates are off \u{b7} ").into(), Some("download now")),
+        Phase::Store => (tr("Can take a day or two to reach the Store").into(), Some(tr("open the Microsoft Store"))),
+        Phase::Waiting => (tr("Automatic updates are off").into(), Some(tr("download now"))),
         Phase::Downloading => {
             let doing = if shown.newer_after_press { tr("Getting the newer version first\u{2026}") } else { tr("Downloading\u{2026}") };
             (shown.percent.map_or(doing.to_string(), |p| format!("{doing} {p}%")), None)
         }
-        Phase::Ready => (tr("Installs when you quit \u{b7} ").into(), Some(tr("restart and update now"))),
+        Phase::Ready => (tr("Installs when you quit").into(), Some(tr("restart and update now"))),
         Phase::Installing => (tr("Installing\u{2026} Gryt will restart on its own.").into(), None),
-        Phase::Failed => (tr("Download failed \u{b7} ").into(), Some("try again")),
+        Phase::Failed => (tr("Download failed").into(), Some(tr("try again"))),
     }
 }
 
@@ -118,7 +118,7 @@ mod tests {
         let half = next_shown(Some(&up), &Status::Downloading { version: None, percent: Some(40) }).unwrap();
         assert_eq!(subtitle(&half).0, "Downloading\u{2026} 40%");
         let ready = next_shown(Some(&half), &Status::Downloaded { version: None }).unwrap();
-        assert_eq!(subtitle(&ready), ("Installs when you quit \u{b7} ".into(), Some("restart and update now")));
+        assert_eq!(subtitle(&ready), ("Installs when you quit".into(), Some("restart and update now")));
     }
 
     #[test]

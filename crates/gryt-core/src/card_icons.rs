@@ -1,3 +1,4 @@
+use crate::trf;
 use crate::lang::{Msg, msg};
 use std::sync::OnceLock;
 
@@ -14,11 +15,11 @@ pub const TEXT: Msg = msg("Search every Phosphor icon.");
 pub const PLACEHOLDER: Msg = msg("Search icons, like star or coffee");
 
 pub fn choose(name: Option<&str>) -> String {
-    format!("Choose icon \u{b7} {}", name.unwrap_or(DEFAULT_ICON))
+    trf!("Choose icon \u{b7} {icon}", icon = name.unwrap_or(DEFAULT_ICON))
 }
 
 pub fn footer(shown: usize) -> String {
-    format!("{} icons from Phosphor. Showing {shown}; search to find the rest.", all().len())
+    trf!("{total} icons from Phosphor. Showing {shown}; search to find the rest.", total = all().len(), shown)
 }
 
 fn all() -> &'static [(&'static str, &'static str)] {

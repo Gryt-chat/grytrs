@@ -185,7 +185,7 @@ fn combobox(
                             .child(
                                 div()
                                     .text_size(px(t::TEXT_XS))
-                                    .child(trf!("Joined {joined}", joined)),
+                                    .child(trf!("Joined {date}", date = joined)),
                             ),
                     )
                     .on_release(
@@ -270,7 +270,7 @@ pub fn confirm(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
                 .text_size(px(t::TEXT_SM))
                 .line_height(px(24.0))
                 .text_color(rgb(t::MUTED))
-                .child(ui::with_bold(tr(ur::CONFIRM_BEFORE), &name, tr(ur::CONFIRM_AFTER), t::TEXT)),
+                .child(ui::bold_in(gryt_core::spans!(ur::CONFIRM, name), t::TEXT)),
         )
         .child(
             div()

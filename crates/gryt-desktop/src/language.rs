@@ -83,11 +83,14 @@ pub fn section(cx: &mut Context<Client>) -> Option<AnyElement> {
         (name.to_string(), code == chosen, pick)
     });
     let select = crate::select::select("language", current, options.collect(), cx);
+    // For somebody who can't read the language they're looking to change.
+    let globe = crate::icons::icon(crate::icons::GLOBE_FILL, 20.0, t::MUTED);
+    let row = div().flex().items_center().gap_2().max_w(px(320.0)).child(globe).child(div().flex_1().min_w(px(0.0)).child(select));
     let state = match download::getting() {
         Getting::Nothing => None,
         Getting::Now => Some(tr("Downloading\u{2026}")),
         Getting::Failed => Some(tr("Couldn't download it. Check your connection and try again.")),
     };
     let state = state.map(|text| div().text_size(px(t::TEXT_XS)).line_height(px(16.0)).text_color(rgb(t::MUTED)).child(text));
-    Some(crate::user_settings::group(msg("Language").english(), "").child(div().max_w(px(320.0)).child(select)).children(state).into_any_element())
+    Some(crate::user_settings::group(msg("Language").english(), "").child(row).children(state).into_any_element())
 }
