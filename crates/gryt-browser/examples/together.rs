@@ -17,7 +17,7 @@ use tokio::sync::mpsc::{UnboundedSender, unbounded_channel};
 
 const PAGE: &str = r#"<!doctype html><meta charset=utf-8><script>if(navigator.webdriver)document.write('<title>BOT</title>')</script><link rel=icon href='data:image/svg+xml,<svg xmlns="http://www.w3.org/2000/svg"><circle cx="8" cy="8" r="8"/></svg>'><body style="margin:0;height:100vh;background:#223"><div id=b style="width:200px;height:200px;background:#e64"></div><script>
 const n=+(document.cookie.match(/n=(\d+)/)?.[1]??0)+1;document.cookie='n='+n+';max-age=99999';let c=0,k=0,u=0,w='';
-const say=()=>document.title=(innerHeight===outerHeight?'':'BAR ')+'visits='+n+' clicks='+c+' k='+k+'/'+u+w;say();onresize=()=>{w=' w'+innerWidth;say()};onkeydown=()=>{k++;say()};onkeyup=()=>{u++;say()};
+const say=()=>document.title=(innerHeight===outerHeight?'':'BAR ')+'visits='+n+' clicks='+c+w+' k='+k+'/'+u;say();onresize=()=>{w=' w'+innerWidth;say()};onkeydown=()=>{k++;say()};onkeyup=()=>{u++;say()};
 fetch('http://site.test:8098/',{mode:'no-cors'}).catch(()=>{});new Image().src='http://site.test:8098/i.png';
 let x=0;(function step(){x=(x+7)%900;b.style.transform=`translateX(${x}px)`;requestAnimationFrame(step)})();
 onmousedown=()=>{c++;say();if(c==1){const a=new AudioContext,o=a.createOscillator();o.connect(a.destination);o.start()}}</script>"#;
