@@ -1,4 +1,4 @@
-use gryt_core::lang::tr;
+use gryt_core::lang::{Msg, tr};
 use gryt_core::trf;
 use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -35,8 +35,8 @@ pub fn relay_origin() -> String {
     std::env::var("GRYT_RS_PAIRING_RELAY").unwrap_or_else(|_| crate::account::identity_service())
 }
 
-fn emoji(e: &[(&'static str, &'static str); 4]) -> crate::linking::Emoji {
-    e.iter().map(|(g, n)| (g.to_string(), n.to_string())).collect()
+fn emoji(e: &[(&'static str, Msg); 4]) -> crate::linking::Emoji {
+    e.iter().map(|(g, n)| (g.to_string(), tr(*n).to_string())).collect()
 }
 
 fn device(d: &gryt_core::pairing_new_device::DeviceInfo) -> Device {

@@ -7056,7 +7056,7 @@ impl Client {
         };
         self.shared.lock().expect("ui state").bug_report =
             Some(bug_report::Form::new(kind, Some(screen)));
-        let placeholder = gryt_core::bug_report::copy(kind).placeholder;
+        let placeholder = gryt_core::bug_report::copy(kind).placeholder.english();
         let draft = draft.to_string();
         self.bug_message.update(cx, |f, cx| {
             f.set_placeholder(placeholder);
@@ -15495,7 +15495,7 @@ fn main() {
                     let mut f = composer::Composer::field(
                         cx,
                         target.clone(),
-                        gryt_core::bug_report::copy(gryt_core::bug_report::Kind::Bug).placeholder,
+                        gryt_core::bug_report::copy(gryt_core::bug_report::Kind::Bug).placeholder.english(),
                     );
                     f.max_utf16 = Some(gryt_core::bug_report::MESSAGE_MAX);
                     f.min_rows = 5;

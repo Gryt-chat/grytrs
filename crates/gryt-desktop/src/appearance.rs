@@ -234,7 +234,7 @@ pub fn page(cx: &mut Context<Client>) -> AnyElement {
         )
         .child(crate::server_theme_ui::settings(cx))
         .child(
-            crate::user_settings::group(THEME_GROUP.0, THEME_GROUP.1).child(crate::theme_library::library(cx)).child(
+            crate::user_settings::group(THEME_GROUP.0, tr(THEME_GROUP.1)).child(crate::theme_library::library(cx)).child(
                 div()
                     .pt_2()
                     .flex()
@@ -254,11 +254,11 @@ pub fn page(cx: &mut Context<Client>) -> AnyElement {
             ),
         )
         .child(
-            crate::user_settings::group(EMOJI_GROUP.0, EMOJI_GROUP.1)
+            crate::user_settings::group(EMOJI_GROUP.0, tr(EMOJI_GROUP.1))
                 .child(div().flex().flex_col().gap_2().children(emoji_radios))
                 .child(div().text_size(px(t::TEXT_XS)).line_height(px(16.0)).text_color(rgb(t::MUTED)).child(tr(EMOJI_CREDIT))),
         )
-        .child(crate::user_settings::group(GOOGLE_GROUP.0, GOOGLE_GROUP.1).child(
+        .child(crate::user_settings::group(GOOGLE_GROUP.0, tr(GOOGLE_GROUP.1)).child(
             div()
                 .id("theme-google-fonts")
                 .flex()

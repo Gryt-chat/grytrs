@@ -1,4 +1,4 @@
-use gryt_core::lang::{msg, tr};
+use gryt_core::lang::{Msg, msg, tr};
 use std::collections::BTreeMap;
 use std::sync::Mutex;
 
@@ -463,7 +463,7 @@ fn motion_field(draft: &GrytTheme, window: &mut Window, cx: &mut Context<Client>
                 "linear" => Curve::Linear,
                 _ => Curve::Bezier(last),
             };
-            (label.to_string(), value == current, std::rc::Rc::new(move |_: &mut Client| set_motion(Motion { curve, ..m })) as crate::select::Pick)
+            (tr(label).to_string(), value == current, std::rc::Rc::new(move |_: &mut Client| set_motion(Motion { curve, ..m })) as crate::select::Pick)
         })
         .collect();
     let label = ed::CURVES.iter().find(|(v, _)| *v == current).map_or("", |(_, l)| tr(*l));
@@ -643,10 +643,10 @@ fn scale_strip(label: &str, steps: Vec<String>) -> AnyElement {
         .into_any_element()
 }
 
-fn group(title: &str, children: Vec<AnyElement>) -> AnyElement {
+fn group(title: Msg, children: Vec<AnyElement>) -> AnyElement {
     div()
         .min_w(px(0.0))
-        .child(div().pb_2().text_size(px(11.0)).font_family(t::font_body_semibold()).font_weight(gpui::FontWeight::SEMIBOLD).text_color(rgb(t::MUTED)).child(title.to_uppercase()))
+        .child(div().pb_2().text_size(px(11.0)).font_family(t::font_body_semibold()).font_weight(gpui::FontWeight::SEMIBOLD).text_color(rgb(t::MUTED)).child(tr(title).to_uppercase()))
         .child(div().flex().flex_col().gap_3().children(children))
         .into_any_element()
 }
@@ -742,8 +742,8 @@ fn body(c: &Client, draft: &GrytTheme, auto_labels: bool, window: &mut Window, c
     ));
     let strip = |family: &str| scale_strip(family, ed::scale_from(&theme, family));
     let mut groups = vec![
-        group(msg("Surfaces").english(), ed::SURFACE_KEYS.iter().map(|k| neutral_field(k, cx)).chain([strip("neutral")]).collect()),
-        group(msg("Text").english(), ed::TEXT_KEYS.iter().map(|k| neutral_field(k, cx)).collect()),
+        group(msg("Surfaces"), ed::SURFACE_KEYS.iter().map(|k| neutral_field(k, cx)).chain([strip("neutral")]).collect()),
+        group(msg("Text"), ed::TEXT_KEYS.iter().map(|k| neutral_field(k, cx)).collect()),
     ];
     for (title, keys, strips) in ed::HUE_GROUPS {
         groups.push(group(title, keys.iter().map(|k| hue_field(k, cx)).chain(strips.iter().map(|f| strip(f))).collect()));
@@ -775,11 +775,11 @@ fn body(c: &Client, draft: &GrytTheme, auto_labels: bool, window: &mut Window, c
         .collect();
     groups.insert(
         groups.len(),
-        group(msg("Type").english(), gryt_core::theme::fonts::FONT_ROLES.iter().map(|&(role, label, hint)| font_field(c, role, label, hint, draft, cx)).collect()),
+        group(msg("Type"), gryt_core::theme::fonts::FONT_ROLES.iter().map(|&(role, label, hint)| font_field(c, role, label, hint, draft, cx)).collect()),
     );
-    groups.push(group(msg("Motion").english(), motion_field(draft, window, cx)));
-    groups.push(group(tr(ed::GLASS), glass_field(draft, cx)));
-    groups.push(group(msg("Radius").english(), radius));
+    groups.push(group(msg("Motion"), motion_field(draft, window, cx)));
+    groups.push(group(ed::GLASS, glass_field(draft, cx)));
+    groups.push(group(msg("Radius"), radius));
     let checks = ed::contrast_checks(draft, &theme, a);
     groups.push(contrast_report(&checks, cx));
     let load_error = with(|e| e.load_error).flatten();

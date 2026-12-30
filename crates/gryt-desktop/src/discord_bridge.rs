@@ -1,4 +1,4 @@
-use gryt_core::lang::tr;
+use gryt_core::lang::{Msg, spans, tr};
 use std::cell::RefCell;
 
 use gpui::{div, prelude::*, px, AnyElement, Context, Entity};
@@ -105,22 +105,8 @@ pub fn guild_card(guild: Option<&db::Guild>, line: String) -> AnyElement {
         .into_any_element()
 }
 
-fn with_bold(parts: &[&str]) -> AnyElement {
-    let text: String = parts.concat();
-    let mut at = 0;
-    let mut bold = Vec::new();
-    for (i, p) in parts.iter().enumerate() {
-        if i % 2 == 1 {
-            bold.push(at..at + p.len());
-        }
-        at += p.len();
-    }
-    let style = gpui::HighlightStyle { color: Some(rgb(t::TEXT).into()), font_weight: Some(gpui::FontWeight::BOLD), ..Default::default() };
-    div()
-        .text_size(px(t::TEXT_SM))
-        .text_color(rgb(t::MUTED))
-        .child(gpui::StyledText::new(text).with_highlights(bold.into_iter().map(|r| (r, style))))
-        .into_any_element()
+fn intents(text: Msg) -> AnyElement {
+    div().text_size(px(t::TEXT_SM)).text_color(rgb(t::MUTED)).child(ui::bold_in(spans(tr(text), &db::INTENT_NAMES), t::TEXT)).into_any_element()
 }
 
 fn token_form(b: &Bridge, label: &'static str, busy: bool, cx: &mut Context<Client>) -> AnyElement {
@@ -180,13 +166,13 @@ pub fn tab(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
     let mut col = div().flex().flex_col().gap_5().child(header);
 
     if !b.configured {
-        let portal = db::STEP_PORTAL;
+        let (portal, at) = spans(tr(db::STEP_PORTAL), &[("portal", &tr(db::PORTAL))]);
         let link = div()
             .id("discord-portal")
             .cursor_pointer()
             .text_color(rgb(t::ACCENT_11))
             .underline()
-            .child(portal[1])
+            .child(tr(db::PORTAL))
             .on_release(cx.listener(|_, _, _, cx| cx.open_url(db::PORTAL_URL)));
         let steps = div()
             .flex()
@@ -195,8 +181,8 @@ pub fn tab(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
             .pl_5()
             .text_size(px(t::TEXT_SM))
             .text_color(rgb(t::MUTED))
-            .child(div().flex().flex_wrap().child("1. ").child(portal[0]).child(link).child(portal[2]))
-            .child(div().flex().child("2. ").child(with_bold(&db::INTENTS)))
+            .child(div().flex().flex_wrap().child("1. ").child(portal[..at[0].start].to_string()).child(link).child(portal[at[0].end..].to_string()))
+            .child(div().flex().child("2. ").child(intents(db::INTENTS)))
             .child(div().child(format!("3. {}", tr(db::STEP_COPY))));
         return col
             .child(surface().gap_2().p_4().child(medium(tr(db::MAKE_APP))).child(steps))
@@ -213,9 +199,7 @@ pub fn tab(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
             col = col.child(surface().p_4().child(medium(tr(db::TOKEN_INVALID))).child(muted(tr(db::TOKEN_INVALID_BODY))).child(token_form(&b, tr(db::NEW_BOT_TOKEN), s.busy, cx)));
         }
         "intents_missing" => {
-            let mut parts = db::INTENTS.to_vec();
-            parts.push(tr(db::THEN_RECONNECT));
-            col = col.child(surface().p_4().child(medium(tr(db::INTENTS_OFF))).child(with_bold(&parts)).child(token_form(&b, tr(db::BOT_TOKEN), s.busy, cx)));
+            col = col.child(surface().p_4().child(medium(tr(db::INTENTS_OFF))).child(intents(db::INTENTS_THEN_RECONNECT)).child(token_form(&b, tr(db::BOT_TOKEN), s.busy, cx)));
         }
         "waiting_for_invite" | "removed" => {
             let title = if b.status == "removed" { db::removed(&guild) } else { tr(db::ADD_BOT).into() };

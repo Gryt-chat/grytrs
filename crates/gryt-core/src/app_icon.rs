@@ -61,8 +61,8 @@ pub const STYLES: [(&str, Msg); 8] = [
     ("glass", msg("Glass")),
 ];
 
-pub const SWATCHES: [(&str, &str); 6] =
-    [("tile0", "Background top"), ("tile1", "Background bottom"), ("body", "Owl"), ("face", "Face"), ("wing", "Wings"), ("eye", "Eyes")];
+pub const SWATCHES: [(&str, Msg); 6] =
+    [("tile0", msg("Background top")), ("tile1", msg("Background bottom")), ("body", msg("Owl")), ("face", msg("Face")), ("wing", msg("Wings")), ("eye", msg("Eyes"))];
 
 fn rgb(hex: &str) -> [f64; 3] {
     let h = hex.trim_start_matches('#');

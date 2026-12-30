@@ -1101,15 +1101,15 @@ pub fn dialog(view: &crate::Shared, cx: &mut Context<Client>) -> Option<AnyEleme
     Some(ui::scrim("browser-choose-backdrop").child(card).into_any_element())
 }
 
-const PRIVATE: [Msg; 3] = [
-    msg("Your own tabs and sign-ins, saved on this server and locked with your key. Whoever runs the server can still get to them while it's open."),
-    msg("Only you can use it until you let someone in."),
-    msg("People in the channel can join and watch."),
+const PRIVATE: [&str; 3] = [
+    "Your own tabs and sign-ins, saved on this server and locked with your key. Whoever runs the server can still get to them while it's open.",
+    "Only you can use it until you let someone in.",
+    "People in the channel can join and watch.",
 ];
-const PUBLIC: [Msg; 3] = [
-    msg("Starts empty. Everyone who joins can use it."),
-    msg("If someone signs in to a site, everyone in the browser can use that account until it closes."),
-    msg("Everything in it is deleted when everyone leaves."),
+const PUBLIC: [&str; 3] = [
+    "Starts empty. Everyone who joins can use it.",
+    "If someone signs in to a site, everyone in the browser can use that account until it closes.",
+    "Everything in it is deleted when everyone leaves.",
 ];
 
 pub fn watch_changed(user: &str, on: bool) {
@@ -1193,7 +1193,7 @@ pub fn door(b: &ChannelBrowser, owner: Option<&str>, people: Vec<Person>, kept_o
         })
 }
 
-const PICTURES: [(Msg, Msg); 3] = [(msg("Auto"), msg("Sharp for reading, smooth when a video plays.")), (msg("Sharp"), msg("Every letter crisp. Fewer pictures a second.")), (msg("Smooth"), msg("Best for video and games."))];
+const PICTURES: [(&str, &str); 3] = [("Auto", "Sharp for reading, smooth when a video plays."), ("Sharp", "Every letter crisp. Fewer pictures a second."), ("Smooth", "Best for video and games.")];
 
 const MINIMISE: Msg = msg("Minimise and keep listening");
 
@@ -1386,7 +1386,7 @@ fn cursor_panel(me: &Person, cx: &mut Context<Client>) -> AnyElement {
         .child(crate::channel_look::swatches(COLOR_KEY, look.color.map(cursor_look::hex).as_deref(), true, |_, hex| set_color(hex), cx))
         .child(label(tr("Shape")))
         .child(div().flex().gap_1().children(SHAPES.iter().enumerate().map(|(i, (shape, name))| {
-            choice(("browser-cursor-shape", i as u64), name, look.shape == *shape, shape_art(*shape, 24.0, color).into_any_element()).on_click(cx.listener(move |_, _, _, cx| {
+            choice(("browser-cursor-shape", i as u64), tr(*name), look.shape == *shape, shape_art(*shape, 24.0, color).into_any_element()).on_click(cx.listener(move |_, _, _, cx| {
                 set_look(|l| l.shape = SHAPES[i].0);
                 cx.notify();
             }))
@@ -1541,7 +1541,7 @@ fn menu(host: u32, track: u8, b: &ChannelBrowser, role: &Role, cx: &mut Context<
                     div()
                         .id(("browser-quality", i as u64))
                         .role(gpui::Role::RadioButton)
-                        .aria_label(tr(*label))
+                        .aria_label(*label)
                         .flex()
                         .flex_1()
                         .h(px(34.0))
@@ -1552,7 +1552,7 @@ fn menu(host: u32, track: u8, b: &ChannelBrowser, role: &Role, cx: &mut Context<
                         .font_family(t::font_body_semibold())
                         .font_weight(gpui::FontWeight::SEMIBOLD)
                         .map(|d| if on { d.bg(t::rgb(t::NEUTRAL_6)) } else { d.text_color(t::rgb(t::MUTED)).hover(|s| s.bg(t::rgb(t::NEUTRAL_4))) })
-                        .child(tr(*label))
+                        .child(*label)
                         .on_click(cx.listener(move |_, _, _, cx| {
                             act(host, track, (0, 0), &Action::Quality(q));
                             room(|r| r.pages.get_mut(&host).map(|p| p.quality = Some(q)));

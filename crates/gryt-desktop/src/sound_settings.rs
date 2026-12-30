@@ -87,7 +87,7 @@ pub fn row(id: &'static str, spec: &'static Spec, label: &'static str, descripti
     );
     if let Some(presets) = spec.presets {
         let current = if uploaded { "custom".to_string() } else { chosen.clone().unwrap_or_else(|| presets[0].0.to_string()) };
-        let label_of = |id: &str| presets.iter().find(|(p, _)| *p == id).map_or(tr("Your file"), |(_, l)| *l).to_string();
+        let label_of = |id: &str| presets.iter().find(|(p, _)| *p == id).map_or(tr("Your file"), |(_, l)| tr(*l)).to_string();
         let mut options: Vec<(String, bool, crate::select::Pick)> = presets
             .iter()
             .map(|(pid, plabel)| {
@@ -99,7 +99,7 @@ pub fn row(id: &'static str, spec: &'static Spec, label: &'static str, descripti
                     }
                     crate::sounds::preview(spec, next.as_deref(), volume);
                 });
-                (plabel.to_string(), current == *pid, pick)
+                (tr(*plabel).to_string(), current == *pid, pick)
             })
             .collect();
         if uploaded {

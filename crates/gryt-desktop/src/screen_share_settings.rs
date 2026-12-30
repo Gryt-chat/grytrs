@@ -1,4 +1,4 @@
-use gryt_core::lang::tr;
+use gryt_core::lang::{msg, tr};
 use gryt_core::trf;
 use gpui::{div, prelude::*, px, AnyElement, Context};
 use crate::ui::Release;
@@ -119,7 +119,7 @@ pub fn page(cx: &mut Context<Client>) -> AnyElement {
         .child(field("Bitrate", "Auto works it out from quality and frame rate. Higher is sharper but needs more upload.", crate::select::select("share-bitrate", bitrate_label((max_bitrate / 1_000_000.0) as u32), bitrate_options, cx)))
         .child(crate::user_settings::toggle_with(
             "experimental-screen-share",
-            tr("Experimental screen share"),
+            msg("Experimental screen share"),
             tr("Unlock high frame rate options (144 and 165 FPS) for screen sharing. These require significant bandwidth and may not work on all hardware."),
             experimental,
             experimental.then_some(tr("High FPS options (144, 165) are available under Frame rate above")),

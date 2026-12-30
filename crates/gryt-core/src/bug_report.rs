@@ -26,41 +26,41 @@ impl Kind {
 }
 
 pub struct Copy {
-    pub title: &'static str,
-    pub description: &'static str,
-    pub placeholder: &'static str,
-    pub send: &'static str,
+    pub title: Msg,
+    pub description: Msg,
+    pub placeholder: Msg,
+    pub send: Msg,
 }
 
 pub fn copy(kind: Kind) -> Copy {
     match kind {
         Kind::Bug => Copy {
-            title: tr("Report a bug"),
-            description: tr("What happened, and what you were doing when it did."),
-            placeholder: tr("The call dropped when I switched network\u{2026}"),
-            send: tr("Send report"),
+            title: msg("Report a bug"),
+            description: msg("What happened, and what you were doing when it did."),
+            placeholder: msg("The call dropped when I switched network\u{2026}"),
+            send: msg("Send report"),
         },
         Kind::Feedback => Copy {
-            title: tr("Give feedback"),
-            description: tr("Something missing, something in the way, something you liked."),
-            placeholder: tr("I wish I could\u{2026}"),
-            send: tr("Send feedback"),
+            title: msg("Give feedback"),
+            description: msg("Something missing, something in the way, something you liked."),
+            placeholder: msg("I wish I could\u{2026}"),
+            send: msg("Send feedback"),
         },
     }
 }
 
 pub const CRASH: Copy = Copy {
-    title: "Gryt crashed",
-    description: "Oops, looks like Gryt crashed. Write down what you were doing and we\u{2019}ll look into it.",
-    placeholder: "I was sharing my screen when\u{2026}",
-    send: "Send report",
+    title: msg("Gryt crashed"),
+    description: msg("Oops, looks like Gryt crashed. Write down what you were doing and we\u{2019}ll look into it."),
+    placeholder: msg("I was sharing my screen when\u{2026}"),
+    send: msg("Send report"),
 };
 
 pub const TRAY_RESTART: Copy = Copy {
-    title: "Did something break?",
-    description: "You restarted Gryt from the tray. If something went wrong, tell us what happened and we\u{2019}ll look into it.",
-    placeholder: "It stopped working when\u{2026}",
-    send: "Send report",
+    title: msg("Did something break?"),
+    description: msg("You restarted Gryt from the tray. If something went wrong, tell us what happened and we\u{2019}ll look into it."),
+    placeholder: msg("It stopped working when\u{2026}"),
+    send: msg("Send report"),
 };
 
 // What a tray restart passes to the next copy as its --crashed message.

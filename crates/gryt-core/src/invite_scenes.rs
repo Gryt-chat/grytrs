@@ -1,19 +1,20 @@
+use crate::lang::{Msg, msg};
 use crate::role_color::{from_oklch, oklch};
 
 pub struct Scene {
     pub name: &'static str,
-    pub label: &'static str,
+    pub label: Msg,
     drawing: &'static str,
 }
 
 // The same files as gryt.chat's invite page, made by scripts/generate-invite-scenes.ts in the site repo.
 pub const SCENES: [Scene; 6] = [
-    Scene { name: "hills", label: "Hills", drawing: include_str!("../assets/invite-scenes/hills.svg") },
-    Scene { name: "waves", label: "Waves", drawing: include_str!("../assets/invite-scenes/waves.svg") },
-    Scene { name: "city", label: "City", drawing: include_str!("../assets/invite-scenes/city.svg") },
-    Scene { name: "space", label: "Space", drawing: include_str!("../assets/invite-scenes/space.svg") },
-    Scene { name: "forest", label: "Forest", drawing: include_str!("../assets/invite-scenes/forest.svg") },
-    Scene { name: "contours", label: "Contours", drawing: include_str!("../assets/invite-scenes/contours.svg") },
+    Scene { name: "hills", label: msg("Hills"), drawing: include_str!("../assets/invite-scenes/hills.svg") },
+    Scene { name: "waves", label: msg("Waves"), drawing: include_str!("../assets/invite-scenes/waves.svg") },
+    Scene { name: "city", label: msg("City"), drawing: include_str!("../assets/invite-scenes/city.svg") },
+    Scene { name: "space", label: msg("Space"), drawing: include_str!("../assets/invite-scenes/space.svg") },
+    Scene { name: "forest", label: msg("Forest"), drawing: include_str!("../assets/invite-scenes/forest.svg") },
+    Scene { name: "contours", label: msg("Contours"), drawing: include_str!("../assets/invite-scenes/contours.svg") },
 ];
 
 pub const DEFAULT: &str = "hills";

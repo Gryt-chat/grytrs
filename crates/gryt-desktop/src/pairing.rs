@@ -1,4 +1,4 @@
-use gryt_core::lang::tr;
+use gryt_core::lang::{spans, tr};
 use crate::identity_prompts::{backdrop, button, popup, title};
 use crate::{theme as t, toasts, ui, Client, Shared};
 use gpui::{div, prelude::*, px, AnyElement, Context, Entity};
@@ -236,15 +236,12 @@ pub fn scan_to_sign_in(c: &Client, cx: &mut Context<Client>) -> AnyElement {
     };
     let copy = showing.as_ref().map(|(_, code)| div().mt_1().child(crate::linking::copy_code("account-scan-copy", ui::Size::Small, code.clone(), &st, cx)));
     let no_camera = showing.map(|(_, code)| {
+        let (text, at) = spans(tr(us::SCAN_NO_CAMERA), &[("code", &code)]);
+        let marks = at.iter().map(|r| (r.clone(), gpui::HighlightStyle { color: Some(rgb(t::TEXT).into()), ..Default::default() })).collect::<Vec<_>>();
         div()
-            .flex()
-            .flex_wrap()
-            .gap(px(4.0))
             .text_size(px(t::TEXT_XS))
             .text_color(rgb(t::MUTED))
-            .child(us::SCAN_NO_CAMERA.0)
-            .child(div().font_family(t::font_mono()).text_color(rgb(t::TEXT)).child(code))
-            .child(us::SCAN_NO_CAMERA.1)
+            .child(gpui::StyledText::new(text).with_highlights(marks).with_font_family_overrides(at.into_iter().map(|r| (r, t::font_mono().into())).collect::<Vec<_>>()))
     });
     div()
         .flex()

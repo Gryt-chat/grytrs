@@ -822,7 +822,7 @@ fn swatches(current: Option<&str>, cx: &mut Context<Client>) -> AnyElement {
                 .map(|(name, value)| {
                     let on = held.as_deref() == Some(&value.to_lowercase());
                     div()
-                        .id(gpui::SharedString::from(format!("swatch-{name}")))
+                        .id(gpui::SharedString::from(format!("swatch-{}", name.english())))
                         .flex_none()
                         .size(px(24.0))
                         .rounded(px(12.0))

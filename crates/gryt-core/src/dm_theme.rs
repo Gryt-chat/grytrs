@@ -234,7 +234,7 @@ pub fn sections() -> Vec<Section> {
     let mut out = vec![one(None, tr("Artwork"), "art", None)];
     out.extend(["Artwork", "Gradients"].into_iter().enumerate().map(|(i, c)| one((i == 0).then_some(tr("On this computer only")), c, "local", Some(c))));
     out.push(one(None, tr("Colours"), "colours", None));
-    out.extend(COLLECTIONS.into_iter().enumerate().map(|(i, c)| one((i == 0).then_some(tr("App themes")), tr(c), "app", Some(tr(c)))));
+    out.extend(COLLECTIONS.into_iter().enumerate().map(|(i, c)| one((i == 0).then_some(tr("App themes")), tr(c), "app", Some(c.english()))));
     out.retain(|s| !s.presets.is_empty());
     out
 }

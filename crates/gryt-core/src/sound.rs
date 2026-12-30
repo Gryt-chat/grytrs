@@ -61,7 +61,7 @@ pub enum Sound {
     File(String),
 }
 
-pub fn resolve_sound(value: Option<&str>, presets: &[(&'static str, &'static str)]) -> Sound {
+pub fn resolve_sound(value: Option<&str>, presets: &[(&'static str, Msg)]) -> Sound {
     let first = Sound::Preset(presets[0].0);
     let Some(value) = value.filter(|v| !v.is_empty()) else { return first };
     match preset_id_of(Some(value)) {

@@ -52,7 +52,7 @@ pub fn json(st: &ServerState) -> Value {
         row["poster"] = json!(c.poster.as_ref().filter(|_| !matches!(kind, Kind::Forum | Kind::Readme)).map(|p| to_value(p).to_string()));
     }
     let readme = st.readme_channels || st.channels.iter().any(|c| kind(c) == Kind::Readme);
-    out["kinds"] = picker(readme).iter().map(|(k, label, hint)| json!({ "id": k.id(), "label": label, "hint": hint, "glyph": card_icons::path(k.icon()) })).collect();
+    out["kinds"] = picker(readme).iter().map(|(k, label, hint)| json!({ "id": k.id(), "label": tr(*label), "hint": tr(*hint), "glyph": card_icons::path(k.icon()) })).collect();
     out
 }
 
@@ -115,7 +115,7 @@ fn page(c: &ChannelRow) -> Value {
         parts.push(switch("text", tr("Enable Text Chat"), tr("Allow text messages in this voice channel"), c.text_in_voice));
         sections.push(section(tr("Voice"), parts));
     }
-    let levels = LEVELS.map(|(label, l)| (l.wire().to_string(), label.to_string())).to_vec();
+    let levels = LEVELS.map(|(label, l)| (l.wire().to_string(), tr(label).to_string())).to_vec();
     sections.push(section(tr("Notifications"), vec![choose("level", tr("Default notifications"), level(c), levels)]));
     json!({ "type": "settings_page", "page": { "value": format!("channel:{}", c.id), "label": c.name, "hint": "", "sections": sections } })
 }
