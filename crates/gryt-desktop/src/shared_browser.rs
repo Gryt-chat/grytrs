@@ -38,6 +38,9 @@ struct Site {
     quality: Option<Quality>,
     // Whose pointer is on the page, what it looks like there, and the link under it.
     over: (u32, u8, String),
+    // What the server measured in the last second, and what a page couldn't fetch.
+    stats: Vec<u32>,
+    trouble: (u32, String),
 }
 
 #[derive(Clone, Default)]
@@ -199,7 +202,7 @@ pub fn incoming(sender: u32, bytes: &[u8]) {
         si::STATE => {
             let Ok(v) = serde_json::from_slice::<serde_json::Value>(body) else { return };
             let text = |k: &str| v[k].as_str().unwrap_or_default().to_string();
-            let page = Site { url: text("url"), tabs: v["tabs"].as_array().into_iter().flatten().filter_map(Tab::read).take(40).collect(), at: v["at"].as_u64().unwrap_or(0) as u32, quality: v["quality"].as_u64().and_then(|q| Quality::from_byte(q as u8)), over: (v["over"][0].as_u64().unwrap_or(0) as u32, v["over"][1].as_u64().unwrap_or(0) as u8, v["over"][2].as_str().unwrap_or_default().into()) };
+            let page = Site { url: text("url"), tabs: v["tabs"].as_array().into_iter().flatten().filter_map(Tab::read).take(40).collect(), at: v["at"].as_u64().unwrap_or(0) as u32, quality: v["quality"].as_u64().and_then(|q| Quality::from_byte(q as u8)), stats: v["stats"].as_array().into_iter().flatten().filter_map(|n| n.as_u64().map(|n| n as u32)).collect(), trouble: (v["trouble"][0].as_u64().unwrap_or(0) as u32, v["trouble"][1].as_str().unwrap_or_default().into()), over: (v["over"][0].as_u64().unwrap_or(0) as u32, v["over"][1].as_u64().unwrap_or(0) as u8, v["over"][2].as_str().unwrap_or_default().into()) };
             room(|r| {
                 visit(&mut r.visited, &page);
                 r.pages.insert(sender, page);
@@ -339,6 +342,12 @@ pub fn act(host: u32, track: u8, at: (u16, u16), action: &Action) {
 
 pub fn give(to: u32, track: u8, what: Blob, bytes: &[u8]) -> bool {
     room(|r| r.out.entry(to).or_default().push_blob(to, track, what, bytes, Instant::now()))
+}
+
+// The server's figures for the debug panel: none before it has sent any, or from an older one.
+pub fn figures(host: u32) -> Option<([u32; 11], u32, String)> {
+    let page = page_of(host);
+    Some((page.stats.try_into().ok()?, page.trouble.0, page.trouble.1))
 }
 
 fn page_of(host: u32) -> Site {
