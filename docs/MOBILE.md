@@ -680,6 +680,8 @@ emulator when it's given one of each.
   the Keychain twice: a device-only copy it reads first, and one that iCloud Keychain carries to a new or restored
   iPhone (`chat.gryt.identity`/`seed` as hex, the item the React Native app uses). An unreadable copy is an error, never
   a new seed. iCloud backup gets the server pins and settings. DM state, the sign-in and the push ids stay on the phone.
+  When the backed-up seed can’t be read, `get_seed` returns `GRYT_SEED_UNREACHABLE`, the session sends `backup_unreachable` and
+  both apps show a screen for it. `seed_restore` and `seed_new` are the only ways past it.
 
 ## Questions for Sivert
 

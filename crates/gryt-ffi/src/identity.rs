@@ -1,8 +1,8 @@
 use std::collections::BTreeSet;
 
-use gryt_core::seed::{identity_scope_for, seed_to_words, words_to_seed, SEED_BYTES};
+use gryt_core::seed::{generate_seed, identity_scope_for, seed_to_words, words_to_seed, SEED_BYTES};
 use gryt_session::mls_dm;
-use gryt_session::storage::{try_load_pins, seed_or_create, shared_keys, Storage};
+use gryt_session::storage::{try_load_pins, seed_or_create, shared_keys, Storage, BACKUP_UNREACHABLE};
 use serde_json::{json, Value};
 
 fn error(message: impl Into<String>) -> Value {
@@ -18,12 +18,24 @@ pub fn words(store: &dyn Storage) -> Value {
 
 pub fn restore(store: &dyn Storage, command: &Value) -> Value {
     let typed = command.get("words").and_then(Value::as_str).unwrap_or_default();
-    let seed = match words_to_seed(typed) {
-        Ok(seed) => seed,
-        Err(message) => return json!({ "type": "seed_restored", "ok": false, "message": message }),
-    };
-    let hosts = command.get("hosts").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str).map(str::to_string);
-    match new_seed(store, &seed, hosts) {
+    restored(words_to_seed(typed).and_then(|seed| new_seed(store, &seed, hosts(command))))
+}
+
+// Only while the backup can't be read, so it never replaces an identity that's there.
+pub fn start_new(store: &dyn Storage, command: &Value) -> Value {
+    restored(match store.seed() {
+        Err(e) if e == BACKUP_UNREACHABLE => new_seed(store, &generate_seed(), hosts(command)),
+        Err(e) => Err(e),
+        Ok(_) => Err("Gryt can reach your backup now. Choose Try again.".into()),
+    })
+}
+
+fn hosts(command: &Value) -> impl Iterator<Item = String> + '_ {
+    command.get("hosts").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str).map(str::to_string)
+}
+
+fn restored(result: Result<(), String>) -> Value {
+    match result {
         Ok(()) => json!({ "type": "seed_restored", "ok": true }),
         Err(message) => json!({ "type": "seed_restored", "ok": false, "message": message }),
     }
@@ -62,6 +74,25 @@ mod tests {
         assert_eq!(*other.seed.lock().unwrap(), *phone.seed.lock().unwrap());
         assert!(other.get(&mls_dm::key("one.example", "removed")).unwrap().is_none());
         assert!(other.get(&mls_dm::key("two.example", "removed")).unwrap().is_some());
+    }
+
+    #[test]
+    fn an_unreachable_backup_takes_the_words_or_a_new_identity_and_nothing_else() {
+        let down = || Memory { unreachable: true.into(), ..Memory::default() };
+        let phone = down();
+        assert_eq!(words(&phone)["message"], BACKUP_UNREACHABLE);
+        assert!(phone.seed.lock().unwrap().is_none(), "no new seed was made");
+        let mine = words(&Memory::default())["words"].clone();
+        assert_eq!(restore(&phone, &json!({ "words": mine }))["ok"], true);
+        assert_eq!(words(&phone)["words"], mine);
+        assert_eq!(start_new(&phone, &json!({}))["ok"], false, "there's an identity to keep");
+        assert_eq!(words(&phone)["words"], mine);
+
+        let fresh = down();
+        joined(&fresh, "one.example");
+        assert_eq!(start_new(&fresh, &json!({ "hosts": ["one.example"] }))["ok"], true);
+        assert_eq!(mls(&fresh, "one.example"), 0);
+        assert_ne!(words(&fresh)["words"], mine);
     }
 
     fn mls(store: &Memory, host: &str) -> usize {

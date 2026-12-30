@@ -19,12 +19,15 @@ import androidx.activity.compose.LocalActivity
 import androidx.activity.compose.setContent
 import androidx.activity.SystemBarStyle
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -283,6 +286,7 @@ private fun Screens(shell: Shell) {
         if (!shell.welcomeSeen) Welcome(shell)
         shell.touring?.let { key(it) { TourOverlay(shell, it) } }
         shell.card?.let { open -> shell.connections[open.host]?.let { MemberCardSheet(shell, open, it) } }
+        AnimatedVisibility(shell.backupUnreachable, enter = fadeIn(tween(200)), exit = fadeOut(tween(200))) { BackupUnreachable(shell) }
         shell.sheet?.let { ActionSheet(shell, it) }
         PushPrompt(shell)
         ApprovePrompt(shell)
