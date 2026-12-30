@@ -2433,9 +2433,11 @@ class Shell(private val context: Context, intent: Intent, internal val scope: Co
         switcherOpen = false
     }
 
-    fun copyInvite(link: String) {
-        context.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("Invite link", link))
-        show("Copied invite link")
+    fun copyInvite(link: String) = copy(link, "Copied invite link")
+
+    fun copy(text: String, toast: String) {
+        context.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("Gryt", text))
+        show(toast)
     }
 
     fun copyAddress(host: String) {

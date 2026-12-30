@@ -232,13 +232,16 @@ fun AdminField(label: String, value: String, placeholder: String = "", number: B
 }
 
 @Composable
-fun AdminToggle(label: String, on: Boolean, onChange: (Boolean) -> Unit) {
+fun AdminToggle(label: String, on: Boolean, note: String? = null, onChange: (Boolean) -> Unit) {
     val c = colors
     Row(
         Modifier.fillMaxWidth().semantics { toggleableState = ToggleableState(on) }.clickable(role = Role.Switch) { onChange(!on) },
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Txt(label, c.text, 14.sp, Modifier.weight(1f), weight = FontWeight.W600)
+        Column(Modifier.weight(1f).padding(end = space(2)), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Txt(label, c.text, 14.sp, weight = FontWeight.W600)
+            note?.let { Txt(it, c.muted, 12.sp, lineHeight = 17.sp) }
+        }
         Box(
             Modifier.width(44.dp).height(26.dp).clip(CircleShape).background(if (on) c.accent else c.surfaceRaised).border(1.dp, c.border, CircleShape).padding(3.dp),
             contentAlignment = if (on) Alignment.CenterEnd else Alignment.CenterStart,

@@ -11,11 +11,11 @@ fn switch(key: &str, label: &str, on: bool) -> Value {
     json!({ "kind": "switch", "key": key, "label": label, "on": on })
 }
 
-fn typed(kind: &str, key: &str, label: &str, value: &str, placeholder: &str) -> Value {
+pub fn typed(kind: &str, key: &str, label: &str, value: &str, placeholder: &str) -> Value {
     json!({ "kind": kind, "key": key, "label": label, "value": value, "placeholder": placeholder })
 }
 
-fn pick(key: &str, label: &str, value: &str, options: impl IntoIterator<Item = (String, String)>) -> Value {
+pub fn pick(key: &str, label: &str, value: &str, options: impl IntoIterator<Item = (String, String)>) -> Value {
     let options: Vec<Value> = options.into_iter().map(|(value, label)| json!({ "value": value, "label": label })).collect();
     json!({ "kind": "pick", "key": key, "label": label, "value": value, "options": options })
 }
