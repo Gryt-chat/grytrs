@@ -66,6 +66,14 @@ impl Control {
     }
 }
 
+// Text has to stay readable, so a slow connection gets fewer pictures before it gets blurrier ones.
+pub const LEAST_BITRATE: f64 = 1_500_000.0;
+
+pub fn paced(kbps: u32, fps: u32, height: u32) -> u32 {
+    let sharp = u64::from(height) * u64::from(height) * 16 / 9 / 7_000;
+    (u64::from(kbps) / sharp.max(1)).clamp(8, 240).min(u64::from(fps)) as u32
+}
+
 // A VA-API encoder keeps the rate it was opened with, so a new rate costs a new encoder and a keyframe.
 pub fn worth_reopening(set: u32, want: u32, since: Duration) -> bool {
     want * 5 < set * 4 && since >= Duration::from_millis(500) || want * 4 > set * 5 && since >= Duration::from_secs(3)
@@ -81,6 +89,12 @@ pub fn without_gpu(size: (u32, u32), fps: u32, cpus: usize) -> ((u32, u32), u32)
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_slow_connection_loses_pictures_before_sharpness() {
+        assert_eq!((paced(40_000, 30, 1080), paced(10_000, 30, 1080), paced(4_000, 30, 1080), paced(1_500, 30, 1080)), (30, 30, 13, 8));
+        assert_eq!((paced(4_000, 30, 720), paced(40_000, 120, 1440)), (30, 76));
+    }
 
     fn demand(loss: u8, delay: u8, rate: u32) -> Demand {
         Demand { width: 1, height: 1, fps: 1, loss, delay, rate }
