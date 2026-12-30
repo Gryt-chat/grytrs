@@ -71,6 +71,7 @@ mod screen_capture;
 mod capture_sources;
 #[cfg_attr(not(any(windows, target_os = "macos", target_os = "linux")), path = "share_ui_off.rs")]
 mod share_ui;
+mod browser_page_menu;
 mod shared_browser;
 mod browser_tile;
 mod banner;

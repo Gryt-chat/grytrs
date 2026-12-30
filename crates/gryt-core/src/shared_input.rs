@@ -50,6 +50,9 @@ pub fn parse(b: &[u8]) -> Option<(Head, &[u8])> {
     Some((Head { kind: b[1], track: b[2], to: long(4), seq: long(8), x: short(12), y: short(14) }, &b[HEADER..]))
 }
 
+// The pointers a page can ask for, by their CSS names. State carries the place in this list, so new ones go last.
+pub const POINTERS: [&str; 15] = ["default", "pointer", "text", "grab", "grabbing", "crosshair", "move", "not-allowed", "ew-resize", "ns-resize", "nesw-resize", "nwse-resize", "col-resize", "row-resize", "zoom-in"];
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Button {
     Left,
@@ -63,6 +66,8 @@ pub enum Blob {
     Pasted,
     Files,
     Note,
+    // What was under a right click, as JSON.
+    Menu,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -73,6 +78,8 @@ pub enum Action {
     KeyDown { key: String, text: String, mods: u8 },
     KeyUp { key: String, mods: u8 },
     Goto(String),
+    // In a tab of its own, behind the one that's shown.
+    Open(String),
     Back,
     Forward,
     Reload,
@@ -129,6 +136,7 @@ impl Action {
             }
             Action::KeyUp { key, mods } => [&[5, *mods], key.as_bytes()].concat(),
             Action::Goto(url) => [&[6], url.as_bytes()].concat(),
+            Action::Open(url) => [&[19], url.as_bytes()].concat(),
             Action::Back => vec![7],
             Action::Forward => vec![8],
             Action::Reload => vec![9],
@@ -156,6 +164,7 @@ impl Action {
             }
             [5, mods, ref key @ ..] => Action::KeyUp { key: text(key)?, mods },
             [6, ref url @ ..] => Action::Goto(text(url)?),
+            [19, ref url @ ..] => Action::Open(text(url)?),
             [7] => Action::Back,
             [8] => Action::Forward,
             [9] => Action::Reload,
@@ -167,7 +176,7 @@ impl Action {
             [18, q] => Action::Quality(Quality::from_byte(q)?),
             [10, cut] => Action::Copy { cut: cut != 0 },
             [11, multiple, a, b, c, d] => Action::Choose { id: u32::from_be_bytes([a, b, c, d]), multiple: multiple != 0 },
-            [12, what, last, ref bytes @ ..] => Action::Part { what: *[Blob::Copied, Blob::Pasted, Blob::Files, Blob::Note].get(what as usize)?, last: last != 0, bytes: bytes.to_vec() },
+            [12, what, last, ref bytes @ ..] => Action::Part { what: *[Blob::Copied, Blob::Pasted, Blob::Files, Blob::Note, Blob::Menu].get(what as usize)?, last: last != 0, bytes: bytes.to_vec() },
             _ => return None,
         })
     }
@@ -377,7 +386,7 @@ impl Turn {
                 held.retain(|k| k != key);
                 had
             }
-            Action::Goto(_) | Action::Back | Action::Forward | Action::Reload | Action::Copy { .. } | Action::NewTab | Action::CloseTab(_) | Action::ShowTab(_) | Action::ClearData => !typing_by_other,
+            Action::Goto(_) | Action::Open(_) | Action::Back | Action::Forward | Action::Reload | Action::Copy { .. } | Action::NewTab | Action::CloseTab(_) | Action::ShowTab(_) | Action::ClearData => !typing_by_other,
             Action::Part { .. } | Action::Window { .. } | Action::Quality(_) => true,
             Action::Choose { .. } => false,
         }
@@ -413,6 +422,10 @@ pub fn address(typed: &str) -> Option<String> {
     if !t.contains(char::is_whitespace) && host.contains('.') && !host.starts_with('.') && !host.ends_with('.') {
         return Some(format!("https://{t}"));
     }
+    Some(search(t))
+}
+
+pub fn search(t: &str) -> String {
     let mut query = String::new();
     for b in t.bytes() {
         match b {
@@ -421,7 +434,7 @@ pub fn address(typed: &str) -> Option<String> {
             b => query.push_str(&format!("%{b:02X}")),
         }
     }
-    Some(format!("https://www.google.com/search?q={query}"))
+    format!("https://www.google.com/search?q={query}")
 }
 
 #[cfg(test)]
@@ -453,6 +466,7 @@ mod tests {
             key("å"),
             Action::KeyUp { key: "Enter".into(), mods: 1 },
             Action::Goto("https://example.com/å".into()),
+            Action::Open("https://example.com".into()),
             Action::Back,
             Action::Forward,
             Action::Reload,
@@ -463,6 +477,7 @@ mod tests {
             Action::ClearData,
             Action::Choose { id: 7, multiple: true },
             Action::Part { what: Blob::Files, last: true, bytes: vec![1, 2] },
+            Action::Part { what: Blob::Menu, last: true, bytes: vec![] },
         ];
         for a in all {
             assert_eq!(Action::decode(&a.encode()), Some(a));

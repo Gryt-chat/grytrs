@@ -2616,7 +2616,7 @@ fn card_skeleton(url: &str, view: &Shared) -> AnyElement {
 
 const MENU_ITEM_ICON: f32 = 14.0;
 
-fn menu_item(
+pub(crate) fn menu_item(
     id: &'static str,
     glyph: &'static str,
     label: String,
@@ -2649,7 +2649,7 @@ fn menu_item(
         .into_any_element()
 }
 
-fn menu_rule() -> AnyElement {
+pub(crate) fn menu_rule() -> AnyElement {
     div()
         .my_1()
         .h(px(1.0))
