@@ -42,6 +42,8 @@ mod lookup;
 mod markdown;
 mod notify;
 mod scope;
+mod profile_editors;
+mod server_editors;
 mod pairing;
 mod picture;
 mod poll;
@@ -395,6 +397,8 @@ impl GrytSession {
             (Some("file_link"), Some(l)) => text("url").map(|url| json!({ "type": "file_link", "url": url, "fresh": sealed::relink(&l.files, &url) })),
             (Some("member_card"), Some(l)) => Some(card::answer(&l.state, &l.files, &l.emojis, &self.events, &command)),
             (Some("channel_poster"), Some(l)) => channels::poster(&l.state.lock().expect("state"), &text("server").unwrap_or_default(), &|id, thumb| sealed::link(&l.files, id, thumb), &command),
+            (Some("settings_page" | "edit"), Some(l)) if [("settings_page", "value"), ("edit", "page")].iter().any(|(t, k)| command["type"] == *t && text(k).is_some_and(|v| profile_editors::holds(&v))) => profile_editors::run(l, &self.events, &command),
+            (Some("settings_page" | "edit"), Some(l)) if ["value", "page"].iter().any(|k| text(k).is_some_and(|v| server_editors::holds(&v))) => server_editors::run(l, &self.events, &command),
             (Some("settings_page" | "edit"), Some(l)) if ["value", "page"].iter().any(|k| text(k).is_some_and(|v| editors::holds(&v))) => editors::run(l, &self.events, &command),
             (Some("settings_page"), Some(l)) if text("value").is_some_and(|v| v.starts_with("channel:")) => channels::settings(&l.state.lock().expect("state"), &text("value").unwrap_or_default()),
             (Some("channel_set"), Some(l)) => Some(channels::set(&l.state.lock().expect("state"), &l.commands, &command).unwrap_or_else(|message| json!({ "type": "refused", "message": message, "fatal": false }))),
@@ -489,8 +493,7 @@ impl GrytSession {
                     Some(json!({"type":"cloud_usage","host":l.host,"available":false}))
                 }
             }
-            (Some("emoji_admin" | "emoji_stage" | "emoji_rename"), Some(l)) => custom_emoji::admin(l, &self.events, &command),
-            (Some("definitions" | "save_definition" | "save_template"), Some(l)) => definitions::handle(&l.commands, &l.state, &command),
+            (Some("definitions" | "save_template"), Some(l)) => definitions::handle(&l.commands, &l.state, &command),
             (Some(kind), Some(l)) if webhooks::COMMANDS.contains(&kind) || kind == "settings_page" && command["value"] == "webhooks" => webhooks::run(&l.upload, &l.state, &l.files, &self.events, &command),
             (Some(kind), Some(l)) if admin::COMMANDS.contains(&kind) => admin::handle(&l.commands, &l.state, &command),
             (Some("join"), Some(l)) => match text("conversation_id") {
@@ -1100,7 +1103,7 @@ fn apply(st: &mut ServerState, host: &str, secure: bool, s: &Session, event: Eve
         Event::MessageReported { new, .. } => Some(json!({ "type": "message_reported", "message": if new { "Report sent. Whoever runs this server can see it." } else { "You have already reported this" } })),
         Event::EmojiQueue(q) => {
             st.apply_emoji_queue(q);
-            Some(json!({ "type": "emoji_jobs", "jobs": st.emoji_jobs.iter().map(|j| json!({ "id": j.job_id, "name": j.name, "status": j.status })).collect::<Vec<_>>() }))
+            None
         }
         Event::SearchResults(r) => {
             st.apply_search_results(r);
@@ -1292,7 +1295,7 @@ fn apply(st: &mut ServerState, host: &str, secure: bool, s: &Session, event: Eve
                 return Some(scope::view(st));
             }
             let roles = definitions::roles(st);
-            Some(json!({ "type": "roles", "roles": roles, "permissions": st.role_catalogue }))
+            Some(json!({ "type": "roles", "roles": roles, "permissions": st.role_catalogue, "page": server_editors::roles(st)["page"] }))
         }
         Event::PermissionTemplates { permissions, templates } => {
             st.apply_permission_templates(permissions, templates);

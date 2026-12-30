@@ -43,7 +43,7 @@ struct ServerIcon: View {
     }
 }
 
-private struct ServerBanner: View {
+struct ServerBanner: View {
     let look: ServerLook?
 
     var body: some View {

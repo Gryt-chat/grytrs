@@ -139,7 +139,7 @@ fn look(o: &gryt_session::state::Overview, host: &str, secure: bool) -> Value {
 
 pub fn settings(st: &ServerState, host: &str, secure: bool, saved: bool) -> Value {
     let o = &st.overview;
-    json!({ "type": "server_settings", "saved": saved, "name": o.display_name, "description": o.description, "system_channel": o.system_channel, "message_count": o.message_count, "join": o.join.as_str(), "link": inv::invite_link(host, None), "look": look(o, host, secure), "pages": crate::settings_form::pages(st) })
+    json!({ "type": "server_settings", "saved": saved, "name": o.display_name, "description": o.description, "system_channel": o.system_channel, "message_count": o.message_count, "join": o.join.as_str(), "link": inv::invite_link(host, None), "look": look(o, host, secure), "pages": crate::settings_form::pages(st, &format!("{}://{host}", if secure { "https" } else { "http" })) })
 }
 
 pub fn invites(st: &ServerState, host: &str) -> Value {

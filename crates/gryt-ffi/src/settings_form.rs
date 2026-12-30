@@ -110,14 +110,16 @@ fn joining(o: &Overview) -> Vec<Value> {
 }
 
 // The desktop's pages under Settings, for the phones to draw as they are.
-pub fn pages(st: &ServerState) -> Vec<Value> {
+pub fn pages(st: &ServerState, root: &str) -> Vec<Value> {
     let o = &st.overview;
     if !crate::admin::holds(st, so::NEEDS) || !o.saves.answered_once() {
         return Vec::new();
     }
     let details = section("", vec![typed("text", "displayName", so::DISPLAY_NAME, &o.display_name, so::DISPLAY_NAME_PLACEHOLDER), typed("lines", "description", so::DESCRIPTION, &o.description, so::DESCRIPTION_PLACEHOLDER)]);
+    // The server takes its pictures and colour from its owner only.
+    let own: Vec<Value> = std::iter::once(details).chain(st.is_owner.then(|| crate::server_editors::look(st, root))).collect();
     vec![
-        json!({ "value": "profile", "label": "Details", "hint": "Name and description", "sections": [details] }),
+        json!({ "value": "profile", "label": "Details", "hint": if st.is_owner { "Name, icon, banner and colour" } else { "Name and description" }, "preview": { "kind": "server" }, "sections": own }),
         json!({ "value": "uploads", "label": "Uploads", "hint": "Videos, emoji and size limits", "sections": uploads(o) }),
         json!({ "value": "chat", "label": "Chat", "hint": "Word and spam filters, system messages", "sections": chat(st, o) }),
         json!({ "value": "joining", "label": "Joining", "hint": "Who can join, and who can find it", "sections": joining(o) }),
@@ -184,13 +186,13 @@ mod tests {
     #[test]
     fn the_pages_say_what_the_server_said_and_only_to_who_may_change_it() {
         let st = state(json!({ "avatarMaxBytes": 5242880, "profanityMode": "off", "spamFilter": true, "spamSensitivity": "high", "joinPolicy": "open", "systemChannelId": "gone" }), &["manage_server"]);
-        let pages = pages(&st);
+        let pages = pages(&st, "https://h");
         assert_eq!(part(&pages, "displayName").unwrap()["value"], "Home");
         assert_eq!(part(&pages, "avatarMaxBytes").unwrap()["value"], "5");
         assert_eq!(part(&pages, "spamSensitivity").unwrap()["value"], "high");
         assert_eq!(part(&pages, "systemChannelId").unwrap()["value"], so::SYSTEM_CHANNEL_AUTO);
         assert!(part(&pages, "profanityCensorStyle").is_none() && part(&pages, "externalEmojis").is_none());
-        assert!(super::pages(&state(json!({}), &["manage_roles"])).is_empty());
+        assert!(super::pages(&state(json!({}), &["manage_roles"]), "https://h").is_empty());
     }
 
     #[test]

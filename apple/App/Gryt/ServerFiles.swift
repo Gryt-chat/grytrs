@@ -22,7 +22,11 @@ import SwiftUI
 
     private init() { held.totalCostLimit = 128 << 20 }
 
-    func key(_ url: URL, _ side: CGFloat = whole) -> String { "\(url.host() ?? "")\(url.path)\(url.query?.contains("thumb=1") == true ? "#t" : "")#\(Int(side))" }
+    // Without what signs a link, which changes, but with the version of a picture that keeps its address.
+    func key(_ url: URL, _ side: CGFloat = whole) -> String {
+        let version = url.query?.split(separator: "&").first { $0.hasPrefix("v=") } ?? ""
+        return "\(url.host() ?? "")\(url.path)\(version)\(url.query?.contains("thumb=1") == true ? "#t" : "")#\(Int(side))"
+    }
     func entry(_ url: URL?, _ side: CGFloat = whole) -> Entry? { url.flatMap { held.object(forKey: key($0, side) as NSString) } }
 
     // The picture now: a moving one's current frame, and reading it here keeps it going.
@@ -62,7 +66,7 @@ import SwiftUI
     func answer(_ name: String, _ fresh: URL?) { (waiting.removeValue(forKey: name) ?? []).forEach { $0.resume(returning: fresh) } }
 
     private func bytes(_ url: URL) async -> Data? {
-        if url.scheme == "gryt-owl" || url.scheme == "gryt-scene" { return await OwlArt.shared.png(url) }
+        if ["gryt-owl", "gryt-scene", "gryt-swatch"].contains(url.scheme) { return await OwlArt.shared.png(url) }
         if let data = await get(url) { return data }
         guard !Task.isCancelled, let again = await fresh(url) else { return nil }
         return await get(again)
