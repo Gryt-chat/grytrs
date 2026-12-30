@@ -3986,6 +3986,8 @@ impl Client {
             let (mic, speaker) = user_store_file::devices();
             if mic.is_empty() || speaker.is_empty() {
                 self.restart_engine();
+            } else {
+                self.engine.send(&format!("mic {mic}"));
             }
         }
         let in_call = self.shared.lock().expect("ui state").in_voice.is_some();
