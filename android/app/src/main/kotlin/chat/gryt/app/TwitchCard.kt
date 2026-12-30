@@ -153,7 +153,7 @@ private fun Named(channel: TwitchChannel) = Row(horizontalArrangement = Arrangem
 @Composable
 private fun TwitchLoading() {
     val c = colors
-    val sweep by rememberInfiniteTransition(label = tr("twitch")).animateFloat(-1f, 1f, infiniteRepeatable(tween(1600, easing = LinearEasing)), label = tr("sweep"))
+    val sweep by rememberInfiniteTransition(label = "twitch").animateFloat(-1f, 1f, infiniteRepeatable(tween(1600, easing = LinearEasing)), label = "sweep")
     val bar = @Composable { width: Float, height: Dp -> Box(Modifier.fillMaxWidth(width).height(height).background(c.surfaceHover, RoundedCornerShape(8.dp))) }
     Column(
         Modifier.cardFrame().drawWithContent {

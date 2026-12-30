@@ -82,7 +82,7 @@ struct DmLine: View {
     let themes: () -> Void
 
     var body: some View {
-        let theme = message.text.range(of: tr(#"^\[@[^\]]*\]\(mention:[^)]*\) (removed the theme$|changed the theme($| to ))"#), options: .regularExpression) != nil
+        let theme = message.text.range(of: #"^\[@[^\]]*\]\(mention:[^)]*\) (removed the theme$|changed the theme($| to ))"#, options: .regularExpression) != nil
         HStack(spacing: 4) {
             EmojiText("\(words)\(theme ? "." : "")", size: 12.5).foregroundStyle(Theme.text)
             if theme { Button(action: themes) { Text(tr("Change theme")).font(Theme.font(12.5, 700)).underline().foregroundStyle(Theme.accentText) }.buttonStyle(.plain) }

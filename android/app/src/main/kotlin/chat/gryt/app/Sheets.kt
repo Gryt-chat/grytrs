@@ -80,7 +80,7 @@ fun ServerSwitcher(shell: Shell) {
     val c = colors
     // Where a finger pushing it back in has it.
     var held by remember { mutableStateOf<Float?>(null) }
-    val out = animateFloatAsState(if (shell.switcherOpen) held ?: 1f else shell.switcherPull, if (held != null || shell.switcherPull > 0f) snap() else tween(250, easing = EaseOut), label = tr("drawer"))
+    val out = animateFloatAsState(if (shell.switcherOpen) held ?: 1f else shell.switcherPull, if (held != null || shell.switcherPull > 0f) snap() else tween(250, easing = EaseOut), label = "drawer")
     val there by remember { derivedStateOf { out.value > 0f } }
     if (!there) return
     val push = Modifier.pointerInput(Unit) {

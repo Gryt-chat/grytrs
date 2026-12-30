@@ -431,7 +431,7 @@ fun GrytButton(label: String, tone: Tone = Tone.Primary, modifier: Modifier = Mo
     val c = colors
     val source = remember { MutableInteractionSource() }
     val pressed by source.collectIsPressedAsState()
-    val scale by animateFloatAsState(if (pressed) 0.96f else 1f, label = tr("press"))
+    val scale by animateFloatAsState(if (pressed) 0.96f else 1f, label = "press")
     val fill = when (tone) { Tone.Primary -> c.accent; Tone.Neutral -> c.surfaceRaised; Tone.Ghost, Tone.Danger -> Color.Transparent }
     val ink = when (tone) { Tone.Primary -> c.onAccent; Tone.Neutral -> c.text; Tone.Ghost -> c.muted; Tone.Danger -> c.dangerText }
     Row(
@@ -449,7 +449,7 @@ fun GrytButton(label: String, tone: Tone = Tone.Primary, modifier: Modifier = Mo
 
 @Composable
 fun Spinner(color: Color, size: Dp = 20.dp) {
-    val turn by rememberInfiniteTransition(label = tr("spin")).animateFloat(0f, 360f, infiniteRepeatable(tween(900, easing = LinearEasing)), label = tr("turn"))
+    val turn by rememberInfiniteTransition(label = "spin").animateFloat(0f, 360f, infiniteRepeatable(tween(900, easing = LinearEasing)), label = "turn")
     Canvas(Modifier.size(size).graphicsLayer { rotationZ = turn }) {
         drawArc(color, 0f, 270f, false, style = Stroke(this.size.width / 9, cap = StrokeCap.Round))
     }

@@ -188,7 +188,7 @@ fun Revealing(image: ImageBitmap?, blur: String?, name: String?, modifier: Modif
         val under = remember(blur) { blur?.let { Base64.decode(it, Base64.DEFAULT) }?.let { BitmapFactory.decodeByteArray(it, 0, it.size) }?.asImageBitmap() }
         // One that hasn't come by now isn't coming, and a pulse keeps the screen drawing.
         val late by produceState(false) { delay(20_000); value = true }
-        val pulse = if (late) null else rememberInfiniteTransition(label = tr("pulse")).animateFloat(1f, 0.6f, infiniteRepeatable(tween(900), RepeatMode.Reverse), label = tr("pulse"))
+        val pulse = if (late) null else rememberInfiniteTransition(label = "pulse").animateFloat(1f, 0.6f, infiniteRepeatable(tween(900), RepeatMode.Reverse), label = "pulse")
         val fill = Modifier.matchParentSize().graphicsLayer { alpha = pulse?.value ?: 1f }
         if (under == null) Box(fill.background(colors.surfaceRaised)) else Image(under, null, fill, contentScale = ContentScale.FillBounds, filterQuality = FilterQuality.High)
     }

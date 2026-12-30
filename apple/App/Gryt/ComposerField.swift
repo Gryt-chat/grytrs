@@ -187,7 +187,7 @@ struct ComposerField: UIViewRepresentable {
                 let from = place(run.at)
                 let range = NSRange(location: from, length: place(run.at + run.len) - from)
                 let size = plain.pointSize * run.size
-                let face = run.bold && run.italic ? "BoldItalic" : run.bold ? tr("Bold") : run.italic ? tr("Italic") : tr("Regular")
+                let face = run.bold && run.italic ? "BoldItalic" : run.bold ? "Bold" : run.italic ? "Italic" : "Regular"
                 let font = run.code ? .monospacedSystemFont(ofSize: size * 0.94, weight: run.bold ? .bold : .regular) : UIFont(name: "AtkinsonHyperlegibleNext-\(face)", size: size) ?? plain
                 want.addAttributes([.font: font, .foregroundColor: run.mark ? faint : run.link ? link : ink], range: range)
                 if run.strike { want.addAttribute(.strikethroughStyle, value: NSUnderlineStyle.single.rawValue, range: range) }
