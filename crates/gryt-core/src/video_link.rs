@@ -17,6 +17,7 @@ pub enum Incoming {
     KeyframeAsked { track: u8 },
     Demanded { track: u8, watchers: u8, demand: video_wire::Demand },
     Codecs { track: u8, decodes: u8 },
+    Input { sender: u32, bytes: Vec<u8> },
 }
 
 const KEEP_ALIVE: Duration = Duration::from_secs(2);
@@ -250,6 +251,9 @@ fn sort(clear: Vec<u8>, secret: Vec<u8>) -> Option<Incoming> {
     }
     let sender = u32::from_be_bytes(forwarded.get(..SENDER_BYTES)?.try_into().ok()?);
     let bytes = forwarded.split_off(SENDER_BYTES);
+    if sender != 0 && crate::shared_input::parse(&bytes).is_some() {
+        return Some(Incoming::Input { sender, bytes });
+    }
     (sender != 0 && Header::parse(&bytes).is_some()).then_some(Incoming::Piece { sender, bytes })
 }
 
