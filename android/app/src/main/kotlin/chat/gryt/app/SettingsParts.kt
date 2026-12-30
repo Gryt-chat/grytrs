@@ -85,11 +85,11 @@ fun SettingsChips(p: JSONObject, pick: (String) -> Unit) {
         p.getJSONArray("options").objects().forEach { o ->
             val on = o.getString("value") == p.getString("value")
             Row(
-                Modifier.heightIn(min = 44.dp).clip(CircleShape).background(if (on) c.surfaceHover else c.surface).selectable(on, role = Role.RadioButton) { pick(o.getString("value")) }.padding(horizontal = 16.dp),
+                Modifier.heightIn(min = 44.dp).clip(CircleShape).background(if (on) c.accent else c.surface).selectable(on, role = Role.RadioButton) { pick(o.getString("value")) }.padding(horizontal = 16.dp),
                 horizontalArrangement = Arrangement.spacedBy(space(2)), verticalAlignment = Alignment.CenterVertically,
             ) {
-                o.text("glyph")?.let { IconView(it, 18.dp, if (on) c.text else c.muted) }
-                Txt(o.getString("label"), if (on) c.text else c.muted, 14.sp, weight = FontWeight.W600)
+                o.text("glyph")?.let { IconView(it, 18.dp, if (on) c.onAccent else c.muted) }
+                Txt(o.getString("label"), if (on) c.onAccent else c.muted, 14.sp, weight = FontWeight.W600)
             }
         }
     }
@@ -125,7 +125,7 @@ fun SettingsTiles(shell: Shell, connection: ServerConnection, p: JSONObject, pic
                         else if (glyph != null) IconView(glyph, 22.dp, if (on) c.onAccent else c.text)
                         else IconView(Icon.PlusBold, 18.dp, c.text)
                     } else Column(tap.padding(4.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Box(if (columns == 3) Modifier.fillMaxWidth().height(66.dp) else Modifier.fillMaxWidth().aspectRatio(1f)) {
+                        Box(Modifier.fillMaxWidth().aspectRatio(if (o.has("png")) 110f / 68 else 1f)) {
                             Box(Modifier.matchParentSize().clip(square).background(c.surfaceRaised)) { drawn(shell, o)?.let { Image(it, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop) } }
                             if (on) {
                                 Box(Modifier.matchParentSize().border(2.dp, c.accent, square))

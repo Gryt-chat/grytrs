@@ -139,7 +139,7 @@ fn icons(l: &Look, c: &ChannelRow) -> Value {
     let tile = |value: &str, name: &str, label: String| json!({ "value": value, "label": label, "glyph": card_icons::path(name) });
     let looking = !l.search.trim().is_empty();
     let own = l.icon.filter(|i| !SUGGESTED.contains(i));
-    let names: Vec<&str> = if looking { card_icons::search(&l.search, ICONS) } else { own.into_iter().chain(SUGGESTED).collect() };
+    let names: Vec<&str> = if looking { card_icons::search(&l.search, ICONS) } else { own.into_iter().chain(SUGGESTED).filter(|n| *n != kind(c).icon()).collect() };
     let default = (!looking).then(|| tile("", kind(c).icon(), "Default".into()));
     let found: Vec<Value> = default.into_iter().chain(names.into_iter().map(|n| tile(n, n, label(n)))).collect();
     let grid = if found.is_empty() { note("No icon matches that.") } else { tiles("icon", "Icon", l.icon.unwrap_or_default(), 6, found) };

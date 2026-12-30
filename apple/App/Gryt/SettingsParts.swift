@@ -33,11 +33,11 @@ struct SettingsChips: View {
                         let on = o.value == part.value
                         Button { pick(o.value) } label: {
                             HStack(spacing: 8) {
-                                if let glyph = o.glyph { IconShape(data: glyph).fill(on ? Theme.text : Theme.muted).frame(width: 18, height: 18) }
-                                Text(o.label).font(Theme.font(14, 600)).foregroundStyle(on ? Theme.text : Theme.muted)
+                                if let glyph = o.glyph { IconShape(data: glyph).fill(on ? Theme.onAccent : Theme.muted).frame(width: 18, height: 18) }
+                                Text(o.label).font(Theme.font(14, 600)).foregroundStyle(on ? Theme.onAccent : Theme.muted)
                             }
                             .padding(.horizontal, 16).frame(minHeight: 44)
-                            .background(on ? Theme.surfaceHover : Theme.surface, in: Capsule())
+                            .background(on ? Theme.accent : Theme.surface, in: Capsule())
                         }
                         .buttonStyle(PressScale()).accessibilityAddTraits(on ? .isSelected : []).id(o.value)
                     }
@@ -83,7 +83,7 @@ struct SettingsTiles: View {
                 box(on: on) { EmojiGlyph(src: emoji, size: 22, picture: connection.emojiPicture(emoji)) }
             } else {
                 VStack(spacing: 4) {
-                    SettingsArt(png: o.png, picture: o.picture).frame(height: part.columns == 3 ? 66 : nil)
+                    SettingsArt(png: o.png, picture: o.picture)
                         .clipShape(RoundedRectangle(cornerRadius: Theme.radiusMd))
                         .overlay { if on { RoundedRectangle(cornerRadius: Theme.radiusMd + 3).strokeBorder(Theme.accent, lineWidth: 2).padding(-4) } }
                         .overlay(alignment: .topTrailing) { if on { Tick().offset(x: 6, y: -6) } }
@@ -99,16 +99,18 @@ struct SettingsTiles: View {
 private struct SettingsArt: View {
     let png: String?
     let picture: String?
+    @State private var drawn: UIImage?
 
     var body: some View {
         Color.clear.overlay {
-            if let image = png.flatMap({ Data(base64Encoded: $0) }).flatMap(UIImage.init(data:)) {
-                Image(uiImage: image).resizable().scaledToFill()
+            if let drawn {
+                Image(uiImage: drawn).resizable().scaledToFill()
             } else if let url = picture.flatMap(URL.init(string:)) {
                 ServerImage(url: url) { $0.resizable().scaledToFill() } waiting: { _ in Theme.surfaceRaised }
             }
         }
-        .aspectRatio(png == nil ? 1 : nil, contentMode: .fit)
+        .aspectRatio(png == nil ? 1 : 110 / 68, contentMode: .fit)
+        .task(id: png) { drawn = png.flatMap { Data(base64Encoded: $0) }.flatMap(UIImage.init(data:)) }
     }
 }
 
