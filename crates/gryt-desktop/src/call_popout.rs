@@ -1,3 +1,4 @@
+use gryt_core::lang::tr;
 use gpui::{div, prelude::*, px, size, AnyWindowHandle, Bounds, Context, Entity, Window, WindowBounds, WindowControlArea, WindowOptions};
 use crate::ui::Release;
 use std::sync::Mutex;
@@ -24,7 +25,7 @@ pub fn open(c: &mut Client, cx: &mut Context<Client>) {
         let call = c.call_server().0;
         let st = call.lock().expect("ui state");
         let Some(channel) = st.in_voice.as_deref() else { return };
-        let name = st.channels.iter().find(|ch| ch.id == channel).map_or("Voice".to_string(), |ch| ch.name.clone());
+        let name = st.channels.iter().find(|ch| ch.id == channel).map_or(tr("Voice").to_string(), |ch| ch.name.clone());
         let server = if st.server.is_empty() { st.host.clone() } else { st.server.clone() };
         (format!("{name} \u{b7} {server}"), st.voice_stop)
     };

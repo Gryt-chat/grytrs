@@ -1,3 +1,4 @@
+use gryt_core::lang::tr;
 use gpui::{div, prelude::*, px, AnyElement, Context, MouseButton};
 use gryt_core::dm_theme::Fill;
 use gryt_core::protocol::Message;
@@ -83,7 +84,7 @@ pub fn system_row(ix: usize, m: &Message, me: &str, cx: &mut Context<Client>) ->
                     .text_color(rgb(t::ACCENT_11))
                     .underline()
                     .cursor_pointer()
-                    .child("Change theme")
+                    .child(tr("Change theme"))
                     .on_release(cx.listener(|this, _, _, cx| {
                         this.open_dm_theme();
                         cx.notify();
@@ -214,8 +215,8 @@ pub fn row(
         d.children(p.body).when(p.hidden > 0, |d| d.child(div().flex().child(super::fold_toggle(ix, p.hidden, p.open, cx))))
     });
 
-    let edited = m.was_edited().then(|| bare(("edited", ix)).when_some(m.edited_at_ms(), |d, ms| d.tooltip(crate::ui::tip(format!("Edited {}", crate::locale_stamp(ms))))).child("edited"));
-    let pinned = m.pinned_at.is_some().then(|| bare(("pinned", ix)).flex().items_center().gap_1().child(icons::icon(icons::PUSH_PIN_FILL, 10.0, t::NEUTRAL_11)).child("pinned"));
+    let edited = m.was_edited().then(|| bare(("edited", ix)).when_some(m.edited_at_ms(), |d, ms| d.tooltip(crate::ui::tip(format!("Edited {}", crate::locale_stamp(ms))))).child(tr("edited")));
+    let pinned = m.pinned_at.is_some().then(|| bare(("pinned", ix)).flex().items_center().gap_1().child(icons::icon(icons::PUSH_PIN_FILL, 10.0, t::NEUTRAL_11)).child(tr("pinned")));
     let marks = (edited.is_some() || pinned.is_some()).then(|| div().flex().gap(px(6.0)).children(pinned).children(edited));
     let marked = view.jump_mark.as_ref().is_some_and(|(at, until)| *at == id && crate::now_ms() < *until);
     let dim = 1.0 - 0.3 * crate::chat_motion::amount(&format!("failed:{id}"), m.failed, gryt_core::spring::QUICK);
@@ -288,7 +289,7 @@ pub fn row(
         .children(marks)
         .children(super::thread_button(m, view, cx))
         .children(m.failed.then(|| super::failed_line(m)))
-        .children(m.waiting.then(|| bare(("waiting", ix)).child(gryt_core::chat_view::WAITING_LINE)));
+        .children(m.waiting.then(|| bare(("waiting", ix)).child(tr(gryt_core::chat_view::WAITING_LINE))));
 
     let hanging = if hangs { 20.0 } else { 0.0 };
     let face = (!right).then(|| if last { div().flex_none().w(px(FACE)).pb(px(hanging)).child(super::avatar(m, view, FACE, cx)) } else { div().flex_none().w(px(FACE)) });

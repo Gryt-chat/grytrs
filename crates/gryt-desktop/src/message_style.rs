@@ -1,3 +1,4 @@
+use gryt_core::lang::tr;
 use crate::{theme as t, Client};
 use gpui::{div, prelude::*, px, AnyElement, Context};
 use crate::ui::Release;
@@ -132,8 +133,8 @@ pub fn page(cx: &mut Context<Client>) -> AnyElement {
         .map(|&(s, label, hint)| choice(format!("side-{label}"), now_side == s, label, hint, preview(now_style, s), move || set_side(s), cx))
         .collect();
     crate::user_settings::container()
-        .child(crate::user_settings::heading(ms::TITLE))
-        .child(crate::user_settings::group(ms::STYLE_GROUP, ms::STYLE_TEXT).child(div().flex().flex_wrap().gap(px(12.0)).children(styles)))
-        .child(crate::user_settings::group(ms::SIDE_GROUP, ms::SIDE_TEXT).child(div().flex().flex_wrap().gap(px(12.0)).children(sides)))
+        .child(crate::user_settings::heading(tr(ms::TITLE)))
+        .child(crate::user_settings::group(tr(ms::STYLE_GROUP), tr(ms::STYLE_TEXT)).child(div().flex().flex_wrap().gap(px(12.0)).children(styles)))
+        .child(crate::user_settings::group(tr(ms::SIDE_GROUP), tr(ms::SIDE_TEXT)).child(div().flex().flex_wrap().gap(px(12.0)).children(sides)))
         .into_any_element()
 }

@@ -1,3 +1,4 @@
+use gryt_core::lang::tr;
 use std::cell::RefCell;
 
 use gpui::{div, prelude::*, px, AnyElement, Context};
@@ -70,8 +71,8 @@ pub fn camera(e: impl Into<String>, now_ms: i64) -> Toast {
     let mut toast = line("camera", e, Tone::Bad, now_ms);
     toast.until = now_ms + 12_000;
     toast.icon = Some(crate::icons::CAMERA_SLASH_FILL);
-    toast.action = Some(("Try again".into(), Action::RetryCamera));
-    toast.second = Some((gryt_core::mic_silence::OPEN_SETTINGS.into(), Action::SoundSettings));
+    toast.action = Some((tr("Try again").into(), Action::RetryCamera));
+    toast.second = Some((tr(gryt_core::mic_silence::OPEN_SETTINGS).into(), Action::SoundSettings));
     toast
 }
 
@@ -241,7 +242,7 @@ fn stacked(toast: &Toast, colour: u32, cx: &mut Context<Client>) -> AnyElement {
             div().flex().justify_end().gap_2().children(toast.close.then(|| {
                 ui::button(gpui::SharedString::from(format!("toast-close-{}", toast.id)), ui::Tone::Neutral, ui::Size::XSmall)
                     .flex_none()
-                    .child(gryt_core::pairing::LINKED_CLOSE)
+                    .child(tr(gryt_core::pairing::LINKED_CLOSE))
                     .on_release(
                         cx.listener(move |this, _, _, cx| {
                             dismiss(&mut this.shared.lock().expect("ui state"), &close_id);

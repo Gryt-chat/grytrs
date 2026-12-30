@@ -1,3 +1,4 @@
+use gryt_core::lang::tr;
 use gryt_core::http::{boundary, multipart, send, Body};
 use gryt_core::session::Command;
 use gryt_core::voice_note::VoiceNote;
@@ -69,7 +70,7 @@ pub fn dm_send(upload_to: &Upload, inputs: &UnboundedSender<Input>, events: &Eve
     let (Some(conversation_id), Some(files)) = (command["conversation_id"].as_str().map(str::to_string), command["files"].as_array().and_then(|f| staged(f))) else {
         return failed("dm_send needs a conversation_id and each file's path, name and mime");
     };
-    let Some((base, token)) = upload_to.lock().expect("upload").clone() else { return failed("Wait until you're connected to send files.") };
+    let Some((base, token)) = upload_to.lock().expect("upload").clone() else { return failed(tr("Wait until you're connected to send files.")) };
     let (inputs, events, id, text, reply_to) = (inputs.clone(), events.clone(), command["id"].clone(), command["text"].as_str().unwrap_or_default().to_string(), command["reply_to"].clone());
     std::thread::spawn(move || {
         let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().expect("runtime");
@@ -95,7 +96,7 @@ pub fn group_send(upload_to: &Upload, inputs: &UnboundedSender<Input>, events: &
     let (Some(conversation_id), Some(id), Some(files)) = (text("conversation_id"), text("id"), command["files"].as_array().and_then(|f| staged(f))) else {
         return failed("group_send needs a conversation_id, an id and each file's path, name and mime");
     };
-    let Some((base, token)) = upload_to.lock().expect("upload").clone() else { return failed("Wait until you're connected to send files.") };
+    let Some((base, token)) = upload_to.lock().expect("upload").clone() else { return failed(tr("Wait until you're connected to send files.")) };
     let (inputs, events, body, reply_to, plaintext_ok) = (inputs.clone(), events.clone(), text("text").unwrap_or_default(), text("reply_to"), command["plaintext_ok"] == true);
     std::thread::spawn(move || {
         let (sealed, answer) = std::sync::mpsc::channel();
@@ -130,7 +131,7 @@ pub fn send_with(upload_to: &Upload, commands: &UnboundedSender<Command>, events
         Some(reply)
     };
     let Some(files) = staged(files) else { return failed("send needs each file's path, name and mime") };
-    let Some((base, token)) = upload_to.lock().expect("upload").clone() else { return failed("Wait until you're connected to send files.") };
+    let Some((base, token)) = upload_to.lock().expect("upload").clone() else { return failed(tr("Wait until you're connected to send files.")) };
     let (commands, events) = (commands.clone(), events.clone());
     std::thread::spawn(move || {
         let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().expect("runtime");
@@ -148,7 +149,7 @@ pub fn send_with(upload_to: &Upload, commands: &UnboundedSender<Command>, events
 }
 
 pub fn one(base: &str, token: &str, file: &Value) -> Result<String, String> {
-    let file = staged(std::slice::from_ref(file)).and_then(|mut f| f.pop()).ok_or("That file couldn't be read.")?;
+    let file = staged(std::slice::from_ref(file)).and_then(|mut f| f.pop()).ok_or(tr("That file couldn't be read."))?;
     let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().map_err(|e| e.to_string())?;
     let id = upload(&rt, base, token, &file);
     let _ = std::fs::remove_file(&file.path);

@@ -1,3 +1,5 @@
+use gryt_core::lang::{Msg, msg, tr};
+use gryt_core::trf;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::Mutex;
 
@@ -15,10 +17,10 @@ use crate::editors::{catalogue, event, live, on, own, tiles, SUGGESTED, SWATCH_U
 use crate::moderation_pages::act;
 use crate::settings_form::{choose, colour, range, section, segment, typed};
 
-const NOT_IN: &str = "Join a server first. Your card lives on the servers you\u{2019}re on.";
-const GONE: &str = "Open the page again to change that.";
+const NOT_IN: Msg = msg("Join a server first. Your card lives on the servers you\u{2019}re on.");
+const GONE: Msg = msg("Open the page again to change that.");
 const MARKS: [&str; 5] = ["\u{1f989}", "\u{2728}", "\u{2764}\u{fe0f}", "\u{1f3ae}", "\u{1f3b5}"];
-const BOWTIE: &str = "M104 96 44 66a14 14 0 0 0-20 12v100a14 14 0 0 0 20 12l60-30ZM152 96 212 66a14 14 0 0 1 20 12v100a14 14 0 0 1-20 12l-60-30ZM116 96h24a16 16 0 0 1 16 16v32a16 16 0 0 1-16 16h-24a16 16 0 0 1-16-16v-32a16 16 0 0 1 16-16Z";
+const BOWTIE: Msg = msg("M104 96 44 66a14 14 0 0 0-20 12v100a14 14 0 0 0 20 12l60-30ZM152 96 212 66a14 14 0 0 1 20 12v100a14 14 0 0 1-20 12l-60-30ZM116 96h24a16 16 0 0 1 16 16v32a16 16 0 0 1-16 16h-24a16 16 0 0 1-16-16v-32a16 16 0 0 1 16-16Z");
 
 // The app draws the card again when this moves on.
 static TURN: AtomicU32 = AtomicU32::new(0);
@@ -62,7 +64,7 @@ pub fn draft<T>(f: impl FnOnce(&CardDraft) -> T) -> Option<T> {
 }
 
 fn me(st: &ServerState) -> Result<&MemberRow, &'static str> {
-    st.members.iter().find(|m| m.id == st.me).ok_or(NOT_IN)
+    st.members.iter().find(|m| m.id == st.me).ok_or(tr(NOT_IN))
 }
 
 impl CardDraft {
@@ -121,28 +123,28 @@ fn words(list: &[(&'static str, &'static str)]) -> Vec<(&'static str, &'static s
 fn colours(d: &CardDraft, m: &MemberRow) -> Vec<Value> {
     let s = &d.card.card_style;
     let fill = match s.fill { Fill::Owl => "owl", Fill::Solid => "solid", Fill::Gradient => "gradient" };
-    let mut first = vec![segment("fill", "", fill, &[("Owl colour", "owl"), ("Solid", "solid"), ("Gradient", "gradient")])];
+    let mut first = vec![segment("fill", "", fill, &[(tr("Owl colour"), "owl"), (tr("Solid"), "solid"), (tr("Gradient"), "gradient")])];
     let two = s.fill == Fill::Gradient;
     if s.fill != Fill::Owl {
-        first.push(colour("c1", if two { "First colour" } else { "Colour" }, s.c1.as_deref(), None));
+        first.push(colour("c1", if two { tr("First colour") } else { tr("Colour") }, s.c1.as_deref(), None));
     }
     if two {
-        first.extend([colour("c2", "Second colour", s.c2.as_deref(), None), range("angle", "Angle", s.angle, (0, 360, 15), "\u{b0}")]);
+        first.extend([colour("c2", tr("Second colour"), s.c2.as_deref(), None), range("angle", tr("Angle"), s.angle, (0, 360, 15), "\u{b0}")]);
     }
     first.push(segment("fills", ce::FILLS.0, if s.colours_banner { "banner" } else { "card" }, &words(&ce::FILL_CHOICES)));
     first.push(range("edge", ce::OUTLINE.0, s.edge.unwrap_or(EDGE.2), (EDGE.0, EDGE.1, 1), " px"));
     let has = d.has_banner(m);
     let mut pick = edit("banner");
     pick["pick"] = json!("media");
-    let mut banner = vec![json!({ "kind": "button", "label": if has { ce::CHANGE_BANNER } else { ce::UPLOAD_BANNER }, "command": pick })];
+    let mut banner = vec![json!({ "kind": "button", "label": if has { tr(ce::CHANGE_BANNER) } else { tr(ce::UPLOAD_BANNER) }, "command": pick })];
     if has {
         banner.push(segment("fade", ce::FADE.0, ce::fade_value(s.fade), &words(&ce::FADES)));
     }
-    banner.push(segment("height", "Height", if s.banner_short { "short" } else { "tall" }, &words(&ce::HEIGHTS)));
+    banner.push(segment("height", tr("Height"), if s.banner_short { "short" } else { "tall" }, &words(&ce::HEIGHTS)));
     if has {
-        banner.push(json!({ "kind": "button", "label": ce::REMOVE_BANNER, "danger": true, "command": edit("no_banner") }));
+        banner.push(json!({ "kind": "button", "label": tr(ce::REMOVE_BANNER), "danger": true, "command": edit("no_banner") }));
     }
-    vec![section(ce::CARD_COLOUR.0, first), section(ce::BANNER, banner)]
+    vec![section(ce::CARD_COLOUR.0, first), section(tr(ce::BANNER), banner)]
 }
 
 fn patterns(d: &CardDraft, m: &MemberRow) -> Vec<Value> {
@@ -151,13 +153,13 @@ fn patterns(d: &CardDraft, m: &MemberRow) -> Vec<Value> {
     let mut chosen = Vec::new();
     if s.pattern != "none" {
         if ce::is_tunable(&s.pattern) {
-            chosen.push(json!({ "kind": "link", "label": name, "text": "Size, rotation and strength", "picture": swatch(s, &s.pattern, m), "command": { "type": "sheet", "value": "card:adjust" } }));
+            chosen.push(json!({ "kind": "link", "label": name, "text": tr("Size, rotation and strength"), "picture": swatch(s, &s.pattern, m), "command": { "type": "sheet", "value": "card:adjust" } }));
         }
         if !s.colours_banner {
             chosen.push(segment("covers", ce::PATTERN_COVERS.0, if s.cover_card { "card" } else { "banner" }, &words(&ce::COVERS)));
         }
         if d.has_banner(m) {
-            chosen.push(segment("sits", ce::PATTERN_SITS.0, if s.p_layer_front { "front" } else { "behind" }, &[("Behind the banner", "behind"), ("In front", "front")]));
+            chosen.push(segment("sits", ce::PATTERN_SITS.0, if s.p_layer_front { "front" } else { "behind" }, &[(tr("Behind the banner"), "behind"), (tr("In front"), "front")]));
         }
     }
     let all = ce::patterns();
@@ -171,25 +173,25 @@ fn about(d: &CardDraft) -> Vec<Value> {
     vec![section("", vec![
         live(typed("text", "pronouns", ce::PRONOUNS.0, &text(&d.card.pronouns), ce::PRONOUNS.2), PRONOUNS_MAX),
         live(typed("text", "status", ce::STATUS.0, &text(&d.card.status_line), ce::STATUS.2), STATUS_LINE_MAX),
-        live(typed("lines", "bio", "Bio", &text(&d.card.bio), ce::BIO_PLACEHOLDER), BIO_MAX),
+        live(typed("lines", "bio", tr("Bio"), &text(&d.card.bio), tr(ce::BIO_PLACEHOLDER)), BIO_MAX),
     ])]
 }
 
 fn card_page(d: &CardDraft, m: &MemberRow) -> Value {
     let under = |tab: &str, s: Vec<Value>| -> Vec<Value> { s.into_iter().map(|s| { let bare = s["bare"] == true; on(tab, bare, s) }).collect() };
     let sections = [under("colour", colours(d, m)), patterns(d, m), under("about", about(d))].concat();
-    let tabs: Vec<Value> = [("colour", ce::COLOUR_PANE), ("pattern", ce::PATTERN_PANE), ("about", ce::ABOUT_PANE)].map(|(v, l)| json!({ "value": v, "label": l, "jump": (v == "pattern").then_some(ce::PATTERN_GROUPS) })).to_vec();
+    let tabs: Vec<Value> = [("colour", tr(ce::COLOUR_PANE)), ("pattern", tr(ce::PATTERN_PANE)), ("about", tr(ce::ABOUT_PANE))].map(|(v, l)| json!({ "value": v, "label": l, "jump": (v == "pattern").then_some(ce::PATTERN_GROUPS) })).to_vec();
     let mut menu = vec![
-        act(ce::SURPRISE, false, edit("surprise"), None),
-        act(ce::COPY_LINK, false, json!({ "type": "copy", "text": ce::link(&d.card.card_style), "toast": "Card link copied" }), None),
-        act(ce::PASTE_LINK, false, json!({ "type": "edit", "page": "card", "key": "link", "paste": "true" }), None),
+        act(tr(ce::SURPRISE), false, edit("surprise"), None),
+        act(tr(ce::COPY_LINK), false, json!({ "type": "copy", "text": ce::link(&d.card.card_style), "toast": tr("Card link copied") }), None),
+        act(tr(ce::PASTE_LINK), false, json!({ "type": "edit", "page": "card", "key": "link", "paste": "true" }), None),
     ];
     if d.changed() {
-        menu.push(act(ce::UNDO, false, edit("undo"), None));
+        menu.push(act(tr(ce::UNDO), false, edit("undo"), None));
     }
-    let top = d.changed().then(|| act(ce::SAVE, false, everywhere(edit("save")), None));
+    let top = d.changed().then(|| act(tr(ce::SAVE), false, everywhere(edit("save")), None));
     let preview = json!({ "kind": "card", "id": m.id, "text": TURN.fetch_add(1, Ordering::Relaxed).to_string() });
-    event("card", ce::TITLE, json!({ "preview": preview, "tabs": tabs, "sections": own("card", sections), "top": top, "menu": menu }))
+    event("card", tr(ce::TITLE), json!({ "preview": preview, "tabs": tabs, "sections": own("card", sections), "top": top, "menu": menu }))
 }
 
 fn adjust_page(d: &CardDraft) -> Value {
@@ -197,21 +199,21 @@ fn adjust_page(d: &CardDraft) -> Value {
     let mut parts = Vec::new();
     if s.pattern == "icon" {
         let picked = s.p_icon.as_deref().unwrap_or(card_icons::DEFAULT_ICON);
-        parts.push(tiles("mark_icon", "Icon", picked, 6, SUGGESTED.iter().map(|n| json!({ "value": n, "label": n.replace('-', " "), "glyph": card_icons::path(n) })).collect()));
+        parts.push(tiles("mark_icon", tr("Icon"), picked, 6, SUGGESTED.iter().map(|n| json!({ "value": n, "label": n.replace('-', " "), "glyph": card_icons::path(n) })).collect()));
     }
     if s.pattern == "emoji" {
         let picked = s.p_emoji.as_deref().map(|e| e.strip_prefix("unicode:").map_or_else(|| format!(":{}:", e.trim_start_matches("server:")), String::from)).unwrap_or_else(|| MARKS[0].into());
         let shown = Some(picked.as_str()).filter(|p| !MARKS.contains(p)).into_iter().chain(MARKS).take(5);
-        let mut grid = tiles("mark_emoji", "Emoji", &picked, 6, shown.map(|e| json!({ "value": e, "label": e, "emoji": e })).collect());
+        let mut grid = tiles("mark_emoji", tr("Emoji"), &picked, 6, shown.map(|e| json!({ "value": e, "label": e, "emoji": e })).collect());
         grid["more"] = json!("emoji");
         parts.push(grid);
     }
     parts.extend([
-        range("scale", "Size", s.p_scale, (P_SCALE.0, P_SCALE.1, 1), "%"),
-        range("rotate", "Rotation", s.p_rotate, (P_ROTATE.0, P_ROTATE.1, 1), "\u{b0}"),
-        range("strength", "Strength", s.p_opacity.unwrap_or(20), (P_OPACITY.0, P_OPACITY.1, 1), "%"),
+        range("scale", tr("Size"), s.p_scale, (P_SCALE.0, P_SCALE.1, 1), "%"),
+        range("rotate", tr("Rotation"), s.p_rotate, (P_ROTATE.0, P_ROTATE.1, 1), "\u{b0}"),
+        range("strength", tr("Strength"), s.p_opacity.unwrap_or(20), (P_OPACITY.0, P_OPACITY.1, 1), "%"),
     ]);
-    parts.push(json!({ "kind": "button", "label": ce::RESET, "command": { "type": "edit", "page": "card:adjust", "key": "reset" } }));
+    parts.push(json!({ "kind": "button", "label": tr(ce::RESET), "command": { "type": "edit", "page": "card:adjust", "key": "reset" } }));
     let mut body = section("", parts);
     body["bare"] = json!(true);
     event("card:adjust", ce::pattern(&s.pattern).1, json!({ "sections": own("card:adjust", vec![body]) }))
@@ -222,7 +224,7 @@ fn number(value: &str, (min, max): (i64, i64)) -> Result<i64, &'static str> {
 }
 
 fn change_card(d: &mut CardDraft, key: &str, value: &str, random: &mut dyn FnMut() -> f64) -> Result<(), &'static str> {
-    let hex = || gryt_core::links::parse_hex(value).map(|c| format!("#{c:06x}")).ok_or("That isn\u{2019}t a colour.");
+    let hex = || gryt_core::links::parse_hex(value).map(|c| format!("#{c:06x}")).ok_or(tr("That isn\u{2019}t a colour."));
     let text = |max: usize| gryt_core::card_style::card_text(&json!(value), max);
     let s = &mut d.card.card_style;
     match key {
@@ -260,8 +262,8 @@ fn change_card(d: &mut CardDraft, key: &str, value: &str, random: &mut dyn FnMut
         "no_banner" => (d.banner, d.banner_saved) = (Some(None), false),
         "undo" => (d.card, d.banner, d.banner_saved) = (d.saved.clone(), None, false),
         "surprise" => *s = gryt_core::card_builtins::random_card_style(random),
-        "link" => *s = gryt_core::card_style::decode(value).ok_or(ce::NO_CARD_COPIED)?,
-        _ => return Err("That setting isn\u{2019}t known."),
+        "link" => *s = gryt_core::card_style::decode(value).ok_or(tr(ce::NO_CARD_COPIED))?,
+        _ => return Err(tr("That setting isn\u{2019}t known.")),
     }
     // Read back the way the server would, so the preview is what everybody gets.
     d.card.card_style = gryt_core::card_style::for_wire(&d.card.card_style).map_or_else(CardStyle::default, |v| gryt_core::card_style::normalize(&v));
@@ -277,7 +279,7 @@ fn owl_page(d: &OwlDraft, m: &MemberRow) -> Value {
         "expression" => card_icons::path("eyes"),
         "eyewear" => card_icons::path("eyeglasses"),
         "head" => card_icons::path("baseball-cap"),
-        "neck" => Some(BOWTIE.to_string()),
+        "neck" => Some(tr(BOWTIE).to_string()),
         "body" => card_icons::path("hoodie"),
         _ => card_icons::path("palette"),
     };
@@ -287,21 +289,21 @@ fn owl_page(d: &OwlDraft, m: &MemberRow) -> Value {
     let mut sections = Vec::new();
     if d.slot == od::COLOUR {
         let owls = PALETTE_NAMES.iter().map(|n| tile(n, n.to_string(), &Options { palette: Some(n.to_string()), ..d.look.clone() })).collect();
-        sections.push(section("", vec![chips, tiles("palette", "Colour", d.look.palette.as_deref().unwrap_or_default(), 4, owls)]));
+        sections.push(section("", vec![chips, tiles("palette", tr("Colour"), d.look.palette.as_deref().unwrap_or_default(), 4, owls)]));
         let row = |key: &str, label: &str, now: &Option<String>, all: &[&str]| choose("segment", key, label, now.as_deref().unwrap_or_default(), all.iter().map(|v| (v.to_string(), capital(v))));
-        sections.push(section("", vec![row("scheme", od::TIME_OF_DAY, &d.look.scheme, &SCHEMES), row("ears", od::EARS, &d.look.ears, &EAR_STYLES)]));
+        sections.push(section("", vec![row("scheme", tr(od::TIME_OF_DAY), &d.look.scheme, &SCHEMES), row("ears", tr(od::EARS), &d.look.ears, &EAR_STYLES)]));
     } else {
         let slot = od::PANES.iter().map(|p| p.0).find(|s| *s == d.slot).unwrap_or(od::PANES[0].0);
-        let bare = tile("", od::NOTHING.into(), &od::wear(&d.look, slot, None));
+        let bare = tile("", tr(od::NOTHING).into(), &od::wear(&d.look, slot, None));
         let owls = std::iter::once(bare).chain(od::accessories_in(slot).into_iter().map(|a| tile(a.name, od::option_label(a.name), &od::wear(&d.look, slot, Some(a.name))))).collect();
         sections.push(section("", vec![chips, tiles("wear", od::pane_label(slot), od::worn_in(&d.look, slot).unwrap_or_default(), 4, owls)]));
     }
     sections[0]["bare"] = json!(true);
     let edit = |key: &str| json!({ "type": "edit", "page": "owl", "key": key });
-    let mut surprise = act(od::SURPRISE_ME, false, edit("surprise"), None);
+    let mut surprise = act(tr(od::SURPRISE_ME), false, edit("surprise"), None);
     surprise["plain"] = json!(true);
-    let foot = [surprise, act(od::USE_THIS_OWL, false, everywhere(edit("use")), None)];
-    event("owl", od::DESIGN, json!({ "preview": { "kind": "owl", "png": owl_png(&m.name, &d.look, 480) }, "sections": own("owl", sections), "foot": foot }))
+    let foot = [surprise, act(tr(od::USE_THIS_OWL), false, everywhere(edit("use")), None)];
+    event("owl", tr(od::DESIGN), json!({ "preview": { "kind": "owl", "png": owl_png(&m.name, &d.look, 480) }, "sections": own("owl", sections), "foot": foot }))
 }
 
 fn capital(text: &str) -> String {
@@ -313,7 +315,7 @@ fn capital(text: &str) -> String {
 }
 
 fn change_owl(d: &mut OwlDraft, key: &str, value: &str, random: &mut dyn FnMut() -> f64) -> Result<(), &'static str> {
-    let of = |all: &[&str]| all.iter().find(|v| **v == value).map(|v| v.to_string()).ok_or("That one isn\u{2019}t known.");
+    let of = |all: &[&str]| all.iter().find(|v| **v == value).map(|v| v.to_string()).ok_or(tr("That one isn\u{2019}t known."));
     match key {
         "slot" => d.slot = value.into(),
         "palette" => d.look.palette = Some(of(&PALETTE_NAMES)?),
@@ -321,11 +323,11 @@ fn change_owl(d: &mut OwlDraft, key: &str, value: &str, random: &mut dyn FnMut()
         "ears" => d.look.ears = Some(of(&EAR_STYLES)?),
         "surprise" => d.look = od::random_look(random),
         "wear" => {
-            let slot = od::PANES.iter().map(|p| p.0).find(|s| *s == d.slot).ok_or(GONE)?;
+            let slot = od::PANES.iter().map(|p| p.0).find(|s| *s == d.slot).ok_or(tr(GONE))?;
             let name = od::accessories_in(slot).into_iter().find(|a| a.name == value).map(|a| a.name);
             d.look = od::wear(&d.look, slot, name);
         }
-        _ => return Err("That setting isn\u{2019}t known."),
+        _ => return Err(tr("That setting isn\u{2019}t known.")),
     }
     Ok(())
 }
@@ -383,7 +385,7 @@ fn save_card(link: &crate::Link, events: &crate::Events, st: &ServerState, d: &m
         std::thread::spawn(move || {
             let done = match &banner {
                 None => post(&base, &token, "banner", None),
-                Some(b) => std::fs::read(&b.path).map_err(|_| ce::CANT_OPEN.to_string()).and_then(|bytes| post(&base, &token, "banner", Some((&b.mime, &bytes)))),
+                Some(b) => std::fs::read(&b.path).map_err(|_| tr(ce::CANT_OPEN).to_string()).and_then(|bytes| post(&base, &token, "banner", Some((&b.mime, &bytes)))),
             };
             match done {
                 Ok(()) => drop(commands.send(Command::AvatarUpdated)),
@@ -416,7 +418,7 @@ fn use_owl(link: &crate::Link, events: &crate::Events, st: &ServerState, m: &Mem
             let events = events.clone();
             std::thread::spawn(move || match post(&base, &token, "avatar", Some(("image/png", &png))) {
                 Ok(()) => tell(),
-                Err(why) => crate::push(&events, json!({ "type": "chat_error", "message": format!("Couldn\u{2019}t save your owl: {why}") })),
+                Err(why) => crate::push(&events, json!({ "type": "chat_error", "message": trf!("Couldn\u{2019}t save your owl: {why}", why) })),
             });
         }
         _ => tell(),
@@ -441,11 +443,11 @@ pub(super) fn run(link: &crate::Link, events: &crate::Events, command: &Value) -
             // Changes that weren't saved are still there.
             "card" if d.card.as_ref().is_some_and(CardDraft::changed) => card_page(d.card.as_ref().expect("a draft"), m),
             "card" => card_page(d.card.insert(start_card(m)), m),
-            _ => d.card.as_ref().map_or_else(|| refused(GONE), |c| adjust_page(c)),
+            _ => d.card.as_ref().map_or_else(|| refused(tr(GONE)), |c| adjust_page(c)),
         });
     }
     if page == "owl" {
-        let Some(o) = d.owl.as_mut() else { return Some(refused(GONE)) };
+        let Some(o) = d.owl.as_mut() else { return Some(refused(tr(GONE))) };
         if key == "use" {
             return Some(use_owl(link, events, &st, m, o));
         }
@@ -454,13 +456,13 @@ pub(super) fn run(link: &crate::Link, events: &crate::Events, command: &Value) -
             Err(why) => refused(why),
         });
     }
-    let Some(c) = d.card.as_mut() else { return Some(refused(GONE)) };
+    let Some(c) = d.card.as_mut() else { return Some(refused(tr(GONE))) };
     match key {
         "save" => return Some(save_card(link, events, &st, c)),
         "banner" => {
             let mime = text("mime");
             if !mime.starts_with("image/") && !mime.starts_with("video/") {
-                return Some(refused(ce::CANT_OPEN));
+                return Some(refused(tr(ce::CANT_OPEN)));
             }
             c.banner = Some(Some(Banner { path: text("path").into(), video: mime.starts_with("video/"), mime: mime.into() }));
             c.banner_saved = false;

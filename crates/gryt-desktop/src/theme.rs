@@ -1,5 +1,7 @@
 #![allow(dead_code)]
 
+use gryt_core::lang::tr;
+
 pub const NEUTRAL_1: u32 = 0x111318;
 pub const NEUTRAL_2: u32 = 0x1a1d24;
 pub const NEUTRAL_3: u32 = 0x1e2028;
@@ -278,7 +280,7 @@ pub fn font_ui_mono() -> &'static str {
     if cfg!(target_os = "macos") {
         ".SF NS Mono"
     } else if cfg!(windows) {
-        "Consolas"
+        tr("Consolas")
     } else {
         font_mono()
     }
@@ -301,10 +303,10 @@ pub fn font() -> gpui::Font {
         family: font_body().into(),
         features: gpui::FontFeatures::default(),
         fallbacks: Some(gpui::FontFallbacks::from_fonts(vec![
-            "Segoe UI Emoji".into(),
-            "Apple Color Emoji".into(),
-            "Noto Color Emoji".into(),
-            "Segoe UI Symbol".into(),
+            tr("Segoe UI Emoji").into(),
+            tr("Apple Color Emoji").into(),
+            tr("Noto Color Emoji").into(),
+            tr("Segoe UI Symbol").into(),
         ])),
         weight: gpui::FontWeight::NORMAL,
         style: gpui::FontStyle::Normal,
@@ -344,10 +346,10 @@ pub fn presence_colour(status: &str) -> u32 {
 
 pub fn presence_label(status: &str) -> &str {
     match status {
-        "in_voice" => "In Voice",
-        "online" => "Online",
+        "in_voice" => tr("In Voice"),
+        "online" => tr("Online"),
         "afk" => "AFK",
-        "offline" => "Offline",
+        "offline" => tr("Offline"),
         other => other,
     }
 }

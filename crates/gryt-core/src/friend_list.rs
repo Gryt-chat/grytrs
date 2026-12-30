@@ -1,3 +1,5 @@
+use crate::lang::tr;
+use crate::trf;
 use std::collections::{BTreeMap, BTreeSet};
 
 use crate::contact_prefs::{Prefs, Rule};
@@ -232,7 +234,7 @@ pub fn row_name(member_nickname: Option<&str>, person_nickname: Option<&str>) ->
             return n.to_string();
         }
     }
-    "Somebody".into()
+    tr("Somebody").into()
 }
 
 pub fn clashes(rows: &[Row]) -> BTreeSet<String> {
@@ -255,8 +257,8 @@ pub fn by_name(rows: &mut [Row]) {
     });
 }
 
-pub const WANTS_LINE: &str = "Wants to be friends";
-pub const UNCONFIRMED_LINE: &str = "The server says you\u{2019}re friends. Until you add them here, they can\u{2019}t call you on this device.";
+pub const WANTS_LINE: Msg = msg("Wants to be friends");
+pub const UNCONFIRMED_LINE: Msg = msg("The server says you\u{2019}re friends. Until you add them here, they can\u{2019}t call you on this device.");
 pub const REQUESTS: Msg = msg("Friend requests");
 pub const NO_REQUESTS: Msg = msg("No friend requests.");
 
@@ -268,12 +270,12 @@ pub fn status_line(
     clashing: bool,
 ) -> String {
     let Some(status) = present_status else {
-        return format!("Not on {server_name} right now");
+        return trf!("Not on {server_name} right now", server_name);
     };
     if status != "offline"
         && let Some(game) = game.map(str::trim).filter(|g| !g.is_empty())
     {
-        return format!("Playing {game}");
+        return trf!("Playing {game}", game);
     }
     let label = status_label.unwrap_or(status);
     if clashing {

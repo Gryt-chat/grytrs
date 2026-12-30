@@ -1,3 +1,5 @@
+use crate::lang::tr;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum State {
     #[default]
@@ -16,8 +18,8 @@ pub fn control_state(blocked: bool, off: bool) -> State {
 
 pub fn blocked_reason(which: Which) -> &'static str {
     match which {
-        Which::Mic => "You are server muted by an admin.",
-        Which::Headset => "You are server deafened by an admin.",
+        Which::Mic => tr("You are server muted by an admin."),
+        Which::Headset => tr("You are server deafened by an admin."),
     }
 }
 
@@ -28,7 +30,7 @@ pub enum Which {
 }
 
 pub fn leave_label(in_a_call: bool) -> &'static str {
-    if in_a_call { "Hang up" } else { "Leave" }
+    if in_a_call { tr("Hang up") } else { tr("Leave") }
 }
 
 #[cfg(test)]

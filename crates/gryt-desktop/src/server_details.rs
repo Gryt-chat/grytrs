@@ -1,3 +1,4 @@
+use gryt_core::lang::{Msg, msg, tr};
 use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 
 use gpui::{div, prelude::*, px, AnyElement, Context};
@@ -223,8 +224,8 @@ pub(crate) type Press = fn(&mut Client, &mut Context<Client>);
 // Always under the page in the same place, like the channel look editor's; greyed out until something changes.
 pub(crate) fn save_footer(saving: bool, dirty: bool, revert_with: Press, save_with: Press, cx: &mut Context<Client>) -> AnyElement {
     let live = !saving && dirty;
-    let revert = ui::button("details-revert", ui::Tone::Neutral, ui::Size::Medium).child(ui::lift(REVERT));
-    let save = ui::button("details-save", ui::Tone::Primary, ui::Size::Medium).child(ui::lift(SAVE));
+    let revert = ui::button("details-revert", ui::Tone::Neutral, ui::Size::Medium).child(ui::lift(tr(REVERT)));
+    let save = ui::button("details-save", ui::Tone::Primary, ui::Size::Medium).child(ui::lift(tr(SAVE)));
     let (revert, save) = if live {
         (
             revert.on_release(cx.listener(move |this, _, _, cx| {
@@ -239,7 +240,7 @@ pub(crate) fn save_footer(saving: bool, dirty: bool, revert_with: Press, save_wi
     } else {
         (ui::off(revert), ui::off(save))
     };
-    let state = if saving { Some(SAVING) } else { live.then_some(gryt_core::card_editor::NOT_SAVED) };
+    let state = if saving { Some(tr(SAVING)) } else { live.then_some(tr(gryt_core::card_editor::NOT_SAVED)) };
     div()
         .flex()
         .flex_none()
@@ -282,18 +283,18 @@ pub fn discard_confirm(view: &Shared, cx: &mut Context<Client>) -> Option<AnyEle
         this.shared.lock().expect("ui state").details.confirm_close = false;
         cx.notify();
     });
-    let mut c = crate::confirm_dialog::Confirm::new("details-discard", DISCARD_TITLE, DISCARD, Box::new(discard), Box::new(keep));
+    let mut c = crate::confirm_dialog::Confirm::new("details-discard", tr(DISCARD_TITLE), tr(DISCARD), Box::new(discard), Box::new(keep));
     c.tone = ui::Tone::Danger;
-    c.cancel_label = KEEP_EDITING.into();
+    c.cancel_label = tr(KEEP_EDITING).into();
     Some(crate::confirm_dialog::confirm(c))
 }
 
-const REVERT: &str = "Revert";
-const SAVE: &str = "Save";
-const SAVING: &str = "Saving\u{2026}";
-const DISCARD_TITLE: &str = "Discard your unsaved settings?";
-pub(crate) const DISCARD: &str = "Discard";
-pub(crate) const KEEP_EDITING: &str = "Keep editing";
+const REVERT: Msg = msg("Revert");
+const SAVE: Msg = msg("Save");
+const SAVING: Msg = msg("Saving\u{2026}");
+const DISCARD_TITLE: Msg = msg("Discard your unsaved settings?");
+pub(crate) const DISCARD: Msg = msg("Discard");
+pub(crate) const KEEP_EDITING: Msg = msg("Keep editing");
 
 pub fn page(view: &Shared, fields: &Fields, can_edit: bool, cx: &mut Context<Client>) -> AnyElement {
     let narrow = (view.window_width() as f32) < 860.0;
@@ -308,7 +309,7 @@ pub fn page(view: &Shared, fields: &Fields, can_edit: bool, cx: &mut Context<Cli
                 .flex_wrap()
                 .items_center()
                 .gap_3()
-                .child(ui::button("owner-tour", ui::Tone::Neutral, ui::Size::Small).child(gpui::img(crate::first_run::logo()).flex_none().size(px(16.0))).child(ui::lift(gryt_core::tour::SHOW_ME_AROUND)).on_release(cx.listener(|this, _, _, cx| {
+                .child(ui::button("owner-tour", ui::Tone::Neutral, ui::Size::Small).child(gpui::img(crate::first_run::logo()).flex_none().size(px(16.0))).child(ui::lift(tr(gryt_core::tour::SHOW_ME_AROUND))).on_release(cx.listener(|this, _, _, cx| {
                     crate::tour::start_owner(&mut this.shared.lock().expect("ui state"));
                     cx.notify();
                 })))
@@ -355,13 +356,13 @@ fn on_the_web(view: &Shared, fields: &Fields, s: &crate::Overview, can_edit: boo
                 .text_size(px(t::TEXT_SM))
                 .font_family(t::font_body_bold())
                 .font_weight(gpui::FontWeight::BOLD)
-                .child(ui::lift(so::OPEN_IN_GRYT)),
+                .child(ui::lift(tr(so::OPEN_IN_GRYT))),
         );
     let tools = (can_edit && s.invite_background.is_some()).then(|| {
         tools()
             .bottom(px(12.0))
             .children(s.invite_colour.as_ref().map(|held| crate::server_colour::button(Which::InviteBackground, tint, held.as_deref(), cx)))
-            .child(ui::button("scenes-open", ui::Tone::Neutral, ui::Size::Small).gap_2().child(icons::icon(icons::IMAGE_FILL, 14.0, t::TEXT)).child(ui::lift(so::BACKGROUNDS)).on_release(cx.listener(|_, _, _, cx| {
+            .child(ui::button("scenes-open", ui::Tone::Neutral, ui::Size::Small).gap_2().child(icons::icon(icons::IMAGE_FILL, 14.0, t::TEXT)).child(ui::lift(tr(so::BACKGROUNDS))).on_release(cx.listener(|_, _, _, cx| {
                 SCENES_OPEN.fetch_xor(true, Relaxed);
                 cx.notify();
             })))
@@ -391,11 +392,11 @@ fn on_the_web(view: &Shared, fields: &Fields, s: &crate::Overview, can_edit: boo
         .text_color(gpui::rgb(PAGE_TEXT))
         .child(left)
         .child(right);
-    section(so::ON_THE_WEB)
+    section(tr(so::ON_THE_WEB))
         .child(note(view.host.clone()))
         .child(art)
         .children((can_edit && s.invite_background.is_some() && SCENES_OPEN.load(Relaxed)).then(|| pictures::scene_grid(version.is_none().then_some(scene), tint, cx)))
-        .children(s.invite_background.is_some().then(|| note(format!("{} {}", so::INVITE_BACKGROUND_NOTE, so::PICTURE_LIMITS))))
+        .children(s.invite_background.is_some().then(|| note(format!("{} {}", tr(so::INVITE_BACKGROUND_NOTE), tr(so::PICTURE_LIMITS)))))
         .into_any_element()
 }
 
@@ -432,7 +433,7 @@ fn in_chat(view: &Shared, fields: &Fields, s: &crate::Overview, can_edit: bool, 
             let colour = crate::server_colour::button(Which::Banner, pictures::tint(view, s), s.banner_colour.as_deref(), cx);
             tools().top(px(12.0)).child(colour).children(upload(Which::Banner, version, cx))
         }));
-    section(so::IN_CHAT)
+    section(tr(so::IN_CHAT))
         .child(
             div()
                 .flex()
@@ -440,7 +441,7 @@ fn in_chat(view: &Shared, fields: &Fields, s: &crate::Overview, can_edit: bool, 
                 .when(!narrow, |d| d.items_center())
                 .gap_5()
                 .child(card)
-                .children(s.banner.is_some().then(|| note(format!("{} {}", so::BANNER_NOTE, so::PICTURE_LIMITS)).max_w(px(300.0)))),
+                .children(s.banner.is_some().then(|| note(format!("{} {}", tr(so::BANNER_NOTE), tr(so::PICTURE_LIMITS))).max_w(px(300.0)))),
         )
         .into_any_element()
 }
@@ -453,13 +454,13 @@ fn upload(which: Which, has: bool, cx: &mut Context<Client>) -> Vec<AnyElement> 
     let mut out = vec![ui::button(("server-picture-set", which as u64), ui::Tone::Neutral, ui::Size::Small)
         .gap_2()
         .child(icons::icon(icons::UPLOAD_SIMPLE_REGULAR, 14.0, t::TEXT))
-        .child(ui::lift(if has { "Change" } else { "Upload" }))
+        .child(ui::lift(if has { tr("Change") } else { tr("Upload") }))
         .on_release(cx.listener(move |this, _, _, cx| this.choose_server_picture(which, cx)))
         .into_any_element()];
     if has {
         out.push(
             ui::button(("server-picture-remove", which as u64), ui::Tone::Danger, ui::Size::Small)
-                .child(ui::lift("Remove"))
+                .child(ui::lift(tr("Remove")))
                 .on_release(cx.listener(move |this, _, _, cx| {
                     this.remove_server_picture(which);
                     cx.notify();

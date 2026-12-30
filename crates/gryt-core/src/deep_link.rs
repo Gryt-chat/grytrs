@@ -1,5 +1,7 @@
+use crate::lang::{Msg, msg};
+
 pub const PROTOCOL: &str = "gryt";
-pub const NO_CARD: &str = "That link had no card in it.";
+pub const NO_CARD: Msg = msg("That link had no card in it.");
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum DeepLink {

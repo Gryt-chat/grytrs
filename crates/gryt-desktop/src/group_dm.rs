@@ -1,3 +1,5 @@
+use gryt_core::lang::tr;
+use gryt_core::trf;
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::{Arc, LazyLock, Mutex};
 
@@ -178,7 +180,7 @@ pub fn send(shared: &Arc<Mutex<Shared>>, commands: UnboundedSender<Command>, mut
             let first = WAITING.lock().expect("group waiting").is_empty();
             WAITING.lock().expect("group waiting").push((commands, held));
             if first {
-                toasts::push(&mut st, toasts::line("group-waiting", "Waiting for encryption keys to load. Your message goes out once they have.", toasts::Tone::Plain, crate::now_ms()));
+                toasts::push(&mut st, toasts::line("group-waiting", tr("Waiting for encryption keys to load. Your message goes out once they have."), toasts::Tone::Plain, crate::now_ms()));
             }
             return;
         }
@@ -187,8 +189,8 @@ pub fn send(shared: &Arc<Mutex<Shared>>, commands: UnboundedSender<Command>, mut
         (st.host.clone(), decision(&st, &c), edited)
     };
     match edited {
-        Some(None) => return failed(shared, "Not edited: that message isn't loaded.".into()),
-        Some(Some(m)) if !m.readable() => return failed(shared, "Not edited: that message hasn't opened on this device.".into()),
+        Some(None) => return failed(shared, tr("Not edited: that message isn't loaded.").into()),
+        Some(Some(m)) if !m.readable() => return failed(shared, tr("Not edited: that message hasn't opened on this device.").into()),
         Some(Some(m)) if m.sealed.is_some() => return edit_sealed(shared, commands, held, &m, decision, &host),
         _ => {}
     }
@@ -227,7 +229,7 @@ pub fn send(shared: &Arc<Mutex<Shared>>, commands: UnboundedSender<Command>, mut
             }
             return;
         }
-        (SealDecision::Seal(_), None) => return failed(shared, "Not sent: this device's key isn't ready yet.".into()),
+        (SealDecision::Seal(_), None) => return failed(shared, tr("Not sent: this device's key isn't ready yet.").into()),
         (SealDecision::Seal(_), Some(k)) => k,
     };
     let shared = shared.clone();
@@ -246,7 +248,7 @@ pub fn send(shared: &Arc<Mutex<Shared>>, commands: UnboundedSender<Command>, mut
                 crate::wake();
             }
             Ok(None) => {}
-            Err(why) => failed(&shared, format!("Not sent: {why}")),
+            Err(why) => failed(&shared, trf!("Not sent: {why}", why)),
         }
     });
 }
@@ -259,7 +261,7 @@ fn edit_sealed(shared: &Arc<Mutex<Shared>>, commands: UnboundedSender<Command>, 
     let draft = crate::attach_upload::Draft { dm: true, conversation_id: conversation_id.clone(), thread_id: None, text: text.clone(), files: files.clone(), reply_to: None, edit: Some(message_id.clone()) };
     let keys = KEYS.lock().expect("dm keys").get(host).map(|(_, k, _)| DmKeyPair { private_key: k.private_key, public_key: k.public_key });
     let (SealDecision::Seal(_), Some(keys)) = (&decision, keys) else {
-        return crate::attach_upload::restore(shared, draft, "Not edited: this conversation can't be encrypted right now, and the edit would go out readable.".into());
+        return crate::attach_upload::restore(shared, draft, tr("Not edited: this conversation can't be encrypted right now, and the edit would go out readable.").into());
     };
     let shared = shared.clone();
     let (base, token) = {
@@ -289,7 +291,7 @@ fn edit_sealed(shared: &Arc<Mutex<Shared>>, commands: UnboundedSender<Command>, 
                 crate::wake();
             }
             Ok(None) => {}
-            Err(why) => crate::attach_upload::restore(&shared, draft, format!("Not edited: {why}")),
+            Err(why) => crate::attach_upload::restore(&shared, draft, trf!("Not edited: {why}", why)),
         }
     });
 }
@@ -301,14 +303,14 @@ fn failed(shared: &Arc<Mutex<Shared>>, why: String) {
 }
 
 pub fn plaintext_description(st: &Shared, held: &Held) -> String {
-    let mut out = "This conversation cannot be encrypted right now, so whoever runs this server will be able to read what you send, in the clear.".to_string();
+    let mut out = tr("This conversation cannot be encrypted right now, so whoever runs this server will be able to read what you send, in the clear.").to_string();
     let now = group(&st.host, &held.conversation_id).map(|c| decision(st, &c));
     if held.edit.is_some() && matches!(now, Some(SealDecision::Seal(_))) {
-        return "This message went out unencrypted, so the edit will too. Whoever runs this server will be able to read it.".into();
+        return tr("This message went out unencrypted, so the edit will too. Whoever runs this server will be able to read it.").into();
     }
     let Some(SealDecision::Plaintext(blocked)) = now else { return out };
     if blocked.is_empty() {
-        out.push_str(" This device's key isn't ready yet.");
+        out.push_str(tr(" This device's key isn't ready yet."));
         return out;
     }
     let lines: Vec<String> = blocked
@@ -316,13 +318,13 @@ pub fn plaintext_description(st: &Shared, held: &Held) -> String {
         .map(|(id, reason)| {
             let who = st.members.iter().find(|m| &m.id == id).map(|m| m.name.clone()).unwrap_or_else(|| "Somebody in this conversation".into());
             match reason {
-                sm::Blocked::Changed => format!("{who} changed their key"),
-                sm::Blocked::Unusable if st.key_states.get(id).is_some_and(|k| k.key_conflict()) => format!("{who}'s key is already another member's here"),
-                sm::Blocked::Unusable => format!("{who}'s key did not check out"),
-                sm::Blocked::NoKey => format!("{who} has not published a key"),
-                sm::Blocked::Claimed => format!("{who}'s key is already another member's here"),
-                sm::Blocked::Conflict => format!("{who} has the same key as another member here"),
-                sm::Blocked::OwnKey => "This device has no DM key yet".into(),
+                sm::Blocked::Changed => trf!("{who} changed their key", who),
+                sm::Blocked::Unusable if st.key_states.get(id).is_some_and(|k| k.key_conflict()) => trf!("{who}'s key is already another member's here", who),
+                sm::Blocked::Unusable => trf!("{who}'s key did not check out", who),
+                sm::Blocked::NoKey => trf!("{who} has not published a key", who),
+                sm::Blocked::Claimed => trf!("{who}'s key is already another member's here", who),
+                sm::Blocked::Conflict => trf!("{who} has the same key as another member here", who),
+                sm::Blocked::OwnKey => tr("This device has no DM key yet").into(),
             }
         })
         .collect();
@@ -342,8 +344,8 @@ pub fn leave_prompt(view: &Shared, cx: &mut gpui::Context<crate::Client>) -> Opt
         this.shared.lock().expect("ui state").leaving_group = None;
         cx.notify();
     });
-    let mut c = crate::confirm_dialog::Confirm::new("group-dm-leave", format!("Leave {title}?"), "Leave group", Box::new(on_confirm), Box::new(on_cancel));
-    c.description = Some(div().child("You stop getting its messages and drop off its member list. Anybody still in it can add you back.").into_any_element());
+    let mut c = crate::confirm_dialog::Confirm::new("group-dm-leave", trf!("Leave {title}?", title), tr("Leave group"), Box::new(on_confirm), Box::new(on_cancel));
+    c.description = Some(div().child(tr("You stop getting its messages and drop off its member list. Anybody still in it can add you back.")).into_any_element());
     Some(crate::confirm_dialog::confirm(c))
 }
 
@@ -369,7 +371,7 @@ pub fn prompt(view: &Shared, cx: &mut gpui::Context<crate::Client>) -> Option<gp
         }
         cx.notify();
     });
-    let mut c = crate::confirm_dialog::Confirm::new("group-dm-plaintext", "Send this without encryption?", "Send unencrypted", Box::new(on_confirm), Box::new(on_cancel));
+    let mut c = crate::confirm_dialog::Confirm::new("group-dm-plaintext", tr("Send this without encryption?"), tr("Send unencrypted"), Box::new(on_confirm), Box::new(on_cancel));
     c.description = Some(div().child(description).into_any_element());
     Some(crate::confirm_dialog::confirm(c))
 }

@@ -1,3 +1,5 @@
+use gryt_core::lang::tr;
+use gryt_core::trf;
 use gpui::{div, img, prelude::*, px, AnyElement, Context};
 use crate::ui::Release;
 use crate::theme::{rgb, rgba};
@@ -23,7 +25,7 @@ pub fn tab(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
                 .items_center()
                 .gap_2()
                 .text_size(px(18.0))
-                .child(rp::TITLE)
+                .child(tr(rp::TITLE))
                 .children((total > 0).then(|| chip(&total.to_string(), true))),
         )
         .child(
@@ -31,7 +33,7 @@ pub fn tab(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
                 .w_full()
                 .text_size(px(t::TEXT_SM))
                 .text_color(rgb(t::MUTED))
-                .child(rp::INTRO),
+                .child(tr(rp::INTRO)),
         );
 
     if view.reports_loading {
@@ -54,7 +56,7 @@ pub fn tab(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
                     .child(div().text_size(px(16.0)).text_color(rgb(t::MUTED)).child(error))
                     .child(
                         ui::button("reports-retry", ui::Tone::Neutral, ui::Size::Small)
-                            .child(crate::ui::lift(rp::TRY_AGAIN))
+                            .child(crate::ui::lift(tr(rp::TRY_AGAIN)))
                             .on_release(
                                 cx.listener(|this, _, _, cx| {
                                     this.fetch_reports();
@@ -77,7 +79,7 @@ pub fn tab(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
                     .py_12()
                     .gap_2()
                     .child(icons::icon(icons::CHECK_REGULAR, 32.0, t::SUCCESS_9))
-                    .child(div().text_size(px(16.0)).text_color(rgb(t::MUTED)).child(rp::NONE_PENDING)),
+                    .child(div().text_size(px(16.0)).text_color(rgb(t::MUTED)).child(tr(rp::NONE_PENDING))),
             )
             .into_any_element();
     }
@@ -150,7 +152,7 @@ fn header(name: &str, count: i64, unverified: bool) -> AnyElement {
                 .child(name.to_string()),
         )
         .child(chip(&rp::count_chip(count), true))
-        .children(unverified.then(|| chip(rp::UNVERIFIED_CHIP, false)))
+        .children(unverified.then(|| chip(tr(rp::UNVERIFIED_CHIP), false)))
         .into_any_element()
 }
 
@@ -191,7 +193,7 @@ fn user_card(
 
     let mut buttons = div().flex().flex_none().flex_col().items_center().gap_2().child(icon_button(
         format!("ur-dismiss-{id}"),
-        format!("Dismiss the reports about {name}"),
+        trf!("Dismiss the reports about {name}", name),
         icons::CHECK_REGULAR,
         false,
         {
@@ -206,7 +208,7 @@ fn user_card(
         let id = id.clone();
         buttons = buttons.child(icon_button(
             format!("ur-kick-{id}"),
-            format!("Kick {name} from the server"),
+            trf!("Kick {name} from the server", name),
             icons::BOOT_FILL,
             true,
             cx.listener(move |this, _, _, cx| {
@@ -219,7 +221,7 @@ fn user_card(
         let id = id.clone();
         buttons = buttons.child(icon_button(
             format!("ur-ban-{id}"),
-            format!("Ban {name} from the server"),
+            trf!("Ban {name} from the server", name),
             icons::PROHIBIT_FILL,
             true,
             cx.listener(move |this, _, _, cx| {
@@ -302,7 +304,7 @@ fn message_card(
                 .text_color(rgb(t::MUTED))
                 .font_family(t::font_body_italic())
                 .italic()
-                .child(rp::EMPTY_MESSAGE),
+                .child(tr(rp::EMPTY_MESSAGE)),
         );
     }
 
@@ -351,9 +353,9 @@ fn message_card(
                         .flex_col()
                         .items_center()
                         .gap_2()
-                        .child(action_button("approve", "Dismiss, the message is fine", icons::CHECK_REGULAR, false, MessageAction::Approve, cx))
-                        .child(action_button("delete", if report.unverified { "Close this report" } else { "Delete this message" }, icons::TRASH_SIMPLE_FILL, true, MessageAction::Delete, cx))
-                        .child(action_button("ban", "Delete all messages from this person and ban them", icons::PROHIBIT_FILL, true, MessageAction::DeleteAllAndBan, cx)),
+                        .child(action_button("approve", tr("Dismiss, the message is fine"), icons::CHECK_REGULAR, false, MessageAction::Approve, cx))
+                        .child(action_button("delete", if report.unverified { tr("Close this report") } else { tr("Delete this message") }, icons::TRASH_SIMPLE_FILL, true, MessageAction::Delete, cx))
+                        .child(action_button("ban", tr("Delete all messages from this person and ban them"), icons::PROHIBIT_FILL, true, MessageAction::DeleteAllAndBan, cx)),
                 ),
         )
         .into_any_element()
@@ -476,7 +478,7 @@ pub fn confirms(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
         return Some(dialog(
             rp::user_confirm_title(action, &name),
             div().child(rp::user_confirm_description(action)).into_any_element(),
-            if action == UserAction::Ban { "Ban" } else { "Kick" },
+            if action == UserAction::Ban { tr("Ban") } else { tr("Kick") },
             cx.listener(move |this, _, _, cx| {
                 this.resolve_user_report(&id.clone(), action);
                 cx.notify();

@@ -1,3 +1,4 @@
+use crate::lang::tr;
 use aes_gcm::aead::{Aead, KeyInit, Payload};
 use aes_gcm::Aes256Gcm;
 use hkdf::Hkdf;
@@ -135,10 +136,10 @@ pub fn start_new_device(key: &mut PairingKey, session_id: &[u8], approver_public
 pub fn start_approver(key: &mut PairingKey, session_id: &[u8], commit: &[u8], new_device_public: &[u8; KEY_BYTES], scanned_public: Option<&[u8]>) -> Result<Session, String> {
     let sk = key.take()?;
     if commitment(new_device_public)[..] != *commit {
-        return Err("The new device's key doesn't match what it committed to.".into());
+        return Err(tr("The new device's key doesn't match what it committed to.").into());
     }
     if scanned_public.is_some_and(|s| s != new_device_public) {
-        return Err("The new device's key doesn't match its QR code.".into());
+        return Err(tr("The new device's key doesn't match its QR code.").into());
     }
     let pk_a = key.public;
     derive(sk, new_device_public, Side::Approver, session_id, commit, new_device_public, &pk_a)
@@ -157,7 +158,7 @@ fn lp(h: &mut Sha256, bytes: &[u8]) {
 
 fn derive(sk: StaticSecret, theirs: &[u8; KEY_BYTES], side: Side, session_id: &[u8], commit: &[u8], pk_n: &[u8], pk_a: &[u8]) -> Result<Session, String> {
     if session_id.len() != SESSION_ID_BYTES {
-        return Err("A pairing session id is 16 bytes.".into());
+        return Err(tr("A pairing session id is 16 bytes.").into());
     }
     let mut h = Sha256::new();
     for part in [LABEL.as_bytes(), session_id, commit, pk_n, pk_a] {
@@ -167,7 +168,7 @@ fn derive(sk: StaticSecret, theirs: &[u8; KEY_BYTES], side: Side, session_id: &[
     let shared = sk.diffie_hellman(&PublicKey::from(*theirs));
     // noble's x25519 refuses an all-zero result, which a low-order point gives.
     if !shared.was_contributory() {
-        return Err("The other device's pairing key isn't usable.".into());
+        return Err(tr("The other device's pairing key isn't usable.").into());
     }
     let hk = Hkdf::<Sha256>::new(Some(&th), shared.as_bytes());
     let expand = |info: &str, out: &mut [u8]| hk.expand(format!("{LABEL} {info}").as_bytes(), out).expect("short hkdf output");
@@ -196,10 +197,10 @@ fn nonce_for(counter: u32) -> [u8; 12] {
 impl Session {
     fn usable(&self, counter: u32) -> Result<(), String> {
         if self.closed {
-            return Err("This pairing session is closed.".into());
+            return Err(tr("This pairing session is closed.").into());
         }
         if counter >= MAX_MESSAGES {
-            return Err("This pairing session has sent all it can.".into());
+            return Err(tr("This pairing session has sent all it can.").into());
         }
         Ok(())
     }
@@ -228,7 +229,7 @@ impl Session {
             }
             Err(_) => {
                 self.close();
-                Err("A pairing message didn't open. It was changed, replayed or from another session.".into())
+                Err(tr("A pairing message didn't open. It was changed, replayed or from another session.").into())
             }
         }
     }
@@ -326,10 +327,10 @@ pub enum QrRefusal {
 
 pub fn format_qr(qr: &Qr) -> Result<String, String> {
     if qr.session_id.len() != SESSION_ID_BYTES {
-        return Err("A pairing session id is 16 bytes.".into());
+        return Err(tr("A pairing session id is 16 bytes.").into());
     }
     if qr.public_key.len() != KEY_BYTES {
-        return Err("A pairing public key is 32 bytes.".into());
+        return Err(tr("A pairing public key is 32 bytes.").into());
     }
     let mut parts = vec![QR_PREFIX.to_string(), QR_VERSION.to_string(), crockford_encode(&qr.session_id), crockford_encode(&qr.public_key)];
     if let Some(origin) = &qr.relay_origin {

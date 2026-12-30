@@ -1,13 +1,14 @@
+use crate::lang::{Msg, msg, tr};
 use crate::member_facts::{rank_of, RoleSummary};
 
 pub const OWNER_ROLE: &str = "owner";
 
-pub const HEADING: &str = "Who holds which role. Somebody can hold several, and the roles add up. They can do anything any of their roles allows. What each role can do is on the Role editor tab. You can only give a role to somebody you outrank. And only roles below your own rank. Only the main owner can add or remove owners.";
+pub const HEADING: Msg = msg("Who holds which role. Somebody can hold several, and the roles add up. They can do anything any of their roles allows. What each role can do is on the Role editor tab. You can only give a role to somebody you outrank. And only roles below your own rank. Only the main owner can add or remove owners.");
 
-pub const REFRESH: &str = "Refresh";
-pub const GIVE_A_ROLE: &str = "Give a role";
-pub const NO_ROLE: &str = "Same as a new member";
-pub const NO_MEMBERS: &str = "No members found.";
+pub const REFRESH: Msg = msg("Refresh");
+pub const GIVE_A_ROLE: Msg = msg("Give a role");
+pub const NO_ROLE: Msg = msg("Same as a new member");
+pub const NO_MEMBERS: Msg = msg("No members found.");
 
 pub fn search_placeholder(count: usize) -> String {
     format!("Search {count} {}", if count == 1 { "member" } else { "members" })
@@ -63,12 +64,12 @@ pub fn shows_picker(held: &[String], available: &[RoleSummary], main_owner: bool
     (main_owner || !held.iter().any(|r| r == OWNER_ROLE)) && !available.is_empty()
 }
 
-pub const NOT_CONNECTED: &str = "Not connected to the server yet.";
-pub const JOIN_FIRST: &str = "Join the server first.";
+pub const NOT_CONNECTED: Msg = msg("Not connected to the server yet.");
+pub const JOIN_FIRST: Msg = msg("Join the server first.");
 
 pub fn updated(names: &[String]) -> String {
     if names.is_empty() {
-        "No roles now.".to_string()
+        tr("No roles now.").to_string()
     } else {
         format!("Now {}.", list_names(names))
     }

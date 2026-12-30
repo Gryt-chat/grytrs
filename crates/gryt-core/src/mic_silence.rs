@@ -1,12 +1,14 @@
+use crate::lang::{Msg, msg};
+
 pub const SILENCE_MS: i64 = 8000;
 pub const TICK_MS: i64 = 250;
 pub const TOAST_ID: &str = "mic-silent";
 pub const TOAST_MS: i64 = 12_000;
-pub const TOAST_TEXT: &str = "Your microphone is not picking up any sound \u{2014} others cannot hear you. Check the selected device, and that it is not muted.";
-pub const OPEN_SETTINGS: &str = "Open settings";
-pub const DONT_SHOW_AGAIN: &str = "Don\u{2019}t show again";
-pub const SETTING_TITLE: &str = "Warn me when my microphone goes silent";
-pub const SETTING_TEXT: &str = "Says so if your microphone stops sending anything at all while you are in a voice channel. Some headsets mute their own noise floor between sentences, which looks the same from here, so turn this off if it keeps firing while you are audible.";
+pub const TOAST_TEXT: Msg = msg("Your microphone is not picking up any sound \u{2014} others cannot hear you. Check the selected device, and that it is not muted.");
+pub const OPEN_SETTINGS: Msg = msg("Open settings");
+pub const DONT_SHOW_AGAIN: Msg = msg("Don\u{2019}t show again");
+pub const SETTING_TITLE: Msg = msg("Warn me when my microphone goes silent");
+pub const SETTING_TEXT: Msg = msg("Says so if your microphone stops sending anything at all while you are in a voice channel. Some headsets mute their own noise floor between sentences, which looks the same from here, so turn this off if it keeps firing while you are audible.");
 const DIGITAL_SILENCE_DB: f32 = -119.9;
 
 pub fn has_signal(raw_db: f32) -> bool {

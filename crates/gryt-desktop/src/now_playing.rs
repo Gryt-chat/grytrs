@@ -1,3 +1,4 @@
+use gryt_core::lang::tr;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -24,8 +25,8 @@ fn track(source: &str, title: &str, artist: &str, album: &str) -> Option<NowPlay
         return None;
     }
     let player = match id.as_str() {
-        "spotify" => "Spotify", "music" => "Apple Music", "chrome" => "Chrome", "firefox" => "Firefox",
-        "msedge" => "Edge", "vlc" => "VLC", "tidal" => "TIDAL", "deezer" => "Deezer",
+        "spotify" => "Spotify", "music" => tr("Apple Music"), "chrome" => tr("Chrome"), "firefox" => tr("Firefox"),
+        "msedge" => tr("Edge"), "vlc" => "VLC", "tidal" => "TIDAL", "deezer" => tr("Deezer"),
         _ => &id,
     };
     Some(NowPlaying {
@@ -68,10 +69,10 @@ fn read() -> Option<NowPlaying> {
             let Ok(proxy) = zbus::proxy::Builder::<zbus::Proxy<'_>>::new(&bus)
                 .destination(name).ok()?.path("/org/mpris/MediaPlayer2").ok()?.interface("org.mpris.MediaPlayer2.Player").ok()?
                 .cache_properties(zbus::proxy::CacheProperties::No).build().await else { continue };
-            if proxy.get_property::<String>("PlaybackStatus").await.ok().as_deref() != Some("Playing") {
+            if proxy.get_property::<String>("PlaybackStatus").await.ok().as_deref() != Some(tr("Playing")) {
                 continue;
             }
-            let Ok(mut data) = proxy.get_property::<HashMap<String, OwnedValue>>("Metadata").await else { continue };
+            let Ok(mut data) = proxy.get_property::<HashMap<String, OwnedValue>>(tr("Metadata")).await else { continue };
             let artist = data.remove("xesam:artist").and_then(|v| Vec::<String>::try_from(v).ok()).and_then(|a| a.into_iter().next());
             let field = |key: &str| data.get(key).and_then(|v| <&str>::try_from(v).ok()).unwrap_or("");
             if let Some(item) = track(name, field("xesam:title"), artist.as_deref().unwrap_or(""), field("xesam:album")) {

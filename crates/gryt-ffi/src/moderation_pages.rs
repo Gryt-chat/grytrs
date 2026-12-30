@@ -1,3 +1,4 @@
+use gryt_core::lang::tr;
 use gryt_core::bots::{self as b, Policy, Status};
 use gryt_core::protocol::{ms_to_iso, stamp_ms, Attachment, BotEntry};
 use gryt_core::reports::{self as rp, MessageAction, UserAction};
@@ -12,7 +13,7 @@ use crate::settings_form::{note, section};
 const PAGES: [(&str, &str, &str); 9] = [
     ("roles", "Roles", "Who may do what"),
     ("emoji", "Emoji", "This server\u{2019}s own emoji"),
-    ("reports", rp::TITLE, "Messages and people somebody reported"),
+    ("reports", rp::TITLE.english(), "Messages and people somebody reported"),
     ("waiting", "Waiting", "People asking to be let in"),
     ("audit", "Audit log", "What moderators and admins have done"),
     ("bots", "Bots", "Which bots are here, and what they may do"),
@@ -62,9 +63,9 @@ pub fn storage(o: &gryt_core::storage::Overview) -> Value {
     use gryt_core::{discord_import::format_file_size as size, storage as so};
     let line = |label: String, size: String| note(&format!("{label} \u{b7} {size}"));
     let used = o.limit.map_or_else(|| size(o.used), |l| format!("{} of {}", size(o.used), size(l)));
-    let mut sections = vec![section(so::SPACE_USED, std::iter::once(note(&used)).chain(so::kinds(o).into_iter().map(|(k, bytes)| line(so::kind_label(k).to_string(), size(bytes)))).collect())];
+    let mut sections = vec![section(tr(so::SPACE_USED), std::iter::once(note(&used)).chain(so::kinds(o).into_iter().map(|(k, bytes)| line(so::kind_label(k).to_string(), size(bytes)))).collect())];
     if !o.channels.is_empty() {
-        sections.push(section(so::BIGGEST_CHANNELS, o.channels.iter().map(|c| line(so::channel_label(c).to_string(), format!("{} in {}", size(c.bytes), if c.files == 1 { "1 file".to_string() } else { format!("{} files", c.files) }))).collect()));
+        sections.push(section(tr(so::BIGGEST_CHANNELS), o.channels.iter().map(|c| line(so::channel_label(c).to_string(), format!("{} in {}", size(c.bytes), if c.files == 1 { "1 file".to_string() } else { format!("{} files", c.files) }))).collect()));
     }
     page("storage", sections, None)["page"].clone()
 }
@@ -75,9 +76,9 @@ fn named(name: Option<&String>, id: &str, people: &[(String, String)]) -> String
 
 pub fn reports(st: &ServerState, url: &dyn Fn(&str, bool) -> String, toast: Option<String>) -> Value {
     let people: Vec<(String, String)> = st.members.iter().map(|m| (m.id.clone(), m.name.clone())).collect();
-    let mut sections = vec![section("", vec![note(rp::INTRO)])];
+    let mut sections = vec![section("", vec![note(tr(rp::INTRO))])];
     if st.reports.is_empty() && st.user_reports.is_empty() {
-        sections.push(section("", vec![note(rp::NONE_PENDING)]));
+        sections.push(section("", vec![note(tr(rp::NONE_PENDING))]));
     }
     let users: Vec<Value> = st
         .user_reports
@@ -85,12 +86,12 @@ pub fn reports(st: &ServerState, url: &dyn Fn(&str, bool) -> String, toast: Opti
         .map(|r| {
             let name = named(r.reported_nickname.as_ref(), &r.reported_server_user_id, &people);
             let answer = |label: &str, action: UserAction| {
-                let confirm = (action != UserAction::Dismiss).then(|| (rp::user_confirm_title(action, &name), rp::user_confirm_description(action), if action == UserAction::Ban { "Ban" } else { "Kick" }));
+                let confirm = (action != UserAction::Dismiss).then(|| (rp::user_confirm_title(action, &name), rp::user_confirm_description(action), if action == UserAction::Ban { tr("Ban") } else { tr("Kick") }));
                 act(label, action != UserAction::Dismiss, json!({ "type": "user_report_resolve", "id": r.reported_server_user_id, "action": action.as_str() }), confirm)
             };
-            let mut actions = vec![answer("Dismiss", UserAction::Dismiss)];
-            actions.extend(crate::admin::holds(st, "kick_members").then(|| answer("Kick", UserAction::Kick)));
-            actions.extend(crate::admin::holds(st, "ban_members").then(|| answer("Ban", UserAction::Ban)));
+            let mut actions = vec![answer(tr("Dismiss"), UserAction::Dismiss)];
+            actions.extend(crate::admin::holds(st, "kick_members").then(|| answer(tr("Kick"), UserAction::Kick)));
+            actions.extend(crate::admin::holds(st, "ban_members").then(|| answer(tr("Ban"), UserAction::Ban)));
             let lines: Vec<Value> = r.reasons.iter().map(|e| json!({ "text": e.reason, "note": rp::reporter_name(e.reporter_nickname.as_deref(), &e.reporter_server_user_id, &people) })).collect();
             json!({ "id": r.reported_server_user_id, "title": name, "chips": [rp::count_chip(r.report_count)], "lines": lines, "actions": actions })
         })
@@ -108,11 +109,11 @@ pub fn reports(st: &ServerState, url: &dyn Fn(&str, bool) -> String, toast: Opti
             };
             let known = r.enriched_attachments.clone().unwrap_or_default();
             let files: Vec<Attachment> = r.attachments.iter().flatten().enumerate().map(|(i, id)| known.get(i).cloned().flatten().unwrap_or_else(|| Attachment { file_id: id.clone(), ..Default::default() })).collect();
-            let text = r.message_text.clone().filter(|t| !t.is_empty()).or_else(|| rp::is_empty_message(r).then(|| rp::EMPTY_MESSAGE.to_string()));
+            let text = r.message_text.clone().filter(|t| !t.is_empty()).or_else(|| rp::is_empty_message(r).then(|| tr(rp::EMPTY_MESSAGE).to_string()));
             let mut chips = vec![rp::count_chip(r.report_count)];
-            chips.extend(r.unverified.then(|| rp::UNVERIFIED_CHIP.to_string()));
+            chips.extend(r.unverified.then(|| tr(rp::UNVERIFIED_CHIP).to_string()));
             let lines = [json!({ "text": text, "note": rp::reported_by(&r.reporters, &people) })];
-            let actions = [answer("Dismiss", MessageAction::Approve), answer(if r.unverified { "Close" } else { "Delete" }, MessageAction::Delete), answer("Ban", MessageAction::DeleteAllAndBan)];
+            let actions = [answer(tr("Dismiss"), MessageAction::Approve), answer(if r.unverified { tr("Close") } else { tr("Delete") }, MessageAction::Delete), answer(tr("Ban"), MessageAction::DeleteAllAndBan)];
             json!({ "id": r.message_id, "title": name, "chips": chips, "lines": lines, "files": files.iter().map(|a| crate::file_json(a, url)).collect::<Vec<_>>(), "actions": actions })
         })
         .collect();
@@ -132,11 +133,11 @@ pub fn waiting(st: &ServerState, toast: Option<String>) -> Value {
         .map(|r| {
             let answer = |decision: md::Decision, label: &str| act(label, decision == md::Decision::Denied, json!({ "type": "join_request_decide", "id": r.gryt_user_id, "decision": decision.as_str() }), None);
             let lines: Vec<Value> = r.note.iter().filter(|n| !n.is_empty()).map(|n| json!({ "text": n, "note": null })).collect();
-            json!({ "id": r.gryt_user_id, "title": r.nickname, "chips": [], "lines": lines, "actions": [answer(md::Decision::Approved, md::LET_IN), answer(md::Decision::Denied, md::TURN_DOWN)] })
+            json!({ "id": r.gryt_user_id, "title": r.nickname, "chips": [], "lines": lines, "actions": [answer(md::Decision::Approved, tr(md::LET_IN)), answer(md::Decision::Denied, tr(md::TURN_DOWN))] })
         })
         .collect();
     let mut sections = vec![section("", vec![note(&md::requests_note())])];
-    sections.push(if requests.is_empty() { section("", vec![note(md::NOBODY_WAITING)]) } else { cards(&md::waiting_count(true, requests.len()), requests) });
+    sections.push(if requests.is_empty() { section("", vec![note(tr(md::NOBODY_WAITING))]) } else { cards(&md::waiting_count(true, requests.len()), requests) });
     page("waiting", sections, toast)
 }
 
@@ -160,7 +161,7 @@ pub fn audit(st: &ServerState) -> Value {
             json!({ "id": e.event_id, "title": md::audit_title(&e.action, target.as_deref()), "by": format!("by {by}"), "at": stamp_ms(e.created_at.as_ref()).map(ms_to_iso), "chips": [], "lines": meta, "actions": [] })
         })
         .collect();
-    page("audit", if rows.is_empty() { vec![section("", vec![note(md::NO_AUDIT)])] } else { vec![cards("", rows)] }, None)
+    page("audit", if rows.is_empty() { vec![section("", vec![note(tr(md::NO_AUDIT))])] } else { vec![cards("", rows)] }, None)
 }
 
 fn permission(bot: &BotEntry, id: &str, on: bool) -> Value {
@@ -171,8 +172,8 @@ fn permission(bot: &BotEntry, id: &str, on: bool) -> Value {
 pub fn bots(st: &ServerState, toast: Option<String>) -> Value {
     let list = st.bots.as_deref().unwrap_or_default();
     let ask = |kind: &str, bot: &BotEntry| json!({ "type": kind, "id": bot.registration_id });
-    let policy = json!({ "kind": "switch", "key": "policy", "label": b::POLICY_TITLE, "on": st.bot_policy.is_on(), "command": { "type": "bot_policy" } });
-    let mut sections = vec![section("", vec![note(b::INTRO)]), section("", vec![policy, note(b::POLICY_BODY)])];
+    let policy = json!({ "kind": "switch", "key": "policy", "label": tr(b::POLICY_TITLE), "on": st.bot_policy.is_on(), "command": { "type": "bot_policy" } });
+    let mut sections = vec![section("", vec![note(tr(b::INTRO))]), section("", vec![policy, note(tr(b::POLICY_BODY))])];
     let waiting: Vec<Value> = list
         .iter()
         .filter(|bot| b::is_waiting(Status::parse(&bot.status), &bot.more))
@@ -180,11 +181,11 @@ pub fn bots(st: &ServerState, toast: Option<String>) -> Value {
             let more = Status::parse(&bot.status) == Status::Approved;
             let wanted = if more { &bot.more } else { &bot.requested };
             let ticked = st.bot_ticked.get(&bot.registration_id);
-            let mut lines = vec![json!({ "text": null, "note": if wanted.is_empty() { b::NOTHING_AT_ALL.to_string() } else { b::asking_for(wanted.len()) } })];
+            let mut lines = vec![json!({ "text": null, "note": if wanted.is_empty() { tr(b::NOTHING_AT_ALL).to_string() } else { b::asking_for(wanted.len()) } })];
             lines.extend(more.then(|| json!({ "text": null, "note": format!("It keeps: {}", b::granted_line(&bot.granted)) })));
             let switches: Vec<Value> = wanted.iter().map(|p| permission(bot, p, ticked.is_some_and(|t| t.contains(p)))).collect();
             let title = if more { format!("{}{}", bot.nickname, b::WANTS_MORE) } else { bot.nickname.clone() };
-            json!({ "id": format!("ask-{}", bot.registration_id), "title": title, "chips": [], "lines": lines, "parts": switches, "actions": [act(b::APPROVE, false, ask("bot_approve", bot), None), act(b::DECLINE, true, ask("bot_decline", bot), None)] })
+            json!({ "id": format!("ask-{}", bot.registration_id), "title": title, "chips": [], "lines": lines, "parts": switches, "actions": [act(tr(b::APPROVE), false, ask("bot_approve", bot), None), act(tr(b::DECLINE), true, ask("bot_decline", bot), None)] })
         })
         .collect();
     let answered: Vec<Value> = list
@@ -192,18 +193,18 @@ pub fn bots(st: &ServerState, toast: Option<String>) -> Value {
         .filter(|bot| Status::parse(&bot.status) != Status::Pending)
         .map(|bot| {
             let state = b::settled_state(Status::parse(&bot.status), bot.awaiting_claim);
-            let confirm = (format!("Remove {}?", bot.nickname), "It leaves the server and has to ask again to come back.".to_string(), "Remove");
-            json!({ "id": bot.registration_id, "title": bot.nickname, "by": state.trim_start_matches("\u{b7} "), "at": stamp_ms(bot.decided_at.as_ref()).map(ms_to_iso), "chips": [], "lines": [{ "text": null, "note": b::granted_line(&bot.granted) }], "actions": [act("Remove", true, ask("bot_revoke", bot), Some(confirm))] })
+            let confirm = (format!("Remove {}?", bot.nickname), tr("It leaves the server and has to ask again to come back.").to_string(), tr("Remove"));
+            json!({ "id": bot.registration_id, "title": bot.nickname, "by": state.trim_start_matches("\u{b7} "), "at": stamp_ms(bot.decided_at.as_ref()).map(ms_to_iso), "chips": [], "lines": [{ "text": null, "note": b::granted_line(&bot.granted) }], "actions": [act(tr("Remove"), true, ask("bot_revoke", bot), Some(confirm))] })
         })
         .collect();
-    sections.push(if waiting.is_empty() { section(b::WAITING_TITLE, vec![note(b::NOTHING_WAITING)]) } else { cards(b::WAITING_TITLE, waiting) });
-    let create = json!({ "kind": "form", "key": "bot", "label": b::NAME_LABEL, "placeholder": b::NAME_PLACEHOLDER, "text": b::CREATE, "command": { "type": "bot_create" } });
-    sections.push(section(b::AHEAD_TITLE, vec![note(b::AHEAD_BODY), create]));
+    sections.push(if waiting.is_empty() { section(tr(b::WAITING_TITLE), vec![note(tr(b::NOTHING_WAITING))]) } else { cards(tr(b::WAITING_TITLE), waiting) });
+    let create = json!({ "kind": "form", "key": "bot", "label": tr(b::NAME_LABEL), "placeholder": tr(b::NAME_PLACEHOLDER), "text": tr(b::CREATE), "command": { "type": "bot_create" } });
+    sections.push(section(tr(b::AHEAD_TITLE), vec![note(tr(b::AHEAD_BODY)), create]));
     if let Some((name, token)) = &st.bot_token {
-        let actions = [act("Copy token", false, json!({ "type": "copy", "text": token, "toast": b::COPIED }), None), act(b::TOKEN_DISMISS, false, json!({ "type": "bot_token_seen" }), None)];
-        sections.push(cards("", vec![json!({ "id": "token", "title": format!("{name}{}", b::TOKEN_READY), "chips": [], "lines": [{ "text": token, "note": b::token_body() }], "actions": actions })]));
+        let actions = [act(tr("Copy token"), false, json!({ "type": "copy", "text": token, "toast": tr(b::COPIED) }), None), act(tr(b::TOKEN_DISMISS), false, json!({ "type": "bot_token_seen" }), None)];
+        sections.push(cards("", vec![json!({ "id": "token", "title": format!("{name}{}", tr(b::TOKEN_READY)), "chips": [], "lines": [{ "text": token, "note": b::token_body() }], "actions": actions })]));
     }
-    sections.push(if answered.is_empty() { section(b::ANSWERED, vec![note(b::NO_BOTS)]) } else { cards(b::ANSWERED, answered) });
+    sections.push(if answered.is_empty() { section(tr(b::ANSWERED), vec![note(tr(b::NO_BOTS))]) } else { cards(tr(b::ANSWERED), answered) });
     page("bots", sections, toast)
 }
 

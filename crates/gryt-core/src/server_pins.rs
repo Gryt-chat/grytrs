@@ -1,3 +1,5 @@
+use crate::lang::tr;
+use crate::trf;
 use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
@@ -64,11 +66,11 @@ impl Failure {
         match self {
             Failure::Malformed(d) => d,
             Failure::BadSignature(d) => d,
-            Failure::NonceMismatch => "Proof answers a different challenge.",
-            Failure::Expired { .. } => "Proof has expired",
-            Failure::KeyMismatch { .. } => "A different server is answering at this address.",
-            Failure::ProofWithdrawn { .. } => "This address proved its identity before and no longer does.",
-            Failure::Blocked { .. } => "This server was blocked.",
+            Failure::NonceMismatch => tr("Proof answers a different challenge."),
+            Failure::Expired { .. } => tr("Proof has expired"),
+            Failure::KeyMismatch { .. } => tr("A different server is answering at this address."),
+            Failure::ProofWithdrawn { .. } => tr("This address proved its identity before and no longer does."),
+            Failure::Blocked { .. } => tr("This server was blocked."),
         }
     }
 }
@@ -281,13 +283,13 @@ impl Pins {
         }
         if let Some(pin) = self.pin(&parsed.key_id) {
             if !verify(&pin.jwk, &parsed.signing_input, &parsed.signature)? {
-                return Ok(Decision::Block(Failure::BadSignature("Proof does not verify against the pinned key.")));
+                return Ok(Decision::Block(Failure::BadSignature(tr("Proof does not verify against the pinned key."))));
             }
             let moved_from = (pin.last_host != host).then(|| pin.last_host.clone());
             return Ok(Decision::Trusted { key_id: parsed.key_id, moved_from });
         }
         if !verify(&parsed.jwk, &parsed.signing_input, &parsed.signature)? {
-            return Ok(Decision::Block(Failure::BadSignature("Proof is not self-consistent.")));
+            return Ok(Decision::Block(Failure::BadSignature(tr("Proof is not self-consistent."))));
         }
         Ok(Decision::Pin { key_id: parsed.key_id, jwk: parsed.jwk })
     }
@@ -401,10 +403,10 @@ fn js_json(v: &Value) -> String {
 pub fn jwk_thumbprint(jwk: &Value) -> Result<String, String> {
     let get = |k: &str| jwk.get(k).filter(|v| js::truthy(v));
     let (Some(Value::String(kty)), Some(crv), Some(x), Some(y)) = (jwk.get("kty"), get("crv"), get("x"), get("y")) else {
-        return Err("Error: Not an EC public JWK".into());
+        return Err(tr("Error: Not an EC public JWK").into());
     };
     if kty != "EC" {
-        return Err("Error: Not an EC public JWK".into());
+        return Err(tr("Error: Not an EC public JWK").into());
     }
     let canonical = format!(
         "{{\"crv\":{},\"kty\":{},\"x\":{},\"y\":{}}}",
@@ -419,17 +421,17 @@ pub fn jwk_thumbprint(jwk: &Value) -> Result<String, String> {
 fn verify(jwk: &Value, signing_input: &str, signature: &[u8]) -> Result<bool, Thrown> {
     use p256::ecdsa::signature::Verifier as _;
     if jwk.get("kty").and_then(Value::as_str) != Some("EC") {
-        return Err(Thrown("DataError: Invalid keyData".into()));
+        return Err(Thrown(tr("DataError: Invalid keyData").into()));
     }
     if jwk.get("crv").and_then(Value::as_str) != Some("P-256") {
-        return Err(Thrown("DataError: JWK \"crv\" does not match the requested algorithm".into()));
+        return Err(Thrown(tr("DataError: JWK \"crv\" does not match the requested algorithm").into()));
     }
     let coord = |k: &str| jwk.get(k).and_then(Value::as_str).and_then(base64url_decode).filter(|b| b.len() == 32);
     let (Some(x), Some(y)) = (coord("x"), coord("y")) else {
-        return Err(Thrown("DataError: Invalid keyData".into()));
+        return Err(Thrown(tr("DataError: Invalid keyData").into()));
     };
     let point = p256::EncodedPoint::from_affine_coordinates(x.as_slice().into(), y.as_slice().into(), false);
-    let key = p256::ecdsa::VerifyingKey::from_encoded_point(&point).map_err(|_| Thrown("DataError: Invalid keyData".into()))?;
+    let key = p256::ecdsa::VerifyingKey::from_encoded_point(&point).map_err(|_| Thrown(tr("DataError: Invalid keyData").into()))?;
     let Ok(sig) = p256::ecdsa::Signature::from_slice(signature) else { return Ok(false) };
     Ok(key.verify(signing_input.as_bytes(), &sig).is_ok())
 }
@@ -443,18 +445,18 @@ struct ParsedProof {
 }
 
 fn json_part(part: &str) -> Result<Value, String> {
-    let bytes = base64url_decode(part).ok_or("Error: Not base64url")?;
+    let bytes = base64url_decode(part).ok_or(tr("Error: Not base64url"))?;
     serde_json::from_str(&String::from_utf8_lossy(&bytes)).map_err(|e| format!("SyntaxError: {e}"))
 }
 
 fn parse_proof(proof: &str, now: i64) -> Result<Result<ParsedProof, Failure>, Thrown> {
     let parts: Vec<&str> = proof.split('.').collect();
     if parts.len() != 3 {
-        return Ok(Err(Failure::Malformed("Not a three-part JWT".into())));
+        return Ok(Err(Failure::Malformed(tr("Not a three-part JWT").into())));
     }
     let (header, payload) = match (json_part(parts[0]), json_part(parts[1])) {
         (Ok(h), Ok(p)) => (h, p),
-        (Err(e), _) | (_, Err(e)) => return Ok(Err(Failure::Malformed(format!("Undecodable JWT: {e}")))),
+        (Err(e), _) | (_, Err(e)) => return Ok(Err(Failure::Malformed(trf!("Undecodable JWT: {e}", e)))),
     };
     if header.is_null() {
         return Err(Thrown("TypeError: Cannot read properties of null (reading 'alg')".into()));
@@ -462,16 +464,16 @@ fn parse_proof(proof: &str, now: i64) -> Result<Result<ParsedProof, Failure>, Th
     let alg = header.get("alg");
     if alg.and_then(Value::as_str) != Some("ES256") {
         let shown = alg.map_or_else(|| "undefined".to_string(), js::string);
-        return Ok(Err(Failure::Malformed(format!("Unexpected alg \"{shown}\""))));
+        return Ok(Err(Failure::Malformed(trf!("Unexpected alg \"{shown}\"", shown))));
     }
     let Some(jwk) = header.get("jwk").filter(|j| js::truthy(j)) else {
-        return Ok(Err(Failure::Malformed("Proof carries no key".into())));
+        return Ok(Err(Failure::Malformed(tr("Proof carries no key").into())));
     };
     if payload.is_null() {
         return Err(Thrown("TypeError: Cannot read properties of null (reading 'nonce')".into()));
     }
     let Some(Value::String(nonce)) = payload.get("nonce") else {
-        return Ok(Err(Failure::Malformed("Proof carries no nonce".into())));
+        return Ok(Err(Failure::Malformed(tr("Proof carries no nonce").into())));
     };
     let key_id = match jwk_thumbprint(jwk) {
         Ok(k) => k,
@@ -479,10 +481,10 @@ fn parse_proof(proof: &str, now: i64) -> Result<Result<ParsedProof, Failure>, Th
     };
     let claims = |v: Option<&Value>| v.filter(|v| js::truthy(v)).is_some_and(|v| v.as_str() != Some(key_id.as_str()));
     if claims(header.get("kid")) {
-        return Ok(Err(Failure::Malformed("Header kid does not match the key".into())));
+        return Ok(Err(Failure::Malformed(tr("Header kid does not match the key").into())));
     }
     if claims(payload.get("iss")) {
-        return Ok(Err(Failure::Malformed("Issuer does not match the key".into())));
+        return Ok(Err(Failure::Malformed(tr("Issuer does not match the key").into())));
     }
     if let Some(exp) = payload.get("exp").and_then(Value::as_f64)
         && exp * 1000.0 < now as f64
@@ -490,7 +492,7 @@ fn parse_proof(proof: &str, now: i64) -> Result<Result<ParsedProof, Failure>, Th
         let skew_ms = payload.get("iat").and_then(Value::as_f64).map(|iat| now as f64 - iat * 1000.0);
         return Ok(Err(Failure::Expired { skew_ms }));
     }
-    let signature = base64url_decode(parts[2]).ok_or_else(|| Thrown("Error: Not base64url".into()))?;
+    let signature = base64url_decode(parts[2]).ok_or_else(|| Thrown(tr("Error: Not base64url").into()))?;
     Ok(Ok(ParsedProof {
         key_id,
         jwk: jwk.clone(),
@@ -531,7 +533,7 @@ fn parse_vouch(vouch: &str, now: i64) -> Result<Option<ParsedVouch>, Thrown> {
     if jwk_thumbprint(jwk).ok().as_ref() != Some(next) {
         return Ok(None);
     }
-    let signature = base64url_decode(parts[2]).ok_or_else(|| Thrown("Error: Not base64url".into()))?;
+    let signature = base64url_decode(parts[2]).ok_or_else(|| Thrown(tr("Error: Not base64url").into()))?;
     Ok(Some(ParsedVouch {
         prev: prev.clone(),
         next: next.clone(),
@@ -578,21 +580,21 @@ pub fn help_url(failure: &Failure) -> Option<&'static str> {
 
 pub fn refusal_message(failure: &Failure, pins: &Pins) -> String {
     match failure {
-        Failure::KeyMismatch { .. } => "This address is answering with a different server identity than the one you joined before. If you rebuilt this server on purpose, remove it from the blocked list in settings.".into(),
-        Failure::ProofWithdrawn { .. } => "This server proved its identity before and no longer does. If you rebuilt it on purpose, remove it from the blocked list in settings.".into(),
+        Failure::KeyMismatch { .. } => tr("This address is answering with a different server identity than the one you joined before. If you rebuilt this server on purpose, remove it from the blocked list in settings.").into(),
+        Failure::ProofWithdrawn { .. } => tr("This server proved its identity before and no longer does. If you rebuilt it on purpose, remove it from the blocked list in settings.").into(),
         Failure::Blocked { key_id } => match pins.blocked.iter().find(|b| b.key_id.as_deref() == Some(key_id)).map(|b| b.reason) {
-            Some(BlockReason::KeyMismatch) => "Blocked: this address answered with a different server identity than the one you joined before. If you rebuilt this server on purpose, remove it from the blocked list in settings.".into(),
-            Some(BlockReason::ProofWithdrawn) => "Blocked: this server proved its identity before and no longer does. If you rebuilt it on purpose, remove it from the blocked list in settings.".into(),
-            None => "This server is on your blocked list.".into(),
+            Some(BlockReason::KeyMismatch) => tr("Blocked: this address answered with a different server identity than the one you joined before. If you rebuilt this server on purpose, remove it from the blocked list in settings.").into(),
+            Some(BlockReason::ProofWithdrawn) => tr("Blocked: this server proved its identity before and no longer does. If you rebuilt it on purpose, remove it from the blocked list in settings.").into(),
+            None => tr("This server is on your blocked list.").into(),
         },
-        Failure::NonceMismatch => "This server's identity proof answered a different request. Try again.".into(),
-        Failure::Expired { skew_ms: None } => "This server's identity proof had expired, which usually means its clock is wrong.".into(),
+        Failure::NonceMismatch => tr("This server's identity proof answered a different request. Try again.").into(),
+        Failure::Expired { skew_ms: None } => tr("This server's identity proof had expired, which usually means its clock is wrong.").into(),
         Failure::Expired { skew_ms: Some(skew) } => format!(
             "This server's clock is about {} {} yours, so its identity proof looked expired. If it is your server, turn on time sync.",
             describe_gap(skew.abs()),
             if *skew > 0.0 { "behind" } else { "ahead of" }
         ),
-        Failure::Malformed(_) | Failure::BadSignature(_) => "This server's identity proof could not be checked.".into(),
+        Failure::Malformed(_) | Failure::BadSignature(_) => tr("This server's identity proof could not be checked.").into(),
     }
 }
 

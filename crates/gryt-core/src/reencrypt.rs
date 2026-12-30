@@ -1,3 +1,5 @@
+use crate::lang::tr;
+use crate::trf;
 use std::collections::{HashMap, HashSet};
 
 use serde_json::{json, Value};
@@ -16,7 +18,7 @@ pub fn reencrypted_id(message_id: &str) -> String {
 }
 
 pub fn moved_toast(moved: usize) -> String {
-    format!("Encrypted {moved} of your older messages")
+    trf!("Encrypted {moved} of your older messages", moved)
 }
 
 pub struct Page {
@@ -85,7 +87,7 @@ async fn plaintext_of_mine(deps: &mut impl Deps, me: &str) -> Result<Vec<Value>,
         if !has_more || items.is_empty() || deps.stopped() {
             return Ok(out);
         }
-        let oldest = items.iter().map(|m| date_ms(&m["created_at"])).collect::<Option<Vec<_>>>().ok_or("Invalid time value")?;
+        let oldest = items.iter().map(|m| date_ms(&m["created_at"])).collect::<Option<Vec<_>>>().ok_or(tr("Invalid time value"))?;
         before = oldest.into_iter().min().map(ms_to_iso);
         deps.sleep(FETCH_GAP_MS).await;
     }

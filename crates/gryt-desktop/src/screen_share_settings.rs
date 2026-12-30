@@ -1,3 +1,5 @@
+use gryt_core::lang::tr;
+use gryt_core::trf;
 use gpui::{div, prelude::*, px, AnyElement, Context};
 use crate::ui::Release;
 use gryt_core::stream_quality as sq;
@@ -80,19 +82,19 @@ pub fn page(cx: &mut Context<Client>) -> AnyElement {
     let fps_label = |f: u32| format!("{f} FPS{}", if f > 60 { " (Native)" } else { "" });
     let rate_options = rates.iter().map(|f| (fps_label(*f), f64::from(*f) == fps, store("screenShareFps", json!(f)))).collect();
     let codecs: &[(&str, &str)] = if cfg!(any(windows, target_os = "macos")) {
-        &[("auto", "Auto"), ("h264", "H.264 only")]
+        &[("auto", tr("Auto")), ("h264", tr("H.264 only"))]
     } else {
         &[("auto", "H.264")]
     };
     let codec = if codecs.len() == 1 { "auto" } else { codec };
     let codec_help = if codecs.len() == 1 {
-        "This platform sends H.264 with a single layer."
+        tr("This platform sends H.264 with a single layer.")
     } else {
-        "Auto starts in H.264 and can switch to HEVC when the encoder and viewers support it. H.264 only keeps new shares in compatibility mode. Both use a single layer."
+        tr("Auto starts in H.264 and can switch to HEVC when the encoder and viewers support it. H.264 only keeps new shares in compatibility mode. Both use a single layer.")
     };
-    let codec_label = codecs.iter().find(|(v, _)| *v == codec).map_or("Auto", |(_, l)| l);
+    let codec_label = codecs.iter().find(|(v, _)| *v == codec).map_or(tr("Auto"), |(_, l)| l);
     let codec_options = codecs.iter().map(|(v, l)| (l.to_string(), *v == codec, store("screenShareCodec", json!(v)))).collect();
-    let bitrate_label = |mbps: u32| if mbps == 0 { "Auto".to_string() } else { format!("{mbps} Mbps") };
+    let bitrate_label = |mbps: u32| if mbps == 0 { tr("Auto").to_string() } else { trf!("{mbps} Mbps", mbps) };
     let bitrate_options = sq::SCREEN_BITRATES_MBPS
         .iter()
         .map(|m| (bitrate_label(*m), f64::from(*m) * 1_000_000.0 == max_bitrate, store("screenShareMaxBitrate", json!(m * 1_000_000))))
@@ -109,7 +111,7 @@ pub fn page(cx: &mut Context<Client>) -> AnyElement {
         .flex_col()
         .gap_8()
         .pb_4()
-        .child(div().text_size(px(t::TEXT_LG)).child("Screen share"))
+        .child(div().text_size(px(t::TEXT_LG)).child(tr("Screen share")))
         .child(field("Quality", "The size a new share starts at. Lower uses less bandwidth.", crate::select::select("share-quality-default", sq::quality_label(quality), qualities, cx)))
         .child(field("Frame rate", "Above 60 uses native capture, which only the Windows desktop app has.", crate::select::select("share-fps-default", fps_label(fps as u32), rate_options, cx)))
         .child(field("Gaming mode", "Gives fast-moving content like games 50% more bitrate, so motion stays smooth.", div().child(gaming_switch).into_any_element()))
@@ -117,10 +119,10 @@ pub fn page(cx: &mut Context<Client>) -> AnyElement {
         .child(field("Bitrate", "Auto works it out from quality and frame rate. Higher is sharper but needs more upload.", crate::select::select("share-bitrate", bitrate_label((max_bitrate / 1_000_000.0) as u32), bitrate_options, cx)))
         .child(crate::user_settings::toggle_with(
             "experimental-screen-share",
-            "Experimental screen share",
-            "Unlock high frame rate options (144 and 165 FPS) for screen sharing. These require significant bandwidth and may not work on all hardware.",
+            tr("Experimental screen share"),
+            tr("Unlock high frame rate options (144 and 165 FPS) for screen sharing. These require significant bandwidth and may not work on all hardware."),
             experimental,
-            experimental.then_some("High FPS options (144, 165) are available under Frame rate above"),
+            experimental.then_some(tr("High FPS options (144, 165) are available under Frame rate above")),
             |_, on| crate::user_store_file::set("experimentalScreenShare", json!(on)),
             cx,
         ))

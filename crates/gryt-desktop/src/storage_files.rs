@@ -1,3 +1,5 @@
+use gryt_core::lang::tr;
+use gryt_core::trf;
 use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::rc::Rc;
@@ -89,14 +91,14 @@ pub fn view(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
         .gap(px(10.0))
         .child(
             ui::icon_button("storage-files-back", ui::Tone::Neutral, ui::Size::XSmall)
-                .aria_label("Back to Storage")
+                .aria_label(tr("Back to Storage"))
                 .child(icons::icon(icons::CARET_LEFT_BOLD, 12.0, t::TEXT))
                 .on_release(cx.listener(|this, _, _, cx| {
                     this.files_back(cx);
                     cx.notify();
                 })),
         )
-        .child(div().text_size(px(15.0)).font_family(t::font_body_semibold()).font_weight(gpui::FontWeight::SEMIBOLD).child(sg::FILES))
+        .child(div().text_size(px(15.0)).font_family(t::font_body_semibold()).font_weight(gpui::FontWeight::SEMIBOLD).child(tr(sg::FILES)))
         .children(f.page.as_ref().map(|p| div().text_size(px(13.0)).text_color(rgb(t::MUTED)).child(sg::files_line(f.label.as_deref(), p))));
 
     let kinds: Vec<(String, bool, Pick)> = sg::KINDS
@@ -137,16 +139,16 @@ pub fn view(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
         .border_b_1()
         .border_color(rgb(t::NEUTRAL_4))
         .child(div().w(px(COLS[0])).flex_none())
-        .child(div().flex_1().min_w(px(0.0)).child(head(Sort::Name, "Name", false, cx)))
-        .child(div().w(px(COLS[1])).flex_none().child(head(Sort::Uploader, "Posted by", false, cx)))
-        .child(div().w(px(COLS[2])).flex_none().child(head(Sort::Date, "Date", false, cx)))
-        .child(div().w(px(COLS[3])).flex_none().child(head(Sort::Size, "Size", true, cx)))
+        .child(div().flex_1().min_w(px(0.0)).child(head(Sort::Name, tr("Name"), false, cx)))
+        .child(div().w(px(COLS[1])).flex_none().child(head(Sort::Uploader, tr("Posted by"), false, cx)))
+        .child(div().w(px(COLS[2])).flex_none().child(head(Sort::Date, tr("Date"), false, cx)))
+        .child(div().w(px(COLS[3])).flex_none().child(head(Sort::Size, tr("Size"), true, cx)))
         .child(div().w(px(36.0)).flex_none());
 
     let mut table = div().flex().flex_col().pb(px(80.0)).child(head_row);
     match &f.page {
         None => table = table.child(div().flex().justify_center().py_8().child(ui::spinner("storage-files-loading", 16.0))),
-        Some(_) if items.is_empty() => table = table.child(div().py_8().text_center().text_size(px(t::TEXT_SM)).text_color(rgb(t::MUTED)).child(sg::NO_MATCH)),
+        Some(_) if items.is_empty() => table = table.child(div().py_8().text_center().text_size(px(t::TEXT_SM)).text_color(rgb(t::MUTED)).child(tr(sg::NO_MATCH))),
         _ => {}
     }
     let media: Vec<String> = items.iter().filter(|i| sg::is_media(i)).map(|i| i.file_id.clone()).collect();
@@ -159,7 +161,7 @@ pub fn view(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
         let at = items.len() as u64;
         table = table.child(
             div().flex().justify_center().pt_3().child(
-                ui::button("storage-files-more", ui::Tone::Neutral, ui::Size::Small).child(sg::SHOW_MORE).on_release(
+                ui::button("storage-files-more", ui::Tone::Neutral, ui::Size::Small).child(tr(sg::SHOW_MORE)).on_release(
                     cx.listener(move |this, _, _, cx| {
                         this.files_fetch(at);
                         cx.notify();
@@ -189,13 +191,13 @@ pub fn view(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
             .pr_2()
             .pl_5()
             .child(div().flex_1().text_size(px(13.0)).child(sg::selected_line(n, bytes)))
-            .child(ui::button("storage-deselect", ui::Tone::Ghost, ui::Size::Small).child(sg::DESELECT_ALL).on_release(
+            .child(ui::button("storage-deselect", ui::Tone::Ghost, ui::Size::Small).child(tr(sg::DESELECT_ALL)).on_release(
                 cx.listener(|this, _, _, cx| {
                     this.shared.lock().expect("ui state").storage_ui.view.picked.clear();
                     cx.notify();
                 }),
             ))
-            .child(ui::button("storage-select-shown", ui::Tone::Ghost, ui::Size::Small).child(sg::SELECT_SHOWN).on_release(
+            .child(ui::button("storage-select-shown", ui::Tone::Ghost, ui::Size::Small).child(tr(sg::SELECT_SHOWN)).on_release(
                 cx.listener(move |this, _, _, cx| {
                     let mut st = this.shared.lock().expect("ui state");
                     for f in &shown {
@@ -235,7 +237,7 @@ fn row(view: &Shared, f: &Files, file: &sg::File, i: usize, media: &[String], cx
     let at = media.iter().position(|m| *m == id);
     let gallery = media.to_vec();
     let under = match (&file.thread_title, &file.channel_name) {
-        (Some(t), _) => Some(format!("Thread: {t}")),
+        (Some(t), _) => Some(trf!("Thread: {t}", t)),
         (None, Some(c)) if f.conversation.is_none() => Some(format!("#{c}")),
         _ => None,
     };
@@ -343,18 +345,18 @@ fn menu(file: &sg::File, preview: Option<(Vec<String>, usize)>, cx: &mut Context
         .map(crate::ui::glass)
         .occlude()
         .children(preview.map(|(gallery, at)| {
-            item("storage-menu-preview", sg::PREVIEW, t::TEXT).on_pick(cx.listener(move |this, _, _, cx| {
+            item("storage-menu-preview", tr(sg::PREVIEW), t::TEXT).on_pick(cx.listener(move |this, _, _, cx| {
                 this.shared.lock().expect("ui state").storage_ui.view.menu = None;
                 this.open_lightbox(gallery.clone(), at);
                 cx.notify();
             }))
         }))
-        .child(item("storage-menu-go", sg::GO_TO, t::TEXT).on_pick(cx.listener(move |this, _, _, cx| {
+        .child(item("storage-menu-go", tr(sg::GO_TO), t::TEXT).on_pick(cx.listener(move |this, _, _, cx| {
             this.files_go_to(&conversation, &message, cx);
             cx.notify();
         })))
         .child(div().my_1().h(px(1.0)).bg(rgb(t::BORDER)))
-        .child(item("storage-menu-delete", sg::DELETE, t::TEXT).on_pick(cx.listener(move |this, _, _, cx| {
+        .child(item("storage-menu-delete", tr(sg::DELETE), t::TEXT).on_pick(cx.listener(move |this, _, _, cx| {
             let mut st = this.shared.lock().expect("ui state");
             st.storage_ui.view.menu = None;
             st.storage_ui.view.confirm = Some(vec![one.clone()]);
@@ -378,7 +380,7 @@ pub fn confirm(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
         this.shared.lock().expect("ui state").storage_ui.view.confirm = None;
         cx.notify();
     });
-    let mut c = crate::confirm_dialog::Confirm::new("storage-files-confirm", title, sg::DELETE, Box::new(yes), Box::new(no));
+    let mut c = crate::confirm_dialog::Confirm::new("storage-files-confirm", title, tr(sg::DELETE), Box::new(yes), Box::new(no));
     c.description = Some(div().child(description).into_any_element());
     Some(crate::confirm_dialog::confirm(c))
 }
@@ -392,7 +394,7 @@ impl Client {
         st.storage_ui.view.menu = None;
         drop(st);
         let target = self.target.clone();
-        let field = cx.new(move |cx| Composer::field(cx, target, sg::SEARCH));
+        let field = cx.new(move |cx| Composer::field(cx, target, tr(sg::SEARCH)));
         SEARCH.with(|s| *s.borrow_mut() = Some(field));
     }
 

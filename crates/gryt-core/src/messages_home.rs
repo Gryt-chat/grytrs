@@ -1,5 +1,7 @@
+use crate::lang::tr;
+
 pub fn search_shortcut(mac: bool) -> &'static str {
-    if mac { "\u{2318}K" } else { "Ctrl K" }
+    if mac { "\u{2318}K" } else { tr("Ctrl K") }
 }
 
 #[cfg(test)]

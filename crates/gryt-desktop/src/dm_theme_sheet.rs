@@ -1,3 +1,4 @@
+use gryt_core::lang::{Msg, msg, tr};
 use std::sync::Mutex;
 
 use gpui::{div, prelude::*, px, AnyElement, Context};
@@ -10,11 +11,11 @@ use crate::theme::{self as t, rgb};
 use crate::ui::Release;
 use crate::{icons, Client};
 
-pub const TITLE: &str = "Theme";
-const DEFAULT: &str = "Default";
-const CUSTOM: &str = "Custom";
-const PICTURE: &str = "Pictures";
-pub const NOT_ENCRYPTED: &str = "Theme pictures aren\u{2019}t end-to-end encrypted.";
+pub const TITLE: Msg = msg("Theme");
+const DEFAULT: Msg = msg("Default");
+const CUSTOM: Msg = msg("Custom");
+const PICTURE: Msg = msg("Pictures");
+pub const NOT_ENCRYPTED: Msg = msg("Theme pictures aren\u{2019}t end-to-end encrypted.");
 
 struct Picking {
     host: String,
@@ -59,7 +60,7 @@ fn picture_tile(on: bool, who: String, cx: &mut Context<Client>) -> AnyElement {
                     ])
                 }),
         )
-        .child(div().text_size(px(t::TEXT_XS)).when(on, |d| d.font_family(t::font_body_bold()).font_weight(gpui::FontWeight::BOLD)).child(PICTURE))
+        .child(div().text_size(px(t::TEXT_XS)).when(on, |d| d.font_family(t::font_body_bold()).font_weight(gpui::FontWeight::BOLD)).child(tr(PICTURE)))
         .on_release(cx.listener(move |_, _, _, cx| {
             crate::dm_theme_custom::open(draft().as_ref(), who.clone(), crate::dm_theme_custom::Pane::Pictures, false);
             cx.notify();
@@ -129,8 +130,8 @@ pub fn worn(host: &str, open: Option<&str>, stored: Option<DmTheme>) -> Option<D
 
 pub fn name_of(theme: Option<&DmTheme>) -> String {
     match theme {
-        None => DEFAULT.into(),
-        Some(d) => dt::preset(&d.id).map_or(CUSTOM.into(), |p| p.name.clone()),
+        None => tr(DEFAULT).into(),
+        Some(d) => dt::preset(&d.id).map_or(tr(CUSTOM).into(), |p| p.name.clone()),
     }
 }
 
@@ -175,7 +176,7 @@ pub fn row(conversation: &Conversation, cx: &mut Context<Client>) -> AnyElement 
         .cursor_pointer()
         .hover(|h| h.bg(rgb(t::NEUTRAL_3)).text_color(rgb(t::TEXT)))
         .child(icons::icon(icons::PALETTE_FILL, 16.0, t::MUTED))
-        .child(div().flex_1().min_w(px(0.0)).child(TITLE))
+        .child(div().flex_1().min_w(px(0.0)).child(tr(TITLE)))
         .child(div().flex_none().size(px(14.0)).rounded_full().bg(swatch))
         .child(div().flex_none().text_size(px(t::TEXT_XS)).text_color(rgb(t::MUTED)).child(name_of(worn.as_ref())))
         .on_release(cx.listener(move |this, _, _, cx| {
@@ -329,14 +330,14 @@ fn tile(tile: Tile, on: bool, base: &std::collections::BTreeMap<String, String>,
 fn custom_tile(custom: Option<DmTheme>, who: String, base: &std::collections::BTreeMap<String, String>, light: bool, cx: &mut Context<Client>) -> AnyElement {
     let look = custom.as_ref().map(|d| dt::look(d, mode()));
     let inner = match custom.clone() {
-        Some(d) => tile(Tile { key: "custom".into(), name: CUSTOM.into(), look, theme: Some(d), credit: None }, true, base, light, pick),
+        Some(d) => tile(Tile { key: "custom".into(), name: tr(CUSTOM).into(), look, theme: Some(d), credit: None }, true, base, light, pick),
         None => div()
             .flex()
             .flex_col()
             .gap(px(5.0))
             .min_w(px(0.0))
             .child(div().flex().items_center().justify_center().h(px(TILE_H)).rounded(px(12.0)).border_1().border_dashed().border_color(rgb(t::MUTED)).child(icons::icon(icons::PLUS, 18.0, t::MUTED)))
-            .child(div().text_size(px(t::TEXT_XS)).line_height(px(LABEL_H)).child(CUSTOM))
+            .child(div().text_size(px(t::TEXT_XS)).line_height(px(LABEL_H)).child(tr(CUSTOM)))
             .into_any_element(),
     };
     div()
@@ -406,12 +407,12 @@ pub fn sheet(conversation: &Conversation, cx: &mut Context<Client>) -> AnyElemen
     let current_key = current.as_ref().map_or("default".to_string(), |d| if dt::preset(&d.id).is_some() { d.id.clone() } else if d.image.is_some() { "picture".into() } else { "custom".into() });
     let dark = crate::appearance::is_dark();
     let base = std::rc::Rc::new(crate::appearance::vars(!dark));
-    let yours = Tile { key: "default".into(), name: DEFAULT.into(), look: None, theme: None, credit: None };
+    let yours = Tile { key: "default".into(), name: tr(DEFAULT).into(), look: None, theme: None, credit: None };
     let custom = current.clone().filter(|d| dt::preset(&d.id).is_none() && d.image.is_none());
     let first = vec![tile(yours, current_key == "default", &base, !dark, pick), custom_tile(custom, title.clone(), &base, !dark, cx), picture_tile(current_key == "picture", title, cx)];
     let mut sections = vec![section(None, None, None, rows(first))];
     if current_key == "picture" {
-        sections.push(div().text_size(px(t::TEXT_XS)).text_color(rgb(t::MUTED)).child(NOT_ENCRYPTED).into_any_element());
+        sections.push(div().text_size(px(t::TEXT_XS)).text_color(rgb(t::MUTED)).child(tr(NOT_ENCRYPTED)).into_any_element());
     }
     for s in dt::sections() {
         sections.push(section(s.over, Some(s.title), s.note, lazy_tiles(&s.presets, |id| id == current_key, &base, !dark, pick)));

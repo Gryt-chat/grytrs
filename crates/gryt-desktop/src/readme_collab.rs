@@ -1,3 +1,5 @@
+use gryt_core::lang::tr;
+use gryt_core::trf;
 use std::collections::{BTreeMap, HashSet};
 use std::time::{Duration, Instant};
 
@@ -260,13 +262,13 @@ impl Client {
             }
             "readme:draft:published" => {
                 let who = c.peers.get(data["connId"].as_str().unwrap_or("")).map(|p| p.name.clone()).unwrap_or_default();
-                let said = if who.is_empty() { "This page was published.".to_string() } else { format!("{who} published this page.") };
+                let said = if who.is_empty() { tr("This page was published.").to_string() } else { trf!("{who} published this page.", who) };
                 crate::toasts::push(&mut self.shared.lock().expect("ui state"), crate::toasts::line("readme-published", &said, crate::toasts::Tone::Good, crate::now_ms()));
             }
             "readme:draft:closed" => {
                 let mut st = self.shared.lock().expect("ui state");
                 st.readme.edit = None;
-                crate::toasts::push(&mut st, crate::toasts::line("readme", "Somebody deleted this page.", crate::toasts::Tone::Bad, crate::now_ms()));
+                crate::toasts::push(&mut st, crate::toasts::line("readme", tr("Somebody deleted this page."), crate::toasts::Tone::Bad, crate::now_ms()));
             }
             "readme:draft:resync" => return false,
             _ => {}

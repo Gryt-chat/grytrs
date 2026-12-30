@@ -1,3 +1,5 @@
+use gryt_core::lang::tr;
+use gryt_core::trf;
 use gpui::{div, prelude::*, px, AnyElement, Context};
 use crate::ui::Release;
 use gryt_core::sound::{preset_id_of, preset_value};
@@ -64,9 +66,9 @@ pub fn row(id: &'static str, spec: &'static Spec, label: &'static str, descripti
             .flex()
             .flex_col()
             .gap_2()
-            .child(div().flex().items_center().justify_between().child(small_label("Volume")).child(reset_button(
+            .child(div().flex().items_center().justify_between().child(small_label(tr("Volume"))).child(reset_button(
                 (id, 2),
-                format!("Reset to default ({reset_to}%)"),
+                trf!("Reset to default ({reset_to}%)", reset_to),
                 volume != reset_to,
                 move |_| store(spec.volume, serde_json::json!(reset_to)),
                 cx,
@@ -85,7 +87,7 @@ pub fn row(id: &'static str, spec: &'static Spec, label: &'static str, descripti
     );
     if let Some(presets) = spec.presets {
         let current = if uploaded { "custom".to_string() } else { chosen.clone().unwrap_or_else(|| presets[0].0.to_string()) };
-        let label_of = |id: &str| presets.iter().find(|(p, _)| *p == id).map_or("Your file", |(_, l)| *l).to_string();
+        let label_of = |id: &str| presets.iter().find(|(p, _)| *p == id).map_or(tr("Your file"), |(_, l)| *l).to_string();
         let mut options: Vec<(String, bool, crate::select::Pick)> = presets
             .iter()
             .map(|(pid, plabel)| {
@@ -101,18 +103,18 @@ pub fn row(id: &'static str, spec: &'static Spec, label: &'static str, descripti
             })
             .collect();
         if uploaded {
-            options.push(("Your file".into(), true, std::rc::Rc::new(|_: &mut Client| {})));
+            options.push((tr("Your file").into(), true, std::rc::Rc::new(|_: &mut Client| {})));
         }
-        col = col.child(div().flex().flex_col().gap_2().child(small_label("Sound")).child(crate::select::select(id, label_of(&current), options, cx)));
+        col = col.child(div().flex().flex_col().gap_2().child(small_label(tr("Sound"))).child(crate::select::select(id, label_of(&current), options, cx)));
     }
     col = col.child(
         div()
             .flex()
             .flex_col()
             .gap_2()
-            .child(div().flex().items_center().justify_between().child(small_label("Custom Sound File")).child(reset_button(
+            .child(div().flex().items_center().justify_between().child(small_label(tr("Custom Sound File"))).child(reset_button(
                 (id, 3),
-                "Reset to default sound".into(),
+                tr("Reset to default sound").into(),
                 stored.is_some(),
                 move |_| store(spec.file, serde_json::Value::Null),
                 cx,
@@ -120,7 +122,7 @@ pub fn row(id: &'static str, spec: &'static Spec, label: &'static str, descripti
             .child(
                 ui::button((id, 1usize), ui::Tone::Neutral, ui::Size::Small)
                     .w_full()
-                    .child(ui::lift(if uploaded { "Change File" } else { "Choose File" }))
+                    .child(ui::lift(if uploaded { tr("Change File") } else { tr("Choose File") }))
                     .on_release(cx.listener(move |_, _, _, cx| choose(spec, label, volume, cx))),
             )
             .when(uploaded, |d| {
@@ -133,7 +135,7 @@ pub fn row(id: &'static str, spec: &'static Spec, label: &'static str, descripti
                         .line_height(px(16.0))
                         .text_color(rgb(t::SUCCESS_11))
                         .child(icons::icon(icons::CHECK_REGULAR, 12.0, t::SUCCESS))
-                        .child(ui::lift("Custom sound file loaded")),
+                        .child(ui::lift(tr("Custom sound file loaded"))),
                 )
             }),
     );
@@ -148,11 +150,11 @@ fn choose(spec: &'static Spec, label: &'static str, volume: u32, cx: &mut Contex
         let _ = this.update(cx, |_, cx| {
             let size = std::fs::metadata(&path).map(|m| m.len()).unwrap_or(0);
             if size > MAX_FILE_BYTES {
-                notice("File Too Large", format!("Please choose a file smaller than 1MB. Your file: {:.2}MB", size as f64 / 1024.0 / 1024.0));
+                notice(tr("File Too Large"), format!("Please choose a file smaller than 1MB. Your file: {:.2}MB", size as f64 / 1024.0 / 1024.0));
                 return;
             }
             let Ok(bytes) = std::fs::read(&path) else {
-                notice("Error Saving Sound File", "Error saving sound file. Please try a smaller file.");
+                notice(tr("Error Saving Sound File"), tr("Error saving sound file. Please try a smaller file."));
                 return;
             };
             use base64::Engine as _;
@@ -166,7 +168,7 @@ fn choose(spec: &'static Spec, label: &'static str, volume: u32, cx: &mut Contex
             let url = format!("data:{mime};base64,{}", base64::engine::general_purpose::STANDARD.encode(&bytes));
             store(spec.file, serde_json::Value::String(url.clone()));
             crate::sounds::preview(spec, Some(&url), volume);
-            notice("Sound File Saved", format!("{label} sound file saved successfully"));
+            notice(tr("Sound File Saved"), trf!("{label} sound file saved successfully", label));
             cx.notify();
         });
     })

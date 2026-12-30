@@ -1,3 +1,4 @@
+use gryt_core::lang::tr;
 use gryt_core::bug_report as br;
 use serde_json::{json, Value};
 
@@ -43,7 +44,7 @@ pub fn form(store: Option<&dyn Storage>, command: &Value) -> Value {
     let lines: Vec<Value> = br::describe(&r).into_iter().map(|(label, value)| json!({ "label": label, "value": value })).collect();
     json!({
         "type": "report_form", "title": copy.title, "description": copy.description, "placeholder": copy.placeholder, "send": copy.send,
-        "privacy": br::privacy_line(false), "attached": br::SUMMARY_ATTACHED, "lines": lines, "max": br::MESSAGE_MAX,
+        "privacy": br::privacy_line(false), "attached": tr(br::SUMMARY_ATTACHED), "lines": lines, "max": br::MESSAGE_MAX,
         "sent_title": br::sent_title(r.kind), "sent_body": br::sent_body(r.kind),
     })
 }
@@ -61,7 +62,7 @@ pub fn send(store: Option<&dyn Storage>, events: &Events, command: &Value) {
         let post = gryt_core::http::post_with_headers(&url, 64 * 1024, &json, &headers);
         let error = match rt.block_on(async { tokio::time::timeout(std::time::Duration::from_millis(br::TIMEOUT_MS), post).await }) {
             Ok(Ok(r)) => br::explain(r.status, r.retry_after.as_deref(), now_ms()),
-            _ => Some(br::NETWORK_FAILED.to_string()),
+            _ => Some(tr(br::NETWORK_FAILED).to_string()),
         };
         push(&events, json!({ "type": "report_sent", "error": error }));
     });

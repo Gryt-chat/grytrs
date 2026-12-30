@@ -1,3 +1,4 @@
+use gryt_core::lang::{Msg, msg, tr};
 use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 
 use gpui::{div, prelude::*, px, AnimationExt, AnyElement, Context, MouseButton};
@@ -5,7 +6,7 @@ use gpui::{div, prelude::*, px, AnimationExt, AnyElement, Context, MouseButton};
 use crate::theme as t;
 use crate::Client;
 
-const TEXT: &str = "Direct messages open once you\u{2019}ve joined a server. That\u{2019}s where you\u{2019}ll meet people to talk to.";
+const TEXT: Msg = msg("Direct messages open once you\u{2019}ve joined a server. That\u{2019}s where you\u{2019}ll meet people to talk to.");
 
 static OPEN: AtomicBool = AtomicBool::new(false);
 
@@ -27,7 +28,7 @@ pub fn trigger(cx: &mut Context<Client>) -> AnyElement {
         .size(px(t::ICON_MD))
         .cursor_pointer()
         .role(gpui::Role::Button)
-        .aria_label("Direct messages")
+        .aria_label(tr("Direct messages"))
         .aria_expanded(is_open())
         .on_mouse_down(
             MouseButton::Left,
@@ -52,8 +53,8 @@ pub fn popover(cx: &mut Context<Client>) -> Option<AnyElement> {
             OPEN.store(false, Relaxed);
             cx.notify();
         }))
-        .child(crate::ui::popover_title("Direct messages"))
-        .child(crate::ui::popover_description(TEXT))
+        .child(crate::ui::popover_title(tr("Direct messages")))
+        .child(crate::ui::popover_description(tr(TEXT)))
         .with_animation("dms-later-in", spring, |d, v| d.opacity(v.clamp(0.0, 1.0)));
     Some(
         gpui::deferred(div().absolute().top(px(8.0)).left(gpui::relative(1.0)).pl(px(8.0)).child(card))

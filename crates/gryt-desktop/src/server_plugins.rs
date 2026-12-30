@@ -1,3 +1,4 @@
+use gryt_core::lang::tr;
 use crate::{icons, theme as t, ui, Client, Shared};
 use gpui::{div, prelude::*, px, AnyElement, Context};
 use crate::ui::Release;
@@ -18,7 +19,7 @@ pub fn modal(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
         div()
             .text_size(px(t::TEXT_SM))
             .text_color(rgb(t::MUTED))
-            .child(sp::NOTHING_NAMED)
+            .child(tr(sp::NOTHING_NAMED))
             .into_any_element()
     } else {
         div()
@@ -62,7 +63,7 @@ pub fn modal(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
                             )
                             .child(
                                 ui::icon_button("server-plugins-close", ui::Tone::Ghost, ui::Size::XSmall)
-                                    .aria_label("Close")
+                                    .aria_label(tr("Close"))
                                     .child(icons::icon(icons::X_REGULAR, 16.0, t::MUTED))
                                     .on_release(
                                         cx.listener(|this, _, _, cx| {
@@ -72,7 +73,7 @@ pub fn modal(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
                                     ),
                             ),
                     )
-                    .child(div().text_size(px(t::TEXT_SM)).text_color(rgb(t::MUTED)).child(sp::INTRO))
+                    .child(div().text_size(px(t::TEXT_SM)).text_color(rgb(t::MUTED)).child(tr(sp::INTRO)))
                     .children((!missing.is_empty()).then(|| {
                         ui::surface(false).child(
                             div()
@@ -80,7 +81,7 @@ pub fn modal(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
                                 .flex_col()
                                 .gap_1()
                                 .child(bold_sm(sp::missing_heading(missing.len())))
-                                .child(muted_xs(sp::MISSING_BODY)),
+                                .child(muted_xs(tr(sp::MISSING_BODY))),
                         )
                     }))
                     .child(list)),
@@ -108,7 +109,7 @@ fn card(ix: usize, p: &sp::Announced, missing: bool, cx: &mut Context<Client>) -
         heading.push_str(&format!(" by {a}"));
     }
     if missing {
-        heading.push_str(sp::NOT_INSTALLED);
+        heading.push_str(tr(sp::NOT_INSTALLED));
     }
     let heading = gpui::StyledText::new(heading.clone())
         .with_highlights(vec![
@@ -141,8 +142,8 @@ fn card(ix: usize, p: &sp::Announced, missing: bool, cx: &mut Context<Client>) -
                         .text_color(rgb(t::MUTED))
                         .children(sp::describe_capabilities(&p.capabilities).into_iter().map(|l| div().child(l))),
                 )
-                .children(p.capabilities.is_empty().then(|| muted_xs(sp::ASKED_NOTHING)))
-                .children((missing && homepage.is_none()).then(|| muted_xs(sp::NO_ADDRESS)))
+                .children(p.capabilities.is_empty().then(|| muted_xs(tr(sp::ASKED_NOTHING))))
+                .children((missing && homepage.is_none()).then(|| muted_xs(tr(sp::NO_ADDRESS))))
                 .children(homepage.map(|href| {
                     div()
                         .id(("plugin-link", ix))
@@ -189,7 +190,7 @@ pub fn panels(view: &Shared) -> impl Iterator<Item = AnyElement> + '_ {
                     .py_1()
                     .text_size(px(t::TEXT_XS))
                     .text_color(rgb(t::MUTED))
-                    .child(sp::NOTHING_TO_SHOW)
+                    .child(tr(sp::NOTHING_TO_SHOW))
             } else {
                 div().flex().flex_col().gap_1().children(panel.rows.iter().map(|r| {
                     div()

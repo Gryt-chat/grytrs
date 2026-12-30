@@ -1,3 +1,5 @@
+use crate::trf;
+
 pub fn phrase_matches(typed: &str, phrase: Option<&str>) -> bool {
     match phrase.map(str::trim) {
         None | Some("") => true,
@@ -6,7 +8,7 @@ pub fn phrase_matches(typed: &str, phrase: Option<&str>) -> bool {
 }
 
 pub fn default_label(phrase: &str) -> String {
-    format!("Type {phrase} to confirm")
+    trf!("Type {phrase} to confirm", phrase)
 }
 
 #[cfg(test)]

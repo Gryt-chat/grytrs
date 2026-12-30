@@ -1,3 +1,5 @@
+use crate::lang::tr;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Stop {
     Hidden,
@@ -99,12 +101,12 @@ pub struct Mark {
 }
 
 pub fn stop_marks(room: i64) -> Vec<Mark> {
-    let mut out = vec![Mark { stop: Stop::Hidden, x: 0, label: "Hidden" }];
+    let mut out = vec![Mark { stop: Stop::Hidden, x: 0, label: tr("Hidden") }];
     if let Some((one, two)) = presets(room) {
-        out.push(Mark { stop: Stop::At(one), x: one, label: "Preset 1" });
-        out.push(Mark { stop: Stop::Preset2, x: two, label: "Preset 2" });
+        out.push(Mark { stop: Stop::At(one), x: one, label: tr("Preset 1") });
+        out.push(Mark { stop: Stop::Preset2, x: two, label: tr("Preset 2") });
     }
-    out.push(Mark { stop: Stop::Full, x: room, label: "Full" });
+    out.push(Mark { stop: Stop::Full, x: room, label: tr("Full") });
     out
 }
 

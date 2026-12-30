@@ -1,3 +1,4 @@
+use gryt_core::lang::tr;
 use std::rc::Rc;
 
 use gpui::{div, prelude::*, px, AnyElement, Context, Entity};
@@ -147,10 +148,10 @@ impl Client {
             let (text, tone) = match sent {
                 Ok(r) if (200..300).contains(&r.status) => {
                     let _ = commands.send(gryt_core::session::Command::GetServerSettings);
-                    (so::ICON_CLEARED.to_string(), toasts::Tone::Good)
+                    (tr(so::ICON_CLEARED).to_string(), toasts::Tone::Good)
                 }
                 Ok(r) => (so::response_error(r.status, &String::from_utf8_lossy(&r.body)), toasts::Tone::Bad),
-                Err(_) => (so::CLEAR_FAILED.to_string(), toasts::Tone::Bad),
+                Err(_) => (tr(so::CLEAR_FAILED).to_string(), toasts::Tone::Bad),
             };
             let mut st = shared.lock().expect("ui state");
             st.overview.clearing_icon = false;
@@ -183,9 +184,9 @@ impl Client {
             let can_edit = st.permissions.iter().any(|p| p == so::NEEDS);
             let refused = so::refusal(!st.failed, !st.token.is_empty(), can_edit).or_else(|| {
                 if size > so::MAX_ICON_BYTES {
-                    Some(so::ICON_TOO_LARGE)
+                    Some(tr(so::ICON_TOO_LARGE))
                 } else if mime == "application/octet-stream" {
-                    Some(so::ICON_FORMAT)
+                    Some(tr(so::ICON_FORMAT))
                 } else {
                     None
                 }
@@ -211,10 +212,10 @@ impl Client {
             let (text, tone) = match sent {
                 Some(r) if (200..300).contains(&r.status) => {
                     let _ = commands.send(gryt_core::session::Command::GetServerSettings);
-                    (so::ICON_UPDATED.to_string(), toasts::Tone::Good)
+                    (tr(so::ICON_UPDATED).to_string(), toasts::Tone::Good)
                 }
                 Some(r) => (so::response_error(r.status, &String::from_utf8_lossy(&r.body)), toasts::Tone::Bad),
-                None => (so::UPLOAD_FAILED.to_string(), toasts::Tone::Bad),
+                None => (tr(so::UPLOAD_FAILED).to_string(), toasts::Tone::Bad),
             };
             let mut st = shared.lock().expect("ui state");
             st.overview.uploading_icon = false;
@@ -277,46 +278,46 @@ pub fn tab(view: &Shared, fields: &Fields, only: &str, cx: &mut Context<Client>)
     if let Some((checked, video)) = s.media.filter(|_| shows("uploads")) {
         page = page.child(
             div().relative().child(
-                section(so::UPLOADS)
-                    .child(note(if checked { so::UPLOADS_SANDBOXED } else { so::UPLOADS_BARE }, t::TEXT))
+                section(tr(so::UPLOADS))
+                    .child(note(if checked { tr(so::UPLOADS_SANDBOXED) } else { tr(so::UPLOADS_BARE) }, t::TEXT))
                     .child(switch_row(
                         "ov-video",
                         so::video_switch(video, s.video_profiles),
-                        so::VIDEO_SWITCH,
+                        tr(so::VIDEO_SWITCH),
                         can_edit && video,
                         cx,
                     ))
-                    .child(note(if video { so::VIDEO_YES } else { so::VIDEO_NO }, t::MUTED)),
+                    .child(note(if video { tr(so::VIDEO_YES) } else { tr(so::VIDEO_NO) }, t::MUTED)),
             ).child(crate::tour::anchor("server-uploads")),
         );
     }
 
     if let Some(on) = s.external_emojis.filter(|_| shows("uploads")) {
         page = page.child(
-            section(so::EXTERNAL_EMOJI)
-                .child(switch_row("ov-emoji", on, so::EXTERNAL_EMOJI_SWITCH, can_edit, cx))
-                .child(note(so::EXTERNAL_EMOJI_NOTE, t::MUTED))
-                .children(s.keep_emojis.map(|keep| switch_row("ov-keep-emoji", keep, so::KEEP_EMOJI_SWITCH, can_edit, cx)))
-                .children(s.keep_emojis.map(|_| note(so::KEEP_EMOJI_NOTE, t::MUTED))),
+            section(tr(so::EXTERNAL_EMOJI))
+                .child(switch_row("ov-emoji", on, tr(so::EXTERNAL_EMOJI_SWITCH), can_edit, cx))
+                .child(note(tr(so::EXTERNAL_EMOJI_NOTE), t::MUTED))
+                .children(s.keep_emojis.map(|keep| switch_row("ov-keep-emoji", keep, tr(so::KEEP_EMOJI_SWITCH), can_edit, cx)))
+                .children(s.keep_emojis.map(|_| note(tr(so::KEEP_EMOJI_NOTE), t::MUTED))),
         );
     }
 
     if shows("uploads") {
         page = page
             .child(
-                div().relative().children(s.media.is_none().then(|| crate::tour::anchor("server-uploads"))).child(section(so::LIMITS)
-                    .child(div().w_full().text_size(px(t::TEXT_SM)).line_height(px(20.0)).child(so::LIMITS_NOTE))
-                    .child(field(so::AVATAR_MAX, &fields.avatar, &s.avatar_max_mb, "e.g. 5", can_edit, 40.0))
-                    .child(field(so::UPLOAD_MAX, &fields.upload, &s.upload_max_mb, "e.g. 25", can_edit, 40.0))
-                    .child(field(so::EMOJI_MAX, &fields.emoji, &s.emoji_max_mb, "e.g. 5", can_edit, 40.0))),
+                div().relative().children(s.media.is_none().then(|| crate::tour::anchor("server-uploads"))).child(section(tr(so::LIMITS))
+                    .child(div().w_full().text_size(px(t::TEXT_SM)).line_height(px(20.0)).child(tr(so::LIMITS_NOTE)))
+                    .child(field(tr(so::AVATAR_MAX), &fields.avatar, &s.avatar_max_mb, "e.g. 5", can_edit, 40.0))
+                    .child(field(tr(so::UPLOAD_MAX), &fields.upload, &s.upload_max_mb, "e.g. 25", can_edit, 40.0))
+                    .child(field(tr(so::EMOJI_MAX), &fields.emoji, &s.emoji_max_mb, "e.g. 5", can_edit, 40.0))),
             );
     }
     if shows("chat") {
         if let Some(on) = s.link_history {
             page = page.child(
-                section(so::LINK_HISTORY)
-                    .child(switch_row("ov-link", on, so::LINK_HISTORY_SWITCH, can_edit, cx))
-                    .child(note(so::LINK_HISTORY_NOTE, t::MUTED)),
+                section(tr(so::LINK_HISTORY))
+                    .child(switch_row("ov-link", on, tr(so::LINK_HISTORY_SWITCH), can_edit, cx))
+                    .child(note(tr(so::LINK_HISTORY_NOTE), t::MUTED)),
             );
         }
         let cell = || div().flex_1().flex_basis(px(180.0)).min_w_0();
@@ -334,12 +335,12 @@ pub fn tab(view: &Shared, fields: &Fields, only: &str, cx: &mut Context<Client>)
                     let styles = options("censor", so::CENSOR_STYLES.iter().map(|c| (c.label().to_string(), c.as_str().to_string(), *c == s.censor)));
                     pickers = pickers.child(cell().child(picker("ov-censor", s.censor.label(), styles, can_edit, f32::MAX, cx)));
                 }
-                section(so::PROFANITY).child(note(so::PROFANITY_NOTE, t::TEXT)).child(pickers)
+                section(tr(so::PROFANITY)).child(note(tr(so::PROFANITY_NOTE), t::TEXT)).child(pickers)
             })
             .child({
-                let mut spam = section(so::SPAM)
-                    .child(note(so::SPAM_NOTE, t::TEXT))
-                    .child(switch_row("ov-spam", s.spam_filter, so::SPAM_SWITCH, can_edit, cx));
+                let mut spam = section(tr(so::SPAM))
+                    .child(note(tr(so::SPAM_NOTE), t::TEXT))
+                    .child(switch_row("ov-spam", s.spam_filter, tr(so::SPAM_SWITCH), can_edit, cx));
                 if s.spam_filter {
                     spam = spam.child(picker(
                         "ov-sensitivity",
@@ -353,8 +354,8 @@ pub fn tab(view: &Shared, fields: &Fields, only: &str, cx: &mut Context<Client>)
                 spam
             })
             .child(
-                section(so::SYSTEM_CHANNEL)
-                    .child(note(so::SYSTEM_CHANNEL_NOTE, t::TEXT))
+                section(tr(so::SYSTEM_CHANNEL))
+                    .child(note(tr(so::SYSTEM_CHANNEL_NOTE), t::TEXT))
                     .child(picker(
                         "ov-system",
                         &system_channel_label(view),
@@ -368,8 +369,8 @@ pub fn tab(view: &Shared, fields: &Fields, only: &str, cx: &mut Context<Client>)
     if shows("joining") {
         page = page
             .child({
-                let mut join = section(so::WHO_CAN_JOIN)
-                    .child(note(so::WHO_CAN_JOIN_NOTE, t::TEXT))
+                let mut join = section(tr(so::WHO_CAN_JOIN))
+                    .child(note(tr(so::WHO_CAN_JOIN_NOTE), t::TEXT))
                     .child(picker(
                         "ov-join",
                         s.join.label(),
@@ -379,22 +380,22 @@ pub fn tab(view: &Shared, fields: &Fields, only: &str, cx: &mut Context<Client>)
                         cx,
                     ));
                 if so::shows_requests_note(s.join) {
-                    join = join.child(note(so::REQUESTS_NOTE, t::TEXT));
+                    join = join.child(note(tr(so::REQUESTS_NOTE), t::TEXT));
                 }
                 div().relative().child(join).child(crate::tour::anchor("server-join"))
             })
             .child(
-                section(so::LAN)
-                    .child(note(so::LAN_NOTE, t::TEXT))
-                    .child(switch_row("ov-lan", s.lan_open, so::LAN_SWITCH, can_edit, cx)),
+                section(tr(so::LAN))
+                    .child(note(tr(so::LAN_NOTE), t::TEXT))
+                    .child(switch_row("ov-lan", s.lan_open, tr(so::LAN_SWITCH), can_edit, cx)),
             )
             .child(
-                section(so::DISCOVERABILITY)
-                    .child(note(so::DISCOVERABILITY_NOTE, t::TEXT))
+                section(tr(so::DISCOVERABILITY))
+                    .child(note(tr(so::DISCOVERABILITY_NOTE), t::TEXT))
                     .child(switch_row(
                         "ov-discoverable",
                         s.discoverable,
-                        so::DISCOVERABILITY_SWITCH,
+                        tr(so::DISCOVERABILITY_SWITCH),
                         can_edit,
                         cx,
                     )),
@@ -407,7 +408,7 @@ pub fn tab(view: &Shared, fields: &Fields, only: &str, cx: &mut Context<Client>)
                 .flex()
                 .justify_end()
                 .text_size(px(t::TEXT_SM))
-                .child(so::SAVING),
+                .child(tr(so::SAVING)),
         );
     }
     page.into_any_element()
@@ -415,20 +416,20 @@ pub fn tab(view: &Shared, fields: &Fields, only: &str, cx: &mut Context<Client>)
 
 fn system_channel_label(view: &Shared) -> String {
     match crate::server_details::shown(view).system_channel.as_deref() {
-        None => so::SYSTEM_CHANNEL_AUTO_LABEL.to_string(),
+        None => tr(so::SYSTEM_CHANNEL_AUTO_LABEL).to_string(),
         Some(id) => view
             .channels
             .iter()
             .find(|c| c.id == id)
             .map(|c| format!("#{}", c.name))
-            .unwrap_or_else(|| so::SYSTEM_CHANNEL_AUTO_LABEL.to_string()),
+            .unwrap_or_else(|| tr(so::SYSTEM_CHANNEL_AUTO_LABEL).to_string()),
     }
 }
 
 fn system_channels(view: &Shared) -> Vec<(String, String, bool)> {
     let shown = crate::server_details::shown(view);
     let on = shown.system_channel.as_deref();
-    std::iter::once((so::SYSTEM_CHANNEL_AUTO_LABEL.to_string(), so::SYSTEM_CHANNEL_AUTO.to_string(), on.is_none()))
+    std::iter::once((tr(so::SYSTEM_CHANNEL_AUTO_LABEL).to_string(), so::SYSTEM_CHANNEL_AUTO.to_string(), on.is_none()))
         .chain(
             view.channels
                 .iter()
@@ -626,8 +627,8 @@ pub fn icon_face(view: &Shared, s: &crate::Overview, can_edit: bool, size: f32, 
         .child(avatar.tooltip(ui::tip(so::icon_hint(s.uploading_icon, s.clearing_icon, can_edit))))
         .children((can_edit && s.has_icon).then(|| {
             ui::button("ov-icon-clear", ui::Tone::Danger, ui::Size::Small)
-                .aria_label(so::CLEAR_ICON)
-                .child(ui::lift("Remove"))
+                .aria_label(tr(so::CLEAR_ICON))
+                .child(ui::lift(tr("Remove")))
                 .on_release(cx.listener(|this, _, _, cx| {
                     this.remove_server_picture(crate::server_pictures::Which::Icon);
                     cx.notify();
@@ -648,7 +649,7 @@ pub fn clear_icon_confirm(view: &Shared, cx: &mut Context<Client>) -> Option<Any
         this.shared.lock().expect("ui state").overview.confirm_clear_icon = false;
         cx.notify();
     });
-    let mut c = crate::confirm_dialog::Confirm::new("clear-icon-confirm", so::CLEAR_ICON_TITLE, so::CLEAR_ICON, Box::new(yes), Box::new(no));
-    c.description = Some(so::CLEAR_ICON_NOTE.into_any_element());
+    let mut c = crate::confirm_dialog::Confirm::new("clear-icon-confirm", tr(so::CLEAR_ICON_TITLE), tr(so::CLEAR_ICON), Box::new(yes), Box::new(no));
+    c.description = Some(tr(so::CLEAR_ICON_NOTE).into_any_element());
     Some(crate::confirm_dialog::confirm(c))
 }

@@ -1,3 +1,4 @@
+use gryt_core::lang::tr;
 use std::rc::Rc;
 
 use gpui::{div, prelude::*, px, AnyElement, Context};
@@ -50,7 +51,7 @@ pub fn tab(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
     }
     let Some(o) = view.storage.as_ref() else {
         return match &view.storage_ui.failed {
-            Some(why) => muted(if why == sg::TIMEOUT { sg::TOO_OLD } else { why.as_str() }.to_string()).py_6().into_any_element(),
+            Some(why) => muted(if why == tr(sg::TIMEOUT) { tr(sg::TOO_OLD) } else { why.as_str() }.to_string()).py_6().into_any_element(),
             None => div().flex().justify_center().py_10().child(ui::spinner("storage-loading", 18.0)).into_any_element(),
         };
     };
@@ -59,7 +60,7 @@ pub fn tab(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
     let used = section(true)
         .gap_4()
         .pb_6()
-        .child(label(sg::SPACE_USED))
+        .child(label(tr(sg::SPACE_USED)))
         .child(
             div()
                 .flex()
@@ -75,7 +76,7 @@ pub fn tab(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
                         .child(div().text_size(px(26.0)).font_family(t::font_body_bold()).font_weight(gpui::FontWeight::BOLD).child(size(o.used)))
                         .children(o.limit.map(|l| muted(format!("of {}", size(l))))),
                 )
-                .child(ui::button("storage-free", ui::Tone::Primary, ui::Size::Small).child(sg::FREE_UP).on_release(
+                .child(ui::button("storage-free", ui::Tone::Primary, ui::Size::Small).child(tr(sg::FREE_UP)).on_release(
                     cx.listener(|this, _, _, cx| {
                         this.open_free_up();
                         cx.notify();
@@ -96,8 +97,8 @@ pub fn tab(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
 
     let channels = section(false)
         .py_5()
-        .child(div().pb_2().child(label(sg::BIGGEST_CHANNELS)))
-        .when(o.channels.is_empty(), |d| d.child(muted(sg::NO_FILES)))
+        .child(div().pb_2().child(label(tr(sg::BIGGEST_CHANNELS))))
+        .when(o.channels.is_empty(), |d| d.child(muted(tr(sg::NO_FILES))))
         .children(o.channels.iter().map(|c| {
             div()
                 .flex()
@@ -109,7 +110,7 @@ pub fn tab(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
                 .child(div().w(px(72.0)).text_right().font_family(t::font_mono()).text_size(px(t::TEXT_XS)).child(size(c.bytes)))
                 .child({
                     let (id, label) = (c.conversation_id.clone(), sg::channel_label(c));
-                    ui::button(gpui::SharedString::from(format!("storage-review-{id}")), ui::Tone::Neutral, ui::Size::XSmall).child(sg::REVIEW).on_release(
+                    ui::button(gpui::SharedString::from(format!("storage-review-{id}")), ui::Tone::Neutral, ui::Size::XSmall).child(tr(sg::REVIEW)).on_release(
                         cx.listener(move |this, _, _, cx| {
                             this.open_files(Some(id.clone()), Some(label.clone()), cx);
                             cx.notify();
@@ -120,14 +121,14 @@ pub fn tab(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
 
     let files = section(false)
         .child(
-            div().flex().items_center().justify_between().pb_2().child(label(sg::BIGGEST_FILES)).child(
+            div().flex().items_center().justify_between().pb_2().child(label(tr(sg::BIGGEST_FILES))).child(
                 div()
                     .id("storage-see-all")
                     .cursor_pointer()
                     .text_size(px(13.0))
                     .text_color(rgb(t::ACCENT_11))
                     .underline()
-                    .child(sg::SEE_ALL)
+                    .child(tr(sg::SEE_ALL))
                     .on_release(cx.listener(|this, _, _, cx| {
                         this.open_files(None, None, cx);
                         cx.notify();
@@ -174,7 +175,7 @@ pub fn free_dialog(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement
         .map(|&(l, b)| (l.to_string(), free.bytes == b, Rc::new(move |c: &mut Client| c.free_up_choose(|f| f.bytes = b)) as Pick))
         .collect();
     let mut places: Vec<(String, bool, Pick)> =
-        vec![(sg::ALL_CHANNELS.into(), free.conversation.is_none(), Rc::new(|c: &mut Client| c.free_up_choose(|f| f.conversation = None)))];
+        vec![(tr(sg::ALL_CHANNELS).into(), free.conversation.is_none(), Rc::new(|c: &mut Client| c.free_up_choose(|f| f.conversation = None)))];
     for ch in o.channels.iter().filter(|c| c.channel_name.is_some()) {
         let id = ch.conversation_id.clone();
         let on = free.conversation.as_deref() == Some(id.as_str());
@@ -195,9 +196,9 @@ pub fn free_dialog(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement
     let fields = div()
         .flex()
         .flex_col()
-        .child(row(sg::OLDER_THAN, pick("storage-age", ages, cx)))
-        .child(row(sg::BIGGER_THAN, pick("storage-size", sizes, cx)))
-        .child(row(sg::IN, pick("storage-where", places, cx)));
+        .child(row(tr(sg::OLDER_THAN), pick("storage-age", ages, cx)))
+        .child(row(tr(sg::BIGGER_THAN), pick("storage-size", sizes, cx)))
+        .child(row(tr(sg::IN), pick("storage-where", places, cx)));
     let count = free.count;
     let summary = div()
         .mt_4()
@@ -218,12 +219,12 @@ pub fn free_dialog(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement
                         .text_size(px(t::TEXT_SM))
                         .font_family(t::font_body_semibold())
                         .font_weight(gpui::FontWeight::SEMIBOLD)
-                        .child(count.map_or_else(|| sg::COUNTING.to_string(), |c| format!("{} files", c.count))),
+                        .child(count.map_or_else(|| tr(sg::COUNTING).to_string(), |c| format!("{} files", c.count))),
                 )
                 .children(count.map(|c| div().font_family(t::font_mono()).text_size(px(13.0)).child(size(c.bytes)))),
         )
         .children(count.map(|c| div().text_size(px(t::TEXT_XS)).text_color(rgb(t::MUTED)).child(sg::after_line(o.used, c.bytes))))
-        .child(div().text_size(px(t::TEXT_XS)).text_color(rgb(t::MUTED)).child(sg::GONE_FOR_EVERYONE));
+        .child(div().text_size(px(t::TEXT_XS)).text_color(rgb(t::MUTED)).child(tr(sg::GONE_FOR_EVERYONE)));
 
     let yes = cx.listener(|this, _, _, cx| {
         this.free_up_confirm();
@@ -233,8 +234,8 @@ pub fn free_dialog(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement
         this.shared.lock().expect("ui state").storage_ui.free = None;
         cx.notify();
     });
-    let mut c = crate::confirm_dialog::Confirm::new("storage-free-dialog", sg::FREE_UP, sg::delete_label(count.map(|c| c.count)), Box::new(yes), Box::new(no));
-    c.description = Some(div().child(sg::FREE_DESCRIPTION).into_any_element());
+    let mut c = crate::confirm_dialog::Confirm::new("storage-free-dialog", tr(sg::FREE_UP), sg::delete_label(count.map(|c| c.count)), Box::new(yes), Box::new(no));
+    c.description = Some(div().child(tr(sg::FREE_DESCRIPTION)).into_any_element());
     c.children.push(fields.into_any_element());
     c.children.push(summary.into_any_element());
     Some(crate::confirm_dialog::confirm(c))
@@ -274,7 +275,7 @@ impl Client {
             let _ = this.update(cx, |c, cx| {
                 let mut st = c.shared.lock().expect("ui state");
                 if st.storage.is_none() && st.storage_ui.failed.is_none() {
-                    st.storage_ui.failed = Some(sg::TIMEOUT.into());
+                    st.storage_ui.failed = Some(tr(sg::TIMEOUT).into());
                     cx.notify();
                 }
             });
@@ -326,8 +327,8 @@ impl Client {
         let mut st = self.shared.lock().expect("ui state");
         let Some(f) = st.storage_ui.free.clone() else { return };
         let refusal = match f.count {
-            None => Some(sg::STILL_COUNTING),
-            Some(c) if c.count == 0 => Some(sg::NONE_MATCH),
+            None => Some(tr(sg::STILL_COUNTING)),
+            Some(c) if c.count == 0 => Some(tr(sg::NONE_MATCH)),
             Some(_) => None,
         };
         if let Some(why) = refusal {

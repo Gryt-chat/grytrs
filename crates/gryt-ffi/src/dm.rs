@@ -1,3 +1,4 @@
+use gryt_core::lang::tr;
 use gryt_core::contact_prefs::{Prefs, Rule};
 use gryt_core::dm_archive::{self, Content, Read};
 use gryt_core::mls_driver::Wire;
@@ -88,7 +89,7 @@ pub fn spawn(rt: &tokio::runtime::Runtime, seed: [u8; 32], nickname: String, sto
 fn last_line(m: &dm_archive::Archived, me: &str) -> String {
     let files = m.attachments.as_ref().is_some_and(|a| !a.is_empty());
     let voice = m.text.trim().is_empty() && m.attachments.iter().flatten().any(|(_, f)| f["voice"].is_object());
-    gryt_core::dm_rows::one_to_one_preview(&m.sender_id, if voice { gryt_core::voice_note::LINE } else { &m.text }, files, Some(me))
+    gryt_core::dm_rows::one_to_one_preview(&m.sender_id, if voice { tr(gryt_core::voice_note::LINE) } else { &m.text }, files, Some(me))
 }
 
 fn notice_for(store: &dyn Storage, st: &ServerState, host: &str, e: &DmEvent) -> Option<crate::inbox::Notice> {

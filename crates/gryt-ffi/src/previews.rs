@@ -1,3 +1,4 @@
+use gryt_core::lang::tr;
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex, OnceLock};
 
@@ -60,7 +61,7 @@ pub fn card(url: &str, p: &Preview) -> Option<Value> {
         _ => 16.0 / 9.0,
     };
     let player = gryt_core::embeds::player(url, false, false);
-    let ask = player.as_ref().and_then(|_| asks_first(embed_type(url), url, "")).map(|p| json!({ "name": p.name, "host": p.host, "line": loads_from(&p.host), "load": LOAD, "always": always_load(&p.host) }));
+    let ask = player.as_ref().and_then(|_| asks_first(embed_type(url), url, "")).map(|p| json!({ "name": p.name, "host": p.host, "line": loads_from(&p.host), "load": tr(LOAD), "always": always_load(&p.host) }));
     Some(json!({
         "site": provider.map(|p| p.label.to_string()).or_else(|| p.site_name.clone().filter(|s| !s.is_empty())).unwrap_or_else(|| links::hostname_of(url)),
         "title": title,
