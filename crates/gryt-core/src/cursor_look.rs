@@ -1,0 +1,104 @@
+use serde_json::{Value, json};
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Shape {
+    #[default]
+    Arrow,
+    Kite,
+    Dot,
+    Star,
+}
+
+pub const SHAPES: [(Shape, &str); 4] = [(Shape::Arrow, "Arrow"), (Shape::Kite, "Kite"), (Shape::Dot, "Dot"), (Shape::Star, "Star")];
+pub const SIZES: [&str; 3] = ["Small", "Medium", "Large"];
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct CursorLook {
+    pub color: Option<[u8; 3]>,
+    pub shape: Shape,
+    pub size: u8,
+    pub named: bool,
+}
+
+impl Default for CursorLook {
+    fn default() -> Self {
+        CursorLook { color: None, shape: Shape::Arrow, size: 1, named: true }
+    }
+}
+
+impl CursorLook {
+    pub fn to_bytes(self) -> Vec<u8> {
+        if self == Self::default() {
+            return vec![];
+        }
+        let [r, g, b] = self.color.unwrap_or_default();
+        vec![u8::from(self.color.is_some()) | u8::from(!self.named) << 1, self.shape as u8 | self.size << 4, r, g, b]
+    }
+
+    pub fn from_bytes(b: &[u8]) -> CursorLook {
+        let [flags, kind, red, green, blue] = *b else { return Self::default() };
+        CursorLook {
+            color: (flags & 1 != 0).then_some([red, green, blue]),
+            shape: SHAPES.get(usize::from(kind & 15)).map_or(Shape::Arrow, |s| s.0),
+            size: (kind >> 4).min(SIZES.len() as u8 - 1),
+            named: flags & 2 == 0,
+        }
+    }
+
+    pub fn to_json(self) -> Value {
+        json!({ "color": self.color.map(hex), "shape": SHAPES[self.shape as usize].1, "size": self.size, "named": self.named })
+    }
+
+    pub fn from_json(v: &Value) -> CursorLook {
+        let plain = Self::default();
+        CursorLook {
+            color: v["color"].as_str().and_then(rgb),
+            shape: SHAPES.iter().find(|s| v["shape"] == s.1).map_or(plain.shape, |s| s.0),
+            size: v["size"].as_u64().map_or(plain.size, |s| s.min(SIZES.len() as u64 - 1) as u8),
+            named: v["named"].as_bool().unwrap_or(plain.named),
+        }
+    }
+}
+
+pub fn rgb(hex: &str) -> Option<[u8; 3]> {
+    let digits = hex.trim().trim_start_matches('#');
+    let n = u32::from_str_radix(digits, 16).ok().filter(|_| digits.len() == 6)?;
+    Some([(n >> 16) as u8, (n >> 8) as u8, n as u8])
+}
+
+pub fn hex([r, g, b]: [u8; 3]) -> String {
+    format!("#{r:02x}{g:02x}{b:02x}")
+}
+
+pub fn dark_ink(color: [u8; 3]) -> bool {
+    let [r, g, b] = color.map(|c| (f32::from(c) / 255.0).powf(2.2));
+    0.2126 * r + 0.7152 * g + 0.0722 * b > 0.36
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_look_reads_back_from_the_wire_and_the_store() {
+        let look = CursorLook { color: rgb("#df6862"), shape: Shape::Star, size: 2, named: false };
+        for l in [look, CursorLook::default(), CursorLook { color: Some([0; 3]), ..look }] {
+            assert_eq!(CursorLook::from_bytes(&l.to_bytes()), l);
+            assert_eq!(CursorLook::from_json(&l.to_json()), l);
+        }
+        assert!(CursorLook::default().to_bytes().is_empty());
+    }
+
+    #[test]
+    fn a_strange_look_is_still_drawable() {
+        let odd = CursorLook::from_bytes(&[255; 5]);
+        assert_eq!((odd.shape, odd.size), (Shape::Arrow, 2));
+        assert_eq!(CursorLook::from_bytes(&[1, 2]), CursorLook::default());
+        assert_eq!(CursorLook::from_json(&Value::Null), CursorLook::default());
+    }
+
+    #[test]
+    fn names_stay_readable_on_any_color() {
+        assert!(dark_ink([255, 230, 90]) && !dark_ink([90, 60, 200]));
+    }
+}

@@ -3174,6 +3174,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "gryt-browser"
+version = "0.1.0"
+dependencies = [
+ "base64 0.22.1",
+ "futures-util",
+ "gryt-core",
+ "libc",
+ "serde_json",
+ "tokio",
+ "tokio-tungstenite",
+]
+
+[[package]]
 name = "gryt-cli"
 version = "0.1.0"
 dependencies = [

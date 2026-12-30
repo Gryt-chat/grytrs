@@ -154,7 +154,7 @@ pub async fn verify(state: &State, conn: &Conn, p: &Value) {
                 return refuse(conn, refusal);
             }
         }
-    } else if !state.cfg.identity_tiers.contains(&proved.cert.tier.as_str()) {
+    } else if !state.cfg.is_browser(&gryt_user_id) && !state.cfg.identity_tiers.contains(&proved.cert.tier.as_str()) {
         eprintln!("Join refused for {}: tier \"{}\" not accepted", proved.cert.gryt_user_id, proved.cert.tier.as_str());
         return refuse(conn, json!({ "error": "identity_tier_refused", "tier": proved.cert.tier.as_str(), "message": "This server requires a Gryt account to join." }));
     }
@@ -187,7 +187,7 @@ pub async fn verify(state: &State, conn: &Conn, p: &Value) {
                 announce_merge(state, m);
             }
             let me = state.clients.lock().unwrap().get(&conn.id).map(|c| (c.nickname.clone().unwrap_or_default(), c.server_user_id.clone().unwrap_or_default()));
-            if let Some((nickname, sid)) = me.filter(|_| newcomer.get()) {
+            if let Some((nickname, sid)) = me.filter(|_| newcomer.get() && !state.clients.lock().unwrap().get(&conn.id).is_some_and(|c| c.browser)) {
                 crate::system_messages::post(state, &crate::system_messages::joined(&nickname, &sid));
             }
             let sid = state.clients.lock().unwrap().get(&conn.id).and_then(|c| c.server_user_id.clone());
@@ -273,7 +273,9 @@ fn admit(state: &State, conn: &Conn, db: &Connection, proved: &Proved, nickname:
         r["canReapply"] = true.into();
         refuse(conn, r);
     };
-    let gate = !active && !bot;
+    // The server holds this key itself, so its browser needs no invite, and it can never become the owner.
+    let browser = state.cfg.is_browser(gryt_user_id);
+    let gate = !active && !bot && !browser;
     if gate && let Some(wait) = cooldowns.lock().unwrap().locked(&key, &conn.ip, now) {
         too_many(Some(wait));
         return Ok(false);
@@ -347,13 +349,13 @@ fn admit(state: &State, conn: &Conn, db: &Connection, proved: &Proved, nickname:
         None => members::create_server_config_if_not_exists(db, now)?,
     };
     let user = members::upsert_user(db, gryt_user_id, js::trim(nickname), used_invite, now)?;
-    if !active {
+    if !active && !browser {
         crate::plugins::emit("member:joined", json!({ "userId": user.server_user_id, "nickname": user.nickname, "inviteCode": used_invite, "at": crate::time::iso_now() }));
     }
     let owner = claimed_owner.unwrap_or_else(|| cfg.owner_gryt_user_id.clone());
     let is_owner = owner.as_deref() == Some(gryt_user_id);
     let setup_required = is_owner && !cfg.is_configured;
-    if !bot && let Err(e) = ensure_role(db, &user, &cfg, is_owner, used_invite, now) {
+    if !bot && !browser && let Err(e) = ensure_role(db, &user, &cfg, is_owner, used_invite, now) {
         eprintln!("Failed to ensure role row: {e}");
     }
     let host = conn.host.as_deref().filter(|h| !h.is_empty()).unwrap_or("unknown");
@@ -373,6 +375,7 @@ fn admit(state: &State, conn: &Conn, db: &Connection, proved: &Proved, nickname:
     state.clients.lock().unwrap().insert(
         conn.id.clone(),
         Client {
+            browser,
             gryt_user_id: Some(user.gryt_user_id.clone()),
             server_user_id: Some(user.server_user_id.clone()),
             nickname: Some(user.nickname.clone()),

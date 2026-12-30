@@ -145,6 +145,12 @@ pub fn send(head: Header, data: Vec<u8>) {
     }
 }
 
+pub fn request(b: Vec<u8>) {
+    if let Some(tx) = OUTBOX.lock().unwrap().as_ref() {
+        let _ = tx.send(Out::Request(b));
+    }
+}
+
 pub fn set_senders(senders: HashMap<u64, String>) {
     let old = SENDERS.lock().unwrap().replace(senders.clone()).unwrap_or_default();
     if let Some(tx) = OUTBOX.lock().unwrap().as_ref() {
@@ -165,7 +171,7 @@ pub fn sender_of(user: &str) -> Option<u32> {
     SENDERS.lock().unwrap().as_ref()?.iter().find(|(_, u)| u.as_str() == user).and_then(|(id, _)| u32::try_from(*id).ok())
 }
 
-fn user_of(sender: u32) -> Option<String> {
+pub fn user_of(sender: u32) -> Option<String> {
     SENDERS.lock().unwrap().as_ref()?.get(&(sender as u64)).cloned()
 }
 
@@ -218,6 +224,7 @@ pub async fn run(offer: VideoOffer) {
     }
     let (frames, decode) = mpsc::channel::<(Frame, Instant)>();
     std::thread::Builder::new().name("video-decode".into()).spawn(move || decode_and_present(decode)).ok();
+    crate::shared_browser::reset();
     let (outbox, mut outgoing) = tokio::sync::mpsc::unbounded_channel();
     *OUTBOX.lock().unwrap() = Some(outbox);
     for (user, track) in crate::share_ui::watched() {
@@ -270,9 +277,13 @@ pub async fn run(offer: VideoOffer) {
                 }
                 Ok(Incoming::Demanded { track, watchers, demand }) => crate::video_send::demanded(track, watchers, &demand),
                 Ok(Incoming::Codecs { track, decodes }) => crate::video_send::codecs(track, decodes),
+                Ok(Incoming::Input { sender, bytes }) => crate::shared_browser::incoming(sender, &bytes),
                 Err(e) => return eprintln!("video    {e}"),
             },
             _ = poll.tick() => {
+                for b in crate::shared_browser::poll() {
+                    let _ = link.request(&b).await;
+                }
                 for req in asm.poll(Instant::now()) {
                     if req[1] == gryt_core::video_wire::CONTROL_DEMAND {
                         let sender = u32::from_be_bytes([req[4], req[5], req[6], req[7]]);
@@ -297,6 +308,7 @@ pub async fn run(offer: VideoOffer) {
                 }
                 Out::Forget(sender) => {
                     asm.forget(sender);
+                    crate::shared_browser::forget(sender);
                     muted.retain(|(s, _)| *s != sender);
                 }
             },

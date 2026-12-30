@@ -35,6 +35,10 @@ fn identified(c: Option<&Client>) -> Option<String> {
 }
 
 fn may_in_room(db: &Connection, c: Option<&Client>, permission: &'static str, room: &str) -> bool {
+    // room_request only lets the shared browser into the channel that opened it.
+    if c.is_some_and(|c| c.browser) {
+        return true;
+    }
     crate::permissions::may_in_channel(db, room, c.and_then(|c| c.server_user_id.as_deref()), permission, c.and_then(|c| c.gryt_user_id.as_deref()))
 }
 
@@ -75,7 +79,8 @@ fn in_room(state: &State, conn: &Conn, room: &str) -> bool {
 }
 
 pub(crate) fn capabilities(db: &Connection, state: &State, channel_id: &str, sid: Option<&str>, gryt: Option<&str>) -> Vec<String> {
-    let may = |p: &'static str| crate::permissions::may_in_channel(db, channel_id, sid, p, gryt);
+    let browser = gryt.is_some_and(|g| state.cfg.is_browser(g));
+    let may = |p: &'static str| browser || crate::permissions::may_in_channel(db, channel_id, sid, p, gryt);
     let mut caps: Vec<String> = Vec::new();
     let server_muted = sid.and_then(|s| crate::db::members::user_by_server_id(db, s).ok().flatten()).is_some_and(|u| u.moderation(crate::time::now_ms()).0);
     if !server_muted && may("speak") {
@@ -317,7 +322,12 @@ pub(crate) fn room_request(state: &State, conn: &Conn, p: &Value) {
     let Some(db) = &state.db else { return };
     let result = (|| -> rusqlite::Result<Option<Value>> {
         let db = db.lock().unwrap();
-        let kind = match crate::chat::conversation_access(&db, room, &sid)? {
+        let browser = c.as_ref().is_some_and(|c| c.browser);
+        if browser && !state.browser.is_in(room) {
+            return Ok(Some(json!({ "error": "forbidden", "message": "Nobody opened the browser there." })));
+        }
+        let access = if browser { Ok("channel") } else { crate::chat::conversation_access(&db, room, &sid)? };
+        let kind = match access {
             Err(refusal) => {
                 let mut r = json!({ "error": refusal["error"], "message": refusal["message"] });
                 if refusal["error"] == "unavailable" {
@@ -346,7 +356,7 @@ pub(crate) fn room_request(state: &State, conn: &Conn, p: &Value) {
                 }
             }
         }
-        if let Some(refusal) = crate::readme::refusal(&db, &crate::permissions::effective_standing(&db, &sid, c.as_ref().and_then(|c| c.gryt_user_id.as_deref()))) {
+        if !browser && let Some(refusal) = crate::readme::refusal(&db, &crate::permissions::effective_standing(&db, &sid, c.as_ref().and_then(|c| c.gryt_user_id.as_deref()))) {
             return Ok(Some(refusal));
         }
         if !may_in_room(&db, c.as_ref(), "join_voice", room) {
@@ -357,9 +367,13 @@ pub(crate) fn room_request(state: &State, conn: &Conn, p: &Value) {
         if !sfu.connected() {
             return Ok(Some("Voice service temporarily unavailable".into()));
         }
-        if let Some(limit) = state.cfg.voice_seat_limit {
-            let active = sfu.active_users();
-            let used = active.len() as i64 - i64::from(active.contains_key(&sid));
+        if !browser && let Some(limit) = state.cfg.voice_seat_limit {
+            let mut active = sfu.active_users();
+            active.remove(&sid);
+            if let Some(host) = crate::browser::host_id(state) {
+                active.remove(&host);
+            }
+            let used = active.len() as i64;
             if used >= limit {
                 return Ok(Some(json!({ "error": "server_full", "message": format!("No seats left ({used}/{limit})."), "used": used, "max": limit })));
             }
@@ -395,7 +409,10 @@ pub(crate) fn room_request(state: &State, conn: &Conn, p: &Value) {
                 c.voice.screen_shares.clear();
             }
         });
-        let (url, urls) = public_urls(state);
+        let (mut url, mut urls) = public_urls(state);
+        if browser && let Some(inside) = &state.cfg.sfu_ws_host {
+            (url, urls) = (json!(inside), json!([inside]));
+        }
         conn.emit("voice:room:granted", json!({ "room_id": unique, "join_token": token, "sfu_url": url, "sfu_urls": urls, "timestamp": crate::time::now_ms() }));
         Ok(None)
     })();
