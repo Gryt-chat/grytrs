@@ -1,10 +1,12 @@
+use crate::lang::{Msg, msg};
+
 pub use crate::smileys_data::SMILEYS;
 
-pub const TITLE: &str = "Smiley conversion";
-pub const TEXT: &str = "Automatically convert text smileys like :) and :D into emoji";
-pub const ENABLE_ALL: &str = "Enable All";
-pub const DISABLE_ALL: &str = "Disable All";
-pub const FOOT: &str = "Click a chip to toggle that conversion on or off. Disabled smileys stay as typed text.";
+pub const TITLE: Msg = msg("Smiley conversion");
+pub const TEXT: Msg = msg("Automatically convert text smileys like :) and :D into emoji");
+pub const ENABLE_ALL: Msg = msg("Enable All");
+pub const DISABLE_ALL: Msg = msg("Disable All");
+pub const FOOT: Msg = msg("Click a chip to toggle that conversion on or off. Disabled smileys stay as typed text.");
 
 pub const CATEGORIES: &[(&str, &[&str])] = &[
     ("Happy", &["slightly_smiling_face", "smile", "grin", "blush", "smirk", "laughing", "joy", "sweat_smile", "wink"]),

@@ -1,3 +1,4 @@
+use gryt_core::lang::tr;
 use gryt_core::pairing::qr_from_link;
 use gryt_core::pairing_crypto::{parse_qr, QrRefusal};
 use gryt_core::seed::words_to_seed;
@@ -10,8 +11,8 @@ pub fn judge(command: &Value) -> Value {
         "words" => words_to_seed(text).err().map(|_| "That isn't a Gryt recovery code."),
         _ => match parse_qr(&qr_from_link(text)) {
             Ok(_) => None,
-            Err(QrRefusal::NewerVersion) => Some("This code comes from a newer version of Gryt. Update this app to link that device."),
-            Err(_) => Some("That isn't a Gryt link code."),
+            Err(QrRefusal::NewerVersion) => Some(tr("This code comes from a newer version of Gryt. Update this app to link that device.")),
+            Err(_) => Some(tr("That isn't a Gryt link code.")),
         },
     };
     json!({ "type": "scanned", "want": want, "ok": refused.is_none(), "text": refused })

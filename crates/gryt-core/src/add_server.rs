@@ -1,50 +1,52 @@
+use crate::lang::{Msg, msg, tr};
+use crate::trf;
 use crate::invite_dialog::Lookup;
 use crate::invites::{normalize_code, normalize_host};
 
-pub const TITLE: &str = "Join a server";
-pub const DESCRIPTION: &str = "Paste the invite a friend sent you, or the address of a server you already know.";
-pub const ADDRESS_LABEL: &str = "Invite or server address";
+pub const TITLE: Msg = msg("Join a server");
+pub const DESCRIPTION: Msg = msg("Paste the invite a friend sent you, or the address of a server you already know.");
+pub const ADDRESS_LABEL: Msg = msg("Invite or server address");
 pub const EXAMPLES: [&str; 4] = ["gryt.chat/invite?host=\u{2026}", "chat.example.com", "localhost:5001", "192.168.1.42:5001"];
 pub const LOOKUP_DEBOUNCE_MS: u64 = 450;
 pub const PLACEHOLDER_ROTATE_MS: u64 = 3000;
-pub const PRIVATE_INFO: &str = "Public info is off. An invite code can still get you in.";
-pub const CODE_LABEL: &str = "Invite code";
-pub const CODE_PLACEHOLDER: &str = "Paste invite code";
-pub const NOTE_LABEL: &str = "Say who you are";
-pub const NOTE_PLACEHOLDER: &str = "Optional";
-pub const JOINED: &str = "Joined";
-pub const NO_ACCOUNT: &str = "No account needed";
-pub const JOINING: &str = "Joining\u{2026}";
+pub const PRIVATE_INFO: Msg = msg("Public info is off. An invite code can still get you in.");
+pub const CODE_LABEL: Msg = msg("Invite code");
+pub const CODE_PLACEHOLDER: Msg = msg("Paste invite code");
+pub const NOTE_LABEL: Msg = msg("Say who you are");
+pub const NOTE_PLACEHOLDER: Msg = msg("Optional");
+pub const JOINED: Msg = msg("Joined");
+pub const NO_ACCOUNT: Msg = msg("No account needed");
+pub const JOINING: Msg = msg("Joining\u{2026}");
 pub const REJOIN_EVERY_MS: u64 = 60_000;
 
 pub fn let_in(name: &str) -> String {
-    format!("You were let in to {name}")
+    trf!("You were let in to {name}", name)
 }
-pub const ASKED: &str = "Asked. Somebody who runs this server has to let you in. It is in your server list now, marked as waiting, and opens on its own once they do. You can close this.";
-pub const ACCOUNT_REQUIRED: &str = "Account required";
+pub const ASKED: Msg = msg("Asked. Somebody who runs this server has to let you in. It is in your server list now, marked as waiting, and opens on its own once they do. You can close this.");
+pub const ACCOUNT_REQUIRED: Msg = msg("Account required");
 
 const DEFAULT_LEGACY_HOST: &str = "app.gryt.chat";
 
 pub const OFFICIAL_SERVER_HOST: &str = "community.gryt.chat";
-pub const WELCOME_TITLE: &str = "Welcome to Gryt";
-pub const WELCOME_BODY: &str = "Glad you’re here. Got an invite from a friend? Paste it below. Or start a server of your own.";
-pub const WELCOME_JOIN: &str = "Join with an invite";
-pub const WELCOME_OR: &str = "or start your own";
+pub const WELCOME_TITLE: Msg = msg("Welcome to Gryt");
+pub const WELCOME_BODY: Msg = msg("Glad you’re here. Got an invite from a friend? Paste it below. Or start a server of your own.");
+pub const WELCOME_JOIN: Msg = msg("Join with an invite");
+pub const WELCOME_OR: Msg = msg("or start your own");
 pub const WELCOME_NO_HOST: (&str, &str, &str) = ("Or run one on your own computer with the ", "desktop app", ".");
-pub const CLOUD_HINT: &str = "Your own server, always online. We run it for you.";
-pub const SOON: &str = "Soon";
+pub const CLOUD_HINT: Msg = msg("Your own server, always online. We run it for you.");
+pub const SOON: Msg = msg("Soon");
 pub const DOWNLOAD_URL: &str = "https://gryt.chat/download";
-pub const OFFICIAL_FALLBACK_NAME: &str = "The Gryt server";
-pub const HIDE_FOREVER: &str = "Hide forever";
-pub const PREFS_TITLE: &str = "Adding servers";
-pub const PREFS_GROUP: &str = "The server we run";
-pub const PREFS_TEXT: &str = "Gryt runs one server itself, and the dialog for adding a server offers it when you have nothing to paste. Turning this off hides that row for good on this device.";
-pub const PREFS_SWITCH: &str = "Offer it when adding a server";
+pub const OFFICIAL_FALLBACK_NAME: Msg = msg("The Gryt server");
+pub const HIDE_FOREVER: Msg = msg("Hide forever");
+pub const PREFS_TITLE: Msg = msg("Adding servers");
+pub const PREFS_GROUP: Msg = msg("The server we run");
+pub const PREFS_TEXT: Msg = msg("Gryt runs one server itself, and the dialog for adding a server offers it when you have nothing to paste. Turning this off hides that row for good on this device.");
+pub const PREFS_SWITCH: Msg = msg("Offer it when adding a server");
 
 pub fn official_line(host: &str, members: Option<&str>, answered_with_info: bool) -> String {
     match (answered_with_info, members) {
         (true, Some(m)) => format!("Run by us. {}.", members_line(m)),
-        _ => format!("Run by us. {host}"),
+        _ => trf!("Run by us. {host}", host),
     }
 }
 
@@ -139,20 +141,20 @@ pub enum Refused {
 pub fn describe_join_error(error: &str, message: Option<&str>) -> (Refused, String) {
     let or = |fallback: &str| message.filter(|m| !m.is_empty()).unwrap_or(fallback).to_string();
     match error {
-        "approval_pending" => (Refused::ApprovalPending, "Asked. Somebody who runs this server has to let you in. It is in your server list now and will open on its own once they do.".into()),
-        "invite_required" => (Refused::InviteRequired, or("This server is invite-only. Paste an invite code to join.")),
-        "invalid_invite" => (Refused::InviteRequired, or("Invalid invite code.")),
-        "identity_tier_refused" => (Refused::AccountRequired, "This server requires a Gryt account. Sign in from the menu at the bottom left, then try again.".into()),
-        "invite_rate_limited" | "rate_limited" => (Refused::Error, or("Too many attempts. Please wait and try again.")),
-        "connect_error" => (Refused::Error, or("Could not connect to the server. Check the address and your network.")),
-        "timeout" => (Refused::Error, or("Connection timed out. The server may be down or unreachable.")),
-        other => (Refused::Error, message.filter(|m| !m.is_empty()).map(str::to_string).unwrap_or_else(|| format!("Failed to join server: {other}"))),
+        "approval_pending" => (Refused::ApprovalPending, tr("Asked. Somebody who runs this server has to let you in. It is in your server list now and will open on its own once they do.").into()),
+        "invite_required" => (Refused::InviteRequired, or(tr("This server is invite-only. Paste an invite code to join."))),
+        "invalid_invite" => (Refused::InviteRequired, or(tr("Invalid invite code."))),
+        "identity_tier_refused" => (Refused::AccountRequired, tr("This server requires a Gryt account. Sign in from the menu at the bottom left, then try again.").into()),
+        "invite_rate_limited" | "rate_limited" => (Refused::Error, or(tr("Too many attempts. Please wait and try again."))),
+        "connect_error" => (Refused::Error, or(tr("Could not connect to the server. Check the address and your network."))),
+        "timeout" => (Refused::Error, or(tr("Connection timed out. The server may be down or unreachable."))),
+        other => (Refused::Error, message.filter(|m| !m.is_empty()).map(str::to_string).unwrap_or_else(|| trf!("Failed to join server: {other}", other))),
     }
 }
 
 pub fn wrong_host_message(claimed: Option<&str>, dialled: &str) -> String {
     let claimed = claimed.unwrap_or("undefined");
-    format!("This server identified itself as \"{claimed}\" but you connected to \"{dialled}\". Not signing in.")
+    trf!("This server identified itself as \"{claimed}\" but you connected to \"{dialled}\". Not signing in.", claimed, dialled)
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -164,8 +166,8 @@ pub enum Join {
 
 pub fn join_label(j: Join) -> &'static str {
     match j {
-        Join::AlreadyJoined => "Already joined",
-        Join::SignIn => "Sign in to join",
+        Join::AlreadyJoined => tr("Already joined"),
+        Join::SignIn => tr("Sign in to join"),
         Join::Join { label, .. } => label,
     }
 }
@@ -187,7 +189,7 @@ pub fn join_action(host: &str, lookup: Option<&Lookup>, already_member: bool, in
         && !matches!(lookup, Some(Lookup::Loading) | None)
         && matches!(lookup, Some(Lookup::Info(_)) | Some(Lookup::Private))
         && (!invite_required || !normalize_code(code).is_empty());
-    let label = if info.and_then(|i| i.join_policy.as_deref()) == Some("request") { "Ask to join" } else { "Join" };
+    let label = if info.and_then(|i| i.join_policy.as_deref()) == Some("request") { tr("Ask to join") } else { tr("Join") };
     Join::Join { label, disabled: !can_join }
 }
 
@@ -195,7 +197,7 @@ pub fn account_chip(lookup: Option<&Lookup>) -> Option<(&'static str, bool)> {
     let Some(Lookup::Info(i)) = lookup else { return None };
     let tiers = i.identity_tiers.as_ref()?;
     let local = tiers.iter().any(|t| t == "local");
-    Some(if local { (NO_ACCOUNT, true) } else { (ACCOUNT_REQUIRED, false) })
+    Some(if local { (tr(NO_ACCOUNT), true) } else { (tr(ACCOUNT_REQUIRED), false) })
 }
 
 pub fn members_line(members: &str) -> String {
@@ -267,7 +269,7 @@ mod tests {
         let accounts = info(Some(vec!["account"]), None);
         assert_eq!(join_action("h", Some(&accounts), false, false, "", Some(false)), Join::SignIn);
         assert_eq!(join_action("h", Some(&accounts), false, false, "", None), Join::Join { label: "Join", disabled: false });
-        assert_eq!(account_chip(Some(&open)), Some((NO_ACCOUNT, true)));
+        assert_eq!(account_chip(Some(&open)), Some((tr(NO_ACCOUNT), true)));
         assert_eq!(account_chip(Some(&asks)), None);
     }
 }

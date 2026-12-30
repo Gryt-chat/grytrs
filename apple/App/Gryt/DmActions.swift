@@ -150,7 +150,7 @@ struct DmReactions: View {
         // Not a button: a swipe that starts here would press it.
         .padding(8).contentShape(Rectangle()).onTapGesture { open = true }.padding(-8)
         .accessibilityElement(children: .ignore).accessibilityAddTraits(.isButton)
-        .accessibilityLabel("Reactions: \(list.map(\.label).joined(separator: ", "))")
+        .accessibilityLabel(trf("Reactions: {reactions}", ["reactions": list.map(\.label).joined(separator: ", ")]))
         .sheet(isPresented: Binding { open && !(message.reactions ?? []).isEmpty } set: { open = $0 }) {
             DmReactionSheet(message: message, connection: connection)
         }
@@ -164,7 +164,7 @@ private struct DmReactionSheet: View {
     var body: some View {
         let can = connection.may(message.conversationId, "add_reactions")
         VStack(spacing: 0) {
-            Text("Reactions").font(Theme.font(17, 700)).foregroundStyle(Theme.text).padding(.top, 28).padding(.bottom, 12).accessibilityAddTraits(.isHeader)
+            Text(tr("Reactions")).font(Theme.font(17, 700)).foregroundStyle(Theme.text).padding(.top, 28).padding(.bottom, 12).accessibilityAddTraits(.isHeader)
             ScrollView {
                 VStack(spacing: 0) {
                     ForEach(message.reactions ?? []) { r in
@@ -175,7 +175,7 @@ private struct DmReactionSheet: View {
                                     Avatar(size: 44, picture: connection.picture(of: p.id))
                                     VStack(alignment: .leading, spacing: 1) {
                                         EmojiText(p.name, size: 16).font(Theme.font(16, 600)).foregroundStyle(Theme.text).lineLimit(1)
-                                        if mine { Text("Tap to remove").font(Theme.font(13)).foregroundStyle(Theme.muted) }
+                                        if mine { Text(tr("Tap to remove")).font(Theme.font(13)).foregroundStyle(Theme.muted) }
                                     }
                                     Spacer(minLength: 0)
                                     EmojiGlyph(src: r.src, size: 28, picture: connection.emojiPicture(r.src))
@@ -188,7 +188,7 @@ private struct DmReactionSheet: View {
                         let unnamed = r.count - r.people.count
                         if unnamed > 0 {
                             HStack {
-                                Text(verbatim: r.people.isEmpty ? "\(unnamed) \(unnamed == 1 ? "person" : "people")" : "and \(unnamed) more").font(Theme.font(15)).foregroundStyle(Theme.muted)
+                                Text(verbatim: r.people.isEmpty ? trn(unnamed, "{count} person", "{count} people") : trf("and {count} more", ["count": unnamed])).font(Theme.font(15)).foregroundStyle(Theme.muted)
                                 Spacer(minLength: 0)
                                 EmojiGlyph(src: r.src, size: 28, picture: connection.emojiPicture(r.src))
                             }
@@ -213,11 +213,12 @@ struct DmQuote: View {
 
     static func label(_ sender: String?, _ name: String?, _ parent: Message?, me: String?, group: Bool) -> String {
         let mine = sender == me
-        let who = mine ? "You replied" : group ? "\(name ?? "Someone") replied" : "Replied"
-        guard let parent else { return "\(who) to a message" }
-        if parent.senderId == sender { return "\(who) to \(mine ? "yourself" : "themself")" }
-        if parent.senderId == me { return "\(who) to you" }
-        return group ? "\(who) to \(parent.author)" : who
+        let name = name ?? tr("Someone")
+        guard let parent else { return mine ? tr("You replied to a message") : group ? trf("{name} replied to a message", ["name": name]) : tr("Replied to a message") }
+        if parent.senderId == sender { return mine ? tr("You replied to yourself") : group ? trf("{name} replied to themself", ["name": name]) : tr("Replied to themself") }
+        if parent.senderId == me { return group ? trf("{name} replied to you", ["name": name]) : tr("Replied to you") }
+        if !group { return mine ? tr("You replied") : tr("Replied") }
+        return mine ? trf("You replied to {author}", ["author": parent.author]) : trf("{name} replied to {author}", ["name": name, "author": parent.author])
     }
 
     var body: some View {
@@ -236,7 +237,7 @@ struct DmQuote: View {
         .contentShape(Rectangle())
         .onTapGesture { jump?() }
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Replying to \(parent?.author ?? "Someone"): \(parent?.quote ?? "a message")")
+        .accessibilityLabel(trf("Replying to {author}: {quote}", ["author": parent?.author ?? tr("Someone"), "quote": parent?.quote ?? tr("a message")]))
         .accessibilityAddTraits(.isButton)
     }
 
@@ -250,10 +251,10 @@ struct DmQuote: View {
         } else if parent.text.isEmpty, let file {
             card { HStack(spacing: 6) {
                 IconView(file.voice != nil ? .microphoneFill : file.state == "video" ? .playFill : .fileFill, size: 16, color: Theme.muted)
-                Text(verbatim: file.voice != nil ? "Voice message" : file.state == "video" ? "Video" : file.name).lineLimit(1)
+                Text(verbatim: file.voice != nil ? tr("Voice message") : file.state == "video" ? tr("Video") : file.name).lineLimit(1)
             } }
         } else {
-            card { EmojiText(parent.text.isEmpty ? "Encrypted message" : parent.text.withoutMentionMarkup, size: 15).lineLimit(3) }
+            card { EmojiText(parent.text.isEmpty ? tr("Encrypted message") : parent.text.withoutMentionMarkup, size: 15).lineLimit(3) }
         }
     }
 
@@ -281,7 +282,6 @@ struct DmAction: Identifiable {
 struct DmHoldMenu: View {
     @Environment(Shell.self) private var shell
     @Environment(\.accessibilityReduceMotion) private var still
-    @Environment(\.colorScheme) private var scheme
     let held: DmHeld
     let connection: ServerConnection
     let actions: [DmAction]
@@ -314,7 +314,7 @@ struct DmHoldMenu: View {
             let place = held.frame.offsetBy(dx: 0, dy: -origin)
             let spot = Self.spot(message: place, bar: bar, menu: menu, inside: 8 ... max(geo.size.height - 8, 9))
             ZStack(alignment: .topLeading) {
-                Rectangle().fill(.regularMaterial).overlay(scheme == .dark ? Color.black.opacity(0.45) : .clear).ignoresSafeArea().onTapGesture(perform: close).accessibilityLabel("Close").accessibilityAddTraits(.isButton)
+                HoldCover(close: close)
                 VStack(alignment: right ? .trailing : .leading, spacing: Self.gap) {
                     if let react {
                         emoji(react).scaleEffect(up || still ? 1 : 0.7, anchor: right ? .bottomTrailing : .bottomLeading)
@@ -345,10 +345,10 @@ struct DmHoldMenu: View {
                         .overlay(alignment: .bottom) { if on { Circle().fill(Theme.muted).frame(width: 4, height: 4).padding(.bottom, 5) } }
                         .contentShape(Rectangle())
                 }
-                .accessibilityLabel(on ? "Remove \(src)" : "React with \(src)")
+                .accessibilityLabel(on ? trf("Remove {emoji}", ["emoji": src]) : trf("React with {emoji}", ["emoji": src]))
             }
             Button { close(); more() } label: { IconView(.plusBold, size: 20, color: Theme.muted).frame(maxWidth: .infinity).frame(height: Self.bar).contentShape(Rectangle()) }
-                .accessibilityLabel("More emoji")
+                .accessibilityLabel(tr("More emoji"))
         }
         .buttonStyle(PressScale())
         .padding(.horizontal, 14)
@@ -358,6 +358,43 @@ struct DmHoldMenu: View {
     private var list: some View {
         let date = MessageTimes.date(held.message.createdAt)
         return HoldList(title: "\(MessageTimes.dayLabel(date)) \(MessageTimes.time(date))", actions: actions, close: close)
+    }
+}
+
+// What you hold lifts out of a blurred screen, with what you can do under it.
+struct HoldLift<Held: View>: View {
+    @Environment(\.accessibilityReduceMotion) private var still
+    let frame: CGRect
+    let actions: [DmAction]
+    let close: () -> Void
+    @ViewBuilder let held: Held
+    @State private var up = false
+
+    var body: some View {
+        GeometryReader { geo in
+            let place = frame.offsetBy(dx: 0, dy: -geo.frame(in: .global).minY)
+            let spot = DmHoldMenu.spot(message: place, bar: 0, menu: CGFloat(actions.count) * DmHoldMenu.row + 16, inside: 8 ... max(geo.size.height - 8, 9))
+            ZStack(alignment: .topLeading) {
+                HoldCover(close: close)
+                held.frame(width: frame.width, height: frame.height).allowsHitTesting(false)
+                    .offset(x: place.minX, y: spot.top)
+                HoldList(width: 240, actions: actions, close: close)
+                    .scaleEffect(up || still ? 1 : 0.7, anchor: .topLeading)
+                    .offset(x: max(place.minX, 14), y: spot.top + frame.height + DmHoldMenu.gap)
+            }
+        }
+        .opacity(up ? 1 : 0)
+        .onAppear { withAnimation(.spring(response: 0.3, dampingFraction: 0.78)) { up = true } }
+        .accessibilityAddTraits(.isModal)
+    }
+}
+
+private struct HoldCover: View {
+    @Environment(\.colorScheme) private var scheme
+    let close: () -> Void
+
+    var body: some View {
+        Rectangle().fill(.regularMaterial).overlay(scheme == .dark ? Color.black.opacity(0.45) : .clear).ignoresSafeArea().onTapGesture(perform: close).accessibilityLabel(tr("Close")).accessibilityAddTraits(.isButton)
     }
 }
 

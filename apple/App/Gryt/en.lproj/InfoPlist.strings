@@ -1,0 +1,5 @@
+NSCameraUsageDescription = "Gryt uses the camera for video in calls, and to scan a link code or your recovery code.";
+NSFaceIDUsageDescription = "Gryt checks it's you before it sends your identity to a new device.";
+NSLocalNetworkUsageDescription = "Gryt looks for servers on your Wi-Fi when you ask it to.";
+NSMicrophoneUsageDescription = "Gryt uses the microphone so you can talk in voice channels.";
+NSPhotoLibraryAddUsageDescription = "Gryt saves the pictures you choose to your photos.";

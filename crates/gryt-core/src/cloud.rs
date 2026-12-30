@@ -1,3 +1,5 @@
+use crate::lang::{Msg, msg, tr};
+use crate::trf;
 use serde::Deserialize;
 
 pub const CONSOLE: &str = "https://cloud.gryt.chat";
@@ -76,15 +78,15 @@ pub fn to_join(body: &[u8], have: &[String], seen: &[String]) -> Vec<String> {
     out
 }
 
-pub const PLAN: &str = "Plan";
-pub const STORAGE: &str = "Storage";
-pub const TRANSFER: &str = "Transfer this month";
-pub const TRANSFER_NOTE: &str = "What the server sent this month. It starts again at zero on the 1st.";
-pub const MANAGE: &str = "Manage in Gryt Cloud";
-pub const NOT_COUNTED: &str = "Not counted yet";
+pub const PLAN: Msg = msg("Plan");
+pub const STORAGE: Msg = msg("Storage");
+pub const TRANSFER: Msg = msg("Transfer this month");
+pub const TRANSFER_NOTE: Msg = msg("What the server sent this month. It starts again at zero on the 1st.");
+pub const MANAGE: Msg = msg("Manage in Gryt Cloud");
+pub const NOT_COUNTED: Msg = msg("Not counted yet");
 
 pub fn cycle_label(cycle: &str) -> &'static str {
-    if cycle == "yearly" { "Billed yearly" } else { "Billed monthly" }
+    if cycle == "yearly" { tr("Billed yearly") } else { tr("Billed monthly") }
 }
 
 pub fn plan_chip(u: &Usage) -> String {
@@ -149,9 +151,9 @@ pub fn status_line(s: Option<&Status>, fallback_name: &str) -> Option<String> {
     let name = s.name.as_deref().filter(|n| !n.is_empty()).unwrap_or(fallback_name);
     let payment = s.reason.as_deref() == Some("payment");
     match s.state.as_str() {
-        "deleted" => Some(format!("{name} was {}. It was deleted on {}.", if payment { "closed" } else { "closed by its owner" }, day(s.deleted_on.as_deref().unwrap_or_default()))),
-        "paused" => Some(format!("{name} is paused. {}", if payment { "Its plan wasn\u{2019}t renewed." } else { "Its owner cancelled it." })),
-        "down" => Some(format!("{name} is down on Gryt Cloud\u{2019}s side. It comes back by itself.")),
+        "deleted" => Some(format!("{name} was {}. It was deleted on {}.", if payment { "closed" } else { tr("closed by its owner") }, day(s.deleted_on.as_deref().unwrap_or_default()))),
+        "paused" => Some(format!("{name} is paused. {}", if payment { tr("Its plan wasn\u{2019}t renewed.") } else { tr("Its owner cancelled it.") })),
+        "down" => Some(trf!("{name} is down on Gryt Cloud\u{2019}s side. It comes back by itself.", name)),
         _ => None,
     }
 }
@@ -169,7 +171,7 @@ pub enum Away {
 
 pub fn away(server: &str, status: Option<&Status>, gone_on: Option<&str>) -> Option<Away> {
     let gone = |on: &str, reason: Option<&str>| Away::Gone {
-        title: if reason == Some("payment") { format!("{server} was closed") } else { format!("{server} was closed by its owner") },
+        title: if reason == Some("payment") { trf!("{server} was closed", server) } else { trf!("{server} was closed by its owner", server) },
         line: format!("It was deleted on {}, with its messages and files.", day(on)),
     };
     if let Some(s) = status.filter(|s| s.state == "deleted")
@@ -183,35 +185,35 @@ pub fn away(server: &str, status: Option<&Status>, gone_on: Option<&str>) -> Opt
     let s = status?;
     match s.state.as_str() {
         "paused" => {
-            let why = if s.reason.as_deref() == Some("payment") { "Its plan wasn\u{2019}t renewed." } else { "Its owner cancelled it." };
+            let why = if s.reason.as_deref() == Some("payment") { tr("Its plan wasn\u{2019}t renewed.") } else { tr("Its owner cancelled it.") };
             let until = s.until.as_deref().map(|u| format!(" They can still restore it until {}, and then it\u{2019}s deleted.", day(u))).unwrap_or_default();
-            Some(Away::Paused { title: format!("{server} is paused"), text: format!("{why}{until}") })
+            Some(Away::Paused { title: trf!("{server} is paused", server), text: format!("{why}{until}") })
         }
         "down" => Some(Away::Down {
-            title: format!("{server} is down"),
-            text: "The Gryt Cloud machine it runs on stopped answering. That\u{2019}s on our side, and nothing you did. It comes back by itself.".into(),
+            title: trf!("{server} is down", server),
+            text: tr("The Gryt Cloud machine it runs on stopped answering. That\u{2019}s on our side, and nothing you did. It comes back by itself.").into(),
         }),
         _ => None,
     }
 }
 
 pub const STATUS_PAGE: &str = "https://status.gryt.chat";
-pub const LEAVE: &str = "Leave server";
-pub const START_NEW: &str = "Start a new server";
+pub const LEAVE: Msg = msg("Leave server");
+pub const START_NEW: Msg = msg("Start a new server");
 
 pub fn welcome_key(host: &str) -> String {
     format!("gryt:cloud-welcome:{host}")
 }
 
-pub const WELCOME_TITLE: &str = "Welcome to your brand new server! \u{1f389}";
-pub const WELCOME_INVITE: &str = "Invite your friends";
-pub const WELCOME_COPY: &str = "Copy invite";
-pub const WELCOME_COPIED: &str = "Copied";
-pub const WELCOME_SETTINGS: &str = "Server settings";
-pub const WELCOME_SETTINGS_LINE: &str = "Channels, roles, members";
+pub const WELCOME_TITLE: Msg = msg("Welcome to your brand new server! \u{1f389}");
+pub const WELCOME_INVITE: Msg = msg("Invite your friends");
+pub const WELCOME_COPY: Msg = msg("Copy invite");
+pub const WELCOME_COPIED: Msg = msg("Copied");
+pub const WELCOME_SETTINGS: Msg = msg("Server settings");
+pub const WELCOME_SETTINGS_LINE: Msg = msg("Channels, roles, members");
 
 pub fn welcome_line(server: &str) -> String {
-    format!("{server} is yours. Here\u{2019}s where to start.")
+    trf!("{server} is yours. Here\u{2019}s where to start.", server)
 }
 
 pub fn server_url(host: &str) -> String {

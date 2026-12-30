@@ -69,6 +69,9 @@ import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import chat.gryt.core.msg
+import chat.gryt.core.tr
+import chat.gryt.core.trf
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -92,9 +95,9 @@ fun DmHeader(shell: Shell, connection: ServerConnection, conversation: Conversat
         Modifier.fillMaxWidth().padding(start = 16.dp, end = 12.dp, top = 6.dp, bottom = 16.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Round(Icon.CaretLeftBold, 22.dp, "Back") { shell.openDm = null }
+        Round(Icon.CaretLeftBold, 22.dp, tr("Back")) { shell.openDm = null }
         Row(
-            Modifier.weight(1f).semantics { contentDescription = "Conversation info" }.clickable(role = Role.Button) { shell.dmInfoOpen = true },
+            Modifier.weight(1f).semantics { contentDescription = tr("Conversation info") }.clickable(role = Role.Button) { shell.dmInfoOpen = true },
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             Avatar(32.dp, picture = shell.picture(connection, conversation.other?.id))
@@ -106,10 +109,10 @@ fun DmHeader(shell: Shell, connection: ServerConnection, conversation: Conversat
                 Txt(shell.serverName(connection.server.host), c.text.copy(alpha = 0.7f), 13.sp, oneLine = true)
             }
         }
-        if (connection.calling?.conversationId == conversation.id) Round(Icon.PhoneDisconnectFill, 22.dp, "Cancel the call", c.dangerText) { shell.startCall(connection, conversation) }
+        if (connection.calling?.conversationId == conversation.id) Round(Icon.PhoneDisconnectFill, 22.dp, tr("Cancel the call"), c.dangerText) { shell.startCall(connection, conversation) }
         else {
-            Round(Icon.PhoneFill, 22.dp, "Start a call") { shell.startCall(connection, conversation) }
-            Round(Icon.VideoCameraFill, 24.dp, "Start a video call") { shell.startCall(connection, conversation, video = true) }
+            Round(Icon.PhoneFill, 22.dp, tr("Start a call")) { shell.startCall(connection, conversation) }
+            Round(Icon.VideoCameraFill, 24.dp, tr("Start a video call")) { shell.startCall(connection, conversation, video = true) }
         }
     }
 }
@@ -120,9 +123,9 @@ fun DmPins(pins: List<ChatMessage>, onJump: (String) -> Unit) {
     val c = colors
     var at by remember(pins.size) { mutableIntStateOf(0) }
     val shown = pins[at.coerceAtMost(pins.lastIndex)]
-    val text = shown.text.ifEmpty { if (shown.sealed) "Encrypted message" else "Attachment" }
+    val text = shown.text.ifEmpty { if (shown.sealed) tr("Encrypted message") else tr("Attachment") }
     Row(
-        Modifier.fillMaxWidth().height(58.dp).background(c.text.copy(alpha = 0.05f)).semantics(mergeDescendants = true) { contentDescription = "Pinned: $text" }
+        Modifier.fillMaxWidth().height(58.dp).background(c.text.copy(alpha = 0.05f)).semantics(mergeDescendants = true) { contentDescription = trf("Pinned: {message}", "message" to text) }
             .clickable(role = Role.Button) { onJump(shown.id); at = (at + 1) % pins.size }.padding(start = 7.dp, end = 16.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp),
     ) {
@@ -145,7 +148,7 @@ fun DmLine(message: ChatMessage, me: String?, onThemes: () -> Unit) {
         Row(Modifier.onPill(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
             Txt(if (theme) "$words." else words, c.text, 12.5.sp, align = TextAlign.Center)
             if (theme) BasicText(
-                "Change theme", Modifier.clickable(role = Role.Button, onClick = onThemes),
+                tr("Change theme"), Modifier.clickable(role = Role.Button, onClick = onThemes),
                 style = TextStyle(color = c.accentText, fontSize = 12.5.sp, fontWeight = FontWeight.W700, fontFamily = Atkinson, textDecoration = TextDecoration.Underline, lineHeightStyle = UNTRIMMED),
             ) else messageTime(message.createdAt)?.let { Txt(it, c.muted, 12.5.sp) }
         }
@@ -171,7 +174,7 @@ fun BubbleRow(
     val bounds = remember { arrayOf(Rect.Zero) }
     val marks = pinned || message.edited
     val drop = if (message.reactions.isEmpty()) 0.dp else BADGE_DROP
-    val card = shell.cardOf(connection, message.sender)?.let { Modifier.clickable(onClickLabel = "Show card", onClick = it) } ?: Modifier
+    val card = shell.cardOf(connection, message.sender)?.let { Modifier.clickable(onClickLabel = tr("Show card"), onClick = it) } ?: Modifier
     Box(Modifier.fillMaxWidth().dmPull(pull, reply.takeIf { right })) {
         DmReplyIcon(pull)
         Row(
@@ -192,7 +195,7 @@ fun BubbleRow(
                     Modifier.padding(bottom = drop).dmPull(pull, reply.takeIf { !right }).onGloballyPositioned { bounds[0] = Rect(it.positionInWindow(), it.size.toSize()) }
                         .onHold(message.id) { shell.held = Held(message, bounds[0].top, bounds[0], place) },
                 ) { DmBody(shell, connection, message, place, right, mine) }
-                if (marks) Txt(listOfNotNull("pinned".takeIf { pinned }, "edited".takeIf { message.edited }).joinToString(" · "), c.muted, 12.sp, Modifier.onPill())
+                if (marks) Txt(listOfNotNull(tr("pinned").takeIf { pinned }, tr("edited").takeIf { message.edited }).joinToString(" · "), c.muted, 12.sp, Modifier.onPill())
                 thread?.let { RepliesLine(shell, connection, it) }
             }
         }
@@ -258,7 +261,7 @@ fun DmComposer(shell: Shell, connection: ServerConnection, conversation: Convers
     val take = { uris: List<android.net.Uri>, photo: Boolean ->
         scope.launch {
             val picked = withContext(Dispatchers.IO) { uris.take(MAX_ATTACHMENTS - staged.size).map { stage(context, it, photo) } }
-            if (null in picked) problem = "Couldn’t read that file."
+            if (null in picked) problem = tr("Couldn’t read that file.")
             staged = (staged + picked.filterNotNull()).take(MAX_ATTACHMENTS)
         }
     }
@@ -268,14 +271,13 @@ fun DmComposer(shell: Shell, connection: ServerConnection, conversation: Convers
         if (ok) take(listOf(context.shareable(file)), true).invokeOnCompletion { file.delete() } else file.delete()
     }
     val allowCamera = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-        if (granted) camera.launch(context.shareable(newShot(context).also { shot = it })) else problem = "Camera access is off for Gryt. Turn it on in Settings."
+        if (granted) camera.launch(context.shareable(newShot(context).also { shot = it })) else problem = tr("Camera access is off for Gryt. Turn it on in Settings.")
     }
     val photos = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(MAX_ATTACHMENTS)) { take(it, true) }
     val files = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { take(it, false) }
     val attach = { then: () -> Unit ->
         problem = null
-        if (conversation.limits != null) shell.show(conversation.limits.files)
-        else if (conversation.kind == "group") shell.show("Files don’t work in group chats here yet", "You can send them from the desktop app.") else then()
+        if (conversation.limits != null) shell.show(conversation.limits.files) else then()
     }
     val recorder = shell.recordings[key]
     DisposableEffect(key) { onDispose { shell.recordings[key]?.stop() } }
@@ -285,17 +287,17 @@ fun DmComposer(shell: Shell, connection: ServerConnection, conversation: Convers
         val body = text.trim()
         val limited = conversation.limits?.let { it.hint ?: it.tooLong.takeIf { _ -> body.length > it.max } }
         if (editing != null) {
-            if (body.isEmpty()) shell.show("Write something first", "To remove the message, hold it and pick Delete.")
+            if (body.isEmpty()) shell.show(tr("Write something first"), tr("To remove the message, hold it and pick Delete."))
             else {
                 connection.edit(id, editing, body)
                 stopEditing()
             }
         } else if (limited != null) shell.show(limited)
-        else if (notice != null) shell.show(notice, "Your message is still in the box.")
+        else if (notice != null) shell.show(notice, tr("Your message is still in the box."))
         else if (!sending) shell.whenTermsAgreed {
             if (staged.isNotEmpty()) {
                 problem = null
-                connection.sendDmFiles(id, body, staged.map { it.json }, replyTo) { error ->
+                connection.sendFiles(conversation, body, staged.map { it.json }, replyTo) { error ->
                     if (error != null) problem = error
                     else {
                         staged = emptyList()
@@ -326,35 +328,35 @@ fun DmComposer(shell: Shell, connection: ServerConnection, conversation: Convers
             Row(Modifier.fillMaxWidth().heightIn(min = 43.dp), verticalAlignment = Alignment.Bottom) {
                 if (editing == null) Box(
                     Modifier.padding(start = 5.dp, bottom = 4.5.dp).size(34.dp).clip(CircleShape).background(if (themed) c.accent else c.text.copy(alpha = 0.08f))
-                        .semantics { contentDescription = "Add a picture or a file" }.clickable(role = Role.Button) {
-                            shell.sheet = Sheet("Add", null, listOfNotNull(
-                                SheetOption("Camera") { attach { allowCamera.launch(android.Manifest.permission.CAMERA) } },
-                                SheetOption("Photos") { attach { photos.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo)) } },
-                                SheetOption("Files") { attach { files.launch(arrayOf("*/*")) } },
-                                SheetOption("Theme") { shell.openDmThemes(DmTarget(connection.server.host, id), conversation.theme) }.takeIf { conversation.themes && chain == null },
+                        .semantics { contentDescription = tr("Add a picture or a file") }.clickable(role = Role.Button) {
+                            shell.sheet = Sheet(tr("Add"), null, listOfNotNull(
+                                SheetOption(tr("Camera")) { attach { allowCamera.launch(android.Manifest.permission.CAMERA) } },
+                                SheetOption(tr("Photos")) { attach { photos.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo)) } },
+                                SheetOption(tr("Files")) { attach { files.launch(arrayOf("*/*")) } },
+                                SheetOption(tr("Theme")) { shell.openDmThemes(DmTarget(connection.server.host, id), conversation.theme) }.takeIf { conversation.themes && chain == null },
                             ))
                         },
                     contentAlignment = Alignment.Center,
                 ) { IconView(Icon.PlusBold, 20.dp, if (themed) c.onAccent else c.text) }
                 BasicTextField(
                     field.value, field.change,
-                    Modifier.weight(1f).keepsDrags().heightIn(max = 140.dp).focusRequester(focus).semantics { contentDescription = if (editing != null) "Edit your message" else "Message ${conversation.title}" },
+                    Modifier.weight(1f).keepsDrags().heightIn(max = 140.dp).focusRequester(focus).semantics { contentDescription = if (editing != null) tr("Edit your message") else trf("Message {name}", "name" to conversation.title) },
                     textStyle = TextStyle(color = c.text, fontSize = 17.sp, fontFamily = Atkinson, lineHeightStyle = UNTRIMMED),
                     visualTransformation = rememberLook(17.sp),
                     cursorBrush = SolidColor(c.accent),
                     decorationBox = { inner ->
                         Box(Modifier.padding(start = if (editing == null) 9.dp else 16.dp, top = 11.dp, bottom = 11.dp)) {
-                            if (text.isEmpty()) Txt(if (editing != null) "Edit your message" else if (chain != null) "Reply in thread" else conversation.limits?.hint ?: "Message …", c.muted, 17.sp, lineHeight = 21.sp, oneLine = true)
+                            if (text.isEmpty()) Txt(if (editing != null) tr("Edit your message") else if (chain != null) tr("Reply in thread") else conversation.limits?.hint ?: tr("Message …"), c.muted, 17.sp, lineHeight = 21.sp, oneLine = true)
                             inner()
                         }
                     },
                 )
-                Small(Icon.SmileyFill, "Emoji") { connection.ask(org.json.JSONObject(mapOf("type" to "emoji_picker"))); choosingEmoji = true }
+                Small(Icon.SmileyFill, tr("Emoji")) { connection.ask(org.json.JSONObject(mapOf("type" to "emoji_picker"))); choosingEmoji = true }
                 if (idle) Row(Modifier.padding(end = 6.dp)) {
-                    Small(Icon.MicrophoneFill, "Record a voice message") { attach { shell.record(key) } }
+                    Small(Icon.MicrophoneFill, tr("Record a voice message")) { attach { shell.record(key) } }
                 } else Box(
                     Modifier.padding(start = 2.dp, end = 5.dp, bottom = 4.5.dp).size(50.dp, 34.dp).clip(CircleShape).background(c.accent)
-                        .semantics { contentDescription = if (editing != null) "Save" else if (sending) "Sending" else "Send" }.clickable(role = Role.Button, onClick = send),
+                        .semantics { contentDescription = if (editing != null) tr("Save") else if (sending) tr("Sending") else tr("Send") }.clickable(role = Role.Button, onClick = send),
                     contentAlignment = Alignment.Center,
                 ) { if (sending) Spinner(c.onAccent, 18.dp) else IconView(if (editing != null) Icon.CheckBold else Icon.PaperPlaneTiltFill, 19.dp, c.onAccent) }
             }
@@ -369,10 +371,10 @@ fun DmComposer(shell: Shell, connection: ServerConnection, conversation: Convers
                 }) {
                     rec.stop()
                     if (notice != null) {
-                        shell.show(notice, "Your voice message is still here.")
+                        shell.show(notice, tr("Your voice message is still here."))
                     } else if (!sending) shell.whenTermsAgreed {
                         problem = null
-                        connection.sendDmFiles(id, "", listOf(rec.finish()), replyTo) { error ->
+                        connection.sendFiles(conversation, "", listOf(rec.finish()), replyTo) { error ->
                             if (error != null) problem = error
                             else {
                                 shell.recordings.remove(key)
@@ -385,7 +387,7 @@ fun DmComposer(shell: Shell, connection: ServerConnection, conversation: Convers
         }
         if (recorder != null) problem?.let { Txt(it, c.dangerText, 13.sp, Modifier.background(c.surface, CircleShape).padding(horizontal = 12.dp, vertical = 6.dp)) }
     }
-    if (choosingEmoji) EmojiPicker(shell, connection, "Emoji", { choosingEmoji = false }) { emoji ->
+    if (choosingEmoji) EmojiPicker(shell, connection, msg("Emoji"), { choosingEmoji = false }) { emoji ->
         val v = field.value
         field.change(TextFieldValue(v.text.replaceRange(v.selection.min, v.selection.max, emoji), TextRange(v.selection.min + emoji.length)))
         focus.requestFocus()

@@ -92,7 +92,8 @@ This Mac (2026-11-27): `displayHz` 60, `fps` 60, so the 120 Hz path is unchecked
 | What | TS | Motion | Have |
 |---|---|---|---|
 | Channel/DM list and member list fold | `ServerSidebar`, `MemberSidebarPanel` | width spring 380/34 | yes, `PANEL`, keeps velocity now |
-| Channel list folding to icons | `ServerSidebar` | width spring 380/34, 200px to 56px at 960 | yes, `panel_motion::channel_list`. The rows switch at once and the column follows, as the web's inner div does |
+| Pages: chat over the list (phone-sized window), Friends, message requests, a chat's themes | the phone's `.move(edge: .trailing)` | 250ms ease-out from the right, over a page that stays put | yes, `pages.rs` |
+| Servers and channels folding away | none, ours | `spring::PANEL` for the row and the drawer | yes, `side_fold`: both columns give up their width together, and the drawer slides in from the edge |
 | DM list width | `serverView` | width spring 380/34 | yes, the left `Fold` in `side_fold.rs` folds it as it does the channel list |
 | DM info panel | `serverView` | width + marginLeft spring 380/34 | yes, `PANEL` (`dm_info::slot`) |
 | Thread panel | `.gryt-thread-panel` | width 0.36s, when it expands over the chat | yes, the same transition (`panel_motion::expand`) |

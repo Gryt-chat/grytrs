@@ -1,32 +1,34 @@
+use crate::lang::{Msg, msg, tr};
+
 pub const MAX_NAME: usize = 80;
 
-pub const TITLE: &str = "Group settings";
-pub const NAME_LABEL: &str = "Name";
-pub const NAME_HINT: &str = "Leave it empty and the group is named after whoever is in it.";
-pub const ADD_LABEL: &str = "Add people";
-pub const ALREADY_IN: &str = "Already in";
-pub const LEAVE: &str = "Leave group";
-pub const DONE: &str = "Done";
-pub const CHOOSE_PICTURE: &str = "Choose a picture";
-pub const UPLOADING: &str = "Uploading\u{2026}";
-pub const USE_THE_EGG: &str = "Use the egg";
-pub const YOUR_PICTURE: &str = "Your picture";
-pub const FROM_THE_NAME: &str = "Drawn from the name";
-pub const UPLOAD_FAILED: &str = "Could not upload that";
+pub const TITLE: Msg = msg("Group settings");
+pub const NAME_LABEL: Msg = msg("Name");
+pub const NAME_HINT: Msg = msg("Leave it empty and the group is named after whoever is in it.");
+pub const ADD_LABEL: Msg = msg("Add people");
+pub const ALREADY_IN: Msg = msg("Already in");
+pub const LEAVE: Msg = msg("Leave group");
+pub const DONE: Msg = msg("Done");
+pub const CHOOSE_PICTURE: Msg = msg("Choose a picture");
+pub const UPLOADING: Msg = msg("Uploading\u{2026}");
+pub const USE_THE_EGG: Msg = msg("Use the egg");
+pub const YOUR_PICTURE: Msg = msg("Your picture");
+pub const FROM_THE_NAME: Msg = msg("Drawn from the name");
+pub const UPLOAD_FAILED: Msg = msg("Could not upload that");
 
-pub const MADE_TITLE: &str = "Name and picture";
-pub const MADE_DESCRIPTION: &str = "Both are optional, and you can change them later in Group settings.";
+pub const MADE_TITLE: Msg = msg("Name and picture");
+pub const MADE_DESCRIPTION: Msg = msg("Both are optional, and you can change them later in Group settings.");
 
 pub fn description(can_add: bool) -> &'static str {
     if can_add {
-        "Anybody here can rename it or add people. Nobody can remove anybody else."
+        tr("Anybody here can rename it or add people. Nobody can remove anybody else.")
     } else {
-        "Anybody here can rename it. Nobody can remove anybody else."
+        tr("Anybody here can rename it. Nobody can remove anybody else.")
     }
 }
 
 pub fn picture_caption(has_icon: bool) -> &'static str {
-    if has_icon { YOUR_PICTURE } else { FROM_THE_NAME }
+    if has_icon { tr(YOUR_PICTURE) } else { tr(FROM_THE_NAME) }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

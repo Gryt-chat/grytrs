@@ -2,17 +2,19 @@ use std::io::Write;
 use std::path::Path;
 use std::sync::Mutex;
 
-use gryt_core::accounts::{valid, Entry, List};
+use gryt_core::accounts::{valid, Entry, List, Place};
+use gryt_core::lang::tr;
+use gryt_core::trf;
 use gryt_session::turn;
 use serde_json::{json, Value};
 
-const PLACE: &str = "this phone";
+const PLACE: Place = Place::Phone;
 
 fn read(dir: &Path) -> Result<List, String> {
     let file = dir.join("accounts.json");
     // A phone that's still locked can't read it, and a list made up then would lose which one is in use.
     match std::fs::read(&file) {
-        Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(format!("Couldn't read your accounts: {e}")),
+        Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(trf!("Couldn't read your accounts: {e}", e)),
         _ => Ok(List::load(&file, dir)),
     }
 }
@@ -26,7 +28,7 @@ fn save(dir: &Path, list: &List) -> Result<(), String> {
         f.sync_all()?;
         std::fs::rename(&part, &file)
     };
-    write().map_err(|e| format!("Couldn't save your accounts: {e}"))
+    write().map_err(|e| trf!("Couldn't save your accounts: {e}", e))
 }
 
 pub fn signed_in_as(dir: &Path, mail: &str) -> Option<String> {
@@ -43,7 +45,7 @@ fn change(dir: &Path, ask: &Value) -> Result<Value, String> {
     static ONE_AT_A_TIME: Mutex<()> = Mutex::new(());
     let _turn = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
     let text = |key: &str| ask[key].as_str().map(str::to_string);
-    let id = || text("id").filter(|id| valid(id)).ok_or("That isn't an account.");
+    let id = || text("id").filter(|id| valid(id)).ok_or(tr("That isn't an account."));
     let mut list = read(dir)?;
     let before = list.clone();
     let mut then = None;
@@ -55,7 +57,7 @@ fn change(dir: &Path, ask: &Value) -> Result<Value, String> {
             text("name").filter(|n| !n.is_empty()).into_iter().for_each(|name| list.note(&active, &name, text("mail")));
         }
         "add" => list.add(Entry { id: id()?, signed_out: ask["signed_out"] == true, ..Entry::default() }),
-        "use" if !list.switch(&id()?, text("then").as_deref()) => return Err(format!("That account isn't on {PLACE} any more.")),
+        "use" if !list.switch(&id()?, text("then").as_deref()) => return Err(tr("That account isn't on this phone any more.").into()),
         "use" => {}
         "signed_out" => list.signed_out(&id()?),
         "remove" => drop(list.remove(&id()?)?),

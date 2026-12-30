@@ -1,3 +1,5 @@
+use gryt_core::lang::tr;
+use gryt_core::trf;
 use gpui::{div, img, prelude::*, px, AnyElement, Context, Entity, MouseButton};
 use crate::ui::Release;
 use crate::theme::rgb;
@@ -44,7 +46,7 @@ pub fn tab(view: &Shared, fields: &Fields, cx: &mut Context<Client>) -> AnyEleme
                 .w_full()
                 .text_size(px(t::TEXT_SM))
                 .line_height(px(t::TEXT_SM * 1.5))
-                .child(ur::INTRO),
+                .child(tr(ur::INTRO)),
         )
         .child(
             ui::surface(false).child(
@@ -56,20 +58,20 @@ pub fn tab(view: &Shared, fields: &Fields, cx: &mut Context<Client>) -> AnyEleme
                     .child(
                         div()
                             .w_full()
-                            .child(heading(ur::OLD_USER))
+                            .child(heading(tr(ur::OLD_USER)))
                             .child(combobox(view, &list, 0, &fields.replace[0], &view.replace_target, cx)),
                     )
                     .child(
                         div()
                             .w_full()
-                            .child(heading(ur::NEW_ID))
+                            .child(heading(tr(ur::NEW_ID)))
                             .child(combobox(view, &list, 1, &fields.replace[1], &view.replace_new, cx))
                             .child(
                                 div()
                                     .mt_1()
                                     .w_full()
                                     .text_size(px(t::TEXT_XS))
-                                    .child(ur::NEW_HINT),
+                                    .child(tr(ur::NEW_HINT)),
                             ),
                     )
                     .child(div().flex().w_full().justify_end().mt_2().child(button)),
@@ -153,7 +155,7 @@ fn combobox(
                 let joined = row_view
                     .and_then(|r| r.joined_ms)
                     .map(|ms| crate::at_pattern(ms, gryt_core::lang::tr("{day} {mon} {year}")))
-                    .unwrap_or_else(|| ur::UNKNOWN_JOINED.to_string());
+                    .unwrap_or_else(|| tr(ur::UNKNOWN_JOINED).to_string());
                 let id = m.server_user_id.clone();
                 div()
                     .id(gpui::SharedString::from(format!("replace-pick-{which}-{}", m.server_user_id)))
@@ -183,7 +185,7 @@ fn combobox(
                             .child(
                                 div()
                                     .text_size(px(t::TEXT_XS))
-                                    .child(format!("Joined {joined}")),
+                                    .child(trf!("Joined {joined}", joined)),
                             ),
                     )
                     .on_release(
@@ -233,7 +235,7 @@ pub fn confirm(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
     let submitting = ur::still_submitting(view.replace_since, crate::now_ms());
 
     let mut yes = ui::button("replace-confirm-yes", ui::Tone::Danger, ui::Size::Small)
-        .child(crate::ui::lift(ur::CONFIRM_LABEL));
+        .child(crate::ui::lift(tr(ur::CONFIRM_LABEL)));
     yes = if submitting {
         ui::off(yes)
     } else {
@@ -253,14 +255,14 @@ pub fn confirm(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
         .max_w_full()
         .p(px(20.0))
         .rounded(px(t::radius_surface()))
-        .map(crate::ui::glass)
+        .map(crate::ui::dialog)
         .text_color(rgb(t::TEXT))
         .child(
             div()
                 .text_size(px(t::TEXT_LG))
                 .font_family(t::font_body_semibold())
                 .font_weight(gpui::FontWeight::SEMIBOLD)
-                .child(ur::CONFIRM_TITLE),
+                .child(tr(ur::CONFIRM_TITLE)),
         )
         .child(
             div()
@@ -268,7 +270,7 @@ pub fn confirm(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
                 .text_size(px(t::TEXT_SM))
                 .line_height(px(24.0))
                 .text_color(rgb(t::MUTED))
-                .child(ui::with_bold(ur::CONFIRM_BEFORE, &name, ur::CONFIRM_AFTER, t::TEXT)),
+                .child(ui::with_bold(tr(ur::CONFIRM_BEFORE), &name, tr(ur::CONFIRM_AFTER), t::TEXT)),
         )
         .child(
             div()
@@ -278,7 +280,7 @@ pub fn confirm(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
                 .gap_3()
                 .child(
                     ui::button("replace-confirm-no", ui::Tone::Neutral, ui::Size::Small)
-                        .child(crate::ui::lift("Cancel"))
+                        .child(crate::ui::lift(tr("Cancel")))
                         .on_release(
                             cx.listener(|this, _, _, cx| {
                                 this.set_replace_confirm(false);

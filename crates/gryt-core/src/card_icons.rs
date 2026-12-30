@@ -1,3 +1,4 @@
+use crate::lang::{Msg, msg};
 use std::sync::OnceLock;
 
 use crate::card_pattern::Mark;
@@ -8,9 +9,9 @@ static FILL: &str = include_str!("../data/phosphor_fill.txt");
 pub const DEFAULT_ICON: &str = "star";
 pub const SHOWN: usize = 48;
 
-pub const TITLE: &str = "Pattern icon";
-pub const TEXT: &str = "Search every Phosphor icon.";
-pub const PLACEHOLDER: &str = "Search icons, like star or coffee";
+pub const TITLE: Msg = msg("Pattern icon");
+pub const TEXT: Msg = msg("Search every Phosphor icon.");
+pub const PLACEHOLDER: Msg = msg("Search icons, like star or coffee");
 
 pub fn choose(name: Option<&str>) -> String {
     format!("Choose icon \u{b7} {}", name.unwrap_or(DEFAULT_ICON))

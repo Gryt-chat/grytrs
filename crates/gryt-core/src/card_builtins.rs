@@ -1,3 +1,4 @@
+use crate::lang::tr;
 use crate::card_patterns_data::TILES;
 use crate::card_style::{CardStyle, Fade, Fill, BUILTIN_PATTERNS, DEFAULT_ANGLE, PATTERN_FADES};
 
@@ -13,11 +14,11 @@ fn colours(fill: Fill, c1: &str, c2: &str, angle: i64, pattern: &str) -> CardSty
 
 pub fn builtins() -> Vec<Builtin> {
     vec![
-        Builtin { id: "owl", name: "Owl", style: CardStyle::default() },
-        Builtin { id: "harbour", name: "Harbour", style: colours(Fill::Gradient, "#1d4e89", "#3fb6a8", 135, "contours") },
-        Builtin { id: "signal", name: "Signal", style: CardStyle { cover_card: true, ..colours(Fill::Solid, "#ffd400", "#ffd400", DEFAULT_ANGLE, "dots") } },
-        Builtin { id: "night-shift", name: "Night shift", style: CardStyle { fade: Fade::Banner, ..colours(Fill::Gradient, "#0b0b12", "#5b2a86", 160, "weave") } },
-        Builtin { id: "ember", name: "Ember", style: colours(Fill::Gradient, "#ff7a1a", "#7a1020", 120, "gradient") },
+        Builtin { id: "owl", name: tr("Owl"), style: CardStyle::default() },
+        Builtin { id: "harbour", name: tr("Harbour"), style: colours(Fill::Gradient, "#1d4e89", "#3fb6a8", 135, "contours") },
+        Builtin { id: "signal", name: tr("Signal"), style: CardStyle { cover_card: true, ..colours(Fill::Solid, "#ffd400", "#ffd400", DEFAULT_ANGLE, "dots") } },
+        Builtin { id: "night-shift", name: tr("Night shift"), style: CardStyle { fade: Fade::Banner, ..colours(Fill::Gradient, "#0b0b12", "#5b2a86", 160, "weave") } },
+        Builtin { id: "ember", name: tr("Ember"), style: colours(Fill::Gradient, "#ff7a1a", "#7a1020", 120, "gradient") },
     ]
 }
 

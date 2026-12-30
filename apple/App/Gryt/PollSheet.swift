@@ -1,7 +1,7 @@
 import Gryt
 import SwiftUI
 
-private let durations: [(label: String, seconds: Int?)] = [("1 hour", 3600), ("1 day", 86400), ("2 days", 172_800), ("1 week", 604_800), ("Never", nil)]
+private let durations: [(label: String, seconds: Int?)] = [(msg("1 hour"), 3600), (msg("1 day"), 86400), (msg("2 days"), 172_800), (msg("1 week"), 604_800), (msg("Never"), nil)]
 
 // TS PollSheet: one empty option stays at the end to type into, up to ten.
 struct PollSheet: View {
@@ -25,11 +25,11 @@ struct PollSheet: View {
     var body: some View {
         VStack(spacing: 0) {
             HStack {
-                Button("Cancel") { dismiss() }.font(Theme.font(16)).foregroundStyle(Theme.accent)
+                Button(tr("Cancel")) { dismiss() }.font(Theme.font(16)).foregroundStyle(Theme.accent)
                 Spacer()
-                Text("New poll").font(Theme.font(17, 700)).foregroundStyle(Theme.text)
+                Text(tr("New poll")).font(Theme.font(17, 700)).foregroundStyle(Theme.text)
                 Spacer()
-                Button("Post", action: send).font(Theme.font(16, 700)).foregroundStyle(problem == nil ? Theme.accent : Theme.muted)
+                Button(tr("Post"), action: send).font(Theme.font(16, 700)).foregroundStyle(problem == nil ? Theme.accent : Theme.muted)
                     .accessibilityHint(problem ?? "")
             }
             .padding(16).padding(.top, 8)
@@ -39,26 +39,26 @@ struct PollSheet: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
                     VStack(alignment: .leading, spacing: 6) {
-                        label("Question")
-                        field(0, $question, "What are we playing Friday?", max: 300, name: "Question")
+                        label(tr("Question"))
+                        field(0, $question, tr("What are we playing Friday?"), max: 300, name: tr("Question"))
                     }
                     VStack(alignment: .leading, spacing: 8) {
-                        label("Options")
+                        label(tr("Options"))
                         ForEach(options.indices, id: \.self) { i in
                             HStack(spacing: 4) {
-                                field(i + 1, Binding { options[i] } set: { setOption(i, $0) }, i < 2 ? "Option \(i + 1)" : "Add an option", max: 100, name: "Option \(i + 1)")
+                                field(i + 1, Binding { options[i] } set: { setOption(i, $0) }, i < 2 ? trf("Option {number}", ["number": i + 1]) : tr("Add an option"), max: 100, name: trf("Option {number}", ["number": i + 1]))
                                 if !options[i].trimmingCharacters(in: .whitespaces).isEmpty {
-                                    icon(.arrowUpBold, "Move option \(i + 1) up", on: i > 0) { move(i, i - 1) }
-                                    icon(.arrowDownBold, "Move option \(i + 1) down", on: i + 1 < options.count && !options[i + 1].trimmingCharacters(in: .whitespaces).isEmpty) { move(i, i + 1) }
-                                    icon(.xBold, "Remove option \(i + 1)", on: true) { remove(i) }
+                                    icon(.arrowUpBold, trf("Move option {number} up", ["number": i + 1]), on: i > 0) { move(i, i - 1) }
+                                    icon(.arrowDownBold, trf("Move option {number} down", ["number": i + 1]), on: i + 1 < options.count && !options[i + 1].trimmingCharacters(in: .whitespaces).isEmpty) { move(i, i + 1) }
+                                    icon(.xBold, trf("Remove option {number}", ["number": i + 1]), on: true) { remove(i) }
                                 }
                             }
                         }
-                        if repeated { Text("Two of the options are the same.").font(Theme.font(13)).foregroundStyle(Theme.danger) }
+                        if repeated { Text(tr("Two of the options are the same.")).font(Theme.font(13)).foregroundStyle(Theme.danger) }
                     }
-                    toggle("Allow more than one answer", "People can pick several options.", $multi)
-                    toggle("Anonymous", "Nobody sees who voted for what, only the totals.", $anonymous)
-                    toggle("Only some roles can answer", "Everyone else sees the results.", $limitRoles)
+                    toggle(tr("Allow more than one answer"), tr("People can pick several options."), $multi)
+                    toggle(tr("Anonymous"), tr("Nobody sees who voted for what, only the totals."), $anonymous)
+                    toggle(tr("Only some roles can answer"), tr("Everyone else sees the results."), $limitRoles)
                     if limitRoles {
                         Pills {
                             ForEach(roles) { r in
@@ -72,10 +72,10 @@ struct PollSheet: View {
                         }
                     }
                     VStack(alignment: .leading, spacing: 6) {
-                        label("Ends")
+                        label(tr("Ends"))
                         Pills {
                             ForEach(durations, id: \.label) { d in
-                                pill(duration == d.seconds) { duration = d.seconds } label: { Text(d.label).font(Theme.font(14)).foregroundStyle(Theme.text) }
+                                pill(duration == d.seconds) { duration = d.seconds } label: { Text(tr(d.label)).font(Theme.font(14)).foregroundStyle(Theme.text) }
                                     .accessibilityAddTraits(duration == d.seconds ? .isSelected : [])
                             }
                         }
@@ -90,10 +90,10 @@ struct PollSheet: View {
     }
 
     private var problem: String? {
-        if question.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return "Add a question first." }
-        if filled.count < 2 { return "Add at least two options." }
-        if repeated { return "Two of the options are the same." }
-        if limitRoles && picked.isEmpty { return "Pick at least one role." }
+        if question.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return tr("Add a question first.") }
+        if filled.count < 2 { return tr("Add at least two options.") }
+        if repeated { return tr("Two of the options are the same.") }
+        if limitRoles && picked.isEmpty { return tr("Pick at least one role.") }
         return nil
     }
 
