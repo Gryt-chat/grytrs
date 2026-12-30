@@ -161,7 +161,7 @@ pub(crate) async fn run(offer: VideoOffer, video: Video, engine: Arc<Engine>) {
                     Ok(Incoming::Piece { sender, bytes }) => (sender, bytes),
                     Ok(Incoming::KeyframeAsked { track }) => { viewers_changed(&video, track, None); continue }
                     Ok(Incoming::Demanded { track, watchers, .. }) => { viewers_changed(&video, track, Some(watchers)); continue }
-                    Ok(Incoming::Codecs { .. }) => continue,
+                    Ok(Incoming::Codecs { .. } | Incoming::Input { .. }) => continue,
                     Err(_) => break,
                 };
                 let track = bytes[2];
