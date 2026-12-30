@@ -261,6 +261,7 @@ impl<F> Compositor<F> {
         self.serial += 1;
         event(&mut self.out, top, 0).i32(self.output.width as i32).i32(self.output.height as i32).words(&[FULLSCREEN, ACTIVATED]);
         event(&mut self.out, xdg, 0).u32(self.serial);
+        eprintln!("wl  configure {surface} {}x{} serial {}", self.output.width, self.output.height, self.serial);
         if first {
             for (o, _) in &self.outputs {
                 event(&mut self.out, surface, 0).u32(*o);
@@ -330,6 +331,7 @@ impl<F> Compositor<F> {
         let Some(buffer) = attached else { return };
         let Some(Object::Buffer(b)) = self.objects.get(&buffer) else { return };
         let picture = self.picture(b, crop);
+        eprintln!("wl  commit {id} role {role:?} buffer {}x{} crop {crop:?} want {}x{}", b.width, b.height, self.output.width, self.output.height);
         let whole = picture.filter(|p| shown && (p.width, p.height) == (self.output.width, self.output.height));
         match whole {
             Some(p) => self.pictures.push_back(p),
@@ -460,7 +462,7 @@ impl<F> Compositor<F> {
                 // DevTools can't click in a popup window, so one that stayed open would only be in the way.
                 event(&mut self.out, id, 1);
             }
-            (Object::XdgSurface(_), 3 | 4) => {}
+            (Object::XdgSurface(_), op @ (3 | 4)) => eprintln!("wl  {} {:?}", if op == 4 { "ack" } else { "geometry" }, m.body.chunks_exact(4).map(|w| u32::from_ne_bytes(w.try_into().unwrap())).collect::<Vec<_>>()),
             (Object::Toplevel(surface), 9..=12) => {
                 let surface = *surface;
                 if self.surface(surface).is_some_and(|s| s.configured) {

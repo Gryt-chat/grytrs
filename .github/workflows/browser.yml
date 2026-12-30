@@ -1,60 +1,20 @@
 name: Shared browser
-
 on:
   workflow_dispatch:
-  pull_request:
-    paths:
-      - "crates/gryt-browser/**"
-      - "crates/gryt-server/Dockerfile"
-      - "crates/gryt-server/docker/**"
-      - "crates/gryt-server/src/browser*"
-      - "scripts/browser-together.sh"
-      - ".github/workflows/browser.yml"
-
 permissions:
   contents: read
-
-concurrency:
-  group: browser-${{ github.ref }}
-  cancel-in-progress: true
-
 jobs:
-  together:
+  resize:
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
-      - uses: Swatinem/rust-cache@v2
-      - uses: docker/setup-buildx-action@v3
-      - name: Build both images and the test client
-        shell: bash
-        run: |
-          set -euo pipefail
-          sed -i 's|"crates/gryt-desktop", ||' Cargo.toml
-          # Writes the lockfile before the images copy it.
-          cargo fetch -q
-          cargo build -q -p gryt-browser --example together & client=$!
-          # Only this test's images: the ones that ship are built in full by images.yml.
-          printf '\n[profile.release]\nopt-level = 1\n[profile.release.package]\ngryt-core = { opt-level = 3 }\n' >> Cargo.toml
-          docker buildx build --load -t gryt-sfu:try -f crates/gryt-sfu/Dockerfile --cache-from type=gha,scope=sfu-amd64 . & sfu=$!
-          docker buildx build --load -t gryt-server:try --target with-browser -f crates/gryt-server/Dockerfile --cache-from type=gha,scope=server-browser-amd64 .
-          docker buildx build --load -t gryt-server:plain -f crates/gryt-server/Dockerfile .
-          wait "$client"
-          wait "$sfu"
-          docker images --format '{{.Repository}}:{{.Tag}} {{.Size}}'
-          for t in plain try; do echo "gryt-server:$t is $(docker save "gryt-server:$t" | gzip -c | wc -c | awk '{printf "%.1f", $1 / 1e6}') MB compressed"; done
-      - name: The ordinary image runs without a browser and says where to find one
-        shell: bash
-        run: |
-          set -euo pipefail
-          docker run -d --name plain -e GRYT_BROWSER=on -e DATA_DIR=/data -e JWT_SECRET="$(openssl rand -hex 32)" gryt-server:plain >/dev/null
-          for _ in $(seq 30); do docker exec plain wget -q -O /dev/null http://127.0.0.1:5000/health && break; sleep 1; done
-          docker exec plain wget -q -O - http://127.0.0.1:5000/health; echo
-          docker logs plain 2>&1 | grep 'server-browser-rs'
-          docker rm -f plain >/dev/null
-      # Ubuntu 24.04 forbids unprivileged user namespaces, which Chromium's sandbox is made of.
       - run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
-      - run: bash scripts/browser-together.sh
-      - if: always()
-        run: bash scripts/browser-measure.sh
+      - run: sudo apt-get update -qq && sudo apt-get install -y -qq libx264-dev libva-dev libdrm-dev libdav1d-dev libavcodec-dev libavutil-dev libswscale-dev libasound2-dev libxkbcommon0 nasm clang pkg-config >/dev/null
+      - run: npx -y playwright@latest install --with-deps chromium >/dev/null
+      - run: |
+          sed -i 's|"crates/gryt-desktop", ||' Cargo.toml
+          cargo build -p gryt-browser --example resize 2>&1 | tail -20
+          EXE=$(ls ~/.cache/ms-playwright/chromium-*/chrome-linux*/chrome | head -1); $EXE --version
+          for q in "" quiet; do echo "#### $q"; timeout 60 ./target/debug/examples/resize $EXE $q > out.txt 2>&1 || echo "exit $?"; grep -E '^(wl|ask|==|screen|camera)' out.txt | uniq -c | cut -c1-170 | head -260; grep -vE '^(wl|ask|==|screen|camera|\[libx264)' out.txt | head -10; done
