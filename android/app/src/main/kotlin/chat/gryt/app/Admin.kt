@@ -49,7 +49,7 @@ import org.json.JSONObject
 
 data class SettingsTab(val value: String, val label: String, val pages: List<String>)
 
-data class ServerOverview(val messageCount: Long?, val join: String, val link: String)
+class ServerOverview(val messageCount: Long?, val join: String, val link: String, val pages: List<JSONObject>)
 
 data class Invite(val code: String, val line: String, val note: String?, val revoked: Boolean, val link: String)
 
@@ -84,7 +84,7 @@ enum class AdminPage(val tab: String, val icon: Icon, val hint: String) {
 
 fun rightsTabs(e: JSONObject) = e.getJSONArray("tabs").objects().map { SettingsTab(it.getString("value"), it.getString("label"), it.getJSONArray("pages").objects().map { p -> p.getString("value") }) }
 
-fun serverOverview(e: JSONObject) = ServerOverview(if (e.isNull("message_count")) null else e.getLong("message_count"), e.optString("join"), e.optString("link"))
+fun serverOverview(e: JSONObject) = ServerOverview(if (e.isNull("message_count")) null else e.getLong("message_count"), e.optString("join"), e.optString("link"), e.optJSONArray("pages")?.objects().orEmpty())
 
 fun inviteListOf(e: JSONObject) = InviteList(
     e.optString("intro"),
@@ -100,6 +100,7 @@ fun ServerSettingsScreen(shell: Shell, server: JoinedServer, connection: ServerC
         LaunchedEffect(Unit) { connection.ask(JSONObject(mapOf("type" to "server_settings"))) }
         Overview(shell, server, connection)
     }
+    SlidePage(shell.settingsForm, { it }, { shell.settingsForm = null }, shell.bare) { SettingsFormScreen(shell, connection, it) }
     SlidePage(shell.settingsPage, { it }, { shell.settingsPage = null }, shell.bare) { AdminPageScreen(shell, connection, it) }
 }
 
@@ -146,7 +147,12 @@ private fun Overview(shell: Shell, server: JoinedServer, connection: ServerConne
         Stat("Online", "${connection.members.count { it.presence != "offline" }}")
     }
     val pages = pagesFor(connection.rights).filter { (it.second != AdminPage.Roles || connection.canManageRoles) && (it.second != AdminPage.Emoji || connection.canManageEmoji) } + if (connection.canManageFolders) listOf("Folders" to AdminPage.Folders) else emptyList()
-    if (pages.isEmpty()) Txt("Your role does not include any of the permissions these settings need.", c.muted, 14.sp)
+    val forms = connection.overview?.pages.orEmpty()
+    if (pages.isEmpty() && forms.isEmpty()) Txt("Your role does not include any of the permissions these settings need.", c.muted, 14.sp)
+    forms.forEach { f ->
+        val value = f.getString("value")
+        AdminRow(SETTINGS_ICONS[value] ?: Icon.GearSixFill, f.getString("label"), f.getString("hint")) { shell.settingsForm = value }
+    }
     pages.forEach { (label, page) -> Box(Modifier.tourTarget("server-settings-${page.tab}")) { AdminRow(page.icon, label, page.hint) { shell.settingsPage = page } } }
     if (connection.owner) {
         Txt("Show me around", colors.accentText, 14.sp, Modifier.clickable(role = Role.Button) { shell.startTour(TourKind.Owner, asks = false) }.padding(vertical = 4.dp), weight = FontWeight.W600)
@@ -202,7 +208,7 @@ fun AdminCard(content: @Composable ColumnScope.() -> Unit) {
 }
 
 @Composable
-fun AdminField(label: String, value: String, placeholder: String = "", number: Boolean = false, onChange: (String) -> Unit) {
+fun AdminField(label: String, value: String, placeholder: String = "", number: Boolean = false, lines: Boolean = false, done: (() -> Unit)? = null, onChange: (String) -> Unit) {
     val c = colors
     val shape = RoundedCornerShape(Radius.md)
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -210,11 +216,11 @@ fun AdminField(label: String, value: String, placeholder: String = "", number: B
         BasicTextField(
             value,
             onChange,
-            Modifier.fillMaxWidth().heightIn(min = 44.dp).clip(shape).background(c.surfaceRaised).border(1.dp, c.border, shape).semantics { contentDescription = label },
+            Modifier.fillMaxWidth().heightIn(min = 44.dp).clip(shape).background(c.surfaceRaised).border(1.dp, c.border, shape).semantics { contentDescription = label }.then(if (done != null) Modifier.leaving(done) else Modifier),
             textStyle = TextStyle(color = c.text, fontSize = 15.sp, fontFamily = Atkinson),
-            singleLine = true,
+            singleLine = !lines,
             cursorBrush = SolidColor(c.accent),
-            keyboardOptions = KeyboardOptions(keyboardType = if (number) KeyboardType.Decimal else KeyboardType.Ascii, autoCorrectEnabled = false),
+            keyboardOptions = KeyboardOptions(keyboardType = if (number) KeyboardType.Decimal else if (done != null) KeyboardType.Text else KeyboardType.Ascii, autoCorrectEnabled = false),
             decorationBox = { inner ->
                 Box(Modifier.padding(horizontal = space(3), vertical = 12.dp)) {
                     if (value.isEmpty()) Txt(placeholder, c.muted, 15.sp, oneLine = true)

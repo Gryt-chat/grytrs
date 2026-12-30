@@ -974,6 +974,7 @@ final class ServerConnection {
         case let .serverSettings(o):
             overview = o
             onLook(o.look)
+            if !o.name.isEmpty { onName(o.name) }
         case let .invites(list):
             inviteList = list
         case let .bans(loaded, list):
