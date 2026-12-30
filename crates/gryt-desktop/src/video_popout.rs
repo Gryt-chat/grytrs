@@ -99,11 +99,11 @@ impl Render for VideoPopout {
                             .aria_label(if at > 0 { tr("Mute") } else { tr("Unmute") })
                             .child(icons::icon(if at > 0 { icons::SPEAKER_HIGH_FILL } else { icons::SPEAKER_SLASH_FILL }, 16.0, TEXT))
                             .on_release(cx.listener(move |this, _, _, cx| {
-                                this.set_share_volume(a, if at > 0 { 0 } else { 100 });
+                                this.turn_share(a, if at > 0 { 0 } else { 100 });
                                 cx.notify();
                             })),
                     )
-                    .child(div().w(px(80.0)).child(crate::display::slider(crate::voice_view::share_slider_id(a, "popout"), at, 0, 200, 1, move |c, v| c.set_share_volume(a, v), cx)))
+                    .child(div().w(px(80.0)).child(crate::display::slider(crate::voice_view::share_slider_id(a, "popout"), at, 0, 200, 1, move |c, v| c.turn_share(a, v), cx)))
             });
             Some((underlay, volume))
         });
