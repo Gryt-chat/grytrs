@@ -1,3 +1,4 @@
+use crate::trn;
 use crate::lang::tr;
 use serde::Deserialize;
 
@@ -79,30 +80,18 @@ pub fn ends_in_text(ends_at: Option<&str>, now_ms: i64) -> Option<String> {
     }
     let minutes = (ms as f64 / 60_000.0).ceil() as i64;
     if minutes < 60 {
-        return Some(format!("ends in {minutes} minute{}", plural(minutes)));
+        return Some(trn!(minutes, "ends in {count} minute", "ends in {count} minutes"));
     }
     let hours = (minutes as f64 / 60.0).round() as i64;
     if hours < 24 {
-        return Some(format!("ends in {hours} hour{}", plural(hours)));
+        return Some(trn!(hours, "ends in {count} hour", "ends in {count} hours"));
     }
     let days = (hours as f64 / 24.0).round() as i64;
-    Some(format!("ends in {days} day{}", plural(days)))
-}
-
-fn plural(n: i64) -> &'static str {
-    if n == 1 {
-        ""
-    } else {
-        "s"
-    }
+    Some(trn!(days, "ends in {count} day", "ends in {count} days"))
 }
 
 pub fn list_of(names: &[String]) -> String {
-    match names.len() {
-        0 => String::new(),
-        1 => names[0].clone(),
-        n => format!("{} and {}", names[..n - 1].join(", "), names[n - 1]),
-    }
+    crate::lang::list(names)
 }
 
 // How a poll looks before it's posted.

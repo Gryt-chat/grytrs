@@ -168,11 +168,11 @@ pub fn free_dialog(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement
     };
     let ages = sg::AGES
         .iter()
-        .map(|&(l, d)| (l.to_string(), free.days == d, Rc::new(move |c: &mut Client| c.free_up_choose(|f| f.days = d)) as Pick))
+        .map(|&(l, d)| (tr(l).to_string(), free.days == d, Rc::new(move |c: &mut Client| c.free_up_choose(|f| f.days = d)) as Pick))
         .collect();
     let sizes = sg::SIZES
         .iter()
-        .map(|&(l, b)| (l.to_string(), free.bytes == b, Rc::new(move |c: &mut Client| c.free_up_choose(|f| f.bytes = b)) as Pick))
+        .map(|&(l, b)| (tr(l).to_string(), free.bytes == b, Rc::new(move |c: &mut Client| c.free_up_choose(|f| f.bytes = b)) as Pick))
         .collect();
     let mut places: Vec<(String, bool, Pick)> =
         vec![(tr(sg::ALL_CHANNELS).into(), free.conversation.is_none(), Rc::new(|c: &mut Client| c.free_up_choose(|f| f.conversation = None)))];

@@ -1,4 +1,4 @@
-use gryt_core::lang::tr;
+use gryt_core::lang::{msg, tr};
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
@@ -272,9 +272,9 @@ pub fn section(cx: &mut Context<Client>) -> Option<AnyElement> {
     }
     let current = chosen();
     let tab = TAB.lock().expect("app icon tab").clone().unwrap_or_else(|| tab_of(&current));
-    let tabs = std::iter::once(("gryt", "Gryt")).chain(art::STYLES).chain(std::iter::once(("yours", tr("Yours"))));
+    let tabs = std::iter::once(("gryt", msg("Gryt"))).chain(art::STYLES).chain(std::iter::once(("yours", msg("Yours"))));
     let chips = ui::toggle_group().children(tabs.map(|(key, label)| {
-        ui::toggle(gpui::SharedString::from(format!("app-icon-tab-{key}")), label, tab == key, false).on_release(move |_, window, _| {
+        ui::toggle(gpui::SharedString::from(format!("app-icon-tab-{key}")), tr(label), tab == key, false).on_release(move |_, window, _| {
             *TAB.lock().expect("app icon tab") = Some(key.to_string());
             window.refresh();
         })
@@ -323,7 +323,7 @@ pub fn section(cx: &mut Context<Client>) -> Option<AnyElement> {
         window.refresh();
     });
     Some(
-        crate::user_settings::anchored(tr("App icon"), div().flex().flex_col().gap_3())
+        crate::user_settings::anchored(msg("App icon"), div().flex().flex_col().gap_3())
             .child(
                 div()
                     .flex()

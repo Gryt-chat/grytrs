@@ -1,3 +1,4 @@
+use crate::trn;
 use crate::lang::{Msg, msg, tr};
 use crate::trf;
 
@@ -46,7 +47,7 @@ pub fn ban_count(loaded: bool, count: usize) -> String {
     if !loaded {
         return tr(LOADING).to_string();
     }
-    format!("{count} {}", if count == 1 { "ban" } else { "bans" })
+    trn!(count, "{count} ban", "{count} bans")
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -57,13 +58,13 @@ pub enum BanLength {
 
 pub fn ban_length(expires_at: Option<&str>) -> BanLength {
     match expires_at {
-        Some(when) if !when.is_empty() => BanLength::Until(format!("until {when}")),
+        Some(when) if !when.is_empty() => BanLength::Until(trf!("until {when}", when)),
         _ => BanLength::Permanent,
     }
 }
 
 pub fn by_line(when: &str, actor: &str) -> String {
-    trf!("{when} \u{b7} by {actor}", when, actor)
+    trf!("{when} \u{b7} by {name}", when, name = actor)
 }
 
 pub const NO_AUDIT: Msg = msg("No audit entries.");
@@ -89,20 +90,15 @@ pub const NOBODY_WAITING: Msg = msg("Nobody is waiting.");
 pub const TURN_DOWN: Msg = msg("Turn down");
 pub const LET_IN: Msg = msg("Let in");
 
-pub const REQUESTS_NOTE_BEFORE: Msg = msg("Only fills up while ");
-pub const REQUESTS_NOTE_BOLD: Msg = msg("Who can join");
-pub const REQUESTS_NOTE_AFTER: Msg =
-    msg(" is set to asking first. Approving somebody does not pull them in \u{2014} they get in the next time they try.");
-
-pub fn requests_note() -> String {
-    format!("{}{}{}", tr(REQUESTS_NOTE_BEFORE), tr(REQUESTS_NOTE_BOLD), tr(REQUESTS_NOTE_AFTER))
+pub fn requests_note() -> (String, Vec<std::ops::Range<usize>>) {
+    crate::spans!("Only fills up while {setting} is set to asking first. Approving somebody does not pull them in \u{2014} they get in the next time they try.", setting = tr("Who can join"))
 }
 
 pub fn waiting_count(loaded: bool, count: usize) -> String {
     if !loaded {
         return tr(LOADING).to_string();
     }
-    format!("{count} {}", if count == 1 { "person waiting" } else { "people waiting" })
+    trn!(count, "{count} person waiting", "{count} people waiting")
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -186,7 +182,7 @@ mod tests {
     fn the_footer_names_who_did_it() {
         assert_eq!(by_line("9 Nov 2026", "Sivert"), "9 Nov 2026 \u{b7} by Sivert");
         assert_eq!(
-            by_line("9 Nov 2026", crate::actor::THE_SERVER),
+            by_line("9 Nov 2026", crate::actor::THE_SERVER.english()),
             "9 Nov 2026 \u{b7} by the server"
         );
     }
@@ -227,7 +223,7 @@ mod tests {
 
     #[test]
     fn the_note_reads_as_one_sentence() {
-        let note = requests_note();
+        let (note, _) = requests_note();
         assert!(note.starts_with("Only fills up while Who can join is set to"), "{note}");
         assert!(note.ends_with("the next time they try."), "{note}");
     }

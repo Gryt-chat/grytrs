@@ -1,3 +1,4 @@
+use gryt_core::lang::tr;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
@@ -58,13 +59,13 @@ pub fn asked(shared: Arc<Mutex<Shared>>, ask_id: String, ticket: String) {
             &mut st,
             toasts::Toast {
                 id: format!("approve-ask-{device}"),
-                text: format!("{}\n{}", at::prompt_title(&device), at::PROMPT_BODY),
-                action: Some((at::NOT_ME.into(), toasts::Action::NotMe { host, ask_id })),
+                text: format!("{}\n{}", at::prompt_title(&device), tr(at::PROMPT_BODY)),
+                action: Some((tr(at::NOT_ME).into(), toasts::Action::NotMe { host, ask_id })),
                 until: i64::MAX,
                 tone: toasts::Tone::Plain,
                 stacked: true,
                 close: false,
-                second: Some((at::APPROVE.into(), toasts::Action::ApproveDevice)),
+                second: Some((tr(at::APPROVE).into(), toasts::Action::ApproveDevice)),
                 place: None,
                 icon: Some(if at::is_phone(&device) { crate::icons::DEVICE_MOBILE_FILL } else { crate::icons::MONITOR_FILL }),
             },

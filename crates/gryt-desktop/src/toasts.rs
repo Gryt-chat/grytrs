@@ -304,14 +304,14 @@ fn game_prompt(id: &str, name: Option<&str>, cx: &mut Context<Client>) -> AnyEle
                 .text_size(px(t::TEXT_XS))
                 .line_height(px(t::TEXT_XS * 1.5))
                 .text_color(rgb(t::MUTED))
-                .child(gd::BODY),
+                .child(tr(gd::BODY)),
         )
         .child(
             div()
                 .flex()
                 .justify_end()
                 .gap_2()
-                .child(button("wrong", ui::Tone::Ghost, gd::WRONG).on_release(
+                .child(button("wrong", ui::Tone::Ghost, tr(gd::WRONG)).on_release(
                     cx.listener(move |this, _, window, cx| {
                         this.answer_game(&wrong_id, "hide");
                         let draft = gd::wrong_draft(&wrong_name, &wrong_id);
@@ -319,13 +319,13 @@ fn game_prompt(id: &str, name: Option<&str>, cx: &mut Context<Client>) -> AnyEle
                         cx.notify();
                     }),
                 ))
-                .child(button("hide", ui::Tone::Ghost, gd::NOT_THIS).on_release(
+                .child(button("hide", ui::Tone::Ghost, tr(gd::NOT_THIS)).on_release(
                     cx.listener(move |this, _, _, cx| {
                         this.answer_game(&hide_id, "hide");
                         cx.notify();
                     }),
                 ))
-                .child(button("show", ui::Tone::Primary, gd::SHOW).on_release(
+                .child(button("show", ui::Tone::Primary, tr(gd::SHOW)).on_release(
                     cx.listener(move |this, _, _, cx| {
                         this.answer_game(&show_id, "show");
                         cx.notify();

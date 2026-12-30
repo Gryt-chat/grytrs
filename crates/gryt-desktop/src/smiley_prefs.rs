@@ -128,7 +128,7 @@ pub fn section(group: impl Fn(&'static str, &'static str) -> gpui::Div, cx: &mut
                     .flex()
                     .flex_col()
                     .gap_1()
-                    .child(div().text_size(px(t::TEXT_BASE)).line_height(px(24.0)).text_color(rgb(t::MUTED)).font_family(t::font_body_medium()).font_weight(gpui::FontWeight::MEDIUM).child(ui::lift(*label)))
+                    .child(div().text_size(px(t::TEXT_BASE)).line_height(px(24.0)).text_color(rgb(t::MUTED)).font_family(t::font_body_medium()).font_weight(gpui::FontWeight::MEDIUM).child(ui::lift(tr(*label))))
                     .child(div().flex().flex_wrap().gap_2().children(chips)),
             );
         }

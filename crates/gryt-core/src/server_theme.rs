@@ -1,4 +1,5 @@
 // A server's theme: a name and colours. Fonts, corners, motion, glass, sizes and the look stay the member's.
+use crate::trf;
 use crate::lang::{Msg, msg};
 use std::collections::BTreeMap;
 
@@ -7,7 +8,6 @@ use crate::theme::document::{gryt_theme, GrytTheme, HUE_KEYS};
 use crate::theme::share::{import_theme, theme_json};
 
 pub const MAX_LEN: usize = 8192;
-pub const ASK: &str = "Use {name}\u{2019}s theme?";
 pub const YOURS: Msg = msg("Yours");
 pub const NEVER: Msg = msg("Never");
 pub const NOT_THIS: Msg = msg("Not this server");
@@ -16,8 +16,8 @@ pub const LATER: Msg = msg("Change it later in Settings \u{203a} Theme, or by ri
 pub const MENU_ITEM: Msg = msg("Use server theme");
 pub const GROUP: Msg = msg("Server themes");
 pub const LISTED: Msg = msg("Servers with a theme");
-pub const FOLLOWS: [(Follow, &str); 3] = [(Follow::Ask, "Ask for each server"), (Follow::Always, "Always use them"), (Follow::Never, "Never")];
-pub const CHOICES: [(Option<Choice>, &str); 3] = [(Some(Choice::Use), "Use theme"), (Some(Choice::Mine), "Use mine"), (None, "Ask")];
+pub const FOLLOWS: [(Follow, Msg); 3] = [(Follow::Ask, msg("Ask for each server")), (Follow::Always, msg("Always use them")), (Follow::Never, msg("Never"))];
+pub const CHOICES: [(Option<Choice>, Msg); 3] = [(Some(Choice::Use), msg("Use theme")), (Some(Choice::Mine), msg("Use mine")), (None, msg("Ask"))];
 pub const OVERVIEW: Msg = msg("Theme");
 pub const CHOOSE: Msg = msg("Choose a theme");
 pub const REMOVE: Msg = msg("Remove");
@@ -120,7 +120,7 @@ pub fn over(own: &GrytTheme, server: &GrytTheme) -> GrytTheme {
 }
 
 pub fn ask(server_name: &str) -> String {
-    ASK.replace("{name}", server_name)
+    trf!("Use {server}\u{2019}s theme?", server = server_name)
 }
 
 // The chat theme that came with the colours, if the server has one. Apps from before it show the colours alone.

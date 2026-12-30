@@ -1,4 +1,4 @@
-use gryt_core::lang::{msg, tr};
+use gryt_core::lang::{Msg, msg, tr};
 use gpui::{div, prelude::*, px, AnyElement, Context};
 use crate::ui::Release;
 use crate::theme::{rgb, rgba};
@@ -58,10 +58,10 @@ pub fn load(store: &gryt_core::user_store::UserStore) {
     *CHOICE.lock().expect("tile layout") = (layout_from(store.get("voiceTileLayout", "bento".into()).as_str().unwrap_or("bento")), two);
 }
 
-const OPTIONS: &[(TileLayout, &str, &str)] = &[
-    (TileLayout::Bento, "Fill the view", "No empty space. Screens and cameras get the most room."),
-    (TileLayout::Meet, "Match Google Meet", "More columns, and tiles may go tall and narrow."),
-    (TileLayout::Large, "Biggest tiles", "Whichever arrangement makes the tiles largest."),
+const OPTIONS: &[(TileLayout, Msg, Msg)] = &[
+    (TileLayout::Bento, msg("Fill the view"), msg("No empty space. Screens and cameras get the most room.")),
+    (TileLayout::Meet, msg("Match Google Meet"), msg("More columns, and tiles may go tall and narrow.")),
+    (TileLayout::Large, msg("Biggest tiles"), msg("Whichever arrangement makes the tiles largest.")),
 ];
 
 fn frame() -> gpui::Div {
@@ -105,9 +105,9 @@ fn bento_swatch() -> gpui::Div {
     }))
 }
 
-const TWO_OPTIONS: &[(TwoPerson, &str, &str)] = &[
-    (TwoPerson::Hero, "One large, one small", "The other person fills the panel, you sit in the corner."),
-    (TwoPerson::Equal, "Same size", "Stacked in the sidebar, side by side once there is room."),
+const TWO_OPTIONS: &[(TwoPerson, Msg, Msg)] = &[
+    (TwoPerson::Hero, msg("One large, one small"), msg("The other person fills the panel, you sit in the corner.")),
+    (TwoPerson::Equal, msg("Same size"), msg("Stacked in the sidebar, side by side once there is room.")),
 ];
 
 fn two_swatch(two: TwoPerson, large: bool) -> gpui::Div {
@@ -166,7 +166,7 @@ fn two_picker(cx: &mut Context<Client>) -> AnyElement {
         .gap_3()
         .children(TWO_OPTIONS.iter().map(|(two, label, hint)| {
             let two = *two;
-            choice(label, self::two() == two, two_swatch(two, large), label, hint).on_release(
+            choice(label.english(), self::two() == two, two_swatch(two, large), tr(*label), tr(*hint)).on_release(
                 cx.listener(move |_, _, _, cx| {
                     set_two(two);
                     cx.notify();
@@ -184,7 +184,7 @@ fn picker(current: TileLayout, cx: &mut Context<Client>) -> AnyElement {
         .children(OPTIONS.iter().map(|(layout, label, hint)| {
             let layout = *layout;
             let swatch = if layout == TileLayout::Bento { bento_swatch() } else { grid_swatch(layout == TileLayout::Large) };
-            choice(label, current == layout, swatch, label, hint).on_release(
+            choice(label.english(), current == layout, swatch, tr(*label), tr(*hint)).on_release(
                 cx.listener(move |_, _, _, cx| {
                     set_layout(layout);
                     cx.notify();
@@ -208,10 +208,10 @@ pub fn page(c: &Client, group: impl Fn(&'static str, &'static str) -> gpui::Div,
         .flex_col()
         .gap_8()
         .pb_4()
-        .child(crate::user_settings::plain_heading(tr("Voice")))
+        .child(crate::user_settings::plain_heading(msg("Voice")))
         .child(crate::user_settings::toggle_with(
             "esports-mode",
-            tr("eSports mode"),
+            msg("eSports mode"),
             tr("Lowest possible latency. Disables all audio processing, enables push-to-talk, caps bitrate at 128kbps (studio quality), and optimizes Opus packetization (10ms frames)."),
             esports,
             esports.then_some(tr("Active \u{2014} noise suppression off, noise gate bypassed, PTT enabled, 128kbps cap, ptime=10ms")),
@@ -225,14 +225,14 @@ pub fn page(c: &Client, group: impl Fn(&'static str, &'static str) -> gpui::Div,
         .child({
             use gryt_core::voice_afk as afk;
             let (min, max) = afk::RANGE;
-            crate::user_settings::group(afk::title(c.afk_minutes), tr(afk::TEXT)).child(crate::display::slider("afk-timeout", c.afk_minutes, min, max, 1, |c, v| {
+            crate::user_settings::group_with(msg("AFK timeout"), afk::title(c.afk_minutes), tr(afk::TEXT)).child(crate::display::slider("afk-timeout", c.afk_minutes, min, max, 1, |c, v| {
                 c.afk_minutes = v;
                 crate::user_store_file::set("afkTimeoutMinutes", serde_json::json!(v));
             }, cx))
         })
         .child(crate::user_settings::toggle_with(
             "away-deafen",
-            tr("Deafen when away"),
+            msg("Deafen when away"),
             tr("In voice, you're deafened when your computer locks or sleeps, or after 30 minutes with no input and nothing said. It's undone when you're back."),
             c.away_deafen,
             None,

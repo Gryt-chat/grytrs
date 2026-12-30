@@ -1,3 +1,4 @@
+use gryt_core::trf;
 use gryt_core::lang::{msg, tr};
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -76,7 +77,7 @@ pub fn panel(c: &Client, cx: &mut Context<Client>) -> AnyElement {
                     .items_center()
                     .gap_1()
                     .child(div().size(px(8.0)).rounded(px(2.0)).bg(rgb(t::SUCCESS_9)))
-                    .child(div().text_size(px(t::TEXT_XS)).text_color(rgb(t::MUTED)).child(format!("Network {ms:.1}ms"))),
+                    .child(div().text_size(px(t::TEXT_XS)).text_color(rgb(t::MUTED)).child(trf!("Network {ms}ms", ms = format!("{ms:.1}")))),
             )
     });
 
