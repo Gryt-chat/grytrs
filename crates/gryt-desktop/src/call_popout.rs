@@ -11,6 +11,10 @@ const BAR: f32 = 34.0;
 
 static OPEN: Mutex<Option<(AnyWindowHandle, gryt_core::voice_grip::Stop)>> = Mutex::new(None);
 
+pub fn is_open() -> bool {
+    OPEN.lock().expect("popout").is_some()
+}
+
 pub fn open(c: &mut Client, cx: &mut Context<Client>) {
     if let Some((handle, _)) = *OPEN.lock().expect("popout") {
         let _ = handle.update(cx, |_, window, _| window.activate_window());
@@ -128,6 +132,7 @@ impl Render for Popout {
         let (body, controls) = self.client.update(cx, |c, cx| {
             let call = c.call_server().0;
             let view = crate::shown(call.lock().expect("ui state").clone());
+            crate::shared_browser::follow_focus(window, cx);
             let body = crate::voice_view::popout_panel(&view, w - 2.0, (h - BAR - 2.0).max(0.0), cx);
             let controls = crate::call_capsule::capsule_row(view.call_since.is_some(), crate::voice_rail_controls(true, view.muted, view.deafened, (view.may_in_call("share_video"), view.may_in_call("share_screen")), cx));
             (body, controls)

@@ -438,7 +438,7 @@ pub enum Command {
     ShareBrowser(bool),
     LetIntoBrowser { user: String, on: bool },
     CloseBrowser,
-    BrowserHere(bool),
+    BrowserHere { on: bool, listening: bool },
     Kick { target_server_user_id: String, reason: Option<String> },
     SidebarReorder(Vec<Value>),
     SidebarItemDelete { item_id: String },
@@ -962,7 +962,7 @@ impl Session {
             Command::ShareBrowser(everyone) => self.emit("browser:share", json!({ "everyone": everyone })),
             Command::LetIntoBrowser { user, on } => self.emit("browser:let", json!({ "userId": user, "on": on })),
             Command::CloseBrowser => self.emit("browser:close", json!({})),
-            Command::BrowserHere(on) => self.emit("browser:here", json!({ "in": on })),
+            Command::BrowserHere { on, listening } => self.emit("browser:here", json!({ "in": on, "listening": listening })),
             Command::Framing { x, y } => self.emit("voice:framing:set", json!({ "x": x, "y": y })),
             Command::DisconnectFromVoice { target_server_user_id } => {
                 self.emit("voice:disconnect:user", json!({ "targetServerUserId": target_server_user_id }))

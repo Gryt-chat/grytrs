@@ -72,6 +72,7 @@ mod capture_sources;
 #[cfg_attr(not(any(windows, target_os = "macos", target_os = "linux")), path = "share_ui_off.rs")]
 mod share_ui;
 mod shared_browser;
+mod browser_tile;
 mod banner;
 mod search_panel;
 mod search_window;
@@ -12668,6 +12669,8 @@ impl Client {
 impl Render for Client {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         confirm_dialog::begin_frame();
+        browser_tile::frame(cx);
+        shared_browser::follow_focus(window, cx);
         ui::dialog_focus_pool(cx);
         ui::focus_opened(window, cx);
         // Focus on nothing, or on something no longer drawn (a closed dialog), leaves keys short of the window's actions.
@@ -15815,7 +15818,11 @@ fn main() {
                         f.height = Some(30.0);
                         f
                     }),
-                    browser_address: cx.new(|cx| composer::Composer::small_field(cx, target.clone(), "Search or enter an address")),
+                    browser_address: cx.new(|cx| {
+                        let mut f = composer::Composer::bare(cx, target.clone(), "Search or type an address");
+                        f.height = Some(24.0);
+                        f
+                    }),
                     bot_name: cx.new(|cx| {
                         let mut f = composer::Composer::bare(cx, target.clone(), gryt_core::bots::NAME_PLACEHOLDER);
                         f.roomy = true;
