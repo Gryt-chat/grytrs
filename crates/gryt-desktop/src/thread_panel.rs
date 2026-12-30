@@ -1,3 +1,4 @@
+use gryt_core::lang::tr;
 use gpui::{div, prelude::*, px, AnyElement, Context};
 use crate::ui::Release;
 use crate::theme::{rgb};
@@ -145,9 +146,9 @@ pub fn opens(view: &Shared, id: &str) -> Opens {
 // What the thread button on a message says, or None where it has nothing to open.
 pub fn offered(view: &Shared, id: &str, in_chain: bool) -> Option<&'static str> {
     match opens(view, id) {
-        Opens::Thread => Some("View thread"),
-        Opens::Chain => (!in_chain).then_some("View thread"),
-        Opens::Alone | Opens::New => (!in_chain && view.may_here("send_messages")).then_some("Start thread"),
+        Opens::Thread => Some(tr("View thread")),
+        Opens::Chain => (!in_chain).then_some(tr("View thread")),
+        Opens::Alone | Opens::New => (!in_chain && view.may_here("send_messages")).then_some(tr("Start thread")),
     }
 }
 
@@ -159,9 +160,9 @@ pub fn subtitle(thread: &Thread) -> (String, Option<(&'static str, u32)>) {
     let n = thread.reply_count;
     let count = format!("{n} {}", if n == 1 { "reply" } else { "replies" });
     let badge = if thread.status == "solved" {
-        Some(("Solved", t::ACCENT_11))
+        Some((tr("Solved"), t::ACCENT_11))
     } else if !takes_replies(thread) {
-        Some(("Closed", t::NEUTRAL_11))
+        Some((tr("Closed"), t::NEUTRAL_11))
     } else {
         None
     };
@@ -196,7 +197,7 @@ fn header(open: &Open, chain: bool, beside: bool, cx: &mut Context<Client>) -> A
     } else {
         bar.child(
             ui::icon_button("thread-back", Tone::Ghost, Size::XSmall)
-                .aria_label("Back to the conversation")
+                .aria_label(tr("Back to the conversation"))
                 .child(icons::icon(icons::CARET_LEFT_BOLD, 16.0, t::MUTED))
                 .on_release(
                     cx.listener(|this, _, _, cx| {
@@ -242,7 +243,7 @@ fn header(open: &Open, chain: bool, beside: bool, cx: &mut Context<Client>) -> A
             .flex_none()
             .whitespace_nowrap()
             .child(icons::icon(icons::CHECK_BOLD, 14.0, t::ON_ACCENT))
-            .child(crate::ui::lift("Mark solved"))
+            .child(crate::ui::lift(tr("Mark solved")))
             .on_release(
                 cx.listener(|this, _, _, cx| {
                     this.set_thread_status("solved");
@@ -253,7 +254,7 @@ fn header(open: &Open, chain: bool, beside: bool, cx: &mut Context<Client>) -> A
         ui::button("thread-reopen", Tone::Neutral, Size::XSmall)
             .flex_none()
             .whitespace_nowrap()
-            .child(crate::ui::lift("Reopen"))
+            .child(crate::ui::lift(tr("Reopen")))
             .on_release(
                 cx.listener(|this, _, _, cx| {
                     this.set_thread_status("open");
@@ -263,7 +264,7 @@ fn header(open: &Open, chain: bool, beside: bool, cx: &mut Context<Client>) -> A
     }))
     .children((!chain && thread.status != "closed").then(|| {
         ui::icon_button("thread-more", Tone::Neutral, Size::XSmall)
-            .aria_label("More for this topic")
+            .aria_label(tr("More for this topic"))
             .child(icons::icon(icons::DOTS_THREE_VERTICAL_BOLD, 14.0, t::MUTED))
             .on_release(
                 cx.listener(|this, _, _, cx| {
@@ -274,7 +275,7 @@ fn header(open: &Open, chain: bool, beside: bool, cx: &mut Context<Client>) -> A
     }))
     .children(beside.then(|| {
         ui::icon_button("thread-expand", Tone::Neutral, Size::XSmall)
-            .aria_label(if open.expanded { "Back to the small panel" } else { "Expand thread" })
+            .aria_label(if open.expanded { tr("Back to the small panel") } else { tr("Expand thread") })
             .child(icons::icon(
                 if open.expanded {
                     icons::ARROWS_IN_SIMPLE_BOLD
@@ -293,7 +294,7 @@ fn header(open: &Open, chain: bool, beside: bool, cx: &mut Context<Client>) -> A
     }))
     .children(beside.then(|| {
         ui::icon_button("thread-close", Tone::Ghost, Size::XSmall)
-            .aria_label("Close the thread panel")
+            .aria_label(tr("Close the thread panel"))
             .child(icons::icon(icons::X_BOLD, 16.0, t::MUTED))
             .on_release(
                 cx.listener(|this, _, _, cx| {
@@ -407,7 +408,7 @@ pub fn panel(
                 .py_2()
                 .text_size(px(t::TEXT_XS))
                 .text_color(rgb(t::MUTED))
-                .child("Loading older replies\u{2026}")
+                .child(tr("Loading older replies\u{2026}"))
         }))
         .child(
             div()
@@ -441,7 +442,7 @@ pub fn panel(
                             .py(px(12.0))
                             .text_size(px(13.0))
                             .text_color(rgb(t::NEUTRAL_10))
-                            .child("The message this thread started from is gone.")
+                            .child(tr("The message this thread started from is gone."))
                     }),
                 )
                 .children(open.error.clone().map(|said| {
@@ -456,7 +457,7 @@ pub fn panel(
                         .child(said)
                         .child(
                             ui::button("thread-retry", Tone::Neutral, Size::XSmall)
-                                .child(crate::ui::lift("Try again"))
+                                .child(crate::ui::lift(tr("Try again")))
                                 .on_release(
                                     cx.listener(|this, _, _, cx| {
                                         this.reload_thread();
@@ -466,14 +467,14 @@ pub fn panel(
                         )
                 }))
                 .children(
-                    (open.error.is_none() && open.loading).then(|| note("Loading\u{2026}")),
+                    (open.error.is_none() && open.loading).then(|| note(tr("Loading\u{2026}"))),
                 )
                 .children(
                     (open.error.is_none()
                         && !open.loading
                         && open.replies.is_empty()
                         && open.root.is_some())
-                    .then(|| note("No replies yet. Start the conversation.")),
+                    .then(|| note(tr("No replies yet. Start the conversation."))),
                 )
                 .children((open.error.is_none() && !open.loading).then(|| {
                     div().flex().flex_col().children(
@@ -499,7 +500,7 @@ pub fn panel(
                 .text_size(px(t::TEXT_XS))
                 .text_color(rgb(t::MUTED))
                 .child(
-                    "This thread is closed, so you can\u{2019}t reply to it. Nothing is deleted, and the author or a moderator can open it again.",
+                    tr("This thread is closed, so you can\u{2019}t reply to it. Nothing is deleted, and the author or a moderator can open it again."),
                 ),
         )
     };

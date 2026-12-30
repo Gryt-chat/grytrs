@@ -52,6 +52,8 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import chat.gryt.core.tr
+import chat.gryt.core.trf
 import kotlinx.coroutines.delay
 
 @Composable
@@ -61,7 +63,7 @@ fun Page(title: String, back: () -> Unit, content: @Composable ColumnScope.() ->
         Box(Modifier.fillMaxWidth().padding(horizontal = space(4), vertical = space(1.5f)), contentAlignment = Alignment.Center) {
             Txt(title, c.text, 18.sp, Modifier.semantics { heading() }, weight = FontWeight.W700)
             Box(
-                Modifier.align(Alignment.CenterStart).size(44.dp).clip(CircleShape).background(c.surface).border(1.dp, c.border, CircleShape).semantics { contentDescription = "Back" }.clickable(role = Role.Button, onClick = back),
+                Modifier.align(Alignment.CenterStart).size(44.dp).clip(CircleShape).background(c.surface).border(1.dp, c.border, CircleShape).semantics { contentDescription = tr("Back") }.clickable(role = Role.Button, onClick = back),
                 contentAlignment = Alignment.Center,
             ) { IconView(Icon.CaretLeftBold, 20.dp, c.text) }
         }
@@ -101,13 +103,13 @@ private fun Picking(shell: Shell, settled: Boolean, group: () -> Unit) {
     val needle = query.trim().lowercase()
     val all = if (answered) shell.people() else emptyList()
     val people = all.filter { needle.isEmpty() || it.name.lowercase().contains(needle) || shell.serverName(it.host).lowercase().contains(needle) }
-    Page("New message", { shell.newMessageOpen = false }) {
+    Page(tr("New message"), { shell.newMessageOpen = false }) {
         Row(Modifier.fillMaxWidth().height(52.dp).padding(horizontal = space(4)), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(space(2))) {
-            Txt("To:", c.muted, 17.sp)
+            Txt(tr("To:"), c.muted, 17.sp)
             BasicTextField(
-                query, { query = it }, Modifier.weight(1f).focusRequester(focus).semantics { contentDescription = "To" }, singleLine = true,
+                query, { query = it }, Modifier.weight(1f).focusRequester(focus).semantics { contentDescription = tr("To") }, singleLine = true,
                 textStyle = TextStyle(color = c.text, fontSize = 17.sp, fontFamily = Atkinson), cursorBrush = SolidColor(c.accent),
-                decorationBox = { inner -> Box { if (query.isEmpty()) Txt("Search", c.muted, 17.sp); inner() } },
+                decorationBox = { inner -> Box { if (query.isEmpty()) Txt(tr("Search"), c.muted, 17.sp); inner() } },
             )
         }
         LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(bottom = space(6))) {
@@ -117,18 +119,18 @@ private fun Picking(shell: Shell, settled: Boolean, group: () -> Unit) {
                     verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp),
                 ) {
                     Box(Modifier.size(46.dp).background(c.text.copy(alpha = 0.07f), CircleShape), contentAlignment = Alignment.Center) { IconView(Icon.UsersThreeFill, 24.dp, c.text) }
-                    Txt("Group chat", c.text, 16.sp, Modifier.weight(1f), weight = FontWeight.W600)
+                    Txt(tr("Group chat"), c.text, 16.sp, Modifier.weight(1f), weight = FontWeight.W600)
                     IconView(Icon.CaretRightBold, 16.dp, c.muted)
                 }
             }
-            if (needle.isEmpty() && people.isNotEmpty()) item { ListTitle("Suggested") }
+            if (needle.isEmpty() && people.isNotEmpty()) item { ListTitle(tr("Suggested")) }
             if (people.isEmpty()) item {
                 val others = shell.connections.values.any { conn -> conn.members.any { it.id != conn.me } }
                 val text = when {
-                    !answered -> "Finding people…"
-                    all.isNotEmpty() -> "Nobody matches “$query”."
-                    others -> "Nobody on your servers takes messages from you yet. Add them as a friend first."
-                    else -> "There’s nobody else on your servers yet."
+                    !answered -> tr("Finding people…")
+                    all.isNotEmpty() -> trf("Nobody matches “{query}”.", "query" to query)
+                    others -> tr("Nobody on your servers takes messages from you yet. Add them as a friend first.")
+                    else -> tr("There’s nobody else on your servers yet.")
                 }
                 Txt(text, c.muted, 14.sp, Modifier.padding(space(4)))
             }
@@ -159,33 +161,33 @@ private fun NewGroupScreen(shell: Shell, back: () -> Unit) {
         if (before == null) return@LaunchedEffect
         delay(10_000)
         before = null
-        shell.show("The server didn’t answer", "Try again in a moment.")
+        shell.show(tr("The server didn’t answer"), tr("Try again in a moment."))
     }
     val needle = query.trim().lowercase()
     val people = shell.people().filter { (picked.isEmpty() || it.host == picked[0].host) && (needle.isEmpty() || it.name.lowercase().contains(needle)) }
-    Page("New group chat", back) {
+    Page(tr("New group chat"), back) {
         val shape = RoundedCornerShape(16.dp)
         BasicTextField(
-            name, { name = it }, Modifier.fillMaxWidth().padding(horizontal = space(4), vertical = space(3)).semantics { contentDescription = "Group name" }, singleLine = true,
+            name, { name = it }, Modifier.fillMaxWidth().padding(horizontal = space(4), vertical = space(3)).semantics { contentDescription = tr("Group name") }, singleLine = true,
             textStyle = TextStyle(color = c.text, fontSize = 17.sp, fontFamily = Atkinson), cursorBrush = SolidColor(c.accent),
-            decorationBox = { inner -> Box(Modifier.fillMaxWidth().height(56.dp).border(1.dp, c.border, shape).padding(horizontal = 18.dp), contentAlignment = Alignment.CenterStart) { if (name.isEmpty()) Txt("Group name (optional)", c.muted, 17.sp); inner() } },
+            decorationBox = { inner -> Box(Modifier.fillMaxWidth().height(56.dp).border(1.dp, c.border, shape).padding(horizontal = 18.dp), contentAlignment = Alignment.CenterStart) { if (name.isEmpty()) Txt(tr("Group name (optional)"), c.muted, 17.sp); inner() } },
         )
-        SearchPill(query, "Search", Modifier.padding(horizontal = space(4)).padding(bottom = space(2))) { query = it }
+        SearchPill(query, tr("Search"), Modifier.padding(horizontal = space(4)).padding(bottom = space(2))) { query = it }
         AnimatedVisibility(picked.isNotEmpty()) {
             Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = space(4), vertical = space(2)), horizontalArrangement = Arrangement.spacedBy(18.dp)) { picked.forEach { p -> Chosen(shell, p) { drop(p) } } }
         }
         LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(bottom = space(6))) {
-            if (people.isEmpty()) item { Txt(if (needle.isEmpty()) "There’s nobody to add yet." else "Nobody matches “$query”.", c.muted, 14.sp, Modifier.padding(space(4))) }
-            else if (needle.isEmpty()) item { ListTitle("Suggested") }
+            if (people.isEmpty()) item { Txt(if (needle.isEmpty()) tr("There’s nobody to add yet.") else trf("Nobody matches “{query}”.", "query" to query), c.muted, 14.sp, Modifier.padding(space(4))) }
+            else if (needle.isEmpty()) item { ListTitle(tr("Suggested")) }
             items(people, key = { it.key }) { p ->
                 val on = picked.any { it.key == p.key }
                 WithServerEmoji(shell, p.connection) { PersonRow(shell, p, on) { if (on) drop(p) else picked.add(p) } }
             }
         }
-        if (picked.isNotEmpty()) GrytButton(if (before == null) "Create chat" else "Creating…", modifier = Modifier.fillMaxWidth().padding(horizontal = space(4), vertical = 10.dp)) {
+        if (picked.isNotEmpty()) GrytButton(if (before == null) tr("Create chat") else tr("Creating…"), modifier = Modifier.fillMaxWidth().padding(horizontal = space(4), vertical = 10.dp)) {
             when {
                 before != null || conn == null -> {}
-                picked.size < 2 -> shell.show("Pick one more", "With only two of you, it’s a direct message.")
+                picked.size < 2 -> shell.show(tr("Pick one more"), tr("With only two of you, it’s a direct message."))
                 else -> {
                     before = conn.conversations.map { it.id }.toSet()
                     conn.createGroup(picked.map { it.id })
@@ -199,7 +201,7 @@ private fun NewGroupScreen(shell: Shell, back: () -> Unit) {
 private fun Chosen(shell: Shell, p: PersonPick, drop: () -> Unit) {
     val c = colors
     Column(
-        Modifier.clickable(remember { MutableInteractionSource() }, null, role = Role.Button, onClick = drop).semantics(mergeDescendants = true) { contentDescription = "Remove ${p.name}" },
+        Modifier.clickable(remember { MutableInteractionSource() }, null, role = Role.Button, onClick = drop).semantics(mergeDescendants = true) { contentDescription = trf("Remove {name}", "name" to p.name) },
         horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         Box {

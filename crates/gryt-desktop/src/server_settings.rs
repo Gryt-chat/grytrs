@@ -1,3 +1,4 @@
+use gryt_core::trf;
 use gpui::{div, prelude::*, px, AnyElement, Context};
 use crate::ui::Release;
 use crate::theme::{rgb, rgba};
@@ -62,15 +63,15 @@ pub fn phone_page(c: &Client, view: &Shared, emoji: &crate::emoji_upload::Fields
     let sheet = || div().flex().flex_col().flex_1().min_w(px(0.0)).h_full().bg(rgb(t::BG)).text_color(rgb(t::TEXT));
     let list = |cx: &mut Context<Client>| {
         let may = ss::can_manage(view.permissions_known, has, hosted);
-        let none = (!may).then(|| div().text_size(px(t::TEXT_SM)).text_color(rgb(t::MUTED)).child(ss::NO_PERMISSIONS));
+        let none = (!may).then(|| div().text_size(px(t::TEXT_SM)).text_color(rgb(t::MUTED)).child(tr(ss::NO_PERMISSIONS)));
         let rows = div().id("server-settings-list").size_full().flex().flex_col().gap_5().px_4().pt_3().pb_6().overflow_y_scroll().children(none).children(may.then(|| groups(view, &tabs, cx)).unwrap_or_default()).child(versions(view, cx));
         let back = |c: &mut Client, _: &mut gpui::Window, cx: &mut Context<Client>| c.ask_close_server_settings(cx);
-        sheet().child(crate::pages::header("server-settings-back", ss::TITLE, back, cx)).child(ui::with_bar("server-settings-list-bar", rows).flex_1()).into_any_element()
+        sheet().child(crate::pages::header("server-settings-back", tr(ss::TITLE), back, cx)).child(ui::with_bar("server-settings-list-bar", rows).flex_1()).into_any_element()
     };
     let part = |cx: &mut Context<Client>| {
         let (tab, page) = LAST.with_borrow(Clone::clone);
         let open = ss::settle(&tabs, &tab, &page, view.permissions_known, &has);
-        let label = open.map_or(ss::TITLE, |(_, p)| p.label);
+        let label = open.map_or(tr(ss::TITLE), |(_, p)| p.label);
         sheet().child(crate::pages::header("server-settings-sub-back", label, |c, _, _| to_list(c), cx)).child(content(c, view, open, emoji, overview, scroll, cx).pr_4().pt_3().pb_4()).into_any_element()
     };
     let page = crate::pages::over(q, list, part, cx);
@@ -138,7 +139,7 @@ pub fn dialog(
     let h = ss::height(window_h).min(window_h - crate::titlebar::height() - 48.0);
 
     let drawer = !rail_fits(view.window_width());
-    let title = div().text_size(px(t::TEXT_BASE)).line_height(px(24.0)).font_family(t::font_body_semibold()).font_weight(gpui::FontWeight::SEMIBOLD).child(ss::TITLE);
+    let title = div().text_size(px(t::TEXT_BASE)).line_height(px(24.0)).font_family(t::font_body_semibold()).font_weight(gpui::FontWeight::SEMIBOLD).child(tr(ss::TITLE));
     let tabs = ss::visible(known, &has, hosted);
     let open = ss::settle(&tabs, &view.server_settings_tab, &view.server_settings_page, known, &has);
     let mut card = div()
@@ -185,7 +186,7 @@ pub fn dialog(
             div()
                 .text_size(px(t::TEXT_SM))
                 .text_color(rgb(t::MUTED))
-                .child(ss::NO_PERMISSIONS),
+                .child(tr(ss::NO_PERMISSIONS)),
         );
     } else {
         let pages = open.map(|(tab, _)| ss::pages(known, &has, &tab)).unwrap_or_default();
@@ -301,7 +302,7 @@ fn version_lines(view: &Shared, cx: &mut Context<Client>) -> Vec<AnyElement> {
             .flex()
             .items_center()
             .gap_2()
-            .child(div().child(format!("Server v{version}")))
+            .child(div().child(trf!("Server v{version}", version)))
             .when(view.version_checking, |d| d.child(ui::spinner("server-version-spinner", 16.0)));
         if let Some(chip) = server {
             row = row.child(
@@ -326,7 +327,7 @@ fn version_lines(view: &Shared, cx: &mut Context<Client>) -> Vec<AnyElement> {
         out.push(other("SFU", sfu));
     }
     if let Some(worker) = status.and_then(|s| s.worker.as_ref()) {
-        out.push(other("Media worker", worker));
+        out.push(other(tr("Media worker"), worker));
     }
     out
 }
@@ -389,7 +390,7 @@ fn page(
                 .mb_3()
                 .text_size(px(t::TEXT_SM))
                 .text_color(rgb(t::MUTED))
-                .child(ss::LOADING_PERMISSIONS),
+                .child(tr(ss::LOADING_PERMISSIONS)),
         );
     }
     match open.map(|(_, p)| p.shows) {

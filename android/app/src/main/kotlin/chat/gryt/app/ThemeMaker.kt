@@ -50,13 +50,16 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import chat.gryt.core.msg
+import chat.gryt.core.tr
+import chat.gryt.core.trf
 import org.json.JSONObject
 import java.io.File
 import java.nio.ByteBuffer
 import java.util.UUID
 import kotlin.math.min
 
-const val PICTURES = "Pictures"
+val PICTURES = msg("Pictures")
 private const val LOOKED = 64
 private const val TURNED = 1200
 private const val LARGEST = 2560
@@ -109,9 +112,9 @@ private fun Modifier.dashed(color: Color) = drawBehind {
 @Composable
 fun ThemeMakerTile(shell: Shell, modifier: Modifier) {
     val c = colors
-    Column(modifier.semantics(mergeDescendants = true) { contentDescription = "Make a theme from pictures" }.clickable(role = Role.Button) { shell.making = ThemeMaking() }, verticalArrangement = Arrangement.spacedBy(5.dp)) {
+    Column(modifier.semantics(mergeDescendants = true) { contentDescription = tr("Make a theme from pictures") }.clickable(role = Role.Button) { shell.making = ThemeMaking() }, verticalArrangement = Arrangement.spacedBy(5.dp)) {
         Box(Modifier.fillMaxWidth().aspectRatio(0.6f).dashed(c.muted), contentAlignment = Alignment.Center) { IconView(Icon.ImageFill, 24.dp, c.muted) }
-        Txt(PICTURES, c.text, 12.sp, weight = FontWeight.W500, oneLine = true)
+        Txt(tr(PICTURES), c.text, 12.sp, weight = FontWeight.W500, oneLine = true)
     }
 }
 
@@ -122,19 +125,19 @@ fun ThemeMaker(shell: Shell, modifier: Modifier) {
     val context = LocalContext.current
     Column(modifier.verticalScroll(rememberScrollState()).padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            Box(Modifier.size(40.dp).clip(RoundedCornerShape(Radius.full)).background(c.surfaceRaised).semantics { contentDescription = "Back" }.clickable(role = Role.Button, onClick = shell::stopMaking), contentAlignment = Alignment.Center) { IconView(Icon.CaretLeftBold, 18.dp, c.text) }
-            Txt("Make a theme", c.text, 20.sp, weight = FontWeight.W700)
+            Box(Modifier.size(40.dp).clip(RoundedCornerShape(Radius.full)).background(c.surfaceRaised).semantics { contentDescription = tr("Back") }.clickable(role = Role.Button, onClick = shell::stopMaking), contentAlignment = Alignment.Center) { IconView(Icon.CaretLeftBold, 18.dp, c.text) }
+            Txt(tr("Make a theme"), c.text, 20.sp, weight = FontWeight.W700)
         }
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            Well(shell, "Light picture", false, making.light, Modifier.weight(1f))
-            Well(shell, "Dark picture", true, making.dark, Modifier.weight(1f))
+            Well(shell, tr("Light picture"), false, making.light, Modifier.weight(1f))
+            Well(shell, tr("Dark picture"), true, making.dark, Modifier.weight(1f))
         }
         Row(verticalAlignment = Alignment.CenterVertically) {
-            if (making.leads.isEmpty()) Txt("One picture is enough. The other one is made from it.", c.muted, 13.sp, Modifier.weight(1f), lineHeight = 18.sp)
+            if (making.leads.isEmpty()) Txt(tr("One picture is enough. The other one is made from it."), c.muted, 13.sp, Modifier.weight(1f), lineHeight = 18.sp)
             making.leads.forEachIndexed { at, (day, night) ->
                 val on = at == making.pick
                 Box(
-                    Modifier.size(48.dp).semantics { contentDescription = "Colour ${at + 1}"; selected = on }.clickable(role = Role.Button) { shell.pickThemeLead(at) }.padding(4.dp)
+                    Modifier.size(48.dp).semantics { contentDescription = trf("Colour {number}", "number" to at + 1); selected = on }.clickable(role = Role.Button) { shell.pickThemeLead(at) }.padding(4.dp)
                         .border(2.dp, if (on) c.text else Color.Transparent, RoundedCornerShape(Radius.full)).padding(4.dp).clip(RoundedCornerShape(Radius.full)),
                 ) {
                     // Half in each mode's colour, since the light and the dark app get their own.
@@ -142,19 +145,19 @@ fun ThemeMaker(shell: Shell, modifier: Modifier) {
                 }
             }
             if (making.leads.isNotEmpty()) Spacer(Modifier.weight(1f))
-            GrytButton(if (making.busy) "One moment\u2026" else "Use this theme", onClick = shell::wearTheme)
+            GrytButton(if (making.busy) tr("One moment\u2026") else tr("Use this theme"), onClick = shell::wearTheme)
         }
         Box(Modifier.fillMaxWidth().height(1.dp).background(c.border))
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Txt("Let an AI draw them", c.text, 15.sp, Modifier.weight(1f), weight = FontWeight.W700)
-            GrytButton("Copy prompt", Tone.Neutral) {
-                context.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("Prompt", shell.themePrompt))
+            Txt(tr("Let an AI draw them"), c.text, 15.sp, Modifier.weight(1f), weight = FontWeight.W700)
+            GrytButton(tr("Copy prompt"), Tone.Neutral) {
+                context.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText(tr("Prompt"), shell.themePrompt))
                 // Android 13 and later show their own note that something was copied.
-                if (Build.VERSION.SDK_INT < 33) shell.show("Copied")
+                if (Build.VERSION.SDK_INT < 33) shell.show(tr("Copied"))
             }
         }
-        Txt("Paste the prompt into an image generator and add what it should show. You get a day and a night picture to put here.", c.muted, 13.sp, lineHeight = 18.sp)
-        Txt("Theme pictures aren\u2019t end-to-end encrypted.", c.muted, 13.sp, Modifier.padding(bottom = 16.dp), lineHeight = 18.sp)
+        Txt(tr("Paste the prompt into an image generator and add what it should show. You get a day and a night picture to put here."), c.muted, 13.sp, lineHeight = 18.sp)
+        Txt(tr("Theme pictures aren\u2019t end-to-end encrypted."), c.muted, 13.sp, Modifier.padding(bottom = 16.dp), lineHeight = 18.sp)
     }
 }
 
@@ -164,13 +167,13 @@ private fun Well(shell: Shell, label: String, dark: Boolean, half: ThemeHalf?, m
     val shape = RoundedCornerShape(Radius.md)
     val pick = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri -> uri?.let { shell.addThemePicture(it, dark) } }
     Column(
-        modifier.semantics(mergeDescendants = true) { contentDescription = "Choose the ${label.lowercase()}" }.clickable(role = Role.Button) { pick.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
+        modifier.semantics(mergeDescendants = true) { contentDescription = if (dark) tr("Choose the dark picture") else tr("Choose the light picture") }.clickable(role = Role.Button) { pick.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         Txt(label, c.text, 13.sp, weight = FontWeight.W700)
         Box(Modifier.fillMaxWidth().aspectRatio(1f).clip(shape).background(c.surfaceRaised).then(if (half == null) Modifier.dashed(c.muted) else Modifier.border(1.dp, c.border, shape)), contentAlignment = Alignment.Center) {
             if (half == null) IconView(Icon.ImageFill, 24.dp, c.muted) else Image(half.shown.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
-            if (half?.made == true) Txt("Made for you", Color.White, 12.sp, Modifier.align(Alignment.BottomStart).padding(8.dp).background(Color.Black.copy(alpha = 0.7f), RoundedCornerShape(Radius.full)).padding(horizontal = 10.dp, vertical = 3.dp))
+            if (half?.made == true) Txt(tr("Made for you"), Color.White, 12.sp, Modifier.align(Alignment.BottomStart).padding(8.dp).background(Color.Black.copy(alpha = 0.7f), RoundedCornerShape(Radius.full)).padding(horizontal = 10.dp, vertical = 3.dp))
         }
     }
 }

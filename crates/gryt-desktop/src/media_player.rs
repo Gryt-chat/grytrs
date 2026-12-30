@@ -1,3 +1,4 @@
+use gryt_core::lang::tr;
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicU8, Ordering};
@@ -15,6 +16,7 @@ use crate::{icons, now_ms, theme as t, ui, Client};
 // Gryt's .chat-video-player: 480 wide and at most 480 tall, or 700 and 620 from 1500px.
 fn video_box(large: bool, ratio: f32) -> (f32, f32) {
     let (w, tallest) = if large { (700.0, 620.0) } else { (480.0, 480.0) };
+    let w = crate::chat::room(w);
     (w, (w / ratio).min(tallest))
 }
 
@@ -32,6 +34,7 @@ struct Media {
     hovered: bool,
     cursor_hidden: bool,
     looping: bool,
+    held: bool,
     seen: u64,
     rate: f64,
     repeat: bool,
@@ -40,6 +43,56 @@ struct Media {
     level_over: u8,
     vol_hot: Hot,
     still: Option<std::sync::Arc<gpui::RenderImage>>,
+    frames: u32,
+    frame: Option<std::sync::Arc<(u32, u32, Vec<u8>)>>,
+    cuts: Vec<(String, std::sync::Arc<gpui::RenderImage>)>,
+}
+
+// One frame per looping video, kept after its player closes, so it reopens on a picture rather than nothing.
+thread_local!(static STILLS: RefCell<Vec<(String, std::sync::Arc<gpui::RenderImage>)>> = Default::default());
+
+pub fn still(url: &str) -> Option<std::sync::Arc<gpui::RenderImage>> {
+    let file = gryt_core::files::cache_key(url);
+    STILLS.with_borrow(|s| s.iter().find(|(u, _)| *u == file).map(|(_, i)| i.clone()))
+}
+
+thread_local!(static CUT: RefCell<Vec<(String, std::sync::Arc<gpui::RenderImage>)>> = Default::default());
+
+// Cover doesn't clip, so the still is cut to the box's shape first, as each frame is.
+pub fn still_for(url: &str, aspect: f32) -> Option<std::sync::Arc<gpui::RenderImage>> {
+    let key = format!("{}:{aspect:.2}", gryt_core::files::cache_key(url));
+    if let Some(cut) = CUT.with_borrow(|c| c.iter().find(|(k, _)| *k == key).map(|(_, i)| i.clone())) {
+        return Some(cut);
+    }
+    let whole = still(url)?;
+    let s = whole.size(0);
+    let (w, h, bgra) = masked(s.width.0 as u32, s.height.0 as u32, whole.as_bytes(0)?, aspect, "none");
+    let cut = std::sync::Arc::new(gpui::RenderImage::new(vec![image::Frame::new(image::RgbaImage::from_raw(w, h, bgra)?)]));
+    CUT.with_borrow_mut(|c| {
+        if c.len() >= 8 {
+            RETIRED.with_borrow_mut(|r| r.push(c.remove(0).1));
+        }
+        c.push((key, cut.clone()));
+    });
+    Some(cut)
+}
+
+// The first frame that isn't near black, since clips often open on a fade; any frame after three seconds.
+fn keep_still(url: &str, w: u32, h: u32, bgra: &[u8], frames: u32) {
+    if still(url).is_some() {
+        return;
+    }
+    let sampled: Vec<u32> = bgra.chunks_exact(4).step_by(97).map(|p| (u32::from(p[0]) + 3 * u32::from(p[1]) + 2 * u32::from(p[2])) / 6).collect();
+    if frames < 180 && sampled.iter().sum::<u32>() < 24 * sampled.len().max(1) as u32 {
+        return;
+    }
+    let Some(b) = image::RgbaImage::from_raw(w, h, bgra.to_vec()) else { return };
+    STILLS.with_borrow_mut(|s| {
+        if s.len() >= 16 {
+            RETIRED.with_borrow_mut(|r| r.push(s.remove(0).1));
+        }
+        s.push((gryt_core::files::cache_key(url), std::sync::Arc::new(gpui::RenderImage::new(vec![image::Frame::new(b)]))));
+    });
 }
 
 thread_local!(static MEDIA: RefCell<HashMap<String, Media>> = Default::default());
@@ -83,7 +136,7 @@ pub fn sweep(window: &mut gpui::Window) {
         m.retain(|_, x| {
             let keep = !(x.looping || (cfg!(target_os = "linux") && x.video)) || x.seen + 1 >= frame;
             if !keep {
-                RETIRED.with_borrow_mut(|r| r.extend(x.still.take()));
+                RETIRED.with_borrow_mut(|r| r.extend(x.still.take().into_iter().chain(x.cuts.drain(..).map(|(_, i)| i))));
             }
             keep
         })
@@ -101,7 +154,7 @@ pub fn shown_in(conversation: &str) {
         m.retain(|id, x| {
             let keep = x.looping || full.as_deref() == Some(id.as_str());
             if !keep {
-                RETIRED.with_borrow_mut(|r| r.extend(x.still.take()));
+                RETIRED.with_borrow_mut(|r| r.extend(x.still.take().into_iter().chain(x.cuts.drain(..).map(|(_, i)| i))));
             }
             keep
         })
@@ -109,14 +162,19 @@ pub fn shown_in(conversation: &str) {
 }
 
 pub fn looping(url: &str, poster: Option<std::sync::Arc<gpui::Image>>, shape: impl Fn(gpui::Img) -> gpui::Img) -> AnyElement {
-    looping_with(url, poster, None, shape)
+    looping_with(url, poster, None, None, shape)
+}
+
+// Paused rather than dropped while `playing` is false, so it keeps its last frame and picks up from there.
+pub fn looping_held(url: &str, poster: Option<std::sync::Arc<gpui::Image>>, playing: bool, shape: impl Fn(gpui::Img) -> gpui::Img) -> AnyElement {
+    looping_with(url, poster, None, Some(playing), shape)
 }
 
 pub fn looping_faded(url: &str, aspect: f32, fade: &str, shape: impl Fn(gpui::Img) -> gpui::Img) -> AnyElement {
-    looping_with(url, None, Some((aspect, fade)), shape)
+    looping_with(url, None, Some((aspect, fade)), None, shape)
 }
 
-fn masked(w: u32, h: u32, bgra: Vec<u8>, aspect: f32, fade: &str) -> (u32, u32, Vec<u8>) {
+fn masked(w: u32, h: u32, bgra: &[u8], aspect: f32, fade: &str) -> (u32, u32, Vec<u8>) {
     let (cw, ch) = if w as f32 / h.max(1) as f32 > aspect { (((h as f32 * aspect) as u32).max(1), h) } else { (w, ((w as f32 / aspect) as u32).max(1)) };
     let (x0, y0) = ((w - cw) / 2, (h - ch) / 2);
     let mut out = Vec::with_capacity((cw * ch * 4) as usize);
@@ -130,8 +188,11 @@ fn masked(w: u32, h: u32, bgra: Vec<u8>, aspect: f32, fade: &str) -> (u32, u32, 
     (cw, ch, out)
 }
 
-fn looping_with(url: &str, poster: Option<std::sync::Arc<gpui::Image>>, mask: Option<(f32, &str)>, shape: impl Fn(gpui::Img) -> gpui::Img) -> AnyElement {
-    let key = format!("loop:{url}:{mask:?}");
+fn looping_with(url: &str, poster: Option<std::sync::Arc<gpui::Image>>, mask: Option<(f32, &str)>, held: Option<bool>, shape: impl Fn(gpui::Img) -> gpui::Img) -> AnyElement {
+    // Keyed by the file alone: a box that changes shape, or a URL that's signed again, keeps its player.
+    let key = format!("loop:{}:{}", gryt_core::files::cache_key(url), held.is_some());
+    let cut = mask.map_or_else(String::new, |(aspect, fade)| format!("{aspect:.3}:{fade}"));
+    let playing = held.unwrap_or(true);
     let frame = MEDIA.with_borrow_mut(|all| {
         let m = all.entry(key).or_default();
         m.looping = true;
@@ -146,22 +207,38 @@ fn looping_with(url: &str, poster: Option<std::sync::Arc<gpui::Image>>, mask: Op
             }
         }
         let p = m.player.as_ref()?;
-        let image = p
-            .frame_bgra()
-            .map(|(w, h, bgra)| match mask {
-                Some((aspect, fade)) => masked(w, h, bgra, aspect, fade),
-                None => (w, h, bgra),
-            })
-            .and_then(|(w, h, bgra)| image::RgbaImage::from_raw(w, h, bgra)).map(|b| std::sync::Arc::new(gpui::RenderImage::new(vec![image::Frame::new(b)])));
-        if let Some(image) = image {
-            RETIRED.with_borrow_mut(|r| r.extend(m.still.replace(image)));
+        if m.held == playing {
+            m.held = !playing;
+            if playing { p.play() } else { p.pause() }
         }
-        m.still.clone()
+        if let Some((w, h, bgra)) = p.frame_bgra() {
+            m.frames = m.frames.saturating_add(1);
+            keep_still(url, w, h, &bgra, m.frames);
+            m.frame = Some(std::sync::Arc::new((w, h, bgra)));
+            RETIRED.with_borrow_mut(|r| r.extend(m.cuts.drain(..).map(|(_, i)| i)));
+        }
+        if let Some((_, image)) = m.cuts.iter().find(|(k, _)| *k == cut) {
+            return Some(image.clone());
+        }
+        let raw = m.frame.clone()?;
+        let (w, h, bgra) = match mask {
+            Some((aspect, fade)) => masked(raw.0, raw.1, &raw.2, aspect, fade),
+            None => (raw.0, raw.1, raw.2.clone()),
+        };
+        let image = std::sync::Arc::new(gpui::RenderImage::new(vec![image::Frame::new(image::RgbaImage::from_raw(w, h, bgra)?)]).halved_when_drawn());
+        if m.cuts.len() >= 4 {
+            RETIRED.with_borrow_mut(|r| r.push(m.cuts.remove(0).1));
+        }
+        m.cuts.push((cut, image.clone()));
+        Some(image)
     });
     match (frame, poster) {
         (Some(f), _) => shape(gpui::img(gpui::ImageSource::Render(f))).object_fit(gpui::ObjectFit::Cover).size_full().into_any_element(),
         (None, Some(image)) => shape(gpui::img(image)).object_fit(gpui::ObjectFit::Cover).size_full().into_any_element(),
-        (None, None) => div().size_full().into_any_element(),
+        (None, None) => match mask.map_or_else(|| still(url), |(aspect, _)| still_for(url, aspect)) {
+            Some(f) => shape(gpui::img(gpui::ImageSource::Render(f))).object_fit(gpui::ObjectFit::Cover).size_full().into_any_element(),
+            None => div().size_full().into_any_element(),
+        },
     }
 }
 
@@ -216,7 +293,7 @@ fn look(id: &str) -> Seen {
                 m.seen = FRAME.load(Ordering::Relaxed);
                 if let Some(pixels) = m.player.as_ref().and_then(Player::frame_bgra)
                     .and_then(|(w, h, bytes)| image::RgbaImage::from_raw(w, h, bytes)) {
-                    let image = std::sync::Arc::new(gpui::RenderImage::new(vec![image::Frame::new(pixels)]));
+                    let image = std::sync::Arc::new(gpui::RenderImage::new(vec![image::Frame::new(pixels)]).halved_when_drawn());
                     RETIRED.with_borrow_mut(|r| r.extend(m.still.replace(image)));
                 }
                 m.still.clone()
@@ -543,7 +620,7 @@ fn player(file: &Attachment, url: String, poster: Option<String>, size: Option<(
                 div().absolute().inset_0().flex().items_center().justify_center().child(round_button(
                     "video-pause",
                     if playing { icons::PAUSE_FILL } else { icons::PLAY_FILL },
-                    if playing { "Pause" } else { "Play" },
+                    if playing { tr("Pause") } else { tr("Play") },
                     true,
                     move |_| toggle(&i, &u, true),
                     cx,
@@ -556,7 +633,7 @@ fn player(file: &Attachment, url: String, poster: Option<String>, size: Option<(
             d.child(div().absolute().inset_0().flex().items_center().justify_center().child(round_button(
                 "video-play",
                 if again { icons::ARROW_COUNTER_CLOCKWISE_BOLD } else { icons::PLAY_FILL },
-                if again { "Play again" } else { "Play video" },
+                if again { tr("Play again") } else { tr("Play video") },
                 false,
                 move |_| toggle(&i, &u, true),
                 cx,
@@ -578,8 +655,8 @@ fn player(file: &Attachment, url: String, poster: Option<String>, size: Option<(
                     .bg(rgba(0x000000bf))
                     .text_color(rgb(0xffffff))
                     .child(icons::icon(icons::WARNING_CIRCLE_REGULAR, 32.0, 0xffffff))
-                    .child(div().text_size(px(t::TEXT_SM)).child("This video couldn\u{2019}t be played."))
-                    .child(ui::button("video-retry", ui::Tone::Neutral, ui::Size::XSmall).child("Try again").stop_press().on_release(cx.listener(move |_, _, _, cx| {
+                    .child(div().text_size(px(t::TEXT_SM)).child(tr("This video couldn\u{2019}t be played.")))
+                    .child(ui::button("video-retry", ui::Tone::Neutral, ui::Size::XSmall).child(tr("Try again")).stop_press().on_release(cx.listener(move |_, _, _, cx| {
                         cx.stop_propagation();
                         retry(&i, &u, true);
                         cx.notify();
@@ -606,8 +683,8 @@ fn player(file: &Attachment, url: String, poster: Option<String>, size: Option<(
                     }))
                     .child(
                         ui::icon_button("video-mute", ui::Tone::Ghost, ui::Size::XSmall)
-                            .aria_label(if s.silent { "Unmute" } else { "Mute" })
-                            .tooltip(ui::tip(if s.silent { "Unmute (M)" } else { "Mute (M)" }))
+                            .aria_label(if s.silent { tr("Unmute") } else { tr("Mute") })
+                            .tooltip(ui::tip(if s.silent { tr("Unmute (M)") } else { tr("Mute (M)") }))
                             .child(icons::icon(volume_glyph(s.silent), 18.0, 0xffffff))
                             .stop_press().on_release(cx.listener(move |_, _, _, cx| {
                                 cx.stop_propagation();
@@ -633,8 +710,8 @@ fn player(file: &Attachment, url: String, poster: Option<String>, size: Option<(
                     )))
                     .child(
                         ui::icon_button("video-full", ui::Tone::Ghost, ui::Size::XSmall)
-                            .aria_label(if full { "Exit fullscreen" } else { "Fullscreen" })
-                            .tooltip(ui::tip(if full { "Exit fullscreen (F)" } else { "Fullscreen (F)" }))
+                            .aria_label(if full { tr("Exit fullscreen") } else { tr("Fullscreen") })
+                            .tooltip(ui::tip(if full { tr("Exit fullscreen (F)") } else { tr("Fullscreen (F)") }))
                             .child(icons::icon(if full { icons::CORNERS_IN_FILL } else { icons::CORNERS_OUT_FILL }, 18.0, 0xffffff))
                             .stop_press().on_release(cx.listener(move |_, _, window, cx| {
                                 cx.stop_propagation();
@@ -733,7 +810,7 @@ fn wave(id: &str, bars: &[f64], done: f32, on: impl Fn(&str, gpui::Pixels) + 'st
         .items_center()
         .justify_between()
         .cursor_pointer()
-        .aria_label("Sound wave")
+        .aria_label(tr("Sound wave"))
         .child(crate::probe::probe(name))
         .children(bars.iter().enumerate().map(|(i, level)| {
             let heard = (i as f32 + 0.5) / count <= done;
@@ -849,18 +926,18 @@ fn more_menu(file: &Attachment, rate: f64, repeat: bool, cx: &mut Context<Client
     let trigger = crate::probe::bounds(&format!("audio-more:{id}"))?;
     let (i, name) = (id.to_string(), crate::sealed_files::save_name(file));
     let mut items = vec![
-        item_in("audio-more-download", None, "Download".into(), t::TEXT, true, close_more, move |this, _, cx| crate::sealed_files::save_as(this, &i, &name, cx), cx),
+        item_in("audio-more-download", None, tr("Download").into(), t::TEXT, true, close_more, move |this, _, cx| crate::sealed_files::save_as(this, &i, &name, cx), cx),
         rule(),
     ];
     for (n, speed) in SPEEDS.into_iter().enumerate() {
         let i = id.to_string();
-        let label = if speed == 1.0 { "Normal speed".to_string() } else { format!("{speed}\u{d7}") };
+        let label = if speed == 1.0 { tr("Normal speed").to_string() } else { format!("{speed}\u{d7}") };
         let now = if rate > 0.0 { rate } else { 1.0 };
         items.push(radio_row(gpui::SharedString::from(format!("audio-speed-{n}")), label, now == speed, move |_| set_rate(&i, speed), cx));
     }
     items.push(rule());
     let i = id.to_string();
-    items.push(check_item("audio-more-loop", "Loop", repeat, move |_, on| with(&i, |m| {
+    items.push(check_item("audio-more-loop", tr("Loop"), repeat, move |_, on| with(&i, |m| {
         m.repeat = on;
         if let Some(p) = &m.player {
             p.set_loop(on);
@@ -940,7 +1017,7 @@ pub fn audio(file: &Attachment, url: String, large: bool, cx: &mut Context<Clien
         let (i, u) = (id.clone(), url.clone());
         capsule
             .child(div().flex_none().ml(px(12.0)).child(icons::icon(icons::WARNING_CIRCLE_REGULAR, 18.0, t::DANGER_11)))
-            .child(div().flex_1().text_size(px(14.0)).text_color(rgb(t::NEUTRAL_12)).child("This file couldn\u{2019}t be played."))
+            .child(div().flex_1().text_size(px(14.0)).text_color(rgb(t::NEUTRAL_12)).child(tr("This file couldn\u{2019}t be played.")))
             .child(
                 div()
                     .id(gpui::SharedString::from(format!("audio-retry:{id}")))
@@ -954,7 +1031,7 @@ pub fn audio(file: &Attachment, url: String, large: bool, cx: &mut Context<Clien
                     .text_color(rgb(t::NEUTRAL_12))
                     .text_size(px(13.0))
                     .cursor_pointer()
-                    .child("Try again")
+                    .child(tr("Try again"))
                     .on_release(cx.listener(move |_, _, _, cx| {
                         retry(&i, &u, false);
                         cx.notify();
@@ -987,7 +1064,7 @@ pub fn audio(file: &Attachment, url: String, large: bool, cx: &mut Context<Clien
                     .bg(rgb(t::ACCENT_9))
                     .hover(|d| d.bg(rgb(t::ACCENT_10)))
                     .cursor_pointer()
-                    .aria_label(if playing || waiting { "Pause" } else { "Play" })
+                    .aria_label(if playing || waiting { tr("Pause") } else { tr("Play") })
                     .child(match () {
                         _ if waiting => ui::spinner("audio-wait", 20.0),
                         _ if playing => icons::icon(icons::PAUSE_FILL, 16.0, t::ON_ACCENT),
@@ -1035,7 +1112,7 @@ pub fn audio(file: &Attachment, url: String, large: bool, cx: &mut Context<Clien
                             cx.notify();
                         }))
                         .child(
-                            quiet_button(format!("audio-mute:{iv}"), if s.silent { icons::SPEAKER_SLASH_FILL } else { icons::SPEAKER_HIGH_FILL }, if s.silent { "Unmute" } else { "Mute" })
+                            quiet_button(format!("audio-mute:{iv}"), if s.silent { icons::SPEAKER_SLASH_FILL } else { icons::SPEAKER_HIGH_FILL }, if s.silent { tr("Unmute") } else { tr("Mute") })
                                 .on_release(cx.listener(move |_, _, _, cx| {
                                     toggle_mute(&im);
                                     cx.notify();
@@ -1072,7 +1149,7 @@ pub fn audio(file: &Attachment, url: String, large: bool, cx: &mut Context<Clien
     };
     let iz = id.clone();
     let capsule = capsule.child(div().relative().flex_none().child(crate::probe::probe(format!("audio-more:{iz}"))).child(
-        quiet_button(format!("audio-more-button:{iz}"), icons::DOTS_THREE_BOLD, "More").on_mouse_down(MouseButton::Left, cx.listener(move |_, e: &gpui::MouseDownEvent, _, cx| {
+        quiet_button(format!("audio-more-button:{iz}"), icons::DOTS_THREE_BOLD, tr("More")).on_mouse_down(MouseButton::Left, cx.listener(move |_, e: &gpui::MouseDownEvent, _, cx| {
             cx.stop_propagation();
             crate::ui::menu_pressed(e.position);
             toggle_more(&iz);

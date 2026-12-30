@@ -1,3 +1,4 @@
+use gryt_core::lang::tr;
 use std::cell::RefCell;
 
 use gpui::{div, prelude::*, px, AnyElement, Context};
@@ -39,6 +40,7 @@ pub enum Action {
     OpenFriendRequest { host: String, server_user_id: String },
     YourDevices,
     SoundSettings,
+    VoiceSettings,
     RetryCamera,
     WhatsNew { version: String },
     SilenceMicWarning,
@@ -54,9 +56,10 @@ pub enum Action {
 pub const DEFAULT_MS: i64 = 4_000;
 
 // Errors only: plain toasts can carry names and message text, and this log goes into bug reports.
+#[track_caller]
 pub fn push(st: &mut Shared, toast: Toast) {
     if toast.tone == Tone::Bad && !st.toasts.iter().any(|t| t.id == toast.id && t.text == toast.text) {
-        eprintln!("toast    {}: {}", toast.id, toast.text);
+        eprintln!("toast    {}: {} (shown by {})", toast.id, toast.text, std::panic::Location::caller());
     }
     match st.toasts.iter().position(|t| t.id == toast.id) {
         Some(at) => st.toasts[at] = toast,
@@ -68,8 +71,8 @@ pub fn camera(e: impl Into<String>, now_ms: i64) -> Toast {
     let mut toast = line("camera", e, Tone::Bad, now_ms);
     toast.until = now_ms + 12_000;
     toast.icon = Some(crate::icons::CAMERA_SLASH_FILL);
-    toast.action = Some(("Try again".into(), Action::RetryCamera));
-    toast.second = Some((gryt_core::mic_silence::OPEN_SETTINGS.into(), Action::SoundSettings));
+    toast.action = Some((tr("Try again").into(), Action::RetryCamera));
+    toast.second = Some((tr(gryt_core::mic_silence::OPEN_SETTINGS).into(), Action::SoundSettings));
     toast
 }
 
@@ -239,7 +242,7 @@ fn stacked(toast: &Toast, colour: u32, cx: &mut Context<Client>) -> AnyElement {
             div().flex().justify_end().gap_2().children(toast.close.then(|| {
                 ui::button(gpui::SharedString::from(format!("toast-close-{}", toast.id)), ui::Tone::Neutral, ui::Size::XSmall)
                     .flex_none()
-                    .child(gryt_core::pairing::LINKED_CLOSE)
+                    .child(tr(gryt_core::pairing::LINKED_CLOSE))
                     .on_release(
                         cx.listener(move |this, _, _, cx| {
                             dismiss(&mut this.shared.lock().expect("ui state"), &close_id);

@@ -1,3 +1,5 @@
+use crate::lang::tr;
+
 pub const CAMERA_FPS_OPTIONS: [f64; 6] = [5.0, 10.0, 15.0, 24.0, 30.0, 60.0];
 
 pub const QUALITIES: [(&str, Option<(u32, u32)>, Option<f64>); 17] = [
@@ -54,7 +56,7 @@ pub const SCREEN_BITRATES_MBPS: [u32; 11] = [0, 1, 2, 4, 6, 8, 10, 15, 20, 30, 5
 
 pub fn quality_label(quality: &str) -> String {
     match (quality, quality_box(quality)) {
-        ("native", _) => "Native (the window's own size)".into(),
+        ("native", _) => tr("Native (the window's own size)").into(),
         ("4k", Some((w, h))) => format!("4K ({w}\u{d7}{h})"),
         (q, Some((w, h))) => format!("{q} ({w}\u{d7}{h})"),
         (q, None) => q.into(),
@@ -120,7 +122,7 @@ pub fn estimate_bitrate(quality: &str, fps: f64) -> Option<f64> {
 }
 
 pub fn screen_preset_name(quality: &str, fps: f64) -> String {
-    let name = SCREEN_PRESETS.iter().find(|p| p.quality == quality && p.fps == fps).and_then(|p| p.name).unwrap_or("Your default");
+    let name = SCREEN_PRESETS.iter().find(|p| p.quality == quality && p.fps == fps).and_then(|p| p.name).unwrap_or(tr("Your default"));
     format!("{name} \u{b7} {}", crate::js::number_to_string(fps))
 }
 
@@ -318,7 +320,7 @@ impl ShareChoice {
         if let Some(p) = SCREEN_PRESETS.iter().find(|p| ShareChoice::of(p.quality, p.fps) == *self) {
             return screen_preset_name(p.quality, p.fps);
         }
-        format!("{} \u{b7} {}", if self.height == 0 { "Native".into() } else { format!("{}p", self.height) }, self.fps)
+        format!("{} \u{b7} {}", if self.height == 0 { tr("Native").into() } else { format!("{}p", self.height) }, self.fps)
     }
 
     pub fn cap(&self) -> u32 {

@@ -1,12 +1,14 @@
-pub const MICROPHONE: &str = "Microphone";
-pub const SPEAKER: &str = "Speaker";
-pub const DEFAULT: &str = "Default";
-pub const NOISE_SUPPRESSION: &str = "Noise suppression";
-pub const OPEN_AUDIO_SETTINGS: &str = "Open audio settings";
-pub const MUTED_LINE: &str = "You\u{2019}re muted, so nothing is sent. The bar still shows your mic works.";
+use crate::lang::{Msg, msg, tr};
+
+pub const MICROPHONE: Msg = msg("Microphone");
+pub const SPEAKER: Msg = msg("Speaker");
+pub const DEFAULT: Msg = msg("Default");
+pub const NOISE_SUPPRESSION: Msg = msg("Noise suppression");
+pub const OPEN_AUDIO_SETTINGS: Msg = msg("Open audio settings");
+pub const MUTED_LINE: Msg = msg("You\u{2019}re muted, so nothing is sent. The bar still shows your mic works.");
 pub const NEW: &str = "new";
-pub const MIC_OPTIONS: &str = "Microphone options";
-pub const SPEAKER_OPTIONS: &str = "Speaker options";
+pub const MIC_OPTIONS: Msg = msg("Microphone options");
+pub const SPEAKER_OPTIONS: Msg = msg("Speaker options");
 
 pub fn fresh(before: Option<&[String]>, now: &[String]) -> Vec<String> {
     match before {
@@ -23,11 +25,11 @@ pub fn level(mic_db: f32) -> f32 {
 }
 
 pub fn chosen(stored: &str) -> &str {
-    if stored.is_empty() { DEFAULT } else { stored }
+    if stored.is_empty() { tr(DEFAULT) } else { stored }
 }
 
 pub fn device_options(devices: &[String]) -> Vec<(String, Option<String>)> {
-    std::iter::once((DEFAULT.to_string(), None)).chain(devices.iter().map(|d| (d.clone(), Some(d.clone())))).collect()
+    std::iter::once((tr(DEFAULT).to_string(), None)).chain(devices.iter().map(|d| (d.clone(), Some(d.clone())))).collect()
 }
 
 #[cfg(test)]
@@ -57,7 +59,7 @@ mod tests {
     #[test]
     fn picks_and_options() {
         let list = names(&["Mic A", "Mic B"]);
-        assert_eq!(chosen(""), DEFAULT);
+        assert_eq!(chosen(""), tr(DEFAULT));
         assert_eq!(chosen("Mic B"), "Mic B");
         let opts = device_options(&list);
         assert_eq!(opts[0], ("Default".to_string(), None));

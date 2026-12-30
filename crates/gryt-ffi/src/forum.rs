@@ -1,3 +1,4 @@
+use gryt_core::lang::tr;
 use gryt_core::forum::{self, Filter, FILTERS};
 use gryt_core::protocol::iso_to_ms;
 use gryt_core::session::Command;
@@ -42,7 +43,7 @@ pub fn view(st: &ServerState) -> Value {
     let filters: Vec<Value> = FILTERS.iter().map(|&k| json!({ "key": key(k), "label": k.label(), "count": forum::count(&f.topics, k, me), "on": k == f.filter })).collect();
     let topics: Vec<Value> = forum::shown(&f.topics, f.filter, me, &f.picked).into_iter().map(|t| {
         let titled = t.title.as_deref().is_some_and(|s| !s.is_empty());
-        let by = t.creator_nickname.as_deref().filter(|n| !n.is_empty()).unwrap_or("Someone");
+        let by = t.creator_nickname.as_deref().filter(|n| !n.is_empty()).unwrap_or(tr("Someone"));
         json!({
             "thread_id": t.thread_id, "root_message_id": t.root_message_id, "conversation_id": t.conversation_id, "created_by": t.author(),
             "title": forum::row_title(t), "preview": t.preview.as_deref().filter(|p| titled && !p.is_empty()),

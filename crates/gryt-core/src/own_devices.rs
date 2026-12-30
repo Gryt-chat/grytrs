@@ -1,15 +1,17 @@
+use crate::lang::{Msg, msg, tr};
+use crate::trf;
 use crate::mls_driver::OwnDevice;
 
-pub const TITLE: &str = "Your devices";
-pub const DESCRIPTION: &str = "Each app or browser you use for encrypted DMs is a device. Every server has its own list.";
-pub const NO_MLS: &str = "This server doesn't have encrypted DMs.";
-pub const NOT_CONNECTED: &str = "Connect to this server to see your devices there.";
-pub const FAILED: &str = "Couldn't load your devices here.";
-pub const NO_SERVERS: &str = "No servers yet. Join one and it will show up here.";
-pub const THIS_DEVICE: &str = "This device";
+pub const TITLE: Msg = msg("Your devices");
+pub const DESCRIPTION: Msg = msg("Each app or browser you use for encrypted DMs is a device. Every server has its own list.");
+pub const NO_MLS: Msg = msg("This server doesn't have encrypted DMs.");
+pub const NOT_CONNECTED: Msg = msg("Connect to this server to see your devices there.");
+pub const FAILED: Msg = msg("Couldn't load your devices here.");
+pub const NO_SERVERS: Msg = msg("No servers yet. Join one and it will show up here.");
+pub const THIS_DEVICE: Msg = msg("This device");
 pub const UNUSED_DAYS: i64 = 30;
-pub const REMOVE_UNUSED: &str = "Remove devices not used in 30 days";
-pub const NONE_UNUSED: &str = "No devices have gone unused for 30 days.";
+pub const REMOVE_UNUSED: Msg = msg("Remove devices not used in 30 days");
+pub const NONE_UNUSED: Msg = msg("No devices have gone unused for 30 days.");
 
 pub fn unused_confirm(n: usize, servers: &[String]) -> (String, String) {
     let which = if n == 1 { "device" } else { "devices" };
@@ -21,8 +23,8 @@ pub fn unused_confirm(n: usize, servers: &[String]) -> (String, String) {
 
 pub fn removed_text(asked: usize, failed: &[String]) -> (String, bool) {
     match (asked, failed) {
-        (1, []) => ("Device removed".into(), true),
-        (_, []) => (format!("Removed {asked} unused devices"), true),
+        (1, []) => (tr("Device removed").into(), true),
+        (_, []) => (trf!("Removed {asked} unused devices", asked), true),
         (1, [why]) => (why.clone(), false),
         (_, _) => (format!("Removed {}, {} didn't go through.", asked - failed.len(), failed.len()), false),
     }
@@ -33,12 +35,12 @@ pub fn order(devices: &[OwnDevice]) -> Vec<OwnDevice> {
 }
 
 pub fn label(device: &OwnDevice) -> &str {
-    device.name.as_deref().unwrap_or("Another device")
+    device.name.as_deref().unwrap_or(tr("Another device"))
 }
 
 pub fn remove_warning(name: Option<&str>, server: &str) -> String {
     let which = name.map_or_else(|| "That device".to_string(), |n| format!("\u{201c}{n}\u{201d}"));
-    format!("{which} won't get new encrypted DMs on {server} anymore. The next time it connects, it deletes the encrypted DMs it has from there. To use it again, sign in and approve it like a new device.")
+    trf!("{which} won't get new encrypted DMs on {server} anymore. The next time it connects, it deletes the encrypted DMs it has from there. To use it again, sign in and approve it like a new device.", which, server)
 }
 
 pub fn new_own_devices(known: Option<&[String]>, devices: &[OwnDevice]) -> (Vec<String>, Vec<OwnDevice>) {

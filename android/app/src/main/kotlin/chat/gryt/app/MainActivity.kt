@@ -19,12 +19,15 @@ import androidx.activity.compose.LocalActivity
 import androidx.activity.compose.setContent
 import androidx.activity.SystemBarStyle
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -92,6 +95,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.max
 import androidx.compose.ui.unit.sp
+import chat.gryt.core.trn
 import kotlin.math.abs
 import kotlin.math.round
 import kotlinx.coroutines.CoroutineScope
@@ -100,6 +104,8 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import androidx.compose.ui.layout.ContentScale
+import chat.gryt.core.tr
+import chat.gryt.core.trf
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -142,7 +148,7 @@ class MainActivity : ComponentActivity() {
         })
         if (savedInstanceState == null) opened(intent)
         shell.speak()
-        setContent { key(shell.language) { GrytTheme(shell.appearance, shell.palette) { FoldLayout(this, shell) } } }
+        setContent { key(shell.language, shell.languageCame) { GrytTheme(shell.appearance, shell.palette) { FoldLayout(this, shell) } } }
     }
 
     private fun askOwner(title: String, then: (Boolean) -> Unit, unlock: (Intent) -> Unit) {
@@ -175,7 +181,7 @@ class MainActivity : ComponentActivity() {
         intent.data?.takeIf { it.scheme == "gryt" && it.host == "auth" }?.let { kept?.signedInAt(it.toString()) }
         readShare(this, intent)?.let { s ->
             kept?.share = s
-            if (s.dropped > 0) kept?.show("Only $MAX_ATTACHMENTS at a time", "${s.dropped} more ${if (s.dropped == 1) "file was" else "files were"} left out.")
+            if (s.dropped > 0) kept?.show(trf("Only {count} at a time", "count" to MAX_ATTACHMENTS), trn(s.dropped, "{count} more file was left out.", "{count} more files were left out."))
         }
         intent.getStringExtra(PUSH_TAG)?.let { kept?.openPushed(it, intent.getStringExtra(PUSH_BLOB).orEmpty()) }
     }
@@ -228,7 +234,7 @@ private fun Screens(shell: Shell) {
     val width = with(LocalDensity.current) { paneWidth().toPx() }
     val pull = remember(pager) { SwitcherPull({ pager.currentPage == 0 && pager.settledPage == 0 }, { width }, { shell.switcherPull = it }) { shell.switcherOpen = true } }
     Box(Modifier.fillMaxSize().background(colors.bg)) {
-        HorizontalPager(pager, Modifier.fillMaxSize().nestedScroll(pull), beyondViewportPageCount = 1, overscrollEffect = null) { page ->
+        HorizontalPager(pager, Modifier.fillMaxSize().behindLift(shell).nestedScroll(pull), beyondViewportPageCount = 1, overscrollEffect = null) { page ->
             when (Tab.entries[page]) {
                 Tab.Server -> ServerTab(shell)
                 Tab.Messages -> MessagesScreen(shell)
@@ -242,7 +248,7 @@ private fun Screens(shell: Shell) {
         val channel = connection?.let { if (beside) openChannel(shell, it) else it.channels.firstOrNull { c -> c.id == shell.channelId && shell.tab == Tab.Server } }
         val dm = shell.openDm?.takeIf { shell.tab == Tab.Messages }?.let { t -> shell.connections[t.host]?.let { conn -> conn.conversations.firstOrNull { it.id == t.id }?.let { conn to it } } }
         val left = navigationWidth()
-        TabBar(shell, pager, if (left == null) Modifier.align(Alignment.BottomCenter) else Modifier.align(Alignment.BottomStart).width(left))
+        TabBar(shell, pager, Modifier.behindLift(shell).then(if (left == null) Modifier.align(Alignment.BottomCenter) else Modifier.align(Alignment.BottomStart).width(left)))
         val over = connection?.takeIf { channel != null && !beside }
         SlidePage(over?.let { it to channel!! }, { (on, c) -> on.server.host to c.id }, { shell.channelId = null }, shell.bare) { (on, c) -> ChannelScreen(shell, on, c) }
         SlidePage(openChain(over, channel?.id), { it.summary.threadId }, { over?.chain = null }, shell.bare) { t -> if (over != null) ThreadScreen(shell, over, channel, t, false) }
@@ -269,7 +275,7 @@ private fun Screens(shell: Shell) {
         if (shell.importingTheme) ThemeImportSheet(shell)
         shell.editingColour?.let { ColourSheet(shell, it) }
         shell.heldDm?.let { ChatRowMenu(shell, it) }
-        SlidePage(Unit.takeIf { shell.friendsOpen }, { it }, { shell.friendsOpen = false }, shell.bare) { FriendsScreen(shell) }
+        shell.heldServer?.let { ServerHoldMenu(shell, it) }
         SlidePage(Unit.takeIf { shell.requestsOpen }, { it }, { shell.requestsOpen = false }, shell.bare) { RequestsScreen(shell) }
         SlidePage(Unit.takeIf { shell.messageRequestsOpen }, { it }, { shell.messageRequestsOpen = false }, shell.bare) { MessageRequestsScreen(shell) }
         SlidePage(Unit.takeIf { shell.newMessageOpen }, { it }, { shell.newMessageOpen = false }, shell.bare) { NewMessageScreen(shell) }
@@ -278,11 +284,13 @@ private fun Screens(shell: Shell) {
         SlidePage(connection?.takeIf { shell.settingsOpen }, { it.server.host }, { shell.settingsOpen = false }, shell.bare) { ServerSettingsScreen(shell, it.server, it) }
         SlidePage(connection?.scopeChannel, { it.id }, { connection?.scopeChannel = null }, shell.bare) { channel -> connection?.let { ChannelPermissionsScreen(it, channel) } }
         shell.channelEditing?.let { e -> connection?.let { ChannelEditor(shell, it, e) } }
+        SlidePage(connection?.let { shell.channelSettings }, { it }, { shell.channelSettings = null }, shell.bare) { page -> connection?.let { SettingsFormScreen(shell, it, page) { shell.channelSettings = null } } }
         shell.moderating?.let { m -> connection?.let { ModerationSheet(shell, it, m) } }
         if (shell.callOpen) shell.inCall?.let { c -> c.call?.let { CallSheet(shell, c, it, shell.audio) } }
         if (!shell.welcomeSeen) Welcome(shell)
         shell.touring?.let { key(it) { TourOverlay(shell, it) } }
         shell.card?.let { open -> shell.connections[open.host]?.let { MemberCardSheet(shell, open, it) } }
+        AnimatedVisibility(shell.backupUnreachable, enter = fadeIn(tween(200)), exit = fadeOut(tween(200))) { BackupUnreachable(shell) }
         shell.sheet?.let { ActionSheet(shell, it) }
         PushPrompt(shell)
         ApprovePrompt(shell)
@@ -372,9 +380,15 @@ fun TabBar(shell: Shell, pager: PagerState, modifier: Modifier = Modifier) {
                 val on = shell.tab == tab
                 val tint = if (on) c.accent else c.text
                 val count = when (tab) { Tab.Messages -> shell.dmsWaiting; Tab.Notifications -> shell.inbox.unseen; else -> 0 }
+                val label = when (tab) {
+                    Tab.Server -> tr("Server")
+                    Tab.Messages -> if (count > 0) trf("Messages, {count} unread", "count" to count) else tr("Messages")
+                    Tab.Notifications -> if (count > 0) trf("Notifications, {count} new", "count" to count) else tr("Notifications")
+                    Tab.You -> tr("You")
+                }
                 Box(
                     Modifier.weight(1f).fillMaxHeight().tourTarget(if (tab == Tab.You) "you-tab" else null)
-                        .semantics { contentDescription = if (count > 0) "${tab.name}, $count new" else tab.name; selected = shell.tab == tab }
+                        .semantics { contentDescription = label; selected = shell.tab == tab }
                         .clickable(remember { MutableInteractionSource() }, null, role = Role.Tab) { selectTab(shell, tab) },
                     contentAlignment = Alignment.Center,
                 ) {
@@ -405,7 +419,18 @@ fun Avatar(size: Dp, modifier: Modifier = Modifier, image: ImageBitmap? = null, 
     }
 }
 
-enum class Tone { Primary, Neutral, Ghost }
+// The top of every tab, so nothing moves when you switch between them.
+val TAB_HEADER = 60.dp
+
+@Composable
+fun HeaderButton(icon: Icon, label: String, modifier: Modifier = Modifier, filled: Boolean = false, onClick: () -> Unit) = Box(
+    // Over a picture or a colour it's solid, or the icon would sink into it.
+    modifier.size(44.dp).clip(CircleShape).background(if (filled) colors.surface.copy(alpha = 0.85f) else colors.text.copy(alpha = 0.07f))
+        .semantics { contentDescription = label }.clickable(role = Role.Button, onClick = onClick),
+    contentAlignment = Alignment.Center,
+) { IconView(icon, 20.dp, colors.text) }
+
+enum class Tone { Primary, Neutral, Ghost, Danger }
 
 enum class ButtonSize(val minHeight: Dp, val paddingH: Dp, val font: Int) { Small(36.dp, 16.dp, 14), Medium(40.dp, 20.dp, 14), Large(48.dp, 24.dp, 16) }
 
@@ -415,8 +440,8 @@ fun GrytButton(label: String, tone: Tone = Tone.Primary, modifier: Modifier = Mo
     val source = remember { MutableInteractionSource() }
     val pressed by source.collectIsPressedAsState()
     val scale by animateFloatAsState(if (pressed) 0.96f else 1f, label = "press")
-    val fill = when (tone) { Tone.Primary -> c.accent; Tone.Neutral -> c.surfaceRaised; Tone.Ghost -> Color.Transparent }
-    val ink = when (tone) { Tone.Primary -> c.onAccent; Tone.Neutral -> c.text; Tone.Ghost -> c.muted }
+    val fill = when (tone) { Tone.Primary -> c.accent; Tone.Neutral -> c.surfaceRaised; Tone.Ghost, Tone.Danger -> Color.Transparent }
+    val ink = when (tone) { Tone.Primary -> c.onAccent; Tone.Neutral -> c.text; Tone.Ghost -> c.muted; Tone.Danger -> c.dangerText }
     Row(
         modifier.graphicsLayer { scaleX = scale; scaleY = scale }.heightIn(min = size.minHeight)
             .clip(RoundedCornerShape(Radius.full)).background(fill)

@@ -1,3 +1,6 @@
+use crate::lang::{Msg, msg};
+use crate::trf;
+
 pub const ALONE_SECONDS: i64 = 120;
 
 pub const WARN_SECONDS: i64 = 30;
@@ -20,10 +23,10 @@ pub fn call_countdown(seconds_alone: i64, alone_seconds: i64) -> Countdown {
 }
 
 pub fn alone_line(seconds_left: i64) -> String {
-    format!("You\u{2019}re the only one here. Ending the call in {seconds_left}s.")
+    trf!("You\u{2019}re the only one here. Ending the call in {seconds_left}s.", seconds_left)
 }
 
-pub const STAY_LABEL: &str = "Stay in the call";
+pub const STAY_LABEL: Msg = msg("Stay in the call");
 
 pub fn people_line(n: usize) -> String {
     format!("{n} {}", if n == 1 { "person" } else { "people" })

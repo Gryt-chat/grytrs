@@ -1,3 +1,4 @@
+use gryt_core::lang::tr;
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
 
@@ -46,6 +47,7 @@ pub fn send(shared: &Arc<Mutex<Shared>>, commands: UnboundedSender<Command>, fil
                 }
             }
         }
+        files.iter().filter(|f| f.voice.is_some()).for_each(|f| drop(std::fs::remove_file(&f.path)));
         if let Command::Send { attachments, .. } = &mut command {
             *attachments = ids;
         }
@@ -99,7 +101,7 @@ pub fn send_sealed(shared: &Arc<Mutex<Shared>>, (base, token): (String, String),
             *attachments = Some(ids.iter().filter_map(|id| Some((id.clone(), keys.get(id)?.clone()))).collect());
         }
         if mls.send(crate::mls_desktop::Job::Send { conversation_id: conversation_id.clone(), content, attachment_ids: ids }).is_err() {
-            restore(&shared, Draft { dm: true, conversation_id, thread_id: None, text, reply_to, files, edit: None }, "Disconnected before sending files.".into());
+            restore(&shared, Draft { dm: true, conversation_id, thread_id: None, text, reply_to, files, edit: None }, tr("Disconnected before sending files.").into());
         }
     });
 }
@@ -126,7 +128,7 @@ pub fn edit_sealed(shared: &Arc<Mutex<Shared>>, (base, token): (String, String),
         }
         let content = gryt_core::dm_archive::Content::Edit { id: message_id.clone(), text: text.clone(), attachments: Some(attachments) };
         if mls.send(crate::mls_desktop::Job::Send { conversation_id: conversation_id.clone(), content, attachment_ids: ids }).is_err() {
-            fail("Disconnected before saving the edit.".into());
+            fail(tr("Disconnected before saving the edit.").into());
         }
     });
 }
@@ -158,15 +160,9 @@ fn dimensions(f: &Staged) -> Option<(u32, u32)> {
 fn looks(bytes: &[u8]) -> Option<((u32, u32), String)> {
     let picture = crate::images::upright(bytes)?;
     let (w, h) = (picture.width(), picture.height());
-    let (cols, rows) = if w >= h { (3, 2) } else { (2, 3) };
+    let (cols, rows) = gryt_core::palette_mesh::grid(w, h);
     let small = picture.thumbnail_exact(cols, rows).to_rgba8();
-    let at = |i: u32, n: u32| (f64::from(2 * i + 1) / f64::from(2 * n) * 100.0).round() / 100.0;
-    let points: Vec<_> = small
-        .enumerate_pixels()
-        .filter(|(_, _, p)| p[3] > 31)
-        .map(|(x, y, p)| serde_json::json!({ "x": at(x, cols), "y": at(y, rows), "color": format!("#{:02x}{:02x}{:02x}", p[0], p[1], p[2]) }))
-        .collect();
-    Some(((w, h), serde_json::Value::from(points).to_string()))
+    Some(((w, h), gryt_core::palette_mesh::palette(w, h, small.pixels().map(|p| (p[3] > 31).then_some([p[0], p[1], p[2]])))))
 }
 
 #[test]
@@ -187,6 +183,8 @@ async fn upload_file(base: &str, token: &str, f: &Staged) -> Result<String, Stri
     let size = looks.as_ref().map(|l| l.0).or_else(|| dimensions(f)).map(|(w, h)| (w.to_string(), h.to_string()));
     let mut fields: Vec<(&str, &str)> = size.as_ref().map(|(w, h)| vec![("width", w.as_str()), ("height", h.as_str())]).unwrap_or_default();
     fields.extend(looks.as_ref().map(|l| ("palette", l.1.as_str())));
+    let voice = f.voice.as_ref().map(|v| serde_json::to_string(v).expect("a voice note serializes"));
+    fields.extend(voice.as_deref().map(|v| ("voice", v)));
     upload(base, token, &f.name, f.mime, &bytes, &fields).await
 }
 
@@ -237,7 +235,7 @@ pub fn picture(shared: &Arc<Mutex<Shared>>, path: std::path::PathBuf, done: impl
             let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().expect("runtime");
             rt.block_on(upload_file(&base, &token, &Staged { path, name, size, mime, kept: None, url: None, voice: None }))
         } else {
-            Err("Pick a picture or a video for the banner.".to_string())
+            Err(tr("Pick a picture or a video for the banner.").to_string())
         };
         if let Err(why) = &sent {
             toasts::push(&mut shared.lock().expect("ui state"), toasts::line("attach", why.clone(), toasts::Tone::Bad, crate::now_ms()));
@@ -252,11 +250,20 @@ pub fn upload_bytes(base: &str, token: &str, name: &str, mime: &str, bytes: &[u8
     rt.block_on(upload(base, token, name, mime, bytes, &[]))
 }
 
+pub fn to_browser(base: &str, token: &str, host: &str, name: &str, bytes: &[u8]) -> Result<String, String> {
+    let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().map_err(|e| e.to_string())?;
+    rt.block_on(post_file(&format!("{base}/api/browser/files?to={host}"), base, token, name, gryt_core::attach_files::mime_for(name), bytes, &[]))
+}
+
 async fn upload(base: &str, token: &str, name: &str, mime: &str, bytes: &[u8], fields: &[(&str, &str)]) -> Result<String, String> {
+    post_file(&format!("{base}/api/uploads"), base, token, name, mime, bytes, fields).await
+}
+
+async fn post_file(url: &str, base: &str, token: &str, name: &str, mime: &str, bytes: &[u8], fields: &[(&str, &str)]) -> Result<String, String> {
     let boundary = gryt_core::http::boundary();
     let form = gryt_core::http::multipart(fields, "file", name, mime, bytes, &boundary);
     let body = gryt_core::http::Body { content_type: &format!("multipart/form-data; boundary={boundary}"), bytes: &form };
-    let r = gryt_core::http::send("POST", &format!("{base}/api/uploads"), 64 * 1024, (!token.is_empty()).then_some(token), Some(&body))
+    let r = gryt_core::http::send("POST", url, 64 * 1024, (!token.is_empty()).then_some(token), Some(&body))
         .await
         .map_err(|e| e.to_string())?;
     if !(200..300).contains(&r.status) {

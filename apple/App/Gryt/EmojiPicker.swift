@@ -27,7 +27,7 @@ struct EmojiPicker: View {
             return r.items.isEmpty ? [] : [(trf("Results for “{query}”", ["query": query]), r.items)]
         }
         guard let p = connection.emojiPicker else { return [] }
-        return ([(yours, quick.map { EmojiItem(e: $0, n: $0, u: connection.emojiPicture($0)?.absoluteString) }), ("This server", p.custom), ("Recently used", p.recent.filter { !quick.contains($0.e) })] + p.groups.map { ($0.label, $0.items) }).filter { !$0.items.isEmpty }
+        return ([(yours, quick.map { EmojiItem(e: $0, n: $0, u: connection.emojiPicture($0)?.absoluteString) }), (msg("This server"), p.custom), (msg("Recently used"), p.recent.filter { !quick.contains($0.e) })] + p.groups.map { ($0.label, $0.items) }).filter { !$0.items.isEmpty }
     }
 
     var body: some View {

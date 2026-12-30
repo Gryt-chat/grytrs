@@ -1,3 +1,4 @@
+use crate::lang::tr;
 use std::collections::BTreeMap;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -153,17 +154,17 @@ pub fn set_server_rule(stored: &mut Stored, host: &str, kind: Kind, rule: Option
 
 pub fn title(kind: Kind) -> &'static str {
     match kind {
-        Kind::Messages => "Who can send me messages",
-        Kind::Calls => "Who can call me",
+        Kind::Messages => tr("Who can send me messages"),
+        Kind::Calls => tr("Who can call me"),
     }
 }
 
 pub fn words(kind: Kind, rule: Rule) -> &'static str {
     match (kind, rule) {
-        (Kind::Messages, Rule::Everyone) => "Anyone on the server",
-        (Kind::Calls, Rule::Everyone) => "Anyone who can message me",
-        (_, Rule::Friends) => "Friends",
-        (_, Rule::Nobody) => "Nobody",
+        (Kind::Messages, Rule::Everyone) => tr("Anyone on the server"),
+        (Kind::Calls, Rule::Everyone) => tr("Anyone who can message me"),
+        (_, Rule::Friends) => tr("Friends"),
+        (_, Rule::Nobody) => tr("Nobody"),
     }
 }
 

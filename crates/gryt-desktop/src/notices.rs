@@ -1,3 +1,4 @@
+use gryt_core::lang::tr;
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
@@ -195,7 +196,7 @@ pub fn banner(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
                             .text_color(rgb(t::ACCENT_11))
                             .underline()
                             .cursor_pointer()
-                            .child("Details")
+                            .child(tr("Details"))
                             .on_release(
                                 cx.listener(move |_, _, _, cx| cx.open_url(&url)),
                             ),

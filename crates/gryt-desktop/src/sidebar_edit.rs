@@ -1,3 +1,4 @@
+use gryt_core::lang::{Msg, msg, tr};
 use gpui::{div, prelude::*, px, AnyElement, Context};
 use crate::ui::Release;
 use crate::theme::rgb;
@@ -9,7 +10,7 @@ use crate::theme as t;
 use crate::ui::{self, Size, Tone};
 use crate::{icons, Client, Shared};
 
-const FOLDER_NOTE: &str = "Channels in this folder follow these permissions unless they have their own. If someone can\u{2019}t see any of its channels, they won\u{2019}t see the folder either.";
+const FOLDER_NOTE: Msg = msg("Channels in this folder follow these permissions unless they have their own. If someone can\u{2019}t see any of its channels, they won\u{2019}t see the folder either.");
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Menu {
@@ -19,15 +20,7 @@ pub enum Menu {
     Icon,
 }
 
-pub const BITRATES: [(&str, Option<i64>); 7] = [
-    ("Default", None),
-    ("32 kbps", Some(32_000)),
-    ("64 kbps", Some(64_000)),
-    ("96 kbps", Some(96_000)),
-    ("128 kbps", Some(128_000)),
-    ("256 kbps", Some(256_000)),
-    ("510 kbps", Some(510_000)),
-];
+pub use gryt_core::channel_kind::BITRATES;
 
 fn shell(
     id: &'static str,
@@ -63,7 +56,7 @@ fn shell(
                 )
                 .child(
                     ui::icon_button((close, 0u64), Tone::Ghost, Size::XSmall)
-                        .aria_label("Close")
+                        .aria_label(tr("Close"))
                         .child(icons::icon(icons::X_BOLD, 16.0, t::MUTED))
                         .on_release(
                             cx.listener(|this, _, window, cx| {
@@ -158,9 +151,9 @@ pub fn new_folder(
     let ready = !name.read(cx).text().trim().is_empty();
     Some(shell(
         "new-folder",
-        "New folder".to_string(),
+        tr("New folder").to_string(),
         vec![
-            block("Folder name", false, name.clone().into_any_element()),
+            block(tr("Folder name"), false, name.clone().into_any_element()),
             div()
                 .flex()
                 .flex_wrap()
@@ -169,7 +162,7 @@ pub fn new_folder(
                 .mt_1()
                 .child(
                     ui::button("folder-cancel", Tone::Neutral, Size::Small)
-                        .child(crate::ui::lift("Cancel"))
+                        .child(crate::ui::lift(tr("Cancel")))
                         .on_release(
                             cx.listener(|this, _, window, cx| {
                                 this.close_sidebar_dialogs(window, cx);
@@ -180,7 +173,7 @@ pub fn new_folder(
                 .child(
                     ui::button("folder-go", Tone::Primary, Size::Small)
                         .map(|b| if !ready { crate::ui::off(b) } else { b })
-                        .child(crate::ui::lift("Create folder"))
+                        .child(crate::ui::lift(tr("Create folder")))
                         .on_release(
                             cx.listener(move |this, _, window, cx| {
                                 if ready {
@@ -218,14 +211,14 @@ pub fn edit(
             let kind = view.edit_kind;
             let page = shown(view.edit_page, kind);
             if page == Page::Overview {
-                body.push(block("Name", false, fields.name.clone().into_any_element()));
+                body.push(block(tr("Name"), false, fields.name.clone().into_any_element()));
                 body.push(block(
-                    "Description",
+                    tr("Description"),
                     true,
                     fields.description.clone().into_any_element(),
                 ));
                 body.push(block(
-                    "Channel type",
+                    tr("Channel type"),
                     false,
                     crate::create_channel::kind_picker(
                         kind,
@@ -237,7 +230,7 @@ pub fn edit(
                 ));
                 if kind == kinds::Kind::Forum {
                     body.push(block(
-                        "Tags",
+                        tr("Tags"),
                         false,
                         crate::forum_tags::field(view, crate::forum_tags::Owner::Edit, fields.tags, cx),
                     ));
@@ -255,7 +248,7 @@ pub fn edit(
                     .flex_col()
                     .gap_2()
                     .child(crate::create_channel::field_label(
-                        "Who can use this channel",
+                        tr("Who can use this channel"),
                         false,
                     ));
                 if let Some((_, folder)) = &view.scope.folder {
@@ -277,24 +270,24 @@ pub fn edit(
             if page == Page::Voice {
                 body.push(toggle(
                     "esports",
-                    "eSports Mode",
-                    "Lowest latency: PTT, no noise suppression, 128 kbps bitrate, 10ms Opus",
+                    tr("eSports Mode"),
+                    tr("Lowest latency: PTT, no noise suppression, 128 kbps bitrate, 10ms Opus"),
                     view.edit_esports,
                     true,
                     cx,
                 ));
                 body.push(toggle(
                     "ptt",
-                    "Require Push to Talk",
-                    "Users must hold a key to transmit",
+                    tr("Require Push to Talk"),
+                    tr("Users must hold a key to transmit"),
                     view.edit_ptt,
                     true,
                     cx,
                 ));
                 body.push(toggle(
                     "rnnoise",
-                    "Disable Noise Suppression",
-                    "Raw audio with no processing for lower latency",
+                    tr("Disable Noise Suppression"),
+                    tr("Raw audio with no processing for lower latency"),
                     view.edit_rnnoise,
                     !view.edit_esports,
                     cx,
@@ -305,7 +298,7 @@ pub fn edit(
                     .map(|(text, _)| (*text).to_string())
                     .unwrap_or_else(|| "Default".to_string());
                 body.push(block(
-                    "Max Bitrate",
+                    tr("Max Bitrate"),
                     false,
                     crate::create_channel::menu_large(
                         "edit-bitrate",
@@ -324,8 +317,8 @@ pub fn edit(
                 ));
                 body.push(toggle(
                     "textinvoice",
-                    "Enable Text Chat",
-                    "Allow text messages in this voice channel",
+                    tr("Enable Text Chat"),
+                    tr("Allow text messages in this voice channel"),
                     view.edit_text_in_voice,
                     true,
                     cx,
@@ -334,14 +327,14 @@ pub fn edit(
         }
         Kind::Spacer => {
             body.push(block(
-                "Height",
+                tr("Height"),
                 false,
                 fields.height.clone().into_any_element(),
             ));
         }
         Kind::Separator | Kind::Folder => {
             body.push(block(
-                if item.kind == Kind::Folder { "Name" } else { "Label" },
+                if item.kind == Kind::Folder { tr("Name") } else { tr("Label") },
                 false,
                 fields.label.clone().into_any_element(),
             ));
@@ -352,7 +345,7 @@ pub fn edit(
                         .flex_col()
                         .gap_2()
                         .child(crate::create_channel::field_label(
-                            "Who can use this folder",
+                            tr("Who can use this folder"),
                             false,
                         ))
                         .child(
@@ -360,7 +353,7 @@ pub fn edit(
                                 .text_size(px(t::TEXT_XS))
                                 .line_height(px(16.0))
                                 .text_color(rgb(t::TEXT))
-                                .child(FOLDER_NOTE),
+                                .child(tr(FOLDER_NOTE)),
                         )
                         .children(crate::scope_picker::picker(view, &view.scope, true, cx))
                         .into_any_element(),
@@ -392,14 +385,14 @@ pub enum Page {
 }
 
 pub fn pages(kind: kinds::Kind) -> Vec<(Page, &'static str)> {
-    let mut all = vec![(Page::Overview, "Overview")];
+    let mut all = vec![(Page::Overview, tr("Overview"))];
     if kind == kinds::Kind::Voice {
-        all.push((Page::Voice, "Voice"));
+        all.push((Page::Voice, tr("Voice")));
     } else {
-        all.push((Page::Look, "Look"));
+        all.push((Page::Look, tr("Look")));
     }
-    all.push((Page::Notifications, "Notifications"));
-    all.push((Page::Permissions, "Permissions"));
+    all.push((Page::Notifications, tr("Notifications")));
+    all.push((Page::Permissions, tr("Permissions")));
     all
 }
 
@@ -410,11 +403,11 @@ pub fn shown(page: Page, kind: kinds::Kind) -> Page {
 
 fn kind_label(kind: kinds::Kind) -> &'static str {
     match kind {
-        kinds::Kind::Chat => "Text channel",
-        kinds::Kind::Voice => "Voice channel",
-        kinds::Kind::Forum => "Forum",
-        kinds::Kind::Readme => "Readme",
-        kinds::Kind::Automated => "Automated channel",
+        kinds::Kind::Chat => tr("Text channel"),
+        kinds::Kind::Voice => tr("Voice channel"),
+        kinds::Kind::Forum => tr("Forum"),
+        kinds::Kind::Readme => tr("Readme"),
+        kinds::Kind::Automated => tr("Automated channel"),
     }
 }
 
@@ -425,7 +418,7 @@ fn levels(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
         .flex_col()
         .gap_2()
         .child(crate::create_channel::field_label(
-            "Default notifications",
+            tr("Default notifications"),
             false,
         ))
         .child(
@@ -470,7 +463,7 @@ fn levels(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
                 .text_size(px(t::TEXT_XS))
                 .text_color(rgb(t::MUTED))
                 .child(
-                    "What members get from this channel until they pick their own level for it.",
+                    tr("What members get from this channel until they pick their own level for it."),
                 ),
         )
         .into_any_element()
@@ -484,7 +477,7 @@ fn paged(view: &Shared, name: &str, body: Vec<AnyElement>, cx: &mut Context<Clie
     let room = view.window_width() as f32 - 48.0;
     let tall = if view.real_height > 0.0 { (view.real_height - 48.0).min(680.0) } else { 680.0 };
     let all = pages(kind);
-    let title = all.iter().find(|(p, _)| *p == page).map_or("Overview", |(_, l)| *l);
+    let title = all.iter().find(|(p, _)| *p == page).map_or(tr("Overview"), |(_, l)| *l);
     let buttons = all.iter().enumerate().map(|(i, (p, label))| {
         let on = *p == page;
         let p = *p;
@@ -539,7 +532,7 @@ fn paged(view: &Shared, name: &str, body: Vec<AnyElement>, cx: &mut Context<Clie
                             .text_size(px(15.0))
                             .font_family(t::font_body_extrabold())
                             .font_weight(gpui::FontWeight::EXTRA_BOLD)
-                            .child(if name.trim().is_empty() { "Channel".to_string() } else { name.to_string() }),
+                            .child(if name.trim().is_empty() { tr("Channel").to_string() } else { name.to_string() }),
                     )
                     .child(div().text_size(px(t::TEXT_XS)).text_color(rgb(t::MUTED)).child(kind_label(kind))),
             )
@@ -569,7 +562,7 @@ fn paged(view: &Shared, name: &str, body: Vec<AnyElement>, cx: &mut Context<Clie
                 )
                 .child(
                     ui::icon_button(("sidebar-edit", 0u64), Tone::Ghost, Size::XSmall)
-                        .aria_label("Close")
+                        .aria_label(tr("Close"))
                         .child(icons::icon(icons::X_BOLD, 16.0, t::MUTED))
                         .on_release(
                             cx.listener(|this, _, window, cx| {

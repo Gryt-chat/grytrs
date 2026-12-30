@@ -79,7 +79,7 @@ fun EmojiPicker(shell: Shell, connection: ServerConnection, title: String, close
     val results = connection.emojiResults?.takeIf { it.first == query }
     val sections = when {
         query.isNotEmpty() -> results?.second?.takeIf { it.isNotEmpty() }?.let { listOf(trf("Results for “{query}”", "query" to query) to it) }.orEmpty()
-        else -> connection.emojiPick?.let { listOf(YOURS to quick.map { e -> EmojiItem(e, e, connection.emojiPicture(e)) }, "This server" to it.custom, "Recently used" to it.recent.filter { r -> r.e !in quick }) + it.groups }.orEmpty().filter { it.second.isNotEmpty() }
+        else -> connection.emojiPick?.let { listOf(YOURS to quick.map { e -> EmojiItem(e, e, connection.emojiPicture(e)) }, msg("This server") to it.custom, msg("Recently used") to it.recent.filter { r -> r.e !in quick }) + it.groups }.orEmpty().filter { it.second.isNotEmpty() }
     }
     val rows = remember(sections) { sections.flatMap { (label, items) -> listOf(PickRow.Header(label)) + items.chunked(COLS).map { PickRow.Cells(label, it) } } }
     val list = rememberLazyListState()

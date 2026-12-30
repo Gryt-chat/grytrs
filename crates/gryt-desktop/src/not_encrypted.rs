@@ -1,3 +1,5 @@
+use gryt_core::lang::tr;
+use gryt_core::trf;
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicI64, Ordering::Relaxed};
 use std::sync::{LazyLock, Mutex};
@@ -54,20 +56,20 @@ pub fn close_if_open() -> bool {
 
 pub fn why(changed: Option<&str>, first: Option<Blocked>, who: Option<&str>, server: &str) -> String {
     if let Some(name) = changed {
-        return format!("{name}\u{2019}s app is using a different key than last time. That\u{2019}s normal after a reinstall or a new phone. It\u{2019}s also what somebody pretending to be them would look like, so nothing is encrypted to it until you say so.");
+        return trf!("{name}\u{2019}s app is using a different key than last time. That\u{2019}s normal after a reinstall or a new phone. It\u{2019}s also what somebody pretending to be them would look like, so nothing is encrypted to it until you say so.", name);
     }
-    let readable = format!("Whoever runs {server} can read what you send here.");
-    let name = who.unwrap_or("Somebody here");
+    let readable = trf!("Whoever runs {server} can read what you send here.", server);
+    let name = who.unwrap_or(tr("Somebody here"));
     match first {
-        Some(Blocked::OwnKey) => return format!("{readable} This device has no DM key yet."),
-        Some(Blocked::Claimed) => return format!("{readable} Another member here had {name}\u{2019}s key first, so messages stay with them."),
-        Some(Blocked::Conflict) => return format!("{readable} {name} and another member here have the same key, so neither can be used."),
+        Some(Blocked::OwnKey) => return trf!("{readable} This device has no DM key yet.", readable),
+        Some(Blocked::Claimed) => return trf!("{readable} Another member here had {name}\u{2019}s key first, so messages stay with them.", readable, name),
+        Some(Blocked::Conflict) => return trf!("{readable} {name} and another member here have the same key, so neither can be used.", readable, name),
         _ => {}
     }
     let unusable = first == Some(Blocked::Unusable);
     match who {
-        Some(name) if unusable => format!("{readable} {name}\u{2019}s key didn\u{2019}t check out, which usually means their app is too old for this."),
-        Some(name) => format!("{readable} {name}\u{2019}s app hasn\u{2019}t set up a key for this server yet."),
+        Some(name) if unusable => trf!("{readable} {name}\u{2019}s key didn\u{2019}t check out, which usually means their app is too old for this.", readable, name),
+        Some(name) => trf!("{readable} {name}\u{2019}s app hasn\u{2019}t set up a key for this server yet.", readable, name),
         None => readable,
     }
 }
@@ -76,7 +78,7 @@ pub fn why(changed: Option<&str>, first: Option<Blocked>, who: Option<&str>, ser
 pub fn badge(badge: gpui::Stateful<gpui::Div>, view: &Shared, c: &gryt_core::dm::Conversation, server: &str, cx: &mut Context<Client>) -> AnyElement {
     let id = c.conversation_id.clone();
     let open = OPEN.lock().expect("not encrypted").as_deref() == Some(id.as_str());
-    let trigger = badge.role(gpui::Role::Button).aria_label("Not encrypted. Why, and what to do").cursor_pointer().underline().on_mouse_down(
+    let trigger = badge.role(gpui::Role::Button).aria_label(tr("Not encrypted. Why, and what to do")).cursor_pointer().underline().on_mouse_down(
         MouseButton::Left,
         cx.listener({
             let id = id.clone();
@@ -111,15 +113,15 @@ fn popover(view: &Shared, c: &gryt_core::dm::Conversation, server: &str, cx: &mu
     let note = |text: &'static str| div().text_size(px(11.0)).line_height(px(15.4)).text_color(rgb(t::NEUTRAL_10)).child(text);
     let title = match &changed {
         Some((_, n)) => format!("Not encrypted: {n}\u{2019}s key changed"),
-        None => "Not encrypted".to_string(),
+        None => tr("Not encrypted").to_string(),
     };
 
     let help = (!blocked.is_empty() && !matches!(first, Some(Blocked::OwnKey | Blocked::Conflict | Blocked::Claimed))).then(|| {
-        let mut col = div().flex().flex_col().gap(px(10.0)).child(div().mt_1().text_size(px(t::TEXT_XS)).font_family(t::font_body_bold()).font_weight(gpui::FontWeight::BOLD).child("What can I do?"));
+        let mut col = div().flex().flex_col().gap(px(10.0)).child(div().mt_1().text_size(px(t::TEXT_XS)).font_family(t::font_body_bold()).font_weight(gpui::FontWeight::BOLD).child(tr("What can I do?")));
         match changed.clone() {
             Some((peer, n)) => {
                 col = col.child(para(format!("Compare codes with {n} on a call or in person. If they match, the key is theirs."))).child(
-                    div().flex().child(crate::ui::button("not-encrypted-compare", crate::ui::Tone::Primary, crate::ui::Size::Small).child("Compare codes").on_release(
+                    div().flex().child(crate::ui::button("not-encrypted-compare", crate::ui::Tone::Primary, crate::ui::Size::Small).child(tr("Compare codes")).on_release(
                         cx.listener(move |this, _, _, cx| {
                             close();
                             crate::compare_codes::open(this, &peer, &n);
@@ -130,10 +132,10 @@ fn popover(view: &Shared, c: &gryt_core::dm::Conversation, server: &str, cx: &mu
             }
             None => {
                 let who = who.clone().unwrap_or_default();
-                let label = if asked { "Asked".to_string() } else { format!("Ask {who} to update") };
+                let label = if asked { tr("Asked").to_string() } else { trf!("Ask {who} to update", who) };
                 let (conversation_id, ask_id) = (id.clone(), id.clone());
                 col = col
-                    .child(para(format!("Nothing on your side. {who}\u{2019}s app sets up a key by itself the next time they open an up-to-date Gryt. When it does, this conversation switches to encrypted on its own, and a line in it says so.")))
+                    .child(para(trf!("Nothing on your side. {who}\u{2019}s app sets up a key by itself the next time they open an up-to-date Gryt. When it does, this conversation switches to encrypted on its own, and a line in it says so.", who)))
                     .child(div().flex().items_center().child(crate::ui::button("not-encrypted-ask", crate::ui::Tone::Primary, crate::ui::Size::Small).when(asked, |b| b.opacity(0.5)).child(label).on_release(
                         cx.listener(move |this, _, _, cx| {
                             let mut a = ASKED.lock().expect("not encrypted");
@@ -142,13 +144,13 @@ fn popover(view: &Shared, c: &gryt_core::dm::Conversation, server: &str, cx: &mu
                             }
                             a.push(ask_id.clone());
                             drop(a);
-                            let text = "Could you update Gryt when you get a chance? Our messages here can\u{2019}t be encrypted until your app sets up a key.".to_string();
+                            let text = tr("Could you update Gryt when you get a chance? Our messages here can\u{2019}t be encrypted until your app sets up a key.").to_string();
                             let held = crate::group_dm::Held { conversation_id: conversation_id.clone(), text, reply_to: None, files: Vec::new(), edit: None, edit_files: false, asked_for: None };
                             crate::group_dm::send(&this.shared, this.commands.clone(), held, false);
                             cx.notify();
                         }),
                     )))
-                    .child(note("Sends them one short message saying why. It isn\u{2019}t encrypted either."));
+                    .child(note(tr("Sends them one short message saying why. It isn\u{2019}t encrypted either.")));
             }
         }
         col
@@ -181,13 +183,13 @@ fn popover(view: &Shared, c: &gryt_core::dm::Conversation, server: &str, cx: &mu
                 .flex()
                 .items_center()
                 .gap(px(10.0))
-                .child(crate::ui::button("not-encrypted-marks", crate::ui::Tone::Ghost, crate::ui::Size::XSmall).flex_none().child(if hidden { "Mark messages here again" } else { "Stop marking messages here" }).on_release(
+                .child(crate::ui::button("not-encrypted-marks", crate::ui::Tone::Ghost, crate::ui::Size::XSmall).flex_none().child(if hidden { tr("Mark messages here again") } else { tr("Stop marking messages here") }).on_release(
                     cx.listener(move |_, _, _, cx| {
                         set_hidden(&host, &id, !hidden);
                         cx.notify();
                     }),
                 ))
-                .child(note("The header keeps saying it.")),
+                .child(note(tr("The header keeps saying it."))),
         )
         .into_any_element()
 }

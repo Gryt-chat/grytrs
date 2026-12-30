@@ -1,3 +1,4 @@
+use gryt_core::lang::tr;
 use gpui::{div, prelude::*, px, AnyElement, Context};
 use crate::ui::Release;
 
@@ -72,7 +73,7 @@ fn usage(name: &str, used: Option<u64>, limit: Option<u64>) -> AnyElement {
                     div()
                         .font_family(t::font_body_bold())
                         .font_weight(gpui::FontWeight::BOLD)
-                        .child(used.map(size).unwrap_or_else(|| sh::NOT_COUNTED.into())),
+                        .child(used.map(size).unwrap_or_else(|| tr(sh::NOT_COUNTED).into())),
                 )
                 .children(limit.map(|l| div().text_color(rgb(t::MUTED)).child(format!("of {}", size(l))))),
         )
@@ -99,7 +100,7 @@ pub fn tab(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
         .when(can_edit, |d| {
             d.group("home-icon")
                 .role(gpui::Role::Button)
-                .aria_label("Change server icon")
+                .aria_label(tr("Change server icon"))
                 .cursor_pointer()
                 .child(
                     div()
@@ -137,7 +138,7 @@ pub fn tab(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
                 .child(div().truncate().text_size(px(t::TEXT_SM)).line_height(px(20.0)).font_family(t::font_mono()).text_color(rgb(t::MUTED)).child(view.host.clone())),
         )
         .children(view.cloud_usage.as_ref().map(crate::cloud_usage::chip))
-        .child(ui::button("home-invite", ui::Tone::Primary, ui::Size::Large).child(sh::INVITE).on_release(
+        .child(ui::button("home-invite", ui::Tone::Primary, ui::Size::Large).child(tr(sh::INVITE)).on_release(
             cx.listener(move |this, _, _, cx| {
                 if open_link {
                     this.copy_open_link(cx);
@@ -152,13 +153,13 @@ pub fn tab(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
         .flex()
         .flex_wrap()
         .gap_3()
-        .child(stat(sh::MEMBERS, view.members.len().to_string()))
-        .children(view.overview.message_count.map(|n| stat(sh::MESSAGES, sh::count(n))))
-        .child(stat(sh::ONLINE, online.to_string()));
+        .child(stat(tr(sh::MEMBERS), view.members.len().to_string()))
+        .children(view.overview.message_count.map(|n| stat(tr(sh::MESSAGES), sh::count(n))))
+        .child(stat(tr(sh::ONLINE), online.to_string()));
 
     let needs = sh::needs(view.join_requests.len(), view.reports.len() + view.user_reports.len());
     let list: AnyElement = if needs.is_empty() {
-        div().text_size(px(t::TEXT_SM)).line_height(px(20.0)).text_color(rgb(t::MUTED)).child(sh::NOTHING).into_any_element()
+        div().text_size(px(t::TEXT_SM)).line_height(px(20.0)).text_color(rgb(t::MUTED)).child(tr(sh::NOTHING)).into_any_element()
     } else {
         card()
             .overflow_hidden()
@@ -203,12 +204,12 @@ pub fn tab(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
                     .flex()
                     .flex_wrap()
                     .gap_3()
-                    .child(usage(sh::STORAGE, u.storage.used, Some(u.storage.limit)))
-                    .child(usage(gryt_core::cloud::TRANSFER, u.transfer.sent, None)),
+                    .child(usage(tr(sh::STORAGE), u.storage.used, Some(u.storage.limit)))
+                    .child(usage(tr(gryt_core::cloud::TRANSFER), u.transfer.sent, None)),
             ),
-            None => view.storage.as_ref().map(|s| div().flex().flex_wrap().gap_3().child(usage(sh::STORAGE, Some(s.used), s.limit))),
+            None => view.storage.as_ref().map(|s| div().flex().flex_wrap().gap_3().child(usage(tr(sh::STORAGE), Some(s.used), s.limit))),
         })
-        .child(div().flex().flex_col().gap_2().child(label(sh::NEEDS_YOU)).child(list))
+        .child(div().flex().flex_col().gap_2().child(label(tr(sh::NEEDS_YOU))).child(list))
         .into_any_element()
 }
 

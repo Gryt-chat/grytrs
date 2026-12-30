@@ -1,3 +1,4 @@
+use crate::lang::{Msg, msg, tr};
 use crate::friend_list::State;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -15,14 +16,14 @@ pub enum Item {
 impl Item {
     pub fn label(self) -> &'static str {
         match self {
-            Item::EditProfile => "Edit Profile",
-            Item::Message => "Message",
+            Item::EditProfile => tr("Edit Profile"),
+            Item::Message => tr("Message"),
             Item::Friend(_, label) => label,
-            Item::Mention => "Mention",
-            Item::CopyId => "Copy ID",
-            Item::Block => "Block",
-            Item::Unblock => "Unblock",
-            Item::Report => "Report",
+            Item::Mention => tr("Mention"),
+            Item::CopyId => tr("Copy ID"),
+            Item::Block => tr("Block"),
+            Item::Unblock => tr("Unblock"),
+            Item::Report => tr("Report"),
         }
     }
 
@@ -31,15 +32,15 @@ impl Item {
     }
 }
 
-pub const COPIED: &str = "Copied user ID";
-pub const VOLUME: &str = "Volume";
-pub const RESET_VOLUME: &str = "Reset volume";
+pub const COPIED: Msg = msg("Copied user ID");
+pub const VOLUME: Msg = msg("Volume");
+pub const RESET_VOLUME: Msg = msg("Reset volume");
 
 pub fn friend_step(state: State) -> Option<Item> {
     match state {
-        State::None => Some(Item::Friend("request", "Add friend")),
-        State::Incoming => Some(Item::Friend("accept", "Accept friend request")),
-        State::Outgoing => Some(Item::Friend("cancel", "Cancel friend request")),
+        State::None => Some(Item::Friend("request", tr("Add friend"))),
+        State::Incoming => Some(Item::Friend("accept", tr("Accept friend request"))),
+        State::Outgoing => Some(Item::Friend("cancel", tr("Cancel friend request"))),
         State::Friend | State::Unconfirmed => None,
     }
 }

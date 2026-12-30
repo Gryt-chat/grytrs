@@ -1,3 +1,4 @@
+use gryt_core::lang::tr;
 use gpui::{
     div, linear_color_stop, linear_gradient, prelude::*, px, AnyElement, Background, Context,
     FontWeight, MouseButton, Rgba,
@@ -313,10 +314,10 @@ fn voice_channel_name<'a>(channels: impl IntoIterator<Item = (&'a str, &'a str)>
 
 fn presence(status: &str) -> (&'static str, Option<u32>) {
     match status {
-        "in_voice" => ("In Voice", Some(t::ACCENT)),
+        "in_voice" => (tr("In Voice"), Some(t::ACCENT)),
         "afk" => ("AFK", Some(t::WARNING)),
-        "offline" => ("Offline", None),
-        _ => ("Online", Some(t::SUCCESS)),
+        "offline" => (tr("Offline"), None),
+        _ => (tr("Online"), Some(t::SUCCESS)),
     }
 }
 
@@ -356,8 +357,8 @@ pub fn pick(c: &mut Client, key: &str, cx: &mut Context<Client>) {
     };
     let Some(row) = row else { return };
     let (copy, done) = match key {
-        "id" => (row.id.clone(), "Copied user ID"),
-        "style" => (gryt_core::card_style::encode(&row.profile.card_style), "Card style copied. Paste it in Edit my card to use it."),
+        "id" => (row.id.clone(), tr("Copied user ID")),
+        "style" => (gryt_core::card_style::encode(&row.profile.card_style), tr("Card style copied. Paste it in Edit my card to use it.")),
         "block" if row.id != me => {
             let blocked = gryt_core::report_user::is_blocked(&blocked, &row.id);
             let id = row.id.clone();
@@ -408,9 +409,9 @@ fn more_menu(row: &crate::Row, mine: bool, view: &Shared, focus: &gpui::FocusHan
             }))
             .child(crate::ui::lift(label))
     };
-    let copy_id = item("id", "Copy ID", text);
-    let block = (!mine).then(|| if blocked { item("block", "Unblock", text) } else { item("block", "Block", danger) });
-    let style = item("style", "Copy card style", text);
+    let copy_id = item("id", tr("Copy ID"), text);
+    let block = (!mine).then(|| if blocked { item("block", tr("Unblock"), text) } else { item("block", tr("Block"), danger) });
+    let style = item("style", tr("Copy card style"), text);
     div()
         .absolute()
         .right_0()
@@ -546,8 +547,8 @@ fn moderation(view: &Shared, row: &crate::Row, text: Rgba, muted: Rgba, raised: 
                     .text_size(px(12.5))
                     .font_family(t::font_body_bold())
                     .font_weight(FontWeight::BOLD)
-                    .aria_label("Give or take roles")
-                    .when(!open, |d| d.tooltip(crate::ui::tip("Give or take roles")))
+                    .aria_label(tr("Give or take roles"))
+                    .when(!open, |d| d.tooltip(crate::ui::tip(tr("Give or take roles"))))
                     .on_mouse_down(MouseButton::Left, cx.listener(move |_, e: &gpui::MouseDownEvent, _, cx| {
                         if !open {
                             crate::ui::menu_pressed(e.position);
@@ -556,7 +557,7 @@ fn moderation(view: &Shared, row: &crate::Row, text: Rgba, muted: Rgba, raised: 
                         cx.notify();
                     }))
                     .child(icons::icon_rgba(icons::SHIELD_CHECK_FILL, 17.0, text))
-                    .child(crate::ui::lift("Roles"))
+                    .child(crate::ui::lift(tr("Roles")))
                     .child(icons::icon_rgba(icons::CARET_DOWN_BOLD, 10.0, text)),
             )
             .when(open, |d| d.child(gpui::deferred(menu).with_priority(1)))
@@ -580,8 +581,8 @@ fn moderation(view: &Shared, row: &crate::Row, text: Rgba, muted: Rgba, raised: 
                     .font_family(t::font_body_bold())
                     .font_weight(FontWeight::BOLD)
                     .text_color(muted)
-                    .child(crate::ui::lift("Moderation"))
-                    .children(m.over.then(|| crate::ui::lift("You outrank them"))),
+                    .child(crate::ui::lift(tr("Moderation")))
+                    .children(m.over.then(|| crate::ui::lift(tr("You outrank them")))),
             )
             .child(
                 div()
@@ -651,7 +652,7 @@ fn render(view: &Shared, row: &crate::Row, scale: f32, focus: Option<&gpui::Focu
             .pb(px(4.0))
             .border_b_1()
             .border_color(gpui::transparent_black())
-            .child(div().text_size(px(12.0)).font_family(t::font_body_bold()).font_weight(FontWeight::BOLD).text_color(verb).child(crate::ui::lift("Status")))
+            .child(div().text_size(px(12.0)).font_family(t::font_body_bold()).font_weight(FontWeight::BOLD).text_color(verb).child(crate::ui::lift(tr("Status"))))
             .child(
                 div()
                     .text_size(px(17.0))
@@ -678,7 +679,7 @@ fn render(view: &Shared, row: &crate::Row, scale: f32, focus: Option<&gpui::Focu
     let chips: Vec<(String, bool)> = if preview {
         Vec::new()
     } else {
-        gryt_core::member_chips::role_pills(Some(&row.roles), &row.role, &view.roles).into_iter().map(|(_, name)| (name, false)).chain((row.tier == "local").then(|| ("No account".to_string(), true))).collect()
+        gryt_core::member_chips::role_pills(Some(&row.roles), &row.role, &view.roles).into_iter().map(|(_, name)| (name, false)).chain((row.tier == "local").then(|| (tr("No account").to_string(), true))).collect()
     };
     let local = row.tier == "local";
 
@@ -810,7 +811,7 @@ fn render(view: &Shared, row: &crate::Row, scale: f32, focus: Option<&gpui::Focu
             .flex_col()
             .gap(px(6.0))
             .text_size(px(12.0))
-            .child(div().line_height(px(16.2)).text_color(muted).child(crate::ui::lift("Fingerprint")))
+            .child(div().line_height(px(16.2)).text_color(muted).child(crate::ui::lift(tr("Fingerprint"))))
             .child(
                 div()
                     .rounded(px(t::radius_sm()))
@@ -824,7 +825,7 @@ fn render(view: &Shared, row: &crate::Row, scale: f32, focus: Option<&gpui::Focu
                     .text_color(text)
                     .child(crate::ui::lift(crate::grouped(&value).replace(' ', " \u{2004}"))),
             )
-            .child(div().line_height(px(16.2)).text_color(muted).child(crate::ui::lift("Names are not unique. Check the fingerprint if it matters.")))
+            .child(div().line_height(px(16.2)).text_color(muted).child(crate::ui::lift(tr("Names are not unique. Check the fingerprint if it matters."))))
     });
 
     let host = view.host.clone();
@@ -843,22 +844,22 @@ fn render(view: &Shared, row: &crate::Row, scale: f32, focus: Option<&gpui::Focu
             .flex()
             .items_center()
             .gap_1()
-            .child(still("preview-message", icons::CHAT_TEARDROP_TEXT_FILL, true, text).aria_label("Message"))
+            .child(still("preview-message", icons::CHAT_TEARDROP_TEXT_FILL, true, text).aria_label(tr("Message")))
             .child(still("preview-friend", icons::USER_PLUS_FILL, true, text))
-            .child(still("preview-mention", icons::AT_BOLD, false, text).aria_label("Mention"))
-            .children(row.worn.is_some().then(|| still("preview-copy", icons::COPY_FILL, false, text).aria_label("Copy avatar")))
+            .child(still("preview-mention", icons::AT_BOLD, false, text).aria_label(tr("Mention")))
+            .children(row.worn.is_some().then(|| still("preview-copy", icons::COPY_FILL, false, text).aria_label(tr("Copy avatar"))))
             .child(div().flex_1())
-            .child(icon_button("preview-report", icons::FLAG_FILL, false, danger, danger, raised, border, hover).aria_label("Report").cursor_default())
-            .child(still("preview-more", icons::DOTS_THREE_BOLD, false, text).aria_label("More"))
+            .child(icon_button("preview-report", icons::FLAG_FILL, false, danger, danger, raised, border, hover).aria_label(tr("Report")).cursor_default())
+            .child(still("preview-more", icons::DOTS_THREE_BOLD, false, text).aria_label(tr("More")))
     } else {
         div()
         .flex()
         .items_center()
         .gap_1()
         .when(can_message, |d| {
-            d.child(icon_button("card-message", icons::CHAT_TEARDROP_TEXT_FILL, true, text, muted, raised, border, hover).aria_label("Message").on_release(
+            d.child(icon_button("card-message", icons::CHAT_TEARDROP_TEXT_FILL, true, text, muted, raised, border, hover).aria_label(tr("Message")).on_release(
                 cx.listener(move |this, _, _, cx| {
-                    this.message_person(&dm_host, &dm_id);
+                    this.start_direct_message(&dm_host, &dm_id);
                     this.shared.lock().expect("ui state").card = None;
                     cx.notify();
                 }),
@@ -866,7 +867,7 @@ fn render(view: &Shared, row: &crate::Row, scale: f32, focus: Option<&gpui::Focu
         })
         .children(friend_buttons)
         .when(!mine && view.card_host.is_none(), |d| {
-            d.child(icon_button("card-mention", icons::AT_BOLD, false, text, muted, raised, border, hover).aria_label("Mention").on_release(
+            d.child(icon_button("card-mention", icons::AT_BOLD, false, text, muted, raised, border, hover).aria_label(tr("Mention")).on_release(
                 cx.listener(move |this, _, window, cx| {
                     this.mention(&mention_name, window, cx);
                     this.shared.lock().expect("ui state").card = None;
@@ -875,7 +876,7 @@ fn render(view: &Shared, row: &crate::Row, scale: f32, focus: Option<&gpui::Focu
             ))
         })
         .when(mine, |d| {
-            d.child(icon_button("card-edit", icons::PENCIL_SIMPLE_FILL, false, text, muted, raised, border, hover).aria_label("Edit my card").on_release(
+            d.child(icon_button("card-edit", icons::PENCIL_SIMPLE_FILL, false, text, muted, raised, border, hover).aria_label(tr("Edit my card")).on_release(
                 cx.listener(|this, _, window, cx| {
                     this.shared.lock().expect("ui state").card = None;
                     crate::card_page::open(this, window, cx);
@@ -885,7 +886,7 @@ fn render(view: &Shared, row: &crate::Row, scale: f32, focus: Option<&gpui::Focu
         })
         .child(div().flex_1())
         .when(can_report, |d| {
-            d.child(icon_button("card-report", icons::FLAG_FILL, false, text, muted, raised, border, hover).aria_label("Report").on_release(
+            d.child(icon_button("card-report", icons::FLAG_FILL, false, text, muted, raised, border, hover).aria_label(tr("Report")).on_release(
                 cx.listener(move |this, _, window, cx| {
                     this.open_report_user_on(report_host.clone(), report_target.clone(), window, cx);
                     cx.notify();
@@ -895,7 +896,7 @@ fn render(view: &Shared, row: &crate::Row, scale: f32, focus: Option<&gpui::Focu
         .child(
             div()
                 .relative()
-                .child(icon_button("card-more", icons::DOTS_THREE_BOLD, false, text, muted, raised, border, hover).aria_label("More").on_mouse_down(
+                .child(icon_button("card-more", icons::DOTS_THREE_BOLD, false, text, muted, raised, border, hover).aria_label(tr("More")).on_mouse_down(
                     MouseButton::Left,
                     cx.listener(|this, e: &gpui::MouseDownEvent, window, cx| {
                         crate::ui::menu_pressed(e.position);
@@ -943,7 +944,7 @@ fn render(view: &Shared, row: &crate::Row, scale: f32, focus: Option<&gpui::Focu
                 cx.notify();
             }))
         })
-        .child(crate::ui::lift("Who they are"))
+        .child(crate::ui::lift(tr("Who they are")))
         .child(
             gpui::svg()
                 .path(icons::CARET_DOWN_BOLD)
@@ -953,9 +954,9 @@ fn render(view: &Shared, row: &crate::Row, scale: f32, focus: Option<&gpui::Focu
                 .when(who_open, |s| s.with_transformation(gpui::Transformation::rotate(gpui::radians(std::f32::consts::PI)))),
         );
     let facts: Vec<(&str, String)> = [
-        gryt_core::member_facts::Tier::parse(&row.tier).map(|tier| ("Account", tier.label().to_string())),
-        row.joined_ms.map(|ms| ("Joined", crate::short_month_date(ms))),
-        gryt_core::member_facts::describe_renames(row.renames.0, row.renames.1.as_deref(), crate::now_ms(), &crate::short_month_date).map(|r| ("Name", r)),
+        gryt_core::member_facts::Tier::parse(&row.tier).map(|tier| (tr("Account"), tier.label().to_string())),
+        row.joined_ms.map(|ms| (tr("Joined"), crate::short_month_date(ms))),
+        gryt_core::member_facts::describe_renames(row.renames.0, row.renames.1.as_deref(), crate::now_ms(), &crate::short_month_date).map(|r| (tr("Name"), r)),
     ]
     .into_iter()
     .flatten()
@@ -1046,18 +1047,26 @@ pub(crate) fn took_moving() -> bool {
 
 // A face that moves, for a video, GIF or WebP avatar. None for a still one, which its thumbnail already shows.
 pub(crate) fn moving_face(view: &Shared, row: &crate::Row, still: Option<std::sync::Arc<gpui::Image>>) -> Option<AnyElement> {
+    face(view, row, still, None)
+}
+
+fn face(view: &Shared, row: &crate::Row, still: Option<std::sync::Arc<gpui::Image>>, clock: Option<(i64, bool)>) -> Option<AnyElement> {
     if row.worn.is_some() || gryt_core::spring::reduced() {
         return None;
     }
     if let Some(url) = playing_avatar(view, row) {
-        return Some(card_video(&url, still, |i| i.rounded(px(t::radius_full()))));
+        let playing = clock.is_none_or(|(_, running)| running);
+        return Some(crate::media_player::looping_held(&url, still, playing, |i| i.rounded(px(t::radius_full()))));
     }
     // Thumbnails are always still, so whether a picture moves is only known from the whole file.
     let whole = crate::images::cache().get(&view.file_url(row.avatar.as_deref()?, false)?).filter(|i| crate::emoji_motion::moves(&i.bytes))?;
     Some(
         gpui::canvas(|_, _, _| {}, move |at, _, window, cx| {
             let Some(picture) = whole.get_render_image(window, cx).or_else(|| still?.get_render_image(window, cx)) else { return };
-            let frame = crate::emoji_motion::frame(&picture, window);
+            let frame = match clock {
+                Some((t, running)) => crate::emoji_motion::frame_at(&picture, t, running),
+                None => crate::emoji_motion::frame(&picture, window),
+            };
             let _ = window.paint_image(at, at, gpui::Corners::all(at.size.width / 2.0), picture, frame, false);
         })
         .size_full()
@@ -1065,10 +1074,39 @@ pub(crate) fn moving_face(view: &Shared, row: &crate::Row, still: Option<std::sy
     )
 }
 
+thread_local!(static TALK: std::cell::RefCell<std::collections::HashMap<String, gryt_core::speaking::Talk>> = std::cell::RefCell::new(std::collections::HashMap::new()));
+
+pub(crate) fn speaking(id: &str, level: f32) -> bool {
+    TALK.with_borrow_mut(|all| {
+        let talk = all.entry(id.to_string()).or_default();
+        let on = talk.step(level, crate::now_ms());
+        if let Some(end) = talk.ends_at() {
+            crate::ANIMATE_UNTIL.fetch_max(end + 16, std::sync::atomic::Ordering::Relaxed);
+        }
+        on
+    })
+}
+
 thread_local!(static SPOKE: std::cell::RefCell<std::collections::HashMap<String, i64>> = std::cell::RefCell::new(std::collections::HashMap::new()));
 
-// Keeps playing a moment past the last word, so a face doesn't restart at every pause.
 const SPOKE_HOLD_MS: i64 = 1500;
+// Past this much quiet the paused face gives way to the still, so a silent member doesn't hold a decoder open.
+const QUIET_FACE_MS: i64 = 60_000;
+
+thread_local!(static CLOCKS: std::cell::RefCell<std::collections::HashMap<String, (i64, Option<i64>)>> = std::cell::RefCell::new(std::collections::HashMap::new()));
+
+// Each face's own time: it stops while they're quiet, so the next word carries on from the same frame.
+fn face_clock(id: &str, running: bool, now: i64) -> i64 {
+    CLOCKS.with_borrow_mut(|all| {
+        let (shift, paused) = all.entry(id.to_string()).or_insert((now, None));
+        match (running, *paused) {
+            (true, Some(at)) => (*shift, *paused) = (*shift + now - at, None),
+            (false, None) => *paused = Some(now),
+            _ => {}
+        }
+        paused.unwrap_or(now) - *shift
+    })
+}
 
 pub(crate) fn talking_face(view: &Shared, row: &crate::Row, still: Option<std::sync::Arc<gpui::Image>>, speaking: bool) -> Option<AnyElement> {
     let now = crate::now_ms();
@@ -1078,11 +1116,14 @@ pub(crate) fn talking_face(view: &Shared, row: &crate::Row, still: Option<std::s
         }
         spoke.get(&row.id).copied()
     })?;
-    if now - since >= SPOKE_HOLD_MS {
+    if now - since >= QUIET_FACE_MS {
         return None;
     }
-    crate::ANIMATE_UNTIL.fetch_max(since + SPOKE_HOLD_MS, std::sync::atomic::Ordering::Relaxed);
-    moving_face(view, row, still)
+    let running = now - since < SPOKE_HOLD_MS;
+    if running {
+        crate::ANIMATE_UNTIL.fetch_max(since + SPOKE_HOLD_MS, std::sync::atomic::Ordering::Relaxed);
+    }
+    face(view, row, still, Some((face_clock(&row.id, running, now), running)))
 }
 
 pub(crate) fn hovered(id: &str) -> bool {

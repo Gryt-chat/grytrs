@@ -48,7 +48,6 @@ import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -58,17 +57,10 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.foundation.gestures.awaitEachGesture
-import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.gestures.drag
-import androidx.compose.foundation.layout.offset
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.ProgressBarRangeInfo
-import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.role
-import androidx.compose.ui.semantics.setProgress
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -80,19 +72,19 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import chat.gryt.core.tr
-import kotlin.math.roundToInt
+import chat.gryt.core.trf
 import kotlinx.coroutines.delay
 
 data class CallPerson(val id: String, val name: String, val muted: Boolean, val deafened: Boolean, val speaking: Boolean, val picture: String? = null, val camera: Boolean = false, val shares: Int = 0)
 
 fun ServerConnection.people(call: VoiceCall): List<CallPerson> {
     val seats = voiceSeats[call.channelId].orEmpty()
-    val myName = seats.firstOrNull { it.user == me }?.name ?: member(me)?.name ?: "You"
+    val myName = seats.firstOrNull { it.user == me }?.name ?: member(me)?.name ?: tr("You")
     val mine = CallPerson(me ?: "me", myName, call.muted || serverMuted, call.deafened || serverDeafened, call.micSpeaking && !call.muted, this.mine?.picture)
     if (!call.conversation) return listOf(mine) + seats.filter { it.user != me }.map { CallPerson(it.user, it.name, it.muted, it.deafened, it.user in call.speaking, member(it.user)?.picture, it.camera, it.shares) }
     val convo = conversations.firstOrNull { it.id == call.channelId }
     val people = listOfNotNull(convo?.other) + convo?.members.orEmpty()
-    fun name(id: String) = people.firstOrNull { it.id == id }?.nickname ?: member(id)?.name ?: "Someone"
+    fun name(id: String) = people.firstOrNull { it.id == id }?.nickname ?: member(id)?.name ?: tr("Someone")
     return listOf(mine) + callMembers[call.channelId].orEmpty().filter { it.user != me }.map { CallPerson(it.user, name(it.user), it.muted, it.deafened, it.user in call.speaking, member(it.user)?.picture) }
 }
 
@@ -126,18 +118,18 @@ class CallAudio(private val context: Context) {
         val devices = audio.getDevices(AudioManager.GET_DEVICES_OUTPUTS)
         val builtIn = listOf(AudioDeviceInfo.TYPE_BUILTIN_SPEAKER, AudioDeviceInfo.TYPE_BUILTIN_EARPIECE)
         return listOfNotNull(
-            Route("speaker", "Speaker", "speaker"),
-            Route("receiver", "Phone", "receiver").takeIf { devices.any { it.type == AudioDeviceInfo.TYPE_BUILTIN_EARPIECE } },
+            Route("speaker", tr("Speaker"), "speaker"),
+            Route("receiver", tr("Phone"), "receiver").takeIf { devices.any { it.type == AudioDeviceInfo.TYPE_BUILTIN_EARPIECE } },
         ) + devices.filter { it.type !in builtIn }.map(::route)
     }
 
     @Suppress("DEPRECATION")
     fun current(): Route? = when {
         Build.VERSION.SDK_INT >= 31 -> audio.communicationDevice?.let(::route)
-        audio.isBluetoothScoOn -> Route("bluetooth", "Bluetooth", "bluetooth")
-        audio.isSpeakerphoneOn -> Route("speaker", "Speaker", "speaker")
-        audio.isWiredHeadsetOn -> Route("headphones", "Headphones", "headphones")
-        else -> Route("receiver", "Phone", "receiver")
+        audio.isBluetoothScoOn -> Route("bluetooth", tr("Bluetooth"), "bluetooth")
+        audio.isSpeakerphoneOn -> Route("speaker", tr("Speaker"), "speaker")
+        audio.isWiredHeadsetOn -> Route("headphones", tr("Headphones"), "headphones")
+        else -> Route("receiver", tr("Phone"), "receiver")
     }
 
     @Suppress("DEPRECATION")
@@ -170,9 +162,9 @@ class CallAudio(private val context: Context) {
             else -> "other"
         }
         return when (kind) {
-            "speaker" -> Route("speaker", "Speaker", kind)
-            "receiver" -> Route("receiver", "Phone", kind)
-            else -> Route(d.id.toString(), d.productName?.toString()?.takeIf { it.isNotBlank() } ?: kind.replaceFirstChar(Char::uppercase), kind)
+            "speaker" -> Route("speaker", tr("Speaker"), kind)
+            "receiver" -> Route("receiver", tr("Phone"), kind)
+            else -> Route(d.id.toString(), d.productName?.toString()?.takeIf { it.isNotBlank() } ?: if (kind == "headphones") tr("Headphones") else if (kind == "bluetooth") tr("Bluetooth") else tr("Other"), kind)
         }
     }
 }
@@ -181,10 +173,10 @@ class CallService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        getSystemService(NotificationManager::class.java).createNotificationChannel(NotificationChannel(CHANNEL, "In a call", NotificationManager.IMPORTANCE_LOW))
+        getSystemService(NotificationManager::class.java).createNotificationChannel(NotificationChannel(CHANNEL, tr("In a call"), NotificationManager.IMPORTANCE_LOW))
         val open = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
         val notification = Notification.Builder(this, CHANNEL).setSmallIcon(R.drawable.ic_call).setContentTitle("Gryt")
-            .setContentText("In a voice call").setOngoing(true).setContentIntent(open).build()
+            .setContentText(tr("In a voice call")).setOngoing(true).setContentIntent(open).build()
         val mic = checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
         val phone = if (intent?.getBooleanExtra(TELECOM, false) == true) ServiceInfo.FOREGROUND_SERVICE_TYPE_PHONE_CALL else 0
         val type = phone or (if (mic) ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE else 0)
@@ -220,7 +212,7 @@ fun CallSheet(shell: Shell, connection: ServerConnection, call: VoiceCall, audio
         BackHandler(routes != null || cameraMenu) { routes = null; cameraMenu = false }
         CallHeader(shell, connection.server, call, connection.channels.firstOrNull { it.id == call.channelId && it.textInVoice }?.let { { shell.openVoiceChat(connection, it) } }) { shell.callOpen = false }
         if (connection.sharing || connection.canShareScreen()) {
-            Txt(if (connection.sharing) "Stop sharing screen" else "Share screen", if (connection.sharing) c.dangerText else c.text, 14.sp,
+            Txt(if (connection.sharing) tr("Stop sharing screen") else tr("Share screen"), if (connection.sharing) c.dangerText else c.text, 14.sp,
                 Modifier.fillMaxWidth().clickable(enabled = pendingShare == null) {
                     if (connection.sharing) ScreenService.stop(connection)
                     else call.since?.let { since ->
@@ -229,14 +221,14 @@ fun CallSheet(shell: Shell, connection: ServerConnection, call: VoiceCall, audio
                             consent.launch(context.getSystemService(android.media.projection.MediaProjectionManager::class.java).createScreenCaptureIntent())
                         } catch (_: Exception) {
                             pendingShare = null
-                            shell.show("Screen capture isn't available.")
+                            shell.show(tr("Screen capture isn't available."))
                         }
                     }
                 }.padding(space(3)), weight = FontWeight.W600, align = TextAlign.Center)
         }
         val line = when (val p = call.phase) {
-            CallPhase.Asking -> "Asking the server…" to false
-            CallPhase.Connecting -> "Connecting…" to false
+            CallPhase.Asking -> tr("Asking the server…") to false
+            CallPhase.Connecting -> tr("Connecting…") to false
             CallPhase.Connected -> null
             is CallPhase.Failed -> p.message to true
         }
@@ -254,24 +246,24 @@ fun CallSheet(shell: Shell, connection: ServerConnection, call: VoiceCall, audio
         Row(Modifier.fillMaxWidth().padding(vertical = space(3)), horizontalArrangement = Arrangement.spacedBy(space(3), Alignment.CenterHorizontally)) {
             val (lockedMic, lockedEar) = connection.serverMuted to connection.serverDeafened
             if (connection.pushToTalk && !call.muted && !lockedMic) TalkButton(connection)
-            else ControlButton(if (call.muted || lockedMic) Icon.MicrophoneSlashFill else Icon.MicrophoneFill, if (call.muted || lockedMic) "Unmute" else "Mute", call.muted, blocked = lockedMic) {
-                if (lockedMic) shell.show("You are server muted by an admin.") else connection.setVoice(!call.muted, call.deafened)
+            else ControlButton(if (call.muted || lockedMic) Icon.MicrophoneSlashFill else Icon.MicrophoneFill, if (call.muted || lockedMic) tr("Unmute") else tr("Mute"), call.muted, blocked = lockedMic) {
+                if (lockedMic) shell.show(tr("You are server muted by an admin.")) else connection.setVoice(!call.muted, call.deafened)
             }
-            ControlButton(if (call.deafened || lockedEar) Icon.EarSlashFill else Icon.EarFill, if (call.deafened || lockedEar) "Undeafen" else "Deafen", call.deafened, blocked = lockedEar) {
-                if (lockedEar) shell.show("You are server deafened by an admin.") else connection.setVoice(call.muted, !call.deafened)
+            ControlButton(if (call.deafened || lockedEar) Icon.EarSlashFill else Icon.EarFill, if (call.deafened || lockedEar) tr("Undeafen") else tr("Deafen"), call.deafened, blocked = lockedEar) {
+                if (lockedEar) shell.show(tr("You are server deafened by an admin.")) else connection.setVoice(call.muted, !call.deafened)
             }
-            if (call.camera) ControlButton(Icon.CameraFill, "Camera is on", live = true, selected = cameraMenu) { routes = null; cameraMenu = !cameraMenu }
-            else if (call.conversation || connection.may(call.channelId, "share_video")) ControlButton(Icon.CameraSlashFill, "Turn the camera on") {
+            if (call.camera) ControlButton(Icon.CameraFill, tr("Camera is on"), live = true, selected = cameraMenu) { routes = null; cameraMenu = !cameraMenu }
+            else if (call.conversation || connection.may(call.channelId, "share_video")) ControlButton(Icon.CameraSlashFill, tr("Turn the camera on")) {
                 shell.askCamera { ok ->
-                    if (ok) connection.setCamera(context, true, call.front) { shell.show(it) } else shell.show("Gryt can't use the camera. Allow it in Settings.")
+                    if (ok) connection.setCamera(context, true, call.front) { shell.show(it) } else shell.show(tr("Gryt can't use the camera. Allow it in Settings."))
                 }
             }
-            ControlButton(Icon.SpeakerHighFill, audio.current()?.let { "Output: ${it.name}" } ?: "Choose output", selected = routes != null) {
+            ControlButton(Icon.SpeakerHighFill, audio.current()?.let { trf("Output: {name}", "name" to it.name) } ?: tr("Choose output"), selected = routes != null) {
                 cameraMenu = false
                 routes = if (routes == null) audio.outputs() else null
             }
             Box(
-                Modifier.size(52.dp).clip(CircleShape).background(c.danger).clickable(role = Role.Button, onClick = shell::leaveCall).semantics { contentDescription = "Leave" },
+                Modifier.size(52.dp).clip(CircleShape).background(c.danger).clickable(role = Role.Button, onClick = shell::leaveCall).semantics { contentDescription = tr("Leave") },
                 contentAlignment = Alignment.Center,
             ) { IconView(if (call.conversation) Icon.PhoneDisconnectFill else Icon.SignOutFill, 22.dp, ON_DANGER) }
         }
@@ -291,7 +283,7 @@ private fun CallHeader(shell: Shell, server: JoinedServer, call: VoiceCall, chat
         }
     }
     Row(Modifier.fillMaxWidth().padding(start = space(2), end = space(3), bottom = space(3)), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        Box(Modifier.size(40.dp).clip(CircleShape).clickable(onClick = shrink).semantics { contentDescription = "Shrink the call" }, contentAlignment = Alignment.Center) {
+        Box(Modifier.size(40.dp).clip(CircleShape).clickable(onClick = shrink).semantics { contentDescription = tr("Shrink the call") }, contentAlignment = Alignment.Center) {
             IconView(Icon.CaretDownBold, 20.dp, c.text)
         }
         ServerIcon(shell, server, 34.dp)
@@ -303,7 +295,7 @@ private fun CallHeader(shell: Shell, server: JoinedServer, call: VoiceCall, chat
             }
         }
         chat?.let {
-            Box(Modifier.size(40.dp).clip(CircleShape).background(c.surfaceRaised).border(1.dp, c.border, CircleShape).clickable(role = Role.Button, onClick = it).semantics { contentDescription = "Open the chat" }, contentAlignment = Alignment.Center) {
+            Box(Modifier.size(40.dp).clip(CircleShape).background(c.surfaceRaised).border(1.dp, c.border, CircleShape).clickable(role = Role.Button, onClick = it).semantics { contentDescription = tr("Open the chat") }, contentAlignment = Alignment.Center) {
                 IconView(Icon.ChatTeardropTextFill, 20.dp, c.text)
             }
         }
@@ -339,16 +331,16 @@ private fun ShareTile(connection: ServerConnection, person: CallPerson, track: I
     var full by remember { mutableStateOf(false) }
     Box(modifier.clip(RoundedCornerShape(16.dp)).background(c.surfaceRaised), contentAlignment = Alignment.Center) {
         if (watching) {
-            VideoView(connection, person.id, track, Modifier.fillMaxSize().clickable(role = Role.Button, onClickLabel = "Opens it fullscreen") { full = true })
+            VideoView(connection, person.id, track, Modifier.fillMaxSize().clickable(role = Role.Button, onClickLabel = tr("Opens it fullscreen")) { full = true })
             if (full) FullscreenShare(connection, person.id, track) { full = false }
             Box(
                 Modifier.align(Alignment.TopEnd).padding(8.dp).size(26.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.45f))
-                    .clickable(role = Role.Button) { watching = false }.semantics { contentDescription = "Stop watching ${person.name}" },
+                    .clickable(role = Role.Button) { watching = false }.semantics { contentDescription = trf("Stop watching {name}", "name" to person.name) },
                 contentAlignment = Alignment.Center,
             ) { IconView(Icon.XBold, 14.dp, Color.White) }
         } else {
             Box(Modifier.clip(RoundedCornerShape(8.dp)).border(1.dp, c.muted, RoundedCornerShape(8.dp)).clickable(role = Role.Button) { watching = true }.padding(horizontal = 14.dp, vertical = 7.dp)) {
-                Txt("Watch", c.text, 15.sp, weight = FontWeight.W600)
+                Txt(tr("Watch"), c.text, 15.sp, weight = FontWeight.W600)
             }
         }
         Txt(person.name, if (watching) Color.White else c.text, 16.sp, Modifier.align(Alignment.BottomStart).padding(start = 12.dp, bottom = 9.dp, end = 34.dp), weight = FontWeight.W500, oneLine = true)
@@ -362,7 +354,7 @@ private fun FullscreenShare(connection: ServerConnection, user: String, track: I
         VideoView(connection, user, track, Modifier.fillMaxSize(), turn = true) {
             Box(
                 Modifier.align(Alignment.TopEnd).padding(16.dp).size(40.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.5f))
-                    .clickable(role = Role.Button, onClick = close).semantics { contentDescription = "Exit fullscreen" },
+                    .clickable(role = Role.Button, onClick = close).semantics { contentDescription = tr("Exit fullscreen") },
                 contentAlignment = Alignment.Center,
             ) { IconView(Icon.CornersInBold, 20.dp, Color.White) }
         }
@@ -381,39 +373,9 @@ private fun VolumeSheet(connection: ServerConnection, person: CallPerson, close:
                 Txt(tr("Volume"), c.muted, 15.sp, Modifier.weight(1f), weight = FontWeight.W600)
                 Txt("$percent%", c.text, 15.sp, weight = FontWeight.W600)
             }
-            VolumeSlider(percent) { if (it != percent) connection.askVolumes(person.id, it) }
+            GrytSlider(percent, 0..200, 5, tr("Volume")) { if (it != percent) connection.askVolumes(person.id, it) }
             GrytButton(tr("Reset volume"), Tone.Neutral, Modifier.fillMaxWidth()) { connection.askVolumes(person.id) }
         }
-    }
-}
-
-@Composable
-private fun VolumeSlider(percent: Int, set: (Int) -> Unit) {
-    val c = colors
-    val pick by rememberUpdatedState(set)
-    val said = tr("Volume")
-    BoxWithConstraints(
-        Modifier.fillMaxWidth().height(48.dp)
-            .semantics {
-                contentDescription = said
-                progressBarRangeInfo = ProgressBarRangeInfo(percent.toFloat(), 0f..200f, 39)
-                setProgress { pick((it / 5).roundToInt() * 5); true }
-            }
-            .pointerInput(Unit) {
-                awaitEachGesture {
-                    val at = { x: Float -> pick(((x / size.width).coerceIn(0f, 1f) * 40).roundToInt() * 5) }
-                    val down = awaitFirstDown()
-                    down.consume()
-                    at(down.position.x)
-                    drag(down.id) { it.consume(); at(it.position.x) }
-                }
-            },
-        contentAlignment = Alignment.CenterStart,
-    ) {
-        val done = percent / 200f
-        Box(Modifier.fillMaxWidth().height(6.dp).clip(CircleShape).background(c.surfaceHover))
-        Box(Modifier.fillMaxWidth(done).height(6.dp).clip(CircleShape).background(c.accent))
-        Box(Modifier.offset(x = (maxWidth - 24.dp) * done).size(24.dp).clip(CircleShape).background(c.accent))
     }
 }
 
@@ -448,7 +410,7 @@ private fun TalkButton(connection: ServerConnection) {
     Box(
         Modifier.size(52.dp).clip(CircleShape).background(if (connection.talking) c.accent else c.surfaceRaised)
             .pointerInput(connection) { detectTapGestures(onPress = { connection.talk(true); tryAwaitRelease(); connection.talk(false) }) }
-            .semantics { contentDescription = "Hold to talk"; role = Role.Button; selected = connection.talking },
+            .semantics { contentDescription = tr("Hold to talk"); role = Role.Button; selected = connection.talking },
         contentAlignment = Alignment.Center,
     ) { IconView(Icon.MicrophoneFill, 22.dp, if (connection.talking) c.onAccent else c.text) }
 }
@@ -477,7 +439,7 @@ private fun BoxScope.RoutePicker(routes: List<Route>, current: Route?, pick: (Ro
     val c = colors
     val shape = RoundedCornerShape(Radius.lg)
     Column(Modifier.align(Alignment.BottomCenter).padding(horizontal = space(4), vertical = space(2)).fillMaxWidth().clip(shape).background(c.surfaceRaised).border(1.dp, c.border, shape)) {
-        if (routes.isEmpty()) Txt("Nothing to choose from yet.", c.muted, 14.sp, Modifier.padding(horizontal = space(4), vertical = space(3)))
+        if (routes.isEmpty()) Txt(tr("Nothing to choose from yet."), c.muted, 14.sp, Modifier.padding(horizontal = space(4), vertical = space(3)))
         routes.forEach { route ->
             val on = route.id == current?.id
             Row(
@@ -498,7 +460,7 @@ private fun BoxScope.CameraMenu(switch: () -> Unit, off: () -> Unit) {
     val c = colors
     val shape = RoundedCornerShape(Radius.lg)
     Column(Modifier.align(Alignment.BottomCenter).padding(horizontal = space(4), vertical = space(2)).fillMaxWidth().clip(shape).background(c.surfaceRaised).border(1.dp, c.border, shape)) {
-        listOf(Triple("Switch camera", c.text, switch), Triple("Turn camera off", c.dangerText, off)).forEach { (label, tint, act) ->
+        listOf(Triple(tr("Switch camera"), c.text, switch), Triple(tr("Turn camera off"), c.dangerText, off)).forEach { (label, tint, act) ->
             Txt(label, tint, 16.sp, Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = act).padding(horizontal = space(4), vertical = space(3)))
         }
     }
@@ -519,7 +481,7 @@ fun BoxScope.CallButton(shell: Shell, connection: ServerConnection, call: VoiceC
     val c = colors
     var fanned by remember { mutableStateOf(false) }
     BackHandler(fanned) { fanned = false }
-    if (fanned) Box(Modifier.fillMaxSize().background(Color(5, 6, 9, 140)).clickable { fanned = false }.semantics { contentDescription = "Close call controls" })
+    if (fanned) Box(Modifier.fillMaxSize().background(Color(5, 6, 9, 140)).clickable { fanned = false }.semantics { contentDescription = tr("Close call controls") })
     val bottom = Bar.space()
     val left = twoPane(shell)
     val corner = if (left) Alignment.BottomStart else Alignment.BottomEnd
@@ -527,13 +489,13 @@ fun BoxScope.CallButton(shell: Shell, connection: ServerConnection, call: VoiceC
     if (fanned) {
         Column(Modifier.align(corner).then(side).padding(bottom = bottom + 68.dp), horizontalAlignment = if (left) Alignment.Start else Alignment.End, verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Txt(call.name, c.success, 12.sp, Modifier.padding(end = 6.dp), weight = FontWeight.W700, oneLine = true)
-            FanItem(if (call.muted) "Unmute" else "Mute", if (call.muted) Icon.MicrophoneSlashFill else Icon.MicrophoneFill, if (call.muted) c.dangerText else c.text) {
+            FanItem(if (call.muted) tr("Unmute") else tr("Mute"), if (call.muted) Icon.MicrophoneSlashFill else Icon.MicrophoneFill, if (call.muted) c.dangerText else c.text) {
                 connection.setVoice(!call.muted, call.deafened)
             }
-            FanItem(if (call.deafened) "Undeafen" else "Deafen", if (call.deafened) Icon.EarSlashFill else Icon.EarFill, if (call.deafened) c.dangerText else c.text) {
+            FanItem(if (call.deafened) tr("Undeafen") else tr("Deafen"), if (call.deafened) Icon.EarSlashFill else Icon.EarFill, if (call.deafened) c.dangerText else c.text) {
                 connection.setVoice(call.muted, !call.deafened)
             }
-            FanItem("Leave", Icon.SignOutFill, ON_DANGER, c.danger) {
+            FanItem(tr("Leave"), Icon.SignOutFill, ON_DANGER, c.danger) {
                 fanned = false
                 shell.leaveCall()
             }
@@ -545,7 +507,7 @@ fun BoxScope.CallButton(shell: Shell, connection: ServerConnection, call: VoiceC
                 fanned = false
                 shell.callOpen = true
             }
-            .semantics { contentDescription = "Show the call, ${call.name}" },
+            .semantics { contentDescription = trf("Show the call, {name}", "name" to call.name) },
         contentAlignment = Alignment.Center,
     ) { ServerIcon(shell, connection.server, 50.dp, Modifier.clip(CircleShape)) }
     Box(
@@ -588,12 +550,12 @@ fun IncomingCallCard(shell: Shell, connection: ServerConnection, ring: Ring) {
             Avatar(40.dp, picture = shell.picture(connection, ring.fromId))
             Column(Modifier.weight(1f)) {
                 Txt(connection.title(ring.conversationId, ring.fromName), c.text, 17.sp, weight = FontWeight.W600, oneLine = true)
-                Txt("${ring.fromName} is calling", c.muted, 13.sp, oneLine = true)
+                Txt(trf("{name} is calling", "name" to ring.fromName), c.muted, 13.sp, oneLine = true)
             }
         }
         Row(horizontalArrangement = Arrangement.spacedBy(space(2))) {
-            GrytButton("Answer", modifier = Modifier.weight(1f), size = ButtonSize.Medium) { shell.answer(connection.server.host, ring.conversationId) }
-            GrytButton("Decline", Tone.Ghost, Modifier.weight(1f), size = ButtonSize.Medium) { connection.decline(ring.conversationId) }
+            GrytButton(tr("Answer"), modifier = Modifier.weight(1f), size = ButtonSize.Medium) { shell.answer(connection.server.host, ring.conversationId) }
+            GrytButton(tr("Decline"), Tone.Ghost, Modifier.weight(1f), size = ButtonSize.Medium) { connection.decline(ring.conversationId) }
         }
     }
 }

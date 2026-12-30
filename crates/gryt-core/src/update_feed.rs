@@ -1,3 +1,5 @@
+use crate::lang::tr;
+use crate::trf;
 use crate::semver;
 
 #[derive(Debug, Clone, PartialEq)]
@@ -84,9 +86,9 @@ pub fn rate_limit_reset_at(headers: &[(&str, &str)], now: f64) -> Option<f64> {
 }
 
 pub fn lookup_failed_message(retry_at: Option<f64>, now: f64, format_time: &dyn Fn(f64) -> String) -> String {
-    let could_not = "Couldn't check GitHub for updates right now.";
+    let could_not = tr("Couldn't check GitHub for updates right now.");
     match retry_at {
         Some(at) if at > now => format!("{could_not} Try again after {}.", format_time((at / 60_000.0).ceil() * 60_000.0)),
-        _ => format!("{could_not} Try again in a few minutes."),
+        _ => trf!("{could_not} Try again in a few minutes.", could_not),
     }
 }

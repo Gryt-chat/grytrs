@@ -1,3 +1,4 @@
+use crate::lang::{Msg, msg, tr};
 use crate::trf;
 use serde::{Serialize, Serializer};
 
@@ -34,16 +35,16 @@ pub struct Copy {
 pub fn copy(kind: Kind) -> Copy {
     match kind {
         Kind::Bug => Copy {
-            title: "Report a bug",
-            description: "What happened, and what you were doing when it did.",
-            placeholder: "The call dropped when I switched network\u{2026}",
-            send: "Send report",
+            title: tr("Report a bug"),
+            description: tr("What happened, and what you were doing when it did."),
+            placeholder: tr("The call dropped when I switched network\u{2026}"),
+            send: tr("Send report"),
         },
         Kind::Feedback => Copy {
-            title: "Give feedback",
-            description: "Something missing, something in the way, something you liked.",
-            placeholder: "I wish I could\u{2026}",
-            send: "Send feedback",
+            title: tr("Give feedback"),
+            description: tr("Something missing, something in the way, something you liked."),
+            placeholder: tr("I wish I could\u{2026}"),
+            send: tr("Send feedback"),
         },
     }
 }
@@ -63,12 +64,12 @@ pub const TRAY_RESTART: Copy = Copy {
 };
 
 // What a tray restart passes to the next copy as its --crashed message.
-pub const TRAY_RESTART_NOTE: &str = "Restarted from the tray.";
+pub const TRAY_RESTART_NOTE: Msg = msg("Restarted from the tray.");
 
-pub const SENDING: &str = "Sending\u{2026}";
-pub const SUMMARY_ATTACHED: &str = "What gets sent with this";
-pub const SUMMARY_JSON: &str = "Read the exact data";
-pub const LOGS_LABEL: &str = "Include the app\u{2019}s recent log. It makes a bug far easier to find, and it can contain personal information \u{2014} a failed connection records the address of the server, which for a self-hosted one is often a home address.";
+pub const SENDING: Msg = msg("Sending\u{2026}");
+pub const SUMMARY_ATTACHED: Msg = msg("What gets sent with this");
+pub const SUMMARY_JSON: Msg = msg("Read the exact data");
+pub const LOGS_LABEL: Msg = msg("Include the app\u{2019}s recent log. It makes a bug far easier to find, and it can contain personal information \u{2014} a failed connection records the address of the server, which for a self-hosted one is often a home address.");
 
 pub const SCREENSHOT: (&str, &str, &str) = ("Want to add a screenshot? ", "Open an issue on GitHub", " instead.");
 const NEW_ISSUE: &str = "https://github.com/Gryt-chat/gryt/issues/new";
@@ -92,23 +93,23 @@ pub fn issue_url(r: &Report) -> String {
 
 pub fn privacy_line(include_logs: bool) -> &'static str {
     if include_logs {
-        "No messages and no names. The log may name servers you connect to."
+        tr("No messages and no names. The log may name servers you connect to.")
     } else {
-        "No messages, no names, and nothing about who you talk to."
+        tr("No messages, no names, and nothing about who you talk to.")
     }
 }
 
 pub fn sent_title(kind: Kind) -> &'static str {
     match kind {
-        Kind::Bug => "Bug report received",
-        Kind::Feedback => "Feedback received",
+        Kind::Bug => tr("Bug report received"),
+        Kind::Feedback => tr("Feedback received"),
     }
 }
 
 pub fn sent_body(kind: Kind) -> &'static str {
     match kind {
-        Kind::Bug => "Thanks for your bug report, we greatly appreciate it.",
-        Kind::Feedback => "Thanks for your feedback, we greatly appreciate it.",
+        Kind::Bug => tr("Thanks for your bug report, we greatly appreciate it."),
+        Kind::Feedback => tr("Thanks for your feedback, we greatly appreciate it."),
     }
 }
 
@@ -305,10 +306,10 @@ fn uptime(seconds: u64) -> String {
 fn platform_label(p: &str) -> String {
     match p {
         "darwin" | "macos" => "macOS".into(),
-        "win32" | "windows" => "Windows".into(),
-        "linux" => "Linux".into(),
+        "win32" | "windows" => tr("Windows").into(),
+        "linux" => tr("Linux").into(),
         "ios" => "iOS".into(),
-        "android" => "Android".into(),
+        "android" => tr("Android").into(),
         _ => {
             let mut c = p.chars();
             c.next().map(|f| f.to_uppercase().collect::<String>() + c.as_str()).unwrap_or_default()
@@ -339,9 +340,9 @@ pub fn describe(r: &Report) -> Vec<(&'static str, String)> {
             None => format!("v{v}"),
         }),
     );
-    add("Channel", app.channel.clone());
+    add(tr("Channel"), app.channel.clone());
     add(
-        "System",
+        tr("System"),
         device.platform.as_ref().map(|p| {
             [Some(platform_label(p)), device.os_version.clone()]
                 .into_iter()
@@ -351,27 +352,27 @@ pub fn describe(r: &Report) -> Vec<(&'static str, String)> {
                 .join(" ")
         }),
     );
-    add("Simulator", (device.is_emulator == Some(true)).then(|| "yes".into()));
-    add("Electron", runtime.electron_version.clone());
-    add("Chrome", runtime.chrome_version.clone());
-    add("React Native", runtime.react_native_version.clone());
-    add("Expo", runtime.expo_version.clone());
+    add(tr("Simulator"), (device.is_emulator == Some(true)).then(|| "yes".into()));
+    add(tr("Electron"), runtime.electron_version.clone());
+    add(tr("Chrome"), runtime.chrome_version.clone());
+    add(tr("React Native"), runtime.react_native_version.clone());
+    add(tr("Expo"), runtime.expo_version.clone());
     add(
-        "Window",
+        tr("Window"),
         device.screen.map(|s| format!("{}\u{d7}{} @{}x", s.width, s.height, js_scale(s.scale))),
     );
-    add("Timezone", device.timezone.clone());
-    add("Where you were", context.route.clone());
-    add("Running for", context.session_uptime_sec.map(uptime));
-    add("Server", context.server_version.clone());
-    add("In voice", (context.voice_active == Some(true)).then(|| "yes".into()));
+    add(tr("Timezone"), device.timezone.clone());
+    add(tr("Where you were"), context.route.clone());
+    add(tr("Running for"), context.session_uptime_sec.map(uptime));
+    add(tr("Server"), context.server_version.clone());
+    add(tr("In voice"), (context.voice_active == Some(true)).then(|| "yes".into()));
     add(
-        "Own server",
+        tr("Own server"),
         (extra.embedded_server == Some(true))
             .then(|| extra.embedded_server_version.clone().unwrap_or_else(|| "yes".into())),
     );
-    add("Log", r.logs.as_ref().map(|l| format!("last {} lines", l.len())));
-    add("Install", app.install_id.clone());
+    add(tr("Log"), r.logs.as_ref().map(|l| format!("last {} lines", l.len())));
+    add(tr("Install"), app.install_id.clone());
     out
 }
 
@@ -432,18 +433,18 @@ pub fn endpoint(base: &str) -> String {
     format!("{}/v1/reports", base.trim_end_matches('/'))
 }
 
-pub const NETWORK_FAILED: &str = "That did not send. Check your connection and try again.";
+pub const NETWORK_FAILED: Msg = msg("That did not send. Check your connection and try again.");
 
 pub fn explain(status: u16, retry_after: Option<&str>, now_ms: i64) -> Option<String> {
     Some(match status {
         202 => return None,
         429 => match retry_after.and_then(|h| wait(h, now_ms)) {
-            Some(w) => format!("That is a lot of reports at once. Try again in {w}."),
-            None => "That is a lot of reports at once. Try again shortly.".into(),
+            Some(w) => trf!("That is a lot of reports at once. Try again in {w}.", w),
+            None => tr("That is a lot of reports at once. Try again shortly.").into(),
         },
-        413 => "That is too long to send. Try trimming it down.".into(),
-        403 => "Reports are not being accepted from this app.".into(),
-        _ => "That did not send. Something on our side.".into(),
+        413 => tr("That is too long to send. Try trimming it down.").into(),
+        403 => tr("Reports are not being accepted from this app.").into(),
+        _ => tr("That did not send. Something on our side.").into(),
     })
 }
 

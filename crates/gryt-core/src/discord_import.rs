@@ -1,3 +1,4 @@
+use crate::lang::{Msg, msg};
 use crate::lang::{dates::Moment, decimal, tr};
 use crate::trf;
 
@@ -149,47 +150,47 @@ pub fn ymd(ms: i64) -> (i64, usize, i64) {
 pub type Rich = Vec<(&'static str, bool)>;
 
 pub fn step_label(step: u8) -> String {
-    format!("Step {step} of 3")
+    trf!("Step {step} of 3", step)
 }
 
 pub fn get_title(peer: &str) -> String {
-    format!("Bring your Discord chat with {peer} over")
+    trf!("Bring your Discord chat with {peer} over", peer)
 }
 
-pub const GET_HINT: &str = "Gryt doesn\u{2019}t log in to Discord. You ask Discord for a copy of your data, and this computer reads it.";
+pub const GET_HINT: Msg = msg("Gryt doesn\u{2019}t log in to Discord. You ask Discord for a copy of your data, and this computer reads it.");
 
 pub fn get_steps() -> Vec<Rich> {
     vec![
-        vec![("In Discord, open ", false), ("Settings \u{2192} Data & Privacy \u{2192} Request all of my data", true), (".", false)],
+        vec![(tr("In Discord, open "), false), (tr("Settings \u{2192} Data & Privacy \u{2192} Request all of my data"), true), (".", false)],
         vec![
-            ("Tick ", false),
-            ("Account", true),
+            (tr("Tick "), false),
+            (tr("Account"), true),
             (", ", false),
-            ("Messages", true),
+            (tr("Messages"), true),
             (" and ", false),
-            ("Servers", true),
+            (tr("Servers"), true),
             (". Discord emails you a .zip, usually within a few days.", false),
         ],
         vec![
-            ("Drop the .zip here ", false),
-            ("the day the email comes", true),
+            (tr("Drop the .zip here "), false),
+            (tr("the day the email comes"), true),
             (". The file links in it stop working soon after.", false),
         ],
     ]
 }
 
-pub const READING: &str = "Reading the package\u{2026}";
-pub const DROP_BOLD: &str = "Drop package.zip";
+pub const READING: Msg = msg("Reading the package\u{2026}");
+pub const DROP_BOLD: Msg = msg("Drop package.zip");
 pub const DROP_OR: &str = " or ";
 pub const DROP_LINK: &str = "choose a file";
-pub const NOT_A_PACKAGE: &str = "That zip isn\u{2019}t a Discord data package. It should have a Messages folder in it.";
-pub const NO_DMS: &str = "There are no DMs with messages in that package. Was Messages ticked when you asked for it?";
+pub const NOT_A_PACKAGE: Msg = msg("That zip isn\u{2019}t a Discord data package. It should have a Messages folder in it.");
+pub const NO_DMS: Msg = msg("There are no DMs with messages in that package. Was Messages ticked when you asked for it?");
 
-pub const PICK_TITLE: &str = "Which chat is this?";
+pub const PICK_TITLE: Msg = msg("Which chat is this?");
 pub fn pick_hint(n: usize) -> String {
     format!("Your package has {} DMs. The one you talk most in is first.", fmt_count(n as u64))
 }
-pub const SEARCH_PLACEHOLDER: &str = "Search by Discord name";
+pub const SEARCH_PLACEHOLDER: Msg = msg("Search by Discord name");
 
 pub fn filter<'a>(dms: &'a [Dm], query: &str) -> Vec<&'a Dm> {
     let q = query.trim().to_lowercase();
@@ -207,7 +208,7 @@ pub fn dm_line(d: &Dm) -> String {
 }
 
 pub fn confirm_title(peer: &str) -> String {
-    format!("Import into your chat with {peer}")
+    trf!("Import into your chat with {peer}", peer)
 }
 
 pub fn expired(links_until: Option<i64>, now_ms: i64) -> bool {
@@ -216,32 +217,32 @@ pub fn expired(links_until: Option<i64>, now_ms: i64) -> bool {
 
 pub fn facts(plan: &Plan, now_ms: i64, dates: &dyn Dates) -> Vec<(&'static str, String, bool)> {
     let mut out = vec![
-        ("From", format!("{} on Discord", plan.dm.name), false),
+        (tr("From"), format!("{} on Discord", plan.dm.name), false),
         (
-            "Your messages",
+            tr("Your messages"),
             format!("{}, from {}", fmt_count(plan.dm.messages), dates.day_month_year(plan.dm.first_at)),
             false,
         ),
-        ("Files", fmt_count(plan.dm.files), false),
+        (tr("Files"), fmt_count(plan.dm.files), false),
     ];
     if let Some(at) = plan.links_until {
-        out.push(("Discord\u{2019}s file links work until", dates.when(at), expired(Some(at), now_ms)));
+        out.push((tr("Discord\u{2019}s file links work until"), dates.when(at), expired(Some(at), now_ms)));
     }
     out
 }
 
-pub const EXPIRED_HINT: &str = "Those links already stopped working, so only your messages come over. Request a new package to get the files.";
+pub const EXPIRED_HINT: Msg = msg("Those links already stopped working, so only your messages come over. Request a new package to get the files.");
 
 pub fn only_your_side(peer: &str) -> String {
-    format!(
-        "Only your side is in your package. {peer} sees yours come in, tagged Discord, and can add theirs from their own package. Until they do, you\u{2019}ll see your messages only."
+    trf!(
+        "Only your side is in your package. {peer} sees yours come in, tagged Discord, and can add theirs from their own package. Until they do, you\u{2019}ll see your messages only.", peer
     )
 }
 
-pub const FILES_HINT: &str = "Files download to this computer first, a few at a time, so they\u{2019}re safe before the links stop working. Then they go up to the server encrypted, as fast as your upload allows. You can pause and pick up later.";
+pub const FILES_HINT: Msg = msg("Files download to this computer first, a few at a time, so they\u{2019}re safe before the links stop working. Then they go up to the server encrypted, as fast as your upload allows. You can pause and pick up later.");
 
 pub fn start_label(expired: bool) -> &'static str {
-    if expired { "Import messages" } else { "Start import" }
+    if expired { tr("Import messages") } else { tr("Start import") }
 }
 
 pub fn done_side(theirs: Option<u64>) -> &'static str {
@@ -276,10 +277,10 @@ pub fn stopped_text(name: &str, done: u64, total: u64) -> String {
 }
 
 pub fn asked_title(by: &str) -> String {
-    format!("{by} is bringing your Discord chat over")
+    trf!("{by} is bringing your Discord chat over", by)
 }
 
-pub const ASKED_TEXT: &str = "Their messages from Discord are coming in. Yours aren\u{2019}t in their package, so add them from your own Discord data.";
+pub const ASKED_TEXT: Msg = msg("Their messages from Discord are coming in. Yours aren\u{2019}t in their package, so add them from your own Discord data.");
 
 pub fn missing_title(left: u64) -> String {
     format!("{} {} couldn\u{2019}t be downloaded", fmt_count(left), if left == 1 { "file" } else { "files" })
@@ -288,8 +289,8 @@ pub fn missing_title(left: u64) -> String {
 pub fn why_missing(links_until: Option<i64>, now_ms: i64, desktop: bool, dates: &dyn Dates) -> String {
     match links_until {
         Some(at) if at < now_ms => format!("The links stopped working {}.", dates.when(at)),
-        _ if desktop => "Discord didn\u{2019}t hand them over.".into(),
-        _ => "A browser can only download pictures, videos and text from Discord, so PDFs, zips and similar need the Gryt desktop app.".into(),
+        _ if desktop => tr("Discord didn\u{2019}t hand them over.").into(),
+        _ => tr("A browser can only download pictures, videos and text from Discord, so PDFs, zips and similar need the Gryt desktop app.").into(),
     }
 }
 
@@ -303,14 +304,14 @@ pub fn missing_text(links_until: Option<i64>, imported: u64, now_ms: i64, deskto
 
 pub fn missing_steps() -> Vec<Rich> {
     vec![
-        vec![("Request your data from Discord again, with ", false), ("Messages", true), (" ticked.", false)],
-        vec![("Drop the new .zip in here the day the email comes.", false)],
-        vec![("Gryt fetches only the missing files.", false)],
+        vec![(tr("Request your data from Discord again, with "), false), (tr("Messages"), true), (" ticked.", false)],
+        vec![(tr("Drop the new .zip in here the day the email comes."), false)],
+        vec![(tr("Gryt fetches only the missing files."), false)],
     ]
 }
 
 pub fn running_title(paused: bool) -> &'static str {
-    if paused { "Import paused" } else { "Importing from Discord" }
+    if paused { tr("Import paused") } else { tr("Importing from Discord") }
 }
 
 pub fn bar_count(c: Count) -> String {
@@ -326,17 +327,17 @@ pub fn speed_line(bytes_per_second: f64, finishes_at: Option<i64>, links_until: 
     s
 }
 
-pub const LIMITED: &str = "Waiting on this server\u{2019}s upload limit. It carries on by itself.";
+pub const LIMITED: Msg = msg("Waiting on this server\u{2019}s upload limit. It carries on by itself.");
 
 pub fn only_yours_running(peer: &str) -> String {
-    format!("This is only your side. {peer} can add theirs any time, and this doesn\u{2019}t wait for them.")
+    trf!("This is only your side. {peer} can add theirs any time, and this doesn\u{2019}t wait for them.", peer)
 }
 
-pub const RECEIPT_TITLE: &str = "Discord import finished";
+pub const RECEIPT_TITLE: Msg = msg("Discord import finished");
 
 pub fn receipt_summary(left_out: usize) -> String {
     if left_out == 0 {
-        "Everything came over.".into()
+        tr("Everything came over.").into()
     } else {
         format!(
             "{} {} didn\u{2019}t come over. All your messages did, and those messages say a file is missing.",
@@ -370,9 +371,9 @@ pub fn too_big_hint(can_change_limit: bool, need: u64) -> String {
     }
 }
 
-pub const TOO_BIG_HEADING: &str = "Too big for this server";
-pub const GONE_HEADING: &str = "Couldn\u{2019}t be downloaded";
-pub const GONE_HINT: &str = "Discord didn\u{2019}t hand these over. In a browser, PDFs, zips and similar need the Gryt desktop app. Otherwise, a newer package from Discord can have working links.";
+pub const TOO_BIG_HEADING: Msg = msg("Too big for this server");
+pub const GONE_HEADING: Msg = msg("Couldn\u{2019}t be downloaded");
+pub const GONE_HINT: Msg = msg("Discord didn\u{2019}t hand these over. In a browser, PDFs, zips and similar need the Gryt desktop app. Otherwise, a newer package from Discord can have working links.");
 
 #[cfg(test)]
 mod tests {

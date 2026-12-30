@@ -10,6 +10,8 @@ import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.animation.animateContentSize
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
@@ -28,12 +30,14 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.key
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -44,6 +48,8 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import chat.gryt.core.tr
+import chat.gryt.core.trf
 import org.json.JSONObject
 
 
@@ -63,7 +69,17 @@ fun ServerScreen(shell: Shell) {
     }
 }
 
-@OptIn(ExperimentalFoundationApi::class)
+@Composable
+fun ServerBanner(shell: Shell, look: ServerLook?, modifier: Modifier) {
+    cardColor(look?.colour)?.let { Box(modifier.background(it)) }
+    val art = look?.banner ?: return
+    Box(modifier.background(colors.surfaceRaised)) {
+        shell.image(art)?.let { Image(it, null, Modifier.matchParentSize(), contentScale = ContentScale.Crop) }
+        look.video?.let { key(it) { BannerVideo(it, Modifier.matchParentSize()) } }
+        Box(Modifier.matchParentSize().background(Brush.verticalGradient(0.3f to Color.Black.copy(alpha = 0.06f), 1f to Color.Black.copy(alpha = 0.72f))))
+    }
+}
+
 @Composable
 private fun ServerHeader(shell: Shell, connection: ServerConnection) {
     val c = colors
@@ -71,50 +87,52 @@ private fun ServerHeader(shell: Shell, connection: ServerConnection) {
     val title = server.name.ifEmpty { server.host }
     val status = connection.status
     val line = when {
-        status is ConnectionStatus.Error -> (if (status.code != null) "Couldn’t join" else "Can’t reach it") to c.warning8
-        status == ConnectionStatus.Ready && !connection.online -> "Reconnecting…" to c.warning8
-        status == ConnectionStatus.Connecting -> "Connecting…" to c.muted
+        status is ConnectionStatus.Error -> (if (status.code != null) tr("Couldn’t join") else tr("Can’t reach it")) to c.warning8
+        status == ConnectionStatus.Ready && !connection.online -> tr("Reconnecting…") to c.warning8
+        status == ConnectionStatus.Connecting -> tr("Connecting…") to c.muted
         else -> null
     }
     val here = connection.members.count { it.presence.isNotEmpty() && it.presence != "offline" }
-    Row(
+    val look = server.look
+    val ink = if (look?.banner != null) Color.White else cardColor(look?.ink)
+    Box(
         Modifier.padding(WindowInsets.statusBars.asPaddingValues())
-            .padding(top = space(1.5f), bottom = space(2), start = space(3), end = space(3)),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(space(2)),
+            .padding(bottom = space(2), start = space(2), end = space(2))
+            .clip(RoundedCornerShape(Radius.lg)).animateContentSize(),
     ) {
+        ServerBanner(shell, look, Modifier.matchParentSize())
         Row(
-            Modifier.weight(1f).heightIn(min = 44.dp).tourTarget("server-switcher").clip(RoundedCornerShape(Radius.md))
-                .combinedClickable(onLongClick = { serverMenu(shell, server) }) { shell.switcherOpen = true }
-                .padding(space(1)),
+            // With or without a banner it's the same size, and the button is where the other tabs have theirs.
+            Modifier.height(TAB_HEADER).padding(horizontal = space(2)),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(space(2)),
         ) {
-            ServerIcon(shell, server, 44.dp, Modifier.alpha(if (status is ConnectionStatus.Error) 0.6f else 1f))
-            Column(Modifier.weight(1f)) {
+            Box(Modifier.tourTarget("server-switcher").semantics { contentDescription = tr("Switch server") }.clickable(role = Role.Button) { shell.switcherOpen = true }) {
+                ServerIcon(shell, server, 44.dp, Modifier.alpha(if (status is ConnectionStatus.Error) 0.6f else 1f))
+            }
+            Column(
+                Modifier.weight(1f).heightIn(min = 44.dp).tourTarget("server-menu").clip(RoundedCornerShape(Radius.md))
+                    .clickable(onClickLabel = tr("Server menu"), role = Role.Button) { serverMenu(shell, server) },
+                verticalArrangement = Arrangement.Center,
+            ) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Txt(title, c.text, 24.sp, Modifier.weight(1f, fill = false), weight = FontWeight.W700, letterSpacing = (-0.4).sp, oneLine = true)
-                    IconView(Icon.CaretDownBold, 18.dp, c.muted)
+                    Txt(title, ink ?: c.text, 24.sp, Modifier.weight(1f, fill = false), weight = FontWeight.W700, letterSpacing = (-0.4).sp, oneLine = true)
+                    IconView(Icon.CaretDownBold, 18.dp, ink ?: c.muted)
                 }
                 if (line != null) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         Box(Modifier.size(8.dp).clip(CircleShape).background(line.second))
-                        Txt(line.first, line.second, 13.sp, weight = FontWeight.W500, oneLine = true)
+                        Txt(line.first, ink ?: line.second, 13.sp, weight = FontWeight.W500, oneLine = true)
                     }
                 } else if (here > 0) {
-                    Txt("$here online", c.muted, 13.sp, oneLine = true)
+                    Txt(trf("{count} online", "count" to here), ink ?: c.muted, 13.sp, oneLine = true)
                 }
             }
-        }
-        if (!membersColumn(shell)) {
-            Box(
-                Modifier.alpha(if (status == ConnectionStatus.Ready) 1f else 0.35f).size(42.dp).clip(CircleShape).background(c.surface)
-                    .border(1.dp, c.border, CircleShape).semantics { contentDescription = "Who’s about" }
-                    .clickable(role = Role.Button) {
-                        if (status == ConnectionStatus.Ready) shell.membersOpen = true else shell.show("Not in yet", "The member list shows up once you’ve joined.")
-                    },
-                contentAlignment = Alignment.Center,
-            ) { IconView(Icon.UsersThreeBold, 20.dp, c.text) }
+            if (!membersColumn(shell)) {
+                HeaderButton(Icon.UsersThreeBold, tr("Who’s about"), Modifier.alpha(if (status == ConnectionStatus.Ready) 1f else 0.35f), ink != null) {
+                    if (status == ConnectionStatus.Ready) shell.membersOpen = true else shell.show(tr("Not in yet"), tr("The member list shows up once you’ve joined."))
+                }
+            }
         }
     }
 }
@@ -142,19 +160,19 @@ private fun Status(shell: Shell, connection: ServerConnection, status: Connectio
             Box(Modifier.size(64.dp).clip(CircleShape).background(c.surface), contentAlignment = Alignment.Center) {
                 IconView(Icon.Plugs, 28.dp, c.muted)
             }
-            Txt(if (status.code != null) "Couldn’t join $name" else "$name isn’t answering", c.text, 19.sp, Modifier.padding(top = space(1)), weight = FontWeight.W700, align = TextAlign.Center)
+            Txt(if (status.code != null) trf("Couldn’t join {name}", "name" to name) else trf("{name} isn’t answering", "name" to name), c.text, 19.sp, Modifier.padding(top = space(1)), weight = FontWeight.W700, align = TextAlign.Center)
             Txt(status.message, c.muted, 15.sp, lineHeight = 21.sp, align = TextAlign.Center)
             Row(Modifier.padding(top = space(2)), horizontalArrangement = Arrangement.spacedBy(space(2.5f))) {
-                GrytButton("Try now", size = ButtonSize.Medium, icon = { IconView(Icon.ArrowClockwiseBold, 17.dp, c.onAccent) }) { connection.reconnect() }
-                GrytButton("Switch server", Tone.Neutral, size = ButtonSize.Medium) { shell.switcherOpen = true }
+                GrytButton(tr("Try now"), size = ButtonSize.Medium, icon = { IconView(Icon.ArrowClockwiseBold, 17.dp, c.onAccent) }) { connection.reconnect() }
+                GrytButton(tr("Switch server"), Tone.Neutral, size = ButtonSize.Medium) { shell.switcherOpen = true }
             }
             if (name != server.host) Txt(server.host, c.muted, 12.sp, Modifier.padding(top = space(2)))
         }
         return
     }
     val (title, detail) = when (status) {
-        is ConnectionStatus.Error -> "Could not join" to status.message
-        else -> "Connecting" to "Opening a socket to the server."
+        is ConnectionStatus.Error -> tr("Could not join") to status.message
+        else -> tr("Connecting") to tr("Opening a socket to the server.")
     }
     Column(
         Modifier.fillMaxSize().padding(space(8)),
@@ -164,7 +182,7 @@ private fun Status(shell: Shell, connection: ServerConnection, status: Connectio
         if (status == ConnectionStatus.Connecting) Spinner(c.muted) else IconView(Icon.Plugs, 36.dp, c.muted)
         Txt(title, c.text, 18.sp, weight = FontWeight.W600, align = TextAlign.Center)
         Txt(detail, c.muted, 15.sp, lineHeight = 21.sp, align = TextAlign.Center)
-        if (needsAccount) GrytButton("Sign in to join") { shell.signIn() }
+        if (needsAccount) GrytButton(tr("Sign in to join")) { shell.signIn() }
     }
 }
 
@@ -174,7 +192,7 @@ private fun ServerBody(shell: Shell, connection: ServerConnection) {
     val channels = connection.channels
     if (channels.isEmpty()) {
         Box(Modifier.fillMaxSize().padding(space(8)), contentAlignment = Alignment.Center) {
-            Txt("This server has no channels yet.", c.muted, 15.sp, align = TextAlign.Center)
+            Txt(tr("This server has no channels yet."), c.muted, 15.sp, align = TextAlign.Center)
         }
         return
     }
@@ -186,7 +204,7 @@ private fun ServerBody(shell: Shell, connection: ServerConnection) {
             Modifier.alpha(if (offline) 0.45f else 1f).padding(start = space(4), end = space(4), top = space(2)).fillMaxWidth(),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            for (block in listBlocks(channels, connection.sidebar) { "$host $it" in shell.closedFolders }) when (block.row.kind) {
+            for (block in listBlocks(channels, connection.sidebar, connection.hideMuted) { "$host $it" in shell.closedFolders }) when (block.row.kind) {
                 "folder" -> FolderRow(shell, connection, block.row, "$host ${block.row.id}" in shell.closedFolders)
                 "spacer" -> Spacer(Modifier.height((block.row.spacer ?: 16).coerceIn(0, 500).dp))
                 "separator" -> Row(Modifier.padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(space(3))) {
@@ -198,10 +216,13 @@ private fun ServerBody(shell: Shell, connection: ServerConnection) {
                 }
                 else -> ChannelCard(shell, connection, block, shown)
             }
+            if (connection.hideMuted && connection.sidebar.none { it.kind == "channel" }) {
+                GrytButton(tr("Show muted channels"), Tone.Neutral, Modifier.align(Alignment.CenterHorizontally).padding(top = space(6)), ButtonSize.Medium) { connection.ask(JSONObject(mapOf("type" to "hide_muted", "on" to false))) }
+            }
         }
         if (offline) {
             Txt(
-                "The connection dropped a moment ago. The channels stay as they were until it’s back.", c.muted, 13.sp,
+                tr("The connection dropped a moment ago. The channels stay as they were until it’s back."), c.muted, 13.sp,
                 Modifier.padding(start = space(6.5f), end = space(6.5f), top = space(3.5f)), lineHeight = 19.sp,
             )
         }
@@ -213,6 +234,11 @@ private val LABEL_MAX = 220.dp
 
 private fun ServerConnection.waitingIn(id: String) = (unread[id] ?: 0) + (threadUnreadIn[id] ?: 0) to (mentions[id] ?: 0)
 
+private fun moves(connection: ServerConnection, row: SidebarRow?): List<SheetOption> {
+    fun move(up: Boolean) = connection.ask(JSONObject(mapOf("type" to "sidebar_move", "id" to row?.id, "up" to up)))
+    return listOfNotNull(SheetOption(tr("Move up")) { move(true) }.takeIf { row?.up == true }, SheetOption(tr("Move down")) { move(false) }.takeIf { row?.down == true })
+}
+
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun FolderRow(shell: Shell, connection: ServerConnection, row: SidebarRow, closed: Boolean) {
@@ -220,15 +246,15 @@ private fun FolderRow(shell: Shell, connection: ServerConnection, row: SidebarRo
     val inside = connection.sidebar.filter { it.parent == row.id }.mapNotNull { it.channelId }
     val waiting = inside.map { connection.waitingIn(it) }
     val (unread, mentions) = waiting.sumOf { it.first } to waiting.sumOf { it.second }
-    val name = row.label?.ifEmpty { null } ?: "Folder"
+    val name = row.label?.ifEmpty { null } ?: tr("Folder")
     val hold = {
-        val read = SheetOption("Mark as read") { inside.forEach(connection::markRead) }.takeIf { unread + mentions > 0 }
-        val create = SheetOption("Create channel in this folder") { shell.channelEditing = ChannelEditing(folder = row.id) }.takeIf { connection.managesChannels }
-        listOfNotNull(read, create).takeIf { it.isNotEmpty() }?.let { shell.sheet = Sheet(name, null, it) }
+        val read = SheetOption(tr("Mark as read")) { inside.forEach(connection::markRead) }.takeIf { unread + mentions > 0 }
+        val create = SheetOption(tr("Create channel in this folder")) { shell.channelEditing = ChannelEditing(folder = row.id) }.takeIf { connection.managesChannels }
+        (listOfNotNull(read, create) + moves(connection, row)).takeIf { it.isNotEmpty() }?.let { shell.sheet = Sheet(name, null, it) }
         Unit
     }
     Row(
-        Modifier.fillMaxWidth().heightIn(min = 34.dp).clip(RoundedCornerShape(Radius.md)).semantics(mergeDescendants = true) { stateDescription = if (closed) "Closed" else "Open" }
+        Modifier.fillMaxWidth().heightIn(min = 34.dp).clip(RoundedCornerShape(Radius.md)).semantics(mergeDescendants = true) { stateDescription = if (closed) tr("Closed") else tr("Open") }
             .combinedClickable(role = Role.Button, onLongClick = hold) { shell.toggleFolder(connection.server.host, row.id) }.padding(horizontal = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(space(2)),
@@ -257,12 +283,13 @@ private fun ChannelCard(shell: Shell, connection: ServerConnection, block: ListB
                 onHold = {
                     val manages = connection.managesChannels
                     shell.sheet = Sheet(channel.name, null, listOfNotNull(
-                        SheetOption("Mark as read") { connection.markRead(channel.id) }.takeIf { unread + mentions > 0 },
-                        SheetOption("Open the chat") { shell.openVoiceChat(connection, channel) }.takeIf { live && channel.textInVoice },
-                        SheetOption("Notifications") { connection.ask(JSONObject(mapOf("type" to "notify_menu", "conversation_id" to channel.id))) },
-                        SheetOption("Edit channel") { shell.channelEditing = ChannelEditing(channel) }.takeIf { manages },
-                        SheetOption("Channel permissions") { connection.openScope(channel) }.takeIf { manages },
-                        SheetOption("Delete channel", destructive = true) { shell.sheet = deleteChannel(connection, channel) }.takeIf { manages },
+                        SheetOption(tr("Mark as read")) { connection.markRead(channel.id) }.takeIf { unread + mentions > 0 },
+                        SheetOption(tr("Open the chat")) { shell.openVoiceChat(connection, channel) }.takeIf { live && channel.textInVoice },
+                        SheetOption(tr("Notifications")) { connection.ask(JSONObject(mapOf("type" to "notify_menu", "conversation_id" to channel.id))) },
+                        SheetOption(tr("Edit channel")) { shell.channelEditing = ChannelEditing(channel) }.takeIf { manages },
+                        SheetOption(tr("Channel permissions")) { connection.openScope(channel) }.takeIf { manages },
+                    ) + moves(connection, connection.sidebar.find { it.channelId == channel.id }) + listOfNotNull(
+                        SheetOption(tr("Delete channel"), destructive = true) { shell.sheet = deleteChannel(connection, channel) }.takeIf { manages },
                     ))
                 },
             ) {
@@ -314,15 +341,15 @@ private fun NoServers(shell: Shell) {
             IconView(Icon.PlanetFill, 40.dp, c.muted)
         }
         Column(verticalArrangement = Arrangement.spacedBy(space(2))) {
-            Txt("No servers yet", c.text, 24.sp, Modifier.fillMaxWidth(), weight = FontWeight.W700, align = TextAlign.Center)
+            Txt(tr("No servers yet"), c.text, 24.sp, Modifier.fillMaxWidth(), weight = FontWeight.W700, align = TextAlign.Center)
             Txt(
-                "Every Gryt server is run by somebody who uses it. Join one with an invite, or with its address if you know it.",
+                tr("Every Gryt server is run by somebody who uses it. Join one with an invite, or with its address if you know it."),
                 c.muted, 16.sp, Modifier.fillMaxWidth(), lineHeight = 22.sp, align = TextAlign.Center,
             )
         }
         Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(space(1))) {
-            GrytButton("Add a server") { shell.addServerOpen = true }
-            GrytButton("Link this device", Tone.Ghost) {
+            GrytButton(tr("Add a server")) { shell.addServerOpen = true }
+            GrytButton(tr("Link this device"), Tone.Ghost) {
                 shell.tab = Tab.You
                 shell.youPage = YouPage.LinkThis
             }

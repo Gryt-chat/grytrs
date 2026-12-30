@@ -126,7 +126,7 @@ struct DmScreen: View {
                 DmComposer(server: server, connection: connection, conversation: conversation)
             }
             .chatGround()
-            .modifier(ThemeTrial(on: shell.dmDraft?.trying == true, name: shell.dmDraft?.theme?.name ?? "Default"))
+            .modifier(ThemeTrial(on: shell.dmDraft?.trying == true, name: shell.dmDraft?.theme?.name ?? tr("Default")))
             .onAppear { shell.voicePlayer.next = follows }
             .onDisappear { shell.voicePlayer.stop(); (shell.dmDraft, connection.chain) = (nil, nil) }
             .sheet(isPresented: Binding { shell.dmDraft?.trying == false } set: { if !$0, shell.dmDraft?.trying == false { shell.dmDraft = nil } }) {
@@ -140,9 +140,9 @@ struct DmScreen: View {
         .modifier(HoldMenu(held: $held, connection: connection, pinned: pinned) { allowed($0) })
         .modifier(ThreadPages(server: server, connection: connection, conversation: conversation, pinned: pinned, can: allowed))
         .onChange(of: conversation.id) { (held, infoOpen, comparing) = (nil, false, false) }
-        .alert("Send this without encryption?", isPresented: Binding(get: { connection.held?.conversationId == conversation.id }, set: { _ in }), presenting: connection.held) { _ in
-            Button("Send unencrypted", role: .destructive) { connection.sendHeld(true) }
-            Button("Cancel", role: .cancel) { connection.sendHeld(false) }
+        .alert(tr("Send this without encryption?"), isPresented: Binding(get: { connection.held?.conversationId == conversation.id }, set: { _ in }), presenting: connection.held) { _ in
+            Button(tr("Send unencrypted"), role: .destructive) { connection.sendHeld(true) }
+            Button(tr("Cancel"), role: .cancel) { connection.sendHeld(false) }
         } message: { held in
             Text(plaintextWarning(held.blocked))
         }
@@ -201,14 +201,14 @@ struct DmScreen: View {
 
     private func plaintextWarning(_ blocked: [Blocked]) -> String {
         let who = blocked.map { b in
-            let person = connection.name(b.memberId, in: conversation) ?? "Somebody in this conversation"
+            let person = connection.name(b.memberId, in: conversation) ?? tr("Somebody in this conversation")
             return switch b.reason {
-            case "changed": "\(person) changed their key"
-            case "unusable": "\(person)'s key did not check out"
-            default: "\(person) has not published a key"
+            case "changed": trf("{who} changed their key", ["who": person])
+            case "unusable": trf("{who}'s key did not check out", ["who": person])
+            default: trf("{who} has not published a key", ["who": person])
             }
         }
-        let base = "This conversation cannot be encrypted right now, so whoever runs this server will be able to read what you send, in the clear."
+        let base = tr("This conversation cannot be encrypted right now, so whoever runs this server will be able to read what you send, in the clear.")
         return who.isEmpty ? base : "\(base) \(who.joined(separator: ", "))."
     }
 
@@ -217,7 +217,7 @@ struct DmScreen: View {
         if !(group ? connection.loaded : connection.dmLoaded).contains(conversation.id) && !list.contains(where: { $0.senderId != "system" }) {
             ProgressView().tint(Theme.muted).frame(maxWidth: .infinity, maxHeight: .infinity)
         } else if list.isEmpty {
-            Text("No messages yet. Say something.")
+            Text(tr("No messages yet. Say something."))
                 .font(Theme.font(15)).lineSpacing(6).foregroundStyle(Theme.muted).multilineTextAlignment(.center)
                 .onPill().padding(32).frame(maxWidth: .infinity, maxHeight: .infinity)
                 .contentShape(Rectangle()).holds(after: themesAfter, enabled: themeable, openThemes)
@@ -231,7 +231,7 @@ struct DmScreen: View {
                             let shown = connection.shown(m, in: conversation)
                             let parent = m.replyTo.flatMap { byId[$0] }.map { Message(conversationId: $0.conversationId, messageId: $0.messageId, senderId: $0.senderId, nickname: connection.name($0.senderId, in: conversation), text: $0.text, files: bubbles ? connection.opened($0.files) : nil).replying($0.replyTo, $0.quote) }
                             VStack(alignment: .leading, spacing: 0) {
-                                if index > 0, list[index - 1].importedFrom != nil, m.importedFrom == nil { DayDivider(label: "Discord history ends here") }
+                                if index > 0, list[index - 1].importedFrom != nil, m.importedFrom == nil { DayDivider(label: tr("Discord history ends here")) }
                                 MessageView(message: shown, place: places[index], connection: connection, parent: parent, named: group, pinned: group && pinned(m.messageId), lit: jump == m.messageId,
                                         themes: openThemes,
                                         jump: { if let id = m.replyTo { shell.jumpTo = Spot(conversation: conversation.id, message: id) } },
@@ -260,7 +260,7 @@ struct DmScreen: View {
                             IconView(.arrowDownBold, size: 20).frame(width: 44, height: 44).glass(in: Circle())
                         }
                         .buttonStyle(PressScale()).padding(.trailing, 16).padding(.bottom, 12).transition(.opacity)
-                        .accessibilityLabel("Go to the newest message")
+                        .accessibilityLabel(tr("Go to the newest message"))
                     }
                 }
                 .animation(.easeOut(duration: 0.15), value: atEnd)
@@ -291,7 +291,7 @@ struct DmScreen: View {
                     guard let to = shell.jumpTo, to.conversation == conversation.id, !group, !list.contains(where: { $0.messageId == to.message }) else { return }
                     connection.refreshDm(conversation.id, through: to.message)
                     try? await Task.sleep(for: .seconds(3))
-                    if shell.jumpTo == to { shell.jumpTo = nil; shell.show("That message isn’t there any more") }
+                    if shell.jumpTo == to { shell.jumpTo = nil; shell.show(tr("That message isn’t there any more")) }
                 }
             }
         }
@@ -319,19 +319,19 @@ func dmNotice(_ mode: DmMode?, _ conversation: Conversation) -> String? {
     let peer = conversation.other?.nickname ?? conversation.title
     switch (mode.mode, mode.reason) {
     case ("refused", "not_ready"): return nil
-    case ("refused", "peer_left_mls"): return "Can't send. \(peer)'s app stopped using end-to-end encryption here."
-    case ("refused", "server_dropped_mls"): return "Can't send. This server stopped supporting end-to-end encryption."
-    case ("refused", _): return "Can't send yet. This phone isn't set up for end-to-end encryption here."
-    case ("sealed_v1", _): return "Can't send yet. \(peer)'s app doesn't use end-to-end encryption here, and this app only sends encrypted."
+    case ("refused", "peer_left_mls"): return trf("Can't send. {peer}'s app stopped using end-to-end encryption here.", ["peer": peer])
+    case ("refused", "server_dropped_mls"): return tr("Can't send. This server stopped supporting end-to-end encryption.")
+    case ("refused", _): return tr("Can't send yet. This phone isn't set up for end-to-end encryption here.")
+    case ("sealed_v1", _): return trf("Can't send yet. {peer}'s app doesn't use end-to-end encryption here, and this app only sends encrypted.", ["peer": peer])
     default: return nil
     }
 }
 
 func sendFailure(_ code: String?) -> String {
     switch code {
-    case "peer_unverified": "Not sent. Their keys couldn't be checked."
-    case "other_identity": "Not sent. This phone needs to be linked to your account's key first."
-    case "waiting_for_welcome": "Not sent. This phone isn't in this conversation yet. It's asked to be added, so try again in a bit."
-    default: "Not sent."
+    case "peer_unverified": tr("Not sent. Their keys couldn't be checked.")
+    case "other_identity": tr("Not sent. This phone needs to be linked to your account's key first.")
+    case "waiting_for_welcome": tr("Not sent. This phone isn't in this conversation yet. It's asked to be added, so try again in a bit.")
+    default: tr("Not sent.")
     }
 }

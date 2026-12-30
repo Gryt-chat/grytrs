@@ -1,3 +1,4 @@
+use gryt_core::lang::msg;
 use gpui::{div, prelude::*, px, AnyElement, Context};
 use crate::ui::Release;
 use crate::theme::{rgb};
@@ -118,20 +119,20 @@ fn pins(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
     let note = || div().px_3().py_4().text_size(px(t::TEXT_SM)).text_color(rgb(t::NEUTRAL_10));
     if !view.pins_loaded {
         if !view.pins_stalled(crate::now_ms()) {
-            return note().child("Loading\u{2026}").into_any_element();
+            return note().child(tr("Loading\u{2026}")).into_any_element();
         }
         return note()
             .flex()
             .items_center()
             .gap_3()
-            .child(div().flex_1().child("Couldn\u{2019}t load the pinned messages."))
+            .child(div().flex_1().child(tr("Couldn\u{2019}t load the pinned messages.")))
             .child(
                 div()
                     .id("pins-retry")
                     .cursor_pointer()
                     .underline()
                     .text_color(rgb(t::ACCENT_11))
-                    .child("Try again")
+                    .child(tr("Try again"))
                     .on_release(cx.listener(|this, _, _, cx| {
                         this.retry_pins();
                         cx.notify();
@@ -141,7 +142,7 @@ fn pins(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
     }
     if view.pins.is_empty() {
         return note()
-            .child("Nothing pinned yet. Right-click a message and pick Pin Message.")
+            .child(tr("Nothing pinned yet. Right-click a message and pick Pin Message."))
             .into_any_element();
     }
     div()
@@ -338,7 +339,7 @@ fn settings(this: &Client, view: &Shared, cx: &mut Context<Client>) -> AnyElemen
                     div()
                         .text_size(px(t::TEXT_XS))
                         .text_color(rgb(t::MUTED))
-                        .child("Identity"),
+                        .child(tr("Identity")),
                 )
                 .child(
                     div()
@@ -407,7 +408,7 @@ fn settings(this: &Client, view: &Shared, cx: &mut Context<Client>) -> AnyElemen
                         div()
                             .text_size(px(t::TEXT_XS))
                             .text_color(rgb(t::WARNING_11))
-                            .child("Pictures this client cannot decode"),
+                            .child(tr("Pictures this client cannot decode")),
                     )
                     .children(bad.into_iter().map(|(mime, n)| {
                         div()
@@ -420,38 +421,38 @@ fn settings(this: &Client, view: &Shared, cx: &mut Context<Client>) -> AnyElemen
                             .text_size(px(t::TEXT_2XS))
                             .text_color(rgb(t::MUTED))
                             .child(
-                                "GPUI carries no AV1 decoder and Gryt re-encodes avatars to \
-                                 AVIF, so initials are drawn instead.",
+                                tr("GPUI carries no AV1 decoder and Gryt re-encodes avatars to \
+                                 AVIF, so initials are drawn instead."),
                             ),
                     )
             })
         })
         .child(setting(
-            "Microphone volume",
+            msg("Microphone volume").english(),
             format!("{:.0}%", fx[0]),
             steps("vol", VOLUMES, fx[0], |c, v| c.set_effect(0, v), cx),
         ))
         .child(setting(
-            "Noise gate",
+            msg("Noise gate").english(),
             if fx[1] == 0.0 { "off".into() } else { format!("{:.0} dB", fx[1]) },
             steps("gate", GATES, fx[1], |c, v| c.set_effect(1, v), cx),
         ))
-        .child(toggle("agc", "Automatic gain", fx[4] != 0.0, |c, on| {
+        .child(toggle("agc", tr("Automatic gain"), fx[4] != 0.0, |c, on| {
             c.set_effect(4, if on { 1.0 } else { 0.0 })
         }, cx))
-        .child(toggle("comp", "Compressor", fx[6] != 0.0, |c, on| {
+        .child(toggle("comp", tr("Compressor"), fx[6] != 0.0, |c, on| {
             c.set_effect(6, if on { 1.0 } else { 0.0 })
         }, cx))
-        .child(toggle("limiter", "Limiter", fx[8] != 0.0, |c, on| {
+        .child(toggle("limiter", tr("Limiter"), fx[8] != 0.0, |c, on| {
             c.set_effect(8, if on { 1.0 } else { 0.0 })
         }, cx))
         .child(setting(
-            "Output volume",
+            msg("Output volume").english(),
             format!("{:.0}%", output * 100.0),
             steps("out", OUTPUTS, output as f64, |c, v| c.set_output(v as f32), cx),
         ))
         .child(setting(
-            "Bitrate",
+            msg("Bitrate").english(),
             format!("{} kbps", bitrate / 1000),
             steps("br", BITRATES, bitrate as f64, |c, v| c.set_bitrate(v as i32), cx),
         ))
@@ -482,9 +483,9 @@ pub fn pane(this: &Client, view: &Shared, cx: &mut Context<Client>) -> Option<An
         Panel::Pins => None,
         Panel::Messages => view.dm_search.then(|| crate::search_panel::pane(this, view, cx)),
         Panel::Search => Some(crate::search_panel::pane(this, view, cx)),
-        Panel::Settings => Some(shell("Voice settings", settings(this, view, cx), cx)),
+        Panel::Settings => Some(shell(tr("Voice settings"), settings(this, view, cx), cx)),
         Panel::Emoji => Some(shell(
-            "Server emoji",
+            tr("Server emoji"),
             div()
                 .id("emoji-tab")
                 .flex()

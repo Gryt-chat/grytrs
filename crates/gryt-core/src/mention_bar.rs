@@ -1,3 +1,5 @@
+use crate::lang::{Msg, msg};
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Kind {
     Member,
@@ -103,8 +105,8 @@ pub fn filter<'a>(list: &'a [Candidate], query: &str) -> Vec<&'a Candidate> {
     prefix
 }
 
-pub const EVERYONE_HINT: &str = "Everyone who can read this channel";
-pub const HERE_HINT: &str = "Everyone online right now";
+pub const EVERYONE_HINT: Msg = msg("Everyone who can read this channel");
+pub const HERE_HINT: Msg = msg("Everyone online right now");
 
 fn mentions_word(text: &str, word: &str) -> bool {
     text.match_indices(word).any(|(at, _)| {

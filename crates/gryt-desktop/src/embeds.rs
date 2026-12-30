@@ -1,3 +1,4 @@
+use gryt_core::lang::tr;
 use std::sync::{Mutex, OnceLock};
 
 use gpui::{div, prelude::*, px, AnyElement, Context};
@@ -194,6 +195,7 @@ pub fn player(n: usize, key: &str, url: &str, provider: &Provider, own: bool, ta
     let r = if plays_here { px(t::radius_md()) } else { t::inner(t::radius_md()) };
     container(large)
         .id(("embed-player", n as u64))
+        .when(plays_here, |d| d.w(px(width)).max_w_full())
         .cursor_pointer()
         .bg(rgb(t::NEUTRAL_2))
         .when(!plays_here, |d| d.border_1().border_color(rgb(t::NEUTRAL_5)))
@@ -341,8 +343,8 @@ fn twitch_card(n: usize, key: &str, url: &str, login: &str, provider: &Provider,
                     .flex()
                     .flex_col()
                     .min_w(px(0.0))
-                    .child(div().flex().items_center().gap(px(6.0)).min_w(px(0.0)).child(name).child(tag("Not found")))
-                    .child(one_line(gryt_core::embeds::TWITCH_MISSING.into(), 12.0, t::NEUTRAL_11).mt(px(2.0))),
+                    .child(div().flex().items_center().gap(px(6.0)).min_w(px(0.0)).child(name).child(tag(tr("Not found"))))
+                    .child(one_line(tr(gryt_core::embeds::TWITCH_MISSING).into(), 12.0, t::NEUTRAL_11).mt(px(2.0))),
             )
     } else if s.live || playing.is_some() {
         let r = t::inner(t::radius_md());
@@ -408,7 +410,7 @@ fn twitch_card(n: usize, key: &str, url: &str, login: &str, provider: &Provider,
                         .gap(px(10.0))
                         .when(has_strip, |d| d.mt(px(-22.0)))
                         .child(div().flex_none().p(px(3.0)).rounded_full().bg(rgb(t::NEUTRAL_2)).child(face(if has_strip { 52.0 } else { 44.0 })))
-                        .child(div().flex().items_center().gap(px(6.0)).min_w(px(0.0)).pb(px(4.0)).child(name).child(tag("Offline"))),
+                        .child(div().flex().items_center().gap(px(6.0)).min_w(px(0.0)).pb(px(4.0)).child(name).child(tag(tr("Offline")))),
                 )
                 .children(s.bio.clone().map(|b| div().mt(px(8.0)).text_size(px(13.0)).line_height(px(18.0)).text_color(rgb(t::NEUTRAL_12)).line_clamp(2).child(crate::ui::lift(b))))
                 .children(s.offline.clone().map(|m| one_line(m, 12.0, t::NEUTRAL_11).mt(px(6.0)))),
@@ -482,8 +484,14 @@ fn twitch_loading(n: usize, width: f32, large: bool) -> AnyElement {
         .into_any_element()
 }
 
+// A player that plays in the app is as wide as its frame, so a portrait Short doesn't sit in a landscape card.
+pub fn player_width(key: &str, url: &str, large: bool) -> Option<f32> {
+    let p = crate::webview::player(url, large).filter(|_| crate::webview::supported())?;
+    Some(crate::webview::size(key, &p).0.min(p.width) as f32)
+}
+
 pub fn max_width(large: bool) -> f32 {
-    if large { gryt_core::embeds::LARGE_WIDTH as f32 } else { 420.0 }
+    crate::chat::room(if large { gryt_core::embeds::LARGE_WIDTH as f32 } else { 420.0 })
 }
 
 fn container(large: bool) -> gpui::Div {
@@ -572,7 +580,7 @@ pub fn consent(n: usize, url: &str, provider: &Provider, large: bool, cx: &mut C
                         .gap_2()
                         .child(
                             ui::button(("embed-load", n as u64), Tone::Neutral, Size::Small)
-                                .child(crate::ui::lift(gryt_core::embeds::LOAD))
+                                .child(crate::ui::lift(tr(gryt_core::embeds::LOAD)))
                                 .on_release(
                                     cx.listener(move |this, _, _, cx| {
                                         this.shared
@@ -623,14 +631,14 @@ pub fn dismiss_dialog(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElem
                 .text_size(px(t::TEXT_LG))
                 .font_family(t::font_body_semibold())
                 .font_weight(gpui::FontWeight::SEMIBOLD)
-                .child("Remove embed?"),
+                .child(tr("Remove embed?")),
         )
         .child(
             div()
                 .text_size(px(t::TEXT_SM))
                 .line_height(px(24.0))
                 .text_color(rgb(t::MUTED))
-                .child("This hides the embed for you. Edit the message to bring it back."),
+                .child(tr("This hides the embed for you. Edit the message to bring it back.")),
         )
         .child(
             div()
@@ -640,7 +648,7 @@ pub fn dismiss_dialog(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElem
                 .gap_3()
                 .child(
                     ui::button("embed-keep", Tone::Neutral, Size::Small)
-                        .child(crate::ui::lift("Cancel"))
+                        .child(crate::ui::lift(tr("Cancel")))
                         .on_release(
                             cx.listener(|this, _, _, cx| {
                                 this.shared.lock().expect("ui state").dismissing_embed = None;
@@ -650,7 +658,7 @@ pub fn dismiss_dialog(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElem
                 )
                 .child(
                     ui::button("embed-remove", Tone::Danger, Size::Small)
-                        .child(crate::ui::lift("Remove"))
+                        .child(crate::ui::lift(tr("Remove")))
                         .on_release(
                             cx.listener(move |this, _, _, cx| {
                                 dismiss_embed(&message_id, &url);

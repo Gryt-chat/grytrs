@@ -1,3 +1,4 @@
+use gryt_core::lang::tr;
 use gpui::{div, prelude::*, px, AnyElement, Context, MouseButton, Window};
 use crate::ui::Release;
 use crate::theme::{rgb};
@@ -207,7 +208,7 @@ pub fn menu(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
     let read_scope = scope.clone();
     items.push(item(
         "row-menu-read",
-        "Mark as read".into(),
+        tr("Mark as read").into(),
         t::TEXT,
         waiting > 0,
         move |this, _, _| this.mark_read(&read_scope),
@@ -218,7 +219,7 @@ pub fn menu(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
         let host = view.host.clone();
         items.push(item(
             "row-menu-mention",
-            "Copy channel mention".into(),
+            tr("Copy channel mention").into(),
             t::TEXT,
             true,
             move |this, _, cx| this.copy_channel_mention(&channel_id, &host, cx),
@@ -231,7 +232,7 @@ pub fn menu(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
         let edit_id = open.item_id.clone();
         items.push(item(
             "row-menu-edit",
-            "Edit".into(),
+            tr("Edit").into(),
             t::TEXT,
             true,
             move |this, window, cx| this.open_sidebar_edit(&edit_id, window, cx),
@@ -241,7 +242,7 @@ pub fn menu(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
             let folder_id = open.item_id.clone();
             items.push(item(
                 "row-menu-in-folder",
-                "Create channel in this folder".into(),
+                tr("Create channel in this folder").into(),
                 t::TEXT,
                 true,
                 move |this, window, cx| this.create_channel_in_folder(&folder_id, window, cx),
@@ -251,7 +252,7 @@ pub fn menu(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
             let after = open.item_id.clone();
             items.push(item(
                 "row-menu-below",
-                "Create channel below".into(),
+                tr("Create channel below").into(),
                 t::TEXT,
                 true,
                 move |this, window, cx| this.create_channel_below(&after, window, cx),
@@ -260,14 +261,14 @@ pub fn menu(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
         }
         items.push(item(
             "row-menu-folder",
-            "Add folder".into(),
+            tr("Add folder").into(),
             t::TEXT,
             true,
             move |this, window, cx| this.open_new_folder(window, cx),
             cx,
         ));
         items.push(rule());
-        for (id, label, up) in [("row-menu-up", "Move up", true), ("row-menu-down", "Move down", false)] {
+        for (id, label, up) in [("row-menu-up", tr("Move up"), true), ("row-menu-down", tr("Move down"), false)] {
             let moved = open.item_id.clone();
             let can = Client::sidebar_move(view, &open.item_id, up).is_some();
             items.push(item(id, label.into(), t::TEXT, can, move |this, _, _| this.move_sidebar_item(&moved, up), cx));
@@ -279,7 +280,7 @@ pub fn menu(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
         };
         items.push(item(
             "row-menu-delete",
-            "Delete".into(),
+            tr("Delete").into(),
             t::DANGER_11,
             true,
             move |this, window, cx| this.open_server_confirm(pending.clone(), window, cx),
@@ -325,7 +326,7 @@ pub fn menu(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
 pub fn level_menu(view: &Shared, host: String, scope: np::Scope, icon: Option<&'static str>, cx: &mut Context<Client>) -> AnyElement {
     let open = SUB.load(std::sync::atomic::Ordering::Relaxed) == NOTIFY;
     let rows = if open { level_rows(view, &host, &scope, cx) } else { Vec::new() };
-    submenu("row-menu-notify", NOTIFY, icon, "Notifications", rows, cx)
+    submenu("row-menu-notify", NOTIFY, icon, tr("Notifications"), rows, cx)
 }
 
 pub fn level_rows(view: &Shared, host: &str, scope: &np::Scope, cx: &mut Context<Client>) -> Vec<AnyElement> {

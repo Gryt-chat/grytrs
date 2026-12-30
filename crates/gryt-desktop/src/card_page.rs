@@ -1,3 +1,4 @@
+use gryt_core::lang::{msg, tr};
 use std::rc::Rc;
 
 use gpui::{div, prelude::*, px, AnyElement, Context, MouseButton, Window};
@@ -75,6 +76,7 @@ pub fn choose_banner(cx: &mut Context<Client>) {
     .detach();
 }
 
+#[track_caller]
 fn toast(c: &Client, text: impl Into<String>, tone: toasts::Tone) {
     let mut st = c.shared.lock().expect("ui state");
     toasts::push(&mut st, toasts::line("card", text.into(), tone, crate::now_ms()));
@@ -90,7 +92,7 @@ pub fn pick_banner(c: &mut Client, path: std::path::PathBuf) {
     let read = std::fs::read(&path).ok().and_then(|b| crate::avatar_change::mime_of(&b).map(|mime| (b, mime)));
     let Some((bytes, mime, picture)) = read.and_then(|(b, mime)| crate::images::decode(&b).map(|p| (b, mime, p.into_rgba8()))) else {
         eprintln!("banner   {} isn't a picture", path.display());
-        toast(c, ce::CANT_OPEN, toasts::Tone::Bad);
+        toast(c, tr(ce::CANT_OPEN), toasts::Tone::Bad);
         return;
     };
     if bc::is_still_picture(mime, &bytes[..bytes.len().min(21)]) {
@@ -117,7 +119,7 @@ fn hold_video(c: &mut Client, bytes: Vec<u8>, mime: &'static str) {
     let n = PICKS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     let file = crate::local_store::private_temp().join(format!("gryt-banner-{}-{n}.{}", std::process::id(), mime.trim_start_matches("video/")));
     if let Err(e) = std::fs::write(&file, &bytes) {
-        return toast(c, format!("{}: {e}", ce::CANT_OPEN), toasts::Tone::Bad);
+        return toast(c, format!("{}: {e}", tr(ce::CANT_OPEN)), toasts::Tone::Bad);
     }
     let key = file.to_string_lossy().into_owned();
     crate::images::allow_local(&key);
@@ -195,7 +197,7 @@ fn save_with_banner(c: &mut Client, card: CardProfile, banner: Option<PendingBan
             }
             crate::card_presets::save(&card.card_style, Some(banner.as_ref().map(|b| (b.bytes.as_slice(), b.mime))));
             this.card_edit.saved = card;
-            toast(this, if errors.is_empty() { ce::SAVED.to_string() } else { ce::saved_but_refused(errors.len()) }, toasts::Tone::Good);
+            toast(this, if errors.is_empty() { tr(ce::SAVED).to_string() } else { ce::saved_but_refused(errors.len()) }, toasts::Tone::Good);
             cx.notify();
         });
     })
@@ -422,7 +424,7 @@ pub fn save(c: &mut Client, cx: &mut Context<Client>) {
     c.card_edit.saved = card.clone();
     c.card_edit.draft = card;
     let mut st = c.shared.lock().expect("ui state");
-    toasts::push(&mut st, toasts::line("card", ce::SAVED, toasts::Tone::Good, crate::now_ms()));
+    toasts::push(&mut st, toasts::line("card", tr(ce::SAVED), toasts::Tone::Good, crate::now_ms()));
 }
 
 fn undo(c: &mut Client, window: &mut Window, cx: &mut Context<Client>) {
@@ -455,7 +457,7 @@ fn paste(c: &mut Client, window: &mut Window, cx: &mut Context<Client>) {
         }
         None => {
             let mut st = c.shared.lock().expect("ui state");
-            toasts::push(&mut st, toasts::line("card", ce::NO_CARD_COPIED, toasts::Tone::Bad, crate::now_ms()));
+            toasts::push(&mut st, toasts::line("card", tr(ce::NO_CARD_COPIED), toasts::Tone::Bad, crate::now_ms()));
         }
     }
 }
@@ -627,8 +629,8 @@ fn icon_chooser(c: &Client, picked: Option<&str>, cx: &mut Context<Client>) -> A
                         this.card_edit.icon_open = false;
                         cx.notify();
                     }))
-                    .child(div().text_size(px(t::TEXT_SM)).font_family(t::font_body_semibold()).font_weight(gpui::FontWeight::SEMIBOLD).child(ci::TITLE))
-                    .child(div().text_size(px(t::TEXT_XS)).text_color(rgb(t::MUTED)).child(ci::TEXT))
+                    .child(div().text_size(px(t::TEXT_SM)).font_family(t::font_body_semibold()).font_weight(gpui::FontWeight::SEMIBOLD).child(tr(ci::TITLE)))
+                    .child(div().text_size(px(t::TEXT_XS)).text_color(rgb(t::MUTED)).child(tr(ci::TEXT)))
                     .child(
                         div()
                             .mt_3()
@@ -661,7 +663,7 @@ fn with_a_game(c: &Client, cx: &mut Context<Client>) -> AnyElement {
         .items_center()
         .justify_between()
         .gap_3()
-        .child(ui::toggle_group().child(stage("card-stage-light", ce::LIGHT_APP, true, cx)).child(stage("card-stage-dark", ce::DARK_APP, false, cx)))
+        .child(ui::toggle_group().child(stage("card-stage-light", tr(ce::LIGHT_APP), true, cx)).child(stage("card-stage-dark", tr(ce::DARK_APP), false, cx)))
         .child(
             div()
                 .id("card-with-game")
@@ -672,7 +674,7 @@ fn with_a_game(c: &Client, cx: &mut Context<Client>) -> AnyElement {
                 .text_size(px(t::TEXT_XS))
                 .text_color(rgb(t::TEXT))
                 .child(crate::ui::checkbox("card-with-game-box", !c.card_edit.no_game))
-                .child(if playing { ce::SHOW_YOUR_GAME } else { ce::WITH_A_GAME })
+                .child(if playing { tr(ce::SHOW_YOUR_GAME) } else { tr(ce::WITH_A_GAME) })
                 .on_release(cx.listener(|this, _, _, cx| {
                     this.card_edit.no_game = !this.card_edit.no_game;
                     cx.notify();
@@ -698,7 +700,7 @@ fn used_before(cx: &mut Context<Client>) -> Option<AnyElement> {
                     .font_family(t::font_body_semibold())
                     .font_weight(gpui::FontWeight::SEMIBOLD)
                     .text_color(rgb(t::MUTED))
-                    .child(gryt_core::card_presets::USED_BEFORE.to_uppercase()),
+                    .child(tr(gryt_core::card_presets::USED_BEFORE).to_uppercase()),
             )
             .child(div().flex().flex_wrap().gap_2().children(tiles))
             .into_any_element(),
@@ -737,7 +739,7 @@ fn preview(c: &Client, cx: &mut Context<Client>) -> Vec<AnyElement> {
         .text_size(px(11.0))
         .font_family(t::font_body_bold())
         .font_weight(gpui::FontWeight::BOLD)
-        .child(ce::IN_MEMBER_LIST.to_uppercase());
+        .child(tr(ce::IN_MEMBER_LIST).to_uppercase());
     let listed = div()
         .relative()
         .w(px(240.0))
@@ -794,9 +796,9 @@ fn colour_pane(c: &Client, card: &CardProfile, cx: &mut Context<Client>) -> Vec<
     let mut colour = group(ce::CARD_COLOUR.0, ce::CARD_COLOUR.1).child(
         div().flex().child(
             ui::tab_list()
-                .child(fill_tab("card-fill-owl", "Owl colour", Fill::Owl, cx))
-                .child(fill_tab("card-fill-solid", "Solid", Fill::Solid, cx))
-                .child(fill_tab("card-fill-gradient", "Gradient", Fill::Gradient, cx)),
+                .child(fill_tab("card-fill-owl", tr("Owl colour"), Fill::Owl, cx))
+                .child(fill_tab("card-fill-solid", tr("Solid"), Fill::Solid, cx))
+                .child(fill_tab("card-fill-gradient", tr("Gradient"), Fill::Gradient, cx)),
         ),
     );
     if style.fill != Fill::Owl {
@@ -863,7 +865,7 @@ fn colour_pane(c: &Client, card: &CardProfile, cx: &mut Context<Client>) -> Vec<
     let edge = style.edge.unwrap_or(EDGE.2);
     let from_banner = banner_colours(c).map(|read| {
         let chips = ce::banner_swatches(&read).into_iter().enumerate().map(|(i, (hex, _))| {
-            let label = if i == 0 { ce::BOTTOM_EDGE.to_string() } else { hex.clone() };
+            let label = if i == 0 { tr(ce::BOTTOM_EDGE).to_string() } else { hex.clone() };
             colour_chip(format!("card-banner-{i}"), &hex, label).on_release(cx.listener(move |this, _, window, cx| {
                 use_banner_swatch(this, i, window, cx);
                 cx.notify();
@@ -1026,7 +1028,7 @@ fn pattern_pane(c: &Client, card: &CardProfile, cx: &mut Context<Client>) -> Vec
                 .pb(px(6.0))
                 .border_b_1()
                 .border_color(rgb(t::BORDER))
-                .child(gpui::StyledText::new(format!("{}{}", ce::SELECTED, current.1)).with_highlights(vec![(ce::SELECTED.len()..ce::SELECTED.len() + current.1.len(), gpui::HighlightStyle { color: Some(rgb(t::TEXT).into()), font_weight: Some(gpui::FontWeight::BOLD), ..Default::default() })])),
+                .child(gpui::StyledText::new(format!("{}{}", tr(ce::SELECTED), current.1)).with_highlights(vec![(tr(ce::SELECTED).len()..tr(ce::SELECTED).len() + current.1.len(), gpui::HighlightStyle { color: Some(rgb(t::TEXT).into()), font_weight: Some(gpui::FontWeight::BOLD), ..Default::default() })])),
         );
     for group in ce::PATTERN_GROUPS {
         let tiles: Vec<AnyElement> = all
@@ -1110,18 +1112,18 @@ fn pattern_pane(c: &Client, card: &CardProfile, cx: &mut Context<Client>) -> Vec
                     ),
                 )
             })
-            .child(range("p-scale", "Size", (P_SCALE.0 as u32, P_SCALE.1 as u32, 1), style.p_scale as u32, "%", |c, v| c.card_edit.draft.card_style.p_scale = i64::from(v), cx))
-            .child(range("p-rotate", "Rotation", (P_ROTATE.0 as u32, P_ROTATE.1 as u32, 1), style.p_rotate as u32, "\u{b0}", |c, v| c.card_edit.draft.card_style.p_rotate = i64::from(v), cx));
+            .child(range("p-scale", tr("Size"), (P_SCALE.0 as u32, P_SCALE.1 as u32, 1), style.p_scale as u32, "%", |c, v| c.card_edit.draft.card_style.p_scale = i64::from(v), cx))
+            .child(range("p-rotate", tr("Rotation"), (P_ROTATE.0 as u32, P_ROTATE.1 as u32, 1), style.p_rotate as u32, "\u{b0}", |c, v| c.card_edit.draft.card_style.p_rotate = i64::from(v), cx));
         if !scatter {
             let stroke = style.p_stroke.unwrap_or(P_STROKE.2) as u32;
-            tuning = tuning.child(range("p-stroke", "Line weight", (P_STROKE.0 as u32, P_STROKE.1 as u32, 1), stroke, "%", |c, v| {
+            tuning = tuning.child(range("p-stroke", tr("Line weight"), (P_STROKE.0 as u32, P_STROKE.1 as u32, 1), stroke, "%", |c, v| {
                 let v = i64::from(v);
                 c.card_edit.draft.card_style.p_stroke = (v != P_STROKE.2).then_some(v);
             }, cx));
         }
         let shown = style.p_opacity.unwrap_or(strength).clamp(P_OPACITY.0, P_OPACITY.1) as u32;
         tuning = tuning
-            .child(range("p-opacity", "Strength", (P_OPACITY.0 as u32, P_OPACITY.1 as u32, 1), shown, "%", |c, v| c.card_edit.draft.card_style.p_opacity = Some(i64::from(v)), cx))
+            .child(range("p-opacity", tr("Strength"), (P_OPACITY.0 as u32, P_OPACITY.1 as u32, 1), shown, "%", |c, v| c.card_edit.draft.card_style.p_opacity = Some(i64::from(v)), cx))
             .children(limited.then(|| div().text_size(px(t::TEXT_XS)).text_color(rgb(t::MUTED)).child(ce::held_line(strength))))
             .child(
                 div()
@@ -1129,7 +1131,7 @@ fn pattern_pane(c: &Client, card: &CardProfile, cx: &mut Context<Client>) -> Vec
                     .flex_wrap()
                     .items_center()
                     .gap(px(10.0))
-                    .child(div().w(px(80.0)).text_size(px(t::TEXT_XS)).font_family(t::font_body_bold()).font_weight(gpui::FontWeight::BOLD).text_color(rgb(t::MUTED)).child("Fade"))
+                    .child(div().w(px(80.0)).text_size(px(t::TEXT_XS)).font_family(t::font_body_bold()).font_weight(gpui::FontWeight::BOLD).text_color(rgb(t::MUTED)).child(tr("Fade")))
                     .child(div().flex_1().min_w(px(160.0)).child(select("card-pfade", ce::fade_label(style.p_fade), fade_options, cx))),
             );
         let small = |id: &'static str, label: &'static str| ui::button(id, ui::Tone::Neutral, ui::Size::Small).child(label);
@@ -1139,11 +1141,11 @@ fn pattern_pane(c: &Client, card: &CardProfile, cx: &mut Context<Client>) -> Vec
             .flex_wrap()
             .items_center()
             .gap(px(10.0))
-            .child(div().w(px(80.0)).text_size(px(t::TEXT_XS)).font_family(t::font_body_bold()).font_weight(gpui::FontWeight::BOLD).text_color(rgb(t::MUTED)).child("Colour"))
+            .child(div().w(px(80.0)).text_size(px(t::TEXT_XS)).font_family(t::font_body_bold()).font_weight(gpui::FontWeight::BOLD).text_color(rgb(t::MUTED)).child(tr("Colour")))
             .child(swatch(Some(&ink)))
             .child(div().w(px(110.0)).child(field(&c.card_ink)));
         if style.p_ink.is_some() {
-            colour = colour.child(small("p-ink-own", ce::USE_CARDS_OWN).on_release(cx.listener(|this, _, window, cx| {
+            colour = colour.child(small("p-ink-own", tr(ce::USE_CARDS_OWN)).on_release(cx.listener(|this, _, window, cx| {
                 this.card_edit.draft = draft_now(this, cx);
                 this.card_edit.draft.card_style.p_ink = None;
                 let draft = this.card_edit.draft.clone();
@@ -1152,14 +1154,14 @@ fn pattern_pane(c: &Client, card: &CardProfile, cx: &mut Context<Client>) -> Vec
             })));
         }
         if scatter {
-            colour = colour.child(small("p-shuffle", ce::SHUFFLE).on_release(cx.listener(|this, _, _, cx| {
+            colour = colour.child(small("p-shuffle", tr(ce::SHUFFLE)).on_release(cx.listener(|this, _, _, cx| {
                 this.card_edit.draft = draft_now(this, cx);
                 let seed = (crate::now_ms() as u64).wrapping_mul(2654435761) % (gryt_core::card_style::P_SEED.1 as u64 + 1);
                 this.card_edit.draft.card_style.p_seed = Some(seed as i64);
                 cx.notify();
             })));
         }
-        colour = colour.child(small("p-reset", ce::RESET).on_release(cx.listener(|this, _, window, cx| {
+        colour = colour.child(small("p-reset", tr(ce::RESET)).on_release(cx.listener(|this, _, window, cx| {
             this.card_edit.draft = draft_now(this, cx);
             let s = &mut this.card_edit.draft.card_style;
             s.p_scale = P_SCALE.2;
@@ -1181,7 +1183,7 @@ fn pattern_pane(c: &Client, card: &CardProfile, cx: &mut Context<Client>) -> Vec
 fn about_pane(c: &Client, cx: &mut Context<Client>) -> Vec<AnyElement> {
     let mut out = vec![
         crate::user_settings::group(ce::PRONOUNS.0, ce::PRONOUNS.1).child(field(&c.card_pronouns)).into_any_element(),
-        crate::user_settings::group("Bio", ce::bio_text()).child(field(&c.card_bio)).into_any_element(),
+        crate::user_settings::group(msg("Bio").english(), ce::bio_text()).child(field(&c.card_bio)).into_any_element(),
         crate::user_settings::group(ce::STATUS.0, ce::STATUS.1).child(field(&c.card_status)).into_any_element(),
     ];
     let (hosts, connected) = banner_hosts(c);
@@ -1195,7 +1197,7 @@ fn about_pane(c: &Client, cx: &mut Context<Client>) -> Vec<AnyElement> {
             .flex()
             .flex_wrap()
             .gap_2()
-            .child(ui::button("card-banner-pick", ui::Tone::Primary, ui::Size::Small).child(if has { ce::CHANGE_BANNER } else { ce::UPLOAD_BANNER }).when(busy, ui::off).on_release(
+            .child(ui::button("card-banner-pick", ui::Tone::Primary, ui::Size::Small).child(if has { tr(ce::CHANGE_BANNER) } else { tr(ce::UPLOAD_BANNER) }).when(busy, ui::off).on_release(
                 cx.listener(|this, _, _, cx| {
                     if !this.card_edit.busy {
                         choose_banner(cx);
@@ -1203,7 +1205,7 @@ fn about_pane(c: &Client, cx: &mut Context<Client>) -> Vec<AnyElement> {
                 }),
             ))
             .when(has, |d| {
-                d.child(ui::button("card-banner-remove", ui::Tone::Neutral, ui::Size::Small).child(ce::REMOVE_BANNER).when(busy, ui::off).on_release(
+                d.child(ui::button("card-banner-remove", ui::Tone::Neutral, ui::Size::Small).child(tr(ce::REMOVE_BANNER)).when(busy, ui::off).on_release(
                     cx.listener(|this, _, _, cx| {
                         if !this.card_edit.busy {
                             this.card_edit.banner = Some(None);
@@ -1214,7 +1216,7 @@ fn about_pane(c: &Client, cx: &mut Context<Client>) -> Vec<AnyElement> {
             });
         let video = hosts.iter().filter(|h| h.video).count();
         let hint = div().text_size(px(t::TEXT_XS)).text_color(rgb(t::MUTED)).child(ce::banner_hint(video, hosts.len()));
-        out.push(crate::user_settings::group(ce::BANNER, ce::banner_text(hosts.len(), connected)).child(hint).child(buttons).into_any_element());
+        out.push(crate::user_settings::group(tr(ce::BANNER), ce::banner_text(hosts.len(), connected)).child(hint).child(buttons).into_any_element());
     }
     out
 }
@@ -1239,8 +1241,8 @@ pub fn page(c: &Client, cx: &mut Context<Client>) -> AnyElement {
                 .flex()
                 .flex_col()
                 .gap_1()
-                .child(crate::user_settings::heading(ce::TITLE))
-                .child(div().text_size(px(t::TEXT_XS)).line_height(px(16.0)).text_color(rgb(t::MUTED)).child(ce::PAGE_TEXT)),
+                .child(crate::user_settings::heading(tr(ce::TITLE)))
+                .child(div().text_size(px(t::TEXT_XS)).line_height(px(16.0)).text_color(rgb(t::MUTED)).child(tr(ce::PAGE_TEXT))),
         )
         .child(
             div()
@@ -1256,8 +1258,8 @@ pub fn page(c: &Client, cx: &mut Context<Client>) -> AnyElement {
                         .gap_2()
                         .flex_1()
                         .min_w(px(200.0))
-                        .child(div().text_size(px(t::TEXT_XS)).line_height(px(16.0)).text_color(rgb(t::MUTED)).child(ce::OPEN_TEXT))
-                        .child(div().flex().child(ui::button("card-open", ui::Tone::Primary, ui::Size::Small).child(ce::OPEN_EDITOR).on_release(
+                        .child(div().text_size(px(t::TEXT_XS)).line_height(px(16.0)).text_color(rgb(t::MUTED)).child(tr(ce::OPEN_TEXT)))
+                        .child(div().flex().child(ui::button("card-open", ui::Tone::Primary, ui::Size::Small).child(tr(ce::OPEN_EDITOR)).on_release(
                             cx.listener(|this, _, window, cx| {
                                 open(this, window, cx);
                                 cx.notify();
@@ -1291,15 +1293,15 @@ pub fn dialog(c: &Client, window_h: f32, cx: &mut Context<Client>) -> Option<Any
         .py_3()
         .border_b_1()
         .border_color(rgb(t::BORDER))
-        .child(div().text_size(px(t::TEXT_LG)).font_family(t::font_body_semibold()).font_weight(gpui::FontWeight::SEMIBOLD).child(ce::TITLE))
+        .child(div().text_size(px(t::TEXT_LG)).font_family(t::font_body_semibold()).font_weight(gpui::FontWeight::SEMIBOLD).child(tr(ce::TITLE)))
         .child(
             div()
                 .flex()
                 .flex_wrap()
                 .items_center()
                 .gap_2()
-                .children(dirty.then(|| div().text_size(px(t::TEXT_XS)).text_color(rgb(t::MUTED)).child(ce::NOT_SAVED)))
-                .child(button("card-copy", ui::Tone::Neutral, if copied { ce::COPIED } else { ce::COPY_LINK }, true).on_release(
+                .children(dirty.then(|| div().text_size(px(t::TEXT_XS)).text_color(rgb(t::MUTED)).child(tr(ce::NOT_SAVED))))
+                .child(button("card-copy", ui::Tone::Neutral, if copied { tr(ce::COPIED) } else { tr(ce::COPY_LINK) }, true).on_release(
                     cx.listener(move |this, _, _, cx| {
                         cx.write_to_clipboard(gpui::ClipboardItem::new_string(link.clone()));
                         this.card_edit.copied_until = crate::now_ms() + 1600;
@@ -1310,21 +1312,21 @@ pub fn dialog(c: &Client, window_h: f32, cx: &mut Context<Client>) -> Option<Any
                         cx.notify();
                     }),
                 ))
-                .child(button("card-paste", ui::Tone::Neutral, ce::PASTE_LINK, true).on_release(
+                .child(button("card-paste", ui::Tone::Neutral, tr(ce::PASTE_LINK), true).on_release(
                     cx.listener(|this, _, window, cx| {
                         paste(this, window, cx);
                         cx.notify();
                     }),
                 ))
                 .child({
-                    let b = button("card-undo", ui::Tone::Neutral, ce::UNDO, dirty);
+                    let b = button("card-undo", ui::Tone::Neutral, tr(ce::UNDO), dirty);
                     if dirty { b.on_release(cx.listener(|this, _, window, cx| { undo(this, window, cx); cx.notify(); })) } else { b }
                 })
                 .child({
-                    let b = button("card-save", ui::Tone::Primary, ce::SAVE, dirty && !busy);
+                    let b = button("card-save", ui::Tone::Primary, tr(ce::SAVE), dirty && !busy);
                     if dirty && !busy { b.on_release(cx.listener(|this, _, _, cx| { save(this, cx); cx.notify(); })) } else { b }
                 })
-                .child(button("card-close", ui::Tone::Neutral, ce::CLOSE, true).on_release(
+                .child(button("card-close", ui::Tone::Neutral, tr(ce::CLOSE), true).on_release(
                     cx.listener(|this, _, _, cx| {
                         this.card_edit.open = false;
                         crate::select::close();
@@ -1362,8 +1364,8 @@ pub fn dialog(c: &Client, window_h: f32, cx: &mut Context<Client>) -> Option<Any
                 .gap_2()
                 .px_4()
                 .pt_3()
-                .child(ui::tab_list().child(pane_tab("card-pane-colour", icons::PALETTE_FILL, ce::COLOUR_PANE, Pane::Colour, cx)).child(pane_tab("card-pane-pattern", icons::SQUARES_FOUR_FILL, ce::PATTERN_PANE, Pane::Pattern, cx)).child(pane_tab("card-pane-about", icons::USER_FILL, ce::ABOUT_PANE, Pane::About, cx)))
-                .child(ui::button("card-surprise", ui::Tone::Neutral, ui::Size::Small).child(icons::icon(icons::SHUFFLE_BOLD, 14.0, t::TEXT)).child(ce::SURPRISE).on_release(
+                .child(ui::tab_list().child(pane_tab("card-pane-colour", icons::PALETTE_FILL, tr(ce::COLOUR_PANE), Pane::Colour, cx)).child(pane_tab("card-pane-pattern", icons::SQUARES_FOUR_FILL, tr(ce::PATTERN_PANE), Pane::Pattern, cx)).child(pane_tab("card-pane-about", icons::USER_FILL, tr(ce::ABOUT_PANE), Pane::About, cx)))
+                .child(ui::button("card-surprise", ui::Tone::Neutral, ui::Size::Small).child(icons::icon(icons::SHUFFLE_BOLD, 14.0, t::TEXT)).child(tr(ce::SURPRISE)).on_release(
                     cx.listener(|this, _, window, cx| {
                         surprise(this, window, cx);
                         cx.notify();
