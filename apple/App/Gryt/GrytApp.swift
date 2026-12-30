@@ -205,6 +205,24 @@ private struct TabCount: View {
     }
 }
 
+// The top of every tab, so nothing moves when you switch between them.
+enum TabHeader { static let height: CGFloat = 60 }
+
+struct HeaderButton: View {
+    let icon: Icon
+    let label: String
+    // Over a picture or a colour the glass is filled, or the icon would sink into it.
+    var filled = false
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            IconView(icon, size: 20).frame(width: 44, height: 44).glass(in: Circle(), tint: filled ? Theme.surface.opacity(0.7) : nil).contentShape(Circle())
+        }
+        .buttonStyle(PressScale()).accessibilityLabel(label)
+    }
+}
+
 // For controls that float over content, never for the content itself.
 extension View {
     @ViewBuilder func glass(in shape: some InsettableShape, interactive: Bool = true, tint: Color? = nil) -> some View {

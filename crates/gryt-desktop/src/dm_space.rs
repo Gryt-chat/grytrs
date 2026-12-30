@@ -112,20 +112,22 @@ fn header(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
         .flex_none()
         .items_center()
         .gap_2()
-        .pt_3()
-        .pb(px(6.0))
         .pl_4()
-        .pr(px(10.0))
+        .map(|d| if view.tiny() { d.mt_2().h(px(crate::phone_size::HEADER)).pr_4() } else { d.pt_3().pb(px(6.0)).pr(px(10.0)) })
         .child(bold(div()).flex_1().min_w(px(0.0)).overflow_hidden().text_ellipsis().whitespace_nowrap().text_size(px(20.0)).child(title))
-        .child(new_message_button("dm-new", cx))
+        .child(if view.tiny() { crate::phone_size::round_face("dm-new", tr("New message"), icons::PLUS_BOLD, 20.0).on_release(open_new(cx)).into_any_element() } else { new_message_button("dm-new", cx).into_any_element() })
         .into_any_element()
 }
 
-fn new_message_button(id: &'static str, cx: &mut Context<Client>) -> impl IntoElement {
-    ui::icon_button(id, ui::Tone::Ghost, ui::Size::Medium).aria_label(tr("New message")).child(icons::icon(icons::PLUS_BOLD, 20.0, t::MUTED)).on_release(cx.listener(|this, _, window, cx| {
+fn open_new(cx: &mut Context<Client>) -> impl Fn(&gpui::MouseDownEvent, &mut gpui::Window, &mut gpui::App) + 'static {
+    cx.listener(|this, _, window, cx| {
         this.open_new_message(window, cx);
         cx.notify();
-    }))
+    })
+}
+
+fn new_message_button(id: &'static str, cx: &mut Context<Client>) -> impl IntoElement {
+    ui::icon_button(id, ui::Tone::Ghost, ui::Size::Medium).aria_label(tr("New message")).child(icons::icon(icons::PLUS_BOLD, 20.0, t::MUTED)).on_release(open_new(cx))
 }
 
 fn search(cx: &mut Context<Client>) -> AnyElement {

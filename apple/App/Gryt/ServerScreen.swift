@@ -98,24 +98,15 @@ private struct ServerHeader: View {
             .tourTarget("server-menu")
 
             if !membersColumn {
-                Button { shell.membersOpen = true } label: {
-                    IconView(.usersThreeBold, size: 20)
-                        .frame(width: 42, height: 42)
-                        .background(Theme.surface, in: Circle())
-                        .overlay(Circle().strokeBorder(Theme.border))
-                }
-                .buttonStyle(PressScale())
-                .opacity(connection.status == .ready ? 1 : 0.35)
-                .accessibilityLabel("Who's about")
+                HeaderButton(icon: .usersThreeBold, label: "Who's about", filled: ink != nil) { shell.membersOpen = true }
+                    .opacity(connection.status == .ready ? 1 : 0.35)
             }
         }
-        .padding(ink == nil ? EdgeInsets(top: 0, leading: 4, bottom: 0, trailing: 0) : EdgeInsets(top: 8, leading: 8, bottom: 8, trailing: 8))
-        .frame(height: art ? 128 : nil, alignment: .bottom)
+        // With or without a banner it's the same size, and the button is where the other tabs have theirs.
+        .padding(.horizontal, 8).frame(height: TabHeader.height)
         .background { ServerBanner(look: look).clipShape(RoundedRectangle(cornerRadius: Theme.radiusLg)) }
         .animation(.easeOut(duration: 0.25), value: look)
-        .padding(.top, 6)
-        .padding(.bottom, 8)
-        .padding(.horizontal, 12)
+        .padding(.bottom, 8).padding(.horizontal, 8)
     }
 
     private var isError: Bool {
