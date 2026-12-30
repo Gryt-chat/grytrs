@@ -4112,6 +4112,7 @@ impl Client {
                     _ => {}
                 }
             }
+            log_console::voices_on(r.route);
             if r.route >= 0 && self.real_voice && !self.routed {
                 self.routed = true;
                 println!("routed   address {} answered, mic {:.1} dBFS", r.route, r.mic_db);
@@ -14048,6 +14049,7 @@ fn spawn_voice_joiner(mut grants: tokio::sync::mpsc::UnboundedReceiver<Granted>)
                         *SFU_ALONE_SECONDS.lock().expect("alone") = link.alone_seconds;
                         while still_here.try_recv().is_ok() {}
                         let line = udp.start_line(gryt_core::sfu::PERIOD_FRAMES);
+                        log_console::voices_offered(&udp.addrs);
                         println!(
                             "engine   session {} to {}",
                             udp.session,
