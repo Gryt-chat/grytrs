@@ -431,6 +431,13 @@ msgstr ""
 msgid "deny"
 msgstr ""
 
+#. Android, iPhone, Everywhere
+#: android/app/src/main/kotlin/chat/gryt/app/Admin.kt
+#: apple/App/Gryt/Admin.swift
+#: crates/gryt-core/src/invites.rs
+msgid "e.g. 24"
+msgstr ""
+
 #. Android
 #: android/app/src/main/kotlin/chat/gryt/app/Admin.kt
 msgid "inherit"
@@ -505,6 +512,7 @@ msgstr ""
 #: crates/gryt-desktop/src/first_run.rs
 #: crates/gryt-desktop/src/forum.rs
 #: crates/gryt-desktop/src/invite_accept.rs
+#: crates/gryt-desktop/src/language_add.rs
 #: crates/gryt-desktop/src/linking.rs
 #: crates/gryt-desktop/src/new_message.rs
 #: crates/gryt-desktop/src/plan_mode.rs
@@ -844,6 +852,7 @@ msgstr ""
 #: crates/gryt-desktop/src/chat.rs
 #: crates/gryt-desktop/src/emoji_list.rs
 #: crates/gryt-desktop/src/icon_builder.rs
+#: crates/gryt-desktop/src/language_add.rs
 #: crates/gryt-desktop/src/readme.rs
 #: crates/gryt-desktop/src/sidebar_menu.rs
 #: crates/gryt-ffi/src/editors.rs
@@ -3619,6 +3628,90 @@ msgstr ""
 #: apple/App/Gryt/Inbox.swift
 #: crates/gryt-desktop/src/inbox.rs
 msgid "You’ve left that server"
+msgstr ""
+
+#. Android, iPhone, Desktop
+#: android/app/src/main/kotlin/chat/gryt/app/LanguageAdd.kt
+#: apple/App/Gryt/LanguageAdd.swift
+#: crates/gryt-desktop/src/language_add.rs
+msgid "Add a language"
+msgstr ""
+
+#. Android, iPhone, Desktop
+#: android/app/src/main/kotlin/chat/gryt/app/LanguageAdd.kt
+#: apple/App/Gryt/LanguageAdd.swift
+#: crates/gryt-desktop/src/language_add.rs
+msgid "Be the one who translates it"
+msgstr ""
+
+#. Android, iPhone, Desktop
+#: android/app/src/main/kotlin/chat/gryt/app/LanguageAdd.kt
+#: apple/App/Gryt/LanguageAdd.swift
+#: crates/gryt-desktop/src/language_add.rs
+msgid "Couldn't download it. Try again."
+msgstr ""
+
+#. Android, iPhone, Desktop
+#: android/app/src/main/kotlin/chat/gryt/app/LanguageAdd.kt
+#: apple/App/Gryt/LanguageAdd.swift
+#: crates/gryt-desktop/src/language_add.rs
+msgid "Delete {language}"
+msgstr ""
+
+#. Android, iPhone, Desktop
+#: android/app/src/main/kotlin/chat/gryt/app/LanguageAdd.kt
+#: apple/App/Gryt/LanguageAdd.swift
+#: crates/gryt-desktop/src/language_add.rs
+msgid "Download {language}, {size}"
+msgstr ""
+
+#. Android, iPhone, Desktop
+#: android/app/src/main/kotlin/chat/gryt/app/LanguageAdd.kt
+#: apple/App/Gryt/LanguageAdd.swift
+#: crates/gryt-desktop/src/language_add.rs
+msgid "Help translate Gryt"
+msgstr ""
+
+#. Android, iPhone, Desktop
+#: android/app/src/main/kotlin/chat/gryt/app/LanguageAdd.kt
+#: apple/App/Gryt/LanguageAdd.swift
+#: crates/gryt-desktop/src/language_add.rs
+msgid "Not translated yet"
+msgstr ""
+
+#. Android, iPhone, Desktop
+#: android/app/src/main/kotlin/chat/gryt/app/LanguageAdd.kt
+#: apple/App/Gryt/LanguageAdd.swift
+#: crates/gryt-desktop/src/language_add.rs
+msgid "Search languages"
+msgstr ""
+
+#. Android, iPhone, Desktop
+#: android/app/src/main/kotlin/chat/gryt/app/LanguageAdd.kt
+#: apple/App/Gryt/LanguageAdd.swift
+#: crates/gryt-desktop/src/language_add.rs
+msgid "Use {language}"
+msgstr ""
+
+#. Android, iPhone, Desktop
+#: android/app/src/main/kotlin/chat/gryt/app/LanguageAdd.kt
+#: apple/App/Gryt/LanguageAdd.swift
+#: crates/gryt-desktop/src/language_add.rs
+msgid "Yours isn't here?"
+msgstr ""
+
+#. Android, iPhone, Desktop
+#: android/app/src/main/kotlin/chat/gryt/app/LanguageAdd.kt
+#: apple/App/Gryt/LanguageAdd.swift
+#: crates/gryt-desktop/src/language_add.rs
+msgid "{language} · In use"
+msgstr ""
+
+#. Android, iPhone, Desktop
+#: android/app/src/main/kotlin/chat/gryt/app/LanguageAdd.kt
+#: apple/App/Gryt/LanguageAdd.swift
+#: crates/gryt-desktop/src/language_add.rs
+msgid "{percent}%"
 msgstr ""
 
 #. Android, iPhone
@@ -6526,6 +6619,13 @@ msgstr ""
 #: apple/App/Gryt/You.swift
 #: crates/gryt-core/src/user_settings.rs
 msgid "Account & security"
+msgstr ""
+
+#. Android, iPhone, Desktop
+#: android/app/src/main/kotlin/chat/gryt/app/You.kt
+#: apple/App/Gryt/You.swift
+#: crates/gryt-desktop/src/language.rs
+msgid "Add a language…"
 msgstr ""
 
 #. Android, iPhone, Everywhere
@@ -12851,6 +12951,16 @@ msgstr ""
 #. Everywhere
 #: crates/gryt-core/src/lang/dates.rs
 msgid "Wednesday"
+msgstr ""
+
+#. Everywhere
+#: crates/gryt-core/src/lang/download.rs
+msgid "{size} KB"
+msgstr ""
+
+#. Everywhere
+#: crates/gryt-core/src/lang/download.rs
+msgid "{size} MB"
 msgstr ""
 
 #. Everywhere
@@ -24406,6 +24516,18 @@ msgstr ""
 #. Desktop
 #: crates/gryt-desktop/src/main.rs
 msgid "You’ve already reported this message"
+msgstr ""
+
+#. Desktop
+#: crates/gryt-desktop/src/main.rs
+#: crates/gryt-desktop/src/server_overview.rs
+msgid "e.g. 25"
+msgstr ""
+
+#. Desktop
+#: crates/gryt-desktop/src/main.rs
+#: crates/gryt-desktop/src/server_overview.rs
+msgid "e.g. 5"
 msgstr ""
 
 #. Desktop
