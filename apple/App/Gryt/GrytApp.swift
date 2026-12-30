@@ -88,7 +88,8 @@ struct ShellView: View {
         .overlay { MembersDrawer() }
         .overlay { ServerSwitcher() }
         .overlay { if let held = shell.heldDm { ChatRowMenu(row: held) } }
-        .animation(.easeOut(duration: 0.15), value: shell.heldDm != nil)
+        .overlay { if let held = shell.heldServer { ServerHoldMenu(held: held) } }
+        .animation(.easeOut(duration: 0.15), value: shell.heldDm != nil || shell.heldServer != nil)
         .overlay { if shell.requestsOpen { RequestsScreen().swipeBack { shell.requestsOpen = false }.transition(.move(edge: .trailing)) } }
         .overlay { if shell.messageRequestsOpen { MessageRequestsScreen().swipeBack { shell.messageRequestsOpen = false }.transition(.move(edge: .trailing)) } }
         .overlay { if shell.newMessageOpen { NewMessageScreen().transition(.move(edge: .trailing)) } }
@@ -104,7 +105,7 @@ struct ShellView: View {
         .animation(.easeOut(duration: 0.25), value: shell.requestsOpen)
         .animation(.easeOut(duration: 0.25), value: shell.messageRequestsOpen)
         .animation(.easeOut(duration: 0.25), value: shell.settingsOpen)
-        .modifier(ServerMenu())
+        .modifier(ServerDialogs())
     }
 }
 

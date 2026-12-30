@@ -13,6 +13,7 @@ struct Staged {
     name: String,
     mime: String,
     size: Option<(u64, u64)>,
+    palette: Option<String>,
     voice: Option<VoiceNote>,
 }
 
@@ -23,7 +24,9 @@ fn staged(files: &[Value]) -> Option<Vec<Staged>> {
             let levels = |v: &Value| v.as_array().map(|l| l.iter().filter_map(Value::as_f64).collect::<Vec<_>>());
             let voice = levels(&f["levels"]).zip(f["seconds"].as_f64()).map(|(levels, seconds)| VoiceNote::new(seconds, &levels));
             let size = f["width"].as_u64().zip(f["height"].as_u64()).filter(|(w, h)| *w > 0 && *h > 0);
-            Some(Staged { path: f["path"].as_str()?.into(), name: f["name"].as_str()?.into(), mime: f["mime"].as_str()?.into(), size, voice })
+            let colour = |c: &Value| c.as_str().and_then(gryt_core::links::parse_hex).map(|c| [(c >> 16) as u8, (c >> 8) as u8, c as u8]);
+            let palette = f["colours"].as_array().zip(size).filter(|(c, _)| c.len() == 6).map(|(c, (w, h))| gryt_core::palette_mesh::palette(w as u32, h as u32, c.iter().map(colour)));
+            Some(Staged { path: f["path"].as_str()?.into(), name: f["name"].as_str()?.into(), mime: f["mime"].as_str()?.into(), size, palette, voice })
         })
         .collect()
 }
@@ -34,7 +37,8 @@ fn read(f: &Staged) -> Result<Vec<u8>, String> {
 
 fn upload(rt: &tokio::runtime::Runtime, base: &str, token: &str, f: &Staged) -> Result<String, String> {
     let size = f.size.map(|(w, h)| (w.to_string(), h.to_string()));
-    let fields: Vec<(&str, &str)> = size.as_ref().map(|(w, h)| vec![("width", w.as_str()), ("height", h.as_str())]).unwrap_or_default();
+    let mut fields: Vec<(&str, &str)> = size.as_ref().map(|(w, h)| vec![("width", w.as_str()), ("height", h.as_str())]).unwrap_or_default();
+    fields.extend(f.palette.as_deref().map(|p| ("palette", p)));
     post(rt, base, token, (&f.name, &f.mime), &read(f)?, &fields)
 }
 
@@ -127,7 +131,7 @@ pub fn one(base: &str, token: &str, file: &Value) -> Result<String, String> {
 // Both halves of a theme, by the ids the server gave them.
 pub fn pictures(base: &str, token: &str, paths: [&str; 2]) -> Result<[String; 2], String> {
     let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().map_err(|e| e.to_string())?;
-    let send = |path: &str, name: &str| upload(&rt, base, token, &Staged { path: path.into(), name: name.into(), mime: "image/jpeg".into(), size: None, voice: None });
+    let send = |path: &str, name: &str| upload(&rt, base, token, &Staged { path: path.into(), name: name.into(), mime: "image/jpeg".into(), palette: None, size: None, voice: None });
     Ok([send(paths[0], "theme-light.jpg")?, send(paths[1], "theme-dark.jpg")?])
 }
 
@@ -204,4 +208,13 @@ mod tests {
         assert_eq!(key["voice"], json!({ "seconds": 2, "wave": "0v" }));
         std::fs::remove_file(&path).unwrap();
     }
+}
+
+#[test]
+fn a_picture_goes_with_its_six_colours() {
+    let of = |colours: Value| staged(&[json!({ "path": "p", "name": "n", "mime": "image/png", "width": 2, "height": 4, "colours": colours })]).unwrap().remove(0).palette;
+    let sent: Value = serde_json::from_str(&of(json!(["#c80000", null, "#0000c8", "#0000c8", "#0000c8", "#ffffff"])).unwrap()).unwrap();
+    let points = gryt_core::links::read_palette(&sent);
+    assert_eq!((points.len(), points[0].colour, points[1].x, points[1].y), (5, 0xc80000, 0.25, 0.5));
+    assert!(of(Value::Null).is_none() && of(json!(["#c80000"])).is_none());
 }

@@ -158,15 +158,9 @@ fn dimensions(f: &Staged) -> Option<(u32, u32)> {
 fn looks(bytes: &[u8]) -> Option<((u32, u32), String)> {
     let picture = crate::images::upright(bytes)?;
     let (w, h) = (picture.width(), picture.height());
-    let (cols, rows) = if w >= h { (3, 2) } else { (2, 3) };
+    let (cols, rows) = gryt_core::palette_mesh::grid(w, h);
     let small = picture.thumbnail_exact(cols, rows).to_rgba8();
-    let at = |i: u32, n: u32| (f64::from(2 * i + 1) / f64::from(2 * n) * 100.0).round() / 100.0;
-    let points: Vec<_> = small
-        .enumerate_pixels()
-        .filter(|(_, _, p)| p[3] > 31)
-        .map(|(x, y, p)| serde_json::json!({ "x": at(x, cols), "y": at(y, rows), "color": format!("#{:02x}{:02x}{:02x}", p[0], p[1], p[2]) }))
-        .collect();
-    Some(((w, h), serde_json::Value::from(points).to_string()))
+    Some(((w, h), gryt_core::palette_mesh::palette(w, h, small.pixels().map(|p| (p[3] > 31).then_some([p[0], p[1], p[2]])))))
 }
 
 #[test]

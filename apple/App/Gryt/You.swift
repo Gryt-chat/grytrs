@@ -3,7 +3,7 @@ import PhotosUI
 import SwiftUI
 
 enum YouPage: Hashable {
-    case privacy, identity, devices, linkThis, linkOther, theme, themeEditor, notifications, micTest, authServer
+    case privacy, identity, devices, linkThis, linkOther, theme, themeEditor, notifications, micTest, authServer, feedback, bug
 }
 
 struct YouScreen: View {
@@ -68,6 +68,10 @@ struct YouScreen: View {
                     YouGroup("Advanced") {
                         YouRow(.shieldCheckFill, "Auth server", detail: shell.authIssuer.isEmpty ? "Gryt" : shell.authIssuer) { shell.youPath.append(.authServer) }
                     }
+                    YouGroup("Help") {
+                        YouRow(.chatTeardropDotsFill, tr("Give feedback")) { shell.youPath.append(.feedback) }
+                        YouRow(.bugFill, tr("Report a bug")) { shell.youPath.append(.bug) }
+                    }
                     YouGroup("About") {
                         YouRow(.compassFill, "Show the tour again") { shell.showTour() }
                         BuildRow()
@@ -102,6 +106,8 @@ struct YouScreen: View {
                 case .notifications: NotificationsScreen()
                 case .micTest: MicTestScreen()
                 case .authServer: AuthServerScreen()
+                case .feedback: FeedbackScreen(kind: "feedback")
+                case .bug: FeedbackScreen(kind: "bug")
                 }
             }
         }

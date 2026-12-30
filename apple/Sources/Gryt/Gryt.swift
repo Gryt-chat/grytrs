@@ -13,6 +13,7 @@ public enum Command: Encodable, Sendable {
     case channelSave(channelId: String?, name: String, kind: String, description: String, folder: String? = nil)
     case channelDelete(channelId: String)
     case sidebarMove(id: String, up: Bool)
+    case hideMuted(Bool)
     case scopeChoose(value: String)
     case scopeRole(roleId: String)
     case scopeCell(roleId: String, permission: String)
@@ -151,6 +152,7 @@ public enum Command: Encodable, Sendable {
     case notifyDmText(Bool)
     case notifySound(ringtone: Bool, id: String?)
     case micTest(Bool, mic: String? = nil)
+    case report(send: Bool, ReportDraft)
     case linkPreview(url: String, conversationId: String, hosts: [String], theme: String?, open: Bool)
     case openFile(id: String, dir: String)
     case fileLink(url: String)
@@ -251,6 +253,9 @@ public enum Command: Encodable, Sendable {
         case let .channelDelete(channelId):
             try c.encode("channel_delete", forKey: .type)
             try c.encode(channelId, forKey: .channelId)
+        case let .hideMuted(on):
+            try c.encode("hide_muted", forKey: .type)
+            try c.encode(on, forKey: .on)
         case let .sidebarMove(id, up):
             try c.encode("sidebar_move", forKey: .type)
             try c.encode(id, forKey: .id)
@@ -776,6 +781,9 @@ public enum Command: Encodable, Sendable {
         case let .notifySound(ringtone, id):
             try c.encode("notify_set", forKey: .type)
             try c.encode(id, forKey: ringtone ? .ringtone : .messageSound)
+        case let .report(send, draft):
+            try c.encode(send ? "report_send" : "report_form", forKey: .type)
+            try draft.encode(to: encoder)
         case let .micTest(on, mic):
             try c.encode("mic_test", forKey: .type)
             try c.encode(on, forKey: .on)
@@ -1350,17 +1358,61 @@ extension ThreadSummary {
     public init(root: String) { self.init(threadId: root, rootMessageId: root) }
 }
 
+public struct ReportDraft: Encodable, Sendable {
+    public let kind: String
+    public var message = ""
+    public let version: String?
+    public let build: String?
+    public let osVersion: String
+    public let emulator: Bool
+    public let width: Int
+    public let height: Int
+    public let scale: Double
+    public let locale: String
+    public let timezone: String
+    public let connected: Bool?
+    public let voice: Bool
+    public let url: String?
+
+    private enum CodingKeys: String, CodingKey {
+        case kind, message, version, build, osVersion = "os_version", emulator, width, height, scale, locale, timezone, connected, voice, url
+    }
+
+    public init(kind: String, version: String?, build: String?, osVersion: String, emulator: Bool, width: Int, height: Int, scale: Double, locale: String, timezone: String, connected: Bool?, voice: Bool, url: String?) {
+        (self.kind, self.version, self.build, self.osVersion, self.emulator, self.width, self.height) = (kind, version, build, osVersion, emulator, width, height)
+        (self.scale, self.locale, self.timezone, self.connected, self.voice, self.url) = (scale, locale, timezone, connected, voice, url)
+    }
+}
+
+public struct ReportForm: Decodable, Sendable, Equatable {
+    public struct Line: Decodable, Sendable, Equatable {
+        public let label: String
+        public let value: String
+    }
+    public let title: String
+    public let description: String
+    public let placeholder: String
+    public let send: String
+    public let privacy: String
+    public let attached: String
+    public let lines: [Line]
+    public let max: Int
+    public let sentTitle: String
+    public let sentBody: String
+}
+
 public struct OutgoingFile: Encodable, Sendable, Equatable {
     public let path: String
     public let name: String
     public let mime: String
     public var width: Int? = nil
     public var height: Int? = nil
+    public var colours: [String?]? = nil
     // A voice message's length and its sound levels, 0 to 1.
     public var seconds: Double? = nil
     public var levels: [Double]? = nil
-    public init(path: String, name: String, mime: String, width: Int? = nil, height: Int? = nil, seconds: Double? = nil, levels: [Double]? = nil) {
-        (self.path, self.name, self.mime, self.width, self.height, self.seconds, self.levels) = (path, name, mime, width, height, seconds, levels)
+    public init(path: String, name: String, mime: String, width: Int? = nil, height: Int? = nil, colours: [String?]? = nil, seconds: Double? = nil, levels: [Double]? = nil) {
+        (self.path, self.name, self.mime, self.width, self.height, self.colours, self.seconds, self.levels) = (path, name, mime, width, height, colours, seconds, levels)
     }
 }
 
@@ -1838,7 +1890,7 @@ public enum Event: Decodable, Sendable, Equatable {
     case friends(confirmed: [Person], unconfirmed: [Person], incoming: [Person], outgoing: [Person])
     case blocks([Person])
     case messageRequests([MessageRequest])
-    case sidebar([SidebarRow])
+    case sidebar([SidebarRow], hideMuted: Bool)
     case voiceGranted
     case voiceStarted(ok: Bool)
     case voiceReport(speaking: [String], micSpeaking: Bool)
@@ -1861,6 +1913,8 @@ public enum Event: Decodable, Sendable, Equatable {
     case themeSaved(id: String?, error: String?)
     case themeEditor(ThemeEditor, edited: Bool)
     case account(signedIn: Bool, email: String?, error: String?)
+    case reportForm(ReportForm)
+    case reportSent(error: String?)
     case accountSignIn(url: URL)
     case art(kind: String, key: String, png: Data?)
     case dmThemes([DmThemeSection], prompt: String)
@@ -1918,7 +1972,7 @@ public enum Event: Decodable, Sendable, Equatable {
 
     private enum Key: String, CodingKey {
         case type, id, message, error, misses, gaveUp, server, me, channels, members, messages, fatal, reason, conversationId, messageId, pinned, state, host, port, taken, may, draft
-        case conversations, pending, content, mode, ids, confirmed, unconfirmed, incoming, outgoing, blocked
+        case conversations, pending, content, mode, ids, confirmed, unconfirmed, incoming, outgoing, blocked, hideMuted
         case kinds, rows, ok, speaking, micSpeaking, voice, muted, deafened, people, db
         case nickname, kind, key, png, words, devices, deviceId, servers, want, text
         case bans, loaded, items, report, roles, held, mine, requestId
@@ -2033,6 +2087,8 @@ public enum Event: Decodable, Sendable, Equatable {
             self = .groupPlaintext(conversationId: try c.decode(String.self, forKey: .conversationId), id: try c.decode(String.self, forKey: .id), blocked: try c.decode([Blocked].self, forKey: .blocked))
         case "mls_ready": self = .mlsReady(deviceId: try c.decodeIfPresent(String.self, forKey: .deviceId))
         case "message_requests": self = .messageRequests(try c.decode([MessageRequest].self, forKey: .requests))
+        case "report_form": self = .reportForm(try ReportForm(from: decoder))
+        case "report_sent": self = .reportSent(error: try c.decodeIfPresent(String.self, forKey: .error))
         case "blocks": self = .blocks(try c.decode([Person].self, forKey: .blocked))
         case "friends":
             self = .friends(
@@ -2043,7 +2099,7 @@ public enum Event: Decodable, Sendable, Equatable {
             )
         case "reachable": self = .reachable(try c.decodeIfPresent([String].self, forKey: .ids) ?? [])
         case "sidebar":
-            self = .sidebar(try c.decode([SidebarRow].self, forKey: .rows))
+            self = .sidebar(try c.decode([SidebarRow].self, forKey: .rows), hideMuted: try c.decode(Bool.self, forKey: .hideMuted))
         case "voice_granted": self = .voiceGranted
         case "voice_started": self = .voiceStarted(ok: try c.decode(Bool.self, forKey: .ok))
         case "voice_report": self = .voiceReport(speaking: try c.decode([String].self, forKey: .speaking), micSpeaking: try c.decode(Bool.self, forKey: .micSpeaking))

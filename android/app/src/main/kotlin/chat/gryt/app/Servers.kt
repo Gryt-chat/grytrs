@@ -230,6 +230,7 @@ class ServerConnection(val server: JoinedServer, private val scope: CoroutineSco
     fun unblocked(list: List<ChatMessage>) = if (blocked.isEmpty()) list else list.filter { m -> blocked.none { it.id == m.sender } }
     var unconfirmed by mutableStateOf(emptyList<Person>())
     var outgoing by mutableStateOf(emptyList<Person>())
+    var hideMuted by mutableStateOf(false)
     var incoming by mutableStateOf(emptyList<Person>())
     var messageRequests by mutableStateOf(emptyList<MessageRequest>())
     var held by mutableStateOf<HeldSend?>(null)
@@ -1077,6 +1078,7 @@ class ServerConnection(val server: JoinedServer, private val scope: CoroutineSco
             "sidebar" -> {
                 folderRows = event.getJSONArray("rows").objects()
                 sidebar = folderRows.map(::sidebarRow)
+                hideMuted = event.optBoolean("hide_muted")
                 voiceSeats = folderRows.mapNotNull { it.optJSONObject("channel") }.associate { ch ->
                 ch.getString("id") to ch.getJSONArray("voice").objects().map { Seat(it.getString("user"), it.optString("name"), it.optBoolean("muted"), it.optBoolean("deafened"), it.optBoolean("camera"), it.optInt("shares")) }
             }
@@ -1184,7 +1186,7 @@ class SheetOption(val label: String, val destructive: Boolean = false, val run: 
 
 class Sheet(val title: String, val message: String?, val options: List<SheetOption>, val onCancel: () -> Unit = {})
 
-class DevSettings(val seed: String?, val nickname: String?, val open: String?, val mic: String?, val relay: String?, val pushToken: String?, val pushRelay: String?, val issuer: String?, val identityService: String?)
+class DevSettings(val seed: String?, val nickname: String?, val open: String?, val mic: String?, val relay: String?, val pushToken: String?, val pushRelay: String?, val issuer: String?, val identityService: String?, val reports: String?)
 
 val FACE = (72 * Resources.getSystem().displayMetrics.density).toInt()
 val PICTURE = (300 * Resources.getSystem().displayMetrics.density).toInt()
@@ -1207,6 +1209,7 @@ class Shell(private val context: Context, intent: Intent, internal val scope: Co
         if (debuggable) intent.dev("GRYT_DEV_PUSH_RELAY") else null,
         if (debuggable) intent.dev("GRYT_DEV_ISSUER") else null,
         if (debuggable) intent.dev("GRYT_DEV_IDENTITY_SERVICE") else null,
+        if (debuggable) intent.dev("GRYT_DEV_REPORTS") else null,
     )
     val servers = mutableStateListOf<JoinedServer>()
     var activeHost by mutableStateOf<String?>(null)
@@ -1252,6 +1255,24 @@ class Shell(private val context: Context, intent: Intent, internal val scope: Co
         private set
 
     val micCheck = MicCheck()
+
+    var reportForm by mutableStateOf<ReportForm?>(null)
+    var reportSent: (String?) -> Unit = {}
+
+    fun report(kind: String, message: String? = null) {
+        val info = context.packageManager.getPackageInfo(context.packageName, 0)
+        val screen = context.resources.displayMetrics
+        you.send(
+            JSONObject(
+                mapOf(
+                    "type" to if (message == null) "report_form" else "report_send", "kind" to kind, "message" to message, "version" to info.versionName, "build" to info.longVersionCode.toString(),
+                    "os_version" to android.os.Build.VERSION.RELEASE, "emulator" to (android.os.Build.HARDWARE in listOf("ranchu", "goldfish")), "width" to (screen.widthPixels / screen.density).toInt(),
+                    "height" to (screen.heightPixels / screen.density).toInt(), "scale" to screen.density.toDouble(), "locale" to java.util.Locale.getDefault().toLanguageTag(),
+                    "timezone" to java.util.TimeZone.getDefault().id, "connected" to connection?.online, "voice" to (inCall != null), "url" to dev.reports,
+                )
+            )
+        )
+    }
 
     fun micTest(on: Boolean) {
         micCheck.reset(on)
@@ -1609,6 +1630,7 @@ class Shell(private val context: Context, intent: Intent, internal val scope: Co
     var requestsOpen by mutableStateOf(false)
     var messageRequestsOpen by mutableStateOf(false)
     var heldDm by mutableStateOf<HeldRow?>(null)
+    var heldServer by mutableStateOf<HeldServer?>(null)
     var inbox by mutableStateOf(Inbox())
     var pinnedDms by mutableStateOf(prefs.getString("gryt.pinnedDms", null)?.split("\n").orEmpty().filter { it.isNotEmpty() })
         private set
@@ -1756,6 +1778,8 @@ class Shell(private val context: Context, intent: Intent, internal val scope: Co
                 startAccountEvents()
             }
             "profile" -> named(e.getString("nickname"))
+            "report_form" -> reportForm = ReportForm(e)
+            "report_sent" -> reportSent(e.text("error"))
             "account" -> {
                 val signedIn = e.optBoolean("signed_in")
                 val changed = accountKnown && signedIn != (account != null)

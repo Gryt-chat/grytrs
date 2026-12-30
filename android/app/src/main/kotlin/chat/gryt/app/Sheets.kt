@@ -65,6 +65,11 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.semantics.Role
+import org.json.JSONObject
 
 val Scrim = Color(0, 0, 0, 153)
 
@@ -91,7 +96,7 @@ fun ServerSwitcher(shell: Shell) {
             held = ((held ?: 1f) + dx / reach).coerceIn(0f, 1f)
         }
     }
-    BoxWithConstraints(Modifier.fillMaxSize().then(if (shell.switcherOpen) push else Modifier)) {
+    BoxWithConstraints(Modifier.fillMaxSize().behindLift(shell).then(if (shell.switcherOpen) push else Modifier)) {
         val width = maxWidth * DRAWER
         Box(
             Modifier.fillMaxSize().graphicsLayer { alpha = out.value }.background(Scrim)
@@ -109,7 +114,7 @@ fun ServerSwitcher(shell: Shell) {
             ) {
                 Txt("Your servers", c.text, 22.sp, Modifier.padding(start = space(2), end = space(2), bottom = space(3)), weight = FontWeight.W800)
                 for (server in shell.servers) {
-                    ServerRow(shell, server, server.host == shell.activeHost)
+                    ServerRow(shell, server) { shell.heldServer = HeldServer(server, it) }
                 }
             }
             Column(Modifier.padding(start = space(3), end = space(3), bottom = space(2))) {
@@ -130,59 +135,74 @@ fun ServerSwitcher(shell: Shell) {
     }
 }
 
-@OptIn(ExperimentalFoundationApi::class)
+class HeldServer(val server: JoinedServer, val bounds: Rect)
+
 @Composable
-private fun ServerRow(shell: Shell, server: JoinedServer, active: Boolean) {
+private fun ServerRow(shell: Shell, server: JoinedServer, hold: ((Rect) -> Unit)? = null) {
     val c = colors
-    val pick = {
-        shell.select(server.host)
-        shell.switcherOpen = false
-    }
+    val active = server.host == shell.activeHost
+    val bounds = remember { arrayOf(Rect.Zero) }
     Row(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(Radius.lg)).background(if (active) c.surfaceHover else Color.Transparent)
-            .combinedClickable(onLongClick = { serverMenu(shell, server) }, onClick = pick).padding(space(2)),
+        Modifier.fillMaxWidth().onGloballyPositioned { bounds[0] = it.boundsInRoot() }.clip(RoundedCornerShape(Radius.lg)).background(if (active) c.surfaceHover else Color.Transparent)
+            .then(if (hold != null) Modifier.onHold(server.host) { hold(bounds[0]) } else Modifier)
+            .clickable(role = Role.Button) {
+                shell.select(server.host)
+                shell.switcherOpen = false
+            }.padding(space(2)),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(space(3)),
     ) {
         ServerIcon(shell, server, 48.dp, if (active) Modifier.border(2.dp, c.text, RoundedCornerShape(Radius.md)) else Modifier)
         Column(Modifier.weight(1f)) {
-            Txt(server.name.ifEmpty { server.host }, c.text, 17.sp, weight = FontWeight.W700)
+            Txt(server.name.ifEmpty { server.host }, c.text, 17.sp, weight = FontWeight.W700, oneLine = true)
             Txt(server.host, c.muted, 14.sp, oneLine = true)
         }
         shell.connections[server.host]?.let { k ->
             UnreadPill(k.unread.values.sum() + k.threadUnreadIn.values.sum(), k.mentions.values.sum())
         }
-        Box(Modifier.size(32.dp).clip(CircleShape).clickable { serverMenu(shell, server) }, contentAlignment = Alignment.Center) {
-            IconView(Icon.DotsThreeVerticalBold, 20.dp, c.muted)
-        }
+    }
+}
+
+@Composable
+fun ServerHoldMenu(shell: Shell, held: HeldServer) {
+    HoldLift(held.bounds, serverActions(shell, held.server), { shell.heldServer = null }) {
+        Box(Modifier.background(colors.surface, RoundedCornerShape(Radius.lg))) { ServerRow(shell, held.server) }
     }
 }
 
 fun serverMenu(shell: Shell, server: JoinedServer) {
+    shell.sheet = Sheet(server.name.ifEmpty { server.host }, server.host, serverActions(shell, server).map { SheetOption(it.label, destructive = it.danger, run = it.run) })
+}
+
+// What you can do with a server, under its name and when you hold it in the list.
+private fun serverActions(shell: Shell, server: JoinedServer): List<Action> {
     val name = server.name.ifEmpty { server.host }
-    val switch = SheetOption("Switch to this server") {
-        shell.select(server.host)
-        shell.switcherOpen = false
-    }
-    val leave = SheetOption("Leave $name", destructive = true) {
-        shell.sheet = Sheet(
-            "Leave $name?",
-            "${server.host}\n\nIt goes off your list. You will need an invite to come back, unless the server lets anyone join.",
-            listOf(SheetOption("Leave", destructive = true) {
-                shell.leave(server.host)
-                shell.switcherOpen = false
-            }),
-        )
-    }
-    val read = shell.connections[server.host]?.takeIf { it.waiting > 0 }?.let { k -> SheetOption("Mark as read") { k.markRead() } }
-    val copy = SheetOption("Copy address") { shell.copyAddress(server.host) }
-    val pages = if (server.host == shell.activeHost) pagesFor(shell.connection?.rights.orEmpty()).map { it.second } else emptyList()
-    val settings = SheetOption("Server settings") { shell.openSettings() }.takeIf { pages.isNotEmpty() }
-    val open = shell.connections[server.host]?.overview?.takeIf { it.join == "open" }
-    val invite = if (AdminPage.Invites in pages) SheetOption("Invite people") { shell.openSettings(AdminPage.Invites) } else open?.let { SheetOption("Copy invite link") { shell.copyInvite(it.link) } }
-    val notify = SheetOption("Notifications") { pickServerLevel(shell, server) }
-    val create = SheetOption("Create channel") { shell.channelEditing = ChannelEditing() }.takeIf { server.host == shell.activeHost && shell.connection?.managesChannels == true }
-    shell.sheet = Sheet(name, server.host, listOfNotNull(switch.takeIf { server.host != shell.activeHost }, invite, copy, notify, read, create, settings, leave))
+    val connection = shell.connections[server.host]
+    val here = server.host == shell.activeHost
+    val pages = if (here) pagesFor(connection?.rights.orEmpty()).map { it.second } else emptyList()
+    val open = connection?.overview?.takeIf { it.join == "open" }
+    return listOfNotNull(
+        if (AdminPage.Invites in pages) Action("Invite people", Icon.UserPlusFill) { shell.openSettings(AdminPage.Invites) } else open?.let { Action("Copy invite link", Icon.LinkFill) { shell.copyInvite(it.link) } },
+        Action("Copy address", Icon.CopyFill) { shell.copyAddress(server.host) },
+        Action("Notifications", Icon.BellFill) { pickServerLevel(shell, server) },
+        connection?.let { k -> Action(if (k.hideMuted) "Show muted channels" else "Hide muted channels", Icon.BellSlashFill) { k.ask(JSONObject(mapOf("type" to "hide_muted", "on" to !k.hideMuted))) } },
+        connection?.takeIf { it.waiting > 0 }?.let { k -> Action("Mark as read", Icon.CheckCircleFill) { k.markRead() } },
+        if (here && connection?.managesChannels == true) Action("Create channel", Icon.HashBold) {
+            shell.switcherOpen = false
+            shell.channelEditing = ChannelEditing()
+        } else null,
+        if (pages.isNotEmpty()) Action("Server settings", Icon.GearSixFill) { shell.openSettings() } else null,
+        Action("Leave $name", Icon.DoorOpenFill, danger = true) {
+            shell.sheet = Sheet(
+                "Leave $name?",
+                "${server.host}\n\nIt goes off your list. You will need an invite to come back, unless the server lets anyone join.",
+                listOf(SheetOption("Leave", destructive = true) {
+                    shell.leave(server.host)
+                    shell.switcherOpen = false
+                }),
+            )
+        },
+    )
 }
 
 @Composable
