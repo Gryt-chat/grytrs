@@ -350,6 +350,8 @@ emulator when it's given one of each.
   `live` when it came as a push rather than in a catch-up.
   `dm_sent` carries the `content` and `at` too, so a message the outbox sends after the app started over can be kept.
   `dm_mode` (a `conversation_id` and the `peer`) answers whether that DM goes over `mls`, `sealed_v1` or is `refused`, and why.
+  `dm_codes` (a `peer`) answers with the comparison `code` and when it was compared. With the shown code as `match` and a
+  `name` it marks that key as compared, unless the key has changed since.
   When the server refuses this seed's DM key as `other_identity` (the account's key is another seed's), the session
   tries once more as the account. If that's refused too it says `mls_other_identity` with `registered`: a device that
   never registered here stays out of MLS until it's linked (sends fail as `other_identity`), one that did carries on.
