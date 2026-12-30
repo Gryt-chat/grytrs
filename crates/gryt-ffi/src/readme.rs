@@ -11,7 +11,7 @@ use crate::{message_json, push, Events, FileUrl};
 
 type Commands = UnboundedSender<Command>;
 
-pub const COMMANDS: &[&str] = &["readme_edit", "readme_save", "readme_cancel", "readme_agree", "readme_banner"];
+pub const COMMANDS: &[&str] = &["readme_edit", "readme_save", "readme_cancel", "readme_agree", "readme_banner", "readme_switch", "readme_apply_all"];
 pub const SCENE_URL: &str = "gryt-scene:/";
 
 fn send(commands: &Commands, event: &'static str, data: Value) {
@@ -147,14 +147,48 @@ pub fn view(st: &ServerState, url: FileUrl) -> Option<Value> {
                 "banner": on("pic").then(|| banner(st, book.banner_of(Some(p)), url)),
                 "by": on("by").then(|| changed_line(st, p)).flatten(),
                 "parts": message.map(|m| parts(st, m, p.is_rules(), url)).unwrap_or_default(),
-                "before": turn.and_then(|t| t.0).map(to), "after": turn.map(|t| to(t.1)), "last": i + 1 == book.pages.len(),
+                "before": turn.and_then(|t| t.0).map(to), "after": turn.map(|t| to(t.1)), "last": i + 1 == book.pages.len(), "settings": st.can("manage_channels").then(|| switches(book, Some(p), &name(&channel.name))),
             })
         })
         .collect();
     Some(json!({
         "type": "readme", "conversation_id": id, "front": book.has_front(), "may_edit": st.can("manage_channels"),
-        "banner": book.on(None, "cover").then(|| banner(st, book.banner.as_ref(), url)), "pages": pages,
+        "banner": book.on(None, "cover").then(|| banner(st, book.banner.as_ref(), url)), "pages": pages, "settings": st.can("manage_channels").then(|| switches(book, None, &name(&channel.name))),
     }))
+}
+
+// What the desktop has in its page settings, for this page and for all of them.
+fn switches(book: &Book, page: Option<&Page>, channel: &str) -> Value {
+    let one = |key: &str, label: &str, on: bool| json!({ "kind": "switch", "key": key, "label": label, "on": on });
+    let parts: Vec<Value> = match page {
+        Some(p) => p.is_rules().then(|| one("gate", "Agree before writing", p.gate)).into_iter().chain(core::PAGE_SWITCHES.map(|(k, l)| one(k, l, book.on(Some(p), k)))).collect(),
+        None => core::channel_switches().map(|(k, l)| one(k, l, book.on(None, k))).chain([crate::settings_form::note(&format!("Only in {channel}. Pages with their own choice keep it."))]).collect(),
+    };
+    crate::settings_form::section(if page.is_some() { "This page" } else { "All pages" }, parts)
+}
+
+fn set(st: &ServerState, commands: &Commands, command: &Value) -> Option<Value> {
+    let channel_id = st.open.clone()?;
+    let book = st.book(&channel_id)?;
+    let page = command["page_id"].as_str().and_then(|id| book.pages.iter().find(|p| p.id == id));
+    let mut change = match (command["type"].as_str(), command["key"].as_str(), page) {
+        (Some("readme_apply_all"), _, Some(p)) => json!({ "own": book.apply_to_all(p).0 }),
+        (_, Some("gate"), Some(p)) if p.is_rules() => json!({ "gate": { "pageId": p.id, "on": command["on"] == true } }),
+        (_, Some(key), Some(p)) if core::PAGE_SWITCHES.iter().any(|(k, _)| *k == key) => {
+            let mut own = p.own.clone();
+            own.insert(key.into(), command["on"] == true);
+            json!({ "own": { &p.id: own } })
+        }
+        (_, Some(key), None) if core::channel_switches().any(|(k, _)| k == key) => {
+            let mut defaults = book.defaults.clone();
+            defaults.insert(key.into(), command["on"] == true);
+            json!({ "defaults": defaults })
+        }
+        _ => return refused("That setting isn\u{2019}t on this page."),
+    };
+    change["channelId"] = json!(channel_id);
+    send(commands, ev::README_SET, change);
+    None
 }
 
 fn refused(message: &str) -> Option<Value> {
@@ -358,6 +392,7 @@ pub fn handle(st: &mut ServerState, commands: &Commands, upload: &Upload, events
     match command["type"].as_str() {
         Some("readme_edit") => edit(st, commands, text("page_id")),
         Some("readme_save") => save(st, commands, &text("title").unwrap_or_default(), &text("text").unwrap_or_default()),
+        Some("readme_switch" | "readme_apply_all") => set(st, commands, command),
         Some("readme_banner") => set_banner(st, commands, upload, events, command),
         Some("readme_agree") => {
             send(commands, ev::README_AGREE, json!({ "pageId": command["page_id"] }));
@@ -408,6 +443,24 @@ mod tests {
         assert_eq!((a["before"].clone(), a["after"].clone(), a["last"].clone()), (json!({ "title": "guide" }), json!({ "id": "b", "title": "Page b" }), json!(false)));
         assert_eq!((v["pages"][1]["after"].clone(), v["pages"][1]["parts"][0]["kind"].clone()), (json!({ "title": "guide" }), json!("files")));
         assert!(scene_png(v["banner"]["url"].as_str().unwrap()).is_some());
+    }
+
+    #[test]
+    fn a_switch_changes_one_page_or_every_page_that_has_no_choice_of_its_own() {
+        let (tx, mut rx) = unbounded_channel();
+        let mut st = state(vec![page("a", None), page("b", None)], &[]);
+        st.channels[0].readme.as_mut().unwrap().pages[0].own.insert("toc".into(), false);
+        let v = view(&st, &url).unwrap();
+        let on = |s: &Value, key: &str| s["parts"].as_array().unwrap().iter().find(|p| p["key"] == key).map(|p| p["on"] == true);
+        assert_eq!((on(&v["pages"][0]["settings"], "toc"), on(&v["pages"][1]["settings"], "toc"), on(&v["settings"], "cover")), (Some(false), Some(true), Some(true)));
+        let mut ask = |c: Value| {
+            let refused = set(&st, &tx, &c).is_some();
+            (refused, sent(&mut rx).pop().map(|(_, v)| v))
+        };
+        assert_eq!(ask(json!({ "type": "readme_switch", "page_id": "a", "key": "by", "on": false })).1.unwrap()["own"]["a"], json!({ "by": false, "toc": false }));
+        assert_eq!(ask(json!({ "type": "readme_switch", "key": "front", "on": false })).1.unwrap()["defaults"], json!({ "front": false }));
+        assert_eq!(ask(json!({ "type": "readme_apply_all", "page_id": "a" })).1.unwrap()["own"]["b"]["toc"], false);
+        assert_eq!(ask(json!({ "type": "readme_switch", "page_id": "a", "key": "gate", "on": true })), (true, None));
     }
 
     #[test]

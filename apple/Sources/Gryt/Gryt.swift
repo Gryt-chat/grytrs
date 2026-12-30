@@ -32,6 +32,8 @@ public enum Command: Encodable, Sendable {
     case readmeCancel
     case readmeAgree(pageId: String)
     case readmeBanner(pageId: String?, file: OutgoingFile?)
+    case readmeSwitch(pageId: String?, key: String, on: Bool)
+    case readmeApplyAll(pageId: String)
     case pin(conversationId: String, messageId: String, pinned: Bool)
     case pollVote(conversationId: String, messageId: String, choices: [Int])
     case react(conversationId: String, messageId: String, src: String, record: Bool)
@@ -331,6 +333,14 @@ public enum Command: Encodable, Sendable {
             try c.encode("readme_cancel", forKey: .type)
         case let .readmeAgree(pageId):
             try c.encode("readme_agree", forKey: .type)
+            try c.encode(pageId, forKey: .pageId)
+        case let .readmeSwitch(pageId, key, on):
+            try c.encode("readme_switch", forKey: .type)
+            try c.encodeIfPresent(pageId, forKey: .pageId)
+            try c.encode(key, forKey: .key)
+            try c.encode(on, forKey: .on)
+        case let .readmeApplyAll(pageId):
+            try c.encode("readme_apply_all", forKey: .type)
             try c.encode(pageId, forKey: .pageId)
         case let .readmeBanner(pageId, file):
             try file?.encode(to: encoder)
@@ -1266,12 +1276,14 @@ public struct ReadmeView: Decodable, Sendable, Equatable {
         public var before: Turn? = nil
         public var after: Turn? = nil
         public let last: Bool
+        public var settings: SettingsForm.Section? = nil
     }
     public let conversationId: String
     public let front: Bool
     public let mayEdit: Bool
     public var banner: Banner? = nil
     public let pages: [Page]
+    public var settings: SettingsForm.Section? = nil
 }
 
 // What happened to the page being edited. Which fields come depends on the kind.
