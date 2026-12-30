@@ -281,7 +281,6 @@ struct DmAction: Identifiable {
 struct DmHoldMenu: View {
     @Environment(Shell.self) private var shell
     @Environment(\.accessibilityReduceMotion) private var still
-    @Environment(\.colorScheme) private var scheme
     let held: DmHeld
     let connection: ServerConnection
     let actions: [DmAction]
@@ -314,7 +313,7 @@ struct DmHoldMenu: View {
             let place = held.frame.offsetBy(dx: 0, dy: -origin)
             let spot = Self.spot(message: place, bar: bar, menu: menu, inside: 8 ... max(geo.size.height - 8, 9))
             ZStack(alignment: .topLeading) {
-                Rectangle().fill(.regularMaterial).overlay(scheme == .dark ? Color.black.opacity(0.45) : .clear).ignoresSafeArea().onTapGesture(perform: close).accessibilityLabel("Close").accessibilityAddTraits(.isButton)
+                HoldCover(close: close)
                 VStack(alignment: right ? .trailing : .leading, spacing: Self.gap) {
                     if let react {
                         emoji(react).scaleEffect(up || still ? 1 : 0.7, anchor: right ? .bottomTrailing : .bottomLeading)
@@ -358,6 +357,43 @@ struct DmHoldMenu: View {
     private var list: some View {
         let date = MessageTimes.date(held.message.createdAt)
         return HoldList(title: "\(MessageTimes.dayLabel(date)) \(MessageTimes.time(date))", actions: actions, close: close)
+    }
+}
+
+// What you hold lifts out of a blurred screen, with what you can do under it.
+struct HoldLift<Held: View>: View {
+    @Environment(\.accessibilityReduceMotion) private var still
+    let frame: CGRect
+    let actions: [DmAction]
+    let close: () -> Void
+    @ViewBuilder let held: Held
+    @State private var up = false
+
+    var body: some View {
+        GeometryReader { geo in
+            let place = frame.offsetBy(dx: 0, dy: -geo.frame(in: .global).minY)
+            let spot = DmHoldMenu.spot(message: place, bar: 0, menu: CGFloat(actions.count) * DmHoldMenu.row + 16, inside: 8 ... max(geo.size.height - 8, 9))
+            ZStack(alignment: .topLeading) {
+                HoldCover(close: close)
+                held.frame(width: frame.width, height: frame.height).allowsHitTesting(false)
+                    .offset(x: place.minX, y: spot.top)
+                HoldList(width: 240, actions: actions, close: close)
+                    .scaleEffect(up || still ? 1 : 0.7, anchor: .topLeading)
+                    .offset(x: max(place.minX, 14), y: spot.top + frame.height + DmHoldMenu.gap)
+            }
+        }
+        .opacity(up ? 1 : 0)
+        .onAppear { withAnimation(.spring(response: 0.3, dampingFraction: 0.78)) { up = true } }
+        .accessibilityAddTraits(.isModal)
+    }
+}
+
+private struct HoldCover: View {
+    @Environment(\.colorScheme) private var scheme
+    let close: () -> Void
+
+    var body: some View {
+        Rectangle().fill(.regularMaterial).overlay(scheme == .dark ? Color.black.opacity(0.45) : .clear).ignoresSafeArea().onTapGesture(perform: close).accessibilityLabel("Close").accessibilityAddTraits(.isButton)
     }
 }
 

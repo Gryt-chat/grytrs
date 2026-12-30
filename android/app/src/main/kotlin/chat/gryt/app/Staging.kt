@@ -36,6 +36,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 import java.util.UUID
@@ -70,7 +71,9 @@ fun stage(context: Context, uri: Uri, photo: Boolean = false): StagedFile? = run
         if (bounds.outWidth > 0) {
             json.put("width", if (turned) bounds.outHeight else bounds.outWidth).put("height", if (turned) bounds.outWidth else bounds.outHeight)
             val sample = Integer.highestOneBit(maxOf(1, minOf(bounds.outWidth, bounds.outHeight) / 168))
-            preview = BitmapFactory.decodeFile(file.path, BitmapFactory.Options().apply { inSampleSize = sample })?.asImageBitmap()
+            val small = BitmapFactory.decodeFile(file.path, BitmapFactory.Options().apply { inSampleSize = sample })
+            small?.let { json.put("colours", sixColours(upright(it, ExifInterface(file.path).getAttributeInt(ExifInterface.TAG_ORIENTATION, 1)))) }
+            preview = small?.asImageBitmap()
         }
     } else if (mime.startsWith("video/")) {
         val r = MediaMetadataRetriever()
@@ -82,6 +85,16 @@ fun stage(context: Context, uri: Uri, photo: Boolean = false): StagedFile? = run
     }
     StagedFile(file.name, json, preview)
 }.getOrNull()
+
+// What others see while the picture is on its way: three by two of it, or two by three when it's tall.
+fun sixColours(b: Bitmap): JSONArray {
+    val (cols, rows) = if (b.width >= b.height) 3 to 2 else 2 to 3
+    return JSONArray((0 until cols * rows).map { i ->
+        val (w, h) = maxOf(1, b.width / cols) to maxOf(1, b.height / rows)
+        val part = IntArray(w * h).also { b.getPixels(it, 0, w, i % cols * w, i / cols * h, w, h) }.filter { it ushr 24 > 31 }
+        if (part.isEmpty()) JSONObject.NULL else "#%02x%02x%02x".format(part.sumOf { it shr 16 and 255 } / part.size, part.sumOf { it shr 8 and 255 } / part.size, part.sumOf { it and 255 } / part.size)
+    })
+}
 
 // BitmapFactory ignores the EXIF orientation, so a phone photo would draw on its side.
 fun decodeUpright(bytes: ByteArray, side: Int = 0): Bitmap? {

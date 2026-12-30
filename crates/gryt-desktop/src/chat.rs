@@ -1394,7 +1394,8 @@ fn reaction_face_on(src: &str, size: f32, base: &str, cx: &mut gpui::App) -> Opt
 }
 
 pub(crate) fn loading_emoji(size: f32) -> AnyElement {
-    div().flex_none().size(px(size)).into_any_element()
+    // A wash, not a solid neutral: themes recolour NEUTRAL_4, and the picker filled with brown dots.
+    div().flex_none().size(px(size)).rounded_full().bg(rgba(t::NEUTRAL_A4)).into_any_element()
 }
 
 pub(crate) fn missing_emoji(name: &str, size: f32, cx: &mut gpui::App) -> AnyElement {
