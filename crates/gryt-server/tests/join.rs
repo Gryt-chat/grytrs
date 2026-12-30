@@ -110,9 +110,10 @@ async fn the_first_person_owns_the_server_and_the_next_needs_an_invite() {
     let keys: Vec<&str> = joined.as_object().unwrap().keys().map(String::as_str).collect();
     assert_eq!(keys, ["accessToken", "fileToken", "fileKey", "refreshToken", "nickname", "avatarFileId", "avatarWorn", "cardStyle", "bio", "pronouns", "statusLine", "isOwner", "setupRequired"]);
     let after = until(&mut ws, "chat:new").await;
-    assert_eq!(names(&after), ["server:setup_required", "server:details", "server:info", "server:clients", "members:list", "chat:new"]);
-    assert_eq!(after[5].1["sender_server_id"], "system");
-    let list = after[4].1.as_array().unwrap();
+    assert_eq!(names(&after), ["server:setup_required", "server:details", "browser:backgrounds", "server:info", "server:clients", "members:list", "chat:new"]);
+    assert_eq!(after[2].1, json!([]));
+    assert_eq!(after[6].1["sender_server_id"], "system");
+    let list = after[5].1.as_array().unwrap();
     assert_eq!((list.len(), &list[0]["nickname"], &list[0]["role"], &list[0]["status"]), (1, &json!("Kari"), &json!("owner"), &json!("online")));
     let access = gryt_server::auth::tokens::verify_access_token(joined["accessToken"].as_str().unwrap(), "s", now_s(), false);
     assert_eq!(access.unwrap().server_host, addr);
@@ -171,8 +172,8 @@ async fn a_saved_token_restores_the_session_and_info_shows_the_version() {
     assert_eq!(key["user"], joined["fileKey"]["user"]);
     let mut after = until(&mut other, "server:info").await;
     after.retain(|(e, _)| e != "server:clients");
-    assert_eq!(names(&after), ["server:details", "server:info"]);
-    assert_eq!(after[1].1["version"], "9.9.9");
+    assert_eq!(names(&after), ["server:details", "browser:backgrounds", "server:info"]);
+    assert_eq!(after[2].1["version"], "9.9.9");
     assert_eq!(after[0].1["server_info"]["engine"], "rust");
     let (event, both) = until(&mut ws, "server:clients").await.pop().unwrap();
     assert_eq!((event.as_str(), both.as_object().unwrap().len()), ("server:clients", 2));
@@ -265,6 +266,7 @@ async fn details_seed_the_sidebar_and_a_paused_plan_keeps_only_the_owner() {
     until(&mut ws, "chat:new").await;
     let (event, d) = emit(&mut ws, "server:details", json!(null)).await;
     assert_eq!(event, "server:details");
+    assert_eq!(emit_reply(&mut ws).await.0, "browser:backgrounds");
     let ids: Vec<&str> = d["channels"].as_array().unwrap().iter().map(|c| c["id"].as_str().unwrap()).collect();
     assert_eq!(ids, ["general", "random", "voice"]);
     assert_eq!(d["sidebar_items"][0], json!({ "id": "sb_ch_general", "kind": "channel", "position": 10, "channelId": "general" }));
