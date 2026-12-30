@@ -4,6 +4,7 @@ use std::sync::mpsc::{Sender, channel};
 use std::time::Duration;
 
 use base64::Engine as _;
+use gryt_core::browser_icons::MAX_ICON;
 use futures_util::{SinkExt, StreamExt};
 use serde_json::{Value, json};
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
@@ -37,6 +38,28 @@ const LISTEN: &str = r#"(() => {
     },
     error: (e) => grytSound('! ' + e),
   });
+  const icons = new Map();
+  const icon = async (url) => {
+    const answer = await fetch(chrome.runtime.getURL('/_favicon/?size=32&pageUrl=' + encodeURIComponent(url)));
+    return btoa(String.fromCharCode(...new Uint8Array(await answer.arrayBuffer())));
+  };
+  const none = icon('https://nothing.invalid/');
+  let told = '';
+  setInterval(async () => {
+    const [tabs, targets] = [await chrome.tabs.query({}), await chrome.debugger.getTargets()];
+    const looks = [];
+    for (const { id, tabId, type } of targets) {
+      const tab = tabs.find((t) => t.id === tabId);
+      if (type !== 'page' || !tab?.url) continue;
+      const from = tab.favIconUrl ? new URL(tab.url).origin + ' ' + tab.favIconUrl : '';
+      if (icons.get(id)?.from !== from) {
+        const png = from ? await icon(tab.url) : '';
+        icons.set(id, png === await none ? { png: '' } : { from, png });
+      }
+      looks.push({ target: id, playing: !!tab.audible, icon: icons.get(id).png });
+    }
+    if (told !== (told = JSON.stringify(looks))) grytTabs(told);
+  }, 500);
   let shape = '';
   const reader = new MediaStreamTrackProcessor({ track: mix.stream.getAudioTracks()[0] }).readable.getReader();
   (async () => {
@@ -52,6 +75,16 @@ const LISTEN: &str = r#"(() => {
     }
   })().catch((e) => grytSound('! ' + e));
 })()"#;
+
+// What a tab shows besides its page: its site's icon as a PNG, and whether it makes a sound.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Look {
+    pub target: String,
+    pub icon: Vec<u8>,
+    pub playing: bool,
+}
+
+pub type Looks = std::sync::Arc<std::sync::Mutex<Vec<Look>>>;
 
 pub struct Added {
     pub target: String,
@@ -72,14 +105,14 @@ pub fn install(dir: &Path) -> Result<Vec<String>, String> {
     Ok(vec![format!("--load-extension={dir}"), format!("--disable-extensions-except={dir}"), format!("--allowlisted-extension-id={EXTENSION}")])
 }
 
-pub fn start(browser: String, mut packet: impl FnMut(u16, Vec<u8>) + Send + 'static) -> Result<UnboundedSender<Added>, String> {
+pub fn start(browser: String, looks: Looks, mut packet: impl FnMut(u16, Vec<u8>) + Send + 'static) -> Result<UnboundedSender<Added>, String> {
     let (ready_in, ready) = channel();
     let (add, adds) = unbounded_channel();
     std::thread::Builder::new()
         .name("browser-sound".into())
         .spawn(move || {
             let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().expect("runtime");
-            if let Err(e) = rt.block_on(listen(&browser, &ready_in, adds, &mut packet)) {
+            if let Err(e) = rt.block_on(listen(&browser, &ready_in, adds, &looks, &mut packet)) {
                 eprintln!("browser  sound: {e}");
                 let _ = ready_in.send(Err(e));
             }
@@ -92,6 +125,7 @@ pub fn start(browser: String, mut packet: impl FnMut(u16, Vec<u8>) + Send + 'sta
 enum Heard {
     Answer(u64, Result<(), String>),
     Packet(Vec<u8>),
+    Tabs(Vec<Look>),
     Failed(String),
 }
 
@@ -100,14 +134,23 @@ fn hear(v: &Value) -> Option<Heard> {
         let failed = v["error"]["message"].as_str().or_else(|| v["result"]["exceptionDetails"].is_object().then(|| v["result"]["result"]["description"].as_str().unwrap_or("the sound page failed")));
         return Some(Heard::Answer(id, failed.map_or(Ok(()), |e| Err(e.lines().next().unwrap_or_default().into()))));
     }
-    if v["method"] != "Runtime.bindingCalled" || v["params"]["name"] != "grytSound" {
+    let payload = v["params"]["payload"].as_str().filter(|_| v["method"] == "Runtime.bindingCalled")?;
+    if v["params"]["name"] == "grytTabs" {
+        return looks_in(payload).map(Heard::Tabs);
+    }
+    if v["params"]["name"] != "grytSound" {
         return None;
     }
-    let payload = v["params"]["payload"].as_str()?;
     match payload.strip_prefix("! ") {
         Some(e) => Some(Heard::Failed(e.into())),
         None => base64::engine::general_purpose::STANDARD.decode(payload).ok().map(Heard::Packet),
     }
+}
+
+fn looks_in(text: &str) -> Option<Vec<Look>> {
+    let all: Vec<Value> = serde_json::from_str(text).ok()?;
+    let icon = |v: &Value| base64::engine::general_purpose::STANDARD.decode(v.as_str().unwrap_or_default()).ok().filter(|i| i.len() <= MAX_ICON).unwrap_or_default();
+    Some(all.iter().map(|v| Look { target: v["target"].as_str().unwrap_or_default().into(), icon: icon(&v["icon"]), playing: v["playing"] == true }).collect())
 }
 
 type Socket = tokio_tungstenite::WebSocketStream<tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>>;
@@ -165,6 +208,7 @@ async fn begin(socket: &str, made: &mut Option<Value>) -> Result<(Socket, String
         (7, "Emulation.setFocusEmulationEnabled", json!({ "enabled": true })),
         (8, "Runtime.enable", json!({})),
         (9, "Runtime.addBinding", json!({ "name": "grytSound" })),
+        (11, "Runtime.addBinding", json!({ "name": "grytTabs" })),
         (READY_ID, "Runtime.evaluate", evaluate(LISTEN)),
     ] {
         tell(&mut ws, id, Some(&session), method, params).await?;
@@ -175,7 +219,7 @@ async fn begin(socket: &str, made: &mut Option<Value>) -> Result<(Socket, String
     }
 }
 
-async fn listen(socket: &str, ready: &Sender<Result<(), String>>, mut adds: UnboundedReceiver<Added>, packet: &mut impl FnMut(u16, Vec<u8>)) -> Result<(), String> {
+async fn listen(socket: &str, ready: &Sender<Result<(), String>>, mut adds: UnboundedReceiver<Added>, looks: &Looks, packet: &mut impl FnMut(u16, Vec<u8>)) -> Result<(), String> {
     let (mut made, mut begun) = (None, None);
     for within in TRIES {
         match tokio::time::timeout(within, begin(socket, &mut made)).await {
@@ -190,7 +234,7 @@ async fn listen(socket: &str, ready: &Sender<Result<(), String>>, mut adds: Unbo
     let (mut ws, session) = begun.ok_or("the browser never handed over its sound")?;
     println!("browser  sound goes to the call only");
     let _ = ready.send(Ok(()));
-    let (mut seq, mut id, mut waiting) = (0u16, READY_ID, HashMap::new());
+    let (mut seq, mut id, mut waiting) = (0u16, READY_ID + 1, HashMap::new());
     loop {
         let m = tokio::select! {
             Some(added) = adds.recv() => {
@@ -214,6 +258,7 @@ async fn listen(socket: &str, ready: &Sender<Result<(), String>>, mut adds: Unbo
                 packet(seq, opus);
                 seq = seq.wrapping_add(1);
             }
+            Some(Heard::Tabs(now)) => *looks.lock().unwrap() = now,
             Some(Heard::Failed(e)) => return Err(e),
             None => {}
         }
@@ -230,6 +275,10 @@ mod tests {
         assert_eq!(called("grytSound", "/AEC"), Some(Heard::Packet(vec![0xfc, 1, 2])));
         assert_eq!(called("grytSound", "! the sound ended"), Some(Heard::Failed("the sound ended".into())));
         assert_eq!((called("other", "/AEC"), called("grytSound", "%")), (None, None));
+        let look = |icon: &[u8], playing| Look { target: "t".into(), icon: icon.into(), playing };
+        assert_eq!(called("grytTabs", r#"[{"target":"t","icon":"/AEC","playing":true}]"#), Some(Heard::Tabs(vec![look(&[0xfc, 1, 2], true)])));
+        let big = base64::engine::general_purpose::STANDARD.encode(vec![1; MAX_ICON + 1]);
+        assert_eq!(called("grytTabs", &json!([{ "target": "t", "icon": big }]).to_string()), Some(Heard::Tabs(vec![look(&[], false)])));
     }
 
     #[test]
