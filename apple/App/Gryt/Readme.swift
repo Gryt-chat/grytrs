@@ -76,7 +76,7 @@ struct ReadmeScreen: View {
         .fullScreenCover(item: Binding { connection.readmeEdit } set: { if $0 == nil { connection.readmeEdit = nil } }) { _ in
             ReadmeEditor(connection: connection, conversationId: channel.id)
         }
-        .onChange(of: connection.readmePage) { _, id in
+        .onChange(of: connection.readmePage, initial: true) { _, id in
             guard let id else { return }
             (picked, connection.readmePage) = (id, nil)
         }
@@ -133,6 +133,7 @@ struct ReadmeTools: View {
     let go: (String?) -> Void
     @State private var picking = false
     @State private var settings = false
+    @State private var deleting = false
     @State private var photo: PhotosPickerItem?
 
     var body: some View {
@@ -145,13 +146,26 @@ struct ReadmeTools: View {
                     if book.mayEdit {
                         Button("New page") { connection.editPage(nil) }
                         Button("Page settings") { settings = true }
+                        if let page, let at = book.pages.firstIndex(where: { $0.id == page.id }) {
+                            if at > 0 { Button(tr("Move up")) { connection.ask(.readmeMove(pageId: page.id, up: true)) } }
+                            if at + 1 < book.pages.count { Button(tr("Move down")) { connection.ask(.readmeMove(pageId: page.id, up: false)) } }
+                        }
                         Button("Change the banner") { picking = true }
                         if (page == nil ? book.banner : page?.banner) != nil { Button("Remove the banner", role: .destructive) { connection.ask(.readmeBanner(pageId: page?.id, file: nil)) } }
+                        if page != nil { Button("Delete the page", role: .destructive) { deleting = true } }
                     }
                 } label: { IconView(.dotsThreeVerticalBold, size: 20).frame(width: 40, height: 40).glass(in: Circle()) }
                     .buttonStyle(PressScale()).accessibilityLabel("Pages and banner")
             }
         }
+        .alert("Delete “\(page?.title ?? "")”?", isPresented: $deleting) {
+            Button("Delete the page", role: .destructive) {
+                guard let page else { return }
+                connection.ask(.readmeDelete(pageId: page.id))
+                go(nil)
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: { Text("What it says goes with it. This can’t be undone.") }
         .sheet(isPresented: $settings) { ReadmeSettings(connection: connection, book: book, page: page).presentationDetents([.medium, .large]).presentationDragIndicator(.visible).presentationBackground(Theme.bg) }
         .photosPicker(isPresented: $picking, selection: $photo, matching: .images)
         .onChange(of: photo) { _, item in

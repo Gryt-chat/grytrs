@@ -307,6 +307,8 @@ class ServerConnection(val server: JoinedServer, private val scope: CoroutineSco
     var storageSummary by mutableStateOf<JSONObject?>(null)
     var overview by mutableStateOf<ServerOverview?>(null)
     var settingsForms by mutableStateOf(emptyList<JSONObject>())
+    // The channel and page with the rules to agree to before writing anywhere.
+    var agreeFirst by mutableStateOf<Pair<String, String>?>(null)
     val settingsPages = mutableStateMapOf<String, JSONObject>()
     var inviteList by mutableStateOf<InviteList?>(null)
     var refusals by mutableStateOf(0)
@@ -914,6 +916,7 @@ class ServerConnection(val server: JoinedServer, private val scope: CoroutineSco
             "chat_error" -> event.text("message")?.let(onToast)
             "rights" -> {
                 settingsForms = event.optJSONArray("forms")?.objects().orEmpty()
+                agreeFirst = event.optJSONObject("agree_first")?.let { it.getString("channel_id") to it.getString("page_id") }
                 canManageEmoji = event.optBoolean("owner") || "manage_emojis" in event.strings("permissions")
                 if (!canManageEmoji) emojiJobs = emptyList()
                 canManageRoles = event.optBoolean("owner") || "manage_roles" in event.strings("permissions")

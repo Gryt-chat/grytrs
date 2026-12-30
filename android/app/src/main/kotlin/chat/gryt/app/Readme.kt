@@ -57,6 +57,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import chat.gryt.core.tr
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -219,8 +220,13 @@ private fun ReadmeTools(shell: Shell, connection: ServerConnection, book: Readme
     val change = if (!book.mayEdit || book.pages.isEmpty()) emptyList() else listOfNotNull(
         SheetOption("New page") { connection.editPage(null) },
         SheetOption("Page settings") { settings = true },
+        SheetOption(tr("Move up")) { connection.readme("readme_move", "page_id" to page?.id, "up" to true) }.takeIf { page != null && book.pages.first().id != page.id },
+        SheetOption(tr("Move down")) { connection.readme("readme_move", "page_id" to page?.id, "up" to false) }.takeIf { page != null && book.pages.last().id != page.id },
         SheetOption("Change the banner") { photo.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
         SheetOption("Remove the banner", destructive = true) { connection.readme("readme_banner", "page_id" to page?.id) }.takeIf { (if (page == null) book.banner else page.banner) != null },
+        SheetOption("Delete the page", destructive = true) {
+            shell.sheet = Sheet("Delete “${page?.title}”?", "What it says goes with it. This can’t be undone.", listOf(SheetOption("Delete the page", destructive = true) { connection.readme("readme_delete", "page_id" to page?.id); go(null) }))
+        }.takeIf { page != null },
     )
     if (list.isNotEmpty() || change.isNotEmpty()) RoundButton(Icon.DotsThreeVerticalBold, "Pages and banner") { shell.sheet = Sheet(page?.title ?: "Pages", null, list + change) }
 }

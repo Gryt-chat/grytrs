@@ -134,6 +134,19 @@ fun ChannelBadges(badges: List<ChannelBadge>) {
 
 // What stands in the message box's place for somebody who can't post here.
 @Composable
+fun AgreeFirstLine(shell: Shell, connection: ServerConnection, gate: Pair<String, String>, beside: Boolean) = Row(
+    Modifier.fillMaxWidth().background(colors.bg).padding(WindowInsets.navigationBars.asPaddingValues()).padding(space(3)).padding(bottom = if (beside) Bar.space() else 0.dp),
+    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(space(3)),
+) {
+    IconView(Icon.ListChecksFill, 20.dp, colors.accentText)
+    Txt("Agree to the rules to write here.", colors.text, 15.sp, Modifier.weight(1f), weight = FontWeight.W600)
+    GrytButton("Read the rules", size = ButtonSize.Small) {
+        connection.readmePage = gate.second
+        shell.channelId = gate.first
+    }
+}
+
+@Composable
 fun ReadOnlyLine(beside: Boolean) = Txt(
     "You can read here, but not post.", colors.muted, 15.sp,
     Modifier.fillMaxWidth().background(colors.bg).padding(WindowInsets.navigationBars.asPaddingValues()).padding(space(3)).padding(bottom = if (beside) Bar.space() else 0.dp).wrapContentWidth(), align = TextAlign.Center,

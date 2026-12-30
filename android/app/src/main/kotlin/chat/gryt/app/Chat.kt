@@ -116,7 +116,9 @@ fun ChannelScreen(shell: Shell, connection: ServerConnection, channel: Channel) 
         ChannelHeader(shell, connection, channel, beside, poster.takeIf { !posterSeen })
         OverComposer(Modifier.weight(1f).fillMaxWidth(), {
             TypingLine(connection.typingLine?.takeIf { it.first == channel.id }?.second)
-            if (connection.canWrite(channel, channel.id)) Composer(shell, connection, channel, beside) else ReadOnlyLine(beside)
+            val gate = connection.agreeFirst
+            if (gate != null) AgreeFirstLine(shell, connection, gate, beside)
+            else if (connection.canWrite(channel, channel.id)) Composer(shell, connection, channel, beside) else ReadOnlyLine(beside)
         }) { below ->
             val messages = connection.messages[channel.id]?.let { remember(it, connection.blocked) { connection.unblocked(it) } }
             val start: @Composable () -> Unit = {

@@ -43,6 +43,25 @@ struct ChannelBadges: View {
 }
 
 // What stands in the message box's place for somebody who can't post here.
+struct AgreeFirstLine: View {
+    @Environment(Shell.self) private var shell
+    @Environment(\.twoPane) private var twoPane
+    let connection: ServerConnection
+    let gate: AgreeFirst
+
+    var body: some View {
+        HStack(spacing: 12) {
+            IconView(.listChecksFill, size: 20, color: Theme.accent)
+            Text("Agree to the rules to write here.").font(Theme.font(15, 600)).foregroundStyle(Theme.text).frame(maxWidth: .infinity, alignment: .leading)
+            GrytButton(title: "Read the rules", size: .small) {
+                connection.readmePage = gate.pageId
+                shell.open(connection.server.host, gate.channelId, at: nil, channel: true)
+            }
+        }
+        .padding(12).padding(.bottom, twoPane ? TabBar.space : 0).background(Theme.bg.ignoresSafeArea(edges: .bottom))
+    }
+}
+
 struct ReadOnlyLine: View {
     @Environment(\.twoPane) private var twoPane
 
