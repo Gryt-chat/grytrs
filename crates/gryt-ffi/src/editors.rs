@@ -230,7 +230,7 @@ fn save_look(l: &Look) -> Command {
 // A picture or video that's on the server now.
 pub fn with_media(st: &ServerState, d: &mut Drafts, id: &str, file: &str, video: bool) -> Result<Answer, &'static str> {
     let l = d.look.as_mut().filter(|l| l.channel == id).ok_or(GONE)?;
-    (l.poster, l.picture) = (Some(cp::with_media(l.poster.as_ref(), file, video)), false);
+    (l.poster, l.picture) = (Some(cp::with_media(l.poster.as_ref(), file, video, &[])), false);
     Ok(Answer { page: look_page(st, l)?, send: Some(save_look(l)) })
 }
 

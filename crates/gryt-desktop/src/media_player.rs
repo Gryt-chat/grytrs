@@ -41,6 +41,53 @@ struct Media {
     level_over: u8,
     vol_hot: Hot,
     still: Option<std::sync::Arc<gpui::RenderImage>>,
+    frames: u32,
+}
+
+// One frame per looping video, kept after its player closes, so it reopens on a picture rather than nothing.
+thread_local!(static STILLS: RefCell<Vec<(String, std::sync::Arc<gpui::RenderImage>)>> = Default::default());
+
+pub fn still(url: &str) -> Option<std::sync::Arc<gpui::RenderImage>> {
+    STILLS.with_borrow(|s| s.iter().find(|(u, _)| u == url).map(|(_, i)| i.clone()))
+}
+
+thread_local!(static CUT: RefCell<Vec<(String, std::sync::Arc<gpui::RenderImage>)>> = Default::default());
+
+// Cover doesn't clip, so the still is cut to the box's shape first, as each frame is.
+pub fn still_for(url: &str, aspect: f32) -> Option<std::sync::Arc<gpui::RenderImage>> {
+    let key = format!("{url}:{aspect:.2}");
+    if let Some(cut) = CUT.with_borrow(|c| c.iter().find(|(k, _)| *k == key).map(|(_, i)| i.clone())) {
+        return Some(cut);
+    }
+    let whole = still(url)?;
+    let s = whole.size(0);
+    let (w, h, bgra) = masked(s.width.0 as u32, s.height.0 as u32, whole.as_bytes(0)?.to_vec(), aspect, "none");
+    let cut = std::sync::Arc::new(gpui::RenderImage::new(vec![image::Frame::new(image::RgbaImage::from_raw(w, h, bgra)?)]));
+    CUT.with_borrow_mut(|c| {
+        if c.len() >= 8 {
+            RETIRED.with_borrow_mut(|r| r.push(c.remove(0).1));
+        }
+        c.push((key, cut.clone()));
+    });
+    Some(cut)
+}
+
+// The first frame that isn't near black, since clips often open on a fade; any frame after three seconds.
+fn keep_still(url: &str, w: u32, h: u32, bgra: &[u8], frames: u32) {
+    if still(url).is_some() {
+        return;
+    }
+    let sampled: Vec<u32> = bgra.chunks_exact(4).step_by(97).map(|p| (u32::from(p[0]) + 3 * u32::from(p[1]) + 2 * u32::from(p[2])) / 6).collect();
+    if frames < 180 && sampled.iter().sum::<u32>() < 24 * sampled.len().max(1) as u32 {
+        return;
+    }
+    let Some(b) = image::RgbaImage::from_raw(w, h, bgra.to_vec()) else { return };
+    STILLS.with_borrow_mut(|s| {
+        if s.len() >= 16 {
+            RETIRED.with_borrow_mut(|r| r.push(s.remove(0).1));
+        }
+        s.push((url.to_string(), std::sync::Arc::new(gpui::RenderImage::new(vec![image::Frame::new(b)]))));
+    });
 }
 
 thread_local!(static MEDIA: RefCell<HashMap<String, Media>> = Default::default());
@@ -147,8 +194,12 @@ fn looping_with(url: &str, poster: Option<std::sync::Arc<gpui::Image>>, mask: Op
             }
         }
         let p = m.player.as_ref()?;
-        let image = p
-            .frame_bgra()
+        let got = p.frame_bgra();
+        if let Some((w, h, bgra)) = &got {
+            m.frames = m.frames.saturating_add(1);
+            keep_still(url, *w, *h, bgra, m.frames);
+        }
+        let image = got
             .map(|(w, h, bgra)| match mask {
                 Some((aspect, fade)) => masked(w, h, bgra, aspect, fade),
                 None => (w, h, bgra),
@@ -162,7 +213,10 @@ fn looping_with(url: &str, poster: Option<std::sync::Arc<gpui::Image>>, mask: Op
     match (frame, poster) {
         (Some(f), _) => shape(gpui::img(gpui::ImageSource::Render(f))).object_fit(gpui::ObjectFit::Cover).size_full().into_any_element(),
         (None, Some(image)) => shape(gpui::img(image)).object_fit(gpui::ObjectFit::Cover).size_full().into_any_element(),
-        (None, None) => div().size_full().into_any_element(),
+        (None, None) => match mask.map_or_else(|| still(url), |(aspect, _)| still_for(url, aspect)) {
+            Some(f) => shape(gpui::img(gpui::ImageSource::Render(f))).object_fit(gpui::ObjectFit::Cover).size_full().into_any_element(),
+            None => div().size_full().into_any_element(),
+        },
     }
 }
 
