@@ -168,6 +168,7 @@ pub enum Event {
     Framing { client_id: String, x: f64, y: f64 },
     Browser(crate::channel_browser::ChannelBrowser),
     BrowserError(String),
+    BrowserBackgrounds(Vec<crate::browser_backgrounds::Background>),
     // For the browser itself: the channel to be in, or none.
     BrowserRoom(Option<crate::channel_browser::HostRoom>),
     OwnClient(crate::protocol::PublicClient),
@@ -439,6 +440,7 @@ pub enum Command {
     LetIntoBrowser { user: String, on: bool },
     CloseBrowser,
     BrowserHere { on: bool, listening: bool },
+    RemoveBrowserBackgrounds(Vec<String>),
     Kick { target_server_user_id: String, reason: Option<String> },
     SidebarReorder(Vec<Value>),
     SidebarItemDelete { item_id: String },
@@ -963,6 +965,7 @@ impl Session {
             Command::LetIntoBrowser { user, on } => self.emit("browser:let", json!({ "userId": user, "on": on })),
             Command::CloseBrowser => self.emit("browser:close", json!({})),
             Command::BrowserHere { on, listening } => self.emit("browser:here", json!({ "in": on, "listening": listening })),
+            Command::RemoveBrowserBackgrounds(ids) => self.emit("browser:backgrounds:remove", json!({ "ids": ids })),
             Command::Framing { x, y } => self.emit("voice:framing:set", json!({ "x": x, "y": y })),
             Command::DisconnectFromVoice { target_server_user_id } => {
                 self.emit("voice:disconnect:user", json!({ "targetServerUserId": target_server_user_id }))
@@ -2310,6 +2313,7 @@ impl Session {
             }
             "browser:state" => vec![Action::Event(Event::Browser(crate::channel_browser::ChannelBrowser::parse(&first)))],
             "browser:room" => vec![Action::Event(Event::BrowserRoom(crate::channel_browser::HostRoom::parse(&first)))],
+            "browser:backgrounds" => vec![Action::Event(Event::BrowserBackgrounds(crate::browser_backgrounds::parse(&first)))],
             "browser:error" => first["message"].as_str().map(|m| Action::Event(Event::BrowserError(m.into()))).into_iter().collect(),
             events::VOICE_FRAMING => {
                 let n = |k: &str| first.get(k).and_then(Value::as_f64).filter(|v| v.is_finite());

@@ -678,3 +678,13 @@ CREATE TABLE message_requests (
       sent_at TEXT,
       PRIMARY KEY (from_gryt_user_id, to_gryt_user_id)
     );
+
+CREATE TABLE browser_backgrounds (
+      id TEXT PRIMARY KEY,
+      file_id TEXT NOT NULL,
+      name TEXT NOT NULL,
+      grp TEXT NOT NULL DEFAULT '',
+      added_by TEXT,
+      added_at TEXT NOT NULL,
+      position INTEGER NOT NULL
+    );
