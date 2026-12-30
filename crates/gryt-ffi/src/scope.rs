@@ -1,3 +1,4 @@
+use gryt_core::trn;
 use gryt_core::lang::tr;
 use gryt_core::trf;
 use gryt_core::permission_labels::label_for;
@@ -10,10 +11,6 @@ use tokio::sync::mpsc::UnboundedSender;
 
 pub const COMMANDS: &[&str] = &["scope_open", "scope_choose", "scope_role", "scope_cell", "scope_save", "scope_follow"];
 
-fn plural(n: usize) -> &'static str {
-    if n == 1 { "" } else { "s" }
-}
-
 // The phone app's own wording, which differs from the desktop's scope::channel_line.
 fn describe_rules(rules: &[Rule], name: impl Fn(&str) -> String) -> String {
     if rules.is_empty() {
@@ -22,12 +19,13 @@ fn describe_rules(rules: &[Rule], name: impl Fn(&str) -> String) -> String {
     let hidden: Vec<String> = rules.iter().filter(|r| r.permission == "read_messages" && r.effect == Effect::Deny).map(|r| name(&r.role_id)).collect();
     let others = rules.iter().filter(|r| r.permission != "read_messages").count();
     let list = match hidden.as_slice() {
-        [] => return format!("{others} change{} to what roles can do.", plural(others)),
-        [one] => one.clone(),
-        [head @ .., last] => format!("{} and {last}", head.join(", ")),
+        [] => return trn!(others, "{count} change to what roles can do.", "{count} changes to what roles can do."),
+        names => gryt_core::lang::list(names),
     };
-    let rest = if others > 0 { format!(", and {others} other change{}", plural(others)) } else { String::new() };
-    trf!("{list} cannot see the channel at all{rest}.", list, rest)
+    if others == 0 {
+        return trf!("{roles} cannot see the channel at all.", roles = list);
+    }
+    trn!(others, "{roles} cannot see the channel at all, and {count} other change.", "{roles} cannot see the channel at all, and {count} other changes.", roles = list)
 }
 
 fn same_rules(a: &[Rule], b: &[Rule]) -> bool {
@@ -46,19 +44,22 @@ pub fn view(st: &ServerState) -> Value {
     for t in st.tpl_list.iter().filter(|t| t.name.is_some()) {
         let hint = match t.channel_count {
             ..=1 => tr("A shared template.").to_string(),
-            n => format!("Shared with {} other channel{}.", n - 1, plural(n as usize - 1)),
+            n => trn!(n - 1, "Shared with {count} other channel.", "Shared with {count} other channels."),
         };
         options.push(option(&t.id, t.name.as_deref().unwrap_or_default(), hint));
     }
     options.push(option(scope::CUSTOM_VALUE, tr("Custom"), tr("Rules for this channel only.").into()));
     let line = match scope::choice_from_value(&s.choice) {
         scope::Choice::Everyone => tr("Everyone on the server can see and use this channel.").to_string(),
-        scope::Choice::Template(id) => template_name(&id).map_or(tr("Follows a template.").into(), |n| format!("Follows the {n} template. Changing it there changes every channel on it.")),
+        scope::Choice::Template(id) => template_name(&id).map_or(tr("Follows a template.").into(), |n| trf!("Follows the {template} template. Changing it there changes every channel on it.", template = n)),
         scope::Choice::Custom => describe_rules(&s.rules, name),
     };
     let folder_note = s.folder.as_ref().map(|(_, n)| match s.follows_folder {
         false => scope::folder_follow_note(n.as_deref()),
-        true => format!("Follows {}. Pick something here to give this channel its own permissions, or open the folder in Server settings to change its permissions instead.", scope::folder_phrase(n.as_deref())),
+        true => match n.as_deref().filter(|n| !n.is_empty()) {
+            Some(folder) => trf!("Follows the {folder} folder. Pick something here to give this channel its own permissions, or open the folder in Server settings to change its permissions instead.", folder),
+            None => tr("Follows its folder. Pick something here to give this channel its own permissions, or open the folder in Server settings to change its permissions instead.").into(),
+        },
     });
     let rows: Vec<Value> = role.map(|r| s.permissions.iter().map(|p| {
         let state = match scope::cell_state(&s.rules, &r.id, p) { Cell::Inherit => "inherit", Cell::Allow => "allow", Cell::Deny => "deny" };

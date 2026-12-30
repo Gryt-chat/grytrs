@@ -1,5 +1,5 @@
+use crate::trn;
 use crate::lang::tr;
-use crate::trf;
 use std::collections::{HashMap, HashSet};
 
 use serde_json::{json, Value};
@@ -18,7 +18,7 @@ pub fn reencrypted_id(message_id: &str) -> String {
 }
 
 pub fn moved_toast(moved: usize) -> String {
-    trf!("Encrypted {moved} of your older messages", moved)
+    trn!(moved, "Encrypted {count} of your older messages", "Encrypted {count} of your older messages")
 }
 
 pub struct Page {

@@ -383,12 +383,8 @@ pub fn uses(invite: &Invite) -> String {
 }
 
 pub fn uses_line(invite: &Invite, expires_at_ms: Option<i64>, now_ms: i64) -> String {
-    format!(
-        "Uses: {} \u{b7} Expires: {}{}",
-        uses(invite),
-        format_expiry(expires_at_ms, now_ms),
-        if invite.revoked { tr(" \u{b7} Revoked") } else { "" }
-    )
+    let line = trf!("Uses: {uses} \u{b7} Expires: {when}", uses = uses(invite), when = format_expiry(expires_at_ms, now_ms));
+    if invite.revoked { format!("{line} \u{b7} {}", tr("Revoked")) } else { line }
 }
 
 pub const TICK_MS: i64 = 60_000;
@@ -564,7 +560,7 @@ pub const COPY: Msg = msg("Copy");
 pub const INFINITE_USES: Msg = msg("Infinite uses");
 pub const MAX_USES: Msg = msg("Max uses");
 pub const EXPIRES: Msg = msg("Expires (hours)");
-pub const EXPIRES_PLACEHOLDER: &str = "e.g. 24";
+pub const EXPIRES_PLACEHOLDER: Msg = msg("e.g. 24");
 pub const CUSTOM_CODE: Msg = msg("Custom code");
 pub const CUSTOM_CODE_PLACEHOLDER: Msg = msg("Leave blank for random");
 pub const NOTE: Msg = msg("Note");

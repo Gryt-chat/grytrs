@@ -198,7 +198,7 @@ fun UnreadPill(count: Int, mentions: Int = 0) {
     val c = colors
     val shown = if (mentions > 0) mentions else count
     val capped = if (shown > 9) "9+" else "$shown"
-    val label = if (mentions > 0) (trn(mentions, "{count} mention", "{count} mentions")) else trf("{count} unread", "count" to count)
+    val label = if (mentions > 0) (trn(mentions, "{count} mention", "{count} mentions")) else trn(count, "{count} unread", "{count} unread")
     Box(
         Modifier.height(20.dp).widthIn(min = 20.dp).clip(RoundedCornerShape(Radius.full)).background(c.accent).semantics { contentDescription = label }
             .padding(horizontal = 6.dp),

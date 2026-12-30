@@ -1,3 +1,5 @@
+use gryt_core::lang::tr;
+use gryt_core::trf;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 
@@ -22,21 +24,21 @@ fn take(out: CRYPT_INTEGER_BLOB) -> Vec<u8> {
 fn protect(plain: &[u8]) -> Result<Vec<u8>, String> {
     let mut out = CRYPT_INTEGER_BLOB::default();
     // SAFETY: the input blob borrows `plain` for the length of the call only.
-    unsafe { CryptProtectData(&blob(plain), windows::core::w!("Gryt"), None, None, None, CRYPTPROTECT_UI_FORBIDDEN, &mut out) }.map_err(|e| format!("Windows couldn't encrypt it: {e}"))?;
+    unsafe { CryptProtectData(&blob(plain), windows::core::w!("Gryt"), None, None, None, CRYPTPROTECT_UI_FORBIDDEN, &mut out) }.map_err(|e| trf!("Windows couldn't encrypt it: {why}", why = e))?;
     Ok(take(out))
 }
 
 fn unprotect(sealed: &[u8]) -> Result<Vec<u8>, String> {
     let mut out = CRYPT_INTEGER_BLOB::default();
     // SAFETY: the input blob borrows `sealed` for the length of the call only.
-    unsafe { CryptUnprotectData(&blob(sealed), None, None, None, None, CRYPTPROTECT_UI_FORBIDDEN, &mut out) }.map_err(|e| format!("Windows couldn't decrypt it: {e}"))?;
+    unsafe { CryptUnprotectData(&blob(sealed), None, None, None, None, CRYPTPROTECT_UI_FORBIDDEN, &mut out) }.map_err(|e| trf!("Windows couldn't decrypt it: {why}", why = e))?;
     Ok(take(out))
 }
 
 fn seal(plain: &[u8]) -> Result<Vec<u8>, String> {
     let sealed = protect(plain)?;
     if unprotect(&sealed)? != plain {
-        return Err("what came back isn't what was saved".into());
+        return Err(tr("what came back isn't what was saved").into());
     }
     Ok([HEADER, &sealed].concat())
 }

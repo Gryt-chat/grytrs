@@ -1,4 +1,4 @@
-use gryt_core::lang::tr;
+use gryt_core::lang::{Msg, tr};
 use crate::add_server::Step;
 use crate::embedded_server as es;
 use crate::theme::{rgb, rgba};
@@ -175,7 +175,7 @@ pub fn press_create(c: &mut Client, cx: &mut Context<Client>) {
     });
 }
 
-fn door(id: &'static str, icon: &'static str, (name, hint): (&'static str, &'static str), to: Step, cx: &mut Context<Client>) -> AnyElement {
+fn door(id: &'static str, icon: &'static str, (name, hint): (Msg, Msg), to: Step, cx: &mut Context<Client>) -> AnyElement {
     div()
         .id(id)
         .flex()
@@ -194,8 +194,8 @@ fn door(id: &'static str, icon: &'static str, (name, hint): (&'static str, &'sta
                 .flex()
                 .flex_col()
                 .min_w_0()
-                .child(div().text_size(px(t::TEXT_BASE)).font_family(t::font_body_bold()).font_weight(gpui::FontWeight::BOLD).child(name))
-                .child(div().text_size(px(t::TEXT_SM)).text_color(rgb(t::NEUTRAL_11)).child(hint)),
+                .child(div().text_size(px(t::TEXT_BASE)).font_family(t::font_body_bold()).font_weight(gpui::FontWeight::BOLD).child(tr(name)))
+                .child(div().text_size(px(t::TEXT_SM)).text_color(rgb(t::NEUTRAL_11)).child(tr(hint))),
         )
         .child(div().flex().ml_auto().child(icons::icon(icons::CARET_RIGHT_BOLD, 14.0, t::NEUTRAL_11)))
         .relative()
@@ -219,7 +219,7 @@ pub fn go(c: &mut Client, to: Step, cx: &mut Context<Client>) {
     }
 }
 
-pub fn entry(id: &'static str, icon: &'static str, (name, hint): (&'static str, &'static str), external: bool) -> gpui::Stateful<gpui::Div> {
+pub fn entry(id: &'static str, icon: &'static str, (name, hint): (Msg, Msg), external: bool) -> gpui::Stateful<gpui::Div> {
     div()
         .id(id)
         .flex()
@@ -242,8 +242,8 @@ pub fn entry(id: &'static str, icon: &'static str, (name, hint): (&'static str, 
                 .child(div().flex().flex_none().items_center().justify_center().size(px(32.0)).rounded(px(t::radius_md())).bg(rgba(t::ACCENT_A3)).child(icons::icon(icon, 17.0, t::ACCENT_11)))
                 .children(external.then(|| icons::icon(icons::ARROW_SQUARE_OUT_BOLD, 14.0, t::NEUTRAL_11))),
         )
-        .child(div().text_size(px(t::TEXT_SM)).line_height(px(20.0)).font_family(t::font_body_bold()).font_weight(gpui::FontWeight::BOLD).child(name))
-        .child(div().text_size(px(t::TEXT_XS)).line_height(px(16.0)).text_color(rgb(t::NEUTRAL_11)).child(hint))
+        .child(div().text_size(px(t::TEXT_SM)).line_height(px(20.0)).font_family(t::font_body_bold()).font_weight(gpui::FontWeight::BOLD).child(tr(name)))
+        .child(div().text_size(px(t::TEXT_XS)).line_height(px(16.0)).text_color(rgb(t::NEUTRAL_11)).child(tr(hint)))
 }
 
 fn or_rule() -> AnyElement {

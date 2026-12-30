@@ -74,7 +74,7 @@ impl List {
     fn save(&self, root: &Path) -> Result<(), String> {
         let path = file(root);
         let saved = path.parent().map_or(Ok(()), std::fs::create_dir_all).and_then(|()| crate::local_store::write_atomically(&path, &self.json().to_string()));
-        saved.map_err(|e| trf!("Couldn't save your accounts: {e}", e))
+        saved.map_err(|e| trf!("Couldn't save your accounts: {why}", why = e))
     }
 }
 
@@ -173,7 +173,7 @@ pub fn make() -> Result<(String, String), String> {
     crate::local_store::flush();
     crate::user_store_file::flush();
     let id: String = gryt_core::seed::generate_seed()[..8].iter().map(|b| format!("{b:02x}")).collect();
-    copy_settings(&folder(&root, &active()), &folder(&root, &id)).map_err(|e| trf!("Couldn't make the account: {e}", e))?;
+    copy_settings(&folder(&root, &active()), &folder(&root, &id)).map_err(|e| trf!("Couldn't make the account: {why}", why = e))?;
     let name = gryt_core::random_name::pick().to_string();
     with(&id, || {
         crate::user_store_file::set("nickname", json!(name));
@@ -248,7 +248,7 @@ fn erase(id: &str) -> Result<(), String> {
         let _ = crate::account::sign_out_raw();
         crate::seed_store::erase()
     })?;
-    erase_files(&root, id).map_err(|e| trf!("Couldn't remove all of it: {e}", e))
+    erase_files(&root, id).map_err(|e| trf!("Couldn't remove all of it: {why}", why = e))
 }
 
 pub fn remove(id: &str) -> Result<(), String> {

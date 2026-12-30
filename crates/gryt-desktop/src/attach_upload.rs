@@ -1,3 +1,4 @@
+use gryt_core::trf;
 use gryt_core::lang::tr;
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
@@ -123,7 +124,7 @@ pub fn edit_sealed(shared: &Arc<Mutex<Shared>>, (base, token): (String, String),
                 Some(id) => crate::sealed_files::key(id, &conversation_id).map(|k| (id.clone(), serde_json::to_value(k).expect("a key serializes"))),
                 None => new_ids.next().and_then(|id| Some((id.clone(), keys.get(id)?.clone()))),
             };
-            let Some((id, key)) = entry else { return fail(format!("{} couldn't be kept.", f.name)) };
+            let Some((id, key)) = entry else { return fail(trf!("{file} couldn't be kept.", file = f.name)) };
             attachments.insert(id, key);
         }
         let content = gryt_core::dm_archive::Content::Edit { id: message_id.clone(), text: text.clone(), attachments: Some(attachments) };
@@ -138,7 +139,7 @@ pub fn upload_sealed(base: &str, token: &str, conversation_id: &str, files: &[St
     let mut keys = BTreeMap::new();
     let mut ids = Vec::with_capacity(files.len());
     for f in files {
-        let (id, key) = std::fs::read(&f.path).map_err(|_| format!("{} couldn't be read.", f.name)).and_then(|bytes| {
+        let (id, key) = std::fs::read(&f.path).map_err(|_| trf!("{file} couldn't be read.", file = f.name)).and_then(|bytes| {
             let (ciphertext, mut key) = gryt_core::sealed_attachment::seal(&bytes, conversation_id, Some(&f.name), Some(f.mime), dimensions(f));
             let id = rt.block_on(upload(base, token, "sealed.bin", "application/octet-stream", &ciphertext, &[("sealed", "1")]))?;
             key.voice = f.voice.clone();
@@ -178,7 +179,7 @@ fn a_picture_is_described_by_its_size_and_six_colours() {
 }
 
 async fn upload_file(base: &str, token: &str, f: &Staged) -> Result<String, String> {
-    let bytes = std::fs::read(&f.path).map_err(|_| format!("{} couldn't be read.", f.name))?;
+    let bytes = std::fs::read(&f.path).map_err(|_| trf!("{file} couldn't be read.", file = f.name))?;
     let looks = f.mime.starts_with("image/").then(|| looks(&bytes)).flatten();
     let size = looks.as_ref().map(|l| l.0).or_else(|| dimensions(f)).map(|(w, h)| (w.to_string(), h.to_string()));
     let mut fields: Vec<(&str, &str)> = size.as_ref().map(|(w, h)| vec![("width", w.as_str()), ("height", h.as_str())]).unwrap_or_default();
@@ -273,5 +274,5 @@ async fn post_file(url: &str, base: &str, token: &str, name: &str, mime: &str, b
         return Err(gryt_core::attach_files::upload_refused(&r.body, r.status));
     }
     let answer: serde_json::Value = serde_json::from_slice(&r.body).unwrap_or_default();
-    answer.get("fileId").and_then(serde_json::Value::as_str).map(str::to_string).ok_or_else(|| format!("Upload failed ({})", r.status))
+    answer.get("fileId").and_then(serde_json::Value::as_str).map(str::to_string).ok_or_else(|| trf!("Upload failed ({status})", status = r.status))
 }

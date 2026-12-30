@@ -1,3 +1,4 @@
+use gryt_core::trn;
 use gryt_core::lang::tr;
 use gryt_core::trf;
 use gpui::{div, prelude::*, px, AnimationExt, AnyElement, Context};
@@ -126,7 +127,7 @@ pub fn resolve(st: &mut Shared, at: usize, status: Status) {
     if !st.importing {
         let n = IMPORTED.swap(0, std::sync::atomic::Ordering::Relaxed);
         if n > 0 && !st.import_open {
-            crate::toasts::push(st, crate::toasts::line("emote-batch", format!("Imported {n} emoji(s)!"), crate::toasts::Tone::Good, crate::now_ms()));
+            crate::toasts::push(st, crate::toasts::line("emote-batch", trn!(n, "Imported {count} emoji!", "Imported {count} emojis!"), crate::toasts::Tone::Good, crate::now_ms()));
         }
     }
 }
@@ -135,7 +136,7 @@ fn outcome(row: &Row, jobs: &[EmojiJob]) -> Option<(Status, Option<String>)> {
     let job = jobs.iter().find(|j| row.status == Status::Processing && row.job.as_ref() == Some(&j.job_id))?;
     match job.status.as_str() {
         "done" => Some((Status::Done, None)),
-        "error" => Some((Status::Error, Some(job.error_message.clone().unwrap_or_else(|| "Processing failed".into())))),
+        "error" => Some((Status::Error, Some(job.error_message.as_deref().map(gryt_core::lang::server).unwrap_or_else(|| tr("Processing failed").into())))),
         "superseded" => Some((Status::Error, Some(tr("Replaced by a newer upload").into()))),
         _ => None,
     }
@@ -210,7 +211,7 @@ fn pick_tile(at: usize, item: &Row, field: &gpui::Entity<crate::composer::Compos
     } else if let Some(error) = &item.check.error {
         Some((error.clone(), t::DANGER_11))
     } else {
-        item.check.warning.clone().or_else(|| old.is_some().then(|| "Replaces old".into())).map(|w| (w, t::WARNING_12))
+        item.check.warning.clone().or_else(|| old.is_some().then(|| tr("Replaces old").into())).map(|w| (w, t::WARNING_12))
     };
     let warned = item.selected && item.check.error.is_none() && (item.check.warning.is_some() || old.is_some());
     let (border, fill, badge) = if warned {
@@ -551,9 +552,9 @@ pub fn dialog(
             .children(view.import_title.clone().map(|title| line(&title, t::MUTED)))
             .map(|d| {
                 if running {
-                    d.child(chip(format!("{} picked", (0..n).filter(|&at| in_run(rows, at)).count()), PLAIN))
+                    d.child(chip({ let picked = (0..n).filter(|&at| in_run(rows, at)).count(); trn!(picked, "{count} picked", "{count} picked") }, PLAIN))
                 } else {
-                    d.child(chip(format!("{n} {}", if view.import_local { "files" } else { "found" }), PLAIN)).child(chip(format!("{picked} selected"), GOOD))
+                    d.child(chip(if view.import_local { trn!(n, "{count} file", "{count} files") } else { trn!(n, "{count} found", "{count} found") }, PLAIN)).child(chip(trn!(picked, "{count} selected", "{count} selected"), GOOD))
                 }
             })
             .child(div().flex_1())
@@ -609,9 +610,9 @@ pub fn dialog(
     let finished = running && !busy;
     let summary = match (finished, failed) {
         (true, 0) => format!("{done} imported"),
-        (true, f) => trf!("{done} imported \u{b7} {f} failed", done, f),
+        (true, f) => trf!("{done} imported \u{b7} {failed} failed", done, failed = f),
         (false, 0) => trf!("{done} of {total} imported", done, total),
-        (false, f) => trf!("{done} of {total} imported \u{b7} {f} failed", done, total, f),
+        (false, f) => trf!("{done} of {total} imported \u{b7} {failed} failed", done, total, failed = f),
     };
     let share = (done + failed) as f32 / total.max(1) as f32;
 
@@ -654,7 +655,7 @@ pub fn dialog(
                         ui::button("emote-import", Tone::Primary, Size::Small)
                             .map(|b| if valid == 0 { crate::ui::off(b) } else { b })
                             .child(icons::icon(icons::DOWNLOAD_SIMPLE_FILL, 14.0, t::ON_ACCENT))
-                            .child(format!("{} {valid} emoji", if view.import_local { tr("Upload") } else { tr("Import") }))
+                            .child(if view.import_local { trn!(valid, "Upload {count} emoji", "Upload {count} emoji") } else { trn!(valid, "Import {count} emoji", "Import {count} emoji") })
                             .on_release(cx.listener(move |this, _, _, cx| {
                                 if valid > 0 {
                                     this.import_emotes(cx);
@@ -664,7 +665,7 @@ pub fn dialog(
                     )
                 })
             } else if busy {
-                d.child(ui::button("emote-busy", Tone::Primary, Size::Small).map(crate::ui::off).child("Importing..."))
+                d.child(ui::button("emote-busy", Tone::Primary, Size::Small).map(crate::ui::off).child(tr("Importing...")))
             } else {
                 d.when(failed > 0, |d| {
                     d.child(pill(
@@ -943,7 +944,7 @@ pub fn take_one(
             return false;
         }
         Err(e) => {
-            fail(shared, at, trf!("Failed to fetch emote file: {e}", e));
+            fail(shared, at, format!("Failed to fetch emote file: {e}"));
             return false;
         }
     };
@@ -1031,7 +1032,7 @@ pub fn take_one(
             false
         }
         Err(e) => {
-            fail(shared, at, trf!("Staging failed: {e}", e));
+            fail(shared, at, format!("Staging failed: {e}"));
             false
         }
     }
@@ -1042,7 +1043,7 @@ fn staged_job(body: &[u8]) -> Result<Option<String>, String> {
     let answer: serde_json::Value = serde_json::from_slice(body).unwrap_or_default();
     let Some(job) = answer["jobs"].get(0) else { return Ok(None) };
     if job["ok"] == false {
-        return Err(job["message"].as_str().unwrap_or(tr("Failed to stage emoji.")).to_string());
+        return Err(job["message"].as_str().map_or_else(|| tr("Failed to stage emoji.").into(), gryt_core::lang::server));
     }
     Ok(job["job_id"].as_str().filter(|_| job["status"] == "queued").map(str::to_string))
 }

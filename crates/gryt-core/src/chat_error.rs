@@ -1,3 +1,4 @@
+use crate::trn;
 use crate::lang::{Msg, msg, tr};
 use std::collections::HashMap;
 
@@ -85,12 +86,12 @@ pub fn rate_limit_toast(error: &Value, context: &str, recent: &mut RecentToasts,
             if !recent.admit(format!("{context}-{message}"), now) {
                 return None;
             }
-            let mut text = message.clone();
+            let mut text = crate::lang::server(message);
             if let Some(wait) = field(error, "retryAfterMs").filter(|v| truthy(v)).map(number).filter(|&w| w > 0.0) {
                 if (wait / 1000.0).ceil() > 1.0 {
-                    text += &format!(" Please wait {} seconds before trying again.", crate::js::number_to_string((wait / 1000.0).ceil()));
+                    text = format!("{text} {}", trn!((wait / 1000.0).ceil(), "Please wait {count} second before trying again.", "Please wait {count} seconds before trying again."));
                 } else {
-                    text += tr(" Please wait a moment before trying again.");
+                    text = format!("{text} {}", tr("Please wait a moment before trying again."));
                 }
             }
             return Some(Toast { id: None, text });
@@ -98,10 +99,10 @@ pub fn rate_limit_toast(error: &Value, context: &str, recent: &mut RecentToasts,
     }
     if code_is(error, "contact_refused") {
         if let Some(message) = &message {
-            return Some(Toast { id: Some(format!("contact-refused:{message}")), text: message.clone() });
+            return Some(Toast { id: Some(format!("contact-refused:{message}")), text: crate::lang::server(message) });
         }
     }
-    let text = message.unwrap_or_else(|| tr(SOMETHING_WRONG).to_string());
+    let text = message.map_or_else(|| tr(SOMETHING_WRONG).to_string(), |m| crate::lang::server(&m));
     Some(Toast { id: Some(format!("error:{text}")), text })
 }
 

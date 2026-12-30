@@ -643,7 +643,7 @@ fn cloud_card() -> AnyElement {
                 .gap_1()
                 .flex_1()
                 .min_w_0()
-                .child(div().flex().items_center().gap_2().text_size(px(t::TEXT_SM)).font_family(t::font_body_bold()).font_weight(gpui::FontWeight::BOLD).child(h::GRYT_CLOUD.0).child(soon))
+                .child(div().flex().items_center().gap_2().text_size(px(t::TEXT_SM)).font_family(t::font_body_bold()).font_weight(gpui::FontWeight::BOLD).child(tr(h::GRYT_CLOUD.0)).child(soon))
                 .child(div().text_size(px(t::TEXT_XS)).line_height(px(16.0)).text_color(rgb(t::NEUTRAL_11)).child(tr(a::CLOUD_HINT))),
         )
         .child(icons::icon(icons::ARROW_SQUARE_OUT_BOLD, 14.0, t::NEUTRAL_11))

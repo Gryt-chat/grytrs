@@ -113,7 +113,7 @@ pub fn one_to_one_preview(sender_id: &str, text: &str, has_attachments: bool, ow
         return body;
     }
     if own_id.is_some_and(|id| id == sender_id) {
-        return trf!("You: {body}", body);
+        return trf!("You: {message}", message = body);
     }
     body
 }
@@ -146,7 +146,7 @@ pub fn preview_line(
 
 pub fn no_preview_line(entry: &Entry) -> String {
     if entry.conversation.is_group() {
-        format!("{} people", entry.conversation.members.len() + 1)
+        crate::voice_call::people_line(entry.conversation.members.len() + 1)
     } else {
         String::new()
     }

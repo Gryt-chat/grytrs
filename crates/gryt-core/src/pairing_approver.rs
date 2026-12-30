@@ -1,3 +1,4 @@
+use crate::lang::Msg;
 use std::future::Future;
 use std::pin::Pin;
 
@@ -17,7 +18,7 @@ pub type BoxFuture<T> = Pin<Box<dyn Future<Output = T> + Send>>;
 pub enum State {
     Claiming,
     Waiting,
-    Confirming { device: DeviceInfo, location: Option<String>, your_location: Option<String>, emoji: [(&'static str, &'static str); 4], deadline_ms: i64 },
+    Confirming { device: DeviceInfo, location: Option<String>, your_location: Option<String>, emoji: [(&'static str, Msg); 4], deadline_ms: i64 },
     SigningIn { device: DeviceInfo },
     Browser { device: DeviceInfo, url: String },
     WaitingReady { device: DeviceInfo },

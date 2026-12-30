@@ -24,7 +24,7 @@ pub fn panel(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
     }
     let notice = view.server_notices.get(&view.host)?.clone();
     let copy = sn::copy(&notice);
-    let (before, name, after) = sn::from_line(&sn::server_label(&view.server, &view.host));
+    let from = sn::from_line(&sn::server_label(&view.server, &view.host));
     let (action_label, action_href) = copy.action;
     let (more_label, more_href) = copy.more;
     let kind = notice.kind();
@@ -56,7 +56,7 @@ pub fn panel(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
                         div()
                             .text_size(px(t::TEXT_XS))
                             .text_color(rgb(t::NEUTRAL_11))
-                            .child(ui::with_bold(before, &name, after, t::TEXT)),
+                            .child(ui::bold_in(from, t::TEXT)),
                     )
                     .child(
                         div()

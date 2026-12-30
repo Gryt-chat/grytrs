@@ -1,3 +1,6 @@
+use crate::lang::{Msg, msg, msgc, tr};
+use crate::trf;
+
 pub fn code_for_key(key: &str) -> Option<String> {
     let k = key.to_ascii_lowercase();
     if matches!(k.as_str(), "control" | "shift" | "alt" | "platform" | "function" | "capslock") {
@@ -77,18 +80,47 @@ fn is_mouse_token(part: &str) -> bool {
     part.len() == 6 && part.starts_with("Mouse") && matches!(part.as_bytes()[5], b'1'..=b'5')
 }
 
+const KEY_NAMES: [(&str, Msg); 27] = [
+    ("Ctrl", msgc("key", "Ctrl")),
+    ("Shift", msgc("key", "Shift")),
+    ("Alt", msgc("key", "Alt")),
+    ("Meta", msgc("key", "Meta")),
+    ("Escape", msgc("key", "Esc")),
+    ("Space", msgc("key", "Space")),
+    ("Enter", msgc("key", "Enter")),
+    ("Tab", msgc("key", "Tab")),
+    ("Backspace", msgc("key", "Backspace")),
+    ("Delete", msgc("key", "Delete")),
+    ("Insert", msgc("key", "Insert")),
+    ("Home", msgc("key", "Home")),
+    ("End", msgc("key", "End")),
+    ("PageUp", msgc("key", "PageUp")),
+    ("PageDown", msgc("key", "PageDown")),
+    ("ArrowUp", msgc("key", "ArrowUp")),
+    ("ArrowDown", msgc("key", "ArrowDown")),
+    ("ArrowLeft", msgc("key", "ArrowLeft")),
+    ("ArrowRight", msgc("key", "ArrowRight")),
+    ("Minus", msgc("key", "Minus")),
+    ("Equal", msgc("key", "Equal")),
+    ("Backslash", msgc("key", "Backslash")),
+    ("Semicolon", msgc("key", "Semicolon")),
+    ("Quote", msgc("key", "Quote")),
+    ("Comma", msgc("key", "Comma")),
+    ("Period", msgc("key", "Period")),
+    ("Slash", msgc("key", "Slash")),
+];
+
 pub fn format_combo(combo: &str) -> String {
     if combo.is_empty() {
-        return "Not set".into();
+        return tr("Not set").into();
     }
     combo
         .split('+')
         .map(|part| match part {
-            "Escape" => "Esc".to_string(),
             p if p.starts_with("Key") => p[3..].to_string(),
             p if p.starts_with("Digit") => p[5..].to_string(),
-            p if is_mouse_token(p) => format!("Mouse {}", &p[5..]),
-            p => p.to_string(),
+            p if is_mouse_token(p) => trf!("Mouse {number}", number = &p[5..]),
+            p => KEY_NAMES.iter().find(|(k, _)| *k == p).map_or(p, |(_, name)| tr(*name)).to_string(),
         })
         .collect::<Vec<_>>()
         .join(" + ")
@@ -176,19 +208,19 @@ pub fn xdg_trigger(combo: &str) -> Option<String> {
     Some(out.join("+"))
 }
 
-pub const TITLE: &str = "Hotkeys";
-pub const SHORTCUTS: &str = "Shortcuts";
-pub const SHORTCUTS_TEXT: &str = "Bind a key, or the middle or a side mouse button. In the desktop app they work while Gryt is in the background. Press Escape to cancel binding.";
-pub const NO_PORTAL: &str = "Your desktop has no global shortcuts portal. Mute, deafen and disconnect only work while Gryt is in front, and push to talk doesn't work at all. KDE Plasma 6 and Hyprland have it.";
-pub const LISTENING: &str = "Press a key or button...";
-pub const EDIT: &str = "Edit";
-pub const CANCEL: &str = "Cancel";
-pub const CLEAR: &str = "Clear";
+pub const TITLE: Msg = msg("Hotkeys");
+pub const SHORTCUTS: Msg = msg("Shortcuts");
+pub const SHORTCUTS_TEXT: Msg = msg("Bind a key, or the middle or a side mouse button. In the desktop app they work while Gryt is in the background. Press Escape to cancel binding.");
+pub const NO_PORTAL: Msg = msg("Your desktop has no global shortcuts portal. Mute, deafen and disconnect only work while Gryt is in front, and push to talk doesn't work at all. KDE Plasma 6 and Hyprland have it.");
+pub const LISTENING: Msg = msg("Press a key or button...");
+pub const EDIT: Msg = msg("Edit");
+pub const CANCEL: Msg = msg("Cancel");
+pub const CLEAR: Msg = msg("Clear");
 
-pub const ACTIONS: [(&str, &str, &str); 3] = [
-    ("mute", "Toggle mute", "Toggle your microphone on or off."),
-    ("deafen", "Toggle deafen", "Mute all incoming audio and your microphone."),
-    ("disconnect", "Disconnect", "Disconnect from the current voice channel."),
+pub const ACTIONS: [(&str, Msg, Msg); 3] = [
+    ("mute", msg("Toggle mute"), msg("Toggle your microphone on or off.")),
+    ("deafen", msg("Toggle deafen"), msg("Mute all incoming audio and your microphone.")),
+    ("disconnect", msg("Disconnect"), msg("Disconnect from the current voice channel.")),
 ];
 
 #[cfg(test)]
