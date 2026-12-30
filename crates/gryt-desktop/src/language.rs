@@ -89,7 +89,7 @@ pub fn section(cx: &mut Context<Client>) -> Option<AnyElement> {
     let chosen = choice();
     let mut names = vec![(lang::SYSTEM, tr("System"))];
     names.extend(lang::here(UNFINISHED));
-    names.extend(offers.iter().filter(|o| o.language.code == chosen && o.state != State::Here).map(|o| (o.language.code.as_str(), o.language.name.as_str())));
+    names.extend(offers.iter().filter(|o| o.language.code == chosen && !matches!(o.state, State::Here | State::Wanted)).map(|o| (o.language.code.as_str(), o.language.name.as_str())));
     let current = names.iter().find(|(code, _)| *code == chosen).unwrap_or(&names[0]).1;
     let options: Vec<(String, bool, crate::select::Pick)> = names.iter().map(|&(code, name)| {
         let pick: crate::select::Pick = std::rc::Rc::new(move |_: &mut Client| set(code));
@@ -103,7 +103,7 @@ pub fn section(cx: &mut Context<Client>) -> Option<AnyElement> {
     let state = match download::state(&chosen) {
         State::Getting(_) => Some(tr("Downloading\u{2026}")),
         State::Failed => Some(tr("Couldn't download it. Check your connection and try again.")),
-        State::Away | State::Here => None,
+        State::Away | State::Here | State::Wanted => None,
     };
     let state = state.map(|text| div().text_size(px(t::TEXT_XS)).line_height(px(16.0)).text_color(rgb(t::MUTED)).child(text));
     Some(crate::user_settings::group(msg("Language").english(), "").child(row).children(state).into_any_element())

@@ -14,6 +14,7 @@ pub const ICONS: &[(&str, &[u8])] = &[
     ("icons/arrow-bend-up-left-bold.svg", include_bytes!("../assets/icons/arrow-bend-up-left-bold.svg")),
     ("icons/arrow-bend-up-left-fill.svg", include_bytes!("../assets/icons/arrow-bend-up-left-fill.svg")),
     ("icons/arrow-circle-down-fill.svg", include_bytes!("../assets/icons/arrow-circle-down-fill.svg")),
+    ("icons/arrow-circle-up-right-fill.svg", include_bytes!("../assets/icons/arrow-circle-up-right-fill.svg")),
     ("icons/arrow-circle-up-fill.svg", include_bytes!("../assets/icons/arrow-circle-up-fill.svg")),
     ("icons/arrow-down-bold.svg", include_bytes!("../assets/icons/arrow-down-bold.svg")),
     ("icons/arrow-square-out-fill.svg", include_bytes!("../assets/icons/arrow-square-out-fill.svg")),
@@ -232,6 +233,7 @@ pub const ARCHIVE_FILL: &str = "icons/archive-fill.svg";
 pub const ARROW_BEND_UP_LEFT_BOLD: &str = "icons/arrow-bend-up-left-bold.svg";
 pub const ARROW_BEND_UP_LEFT_FILL: &str = "icons/arrow-bend-up-left-fill.svg";
 pub const ARROW_CIRCLE_DOWN_FILL: &str = "icons/arrow-circle-down-fill.svg";
+pub const ARROW_CIRCLE_UP_RIGHT_FILL: &str = "icons/arrow-circle-up-right-fill.svg";
 pub const ARROW_CIRCLE_UP_FILL: &str = "icons/arrow-circle-up-fill.svg";
 pub const ARROW_DOWN_BOLD: &str = "icons/arrow-down-bold.svg";
 pub const ARROW_SQUARE_OUT_FILL: &str = "icons/arrow-square-out-fill.svg";

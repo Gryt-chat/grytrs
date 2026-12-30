@@ -3677,6 +3677,20 @@ msgstr ""
 #: android/app/src/main/kotlin/chat/gryt/app/LanguageAdd.kt
 #: apple/App/Gryt/LanguageAdd.swift
 #: crates/gryt-desktop/src/language_add.rs
+msgid "Help translate Gryt into {language}"
+msgstr ""
+
+#. Android, iPhone, Desktop
+#: android/app/src/main/kotlin/chat/gryt/app/LanguageAdd.kt
+#: apple/App/Gryt/LanguageAdd.swift
+#: crates/gryt-desktop/src/language_add.rs
+msgid "Needs translators"
+msgstr ""
+
+#. Android, iPhone, Desktop
+#: android/app/src/main/kotlin/chat/gryt/app/LanguageAdd.kt
+#: apple/App/Gryt/LanguageAdd.swift
+#: crates/gryt-desktop/src/language_add.rs
 msgid "Not translated yet"
 msgstr ""
 
@@ -3706,6 +3720,13 @@ msgstr ""
 #: apple/App/Gryt/LanguageAdd.swift
 #: crates/gryt-desktop/src/language_add.rs
 msgid "{language} · In use"
+msgstr ""
+
+#. Android, iPhone, Desktop
+#: android/app/src/main/kotlin/chat/gryt/app/LanguageAdd.kt
+#: apple/App/Gryt/LanguageAdd.swift
+#: crates/gryt-desktop/src/language_add.rs
+msgid "{language} · {percent}% translated"
 msgstr ""
 
 #. Android, iPhone, Desktop
