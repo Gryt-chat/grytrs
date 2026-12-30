@@ -90,10 +90,18 @@ Chromium's own sandbox needs a few system calls Docker blocks, so the container 
 [`docker/browser/compose.yml`](../crates/gryt-server/docker/browser/compose.yml).
 Don't run it with `--no-sandbox` instead.
 
-- **Private** keeps its opener's tabs and sign-ins in `DATA_DIR/browser/people`. Only they can use
-  it until they let someone in, one by one or everyone in the channel. It closes when they leave the
-  channel. Whoever runs the server can read what's stored there.
+- **Private** keeps its opener's tabs and sign-ins. Only they can use it until they let someone in,
+  one by one or everyone in the channel. It closes when they leave the channel.
 - **Public** starts empty and everyone who joins can use it. It's deleted when everyone has left.
+
+A browser runs from memory (`/dev/shm`), so the container needs `shm_size: 1gb`. When a private one
+closes, it's encrypted and saved as one file in `DATA_DIR/browser/people`. The key comes from the
+owner's app each time they open it, and the server never saves it. A backup or a copied disk is no
+use without that key. It doesn't protect against whoever runs the server while the browser is open,
+since the server has the key and the page then.
+
+Changes are saved when the browser closes. If the server crashes, it goes back to the last time it
+closed. A file that doesn't open is renamed to `.old`, and the browser starts empty.
 
 Three permissions decide who gets to: Open a private browser, Open a public browser and Join a browser.
 Someone without the last one is told that a browser is open, but gets no picture of it.

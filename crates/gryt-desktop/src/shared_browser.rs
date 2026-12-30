@@ -927,7 +927,7 @@ pub fn dialog(view: &crate::Shared, cx: &mut Context<Client>) -> Option<AnyEleme
 }
 
 const PRIVATE: [&str; 3] = [
-    "Your own tabs and sign-ins, saved on this server. Whoever runs the server can get to them.",
+    "Your own tabs and sign-ins, saved on this server and locked with your key. Whoever runs the server can still get to them while it's open.",
     "Only you can use it until you let someone in.",
     "People in the channel can join and watch.",
 ];

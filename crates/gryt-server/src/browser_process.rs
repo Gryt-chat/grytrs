@@ -12,7 +12,7 @@ use serde_json::{Value, json};
 use crate::Config;
 
 const KEY: &str = "key";
-const STOPS_WITHIN: Duration = Duration::from_secs(7);
+const STOPS_WITHIN: Duration = Duration::from_secs(12);
 const SLOWEST: Duration = Duration::from_secs(60);
 const KEPT_ENV: &[&str] = &["PATH", "LANG", "LC_ALL", "TZ", "TMPDIR", "LD_LIBRARY_PATH", "LIBVA_DRIVER_NAME", "LIBVA_DRIVERS_PATH", "FONTCONFIG_FILE", "GRYT_BROWSER_LOG"];
 
@@ -107,7 +107,7 @@ impl Browser {
         self.thread = std::thread::Builder::new().name("browser".into()).spawn(move || keep_running(&life, &program, &line)).ok();
     }
 
-    // Closing its stdin asks it to finish, which is what saves cookies and deletes a public browser's data.
+    // Closing its stdin asks it to finish, which is what seals a private browser's data and saves it.
     pub fn stop(&mut self) {
         *self.life.stopping.lock().unwrap() = true;
         self.life.changed.notify_all();

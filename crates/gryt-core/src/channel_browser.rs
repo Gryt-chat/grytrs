@@ -2,6 +2,7 @@ use std::collections::BTreeSet;
 
 use serde_json::Value;
 
+use crate::identity::Identity;
 use crate::lang::{Msg, msg};
 
 // Said before someone first uses each browser that is opened, both to whoever opens it and whoever joins.
@@ -33,11 +34,48 @@ pub struct ChannelBrowser {
     pub everyone: bool,
 }
 
+// Seals what a private browser keeps on the server. The owner's app makes it from their identity there, so their other devices get the same one.
+#[derive(Clone, PartialEq, Eq)]
+pub struct DataKey([u8; 32]);
+
+impl std::fmt::Debug for DataKey {
+    fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+        f.write_str("DataKey")
+    }
+}
+
+impl From<[u8; 32]> for DataKey {
+    fn from(b: [u8; 32]) -> Self {
+        DataKey(b)
+    }
+}
+
+impl DataKey {
+    pub fn of(identity: &Identity) -> DataKey {
+        let secret = zeroize::Zeroizing::new(identity.secret_bytes());
+        let key = crate::seed::hkdf_sha256(&secret[..], b"gryt-browser-v1", identity.subject().as_bytes(), 32);
+        DataKey(key.try_into().expect("32 bytes"))
+    }
+
+    pub fn parse(v: &Value) -> Option<DataKey> {
+        crate::server_pins::base64url_decode(v.as_str()?)?.try_into().ok().map(DataKey)
+    }
+
+    pub fn text(&self) -> String {
+        crate::identity::b64url(&self.0)
+    }
+
+    pub fn bytes(&self) -> &[u8] {
+        &self.0
+    }
+}
+
 // What the server tells the browser itself: where to be, whose data to load and who may use the page.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct HostRoom {
     pub channel: String,
     pub profile: Option<String>,
+    pub key: Option<DataKey>,
     pub owner: Option<String>,
     pub users: BTreeSet<String>,
 }
@@ -49,7 +87,7 @@ fn list<T: FromIterator<String>>(v: &Value) -> T {
 impl HostRoom {
     pub fn parse(v: &Value) -> Option<HostRoom> {
         let text = |k: &str| v[k].as_str().filter(|s| !s.is_empty()).map(String::from);
-        Some(HostRoom { channel: text("channelId")?, profile: text("profile"), owner: text("ownerId"), users: list(&v["users"]) })
+        Some(HostRoom { channel: text("channelId")?, profile: text("profile"), key: DataKey::parse(&v["key"]), owner: text("ownerId"), users: list(&v["users"]) })
     }
 }
 
@@ -88,6 +126,18 @@ impl ChannelBrowser {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_key_follows_the_identity_and_is_never_printed() {
+        let mia = Identity::generate();
+        let again = Identity::from_secret(&mia.secret_bytes(), crate::identity::SELF_ISSUER).unwrap();
+        let key = DataKey::of(&mia);
+        assert!(key == DataKey::of(&again) && key != DataKey::of(&Identity::generate()) && key.bytes() != mia.secret_bytes());
+        assert_eq!(DataKey::parse(&key.text().into()), Some(key.clone()));
+        assert_eq!((DataKey::parse(&"c2hvcnQ".into()), DataKey::parse(&Value::Null)), (None, None));
+        let room = HostRoom::parse(&serde_json::json!({ "channelId": "v", "key": key.text() })).unwrap();
+        assert!(room.key == Some(key.clone()) && !format!("{room:?}").contains(&key.text()));
+    }
 
     #[test]
     fn a_state_reads_back_and_an_empty_one_is_closed() {
