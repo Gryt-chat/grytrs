@@ -1,3 +1,4 @@
+use crate::lang::{Msg, msg, tr};
 use std::collections::BTreeMap;
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -216,20 +217,20 @@ pub fn stored_json(p: &Prefs) -> String {
     json!({ "global": p.global.as_str(), "servers": servers }).to_string()
 }
 
-pub const TITLE: &str = "Notifications";
-pub const LEVEL_TITLE: &str = "Notification level";
-pub const LEVEL_TEXT: &str = "Applies to every server. It can only quieten one, never make one louder \u{2014} a server you have already muted stays muted.";
+pub const TITLE: Msg = msg("Notifications");
+pub const LEVEL_TITLE: Msg = msg("Notification level");
+pub const LEVEL_TEXT: Msg = msg("Applies to every server. It can only quieten one, never make one louder \u{2014} a server you have already muted stays muted.");
 pub const GLOBAL_LEVELS: &[(&str, Level)] = &[("Everything", Level::All), ("Only mentions", Level::Mentions), ("Nothing", Level::None)];
-pub const PER_SERVER_TITLE: &str = "Per server";
-pub const PER_SERVER_TEXT: &str = "How loud each server is on its own. Set from the right-click menu too \u{2014} this is the same setting, in one place.";
-pub const NO_SERVERS: &str = "No servers yet. Join one and it will show up here.";
-pub const OVERRIDES_TITLE: &str = "Channels and folders set differently";
-pub const OVERRIDES_TEXT: &str = "Everything you've changed from its server's level, in one place.";
-pub const NO_OVERRIDES: &str = "None yet. Right-click a channel or folder to set it differently from its server.";
-pub const DESKTOP_TITLE: &str = "Desktop notifications";
-pub const DESKTOP_TEXT: &str = "Show a notification when a message arrives somewhere you are not looking. Never plays its own sound \u{2014} the message sound below does that.";
-pub const BADGE_TITLE: &str = "Unread message badge";
-pub const BADGE_TEXT: &str = "Show an unread message count on the taskbar icon when the app is not focused.";
+pub const PER_SERVER_TITLE: Msg = msg("Per server");
+pub const PER_SERVER_TEXT: Msg = msg("How loud each server is on its own. Set from the right-click menu too \u{2014} this is the same setting, in one place.");
+pub const NO_SERVERS: Msg = msg("No servers yet. Join one and it will show up here.");
+pub const OVERRIDES_TITLE: Msg = msg("Channels and folders set differently");
+pub const OVERRIDES_TEXT: Msg = msg("Everything you've changed from its server's level, in one place.");
+pub const NO_OVERRIDES: Msg = msg("None yet. Right-click a channel or folder to set it differently from its server.");
+pub const DESKTOP_TITLE: Msg = msg("Desktop notifications");
+pub const DESKTOP_TEXT: Msg = msg("Show a notification when a message arrives somewhere you are not looking. Never plays its own sound \u{2014} the message sound below does that.");
+pub const BADGE_TITLE: Msg = msg("Unread message badge");
+pub const BADGE_TEXT: Msg = msg("Show an unread message count on the taskbar icon when the app is not focused.");
 
 const MAX_BODY: usize = 140;
 
@@ -242,15 +243,15 @@ pub fn notification_body(plain: &str, attachments: usize) -> String {
         return text.chars().take(MAX_BODY - 1).chain(['\u{2026}']).collect();
     }
     match attachments {
-        0 => "Sent a message".into(),
-        1 => "Sent an attachment".into(),
+        0 => tr("Sent a message").into(),
+        1 => tr("Sent an attachment").into(),
         n => format!("Sent {n} attachments"),
     }
 }
 pub const CHOICES: &[(&str, Option<Level>)] = &[("Default", None), ("Everything", Some(Level::All)), ("Only mentions", Some(Level::Mentions)), ("Nothing", Some(Level::None))];
 
 pub fn choice_label(level: Option<Level>) -> &'static str {
-    CHOICES.iter().find(|(_, l)| *l == level).map(|(n, _)| *n).unwrap_or("Default")
+    CHOICES.iter().find(|(_, l)| *l == level).map(|(n, _)| *n).unwrap_or(tr("Default"))
 }
 
 pub fn level_words(level: Level) -> &'static str {
@@ -263,19 +264,19 @@ pub fn level_words(level: Level) -> &'static str {
 
 pub fn menu_choices(inherited: Level) -> Vec<(String, Option<Level>)> {
     vec![
-        ("Everything".into(), Some(Level::All)),
-        ("Only mentions".into(), Some(Level::Mentions)),
-        ("Nothing".into(), Some(Level::None)),
+        (tr("Everything").into(), Some(Level::All)),
+        (tr("Only mentions").into(), Some(Level::Mentions)),
+        (tr("Nothing").into(), Some(Level::None)),
         (format!("Default ({})", level_words(inherited)), None),
     ]
 }
 
 pub fn menu_overruled(global: Level) -> &'static str {
-    if global == Level::None { "Everything is muted in settings" } else { "Settings limits this to mentions" }
+    if global == Level::None { tr("Everything is muted in settings") } else { tr("Settings limits this to mentions") }
 }
 
 pub fn overruled_by(global: Level) -> &'static str {
-    if global == Level::None { "Muted by your global level" } else { "Limited to mentions by your global level" }
+    if global == Level::None { tr("Muted by your global level") } else { tr("Limited to mentions by your global level") }
 }
 
 pub fn hidden_muted_rows(

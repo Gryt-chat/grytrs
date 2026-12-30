@@ -23,11 +23,13 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import chat.gryt.core.DeviceStorage
 import chat.gryt.core.GrytSession
 import chat.gryt.core.Lang
+import chat.gryt.core.trf
 import com.google.firebase.messaging.FirebaseMessaging
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -36,6 +38,8 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import androidx.compose.ui.graphics.Color
+import chat.gryt.core.msg
+import chat.gryt.core.tr
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -43,7 +47,13 @@ import java.lang.ref.WeakReference
 
 data class GrytAccount(val email: String?)
 
-data class JoinedServer(val host: String, val name: String, val secure: Boolean?)
+data class JoinedServer(val host: String, val name: String, val secure: Boolean?, val look: ServerLook? = null)
+
+data class ServerLook(val banner: String?, val video: String?, val colour: String?, val ink: String?) {
+    constructor(e: JSONObject) : this(e.text("banner"), e.text("video"), e.text("colour"), e.text("ink"))
+
+    fun json() = JSONObject(mapOf("banner" to banner, "video" to video, "colour" to colour, "ink" to ink))
+}
 
 data class NotifyPrefs(
     val global: String, val servers: Map<String, String>, val dmText: Boolean,
@@ -91,7 +101,7 @@ sealed interface DmState {
     data class Failed(val code: String?) : DmState
 }
 
-class DmFiles(val id: String, val paths: List<String>, val done: (String?) -> Unit)
+class DmFiles(val id: String, val command: JSONObject, val paths: List<String>, val done: (String?) -> Unit)
 
 data class DmMode(val mode: String, val reason: String?)
 
@@ -140,7 +150,7 @@ const val TERMS_URL = "https://gryt.chat/terms"
 const val GUIDELINES_URL = "https://gryt.chat/community-guidelines"
 private const val TERMS_VERSION = "2026-09-03"
 
-private const val UNREACHABLE = "It might be down, or this network can’t see it. Gryt keeps trying in the background."
+private val UNREACHABLE = msg("It might be down, or this network can’t see it. Gryt keeps trying in the background.")
 
 class ServerConnection(val server: JoinedServer, private val scope: CoroutineScope, private val dev: DevSettings, private val storage: DeviceStorage) {
     var status by mutableStateOf<ConnectionStatus>(ConnectionStatus.Connecting)
@@ -177,6 +187,8 @@ class ServerConnection(val server: JoinedServer, private val scope: CoroutineSco
     var threadMentions by mutableStateOf(emptyMap<String, Int>())
     var notifyMenu by mutableStateOf<JSONObject?>(null)
     var searchAnswer by mutableStateOf<JSONObject?>(null)
+    var searched = ""
+        private set
     val hasOlder = mutableStateMapOf<String, Boolean>()
     val detached = mutableStateMapOf<String, Boolean>()
     val newBelow = mutableStateMapOf<String, Int>()
@@ -193,10 +205,6 @@ class ServerConnection(val server: JoinedServer, private val scope: CoroutineSco
     var quickReactions by mutableStateOf(listOf<String>())
     var picking by mutableStateOf<ChatMessage?>(null)
     var emojiPick by mutableStateOf<EmojiPick?>(null)
-    var canManageEmoji by mutableStateOf(false)
-        private set
-    var emojiJobs by mutableStateOf(emptyList<JSONObject>())
-        private set
     var customEmojis by mutableStateOf(mapOf<String, String>())
     fun emojiPicture(src: String) = if (src.length > 2 && src.startsWith(":") && src.endsWith(":")) customEmojis[src.substring(1, src.length - 1)] else null
     val suggestions = mutableStateMapOf<String, JSONObject>()
@@ -223,6 +231,8 @@ class ServerConnection(val server: JoinedServer, private val scope: CoroutineSco
     // What a blocked person writes in a shared chat stays out of sight, as on desktop.
     fun unblocked(list: List<ChatMessage>) = if (blocked.isEmpty()) list else list.filter { m -> blocked.none { it.id == m.sender } }
     var unconfirmed by mutableStateOf(emptyList<Person>())
+    var outgoing by mutableStateOf(emptyList<Person>())
+    var hideMuted by mutableStateOf(false)
     var incoming by mutableStateOf(emptyList<Person>())
     var messageRequests by mutableStateOf(emptyList<MessageRequest>())
     var held by mutableStateOf<HeldSend?>(null)
@@ -258,6 +268,7 @@ class ServerConnection(val server: JoinedServer, private val scope: CoroutineSco
     private val echoes = mutableSetOf<String>()
     private var dmWanted: String? = null
     var onName: (String) -> Unit = {}
+    var onLook: (ServerLook) -> Unit = {}
     var onToast: (String) -> Unit = {}
     var onThemeWorn: (String?) -> Unit = {}
     var onOpenDm: (String) -> Unit = {}
@@ -268,6 +279,7 @@ class ServerConnection(val server: JoinedServer, private val scope: CoroutineSco
     var ownDevicesError by mutableStateOf<String?>(null)
     var onMlsReady: () -> Unit = {}
     var onReady: () -> Unit = {}
+    var onBackupUnreachable: () -> Unit = {}
     var onChannels: () -> Unit = {}
     var onNotice: (JSONObject) -> Unit = {}
     var onInbox: (Inbox) -> Unit = {}
@@ -278,10 +290,6 @@ class ServerConnection(val server: JoinedServer, private val scope: CoroutineSco
     var roleDefinitions by mutableStateOf<JSONObject?>(null)
     var templateDefinitions by mutableStateOf<JSONObject?>(null)
     var canManageRoles by mutableStateOf(false)
-        private set
-    var canManageFolders by mutableStateOf(false)
-        private set
-    var folderRows by mutableStateOf(emptyList<JSONObject>())
         private set
     var sidebar by mutableStateOf(emptyList<SidebarRow>())
         private set
@@ -295,10 +303,19 @@ class ServerConnection(val server: JoinedServer, private val scope: CoroutineSco
     var cloudUsage by mutableStateOf<JSONObject?>(null)
     var storageSummary by mutableStateOf<JSONObject?>(null)
     var overview by mutableStateOf<ServerOverview?>(null)
+    var settingsForms by mutableStateOf(emptyList<JSONObject>())
+    // The channel and page with the rules to agree to before writing anywhere.
+    var agreeFirst by mutableStateOf<Pair<String, String>?>(null)
+    val settingsPages = mutableStateMapOf<String, JSONObject>()
+    // The page whose own button did its job, so it closes.
+    var settingsDone by mutableStateOf<String?>(null)
+    // A sheet the core wants opened, now that it has something in it.
+    var settingsNext by mutableStateOf<String?>(null)
     var inviteList by mutableStateOf<InviteList?>(null)
     var refusals by mutableStateOf(0)
     var bans by mutableStateOf<BanList?>(null)
     var memberActions by mutableStateOf<MemberActions?>(null)
+    var volumes by mutableStateOf(mapOf<String, Int>())
     var onMemberActions: (String) -> Unit = {}
     private var session: GrytSession? = null
     var joined: String? = null
@@ -536,10 +553,11 @@ class ServerConnection(val server: JoinedServer, private val scope: CoroutineSco
     var onConnected: (() -> Unit)? = null
 
     // The composer keeps the files until the message is out, so a failure can be tried again.
-    fun sendDmFiles(conversation: String, text: String, files: List<JSONObject>, replyTo: String?, done: (String?) -> Unit) {
+    fun sendFiles(conversation: Conversation, text: String, files: List<JSONObject>, replyTo: String?, done: (String?) -> Unit) {
         val id = java.util.UUID.randomUUID().toString()
-        dmFiles[conversation] = DmFiles(id, files.map { it.getString("path") }, done)
-        ask(JSONObject(mapOf("type" to "dm_send", "conversation_id" to conversation, "id" to id, "text" to text, "files" to JSONArray(files))).putOpt("reply_to", replyTo))
+        val command = JSONObject(mapOf("type" to if (conversation.kind == "group") "group_send" else "dm_send", "conversation_id" to conversation.id, "id" to id, "text" to text, "files" to JSONArray(files))).putOpt("reply_to", replyTo)
+        dmFiles[conversation.id] = DmFiles(id, command, files.map { it.getString("path") }, done)
+        ask(command)
     }
 
     private fun dmFilesDone(conversation: String, id: String?, error: String?): Boolean {
@@ -581,6 +599,10 @@ class ServerConnection(val server: JoinedServer, private val scope: CoroutineSco
     fun sendHeld(unencrypted: Boolean) {
         val h = held ?: return
         held = null
+        dmFiles[h.conversation]?.takeIf { it.id == h.id }?.let { sent ->
+            if (unencrypted) ask(sent.command.put("plaintext_ok", true)) else dmFilesDone(h.conversation, h.id, tr("Not sent."))
+            return
+        }
         if (unencrypted) return groupSend(h.conversation, h.id, h.text, true)
         messages[h.conversation] = messages[h.conversation].orEmpty().filter { it.id != h.id }
         dmStates.remove(h.id)
@@ -694,6 +716,9 @@ class ServerConnection(val server: JoinedServer, private val scope: CoroutineSco
         cameraSender = CameraSender(context, session, me).also { it.start(front) { problem -> setCamera(context, false); failed(problem) } }
     }
 
+    // How loud somebody is for you, 0 to 200. Nobody given only reads them back, and no percent sets them back to 100.
+    fun askVolumes(user: String? = null, percent: Int? = null) = ask(JSONObject().put("type", "user_volumes").put("server_user_id", user).put("percent", percent))
+
     fun setVoice(muted: Boolean, deafened: Boolean) {
         call = call?.copy(muted = muted, deafened = deafened) ?: return
         sendMute(muted, deafened)
@@ -739,6 +764,13 @@ class ServerConnection(val server: JoinedServer, private val scope: CoroutineSco
         if (query.isEmpty()) dmHits = "" to emptyList() else session?.send(JSONObject(mapOf("type" to "dm_find", "query" to query)))
     }
 
+    // Only the newest search is answered, so an answer always belongs to `searched`.
+    fun search(query: String, channel: String? = null) {
+        searchAnswer = null
+        searched = query
+        if (query.isNotEmpty()) session?.send(JSONObject(mapOf("type" to "search", "query" to query)).putOpt("conversation_id", channel))
+    }
+
     fun askReachable() {
         session?.send(JSONObject(mapOf("type" to "reachable", "ids" to JSONArray(members.map { it.id }))))
     }
@@ -768,18 +800,18 @@ class ServerConnection(val server: JoinedServer, private val scope: CoroutineSco
 
     private fun lost(gaveUp: Boolean) {
         online = false
-        if (gaveUp) callFailed("Lost the connection to the server.") else if (call?.phase == CallPhase.Connected) call = call?.copy(phase = CallPhase.Connecting)
+        if (gaveUp) callFailed(tr("Lost the connection to the server.")) else if (call?.phase == CallPhase.Connected) call = call?.copy(phase = CallPhase.Connecting)
         if (gaveUp) ringing?.let {
             ringing = null
             onRingEnded(it.conversationId, null)
         }
-        if (status != ConnectionStatus.Ready || gaveUp) status = ConnectionStatus.Error(null, UNREACHABLE)
+        if (status != ConnectionStatus.Ready || gaveUp) status = ConnectionStatus.Error(null, tr(UNREACHABLE))
     }
 
     private fun apply(event: JSONObject) {
         when (event.optString("type")) {
             "event_overflow" -> {
-                onToast("Updates fell behind. Reconnecting to refresh messages. Check pending sends.")
+                onToast(tr("Updates fell behind. Reconnecting to refresh messages. Check pending sends."))
                 reconnect()
             }
             "connecting" -> if (status != ConnectionStatus.Ready) status = ConnectionStatus.Connecting
@@ -856,8 +888,6 @@ class ServerConnection(val server: JoinedServer, private val scope: CoroutineSco
                 else t.copy(root = event.optJSONObject("root")?.let(::chatMessage), replies = page, loading = false, hasOlder = more, error = null)
             }
             "thread_error" -> threadError(event.optString("message"))
-            "emoji_jobs" -> if (canManageEmoji) emojiJobs = event.getJSONArray("jobs").objects()
-            "emoji_result" -> onToast(event.getString("message"))
             "custom_emojis" -> customEmojis = event.getJSONArray("items").objects().associate { it.getString("name") to it.getString("url") }
             "emoji_picker" -> emojiPick = EmojiPick(emojiItems(event.getJSONArray("custom")), emojiItems(event.getJSONArray("recent")), event.getJSONArray("groups").objects().map { it.getString("label") to emojiItems(it.getJSONArray("items")) })
             "mention_candidates" -> event.text("request_id")?.let { if (it in wantedSuggestions) suggestions[it] = event }
@@ -868,7 +898,7 @@ class ServerConnection(val server: JoinedServer, private val scope: CoroutineSco
                 forum = forumView(event)
             }
             "readme" -> readme = readmeView(event)
-            "readme_editor", "readme_others", "readme_refused", "readme_saved", "readme_closed", "readme_note" -> readmeNews(event)
+            "readme_editor", "readme_others", "readme_refused", "readme_saved", "readme_closed", "readme_note", "readme_mark" -> readmeNews(event)
             "pins" -> pins[event.getString("conversation_id")] = event.getJSONArray("messages").objects().map(::chatMessage)
             "sound" -> onSound(event.optString("sound"))
             "link_preview" -> linkCards[event.getString("url")] = linkCard(event.optJSONObject("card"))
@@ -889,26 +919,39 @@ class ServerConnection(val server: JoinedServer, private val scope: CoroutineSco
             "theme_worn" -> onThemeWorn(event.text("error"))
             "chat_error" -> event.text("message")?.let(onToast)
             "rights" -> {
-                canManageEmoji = event.optBoolean("owner") || "manage_emojis" in event.strings("permissions")
-                if (!canManageEmoji) emojiJobs = emptyList()
+                settingsForms = event.optJSONArray("forms")?.objects().orEmpty()
+                agreeFirst = event.optJSONObject("agree_first")?.let { it.getString("channel_id") to it.getString("page_id") }
                 canManageRoles = event.optBoolean("owner") || "manage_roles" in event.strings("permissions")
                 if (!canManageRoles) {
                     roleDefinitions = null
                     templateDefinitions = null
                 }
-                canManageFolders = event.optBoolean("owner") || "manage_channels" in event.strings("permissions")
                 canViewStorage = event.optBoolean("owner") || "manage_server" in event.strings("permissions")
                 if (!canViewStorage) storageSummary = null
                 rights = rightsTabs(event).filter { it.value != "hosting" || canViewStorage }
                 owner = event.optBoolean("owner")
                 if (!owner) cloudUsage = null
             }
-            "roles" -> if (canManageRoles) roleDefinitions = event
+            "roles" -> if (canManageRoles) {
+                roleDefinitions = event
+                settingsPages["roles"] = event.getJSONObject("page")
+            }
             "templates" -> if (canManageRoles) templateDefinitions = event
             "definition_error" -> onToast(event.optString("message"))
             "cloud_usage" -> if (owner && server.host == event.optString("host")) cloudUsage = event
             "storage_overview", "storage_error" -> if (canViewStorage) storageSummary = event
-            "server_settings" -> overview = serverOverview(event)
+            "settings_page" -> {
+                val page = event.getJSONObject("page")
+                settingsPages[page.getString("value")] = page
+                event.text("done")?.let { settingsDone = it }
+                event.text("open")?.let { settingsNext = it }
+                event.text("toast")?.let(onToast)
+            }
+            "server_settings" -> {
+                overview = serverOverview(event)
+                event.optJSONObject("look")?.let { onLook(ServerLook(it)) }
+                event.text("name")?.takeIf { it.isNotEmpty() }?.let(onName)
+            }
             "invites" -> inviteList = inviteListOf(event)
             "bans" -> bans = banListOf(event)
             "member_actions" -> memberActionsOf(event).let {
@@ -949,6 +992,7 @@ class ServerConnection(val server: JoinedServer, private val scope: CoroutineSco
                 if (event.optBoolean("voice") && asking) callFailed(event.optString("message")) else onToast(event.optString("message"))
             } else status = ConnectionStatus.Error(event.optString("error").ifEmpty { "refused" }, event.optString("message"))
             "identity_refused" -> status = ConnectionStatus.Error("identity_tier_refused", event.optString("message"))
+            "backup_unreachable" -> onBackupUnreachable()
             "error" -> status = ConnectionStatus.Error(null, event.optString("message"))
             "dms" -> {
                 conversations = event.getJSONArray("conversations").objects().map(::conversation)
@@ -1019,7 +1063,10 @@ class ServerConnection(val server: JoinedServer, private val scope: CoroutineSco
                 dmStates[event.getString("id")] = DmState.Failed(event.text("error"))
                 echoes -= event.getString("id")
             }
-            "group_sent" -> dmStates.remove(event.getString("id"))
+            "group_sent" -> {
+                dmStates.remove(event.getString("id"))
+                dmFilesDone(event.getString("conversation_id"), event.getString("id"), null)
+            }
             "group_plaintext" -> {
                 val (conversation, id) = event.getString("conversation_id") to event.getString("id")
                 val blocked = event.getJSONArray("blocked").objects().map { Blocked(it.getString("member_id"), it.getString("reason")) }
@@ -1046,7 +1093,7 @@ class ServerConnection(val server: JoinedServer, private val scope: CoroutineSco
                 ownDevicesError = event.text("message")
             }
             "dm_device_removed" -> {
-                onToast(event.text("message") ?: "Device removed")
+                onToast(event.text("message") ?: tr("Device removed"))
                 listDevices()
             }
             "message_requests" -> messageRequests = event.getJSONArray("requests").objects().mapNotNull { r -> person(r.optJSONObject("person"))?.let { MessageRequest(r.getString("id"), it, r.optBoolean("group"), r.text("text")) } }
@@ -1057,11 +1104,13 @@ class ServerConnection(val server: JoinedServer, private val scope: CoroutineSco
                 friends = people("confirmed")
                 unconfirmed = people("unconfirmed")
                 incoming = people("incoming")
+                outgoing = people("outgoing")
             }
             "sidebar" -> {
-                folderRows = event.getJSONArray("rows").objects()
-                sidebar = folderRows.map(::sidebarRow)
-                voiceSeats = folderRows.mapNotNull { it.optJSONObject("channel") }.associate { ch ->
+                val rows = event.getJSONArray("rows").objects()
+                sidebar = rows.map(::sidebarRow)
+                hideMuted = event.optBoolean("hide_muted")
+                voiceSeats = rows.mapNotNull { it.optJSONObject("channel") }.associate { ch ->
                 ch.getString("id") to ch.getJSONArray("voice").objects().map { Seat(it.getString("user"), it.optString("name"), it.optBoolean("muted"), it.optBoolean("deafened"), it.optBoolean("camera"), it.optInt("shares")) }
             }
             }
@@ -1069,7 +1118,8 @@ class ServerConnection(val server: JoinedServer, private val scope: CoroutineSco
             "voice_started" -> if (event.optBoolean("ok")) {
                 call = call?.let { it.copy(phase = CallPhase.Connected, since = it.since ?: System.currentTimeMillis()) }
                 onConnected?.let { onConnected = null; it() }
-            } else callFailed("The voice engine didn’t start.")
+            } else callFailed(tr("The voice engine didn’t start."))
+            "user_volumes" -> volumes = event.getJSONObject("volumes").let { v -> v.keys().asSequence().associateWith(v::getInt) }
             "voice_report" -> call?.let { c ->
                 val speaking = event.getJSONArray("speaking").let { a -> (0 until a.length()).map(a::getString).toSet() }
                 val mic = event.optBoolean("mic_speaking")
@@ -1131,7 +1181,7 @@ fun messageFile(it: JSONObject) =
 private fun files(m: JSONObject) = m.optJSONArray("files")?.objects()?.map(::messageFile).orEmpty()
 
 private fun ring(e: JSONObject) = e.getJSONObject("from").let {
-    Ring(e.getString("conversation_id"), it.getString("id"), it.optString("nickname").ifEmpty { "Somebody" }, e.optLong("expires_at"))
+    Ring(e.getString("conversation_id"), it.getString("id"), it.optString("nickname").ifEmpty { tr("Somebody") }, e.optLong("expires_at"))
 }
 
 private fun person(p: JSONObject?) = p?.let { Person(it.getString("id"), it.text("nickname"), it.text("picture")) }
@@ -1145,6 +1195,13 @@ private fun conversation(c: JSONObject) = Conversation(
 fun JSONObject.text(key: String): String? = if (isNull(key)) null else optString(key).ifEmpty { null }
 
 private fun JSONObject?.counts(): Map<String, Int> = this?.keys()?.asSequence()?.associateWith { optInt(it) }.orEmpty()
+
+private fun themesDir(context: Context) = File(context.cacheDir, "themes").path
+
+fun setLanguage(context: Context, code: String = context.getSharedPreferences("gryt", Context.MODE_PRIVATE).getString("gryt.language", null) ?: "system"): Boolean {
+    val phone = android.content.res.Resources.getSystem().configuration.locales
+    return Lang.set(code, List(phone.size()) { phone[it] }, themesDir(context), context.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0)
+}
 
 enum class Tab { Server, Messages, Notifications, You }
 
@@ -1167,7 +1224,7 @@ class SheetOption(val label: String, val destructive: Boolean = false, val run: 
 
 class Sheet(val title: String, val message: String?, val options: List<SheetOption>, val onCancel: () -> Unit = {})
 
-class DevSettings(val seed: String?, val nickname: String?, val open: String?, val mic: String?, val relay: String?, val pushToken: String?, val pushRelay: String?, val issuer: String?, val identityService: String?)
+class DevSettings(val seed: String?, val nickname: String?, val open: String?, val mic: String?, val relay: String?, val pushToken: String?, val pushRelay: String?, val issuer: String?, val identityService: String?, val reports: String?)
 
 val FACE = (72 * Resources.getSystem().displayMetrics.density).toInt()
 val PICTURE = (300 * Resources.getSystem().displayMetrics.density).toInt()
@@ -1179,6 +1236,10 @@ class Shell(private val context: Context, intent: Intent, internal val scope: Co
     private val storage = DeviceStorage(context)
     val sealedDir: String = java.io.File(context.cacheDir, "sealed").path
     private val debuggable = context.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0
+    var languageGetting by mutableStateOf<String?>(null)
+        private set
+    var languageCame by mutableIntStateOf(0)
+        private set
     init { speak(prefs.getString("gryt.language", null) ?: "system") }
     private val dev = DevSettings(
         intent.getStringExtra("GRYT_DEV_SEED"),
@@ -1190,6 +1251,7 @@ class Shell(private val context: Context, intent: Intent, internal val scope: Co
         if (debuggable) intent.dev("GRYT_DEV_PUSH_RELAY") else null,
         if (debuggable) intent.dev("GRYT_DEV_ISSUER") else null,
         if (debuggable) intent.dev("GRYT_DEV_IDENTITY_SERVICE") else null,
+        if (debuggable) intent.dev("GRYT_DEV_REPORTS") else null,
     )
     val servers = mutableStateListOf<JoinedServer>()
     var activeHost by mutableStateOf<String?>(null)
@@ -1235,6 +1297,24 @@ class Shell(private val context: Context, intent: Intent, internal val scope: Co
         private set
 
     val micCheck = MicCheck()
+
+    var reportForm by mutableStateOf<ReportForm?>(null)
+    var reportSent: (String?) -> Unit = {}
+
+    fun report(kind: String, message: String? = null) {
+        val info = context.packageManager.getPackageInfo(context.packageName, 0)
+        val screen = context.resources.displayMetrics
+        you.send(
+            JSONObject(
+                mapOf(
+                    "type" to if (message == null) "report_form" else "report_send", "kind" to kind, "message" to message, "version" to info.versionName, "build" to info.longVersionCode.toString(),
+                    "os_version" to android.os.Build.VERSION.RELEASE, "emulator" to (android.os.Build.HARDWARE in listOf("ranchu", "goldfish")), "width" to (screen.widthPixels / screen.density).toInt(),
+                    "height" to (screen.heightPixels / screen.density).toInt(), "scale" to screen.density.toDouble(), "locale" to java.util.Locale.getDefault().toLanguageTag(),
+                    "timezone" to java.util.TimeZone.getDefault().id, "connected" to connection?.online, "voice" to (inCall != null), "url" to dev.reports,
+                )
+            )
+        )
+    }
 
     fun micTest(on: Boolean) {
         micCheck.reset(on)
@@ -1311,8 +1391,8 @@ class Shell(private val context: Context, intent: Intent, internal val scope: Co
 
     // Android puts its own default locale back when the phone's settings change, so every start of the screen says it again.
     fun speak(code: String = language) {
-        val phone = android.content.res.Resources.getSystem().configuration.locales
-        Lang.set(code, List(phone.size()) { phone[it] }, debuggable)
+        if (setLanguage(context, code)) languageCame++
+        languageGetting = Lang.getting
     }
 
     fun pickAppearance(value: String) {
@@ -1362,8 +1442,8 @@ class Shell(private val context: Context, intent: Intent, internal val scope: Co
         you.send(JSONObject(mapOf("type" to "theme_edit", "id" to themeId, "appearance" to appearance, "kind" to row.kind, "key" to row.key, "value" to value)))
 
     fun copyThemeLink(link: String) {
-        context.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("Theme link", link))
-        show("Link copied", "It opens the theme in the generator.")
+        context.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText(tr("Theme link"), link))
+        show(tr("Link copied"), tr("It opens the theme in the generator."))
     }
 
     fun pickEmojiStyle(gryt: Boolean) {
@@ -1377,13 +1457,13 @@ class Shell(private val context: Context, intent: Intent, internal val scope: Co
     val voicePlayer = VoicePlayer(context, scope)
 
     fun record(conversation: String) {
-        if (inCall != null) return show("You’re in a call", "Hang up to record a voice message.")
+        if (inCall != null) return show(tr("You’re in a call"), tr("Hang up to record a voice message."))
         voicePlayer.stop()
         val begin = {
             val made = VoiceRecorder(context, scope, dev.mic != null)
-            if (made.start()) recordings[conversation] = made else show("The microphone didn’t start", "Another app may be using it.")
+            if (made.start()) recordings[conversation] = made else show(tr("The microphone didn’t start"), tr("Another app may be using it."))
         }
-        if (dev.mic != null) begin() else askMic { allowed -> if (allowed) begin() else show("Gryt can’t use the microphone", "Turn it on for Gryt in Settings.") }
+        if (dev.mic != null) begin() else askMic { allowed -> if (allowed) begin() else show(tr("Gryt can’t use the microphone"), tr("Turn it on for Gryt in Settings.")) }
     }
 
     var dmDraft by mutableStateOf<DmDraft?>(null)
@@ -1433,7 +1513,7 @@ class Shell(private val context: Context, intent: Intent, internal val scope: Co
             val now = making ?: return@launch
             if (new == null) {
                 making = now.copy(busy = false)
-                return@launch show("That picture couldn\u2019t be read.")
+                return@launch show(tr("That picture couldn\u2019t be read."))
             }
             val next = now.with(dark, new).copy(pick = 0)
             making = next
@@ -1466,7 +1546,7 @@ class Shell(private val context: Context, intent: Intent, internal val scope: Co
 
     fun wearTheme() {
         val (now, target) = (making?.takeIf { !it.busy } ?: return) to (dmDraft?.target ?: return)
-        val command = now.command("theme_wear") ?: return show("Add a picture first")
+        val command = now.command("theme_wear") ?: return show(tr("Add a picture first"))
         making = now.copy(busy = true)
         connections[target.host]?.ask(command.put("conversation_id", target.id))
     }
@@ -1591,8 +1671,8 @@ class Shell(private val context: Context, intent: Intent, internal val scope: Co
         }
     var requestsOpen by mutableStateOf(false)
     var messageRequestsOpen by mutableStateOf(false)
-    var friendsOpen by mutableStateOf(false)
     var heldDm by mutableStateOf<HeldRow?>(null)
+    var heldServer by mutableStateOf<HeldServer?>(null)
     var inbox by mutableStateOf(Inbox())
     var pinnedDms by mutableStateOf(prefs.getString("gryt.pinnedDms", null)?.split("\n").orEmpty().filter { it.isNotEmpty() })
         private set
@@ -1658,6 +1738,8 @@ class Shell(private val context: Context, intent: Intent, internal val scope: Co
     var youPage by mutableStateOf<YouPage?>(null)
     var settingsOpen by mutableStateOf(false)
     var settingsPage by mutableStateOf<AdminPage?>(null)
+    var settingsForm by mutableStateOf<String?>(null)
+    var channelSettings by mutableStateOf<String?>(null)
     var moderating by mutableStateOf<Moderating?>(null)
     private var sheetMember: Member? = null
     private var you = GrytSession(storage = storage)
@@ -1668,6 +1750,9 @@ class Shell(private val context: Context, intent: Intent, internal val scope: Co
     var restoreError by mutableStateOf<String?>(null)
     var restores by mutableStateOf(0)
         private set
+    var backupUnreachable by mutableStateOf(false)
+        private set
+    private var startingNew = false
     var scanning by mutableStateOf<String?>(null)
         private set
     var scanHint by mutableStateOf<String?>(null)
@@ -1696,7 +1781,7 @@ class Shell(private val context: Context, intent: Intent, internal val scope: Co
 
     init {
         JSONArray(prefs.getString("gryt.servers", "[]")).objects().forEach {
-            servers.add(JoinedServer(it.getString("host"), it.getString("name"), it.opt("secure") as? Boolean))
+            servers.add(JoinedServer(it.getString("host"), it.getString("name"), it.opt("secure") as? Boolean, it.optJSONObject("look")?.let(::ServerLook)))
         }
         activeHost = prefs.getString("gryt.activeServer", null)?.takeIf { h -> servers.any { it.host == h } } ?: servers.firstOrNull()?.host
         when (dev.open) {
@@ -1719,7 +1804,7 @@ class Shell(private val context: Context, intent: Intent, internal val scope: Co
         val current = you
         scope.launch(Dispatchers.Main) { current.events.collect(::applyYou) }
         dev.nickname?.let(::named) ?: you.send(JSONObject(mapOf("type" to "profile")))
-        val store = { you.send(JSONObject(mapOf("type" to "theme_store", "dir" to File(context.cacheDir, "themes").path))) }
+        val store = { you.send(JSONObject(mapOf("type" to "theme_store", "dir" to themesDir(context)))) }
         // Only a theme you wear has to be there for the first frame.
         themeId?.let { store(); you.send(JSONObject(mapOf("type" to "theme", "id" to it))) }
         scope.launch(Dispatchers.Default) { runCatching {
@@ -1733,13 +1818,16 @@ class Shell(private val context: Context, intent: Intent, internal val scope: Co
 
     private fun applyYou(e: JSONObject) {
         when (e.optString("type")) {
+            "language" -> speak()
             "event_overflow" -> {
-                show("Refreshing account settings", "Check pending changes.")
+                show(tr("Refreshing account settings"), tr("Check pending changes."))
                 you.close()
                 you = GrytSession(storage = storage)
                 startAccountEvents()
             }
             "profile" -> named(e.getString("nickname"))
+            "report_form" -> reportForm = ReportForm(e)
+            "report_sent" -> reportSent(e.text("error"))
             "account" -> {
                 val signedIn = e.optBoolean("signed_in")
                 val changed = accountKnown && signedIn != (account != null)
@@ -1760,13 +1848,16 @@ class Shell(private val context: Context, intent: Intent, internal val scope: Co
             "seed_restored" -> {
                 val ok = e.optBoolean("ok")
                 restoreError = if (ok) null else e.text("message")
+                if (ok) backupUnreachable = false
                 connections.values.forEach { it.reconnect() }
-                if (ok) {
+                if (ok && !startingNew) {
                     skipTour()
                     restores++
-                    show("Restored", "Gryt is joining your servers with it now.")
+                    show(tr("Restored"), tr("Gryt is joining your servers with it now."))
                 }
+                startingNew = false
             }
+            "backup_unreachable" -> backupUnreachable = true
             "scanned" -> {
                 val pending = scanPending ?: return
                 val want = e.optString("want")
@@ -1858,10 +1949,10 @@ class Shell(private val context: Context, intent: Intent, internal val scope: Co
     fun copyWords() {
         val text = words?.joinToString(" ") ?: return
         val clipboard = context.getSystemService(ClipboardManager::class.java)
-        val clip = ClipData.newPlainText("Gryt recovery words", text)
+        val clip = ClipData.newPlainText(tr("Gryt recovery words"), text)
         clip.description.extras = PersistableBundle().apply { putBoolean(ClipDescription.EXTRA_IS_SENSITIVE, true) }
         clipboard.setPrimaryClip(clip)
-        show("Copied", "It clears from the clipboard in a minute.")
+        show(tr("Copied"), tr("It clears from the clipboard in a minute."))
         clipClear?.cancel()
         clipClear = scope.launch {
             delay(60_000)
@@ -1881,7 +1972,7 @@ class Shell(private val context: Context, intent: Intent, internal val scope: Co
             scanHint = null
             scanPending = null
             scanRefused = null
-            if (!allowed) show("Gryt can’t use the camera", "Allow it for Gryt in Settings, or type it instead.")
+            if (!allowed) show(tr("Gryt can’t use the camera"), tr("Allow it for Gryt in Settings, or type it instead."))
         }
     }
 
@@ -1901,16 +1992,30 @@ class Shell(private val context: Context, intent: Intent, internal val scope: Co
     }
 
     fun restore(entry: String) {
-        if (inCall != null) return show("Leave the call first", "Restoring reconnects to every server.")
+        if (inCall != null) return show(tr("Leave the call first"), tr("Restoring reconnects to every server."))
         connections.values.forEach { it.stop() }
         you.send(JSONObject(mapOf("type" to "seed_restore", "words" to entry, "hosts" to JSONArray(servers.map { it.host }))))
+    }
+
+    fun retryBackup() {
+        backupUnreachable = false
+        restoreError = null
+        // Asks for the key again, also with no server to join.
+        askInbox()
+        connections.values.forEach { it.reconnect() }
+    }
+
+    fun startNew() {
+        startingNew = true
+        connections.values.forEach { it.stop() }
+        you.send(JSONObject(mapOf("type" to "seed_new", "hosts" to JSONArray(servers.map { it.host }))))
     }
 
     private val relay get() = dev.relay ?: "https://id.gryt.chat"
 
     private fun openPairing(role: LinkRole): GrytSession? {
         if (pairing != null && linkCommitted && link?.phase !in listOf("done", "ended")) {
-            show("Linking is still finishing", "Try again once it’s done.")
+            show(tr("Linking is still finishing"), tr("Try again once it’s done."))
             return null
         }
         cancelPairing()
@@ -1928,7 +2033,7 @@ class Shell(private val context: Context, intent: Intent, internal val scope: Co
     }
 
     fun approveDevice(code: String) {
-        if (code.isBlank()) return show("Type the code from the other device first")
+        if (code.isBlank()) return show(tr("Type the code from the other device first"))
         openPairing(LinkRole.Approver)?.send(JSONObject(mapOf("type" to "approve_start", "relay" to relay, "code" to code.trim())))
     }
 
@@ -1940,10 +2045,10 @@ class Shell(private val context: Context, intent: Intent, internal val scope: Co
         }
         approving = true
         val session = pairing
-        askOwner("Link ${link?.device ?: "this device"}") { ok ->
+        askOwner(link?.device?.let { trf("Link {device}", "device" to it) } ?: tr("Link this device")) { ok ->
             if (session !== pairing || link?.phase != "confirming") return@askOwner
             approving = false
-            if (!ok) return@askOwner show("Not linked yet", "Unlock to approve it, or tap They don't match.")
+            if (!ok) return@askOwner show(tr("Not linked yet"), tr("Unlock to approve it, or tap They don't match."))
             linkCommitted = true
             val list = JSONArray(servers.map { JSONObject(mapOf("host" to it.host, "name" to it.name, "secure" to it.secure, "nickname" to connections[it.host]?.mine?.name)) })
             pairing?.send(JSONObject(mapOf("type" to "approve", "servers" to list, "name" to Build.MODEL)))
@@ -1982,7 +2087,7 @@ class Shell(private val context: Context, intent: Intent, internal val scope: Co
         when (e.optString("type")) {
             "event_overflow" -> {
                 cancelPairing()
-                show("Linking was interrupted", "Check linked devices before trying again.")
+                show(tr("Linking was interrupted"), tr("Check linked devices before trying again."))
             }
             "link", "approve" -> {
                 val emoji = e.optJSONArray("emoji")?.objects()?.map { it.getString("emoji") to it.getString("name") }.orEmpty()
@@ -2105,7 +2210,8 @@ class Shell(private val context: Context, intent: Intent, internal val scope: Co
     fun movingImage(url: String?, side: Int = 0): ImageBitmap? = loaded(url, side)?.let { it.moving?.current() ?: it.still }
 
     private val relinked = mutableSetOf<String>()
-    private fun imageKey(url: String, side: Int) = "${url.substringBefore('?')}${if ("thumb=1" in url) "#t" else ""}@$side"
+    // Without what signs a link, which changes, but with the version of a picture that keeps its address.
+    private fun imageKey(url: String, side: Int) = "${url.substringBefore('?')}${url.substringAfter('?', "").split('&').firstOrNull { it.startsWith("v=") }.orEmpty()}${if ("thumb=1" in url) "#t" else ""}@$side"
 
     // Links from a server lapse after a few minutes. Null when it isn't a server's file or the server isn't there.
     fun freshLink(url: String, then: (String?) -> Unit) {
@@ -2143,7 +2249,7 @@ class Shell(private val context: Context, intent: Intent, internal val scope: Co
         val file = java.io.File(context.cacheDir, java.util.UUID.randomUUID().toString())
         scope.launch {
             val copied = withContext(Dispatchers.IO) { runCatching { context.contentResolver.openInputStream(uri)!!.use { input -> file.outputStream().use { input.copyTo(it) } } }.isSuccess }
-            if (copied) connection.setPicture(file.path, mime) else show("Couldn't read that picture")
+            if (copied) connection.setPicture(file.path, mime) else show(tr("Couldn't read that picture"))
         }
     }
 
@@ -2199,7 +2305,7 @@ class Shell(private val context: Context, intent: Intent, internal val scope: Co
                 when (e.optString("type")) {
                     "event_overflow" -> {
                         stopLooking()
-                        lanError = "Discovery fell behind. Try scanning again."
+                        lanError = tr("Discovery fell behind. Try scanning again.")
                     }
                     "lan_server" -> {
                         val found = LanServer(e.getString("name"), e.getString("host"), e.getInt("port"), e.getString("addr"))
@@ -2233,7 +2339,7 @@ class Shell(private val context: Context, intent: Intent, internal val scope: Co
     fun add(input: String) {
         val typed = GrytSession.ask(JSONObject(mapOf("type" to "server_input", "input" to input)))
         val host = typed?.optString("host").orEmpty()
-        if (typed == null || host.isEmpty()) return show("Type an address first")
+        if (typed == null || host.isEmpty()) return show(tr("Type an address first"))
         join(host, host, typed.optString("code"), if (typed.isNull("secure")) null else typed.getBoolean("secure"))
         select(host)
         addServerOpen = false
@@ -2312,7 +2418,7 @@ class Shell(private val context: Context, intent: Intent, internal val scope: Co
         withMic {
             val was = inCall?.call
             inCall?.leaveVoice()
-            connection.answer(conversation, connection.title(conversation, connection.ringing?.fromName ?: "Call"), was?.muted == true, was?.deafened == true)
+            connection.answer(conversation, connection.title(conversation, connection.ringing?.fromName ?: tr("Call")), was?.muted == true, was?.deafened == true)
             audio.start(telecom = true)
         }
     }
@@ -2330,7 +2436,7 @@ class Shell(private val context: Context, intent: Intent, internal val scope: Co
 
     fun joinVoice(channel: Channel) {
         val connection = connection ?: return
-        if (channel.look.locked) return show("You can’t join this voice channel.")
+        if (channel.look.locked) return show(tr("You can’t join this voice channel."))
         callOpen = true
         if (connection.call?.channelId == channel.id) return
         withMic {
@@ -2346,7 +2452,7 @@ class Shell(private val context: Context, intent: Intent, internal val scope: Co
         askMic { allowed ->
             if (allowed) then() else {
                 callOpen = false
-                show("Gryt needs the microphone for voice.")
+                show(tr("Gryt needs the microphone for voice."))
             }
         }
     }
@@ -2364,19 +2470,30 @@ class Shell(private val context: Context, intent: Intent, internal val scope: Co
         on?.ask(JSONObject(mapOf("type" to "member_actions", "server_user_id" to member.id)))
     }
 
-    fun openSettings() {
-        settingsPage = null
+    fun openSettings(page: AdminPage? = null) {
+        settingsPage = page
+        settingsForm = null
         settingsOpen = true
         switcherOpen = false
     }
 
-    fun copyInvite(link: String) {
-        context.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("Invite link", link))
-        show("Copied invite link")
+    fun moveServer(at: Int, to: Int) {
+        if (at !in servers.indices || to !in servers.indices) return
+        servers.add(to, servers.removeAt(at))
+        save()
+    }
+
+    fun copyInvite(link: String) = copy(link, tr("Copied invite link"))
+
+    fun pasted() = context.getSystemService(ClipboardManager::class.java).primaryClip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(context)?.toString().orEmpty()
+
+    fun copy(text: String, toast: String) {
+        context.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("Gryt", text))
+        show(toast)
     }
 
     fun copyAddress(host: String) {
-        context.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("Address", host))
+        context.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText(tr("Address"), host))
     }
 
     private fun join(host: String, name: String, code: String, secure: Boolean?) {
@@ -2419,6 +2536,7 @@ class Shell(private val context: Context, intent: Intent, internal val scope: Co
             }
         }
         connection.onInbox = ::gotInbox
+        connection.onBackupUnreachable = { backupUnreachable = true }
         connection.onReady = {
             connection.setBackground(!foreground)
             pushReady(connection)
@@ -2440,6 +2558,13 @@ class Shell(private val context: Context, intent: Intent, internal val scope: Co
         connection.onOpenDm = { id ->
             openDm = DmTarget(server.host, id)
             tab = Tab.Messages
+        }
+        connection.onLook = { look ->
+            val i = servers.indexOfFirst { it.host == server.host }
+            if (i >= 0 && servers[i].look != look) {
+                servers[i] = servers[i].copy(look = look)
+                save()
+            }
         }
         connection.onName = { name ->
             val i = servers.indexOfFirst { it.host == server.host }
@@ -2526,7 +2651,7 @@ class Shell(private val context: Context, intent: Intent, internal val scope: Co
     }
 
     private fun save() {
-        val list = JSONArray(servers.map { JSONObject(mapOf("host" to it.host, "name" to it.name, "secure" to it.secure)) })
+        val list = JSONArray(servers.map { JSONObject(mapOf("host" to it.host, "name" to it.name, "secure" to it.secure, "look" to it.look?.json())) })
         prefs.edit().putString("gryt.servers", list.toString()).putString("gryt.activeServer", activeHost).apply()
     }
 

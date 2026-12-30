@@ -1,10 +1,11 @@
+use crate::lang::{Msg, msg};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 pub const MAX_SECONDS: u32 = 600;
 pub const BARS: usize = 64;
 pub const NAME: &str = "voice-message.m4a";
-pub const LINE: &str = "Sent a voice message";
+pub const LINE: Msg = msg("Sent a voice message");
 const LOUDEST: u32 = 31;
 
 // What makes a sealed sound file a voice message: its length and its sound wave, one base-32 digit a bar.

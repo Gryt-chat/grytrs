@@ -1,3 +1,4 @@
+use gryt_core::lang::{Msg, msg, tr};
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::{Duration, Instant};
@@ -14,10 +15,10 @@ use crate::h264::{Encoder, Nv12, pack, video_type};
 
 pub const CAMERA_TRACK: u8 = 0;
 
-const FAILED: &str = "Failed to start camera. Please try again.";
-const NONE: &str = "No camera detected. Make sure one is connected.";
-const BUSY: &str = "Failed to start camera — is it in use by another application?";
-const DENIED: &str = "Camera access was denied. Check your permissions.";
+const FAILED: Msg = msg("Failed to start camera. Please try again.");
+const NONE: Msg = msg("No camera detected. Make sure one is connected.");
+const BUSY: Msg = msg("Failed to start camera — is it in use by another application?");
+const DENIED: Msg = msg("Camera access was denied. Check your permissions.");
 
 static GENERATION: AtomicU64 = AtomicU64::new(0);
 static RUNNING: AtomicBool = AtomicBool::new(false);
@@ -174,16 +175,16 @@ fn inside(size: (u32, u32), fit: Option<(u32, u32)>) -> (u32, u32) {
 
 fn open(device: &str, quality: &str, fps: u32) -> Result<(IMFSourceReader, Device, u32, u32), &'static str> {
     let sources = sources();
-    let (id, _, activate) = sources.iter().find(|(id, _, _)| id == device).or(sources.first()).ok_or(NONE)?;
+    let (id, _, activate) = sources.iter().find(|(id, _, _)| id == device).or(sources.first()).ok_or(tr(NONE))?;
     let stream = MF_SOURCE_READER_FIRST_VIDEO_STREAM.0 as u32;
     // SAFETY: Media Foundation source reader set-up on objects made here.
     unsafe {
         let source = Device(activate.ActivateObject().map_err(|e| taken(&e))?, activate.clone());
         let mut attrs = None;
-        MFCreateAttributes(&mut attrs, 2).map_err(|_| FAILED)?;
-        let attrs = attrs.ok_or(FAILED)?;
-        attrs.SetUINT32(&MF_SOURCE_READER_ENABLE_ADVANCED_VIDEO_PROCESSING, 1).map_err(|_| FAILED)?;
-        attrs.SetUINT32(&MF_LOW_LATENCY, 1).map_err(|_| FAILED)?;
+        MFCreateAttributes(&mut attrs, 2).map_err(|_| tr(FAILED))?;
+        let attrs = attrs.ok_or(tr(FAILED))?;
+        attrs.SetUINT32(&MF_SOURCE_READER_ENABLE_ADVANCED_VIDEO_PROCESSING, 1).map_err(|_| tr(FAILED))?;
+        attrs.SetUINT32(&MF_LOW_LATENCY, 1).map_err(|_| tr(FAILED))?;
         let reader = MFCreateSourceReaderFromMediaSource(&source.0, &attrs).map_err(|e| taken(&e))?;
         let mut natives = Vec::new();
         while let Ok(t) = reader.GetNativeMediaType(stream, natives.len() as u32) {
@@ -203,16 +204,16 @@ fn open(device: &str, quality: &str, fps: u32) -> Result<(IMFSourceReader, Devic
         let picked = sq::best_mode(&modes, fit, fps);
         NATIVE_FPS.store(0, Ordering::Relaxed);
         if let Some(i) = picked {
-            reader.SetCurrentMediaType(stream, None, &natives[i]).map_err(|_| FAILED)?;
+            reader.SetCurrentMediaType(stream, None, &natives[i]).map_err(|_| tr(FAILED))?;
             let sub = natives[i].GetGUID(&MF_MT_SUBTYPE).map(|g| format!("{g:?}")).unwrap_or_default();
             *NATIVE.lock().unwrap() = format!("{sub} {:?}", modes[i]);
             NATIVE_FPS.store(modes[i].2.to_bits(), Ordering::Relaxed);
         }
         let native = picked.map_or((640, 480), |i| (modes[i].0, modes[i].1));
         let (w, h) = inside(native, fit);
-        let out = video_type(&MFVideoFormat_NV12).map_err(|_| FAILED)?;
-        out.SetUINT64(&MF_MT_FRAME_SIZE, pack(w, h)).map_err(|_| FAILED)?;
-        reader.SetCurrentMediaType(stream, None, &out).map_err(|_| FAILED)?;
+        let out = video_type(&MFVideoFormat_NV12).map_err(|_| tr(FAILED))?;
+        out.SetUINT64(&MF_MT_FRAME_SIZE, pack(w, h)).map_err(|_| tr(FAILED))?;
+        reader.SetCurrentMediaType(stream, None, &out).map_err(|_| tr(FAILED))?;
         let (w, h, _) = reader.GetCurrentMediaType(stream).map(|t| mode_of(&t)).unwrap_or((w, h, 0.0));
         Ok((reader, source, w, h))
     }
@@ -327,7 +328,7 @@ pub fn start(device: &str, quality: &str, fps: u32, kbps: u32, send: bool) -> Re
         })
         .map_err(|_| {
             stop();
-            FAILED
+            tr(FAILED)
         })?;
     Ok(())
 }
@@ -345,7 +346,7 @@ fn failed(generation: u64, e: &'static str) {
 pub fn take_failure() -> Option<&'static str> {
     if RUNNING.load(Ordering::Relaxed) && LAST_FRAME.lock().unwrap().is_some_and(|t| t.elapsed() > Duration::from_secs(10)) {
         eprintln!("camera   no frame for 10 s");
-        failed(GENERATION.load(Ordering::Relaxed), BUSY);
+        failed(GENERATION.load(Ordering::Relaxed), tr(BUSY));
         stop();
     }
     LOST.lock().unwrap().take()
@@ -353,16 +354,16 @@ pub fn take_failure() -> Option<&'static str> {
 
 fn lost(e: &windows::core::Error) -> &'static str {
     match e.code() {
-        MF_E_VIDEO_RECORDING_DEVICE_INVALIDATED => NONE,
-        MF_E_VIDEO_RECORDING_DEVICE_PREEMPTED => BUSY,
-        E_ACCESSDENIED => DENIED,
-        _ => FAILED,
+        MF_E_VIDEO_RECORDING_DEVICE_INVALIDATED => tr(NONE),
+        MF_E_VIDEO_RECORDING_DEVICE_PREEMPTED => tr(BUSY),
+        E_ACCESSDENIED => tr(DENIED),
+        _ => tr(FAILED),
     }
 }
 
 // Windows' camera privacy switch fails the open with E_ACCESSDENIED; Chromium reports that as NotAllowedError.
 fn taken(e: &windows::core::Error) -> &'static str {
-    if e.code() == E_ACCESSDENIED { DENIED } else { BUSY }
+    if e.code() == E_ACCESSDENIED { tr(DENIED) } else { tr(BUSY) }
 }
 
 pub fn error() -> Option<&'static str> {
@@ -633,10 +634,10 @@ mod tests {
 
     #[test]
     fn a_blocked_camera_reads_as_denied_and_a_taken_one_as_busy() {
-        assert_eq!(taken(&E_ACCESSDENIED.into()), DENIED);
-        assert_eq!(lost(&E_ACCESSDENIED.into()), DENIED);
-        assert_eq!(taken(&MF_E_VIDEO_RECORDING_DEVICE_PREEMPTED.into()), BUSY);
-        assert_eq!(lost(&MF_E_VIDEO_RECORDING_DEVICE_INVALIDATED.into()), NONE);
+        assert_eq!(taken(&E_ACCESSDENIED.into()), tr(DENIED));
+        assert_eq!(lost(&E_ACCESSDENIED.into()), tr(DENIED));
+        assert_eq!(taken(&MF_E_VIDEO_RECORDING_DEVICE_PREEMPTED.into()), tr(BUSY));
+        assert_eq!(lost(&MF_E_VIDEO_RECORDING_DEVICE_INVALIDATED.into()), tr(NONE));
     }
 
     #[test]

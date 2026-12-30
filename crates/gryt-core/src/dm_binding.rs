@@ -1,3 +1,4 @@
+use crate::lang::tr;
 use p256::ecdsa::signature::Verifier;
 use p256::ecdsa::{Signature, VerifyingKey};
 use rand_core::{OsRng, RngCore};
@@ -47,50 +48,50 @@ pub fn es256_valid(public_key: &[u8], message: &[u8], signature: &[u8]) -> bool 
 pub fn verify(binding: &str, expected_scope: &str, member: Option<&str>) -> Result<Verified, String> {
     let parts: Vec<&str> = binding.split('.').collect();
     if parts.len() != 3 {
-        return Err("A DM key binding is a compact JWT with three parts.".into());
+        return Err(tr("A DM key binding is a compact JWT with three parts.").into());
     }
     let json = |p: &str| unb64(p).and_then(|b| serde_json::from_str::<Value>(&crate::js::text_decode(&b)).ok());
     let (Some(header), Some(payload)) = (json(parts[0]), json(parts[1])) else {
-        return Err("That DM key binding is not readable.".into());
+        return Err(tr("That DM key binding is not readable.").into());
     };
     if header.get("alg").and_then(Value::as_str) != Some("ES256") || header.get("typ").and_then(Value::as_str) != Some("JWT") {
-        return Err("A DM key binding is ES256, and this one says otherwise.".into());
+        return Err(tr("A DM key binding is ES256, and this one says otherwise.").into());
     }
     let jwk = match header.get("jwk") {
         Some(j @ (Value::Object(_) | Value::Array(_))) => j,
-        _ => return Err("That DM key binding carries no key to check it with.".into()),
+        _ => return Err(tr("That DM key binding carries no key to check it with.").into()),
     };
     if jwk.as_object().is_some_and(|o| o.contains_key("d")) {
-        return Err("That DM key binding carries private key material.".into());
+        return Err(tr("That DM key binding carries private key material.").into());
     }
     if payload.get("iss").and_then(Value::as_str) != Some(ISSUER) {
         return Err(format!("A DM key binding is issued by {ISSUER}."));
     }
     if payload.get("scope").and_then(Value::as_str) != Some(expected_scope) {
-        return Err("That DM key binding was signed for a different server.".into());
+        return Err(tr("That DM key binding was signed for a different server.").into());
     }
     let (Some(dm), Some(signed_at)) = (payload.get("dm").and_then(Value::as_str), payload.get("iat").and_then(Value::as_f64)) else {
-        return Err("That DM key binding is missing a key or a time.".into());
+        return Err(tr("That DM key binding is missing a key or a time.").into());
     };
     let text = |k: &str| jwk.get(k).and_then(Value::as_str);
     if text("kty") != Some("EC") || text("crv") != Some("P-256") {
-        return Err("A DM key binding is signed with a P-256 key.".into());
+        return Err(tr("A DM key binding is signed with a P-256 key.").into());
     }
     let (Some(x), Some(y)) = (text("x"), text("y")) else {
-        return Err("That DM key binding's key has no coordinates.".into());
+        return Err(tr("That DM key binding's key has no coordinates.").into());
     };
     let not_b64 = || "Not base64url".to_string();
     let (xb, yb) = (unb64(x).ok_or_else(not_b64)?, unb64(y).ok_or_else(not_b64)?);
     if xb.len() != 32 || yb.len() != 32 {
-        return Err("A P-256 coordinate is 32 bytes.".into());
+        return Err(tr("A P-256 coordinate is 32 bytes.").into());
     }
     let signature = unb64(parts[2]).ok_or_else(not_b64)?;
     if signature.len() != 64 {
-        return Err("A DM key binding's signature is 64 bytes.".into());
+        return Err(tr("A DM key binding's signature is 64 bytes.").into());
     }
     let point: Vec<u8> = [&[0x04u8][..], &xb, &yb].concat();
     if !es256_valid(&point, format!("{}.{}", parts[0], parts[1]).as_bytes(), &signature) {
-        return Err("That DM key binding's signature does not check out.".into());
+        return Err(tr("That DM key binding's signature does not check out.").into());
     }
     let dm = unb64(dm).ok_or_else(not_b64)?;
     let dm_public_key: [u8; 32] =

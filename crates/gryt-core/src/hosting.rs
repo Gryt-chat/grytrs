@@ -1,3 +1,4 @@
+use crate::lang::{Msg, msg, tr};
 use std::io::{BufRead, BufReader, Read as _, Write};
 use std::net::{Ipv4Addr, SocketAddr, TcpStream};
 use std::path::{Path, PathBuf};
@@ -97,11 +98,11 @@ pub fn remove_door(root: &Path) {
     let _ = std::fs::remove_file(door_path(root));
 }
 
-pub const AWAY: &str = "The server program isn't running";
+pub const AWAY: Msg = msg("The server program isn't running");
 
 pub fn ask<T: DeserializeOwned>(root: &Path, cmd: &str, mut with: Value, wait: Duration) -> Result<T, String> {
-    let away = |_: std::io::Error| AWAY.to_string();
-    let door: Door = serde_json::from_slice(&std::fs::read(door_path(root)).map_err(away)?).map_err(|_| AWAY)?;
+    let away = |_: std::io::Error| tr(AWAY).to_string();
+    let door: Door = serde_json::from_slice(&std::fs::read(door_path(root)).map_err(away)?).map_err(|_| tr(AWAY))?;
     let mut s = TcpStream::connect_timeout(&SocketAddr::from((Ipv4Addr::LOCALHOST, door.port)), Duration::from_secs(1)).map_err(away)?;
     let _ = s.set_read_timeout(Some(wait));
     let _ = s.set_write_timeout(Some(Duration::from_secs(5)));

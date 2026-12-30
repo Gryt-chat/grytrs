@@ -1,3 +1,4 @@
+use crate::lang::tr;
 use serde::Deserialize;
 
 #[derive(Debug, Clone, Default, Deserialize, PartialEq)]
@@ -36,7 +37,7 @@ pub fn voter_line(voters: Option<&[String]>, me: &str, name_of: impl Fn(&str) ->
     voters
         .unwrap_or_default()
         .iter()
-        .map(|id| if id == me { "You".to_string() } else { name_of(id).unwrap_or_else(|| "Someone".into()) })
+        .map(|id| if id == me { tr("You").to_string() } else { name_of(id).unwrap_or_else(|| "Someone".into()) })
         .collect::<Vec<_>>()
         .join(", ")
 }

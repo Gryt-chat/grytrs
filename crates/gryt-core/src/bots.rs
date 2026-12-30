@@ -1,3 +1,5 @@
+use crate::lang::{Msg, msg, tr};
+use crate::trf;
 use std::collections::BTreeSet;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -115,12 +117,12 @@ pub fn asking_for(count: usize) -> String {
 
 pub fn settled_state(status: Status, awaiting_claim: bool) -> String {
     let answer = if status == Status::Approved {
-        "\u{b7} allowed"
+        tr("\u{b7} allowed")
     } else {
-        "\u{b7} turned away"
+        tr("\u{b7} turned away")
     };
     if awaiting_claim {
-        format!("{answer} \u{b7} waiting to be deployed")
+        trf!("{answer} \u{b7} waiting to be deployed", answer)
     } else {
         answer.to_string()
     }
@@ -148,7 +150,7 @@ pub fn settled_when(knocked: &str, status: Status, decided: Option<&str>) -> Str
 
 pub fn granted_line(granted: &[String]) -> String {
     if granted.is_empty() {
-        return CAN_DO_NOTHING.to_string();
+        return tr(CAN_DO_NOTHING).to_string();
     }
     granted
         .iter()
@@ -163,39 +165,39 @@ pub fn can_create(nickname: &str, busy: bool) -> bool {
     !busy && !nickname.trim().is_empty()
 }
 
-pub const LOADING: &str = "Loading bots\u{2026}";
-pub const INTRO: &str = "A bot is a member like any other \u{2014} it holds only what you give it, and it can never give itself more. If it asks for more later, it keeps what it has and the new ask waits here for you, so a bot that has been tampered with can ask but can't take.";
-pub const POLICY_TITLE: &str = "Let bots ask to join";
-pub const POLICY_BODY: &str = "With this on, a bot that knows the address can leave a request here. It is admitted by nothing \u{2014} it waits until you answer. Turn it off and the only way in is a token you hand out yourself.";
-pub const WAITING_TITLE: &str = "Waiting for an answer";
-pub const WAITING_BODY: &str =
-    "Bots that turned up and asked to join. They can do nothing until you say so.";
-pub const NOTHING_WAITING: &str = "Nothing waiting.";
-pub const NOTHING_AT_ALL: &str = "Nothing at all. It only wants to be here.";
-pub const AHEAD_TITLE: &str = "Set one up in advance";
-pub const AHEAD_BODY: &str = "For a bot that has to start on its own \u{2014} in a compose file, or from CI. Decide what it may do now, and hand the token to whoever deploys it.";
-pub const NAME_LABEL: &str = "What should it be called?";
-pub const NAME_PLACEHOLDER: &str = "Deploybot";
-pub const CREATE: &str = "Create token";
-pub const ANSWERED: &str = "Answered";
-pub const NO_BOTS: &str = "No bots yet.";
-pub const CAN_DO_NOTHING: &str = "Can do nothing";
-pub const DECLINE: &str = "Decline";
-pub const APPROVE: &str = "Approve";
+pub const LOADING: Msg = msg("Loading bots\u{2026}");
+pub const INTRO: Msg = msg("A bot is a member like any other \u{2014} it holds only what you give it, and it can never give itself more. If it asks for more later, it keeps what it has and the new ask waits here for you, so a bot that has been tampered with can ask but can't take.");
+pub const POLICY_TITLE: Msg = msg("Let bots ask to join");
+pub const POLICY_BODY: Msg = msg("With this on, a bot that knows the address can leave a request here. It is admitted by nothing \u{2014} it waits until you answer. Turn it off and the only way in is a token you hand out yourself.");
+pub const WAITING_TITLE: Msg = msg("Waiting for an answer");
+pub const WAITING_BODY: Msg =
+    msg("Bots that turned up and asked to join. They can do nothing until you say so.");
+pub const NOTHING_WAITING: Msg = msg("Nothing waiting.");
+pub const NOTHING_AT_ALL: Msg = msg("Nothing at all. It only wants to be here.");
+pub const AHEAD_TITLE: Msg = msg("Set one up in advance");
+pub const AHEAD_BODY: Msg = msg("For a bot that has to start on its own \u{2014} in a compose file, or from CI. Decide what it may do now, and hand the token to whoever deploys it.");
+pub const NAME_LABEL: Msg = msg("What should it be called?");
+pub const NAME_PLACEHOLDER: Msg = msg("Deploybot");
+pub const CREATE: Msg = msg("Create token");
+pub const ANSWERED: Msg = msg("Answered");
+pub const NO_BOTS: Msg = msg("No bots yet.");
+pub const CAN_DO_NOTHING: Msg = msg("Can do nothing");
+pub const DECLINE: Msg = msg("Decline");
+pub const APPROVE: Msg = msg("Approve");
 pub const WANTS_MORE: &str = " wants new permissions";
 
-pub const TOKEN_READY: &str = " is ready to be deployed";
-pub const TOKEN_BODY_BEFORE: &str =
-    "This is the only time you will see this token. Put it in the container\u{2019}s environment as ";
+pub const TOKEN_READY: Msg = msg(" is ready to be deployed");
+pub const TOKEN_BODY_BEFORE: Msg =
+    msg("This is the only time you will see this token. Put it in the container\u{2019}s environment as ");
 pub const TOKEN_ENV: &str = "GRYT_BOT_TOKEN";
 pub const TOKEN_BODY_AFTER: &str =
     ". The first bot to use it becomes this registration; after that it stops working.";
-pub const TOKEN_DISMISS: &str = "I have it";
-pub const COPIED: &str = "Copied";
-pub const COPY_FAILED: &str = "Could not copy";
+pub const TOKEN_DISMISS: Msg = msg("I have it");
+pub const COPIED: Msg = msg("Copied");
+pub const COPY_FAILED: Msg = msg("Could not copy");
 
 pub fn token_body() -> String {
-    format!("{TOKEN_BODY_BEFORE}{TOKEN_ENV}{TOKEN_BODY_AFTER}")
+    format!("{}{TOKEN_ENV}{TOKEN_BODY_AFTER}", tr(TOKEN_BODY_BEFORE))
 }
 
 #[cfg(test)]
@@ -360,7 +362,7 @@ mod tests {
 
     #[test]
     fn a_bot_with_nothing_says_so() {
-        assert_eq!(granted_line(&[]), CAN_DO_NOTHING);
+        assert_eq!(granted_line(&[]), tr(CAN_DO_NOTHING));
         assert_eq!(
             granted_line(&strings(&["send_messages", "ban_members"])),
             "Send messages, Ban members"

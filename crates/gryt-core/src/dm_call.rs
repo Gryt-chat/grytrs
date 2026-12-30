@@ -1,3 +1,4 @@
+use crate::lang::tr;
 use serde_json::Value;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -45,8 +46,8 @@ impl Withdrawn {
 
     pub fn said(&self) -> Option<&'static str> {
         match self.reason.as_deref() {
-            Some("declined") => Some("Call declined"),
-            Some("timeout") => Some("No answer"),
+            Some("declined") => Some(tr("Call declined")),
+            Some("timeout") => Some(tr("No answer")),
             _ => None,
         }
     }

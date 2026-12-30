@@ -2,6 +2,7 @@ use std::io::Read;
 
 const ENTRY_MAX: u64 = 256 * 1024 * 1024;
 const TOTAL_MAX: u64 = 256 * 1024 * 1024;
+const ENTRIES_MAX: u64 = 10_000;
 
 fn b2(d: &[u8], at: usize) -> Option<usize> {
     d.get(at..at + 2).map(|b| usize::from(u16::from_le_bytes([b[0], b[1]])))
@@ -40,6 +41,9 @@ fn unzip_capped(d: &[u8], total_max: u64) -> Option<Vec<(String, Vec<u8>)>> {
             count = b8(d, ze + 32)?;
             at = b8(d, ze + 48)? as usize;
         }
+    }
+    if count > ENTRIES_MAX {
+        return None;
     }
     let mut out: Vec<(String, Vec<u8>)> = Vec::new();
     let mut total: u64 = 0;

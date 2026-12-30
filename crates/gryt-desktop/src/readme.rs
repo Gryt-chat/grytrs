@@ -1,3 +1,5 @@
+use gryt_core::lang::tr;
+use gryt_core::trf;
 use std::cell::RefCell;
 
 use gpui::{div, prelude::*, px, AnyElement, Context, Window};
@@ -173,7 +175,7 @@ fn page_rows(view: &Shared, channel: &crate::ChannelRow, book: &Book, here: bool
         }))
         .children((edit && every).then(|| {
             let channel_id = channel.id.clone();
-            row(format!("readme-new-{}", channel.id).into(), here && writing_new).child(icons::icon(icons::PLUS_BOLD, 14.0, t::MUTED)).child(ui::lift("New page")).on_release(cx.listener(move |this, _, window, cx| {
+            row(format!("readme-new-{}", channel.id).into(), here && writing_new).child(icons::icon(icons::PLUS_BOLD, 14.0, t::MUTED)).child(ui::lift(tr("New page"))).on_release(cx.listener(move |this, _, window, cx| {
                 this.edit_page(&channel_id, None, window, cx);
                 cx.notify();
             }))
@@ -203,9 +205,9 @@ pub fn lock(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
                     .items_center()
                     .gap_3()
                     .child(icons::icon(icons::LIST_CHECKS_FILL, 20.0, t::ACCENT_11))
-                    .child(div().font_family(t::font_body_semibold()).text_size(px(t::TEXT_SM)).child("Agree to the rules to write here.")),
+                    .child(div().font_family(t::font_body_semibold()).text_size(px(t::TEXT_SM)).child(tr("Agree to the rules to write here."))),
             )
-            .child(ui::button("readme-read-rules", Tone::Primary, Size::Small).child(ui::lift("Read the rules")).on_release(cx.listener(move |this, _, _, cx| {
+            .child(ui::button("readme-read-rules", Tone::Primary, Size::Small).child(ui::lift(tr("Read the rules"))).on_release(cx.listener(move |this, _, _, cx| {
                 this.open_page(&gate.channel_id, Some(gate.page_id.clone()));
                 cx.notify();
             })))
@@ -254,7 +256,7 @@ fn header(view: &Shared, channel: &crate::ChannelRow, book: &Book, page: Option<
     let name = crate::emoji::shortcodes(&channel.name).into_owned();
     let id = channel.id.clone();
     let crumb = match editing {
-        Some(e) if e.page_id.is_none() => Some("New page".to_string()),
+        Some(e) if e.page_id.is_none() => Some(tr("New page").to_string()),
         _ => page.filter(|_| book.has_front()).map(|p| crate::emoji::shortcodes(&p.title).into_owned()),
     };
     let title = |text: String, dim: bool| bold(clip(div())).text_size(px(t::TEXT_LG)).line_height(px(28.0)).text_color(rgb(if dim { t::NEUTRAL_11 } else { t::NEUTRAL_12 })).child(text);
@@ -268,7 +270,7 @@ fn header(view: &Shared, channel: &crate::ChannelRow, book: &Book, page: Option<
         .min_w(px(0.0))
         .items_center()
         .gap_2()
-        .children(crate::side_fold::opener(view, cx))
+        .children(crate::phone_size::back(view, cx))
         .child(crate::channel_look::glyph(channel, 18.0, crate::poster::tint(channel).unwrap_or(t::NEUTRAL_11)))
         .map(|d| match crumb {
             Some(at) => d
@@ -282,7 +284,7 @@ fn header(view: &Shared, channel: &crate::ChannelRow, book: &Book, page: Option<
         _ if !may_edit(view) => tools,
         Some(edit) => tools
             .children(edit.page_id.is_some().then(|| {
-                icon_text("readme-delete", Tone::Danger, icons::TRASH_SIMPLE_FILL, "Delete page").on_release(cx.listener(|this, _, _, cx| {
+                icon_text("readme-delete", Tone::Danger, icons::TRASH_SIMPLE_FILL, tr("Delete page")).on_release(cx.listener(|this, _, _, cx| {
                     this.shared.lock().expect("ui state").readme.confirm_delete = true;
                     cx.notify();
                 }))
@@ -290,16 +292,16 @@ fn header(view: &Shared, channel: &crate::ChannelRow, book: &Book, page: Option<
             .children(draft.map(|d| faces(d, view)))
             .children(draft.filter(|d| d.differs).map(|d| {
                 let published = d.published.clone();
-                icon_text("readme-discard", Tone::Neutral, icons::ARROW_COUNTER_CLOCKWISE_BOLD, "Discard changes").on_release(cx.listener(move |this, _, window, cx| {
+                icon_text("readme-discard", Tone::Neutral, icons::ARROW_COUNTER_CLOCKWISE_BOLD, tr("Discard changes")).on_release(cx.listener(move |this, _, window, cx| {
                     this.discard_draft(published.clone(), window, cx);
                     cx.notify();
                 }))
             }))
-            .child(ui::button("readme-cancel", Tone::Neutral, Size::Small).child(ui::lift(if draft.is_some() { "Close" } else { "Cancel" })).on_release(cx.listener(|this, _, _, cx| {
+            .child(ui::button("readme-cancel", Tone::Neutral, Size::Small).child(ui::lift(if draft.is_some() { tr("Close") } else { tr("Cancel") })).on_release(cx.listener(|this, _, _, cx| {
                 this.shared.lock().expect("ui state").readme.edit = None;
                 cx.notify();
             })))
-            .child(ui::button("readme-save", Tone::Primary, Size::Small).child(ui::lift(if edit.saving { "Publishing\u{2026}" } else { "Publish" })).on_release(cx.listener(|this, _, _, cx| {
+            .child(ui::button("readme-save", Tone::Primary, Size::Small).child(ui::lift(if edit.saving { tr("Publishing\u{2026}") } else { tr("Publish") })).on_release(cx.listener(|this, _, _, cx| {
                 this.save_page(cx);
                 cx.notify();
             }))),
@@ -308,7 +310,7 @@ fn header(view: &Shared, channel: &crate::ChannelRow, book: &Book, page: Option<
             let has = !book.pages.is_empty();
             tools
                 .children(has.then(|| {
-                    icon_text("readme-settings", Tone::Ghost, icons::SLIDERS_HORIZONTAL_FILL, "Page settings").on_mouse_down(gpui::MouseButton::Left, cx.listener(|this, e: &gpui::MouseDownEvent, _, cx| {
+                    icon_text("readme-settings", Tone::Ghost, icons::SLIDERS_HORIZONTAL_FILL, tr("Page settings")).on_mouse_down(gpui::MouseButton::Left, cx.listener(|this, e: &gpui::MouseDownEvent, _, cx| {
                         if crate::now_ms() - MENU_CLOSED.load(std::sync::atomic::Ordering::Relaxed) < 100 {
                             return;
                         }
@@ -320,9 +322,9 @@ fn header(view: &Shared, channel: &crate::ChannelRow, book: &Book, page: Option<
                         cx.notify();
                     }))
                 }))
-                .children(page.filter(|p| p.draft == Some(true)).map(|_| div().text_size(px(t::TEXT_SM)).text_color(rgb(t::MUTED)).child("Unpublished changes")))
+                .children(page.filter(|p| p.draft == Some(true)).map(|_| div().text_size(px(t::TEXT_SM)).text_color(rgb(t::MUTED)).child(tr("Unpublished changes"))))
                 .children(page_id.map(|id| {
-                    icon_text("readme-edit", Tone::Neutral, icons::PENCIL_SIMPLE_FILL, "Edit").on_release(cx.listener(move |this, _, window, cx| {
+                    icon_text("readme-edit", Tone::Neutral, icons::PENCIL_SIMPLE_FILL, tr("Edit")).on_release(cx.listener(move |this, _, window, cx| {
                         this.edit_page(&channel_id, Some(&id), window, cx);
                         cx.notify();
                     }))
@@ -361,7 +363,7 @@ fn faces(d: &Draft, view: &Shared) -> gpui::AnyElement {
                 .items_center()
                 .justify_center()
                 .child(ui::avatar_for(name, member.and_then(|m| m.worn.as_deref()), picture, 20.0))
-                .tooltip(ui::tip(format!("{name} is editing")))
+                .tooltip(ui::tip(trf!("{name} is editing", name)))
         }))
         .into_any_element()
 }
@@ -402,7 +404,7 @@ fn menu(view: &Shared, channel: &crate::ChannelRow, book: &Book, page: Option<&P
     if page.is_some() {
         items.push(
             div().flex().mb_1().child(ui::toggle_group()
-                .children([(ReadmeMenu::Page, "This page"), (ReadmeMenu::All, "All pages")].map(|(which, label)| {
+                .children([(ReadmeMenu::Page, tr("This page")), (ReadmeMenu::All, tr("All pages"))].map(|(which, label)| {
                     ui::toggle(gpui::SharedString::from(format!("readme-tab-{label}")), label, tab == which, false).on_release(cx.listener(move |this, _, _, cx| {
                         this.shared.lock().expect("ui state").readme.menu = Some(which);
                         cx.notify();
@@ -415,13 +417,13 @@ fn menu(view: &Shared, channel: &crate::ChannelRow, book: &Book, page: Option<&P
         Some(p) => {
             if p.is_rules() {
                 let (id, page) = (id.clone(), p.id.clone());
-                items.push(switch_row("readme-gate".into(), "Agree before writing".into(), Some("New members can only read until they agree"), p.gate, move |this, on| this.set_readme(&id, json!({ "gate": { "pageId": page, "on": on } })), cx));
+                items.push(switch_row("readme-gate".into(), tr("Agree before writing").into(), Some(tr("New members can only read until they agree")), p.gate, move |this, on| this.set_readme(&id, json!({ "gate": { "pageId": page, "on": on } })), cx));
             }
             for (key, label) in core::PAGE_SWITCHES {
                 let on = book.on(Some(p), key);
                 let differs = p.own.get(key).is_some_and(|v| *v != book.on(None, key));
                 let (id, page, own) = (id.clone(), p.id.clone(), p.own.clone());
-                items.push(switch_row(format!("readme-own-{key}").into(), label.into(), differs.then_some("Only on this page"), on, move |this, on| {
+                items.push(switch_row(format!("readme-own-{key}").into(), label.into(), differs.then_some(tr("Only on this page")), on, move |this, on| {
                     let mut own = own.clone();
                     own.insert(key.into(), on);
                     this.set_readme(&id, json!({ "own": { page.clone(): own } }));
@@ -438,7 +440,7 @@ fn menu(view: &Shared, channel: &crate::ChannelRow, book: &Book, page: Option<&P
                 ui::button("readme-apply-all", Tone::Neutral, Size::Small)
                     .w_full()
                     .mt_1()
-                    .child(ui::lift(format!("Apply to all pages in {name}")))
+                    .child(ui::lift(trf!("Apply to all pages in {name}", name)))
                     .on_release(cx.listener(move |this, _, _, cx| {
                         let (after, before) = book.apply_to_all(&page);
                         this.set_readme(&id, json!({ "own": after }));
@@ -450,7 +452,7 @@ fn menu(view: &Shared, channel: &crate::ChannelRow, book: &Book, page: Option<&P
             );
         }
         None => {
-            for (key, label) in [("front", "Front page"), ("cover", "Banner on the front page")].into_iter().chain(core::PAGE_SWITCHES.map(|(k, l)| (k, if k == "pic" { "Banner on pages" } else { l }))) {
+            for (key, label) in core::channel_switches() {
                 let on = book.on(None, key);
                 let (id, defaults) = (id.clone(), book.defaults.clone());
                 items.push(switch_row(format!("readme-all-{key}").into(), label.into(), None, on, move |this, on| {
@@ -462,7 +464,7 @@ fn menu(view: &Shared, channel: &crate::ChannelRow, book: &Book, page: Option<&P
                     items.push(banner_tools(view, channel, book, None, cx));
                 }
             }
-            items.push(div().px_2().pt_1().text_size(px(t::TEXT_XS)).text_color(rgb(t::MUTED)).child(format!("Only in {name}. Pages with their own choice keep it.")).into_any_element());
+            items.push(div().px_2().pt_1().text_size(px(t::TEXT_XS)).text_color(rgb(t::MUTED)).child(trf!("Only in {name}. Pages with their own choice keep it.", name)).into_any_element());
         }
     }
     div()
@@ -526,9 +528,9 @@ fn banner_tools(view: &Shared, channel: &crate::ChannelRow, book: &Book, page: O
             div()
                 .flex()
                 .gap_2()
-                .child(icon_text("readme-banner-upload", Tone::Neutral, icons::UPLOAD_SIMPLE_REGULAR, if uploaded { "Change" } else { "Upload your own" }).on_release(cx.listener(move |this, _, _, cx| this.choose_page_banner(upload.clone(), cx))))
+                .child(icon_text("readme-banner-upload", Tone::Neutral, icons::UPLOAD_SIMPLE_REGULAR, if uploaded { tr("Change") } else { tr("Upload your own") }).on_release(cx.listener(move |this, _, _, cx| this.choose_page_banner(upload.clone(), cx))))
                 .children(own.is_some().then(|| {
-                    ui::button("readme-banner-remove", Tone::Danger, Size::Small).child(ui::lift("Remove")).on_release(cx.listener(move |this, _, _, cx| {
+                    ui::button("readme-banner-remove", Tone::Danger, Size::Small).child(ui::lift(tr("Remove"))).on_release(cx.listener(move |this, _, _, cx| {
                         set(this, Value::Null);
                         cx.notify();
                     }))
@@ -565,10 +567,10 @@ fn order_tools(channel: &crate::ChannelRow, book: &Book, page: &Page, cx: &mut C
         .gap_2()
         .px_2()
         .py_1()
-        .child(div().flex_1().text_size(px(t::TEXT_SM)).font_family(t::font_body_semibold()).child("Place in the list"))
-        .children(button("readme-up", icons::ARROW_UP_BOLD, "Move up", moved(-1), cx))
-        .children(button("readme-down", icons::ARROW_DOWN_BOLD, "Move down", moved(1), cx))
-        .children(button("readme-nest", if page.nested { icons::CARET_LEFT_BOLD } else { icons::CARET_RIGHT_BOLD }, if page.nested { "Move out" } else { "Put under the page above" }, nested, cx))
+        .child(div().flex_1().text_size(px(t::TEXT_SM)).font_family(t::font_body_semibold()).child(tr("Place in the list")))
+        .children(button("readme-up", icons::ARROW_UP_BOLD, tr("Move up"), moved(-1), cx))
+        .children(button("readme-down", icons::ARROW_DOWN_BOLD, tr("Move down"), moved(1), cx))
+        .children(button("readme-nest", if page.nested { icons::CARET_LEFT_BOLD } else { icons::CARET_RIGHT_BOLD }, if page.nested { tr("Move out") } else { tr("Put under the page above") }, nested, cx))
         .into_any_element()
 }
 
@@ -599,9 +601,9 @@ fn empty(view: &Shared, channel: &crate::ChannelRow, cx: &mut Context<Client>) -
         .gap_4()
         .pt(px(96.0))
         .child(icons::icon(icons::FILE_TEXT_FILL, 40.0, t::NEUTRAL_8))
-        .child(div().text_color(rgb(t::MUTED)).child("There are no pages here yet."))
+        .child(div().text_color(rgb(t::MUTED)).child(tr("There are no pages here yet.")))
         .children(may_edit(view).then(|| {
-            icon_text("readme-first", Tone::Primary, icons::PLUS_BOLD, "Write the first page").on_release(cx.listener(move |this, _, window, cx| {
+            icon_text("readme-first", Tone::Primary, icons::PLUS_BOLD, tr("Write the first page")).on_release(cx.listener(move |this, _, window, cx| {
                 this.edit_page(&id, None, window, cx);
                 cx.notify();
             }))
@@ -709,7 +711,7 @@ fn changed_line(view: &Shared, page: &Page) -> Option<String> {
     let when = gryt_core::forum::relative_time(ms, crate::now_ms()).unwrap_or_else(|| crate::short_month_date(ms));
     let who = page.changed_by.as_deref().and_then(|id| view.members.iter().find(|m| m.id == id)).map(|m| format!(" by {}", m.name)).unwrap_or_default();
     let when = if when.ends_with(|c: char| c.is_ascii_lowercase()) && when.starts_with(|c: char| c.is_ascii_digit()) { format!("{when} ago") } else { when };
-    Some(format!("Changed {when}{who}"))
+    Some(trf!("Changed {when}{who}", when, who))
 }
 
 fn contents(heads: &[String], scroll: &gpui::ScrollHandle, cx: &mut Context<Client>) -> AnyElement {
@@ -722,7 +724,7 @@ fn contents(heads: &[String], scroll: &gpui::ScrollHandle, cx: &mut Context<Clie
         .flex()
         .flex_col()
         .gap(px(2.0))
-        .child(div().pb_1().px_3().text_size(px(t::TEXT_XS)).font_family(t::font_body_bold()).font_weight(gpui::FontWeight::BOLD).text_color(rgb(t::MUTED)).child("On this page"))
+        .child(div().pb_1().px_3().text_size(px(t::TEXT_XS)).font_family(t::font_body_bold()).font_weight(gpui::FontWeight::BOLD).text_color(rgb(t::MUTED)).child(tr("On this page")))
         .children(heads.iter().enumerate().map(|(i, h)| {
             let scroll = scroll.clone();
             div()
@@ -792,7 +794,7 @@ fn turn(channel: &crate::ChannelRow, book: &Book, at: usize, cx: &mut Context<Cl
                 .min_w(px(0.0))
                 .cursor_pointer()
                 .hover(|d| d.text_color(rgb(t::ACCENT_11)))
-                .child(div().text_size(px(t::TEXT_XS)).text_color(rgb(t::MUTED)).child(if last { "Back to" } else { "Next" }))
+                .child(div().text_size(px(t::TEXT_XS)).text_color(rgb(t::MUTED)).child(if last { tr("Back to") } else { tr("Next") }))
                 .child(bold(div().flex().items_center().gap_2().min_w(px(0.0))).text_size(px(20.0)).child(clip(div()).child(name(after))).child(icons::icon(icons::CARET_RIGHT_BOLD, 16.0, t::ACCENT_11)))
                 .on_release(cx.listener(go(after))),
         )
@@ -813,8 +815,8 @@ fn agree(view: &Shared, page: &Page, cx: &mut Context<Client>) -> Option<AnyElem
             .p_4()
             .rounded(px(t::radius_lg()))
             .bg(rgb(t::ACCENT_3))
-            .child(div().flex_1().min_w(px(200.0)).text_size(px(t::TEXT_SM)).line_height(px(21.0)).child("To use this server, you must agree to the rules."))
-            .child(ui::button("readme-agree", Tone::Primary, Size::Medium).child(ui::lift("I agree")).on_release(cx.listener(move |this, _, _, cx| {
+            .child(div().flex_1().min_w(px(200.0)).text_size(px(t::TEXT_SM)).line_height(px(21.0)).child(tr("To use this server, you must agree to the rules.")))
+            .child(ui::button("readme-agree", Tone::Primary, Size::Medium).child(ui::lift(tr("I agree"))).on_release(cx.listener(move |this, _, _, cx| {
                 let _ = this.commands.send(Command::Readme(ev::README_AGREE, json!({ "pageId": id })));
                 cx.notify();
             })))
@@ -953,8 +955,8 @@ fn rules_rows(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
                 )
                 .child(
                     ui::icon_button(gpui::SharedString::from(format!("readme-rule-remove-{i}")), Tone::Neutral, Size::Small)
-                        .aria_label("Remove this rule")
-                        .tooltip(ui::tip("Remove this rule"))
+                        .aria_label(tr("Remove this rule"))
+                        .tooltip(ui::tip(tr("Remove this rule")))
                         .child(icons::icon(icons::X_BOLD, 14.0, t::MUTED))
                         .on_release(cx.listener(move |this, _, _, cx| {
                             this.remove_rule(i);
@@ -963,7 +965,7 @@ fn rules_rows(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
                 ),
         );
     }
-    list.child(div().flex().child(icon_text("readme-rule-add", Tone::Neutral, icons::PLUS_BOLD, "Add rule").on_release(cx.listener(|this, _, window, cx| {
+    list.child(div().flex().child(icon_text("readme-rule-add", Tone::Neutral, icons::PLUS_BOLD, tr("Add rule")).on_release(cx.listener(|this, _, window, cx| {
         this.add_rule(window, cx);
         cx.notify();
     }))))
@@ -985,13 +987,13 @@ fn editor(view: &Shared, edit: &PageEdit, fields: &Fields, width: f32, cx: &mut 
     if edit.poll_changed {
         shown.poll = edit.poll.as_ref().and_then(gryt_core::polls::preview);
     }
-    let kinds = fields.draft.is_none().then(|| ui::toggle_group()).map(|g| g.children([(false, "Page"), (true, "Rules")].map(|(rules, label)| {
+    let kinds = fields.draft.is_none().then(|| ui::toggle_group()).map(|g| g.children([(false, tr("Page")), (true, tr("Rules"))].map(|(rules, label)| {
         ui::toggle(gpui::SharedString::from(format!("readme-kind-{label}")), label, edit.rules == rules, false).on_release(cx.listener(move |this, _, window, cx| {
             this.set_page_kind(rules, window, cx);
             cx.notify();
         }))
     })));
-    let modes = ui::toggle_group().children([(true, "Live"), (false, "Markdown")].map(|(on, label)| {
+    let modes = ui::toggle_group().children([(true, tr("Live")), (false, tr("Markdown"))].map(|(on, label)| {
         let body = body.clone();
         ui::toggle(gpui::SharedString::from(format!("readme-mode-{label}")), label, live == on, false).on_release(cx.listener(move |_, _, window, cx| {
             body.update(cx, |b, cx| {
@@ -1038,17 +1040,17 @@ fn editor(view: &Shared, edit: &PageEdit, fields: &Fields, width: f32, cx: &mut 
     }
     formats = formats.child(
         group(4)
-            .child(insert("readme-code", icons::CODE_BLOCK_BOLD, "Code block", "```\n\n```", cx))
-            .child(insert("readme-table", icons::TABLE_BOLD, "Table", "| Column | Column |\n| --- | --- |\n| | |", cx))
-            .child(insert("readme-rule", icons::MINUS_BOLD, "Divider", "---\n", cx)),
+            .child(insert("readme-code", icons::CODE_BLOCK_BOLD, tr("Code block"), "```\n\n```", cx))
+            .child(insert("readme-table", icons::TABLE_BOLD, tr("Table"), tr("| Column | Column |\n| --- | --- |\n| | |"), cx))
+            .child(insert("readme-rule", icons::MINUS_BOLD, tr("Divider"), "---\n", cx)),
     );
     let tools = div()
         .flex()
         .flex_wrap()
         .items_center()
         .gap_2()
-        .child(icon_text("readme-file", Tone::Neutral, icons::PLUS_BOLD, "Add a file").on_release(cx.listener(|this, _, _, cx| this.choose_page_files(cx))))
-        .child(icon_text("readme-poll", if has_poll { Tone::Danger } else { Tone::Neutral }, icons::CHART_BAR_FILL, if has_poll { "Remove the poll" } else { "Poll" }).on_release(cx.listener(move |this, _, window, cx| {
+        .child(icon_text("readme-file", Tone::Neutral, icons::PLUS_BOLD, tr("Add a file")).on_release(cx.listener(|this, _, _, cx| this.choose_page_files(cx))))
+        .child(icon_text("readme-poll", if has_poll { Tone::Danger } else { Tone::Neutral }, icons::CHART_BAR_FILL, if has_poll { tr("Remove the poll") } else { tr("Poll") }).on_release(cx.listener(move |this, _, window, cx| {
             if has_poll {
                 if let Some(e) = &mut this.shared.lock().expect("ui state").readme.edit {
                     (e.poll, e.poll_changed) = (None, true);
@@ -1058,7 +1060,7 @@ fn editor(view: &Shared, edit: &PageEdit, fields: &Fields, width: f32, cx: &mut 
             }
             cx.notify();
         })))
-        .children((edit.uploading > 0).then(|| div().flex().items_center().gap_2().text_size(px(t::TEXT_SM)).text_color(rgb(t::MUTED)).child(ui::spinner("readme-upload", 16.0)).child("Uploading\u{2026}")));
+        .children((edit.uploading > 0).then(|| div().flex().items_center().gap_2().text_size(px(t::TEXT_SM)).text_color(rgb(t::MUTED)).child(ui::spinner("readme-upload", 16.0)).child(tr("Uploading\u{2026}"))));
     let write = div()
         .flex()
         .flex_col()
@@ -1134,8 +1136,8 @@ pub fn delete_confirm(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElem
         this.shared.lock().expect("ui state").readme.confirm_delete = false;
         cx.notify();
     });
-    let mut c = crate::confirm_dialog::Confirm::new("readme-delete-confirm", "Delete this page?", "Delete", Box::new(on_confirm), Box::new(on_cancel));
-    c.description = Some(div().child(format!("\u{201c}{title}\u{201d} and its files are deleted for good.")).into_any_element());
+    let mut c = crate::confirm_dialog::Confirm::new("readme-delete-confirm", tr("Delete this page?"), tr("Delete"), Box::new(on_confirm), Box::new(on_cancel));
+    c.description = Some(div().child(trf!("\u{201c}{title}\u{201d} and its files are deleted for good.", title)).into_any_element());
     Some(crate::confirm_dialog::confirm(c))
 }
 
@@ -1223,9 +1225,9 @@ impl Client {
     }
 
     fn offer_undo(&self, channel_id: &str, before: std::collections::BTreeMap<String, Switches>) {
-        let mut toast = toasts::line("readme-all", "Every page has the same settings now.", toasts::Tone::Good, crate::now_ms());
+        let mut toast = toasts::line("readme-all", tr("Every page has the same settings now."), toasts::Tone::Good, crate::now_ms());
         toast.until = crate::now_ms() + 10_000;
-        toast.action = Some(("Undo".into(), toasts::Action::UndoReadme { channel_id: channel_id.to_string(), own: before }));
+        toast.action = Some((tr("Undo").into(), toasts::Action::UndoReadme { channel_id: channel_id.to_string(), own: before }));
         toasts::push(&mut self.shared.lock().expect("ui state"), toast);
     }
 
@@ -1346,10 +1348,10 @@ impl Client {
         let refuse = |st: &mut Shared, why: &str| toasts::push(st, toasts::line("readme", why, toasts::Tone::Bad, crate::now_ms()));
         let Some(edit) = st.readme.edit.clone().filter(|e| !e.saving) else { return };
         if title.is_empty() {
-            return refuse(&mut st, "Give the page a title first.");
+            return refuse(&mut st, tr("Give the page a title first."));
         }
         if edit.uploading > 0 {
-            return refuse(&mut st, "Wait until the files are uploaded.");
+            return refuse(&mut st, tr("Wait until the files are uploaded."));
         }
         let used = core::files_in(&text);
         // Files from before marks existed, or sent by another app, sit after the text and stay.

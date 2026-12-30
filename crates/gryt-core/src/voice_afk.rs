@@ -1,11 +1,12 @@
-pub const TITLE_PREFIX: &str = "AFK timeout";
-pub const TEXT: &str = "You are marked AFK after this many minutes of silence, and only while you are connected to voice.";
+use crate::lang::{Msg, msg};
+
+pub const TEXT: Msg = msg("You are marked AFK after this many minutes of silence, and only while you are connected to voice.");
 pub const RANGE: (u32, u32) = (1, 30);
 pub const DEFAULT_MINUTES: u32 = 5;
 pub const CHECK_MS: i64 = 5000;
 
 pub fn title(minutes: u32) -> String {
-    format!("{TITLE_PREFIX}: {minutes} minutes")
+    crate::trn!(minutes, "AFK timeout: {count} minute", "AFK timeout: {count} minutes")
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

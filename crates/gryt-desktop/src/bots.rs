@@ -1,3 +1,4 @@
+use gryt_core::lang::tr;
 use std::collections::BTreeSet;
 
 use gpui::{div, prelude::*, px, AnyElement, Context, Entity, MouseButton};
@@ -15,7 +16,7 @@ pub fn tab(view: &Shared, field: &Entity<Composer>, cx: &mut Context<Client>) ->
         return div()
             .text_size(px(t::TEXT_SM))
             .text_color(rgb(t::MUTED))
-            .child(b::LOADING)
+            .child(tr(b::LOADING))
             .into_any_element();
     };
 
@@ -39,19 +40,19 @@ pub fn tab(view: &Shared, field: &Entity<Composer>, cx: &mut Context<Client>) ->
         .w_full()
         .flex_col()
         .gap_6()
-        .child(body(b::INTRO, t::TEXT_SM, t::MUTED))
+        .child(body(tr(b::INTRO), t::TEXT_SM, t::MUTED))
         .child(policy_card(view, cx));
 
     if let Some((nickname, token)) = view.bot_token.as_ref() {
         page = page.child(token_card(nickname, token, cx));
     }
 
-    let mut waiting = section(b::WAITING_TITLE, Some(b::WAITING_BODY));
+    let mut waiting = section(tr(b::WAITING_TITLE), Some(tr(b::WAITING_BODY)));
     for bot in &wants_more {
         waiting = waiting.child(more_card(view, bot, cx));
     }
     if pending.is_empty() && wants_more.is_empty() {
-        waiting = waiting.child(body(b::NOTHING_WAITING, t::TEXT_SM, t::MUTED));
+        waiting = waiting.child(body(tr(b::NOTHING_WAITING), t::TEXT_SM, t::MUTED));
     }
     for bot in &pending {
         waiting = waiting.child(pending_card(view, bot, cx));
@@ -62,16 +63,16 @@ pub fn tab(view: &Shared, field: &Entity<Composer>, cx: &mut Context<Client>) ->
         .w_full()
         .flex_col()
         .gap_3()
-        .child(heading(b::ANSWERED));
+        .child(heading(tr(b::ANSWERED)));
     if settled.is_empty() {
-        answered = answered.child(body(b::NO_BOTS, t::TEXT_SM, t::MUTED));
+        answered = answered.child(body(tr(b::NO_BOTS), t::TEXT_SM, t::MUTED));
     }
     for bot in &settled {
         answered = answered.child(settled_card(view, bot, cx));
     }
 
     page.child(waiting)
-        .child(section(b::AHEAD_TITLE, Some(b::AHEAD_BODY)).child(register(view, field, cx)))
+        .child(section(tr(b::AHEAD_TITLE), Some(tr(b::AHEAD_BODY))).child(register(view, field, cx)))
         .child(answered)
         .into_any_element()
 }
@@ -94,8 +95,8 @@ fn policy_card(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
                         .flex_1()
                         .min_w(px(0.0))
                         .max_w(px(544.0))
-                        .child(heading(b::POLICY_TITLE))
-                        .child(body(b::POLICY_BODY, t::TEXT_XS, t::MUTED)),
+                        .child(heading(tr(b::POLICY_TITLE)))
+                        .child(body(tr(b::POLICY_BODY), t::TEXT_XS, t::MUTED)),
                 )
                 .child(switch(on, busy, cx)),
         )
@@ -124,7 +125,7 @@ fn token_card(nickname: &str, token: &str, cx: &mut Context<Client>) -> AnyEleme
                 .w_full()
                 .flex_col()
                 .gap_2()
-                .child(heading(&format!("{nickname}{}", b::TOKEN_READY)))
+                .child(heading(&format!("{nickname}{}", tr(b::TOKEN_READY))))
                 .child(body(&b::token_body(), t::TEXT_XS, t::MUTED))
                 .child(
                     div()
@@ -162,7 +163,7 @@ fn token_card(nickname: &str, token: &str, cx: &mut Context<Client>) -> AnyEleme
                         .child(
                             ui::button("bot-token-ok", ui::Tone::Ghost, ui::Size::XSmall)
                                 .flex_none()
-                                .child(crate::ui::lift(b::TOKEN_DISMISS))
+                                .child(crate::ui::lift(tr(b::TOKEN_DISMISS)))
                                 .on_release(
                                     cx.listener(|this, _, _, cx| {
                                         this.dismiss_bot_token();
@@ -232,7 +233,7 @@ fn pending_card(view: &Shared, bot: &protocol::BotEntry, cx: &mut Context<Client
         .gap_1()
         .child(body(&b::asking_for(bot.requested.len()), t::TEXT_XS, t::MUTED));
     if bot.requested.is_empty() {
-        asks = asks.child(body(b::NOTHING_AT_ALL, t::TEXT_SM, t::MUTED));
+        asks = asks.child(body(tr(b::NOTHING_AT_ALL), t::TEXT_SM, t::MUTED));
     }
     for permission in &bot.requested {
         asks = asks.child(permission_row(
@@ -296,7 +297,7 @@ fn answer_buttons(
         .gap_2()
         .child(decide(
             id("no"),
-            b::DECLINE,
+            tr(b::DECLINE),
             ui::Tone::Neutral,
             busy,
             no,
@@ -305,7 +306,7 @@ fn answer_buttons(
         ))
         .child(decide(
             id("yes"),
-            b::APPROVE,
+            tr(b::APPROVE),
             ui::Tone::Primary,
             busy,
             yes,
@@ -395,7 +396,7 @@ fn register(view: &Shared, field: &Entity<Composer>, cx: &mut Context<Client>) -
 
     let mut button = ui::button("bot-create", ui::Tone::Primary, ui::Size::Small)
         .flex_none()
-        .child(crate::ui::lift(b::CREATE));
+        .child(crate::ui::lift(tr(b::CREATE)));
     if ready {
         button = button.on_release(
             cx.listener(|this, _, _, cx| {
@@ -421,7 +422,7 @@ fn register(view: &Shared, field: &Entity<Composer>, cx: &mut Context<Client>) -
                         .min_w(px(192.0))
                         .flex_col()
                         .gap_1()
-                        .child(body(b::NAME_LABEL, t::TEXT_XS, t::MUTED))
+                        .child(body(tr(b::NAME_LABEL), t::TEXT_XS, t::MUTED))
                         .child(
                             div()
                                 .w_full()

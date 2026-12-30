@@ -1,3 +1,4 @@
+use gryt_core::lang::tr;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use gryt_core::profile_settings as ps;
@@ -109,23 +110,23 @@ pub fn choose(_c: &mut Client, tab: String, cx: &mut gpui::Context<Client>) {
 pub fn upload(c: &Client, tab: &str, path: std::path::PathBuf) {
     match std::fs::read(&path) {
         Ok(bytes) => upload_bytes(c, tab, bytes),
-        Err(_) => say(c, "That file couldn't be read.", toasts::Tone::Bad),
+        Err(_) => say(c, tr("That file couldn't be read."), toasts::Tone::Bad),
     }
 }
 
 pub fn upload_bytes(c: &Client, tab: &str, bytes: Vec<u8>) {
     if bytes.len() as u64 > ps::MAX_AVATAR_FILE {
-        say(c, ps::AVATAR_TOO_LARGE, toasts::Tone::Bad);
+        say(c, tr(ps::AVATAR_TOO_LARGE), toasts::Tone::Bad);
         return;
     }
     let video = ps::video_mime(&bytes).is_some();
     if mime_of(&bytes).is_none() && !video {
-        say(c, ps::NOT_AN_AVATAR, toasts::Tone::Bad);
+        say(c, tr(ps::NOT_AN_AVATAR), toasts::Tone::Bad);
         return;
     }
     let all = targets(c, tab);
     if video && all.is_empty() {
-        say(c, ps::VIDEO_NEEDS_A_SERVER, toasts::Tone::Bad);
+        say(c, tr(ps::VIDEO_NEEDS_A_SERVER), toasts::Tone::Bad);
         return;
     }
     if all.is_empty() {
@@ -133,7 +134,7 @@ pub fn upload_bytes(c: &Client, tab: &str, bytes: Vec<u8>) {
         let bytes = if moving || bytes.len() as u64 <= ps::DEFAULT_AVATAR_MAX { bytes } else { fit(bytes, ps::DEFAULT_AVATAR_MAX).0 };
         crate::avatar_store::set(&bytes);
         crate::local_store::remove_item(gryt_core::owl_designer::STORED_WORN_KEY);
-        say(c, gryt_core::owl_designer::SAVED_FOR_LATER, toasts::Tone::Plain);
+        say(c, tr(gryt_core::owl_designer::SAVED_FOR_LATER), toasts::Tone::Plain);
         return;
     }
     start(c, all, None, video, move || Ok(bytes));
@@ -151,7 +152,7 @@ pub fn upload_owl(c: &Client, tab: &str, png: Vec<u8>, worn: String) {
     if !all.iter().any(|t| t.permitted) {
         crate::avatar_store::set(&png);
         crate::local_store::set_item(gryt_core::owl_designer::STORED_WORN_KEY, worn);
-        say(c, gryt_core::owl_designer::SAVED_FOR_LATER, toasts::Tone::Plain);
+        say(c, tr(gryt_core::owl_designer::SAVED_FOR_LATER), toasts::Tone::Plain);
         return;
     }
     start(c, all, Some(worn), false, move || Ok(png));
@@ -168,7 +169,7 @@ pub fn copy_everywhere(c: &Client, host: &str) {
         Some((st.file_url(&avatar, false)?, st.file_url(&avatar, true), me.avatar_video, st.token.clone()))
     });
     let Some((url, still, video, token)) = source else {
-        say(c, ps::NOTHING_TO_COPY, toasts::Tone::Bad);
+        say(c, tr(ps::NOTHING_TO_COPY), toasts::Tone::Bad);
         return;
     };
     let worn = c.servers.iter().find(|s| s.host == host).and_then(|s| {
@@ -181,7 +182,7 @@ pub fn copy_everywhere(c: &Client, host: &str) {
     }
     let (takes, rest): (Vec<Target>, Vec<Target>) = targets(c, "all").into_iter().filter(|t| t.host != host).partition(|t| t.video);
     if takes.is_empty() && rest.is_empty() {
-        say(c, ps::NOWHERE_TO_COPY, toasts::Tone::Plain);
+        say(c, tr(ps::NOWHERE_TO_COPY), toasts::Tone::Plain);
         return;
     }
     if !takes.is_empty() {
@@ -204,7 +205,7 @@ fn get(url: &str, token: &str) -> Result<Vec<u8>, String> {
 
 fn as_uploadable(bytes: Vec<u8>) -> Result<Vec<u8>, String> {
     if crate::images::too_big("", &bytes) {
-        return Err("that picture is too large".to_string());
+        return Err(tr("that picture is too large").to_string());
     }
     if matches!(mime_of(&bytes), Some("image/gif" | "image/webp")) {
         return Ok(bytes);
@@ -278,11 +279,11 @@ fn start(c: &Client, all: Vec<Target>, worn: Option<String>, video: bool, fetch:
         let (text, tone) = if failed > 0 {
             (ps::upload_failed(failed, permitted.len()), toasts::Tone::Bad)
         } else if video {
-            (ps::VIDEO_UPLOADED.to_string(), toasts::Tone::Plain)
+            (tr(ps::VIDEO_UPLOADED).to_string(), toasts::Tone::Plain)
         } else if processing {
-            (ps::AVATAR_PROCESSING.to_string(), toasts::Tone::Plain)
+            (tr(ps::AVATAR_PROCESSING).to_string(), toasts::Tone::Plain)
         } else {
-            (ps::AVATAR_UPDATED.to_string(), toasts::Tone::Good)
+            (tr(ps::AVATAR_UPDATED).to_string(), toasts::Tone::Good)
         };
         println!("avatar   {} bytes of {mime} under a {limit} limit, uploaded to {} of {}", bytes.len(), permitted.len() - failed, permitted.len());
         let mut st = shared.lock().expect("ui state");
@@ -327,7 +328,7 @@ pub fn remove(c: &Client, tab: &str) {
     if all.is_empty() {
         REMOVING.store(false, Ordering::Relaxed);
         crate::avatar_store::clear();
-        say(c, ps::REMOVED_FOR_LATER, toasts::Tone::Plain);
+        say(c, tr(ps::REMOVED_FOR_LATER), toasts::Tone::Plain);
         return;
     }
     let everywhere = all.len() == c.servers.len();
@@ -350,11 +351,11 @@ pub fn remove(c: &Client, tab: &str) {
             crate::avatar_store::clear();
         }
         let (text, tone) = if failed == all.len() {
-            (ps::REMOVE_FAILED.to_string(), toasts::Tone::Bad)
+            (tr(ps::REMOVE_FAILED).to_string(), toasts::Tone::Bad)
         } else if failed > 0 {
             (ps::removed_with_failures(failed, all.len()), toasts::Tone::Bad)
         } else {
-            (ps::AVATAR_REMOVED.to_string(), toasts::Tone::Good)
+            (tr(ps::AVATAR_REMOVED).to_string(), toasts::Tone::Good)
         };
         println!("avatar   removed from {} of {}", all.len() - failed, all.len());
         let mut st = shared.lock().expect("ui state");

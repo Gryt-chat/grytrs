@@ -53,6 +53,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import chat.gryt.core.tr
+import chat.gryt.core.trf
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
@@ -111,11 +113,11 @@ fun SwipeToReply(enabled: Boolean, onReply: () -> Unit, content: @Composable () 
 @Composable
 fun ReplyStub(parent: ChatMessage?, onJump: (() -> Unit)?) {
     val c = colors
-    val author = parent?.let { if (it.sender == "system") "System" else it.name.ifEmpty { it.sender } } ?: "Someone"
-    val quote = parent?.quote?.ifEmpty { null } ?: "a message"
+    val author = parent?.let { if (it.sender == "system") tr("System") else it.name.ifEmpty { it.sender } } ?: tr("Someone")
+    val quote = parent?.quote?.ifEmpty { null } ?: tr("a message")
     Row(
         Modifier.padding(bottom = 2.dp).then(if (onJump != null) Modifier.clickable(role = Role.Button, onClick = onJump) else Modifier)
-            .semantics(mergeDescendants = true) { contentDescription = "Replying to $author: $quote" },
+            .semantics(mergeDescendants = true) { contentDescription = trf("Replying to {author}: {quote}", "author" to author, "quote" to quote) },
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(space(1.5f)),
     ) {
@@ -127,12 +129,12 @@ fun ReplyStub(parent: ChatMessage?, onJump: (() -> Unit)?) {
 
 @Composable
 fun ReplyBar(shell: Shell, parent: ChatMessage, mine: Boolean, onCancel: () -> Unit) {
-    val author = if (mine) "yourself" else if (parent.sender == "system") "System" else parent.name.ifEmpty { parent.sender }
-    ComposerContext("Replying to $author", parent.quote, "Cancel reply", onCancel, shell.image(parent.files.firstOrNull { it.state == "image" }?.url, PICTURE))
+    val author = if (parent.sender == "system") tr("System") else parent.name.ifEmpty { parent.sender }
+    ComposerContext(if (mine) tr("Replying to yourself") else trf("Replying to {author}", "author" to author), parent.quote, tr("Cancel reply"), onCancel, shell.image(parent.files.firstOrNull { it.state == "image" }?.url, PICTURE))
 }
 
 @Composable
-fun EditBar(message: ChatMessage, onCancel: () -> Unit) = ComposerContext("Editing message", message.quote, "Stop editing", onCancel)
+fun EditBar(message: ChatMessage, onCancel: () -> Unit) = ComposerContext(tr("Editing message"), message.quote, tr("Stop editing"), onCancel)
 
 @Composable
 private fun ComposerContext(label: String, quote: String, cancel: String, onCancel: () -> Unit, picture: ImageBitmap? = null) {

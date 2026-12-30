@@ -12,7 +12,13 @@ pub fn client_config() -> Arc<rustls::ClientConfig> {
 }
 
 pub async fn ws_connect<R: IntoClientRequest + Unpin>(request: R, nodelay: bool) -> tungstenite::Result<(Ws, Response)> {
-    tokio_tungstenite::connect_async_tls_with_config(request, None, nodelay, Some(Connector::Rustls(client_config()))).await
+    let request = request.into_client_request()?;
+    let uri = request.uri();
+    let host = uri.host().ok_or(tungstenite::Error::Url(tungstenite::error::UrlError::NoHostName))?;
+    let port = uri.port_u16().unwrap_or(if uri.scheme_str() == Some("wss") { 443 } else { 80 });
+    let socket = crate::dial::connect(host.trim_start_matches('[').trim_end_matches(']'), port).await?;
+    socket.set_nodelay(nodelay)?;
+    tokio_tungstenite::client_async_tls_with_config(request, socket, None, Some(Connector::Rustls(client_config()))).await
 }
 
 #[cfg(not(target_os = "android"))]

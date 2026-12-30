@@ -1,3 +1,5 @@
+use crate::lang::tr;
+
 pub fn normalize_host_for_comparison(value: &str) -> String {
     let trimmed = crate::js::trim(value).to_lowercase();
     if trimmed.is_empty() {
@@ -17,7 +19,7 @@ pub fn normalize_host_for_comparison(value: &str) -> String {
 
 pub fn bind_challenge_to_server<'a>(challenge_key: Option<&str>, proved: Option<&'a str>) -> Result<Option<&'a str>, &'static str> {
     match challenge_key {
-        Some(k) if !k.is_empty() && Some(k) != proved => Err("This server's join request names a different server. Not signing in."),
+        Some(k) if !k.is_empty() && Some(k) != proved => Err(tr("This server's join request names a different server. Not signing in.")),
         _ => Ok(proved),
     }
 }

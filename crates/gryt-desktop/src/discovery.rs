@@ -1,3 +1,4 @@
+use gryt_core::lang::tr;
 use crate::{icons, theme as t, ui, Client, Shared};
 use gpui::{div, prelude::*, px, AnyElement, Context};
 use crate::ui::Release;
@@ -113,22 +114,21 @@ pub fn new_count(hosts: &[String]) -> usize {
     scan.servers().iter().filter(|s| !scan.is_seen(&ld::key(s)) && !hosts.contains(&gryt_core::invites::normalize_host(&ld::addr(s)))).count()
 }
 
-pub fn rail_button(open: bool, hosts: &[String], look: crate::RailLook, cx: &mut Context<Client>) -> AnyElement {
+pub fn rail_button(open: bool, hosts: &[String], cx: &mut Context<Client>) -> AnyElement {
     let count = if open { 0 } else { new_count(hosts) };
     div()
         .relative()
         .child(
             ui::icon_button("discovery", ui::Tone::Neutral, ui::Size::XSmall)
-                .map(|b| look.button(b))
-                .aria_label(if count > 0 { format!("Servers on your network, {count} new") } else { "Servers on your network".into() })
-                .child(icons::icon(icons::BROADCAST_FILL, look.glyph, t::MUTED))
-                .on_hover(|over, _, _| crate::rail_hover::point(crate::rail_hover::Target::Tip("Servers on your network"), *over))
+                .aria_label(if count > 0 { format!("Servers on your network, {count} new") } else { tr("Servers on your network").into() })
+                .child(icons::icon(icons::BROADCAST_FILL, 16.0, t::MUTED))
+                .on_hover(|over, _, _| crate::rail_hover::point(crate::rail_hover::Target::Tip(tr("Servers on your network")), *over))
                 .on_release(cx.listener(|this, _, _, cx| {
                     this.toggle_discovery();
                     cx.notify();
                 })),
         )
-        .child(crate::rail_hover::anchor(&crate::rail_hover::Target::Tip("Servers on your network")))
+        .child(crate::rail_hover::anchor(&crate::rail_hover::Target::Tip(tr("Servers on your network"))))
         .children((count > 0).then(|| {
             div()
                 .absolute()
@@ -143,7 +143,7 @@ pub fn rail_button(open: bool, hosts: &[String], look: crate::RailLook, cx: &mut
                 .rounded(px(8.0))
                 .bg(rgb(t::ACCENT_9))
                 .border_2()
-                .border_color(rgb(look.under))
+                .border_color(rgb(t::NEUTRAL_1))
                 .text_color(rgb(t::ON_ACCENT))
                 .text_size(px(10.0))
                 .font_family(t::font_body_bold())
@@ -180,7 +180,7 @@ pub fn pane(view: &Shared, hosts: &[String], cx: &mut Context<Client>) -> Option
                 .child(div().text_size(px(20.0)).line_height(px(28.0)).child(ld::TITLE))
                 .child(
                     ui::icon_button("discovery-again", ui::Tone::Neutral, ui::Size::XSmall)
-                        .aria_label("Look again")
+                        .aria_label(tr("Look again"))
                         .ml_auto()
                         .child(icons::icon(icons::ARROWS_CLOCKWISE_BOLD, 14.0, t::TEXT))
                         .on_release(cx.listener(|this, _, _, cx| {
@@ -271,7 +271,7 @@ fn card(i: usize, s: &LanServer, new: bool, width: f32, cx: &mut Context<Client>
                                         .font_family(t::font_body_medium())
                                         .font_weight(gpui::FontWeight::MEDIUM)
                                         .text_color(rgb(t::ACCENT_11))
-                                        .child("New")
+                                        .child(tr("New"))
                                 })),
                         )
                         .child(div().text_color(rgb(t::MUTED)).overflow_hidden().text_ellipsis().whitespace_nowrap().child(addr)),
