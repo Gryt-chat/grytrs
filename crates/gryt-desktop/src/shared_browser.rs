@@ -35,6 +35,8 @@ struct Site {
     tabs: Vec<Tab>,
     at: u32,
     quality: Option<Quality>,
+    // Whose pointer is on the page, what it looks like there, and the link under it.
+    over: (u32, u8, String),
 }
 
 #[derive(Clone, Default)]
@@ -86,6 +88,7 @@ enum Todo {
     Paste(Vec<std::path::PathBuf>),
     Note(String),
     Copy(String),
+    Menu(String),
     Choose { host: u32, id: u32, multiple: bool },
 }
 
@@ -193,7 +196,7 @@ pub fn incoming(sender: u32, bytes: &[u8]) {
         si::STATE => {
             let Ok(v) = serde_json::from_slice::<serde_json::Value>(body) else { return };
             let text = |k: &str| v[k].as_str().unwrap_or_default().to_string();
-            let page = Site { url: text("url"), tabs: v["tabs"].as_array().into_iter().flatten().filter_map(Tab::read).take(40).collect(), at: v["at"].as_u64().unwrap_or(0) as u32, quality: v["quality"].as_u64().and_then(|q| Quality::from_byte(q as u8)) };
+            let page = Site { url: text("url"), tabs: v["tabs"].as_array().into_iter().flatten().filter_map(Tab::read).take(40).collect(), at: v["at"].as_u64().unwrap_or(0) as u32, quality: v["quality"].as_u64().and_then(|q| Quality::from_byte(q as u8)), over: (v["over"][0].as_u64().unwrap_or(0) as u32, v["over"][1].as_u64().unwrap_or(0) as u8, v["over"][2].as_str().unwrap_or_default().into()) };
             room(|r| {
                 visit(&mut r.visited, &page);
                 r.pages.insert(sender, page);
@@ -216,9 +219,13 @@ fn visit(all: &mut Vec<Visited>, page: &Site) {
 fn from_page(host: u32, action: Action) {
     let todo = match action {
         Action::Choose { id, multiple } => Some(Todo::Choose { host, id, multiple }),
-        Action::Part { what: what @ (Blob::Copied | Blob::Note), last, bytes } => {
+        Action::Part { what: what @ (Blob::Copied | Blob::Note | Blob::Menu), last, bytes } => {
             let whole = JOINER.lock().unwrap().get_or_insert_with(Default::default).take(host, what, last, &bytes);
-            whole.and_then(|w| String::from_utf8(w).ok()).map(|t| if what == Blob::Copied { Todo::Copy(t) } else { Todo::Note(t.chars().take(160).collect()) })
+            whole.and_then(|w| String::from_utf8(w).ok()).map(|t| match what {
+                Blob::Copied => Todo::Copy(t),
+                Blob::Menu => Todo::Menu(t),
+                _ => Todo::Note(t.chars().take(160).collect()),
+            })
         }
         _ => None,
     };
@@ -352,6 +359,14 @@ pub fn verb(line: &str) -> serde_json::Value {
             moved(host, 1, at);
             act(host, 1, at, &Action::Down { button: Button::Left, clicks: 1, mods: 0 });
             act(host, 1, at, &Action::Up { button: Button::Left, clicks: 1, mods: 0 });
+        }
+        Some("right") => {
+            if let Some(a) = *AREA.lock().unwrap() {
+                crate::browser_page_menu::pressed(a.origin + point(a.size.width * number(1) as f32, a.size.height * number(2) as f32));
+            }
+            moved(host, 1, at);
+            act(host, 1, at, &Action::Down { button: Button::Right, clicks: 1, mods: 0 });
+            act(host, 1, at, &Action::Up { button: Button::Right, clicks: 1, mods: 0 });
         }
         Some("down") => act(host, 1, at, &Action::Down { button: Button::Left, clicks: 1, mods: 0 }),
         Some("up") => act(host, 1, at, &Action::Up { button: Button::Left, clicks: 1, mods: 0 }),
@@ -524,7 +539,7 @@ fn send_files(this: gpui::WeakEntity<Client>, page: Page, choose: u32, files: Ve
     .detach();
 }
 
-fn paste(this: gpui::WeakEntity<Client>, page: Page, site: (String, String), cx: &mut gpui::App) {
+pub fn paste(this: gpui::WeakEntity<Client>, page: Page, site: (String, String), cx: &mut gpui::App) {
     if held_back() {
         return;
     }
@@ -562,6 +577,7 @@ fn run_todo(page: Page, site: &(String, String), cx: &mut Context<Client>) {
         };
         match todo {
             Todo::Paste(paths) => send_files(cx.weak_entity(), page, 0, paths.into_iter().map(Picked::Path).collect(), site.clone(), cx),
+            Todo::Menu(text) => crate::browser_page_menu::open(&text),
             Todo::Copy(text) => cx.write_to_clipboard(gpui::ClipboardItem::new_string(text)),
             Todo::Note(text) => {
                 cx.spawn(async move |this, cx| toast(&this, cx, text)).detach();
@@ -651,12 +667,15 @@ fn focus(cx: &mut gpui::App) -> gpui::FocusHandle {
 pub fn surface(page: Page, people: HashMap<u32, Person>, site: (String, String), cx: &mut Context<Client>) -> AnyElement {
     let Page { host, track, underlay } = page;
     run_todo(page, &site, cx);
-    let this = cx.weak_entity();
+    let (this, pasting) = (cx.weak_entity(), site.clone());
+    let over = page_of(host).over;
+    let over = crate::video_receive::sender_of(&ME.lock().unwrap()).is_some_and(|me| me == over.0).then_some((over.1, over.2));
     let handle = focus(cx);
     let on_click = handle.clone();
     let press = move |e: &gpui::MouseDownEvent, window: &mut gpui::Window, cx: &mut gpui::App| {
         cx.stop_propagation();
         window.focus(&on_click, cx);
+        crate::browser_page_menu::pressed(e.position);
         if let (Some(button), Some(at)) = (button_of(e.button), on_page(e.position, picture_of(underlay), false)) {
             act(host, track, at, &Action::Down { button, clicks: e.click_count.clamp(1, 3) as u8, mods: mods_of(&e.modifiers) });
         }
@@ -671,7 +690,7 @@ pub fn surface(page: Page, people: HashMap<u32, Person>, site: (String, String),
         .absolute()
         .inset_0()
         .track_focus(&handle)
-        .cursor_default()
+        .cursor(crate::browser_page_menu::pointer(over.as_ref().map_or(0, |o| o.0)))
         .child(
             canvas(
                 move |b, window, _| {
@@ -708,7 +727,7 @@ pub fn surface(page: Page, people: HashMap<u32, Person>, site: (String, String),
                 return act(host, track, (0, 0), &action);
             }
             match clip_of(k) {
-                Some(Clip::Paste) => return paste(this.clone(), page, site.clone(), cx),
+                Some(Clip::Paste) => return paste(this.clone(), page, pasting.clone(), cx),
                 Some(clip) => return act(host, track, (0, 0), &Action::Copy { cut: matches!(clip, Clip::Cut) }),
                 None => {}
             }
@@ -722,7 +741,8 @@ pub fn surface(page: Page, people: HashMap<u32, Person>, site: (String, String),
     for b in [gpui::MouseButton::Left, gpui::MouseButton::Middle, gpui::MouseButton::Right] {
         d = d.on_mouse_down(b, press.clone()).on_mouse_up(b, lift).on_mouse_up_out(b, lift);
     }
-    d.child(cursors(host, underlay, people)).into_any_element()
+    let link = over.filter(|o| !o.1.is_empty()).map(|o| crate::browser_page_menu::link(o.1));
+    d.child(cursors(host, underlay, people)).children(link).children(crate::browser_page_menu::menu(page, site, cx)).into_any_element()
 }
 
 #[derive(Clone)]
@@ -1885,7 +1905,7 @@ mod tests {
 
     #[test]
     fn browser_shortcuts_work_on_the_shared_tabs() {
-        let site = Site { url: String::new(), tabs: [4, 9].map(|id| Tab { id, ..Default::default() }).into(), at: 9, quality: None };
+        let site = Site { url: String::new(), tabs: [4, 9].map(|id| Tab { id, ..Default::default() }).into(), at: 9, quality: None, ..Default::default() };
         let key = |k: &'static str| tab_key(&gpui::Keystroke::parse(k).unwrap(), &site);
         assert_eq!((key("ctrl-t"), key("ctrl-w")), (Some(Action::NewTab), Some(Action::CloseTab(9))));
         assert_eq!((key("ctrl-tab"), key("ctrl-shift-tab")), (Some(Action::ShowTab(4)), Some(Action::ShowTab(4))));
@@ -1916,7 +1936,7 @@ mod tests {
     #[test]
     fn a_site_is_remembered_once_with_the_latest_page_first() {
         let mut all = vec![];
-        let page = |url: &str, title: &str| Site { url: url.into(), at: 1, tabs: vec![Tab { id: 1, title: title.into(), ..Default::default() }], quality: None };
+        let page = |url: &str, title: &str| Site { url: url.into(), at: 1, tabs: vec![Tab { id: 1, title: title.into(), ..Default::default() }], quality: None, ..Default::default() };
         for (url, title) in [("https://a.b/1", "One"), ("https://c.d/", "Two"), ("https://a.b/2", "Three"), ("about:blank", "No"), ("https://e.f/", "")] {
             visit(&mut all, &page(url, title));
         }
