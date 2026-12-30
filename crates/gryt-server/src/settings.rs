@@ -111,7 +111,7 @@ pub(crate) fn get(state: &State, conn: &Conn) {
             Some(c) => c,
             None => crate::db::members::create_server_config_if_not_exists(&db, crate::time::now_ms())?,
         };
-        let is_owner = cfg.owner_gryt_user_id.as_deref().is_some_and(|o| !o.is_empty() && Some(o) == client.gryt_user_id.as_deref());
+        let is_owner = crate::permissions::effective_standing(&db, client.server_user_id.as_deref().unwrap_or(""), client.gryt_user_id.as_deref()).is_owner;
         let Some(mut v) = read_view(state, &db, is_owner)? else { return Err(rusqlite::Error::QueryReturnedNoRows) };
         if let Some(ch) = v["systemChannelId"].as_str().filter(|c| !c.is_empty()).map(String::from)
             && !crate::permissions::may_view_channel(&db, &ch, client.server_user_id.as_deref().unwrap_or(""), client.gryt_user_id.as_deref())?

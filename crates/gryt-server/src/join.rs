@@ -402,7 +402,7 @@ fn admit(state: &State, conn: &Conn, db: &Connection, proved: &Proved, nickname:
     });
     let card = card::fields(user.card_style.as_deref(), user.bio.as_deref(), user.pronouns.as_deref(), user.status_line.as_deref());
     joined.as_object_mut().unwrap().extend(card.as_object().unwrap().clone());
-    joined["isOwner"] = is_owner.into();
+    joined["isOwner"] = (is_owner || crate::permissions::owns(db, &payload)).into();
     joined["setupRequired"] = setup_required.into();
     if let Some(claim) = identity_claim {
         joined["identityClaim"] = claim.into();
@@ -566,6 +566,7 @@ pub fn leave(state: &State, conn: &Conn) {
         }
         db.execute("UPDATE users SET is_active = 0 WHERE server_user_id = ?", [&sid])?;
         db.execute("DELETE FROM push_devices WHERE server_user_id = ?", [&sid])?;
+        db.execute("DELETE FROM roles WHERE server_user_id = ? AND role = 'owner'", [&sid])?;
         if let Err(e) = db.execute("UPDATE users SET avatar_file_id = NULL WHERE server_user_id = ?", [&sid]) {
             eprintln!("clearing the avatar on leave failed {e}");
         }

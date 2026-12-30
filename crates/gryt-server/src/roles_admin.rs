@@ -101,11 +101,11 @@ pub(crate) fn list(state: &State, conn: &Conn, p: &Value) {
     }
 }
 
-fn role_change(state: &State, db: &Connection, conn: &Conn, p: &Value, verb: &str) -> rusqlite::Result<Option<(String, String, String)>> {
+fn role_change(state: &State, db: &Connection, conn: &Conn, p: &Value, kind: &str, verb: &str) -> rusqlite::Result<Option<(String, String, String)>> {
     let Some((auth, st)) = auth_with(state, db, conn, p, Some("manage_roles"))? else { return Ok(None) };
     let role = crate::js::trim(p["role"].as_str().unwrap()).to_lowercase();
-    if role == "owner" {
-        fail(conn, "forbidden", "Owner role cannot be reassigned.");
+    if role == "owner" && (!st.is_main_owner || kind == "set") {
+        fail(conn, "forbidden", "Only the main owner can add or remove owners.");
         return Ok(None);
     }
     let Some(def) = roles::role_definition(db, &role)? else {
@@ -116,7 +116,7 @@ fn role_change(state: &State, db: &Connection, conn: &Conn, p: &Value, verb: &st
     if !outranks(db, conn, &auth, &st, &target, verb) {
         return Ok(None);
     }
-    if def.rank >= st.rank {
+    if def.rank >= st.rank && role != "owner" {
         fail(conn, "forbidden", "Cannot grant a role at or above your own.");
         return Ok(None);
     }
@@ -135,7 +135,7 @@ pub(crate) fn change(state: &State, conn: &Conn, p: &Value, kind: &str) {
     };
     let done = (|| -> rusqlite::Result<bool> {
         let db = db.lock().unwrap();
-        let Some((target, role, actor)) = role_change(state, &db, conn, p, verb)? else { return Ok(false) };
+        let Some((target, role, actor)) = role_change(state, &db, conn, p, kind, verb)? else { return Ok(false) };
         let now = crate::time::now_ms();
         match kind {
             "set" => members::set_member_roles(&db, &target, &[&role], now)?,

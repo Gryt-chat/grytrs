@@ -955,3 +955,44 @@ async fn moving_a_channel_is_checked_however_its_id_is_written() {
     act(&mut ws, "server:bots:decide", json!({ "accessToken": owner["accessToken"], "botId": "bot:x", "decision": "denied" }), "server:bots").await;
     assert_eq!(status(&db), "denied");
 }
+
+#[tokio::test]
+async fn only_the_main_owner_adds_owners_and_nobody_acts_on_them() {
+    let (dir, url, mut main) = open_server().await;
+    let (mut mia, mut leo) = (Person::join(&url, "Mia", true).await, Person::join(&url, "Leo", true).await);
+    let owner = |sid: &str| json!({ "serverUserId": sid, "role": "owner" });
+    let target = |sid: &str| json!({ "targetServerUserId": sid });
+    let db = gryt_server::db::open(&dir).unwrap();
+    let owns = |sid: &str| {
+        let st = gryt_server::permissions::effective_standing(&db, sid, None);
+        (st.is_owner, st.is_main_owner)
+    };
+    assert_eq!(leo.ask("server:roles:add", owner(&leo.sid.clone()), "server:error").await["error"], "forbidden");
+    main.ask("server:roles:add", json!({ "serverUserId": leo.sid, "role": "admin" }), "server:role:updated").await;
+    assert_eq!(leo.ask("server:roles:add", owner(&mia.sid), "server:error").await["error"], "forbidden");
+    assert_eq!(main.ask("server:roles:set", owner(&mia.sid), "server:error").await["error"], "forbidden");
+    let made = main.ask("server:roles:add", owner(&mia.sid), "server:role:updated").await;
+    assert!(made["roles"].as_array().unwrap().contains(&json!("owner")));
+    assert_eq!((owns(&main.sid), owns(&mia.sid), owns(&leo.sid)), ((true, true), (true, false), (false, false)));
+
+    mia.heard().await;
+    let details = mia.ask("server:details", json!({}), "server:details").await["server_info"].clone();
+    assert_eq!((&details["is_owner"], &details["is_main_owner"]), (&json!(true), &json!(false)));
+    for (event, data) in [("server:roles:add", owner(&leo.sid)), ("server:roles:remove", owner(&main.sid)), ("server:roles:set", json!({ "serverUserId": main.sid, "role": "member" })), ("server:kick", target(&main.sid)), ("server:ban", target(&main.sid)), ("server:user:replace", json!({ "targetServerUserId": main.sid, "newGrytUserId": "local:x" }))] {
+        assert_eq!(mia.ask(event, data, "server:error").await["error"], "forbidden", "{event}");
+    }
+    main.ask("server:roles:add", owner(&leo.sid), "server:role:updated").await;
+    assert_eq!(leo.ask("server:roles:remove", owner(&mia.sid), "server:error").await["error"], "forbidden");
+    assert_eq!(leo.ask("server:kick", target(&mia.sid), "server:error").await["error"], "forbidden");
+    assert_eq!((owns(&main.sid), owns(&mia.sid)), ((true, true), (true, false)));
+
+    main.ask("server:roles:remove", owner(&mia.sid), "server:role:updated").await;
+    assert_eq!(owns(&mia.sid), (false, false));
+    main.ask("server:roles:add", owner(&mia.sid), "server:role:updated").await;
+    main.ask("server:kick", target(&mia.sid), "server:kick:success").await;
+    assert_eq!(owns(&mia.sid), (false, false), "nor does someone who was thrown out");
+    leo.ws.send(Message::text("42[\"server:leave\",{}]")).await.unwrap();
+    until(&mut leo.ws, "server:left").await;
+    assert_eq!(owns(&leo.sid), (false, false), "someone who leaves doesn't come back as an owner");
+    assert_eq!(main.ask("server:roles:remove", owner(&main.sid.clone()), "server:error").await["error"], "forbidden");
+}
