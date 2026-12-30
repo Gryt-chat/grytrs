@@ -9,15 +9,5 @@ jobs:
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
-      - run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
-      - run: sudo apt-get update -qq && sudo apt-get install -y -qq libx264-dev libva-dev libdrm-dev libdav1d-dev libavcodec-dev libavutil-dev libswscale-dev libasound2-dev libxkbcommon0 nasm clang pkg-config >/dev/null
       - run: npx -y playwright@latest install --with-deps chromium >/dev/null
-      - run: |
-          sed -i 's|"crates/gryt-desktop", ||' Cargo.toml
-          cargo build -p gryt-browser --example resize 2>&1 | tail -20
-          EXE=$(ls ~/.cache/ms-playwright/chromium-*/chrome-linux*/chrome | head -1); $EXE --version
-          timeout 400 ./target/debug/examples/resize $EXE > out.txt 2>&1 || echo "exit $?"
-          echo "crossed $(grep -c 'left out' out.txt) stuck $(grep -c STUCK out.txt)"; grep 'left out' out.txt
-          grep -E '^==' out.txt | tail -40; L=$(grep -n STUCK out.txt | head -1 | cut -d: -f1); [ -n "$L" ] && sed -n "$((L>140?L-140:1)),$((L+30))p" out.txt | grep -v libx264 | uniq -c | cut -c1-170
-          grep -vE '^(wl|ask|==|screen|camera|\[libx264)' out.txt | head -10
+      - run: EXE=$(ls ~/.cache/ms-playwright/chromium-*/chrome-linux*/chrome | head -1) timeout 90 node scratch/t.mjs scratch/page.rs /tmp/profile
