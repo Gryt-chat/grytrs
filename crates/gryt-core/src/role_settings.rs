@@ -1,4 +1,4 @@
-use crate::lang::{Msg, msg, tr};
+use crate::lang::{Msg, msg, msgc, tr};
 use crate::trf;
 
 pub fn shows_mention(mentionable: Option<bool>) -> bool {
@@ -79,9 +79,8 @@ pub const INVITE_NOTE: Msg = msg("Off unless you turn it on, for every role. Wit
 pub const INVITE_BUILT_IN: Msg = msg("Built-in roles cannot be given out this way.");
 pub const INVITE_NEVER: Msg = msg("Admin and owner can never be given out this way, and neither can a role that can hand out permissions. Those are given by hand.");
 pub const AUTO_TITLE: Msg = msg("Given out automatically");
-pub const AUTO_NOTE_BEFORE: Msg = msg("Leave both blank and this role is only ever handed out by hand. Fill both in and somebody gets it once they have been here that long ");
-pub const AUTO_NOTE_AND: &str = "and";
-pub const AUTO_NOTE_AFTER: Msg = msg(" posted that many messages \u{2014} both, not either, because time on its own is something a patient stranger also has.");
+pub const AUTO_NOTE: Msg = msg("Leave both blank and this role is only ever handed out by hand. Fill both in and somebody gets it once they have been here that long {and} posted that many messages \u{2014} both, not either, because time on its own is something a patient stranger also has.");
+pub const AUTO_NOTE_AND: Msg = msgc("both, not either", "and");
 pub const AFTER_DAYS: Msg = msg("After days");
 pub const AFTER_MESSAGES: Msg = msg("After messages");
 pub const COUNT_PLACEHOLDER: &str = "\u{2014}";

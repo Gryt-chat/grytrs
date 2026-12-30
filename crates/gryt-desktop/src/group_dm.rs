@@ -310,7 +310,8 @@ pub fn plaintext_description(st: &Shared, held: &Held) -> String {
     }
     let Some(SealDecision::Plaintext(blocked)) = now else { return out };
     if blocked.is_empty() {
-        out.push_str(tr(" This device's key isn't ready yet."));
+        out.push(' ');
+        out.push_str(tr("This device's key isn't ready yet."));
         return out;
     }
     let lines: Vec<String> = blocked

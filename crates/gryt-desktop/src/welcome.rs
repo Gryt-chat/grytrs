@@ -163,26 +163,20 @@ fn clear(s: &add_server::AddServer, cx: &mut Context<Client>) -> Option<AnyEleme
 }
 
 pub fn desktop_note(centered: bool) -> AnyElement {
-    let (before, link, after) = a::WELCOME_NO_HOST;
-    div()
-        .flex()
+    let link = div()
+        .id("welcome-download")
+        .cursor_pointer()
+        .text_color(rgb(t::ACCENT_11))
+        .underline()
+        .text_decoration_color(gpui::Hsla::from(rgb(t::ACCENT_11)).opacity(0.42))
+        .hover(|d| d.text_decoration_color(rgb(t::ACCENT_11)))
+        .child(tr(a::DESKTOP_APP))
+        .on_release(|_, _, cx| cx.open_url(a::DOWNLOAD_URL));
+    crate::ui::line_with(gryt_core::spans!(a::WELCOME_NO_HOST, app = tr(a::DESKTOP_APP)), [link.into_any_element()])
         .when(centered, |d| d.justify_center())
         .text_size(px(t::TEXT_XS))
         .line_height(px(16.0))
         .text_color(rgb(t::NEUTRAL_11))
-        .child(tr(before))
-        .child(
-            div()
-                .id("welcome-download")
-                .cursor_pointer()
-                .text_color(rgb(t::ACCENT_11))
-                .underline()
-                .text_decoration_color(gpui::Hsla::from(rgb(t::ACCENT_11)).opacity(0.42))
-                .hover(|d| d.text_decoration_color(rgb(t::ACCENT_11)))
-                .child(link)
-                .on_release(|_, _, cx| cx.open_url(a::DOWNLOAD_URL)),
-        )
-        .child(after)
         .into_any_element()
 }
 

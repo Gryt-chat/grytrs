@@ -241,18 +241,16 @@ impl Confirm {
     }
 }
 
-pub fn ban_description(sender: Option<&str>) -> [String; 5] {
-    [
-        tr("This will permanently delete ").to_string(),
-        "all messages".to_string(),
-        " from ".to_string(),
-        sender.filter(|s| !s.is_empty()).unwrap_or("this user").to_string(),
-        tr(" across every channel and ban them from the server. This cannot be undone.").to_string(),
-    ]
+pub fn ban_description(sender: Option<&str>) -> (String, Vec<std::ops::Range<usize>>) {
+    crate::spans!(
+        "This will permanently delete {messages} from {name} across every channel and ban them from the server. This cannot be undone.",
+        messages = tr("all messages"),
+        name = sender.filter(|s| !s.is_empty()).unwrap_or(tr("this user"))
+    )
 }
 
 pub fn user_confirm_title(action: UserAction, name: &str) -> String {
-    format!("{} {name}?", if action == UserAction::Ban { tr("Ban") } else { tr("Kick") })
+    if action == UserAction::Ban { trf!("Ban {name}?", name) } else { trf!("Kick {name}?", name) }
 }
 
 pub fn user_confirm_description(action: UserAction) -> String {
@@ -399,10 +397,12 @@ mod tests {
 
     #[test]
     fn the_ban_confirmation_names_the_sender() {
-        let parts = ban_description(Some("spammer"));
-        assert_eq!(parts[1], "all messages");
-        assert_eq!(parts[3], "spammer");
-        assert_eq!(ban_description(None)[3], "this user");
+        let bold = |sender| {
+            let (text, at) = ban_description(sender);
+            at.into_iter().map(|r| text[r].to_string()).collect::<Vec<_>>()
+        };
+        assert_eq!(bold(Some("spammer")), ["all messages", "spammer"]);
+        assert_eq!(bold(None), ["all messages", "this user"]);
     }
 
     #[test]

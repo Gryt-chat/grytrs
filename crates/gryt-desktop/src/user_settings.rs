@@ -622,7 +622,7 @@ fn about(cx: &mut Context<Client>) -> AnyElement {
                 .flex_col()
                 .gap_1()
                 .child(ui::lift(muted().child(tr(us::COPYRIGHT))))
-                .child(ui::lift(muted().child(tr(us::LICENSED_UNDER)).child(text_link("about-license", us::LICENSE, us::LICENSE_URL, cx))))
+                .child(ui::lift(muted().child(ui::line_with(gryt_core::spans!(us::LICENSED_UNDER, license = us::LICENSE), [text_link("about-license", us::LICENSE, us::LICENSE_URL, cx).into_any_element()]))))
                 .child(ui::lift(
                     muted()
                         .child(text_link("about-terms", tr(us::TERMS_OF_USE), us::TERMS_OF_USE_URL, cx))

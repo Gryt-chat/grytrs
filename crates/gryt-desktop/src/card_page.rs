@@ -1028,7 +1028,7 @@ fn pattern_pane(c: &Client, card: &CardProfile, cx: &mut Context<Client>) -> Vec
                 .pb(px(6.0))
                 .border_b_1()
                 .border_color(rgb(t::BORDER))
-                .child(gpui::StyledText::new(format!("{}{}", tr(ce::SELECTED), current.1)).with_highlights(vec![(tr(ce::SELECTED).len()..tr(ce::SELECTED).len() + current.1.len(), gpui::HighlightStyle { color: Some(rgb(t::TEXT).into()), font_weight: Some(gpui::FontWeight::BOLD), ..Default::default() })])),
+                .child(ui::bold_in(gryt_core::spans!(ce::SELECTED, name = current.1), t::TEXT)),
         );
     for group in ce::PATTERN_GROUPS {
         let tiles: Vec<AnyElement> = all

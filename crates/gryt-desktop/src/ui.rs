@@ -302,24 +302,22 @@ pub fn bold_in((text, mut bold): (String, Vec<std::ops::Range<usize>>), colour: 
         .with_font_family_overrides(bold.into_iter().map(|r| (r, gpui::SharedString::from(t::font_body_bold()))).collect::<Vec<_>>())
 }
 
-pub fn with_bold(before: &str, bold: &str, after: &str, bold_colour: u32) -> gpui::StyledText {
-    let text = format!("{before}{bold}{after}");
-    let range = before.len()..before.len() + bold.len();
-    gpui::StyledText::new(text)
-        .with_highlights(vec![(
-            range.clone(),
-            gpui::HighlightStyle {
-                color: Some(rgb(bold_colour).into()),
-                font_weight: Some(gpui::FontWeight::BOLD),
-                ..Default::default()
-            },
-        )])
-        .with_font_family_overrides(vec![(range, gpui::SharedString::from(t::font_body_bold()))])
+// A wrapping sentence with an element of its own in each gap, such as a link.
+pub fn line_with((text, at): (String, Vec<std::ops::Range<usize>>), parts: impl IntoIterator<Item = gpui::AnyElement>) -> gpui::Div {
+    let mut parts: Vec<_> = at.into_iter().zip(parts).collect();
+    parts.sort_by_key(|p| p.0.start);
+    let words = |s: &str| (!s.is_empty()).then(|| s.to_string());
+    let mut line = div().flex().flex_wrap();
+    let mut from = 0;
+    for (r, part) in parts {
+        line = line.children(words(&text[from..r.start])).child(part);
+        from = r.end;
+    }
+    line.children(words(&text[from..]))
 }
 
-pub fn with_italic(before: &str, italic: &str, after: &str) -> gpui::StyledText {
-    let text = format!("{before}{italic}{after}");
-    let range = before.len()..before.len() + italic.len();
+pub fn italic_in((text, at): (String, Vec<std::ops::Range<usize>>)) -> gpui::StyledText {
+    let range = at[0].clone();
     gpui::StyledText::new(text)
         .with_highlights(vec![(
             range.clone(),

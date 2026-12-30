@@ -106,7 +106,7 @@ pub fn caption(steps: &[Step], compact: bool) -> Option<&str> {
 
 pub fn request_title(nickname: Option<&str>) -> String {
     match nickname.map(str::trim).filter(|n| !n.is_empty()) {
-        Some(name) => trf!("{name} wants to be friends", name),
+        Some(name) => trf!(WANTS, name),
         None => tr("Friend request").into(),
     }
 }
@@ -127,15 +127,19 @@ pub const SOMEBODY: Msg = msg("Somebody");
 pub const TOAST_MS: i64 = 30_000;
 pub const SETTLE_MS: i64 = 8_000;
 pub const FRIEND_NOW_MS: i64 = 3_000;
-pub const WANTS: Msg = msg("wants to be friends");
-pub const FRIEND_NOW: Msg = msg("is your friend now");
+pub const WANTS: Msg = msg("{name} wants to be friends");
+pub const FRIEND_NOW: Msg = msg("{name} is your friend now");
 pub const ACCEPTING: Msg = msg("Accepting");
 pub const TRY_AGAIN: Msg = msg("Try again");
 pub const NO_ANSWER: Msg = msg("Couldn\u{2019}t reach the server. Try again.");
 pub const STILL_WAITING: Msg = msg("Still waiting for the server to answer.");
 
-pub fn offline(server_name: &str, action: &str) -> String {
-    trf!("{server_name} is offline, so you can't {action} this right now.", server_name, action)
+pub fn offline(server: &str, accepting: bool) -> String {
+    if accepting {
+        trf!("{server} is offline, so you can't accept this right now.", server)
+    } else {
+        trf!("{server} is offline, so you can't decline this right now.", server)
+    }
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -289,6 +293,6 @@ mod tests {
 
     #[test]
     fn an_offline_server_is_named_in_the_refusal() {
-        assert_eq!(offline("Bokhylla", "accept"), "Bokhylla is offline, so you can't accept this right now.");
+        assert_eq!(offline("Bokhylla", true), "Bokhylla is offline, so you can't accept this right now.");
     }
 }

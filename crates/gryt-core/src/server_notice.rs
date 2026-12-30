@@ -58,8 +58,8 @@ pub fn copy(notice: &Notice) -> Copy {
     }
 }
 
-pub fn from_line(server_name: &str) -> (&'static str, String, &'static str) {
-    (tr("From "), server_name.to_string(), tr(", only to you"))
+pub fn from_line(server_name: &str) -> (String, Vec<std::ops::Range<usize>>) {
+    crate::spans!("From {server}, only to you", server = server_name)
 }
 
 pub fn server_label(name: &str, host: &str) -> String {

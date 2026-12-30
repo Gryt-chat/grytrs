@@ -566,8 +566,8 @@ pub fn approve(view: &Shared, code: &Entity<crate::composer::Composer>, cx: &mut
         Approver::Waiting => waiting("approve-waiting", tr(p::WAITING_NEW)),
         Approver::Confirming { device, emoji, deadline, location, yours, full } => {
             let seconds = p::seconds_left(Some(deadline), crate::now_ms());
-            let (name, rest) = p::device_parts(&device.name, device.app.as_deref(), device.platform.as_deref());
-            let line = ui::with_bold("", &name, &rest, t::TEXT);
+            let (text, at) = p::device_parts(&device.name, device.app.as_deref(), device.platform.as_deref());
+            let line = ui::bold_in((text, vec![at[0].clone()]), t::TEXT);
             let caps = (!full.is_empty()).then(|| {
                 alert(
                     Severity::Info,

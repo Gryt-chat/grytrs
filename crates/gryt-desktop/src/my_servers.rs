@@ -587,12 +587,11 @@ pub fn delete_dialog(c: &Client, cx: &mut Context<Client>) -> Option<AnyElement>
     let name = state.config.server_name.clone();
     let field = phrase_field(c, cx);
     let typed = field.read(cx).text().to_string();
-    let [before, bold, after] = gryt_core::server_confirm::phrase_label(&name);
     let labelled_field = div()
         .flex()
         .flex_col()
         .gap_1()
-        .child(div().text_size(px(t::TEXT_XS)).child(ui::with_bold(&before, &bold, &after, t::TEXT)))
+        .child(div().text_size(px(t::TEXT_XS)).child(ui::bold_in(gryt_core::server_confirm::phrase_label(&name), t::TEXT)))
         .child(div().w_full().overflow_hidden().rounded(px(t::radius_field())).child(field))
         .into_any_element();
     let ok = gryt_core::confirm_phrase::phrase_matches(&typed, Some(&name));

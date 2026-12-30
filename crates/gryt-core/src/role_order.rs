@@ -111,7 +111,6 @@ pub const PICK_ONE: Msg = msg("Pick a role to edit.");
 pub const AUTO: &str = "auto";
 pub const NAME_PLACEHOLDER: Msg = msg("Name this role");
 pub const UNSAVED: &str = "unsaved";
-pub const BUILT_IN: Msg = msg(" \u{b7} built in");
 pub const GIVEN_AUTOMATICALLY: Msg = msg("Given out automatically");
 pub const OWNER_NOTE: Msg = msg("The owner holds every permission, and its name, rank and permissions cannot be changed. It is what the server falls back to if anything else here goes wrong, which is the only reason a mistake on this screen is recoverable.");
 // What no permission covers, so no other role can have it.
@@ -136,7 +135,7 @@ pub fn id_line(creating: bool, id: &str, name: &str, is_system: bool) -> String 
     } else {
         id.to_string()
     };
-    format!("id: {shown}{}", if is_system { tr(BUILT_IN) } else { "" })
+    if is_system { trf!("id: {id} \u{b7} built in", id = shown) } else { trf!("id: {id}", id = shown) }
 }
 
 #[cfg(test)]

@@ -119,14 +119,14 @@ pub fn asking_for(count: usize) -> String {
 
 pub fn settled_state(status: Status, awaiting_claim: bool) -> String {
     let answer = if status == Status::Approved {
-        tr("\u{b7} allowed")
+        tr("allowed")
     } else {
-        tr("\u{b7} turned away")
+        tr("turned away")
     };
     if awaiting_claim {
-        trf!("{answer} \u{b7} waiting to be deployed", answer)
+        format!("\u{b7} {answer} \u{b7} {}", tr("waiting to be deployed"))
     } else {
-        answer.to_string()
+        format!("\u{b7} {answer}")
     }
 }
 
@@ -186,20 +186,16 @@ pub const NO_BOTS: Msg = msg("No bots yet.");
 pub const CAN_DO_NOTHING: Msg = msg("Can do nothing");
 pub const DECLINE: Msg = msg("Decline");
 pub const APPROVE: Msg = msg("Approve");
-pub const WANTS_MORE: &str = " wants new permissions";
+pub const WANTS_MORE: Msg = msg("{name} wants new permissions");
 
-pub const TOKEN_READY: Msg = msg(" is ready to be deployed");
-pub const TOKEN_BODY_BEFORE: Msg =
-    msg("This is the only time you will see this token. Put it in the container\u{2019}s environment as ");
+pub const TOKEN_READY: Msg = msg("{name} is ready to be deployed");
 pub const TOKEN_ENV: &str = "GRYT_BOT_TOKEN";
-pub const TOKEN_BODY_AFTER: &str =
-    ". The first bot to use it becomes this registration; after that it stops working.";
 pub const TOKEN_DISMISS: Msg = msg("I have it");
 pub const COPIED: Msg = msg("Copied");
 pub const COPY_FAILED: Msg = msg("Could not copy");
 
 pub fn token_body() -> String {
-    format!("{}{TOKEN_ENV}{TOKEN_BODY_AFTER}", tr(TOKEN_BODY_BEFORE))
+    trf!("This is the only time you will see this token. Put it in the container\u{2019}s environment as {variable}. The first bot to use it becomes this registration; after that it stops working.", variable = TOKEN_ENV)
 }
 
 #[cfg(test)]

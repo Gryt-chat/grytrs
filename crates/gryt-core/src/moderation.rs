@@ -89,13 +89,8 @@ pub const NOBODY_WAITING: Msg = msg("Nobody is waiting.");
 pub const TURN_DOWN: Msg = msg("Turn down");
 pub const LET_IN: Msg = msg("Let in");
 
-pub const REQUESTS_NOTE_BEFORE: Msg = msg("Only fills up while ");
-pub const REQUESTS_NOTE_BOLD: Msg = msg("Who can join");
-pub const REQUESTS_NOTE_AFTER: Msg =
-    msg(" is set to asking first. Approving somebody does not pull them in \u{2014} they get in the next time they try.");
-
-pub fn requests_note() -> String {
-    format!("{}{}{}", tr(REQUESTS_NOTE_BEFORE), tr(REQUESTS_NOTE_BOLD), tr(REQUESTS_NOTE_AFTER))
+pub fn requests_note() -> (String, Vec<std::ops::Range<usize>>) {
+    crate::spans!("Only fills up while {setting} is set to asking first. Approving somebody does not pull them in \u{2014} they get in the next time they try.", setting = tr("Who can join"))
 }
 
 pub fn waiting_count(loaded: bool, count: usize) -> String {
@@ -227,7 +222,7 @@ mod tests {
 
     #[test]
     fn the_note_reads_as_one_sentence() {
-        let note = requests_note();
+        let (note, _) = requests_note();
         assert!(note.starts_with("Only fills up while Who can join is set to"), "{note}");
         assert!(note.ends_with("the next time they try."), "{note}");
     }

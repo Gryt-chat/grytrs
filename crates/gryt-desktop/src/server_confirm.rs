@@ -187,12 +187,11 @@ pub fn dialog(view: &Shared, fields: Fields, cx: &mut Context<Client>) -> Option
                 c.children.push(div().text_size(px(t::TEXT_XS)).text_color(rgb(t::MUTED)).child(tr(sc::MESSAGES_STAY)).into_any_element());
             }
             let typed = fields.ban_phrase.read(cx).text().to_string();
-            let [before, bold, after] = sc::phrase_label(name);
             let field = div()
                 .flex()
                 .flex_col()
                 .gap_1()
-                .child(div().text_size(px(t::TEXT_XS)).child(ui::with_bold(&before, &bold, &after, t::TEXT)))
+                .child(div().text_size(px(t::TEXT_XS)).child(ui::bold_in(sc::phrase_label(name), t::TEXT)))
                 .child(div().w_full().overflow_hidden().rounded(px(t::radius_field())).child(fields.ban_phrase.clone()))
                 .into_any_element();
             c.phrase = Some((field, gryt_core::confirm_phrase::phrase_matches(&typed, Some(name))));
