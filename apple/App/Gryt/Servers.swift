@@ -231,6 +231,7 @@ final class ServerConnection {
     var onSound: (String) -> Void = { _ in }
     var rights: Rights?
     var overview: ServerOverview?
+    var settingsPages: [String: SettingsForm] = [:]
     var inviteList: InviteList?
     var refusals = 0
     var bans: (loaded: Bool, bans: [Ban])?
@@ -971,6 +972,9 @@ final class ServerConnection {
             if let call, call.conversation, call.channelId == conversationId, people.contains(where: { $0.id != me }) { onCallConnected(conversationId) }
         case let .rights(r):
             rights = r
+        case let .settingsPage(page, toast):
+            settingsPages[page.value] = page
+            if let toast { onChatError(toast) }
         case let .serverSettings(o):
             overview = o
             onLook(o.look)

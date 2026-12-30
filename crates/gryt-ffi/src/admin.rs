@@ -13,7 +13,7 @@ use tokio::sync::mpsc::UnboundedSender;
 
 use crate::now_ms;
 
-pub const COMMANDS: &[&str] = &["folder_save", "folder_move", "sidebar_move", "storage_overview", "server_settings", "server_setting", "invites", "invite_create", "invite_revoke", "bans", "unban", "member_actions", "kick", "ban", "server_mute", "server_deafen", "voice_disconnect", "report_user", "member_roles", "member_role"];
+pub const COMMANDS: &[&str] = &["folder_save", "folder_move", "sidebar_move", "storage_overview", "server_settings", "server_setting", "settings_page", "report_resolve", "user_report_resolve", "join_request_decide", "invites", "invite_create", "invite_revoke", "bans", "unban", "member_actions", "kick", "ban", "server_mute", "server_deafen", "voice_disconnect", "report_user", "member_roles", "member_role"];
 
 pub fn handle(commands: &UnboundedSender<Command>, state: &Mutex<ServerState>, command: &Value) -> Option<Value> {
     let text = |key: &str| command.get(key).and_then(Value::as_str).map(str::trim).filter(|s| !s.is_empty()).map(str::to_string);
@@ -44,6 +44,11 @@ pub fn handle(commands: &UnboundedSender<Command>, state: &Mutex<ServerState>, c
             Ok(Some(save)) => send(save),
             Ok(None) => None,
             Err(message) => Some(json!({ "type": "chat_error", "message": message })),
+        },
+        ("settings_page", _) => crate::moderation_pages::load(command["value"].as_str().unwrap_or_default()).map_or_else(|| refuse("a page"), send),
+        ("report_resolve" | "user_report_resolve" | "join_request_decide", _) => match crate::moderation_pages::decide(&state.lock().expect("state"), command) {
+            Some(c) => send(c),
+            None => Some(json!({ "type": "chat_error", "message": "Somebody has already answered that one." })),
         },
         ("server_settings", _) => send(Command::GetServerSettings),
         ("invites", _) => {
@@ -115,7 +120,7 @@ pub fn rights(st: &ServerState) -> Value {
         .iter()
         .map(|t| json!({ "value": t.value, "label": t.label, "pages": ss::pages(st.permissions_known, &has, t).iter().map(|p| json!({ "value": p.value, "label": p.label })).collect::<Vec<_>>() }))
         .collect();
-    json!({ "type": "rights", "role": st.role, "owner": st.is_owner, "permissions": st.permissions_known.then_some(&st.permissions), "tabs": tabs })
+    json!({ "type": "rights", "role": st.role, "owner": st.is_owner, "permissions": st.permissions_known.then_some(&st.permissions), "tabs": tabs, "forms": crate::moderation_pages::rows(st) })
 }
 
 // What the server's name stands on: its banner, or its own colour with a readable ink.

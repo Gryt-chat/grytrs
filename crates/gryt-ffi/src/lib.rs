@@ -54,6 +54,7 @@ mod video;
 mod scan;
 mod sealed;
 mod custom_emoji;
+mod moderation_pages;
 mod settings_form;
 mod sidebar;
 #[cfg(test)]
@@ -1310,15 +1311,15 @@ fn apply(st: &mut ServerState, host: &str, secure: bool, s: &Session, event: Eve
         }
         Event::Reports { reports, user_reports } => {
             st.apply_reports(reports, user_reports);
-            Some(reports_json(st, None))
+            Some(moderation_pages::reports(st, &url, None))
         }
         Event::ReportResolved { message_id, action, deleted_count } => {
             let toast = st.apply_report_resolved(&message_id, action, deleted_count);
-            Some(reports_json(st, toast))
+            Some(moderation_pages::reports(st, &url, toast))
         }
         Event::UserReportResolved { reported, action } => {
             st.apply_user_report_resolved(&reported);
-            Some(reports_json(st, action.map(|a| a.toast().to_string())))
+            Some(moderation_pages::reports(st, &url, action.map(|a| a.toast().to_string())))
         }
         Event::Bans(bans) => {
             st.apply_bans(bans);
@@ -1326,11 +1327,15 @@ fn apply(st: &mut ServerState, host: &str, secure: bool, s: &Session, event: Eve
         }
         Event::Audit(items) => {
             st.apply_audit(items);
-            Some(json!({ "type": "audit", "entries": st.audit.iter().map(|e| json!({ "id": e.event_id, "action": e.action, "actor": e.actor_server_user_id })).collect::<Vec<_>>() }))
+            Some(moderation_pages::audit(st))
+        }
+        Event::JoinRequestDecided { gryt_user_id, decision } => {
+            st.join_requests.retain(|r| r.gryt_user_id != gryt_user_id);
+            Some(moderation_pages::waiting(st, Some(decision.toast().into())))
         }
         Event::JoinRequests(requests) => {
             st.apply_join_requests(requests);
-            Some(json!({ "type": "join_requests", "requests": st.join_requests.iter().map(|r| json!({ "id": r.gryt_user_id, "nickname": r.nickname, "note": r.note })).collect::<Vec<_>>() }))
+            Some(moderation_pages::waiting(st, None))
         }
         Event::Bots { bots, policy } => {
             st.apply_bots(bots, policy);
@@ -1411,12 +1416,6 @@ fn unread_json(st: &ServerState) -> Value {
     let thread_unread: HashMap<&str, usize> = st.thread_unread_in().into_iter().filter(|(c, _)| loud(c)).collect();
     let thread_mentions: HashMap<&str, usize> = st.thread_mentions.iter().filter(|(_, (c, _))| loud(c)).map(|(id, (_, n))| (id.as_str(), *n)).collect();
     json!({ "type": "unread", "unread": keep(&st.unread), "mentions": keep(&st.mentions), "threads": threads, "thread_unread": thread_unread, "thread_mentions": thread_mentions })
-}
-
-fn reports_json(st: &ServerState, toast: Option<String>) -> Value {
-    let messages: Vec<Value> = st.reports.iter().map(|r| json!({ "message_id": r.message_id, "unverified": r.unverified })).collect();
-    let users: Vec<Value> = st.user_reports.iter().map(|r| json!({ "id": r.reported_server_user_id })).collect();
-    json!({ "type": "reports", "messages": messages, "users": users, "toast": toast })
 }
 
 fn mute_json(st: &ServerState, message: Option<String>) -> Value {
