@@ -33,6 +33,7 @@ struct Media {
     hovered: bool,
     cursor_hidden: bool,
     looping: bool,
+    held: bool,
     seen: u64,
     rate: f64,
     repeat: bool,
@@ -157,11 +158,16 @@ pub fn shown_in(conversation: &str) {
 }
 
 pub fn looping(url: &str, poster: Option<std::sync::Arc<gpui::Image>>, shape: impl Fn(gpui::Img) -> gpui::Img) -> AnyElement {
-    looping_with(url, poster, None, shape)
+    looping_with(url, poster, None, None, shape)
+}
+
+// Paused rather than dropped while `playing` is false, so it keeps its last frame and picks up from there.
+pub fn looping_held(url: &str, poster: Option<std::sync::Arc<gpui::Image>>, playing: bool, shape: impl Fn(gpui::Img) -> gpui::Img) -> AnyElement {
+    looping_with(url, poster, None, Some(playing), shape)
 }
 
 pub fn looping_faded(url: &str, aspect: f32, fade: &str, shape: impl Fn(gpui::Img) -> gpui::Img) -> AnyElement {
-    looping_with(url, None, Some((aspect, fade)), shape)
+    looping_with(url, None, Some((aspect, fade)), None, shape)
 }
 
 fn masked(w: u32, h: u32, bgra: Vec<u8>, aspect: f32, fade: &str) -> (u32, u32, Vec<u8>) {
@@ -178,8 +184,9 @@ fn masked(w: u32, h: u32, bgra: Vec<u8>, aspect: f32, fade: &str) -> (u32, u32, 
     (cw, ch, out)
 }
 
-fn looping_with(url: &str, poster: Option<std::sync::Arc<gpui::Image>>, mask: Option<(f32, &str)>, shape: impl Fn(gpui::Img) -> gpui::Img) -> AnyElement {
-    let key = format!("loop:{url}:{mask:?}");
+fn looping_with(url: &str, poster: Option<std::sync::Arc<gpui::Image>>, mask: Option<(f32, &str)>, held: Option<bool>, shape: impl Fn(gpui::Img) -> gpui::Img) -> AnyElement {
+    let key = format!("loop:{url}:{mask:?}:{}", held.is_some());
+    let playing = held.unwrap_or(true);
     let frame = MEDIA.with_borrow_mut(|all| {
         let m = all.entry(key).or_default();
         m.looping = true;
@@ -194,6 +201,10 @@ fn looping_with(url: &str, poster: Option<std::sync::Arc<gpui::Image>>, mask: Op
             }
         }
         let p = m.player.as_ref()?;
+        if m.held == playing {
+            m.held = !playing;
+            if playing { p.play() } else { p.pause() }
+        }
         let got = p.frame_bgra();
         if let Some((w, h, bgra)) = &got {
             m.frames = m.frames.saturating_add(1);

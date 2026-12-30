@@ -40,6 +40,20 @@ pub fn frame(image: &RenderImage, window: &gpui::Window) -> usize {
     at
 }
 
+// A frame on a clock of its own, which stands still while `running` is false.
+pub fn frame_at(image: &RenderImage, t: i64, running: bool) -> usize {
+    let n = image.frame_count();
+    if n < 2 || gryt_core::spring::reduced() {
+        return 0;
+    }
+    let delays: Vec<i64> = (0..n).map(|i| std::time::Duration::from(image.delay(i)).as_millis() as i64).collect();
+    let (at, left) = place(&delays, t);
+    if running {
+        NEXT.fetch_min(crate::now_ms() + left, Ordering::Relaxed);
+    }
+    at
+}
+
 // Every emoji runs off the same clock, so two of the same stay in step. A frame with no time gets a browser's 100 ms.
 fn place(delays: &[i64], now: i64) -> (usize, i64) {
     let long = |d: i64| if d <= 0 { 100 } else { d };

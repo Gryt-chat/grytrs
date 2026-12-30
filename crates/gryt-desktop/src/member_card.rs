@@ -1046,18 +1046,26 @@ pub(crate) fn took_moving() -> bool {
 
 // A face that moves, for a video, GIF or WebP avatar. None for a still one, which its thumbnail already shows.
 pub(crate) fn moving_face(view: &Shared, row: &crate::Row, still: Option<std::sync::Arc<gpui::Image>>) -> Option<AnyElement> {
+    face(view, row, still, None)
+}
+
+fn face(view: &Shared, row: &crate::Row, still: Option<std::sync::Arc<gpui::Image>>, clock: Option<(i64, bool)>) -> Option<AnyElement> {
     if row.worn.is_some() || gryt_core::spring::reduced() {
         return None;
     }
     if let Some(url) = playing_avatar(view, row) {
-        return Some(card_video(&url, still, |i| i.rounded(px(t::radius_full()))));
+        let playing = clock.is_none_or(|(_, running)| running);
+        return Some(crate::media_player::looping_held(&url, still, playing, |i| i.rounded(px(t::radius_full()))));
     }
     // Thumbnails are always still, so whether a picture moves is only known from the whole file.
     let whole = crate::images::cache().get(&view.file_url(row.avatar.as_deref()?, false)?).filter(|i| crate::emoji_motion::moves(&i.bytes))?;
     Some(
         gpui::canvas(|_, _, _| {}, move |at, _, window, cx| {
             let Some(picture) = whole.get_render_image(window, cx).or_else(|| still?.get_render_image(window, cx)) else { return };
-            let frame = crate::emoji_motion::frame(&picture, window);
+            let frame = match clock {
+                Some((t, running)) => crate::emoji_motion::frame_at(&picture, t, running),
+                None => crate::emoji_motion::frame(&picture, window),
+            };
             let _ = window.paint_image(at, at, gpui::Corners::all(at.size.width / 2.0), picture, frame, false);
         })
         .size_full()
@@ -1080,8 +1088,24 @@ pub(crate) fn speaking(id: &str, level: f32) -> bool {
 
 thread_local!(static SPOKE: std::cell::RefCell<std::collections::HashMap<String, i64>> = std::cell::RefCell::new(std::collections::HashMap::new()));
 
-// Keeps playing a moment past the last word, so a face doesn't restart at every pause.
 const SPOKE_HOLD_MS: i64 = 1500;
+// Past this much quiet the paused face gives way to the still, so a silent member doesn't hold a decoder open.
+const QUIET_FACE_MS: i64 = 60_000;
+
+thread_local!(static CLOCKS: std::cell::RefCell<std::collections::HashMap<String, (i64, Option<i64>)>> = std::cell::RefCell::new(std::collections::HashMap::new()));
+
+// Each face's own time: it stops while they're quiet, so the next word carries on from the same frame.
+fn face_clock(id: &str, running: bool, now: i64) -> i64 {
+    CLOCKS.with_borrow_mut(|all| {
+        let (shift, paused) = all.entry(id.to_string()).or_insert((now, None));
+        match (running, *paused) {
+            (true, Some(at)) => (*shift, *paused) = (*shift + now - at, None),
+            (false, None) => *paused = Some(now),
+            _ => {}
+        }
+        paused.unwrap_or(now) - *shift
+    })
+}
 
 pub(crate) fn talking_face(view: &Shared, row: &crate::Row, still: Option<std::sync::Arc<gpui::Image>>, speaking: bool) -> Option<AnyElement> {
     let now = crate::now_ms();
@@ -1091,11 +1115,14 @@ pub(crate) fn talking_face(view: &Shared, row: &crate::Row, still: Option<std::s
         }
         spoke.get(&row.id).copied()
     })?;
-    if now - since >= SPOKE_HOLD_MS {
+    if now - since >= QUIET_FACE_MS {
         return None;
     }
-    crate::ANIMATE_UNTIL.fetch_max(since + SPOKE_HOLD_MS, std::sync::atomic::Ordering::Relaxed);
-    moving_face(view, row, still)
+    let running = now - since < SPOKE_HOLD_MS;
+    if running {
+        crate::ANIMATE_UNTIL.fetch_max(since + SPOKE_HOLD_MS, std::sync::atomic::Ordering::Relaxed);
+    }
+    face(view, row, still, Some((face_clock(&row.id, running, now), running)))
 }
 
 pub(crate) fn hovered(id: &str) -> bool {
