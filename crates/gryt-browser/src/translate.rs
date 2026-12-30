@@ -1,0 +1,461 @@
+use std::collections::HashMap;
+
+use gryt_core::page_list::{Fit, Item, Length, Page, Rect, Text, What};
+use serde_json::{Value, json};
+
+// What Chromium is asked to tell about each box. `look` finds them by place, so the order is part of the format.
+const STYLES: [&str; 51] = [
+    "visibility", "opacity", "color", "background-color", "background-image", "background-size", "background-position", "background-repeat",
+    "border-top-width", "border-right-width", "border-bottom-width", "border-left-width",
+    "border-top-color", "border-right-color", "border-bottom-color", "border-left-color",
+    "border-top-style", "border-right-style", "border-bottom-style", "border-left-style",
+    "border-top-left-radius", "border-top-right-radius", "border-bottom-right-radius", "border-bottom-left-radius",
+    "box-shadow", "font-family", "font-size", "font-weight", "font-style", "text-decoration-line", "text-decoration-color",
+    "overflow-x", "overflow-y", "position", "mask-image", "mask-size", "mask-position", "object-fit",
+    "padding-top", "padding-right", "padding-bottom", "padding-left", "clip-path", "text-overflow", "clip",
+    "outline-width", "outline-style", "outline-color", "outline-offset", "content-visibility", "text-transform",
+];
+
+pub fn ask() -> Value {
+    json!({ "computedStyles": STYLES.as_slice(), "includePaintOrder": true, "includeDOMRects": false })
+}
+
+fn numbers(v: &Value) -> Vec<f64> {
+    v.as_array().into_iter().flatten().map(|n| n.as_f64().unwrap_or(-1.0)).collect()
+}
+
+fn px(s: &str) -> f32 {
+    let end = s.find(|c: char| !c.is_ascii_digit() && c != '.' && c != '-').unwrap_or(s.len());
+    s[..end].parse().unwrap_or(0.0)
+}
+
+// None for a colour nobody can see.
+fn color(s: &str) -> Option<u32> {
+    let (kind, rest) = s.split_once('(')?;
+    let number = |p: &str| if p == "none" { Some(0.0) } else { p.strip_suffix('%').map_or_else(|| p.parse().ok(), |n| n.parse::<f32>().ok().map(|n| n / 100.0)) };
+    // A colour space's name isn't a number, so it's left out here.
+    let parts: Vec<f32> = rest.split(')').next()?.split([' ', ',', '/']).filter(|p| !p.is_empty()).filter_map(number).collect();
+    let v: [f32; 3] = parts.get(..3)?.try_into().ok()?;
+    let rgb = match kind.trim() {
+        "rgb" | "rgba" => v.map(|v| v / 255.0),
+        "color" => v,
+        "oklab" => oklab(v),
+        "oklch" => oklab([v[0], v[1] * v[2].to_radians().cos(), v[1] * v[2].to_radians().sin()]),
+        _ => return None,
+    };
+    let byte = |v: f32| (v * 255.0).round().clamp(0.0, 255.0) as u32;
+    let a = byte(parts.get(3).copied().unwrap_or(1.0));
+    (a > 0).then_some(byte(rgb[0]) << 24 | byte(rgb[1]) << 16 | byte(rgb[2]) << 8 | a)
+}
+
+// The numbers are the ones in CSS Color 4.
+fn oklab([l, a, b]: [f32; 3]) -> [f32; 3] {
+    let [l, m, s] = [l + 0.396_337_78 * a + 0.215_803_76 * b, l - 0.105_561_346 * a - 0.063_854_17 * b, l - 0.089_484_18 * a - 1.291_485_5 * b].map(|v| v * v * v);
+    let line = [4.076_741_7 * l - 3.307_711_6 * m + 0.230_969_94 * s, -1.268_438 * l + 2.609_757_4 * m - 0.341_319_4 * s, -0.004_196_086 * l - 0.703_418_6 * m + 1.707_614_7 * s];
+    line.map(|v| if v <= 0.003_130_8 { v * 12.92 } else { 1.055 * v.powf(1.0 / 2.4) - 0.055 })
+}
+
+// Splits at commas that aren't inside brackets.
+fn list(s: &str) -> Vec<&str> {
+    let (mut out, mut deep, mut from) = (vec![], 0, 0);
+    for (i, c) in s.char_indices() {
+        match c {
+            '(' => deep += 1,
+            ')' => deep -= 1,
+            ',' if deep == 0 => {
+                out.push(s[from..i].trim());
+                from = i + 1;
+            }
+            _ => {}
+        }
+    }
+    out.push(s[from..].trim());
+    out
+}
+
+fn link(s: &str) -> Option<&str> {
+    s.split_once("url(\"")?.1.split_once("\")").map(|(u, _)| u)
+}
+
+fn length(s: &str) -> Length {
+    match s {
+        "auto" | "" => Length::Auto,
+        s if s.ends_with('%') => Length::Part(px(s) / 100.0),
+        s => Length::Px(px(s)),
+    }
+}
+
+fn fit(size: &str, place: &str, repeat: bool) -> Fit {
+    let first = |s: &str| list(s).first().map(|s| s.to_string()).unwrap_or_default();
+    match first(size).as_str() {
+        "cover" => Fit::Cover,
+        "contain" => Fit::Contain,
+        size => {
+            let two = |s: &str| { let mut w = s.split(' ').map(length); [w.next().unwrap_or(Length::Auto), w.next().unwrap_or(Length::Auto)] };
+            Fit::Tile { size: two(size), place: two(&first(place)), repeat }
+        }
+    }
+}
+
+type Stop = (u32, f32);
+
+// Angles that aren't along a side keep their first and last colour only.
+fn gradient(s: &str, [_, _, w, h]: Rect) -> Option<(f32, Vec<Stop>)> {
+    let inside = s.strip_prefix("linear-gradient(")?.strip_suffix(')')?;
+    let mut parts = list(inside);
+    let angle = match *parts.first()? {
+        a if a.ends_with("deg") => Some(px(a).rem_euclid(360.0)),
+        a if a.starts_with("to ") => Some(match a { "to top" => 0.0, "to right" => 90.0, "to left" => 270.0, "to top right" => 45.0, "to bottom right" => 135.0, "to bottom left" => 225.0, "to top left" => 315.0, _ => 180.0 }),
+        _ => None,
+    };
+    if angle.is_some() {
+        parts.remove(0);
+    }
+    let angle = angle.unwrap_or(180.0);
+    let long = if angle % 180.0 == 0.0 { h } else { w };
+    let last = parts.len().checked_sub(1).filter(|n| *n > 0)?;
+    let read = |(i, p): (usize, &&str)| {
+        let after = p.split_once(')').map_or("", |(_, at)| at.trim());
+        (color(p), if after.is_empty() { i as f32 / last as f32 } else { along(after, long) / long.max(1.0) })
+    };
+    let stops: Vec<(Option<u32>, f32)> = parts.iter().enumerate().map(read).collect();
+    // A see-through stop takes its neighbour's colour, so it doesn't turn grey on the way.
+    let near = |i: usize| stops[..i].iter().rev().chain(&stops[i..]).find_map(|s| s.0).map(|c| c & !0xff);
+    let stops: Vec<Stop> = (0..stops.len()).map(|i| Some((stops[i].0.or_else(|| near(i))?, stops[i].1))).collect::<Option<_>>()?;
+    Some((angle, stops))
+}
+
+// "20px", "50%" or "calc(100% - 32px)", as pixels.
+fn along(s: &str, of: f32) -> f32 {
+    let s = s.trim_start_matches("calc(").trim_end_matches(')');
+    let one = |s: &str| if s.trim_end().ends_with('%') { px(s) * of / 100.0 } else { px(s) };
+    match (s.split_once(" - "), s.split_once(" + ")) {
+        (Some((a, b)), _) => one(a) - one(b),
+        (_, Some((a, b))) => one(a) + one(b),
+        _ => one(s),
+    }
+}
+
+// One piece for each pair of colours, as the apps draw two at a time.
+fn pieces([x, y, w, h]: Rect, angle: f32, stops: &[Stop]) -> Vec<(Rect, Stop, Stop)> {
+    let (first, last) = (stops[0], stops[stops.len() - 1]);
+    if stops.len() == 2 || angle % 90.0 != 0.0 {
+        return vec![([x, y, w, h], first, last)];
+    }
+    let mut ends = vec![(first.0, 0.0)];
+    ends.extend(stops.iter().map(|s| (s.0, s.1.clamp(0.0, 1.0))));
+    ends.push((last.0, 1.0));
+    let part = |a: f32, b: f32| match angle as i32 {
+        0 => [x, y + h * (1.0 - b), w, h * (b - a)],
+        90 => [x + w * a, y, w * (b - a), h],
+        180 => [x, y + h * a, w, h * (b - a)],
+        _ => [x + w * (1.0 - b), y, w * (b - a), h],
+    };
+    ends.windows(2).filter(|p| p[1].1 > p[0].1).map(|p| (part(p[0].1, p[1].1), (p[0].0, 0.0), (p[1].0, 1.0))).collect()
+}
+
+fn cross(a: Rect, b: Rect) -> Rect {
+    let (x, y) = (a[0].max(b[0]), a[1].max(b[1]));
+    [x, y, ((a[0] + a[2]).min(b[0] + b[2]) - x).max(0.0), ((a[1] + a[3]).min(b[1] + b[3]) - y).max(0.0)]
+}
+
+// What a box hands down to everything in it.
+#[derive(Clone, Copy)]
+struct Around {
+    clip: Rect,
+    fade: f32,
+    fixed: bool,
+    icon: bool,
+    // Text that runs out of its box ends in "…".
+    cut: bool,
+}
+
+pub struct Source<'a> {
+    pub snapshot: &'a Value,
+    // Icons drawn in the page, by the number Chromium gives the element.
+    pub icons: &'a HashMap<i64, String>,
+    pub view: (f32, f32),
+}
+
+struct Doc<'a> {
+    strings: &'a [Value],
+    doc: &'a Value,
+    parent: Vec<f64>,
+    names: Vec<f64>,
+    kinds: Vec<f64>,
+    of_node: HashMap<usize, usize>,
+    bounds: Vec<Vec<f64>>,
+    shift: (f32, f32),
+}
+
+impl<'a> Doc<'a> {
+    fn text(&self, i: &Value) -> &'a str {
+        i.as_i64().filter(|i| *i >= 0).and_then(|i| self.strings.get(i as usize)).and_then(Value::as_str).unwrap_or_default()
+    }
+
+    fn look(&self, layout: usize, name: &str) -> &'a str {
+        STYLES.iter().position(|s| *s == name).map_or("", |at| self.text(&self.doc["layout"]["styles"][layout][at]))
+    }
+
+    fn at(&self, layout: usize) -> Rect {
+        self.rect(&self.bounds[layout])
+    }
+
+    fn rect(&self, b: &[f64]) -> Rect {
+        let n = |i: usize| b.get(i).copied().unwrap_or(0.0) as f32;
+        [n(0) + self.shift.0, n(1) + self.shift.1, n(2), n(3)]
+    }
+
+    fn name(&self, node: usize) -> &'a str {
+        self.names.get(node).map_or("", |i| self.text(&json!(*i as i64)))
+    }
+
+    // Values that only some nodes have come as two lists: which nodes, and what.
+    fn rare(&self, key: &str) -> HashMap<usize, &'a Value> {
+        let v = &self.doc["nodes"][key];
+        let values = v["value"].as_array().map(Vec::as_slice).unwrap_or_default();
+        v["index"].as_array().into_iter().flatten().zip(values).filter_map(|(n, v)| Some((n.as_u64()? as usize, v))).collect()
+    }
+
+    fn around(&self, node: Option<usize>, top: Around, known: &mut HashMap<usize, Around>) -> Around {
+        let Some(n) = node else { return top };
+        if let Some(a) = known.get(&n) {
+            return *a;
+        }
+        let parent = self.parent.get(n).copied().filter(|p| *p >= 0.0).map(|p| p as usize);
+        let mut a = self.around(parent, top, known);
+        let name = self.name(n);
+        if let Some(l) = self.of_node.get(&n).copied().filter(|_| self.kinds.get(n) == Some(&1.0)) {
+            let opacity = self.look(l, "opacity");
+            a.fade *= if opacity.is_empty() { 1.0 } else { px(opacity) };
+            if self.look(l, "position") == "fixed" {
+                (a.fixed, a.clip) = (true, top.clip);
+            }
+            let hidden = self.look(l, "clip-path").contains("inset(50%") || self.look(l, "clip").contains("rect(0px, 0px") || self.look(l, "clip") == "rect(1px, 1px, 1px, 1px)";
+            let cut = !["visible", ""].contains(&self.look(l, "overflow-x")) || !["visible", ""].contains(&self.look(l, "overflow-y"));
+            if hidden {
+                a.clip = [0.0; 4];
+            } else if cut && !["HTML", "BODY"].contains(&name) {
+                a.clip = cross(a.clip, self.at(l));
+                a.cut = self.look(l, "text-overflow") == "ellipsis";
+            }
+        }
+        a.icon |= name.eq_ignore_ascii_case("svg");
+        known.insert(n, a);
+        a
+    }
+}
+
+pub fn page(s: &Source) -> Page {
+    let strings = s.snapshot["strings"].as_array().map(Vec::as_slice).unwrap_or_default();
+    let main = &s.snapshot["documents"][0];
+    let long = |k: &str, least: f32| (main[k].as_f64().unwrap_or(0.0) as f32).max(least);
+    let mut out = Page { width: long("contentWidth", s.view.0), height: long("contentHeight", s.view.1), items: vec![] };
+    let all = [0.0, 0.0, out.width, out.height];
+    document(s, strings, 0, (0.0, 0.0), Around { clip: all, fade: 1.0, fixed: false, icon: false, cut: false }, 0, &mut out.items);
+    out
+}
+
+fn document(s: &Source, strings: &[Value], which: usize, shift: (f32, f32), top: Around, deep: usize, out: &mut Vec<Item>) {
+    let doc = &s.snapshot["documents"][which];
+    let layout = &doc["layout"];
+    let on: Vec<usize> = numbers(&layout["nodeIndex"]).into_iter().map(|n| n.max(0.0) as usize).collect();
+    let mut of_node = HashMap::new();
+    for (l, n) in on.iter().enumerate() {
+        of_node.entry(*n).or_insert(l);
+    }
+    let nodes = &doc["nodes"];
+    let d = Doc { strings, doc, parent: numbers(&nodes["parentIndex"]), names: numbers(&nodes["nodeName"]), kinds: numbers(&nodes["nodeType"]), of_node, bounds: layout["bounds"].as_array().into_iter().flatten().map(numbers).collect(), shift };
+    let (sources, frames, ids) = (d.rare("currentSourceURL"), d.rare("contentDocumentIndex"), numbers(&nodes["backendNodeId"]));
+    let written: HashMap<&str, _> = ["inputValue", "textValue"].map(|k| (k, d.rare(k))).into();
+    let attributes = |n: usize| {
+        let all = nodes["attributes"][n].as_array().map(Vec::as_slice).unwrap_or_default();
+        all.chunks_exact(2).map(|p| (d.text(&p[0]), d.text(&p[1])))
+    };
+    let boxes = &doc["textBoxes"];
+    let (starts, longs) = (numbers(&boxes["start"]), numbers(&boxes["length"]));
+    let mut lines: HashMap<usize, Vec<usize>> = HashMap::new();
+    for (i, l) in numbers(&boxes["layoutIndex"]).into_iter().enumerate() {
+        lines.entry(l.max(0.0) as usize).or_default().push(i);
+    }
+    let paint = numbers(&layout["paintOrders"]);
+    let mut order: Vec<usize> = (0..on.len()).collect();
+    order.sort_by_key(|l| paint.get(*l).copied().unwrap_or(0.0) as i64);
+    let mut known = HashMap::new();
+    for l in order {
+        let n = on[l];
+        let parent = d.parent.get(n).copied().filter(|p| *p >= 0.0).map(|p| p as usize);
+        let (outer, own) = (d.around(parent, top, &mut known), d.around(Some(n), top, &mut known));
+        let look = |k: &str| d.look(l, k);
+        if outer.icon || own.fade <= 0.0 || look("visibility") == "hidden" || outer.clip[2] <= 0.0 || outer.clip[3] <= 0.0 {
+            continue;
+        }
+        let fixed = own.fixed;
+        if let Some(rows) = lines.get(&l) {
+            let whole: Vec<u16> = d.text(&layout["text"][l]).encode_utf16().collect();
+            for row in rows {
+                let at = d.rect(&numbers(&boxes["bounds"][*row]));
+                let from = starts.get(*row).copied().unwrap_or(0.0).max(0.0) as usize;
+                let to = (from + longs.get(*row).copied().unwrap_or(0.0).max(0.0) as usize).min(whole.len());
+                let text = String::from_utf16_lossy(whole.get(from..to).unwrap_or_default()).replace(|c: char| c.is_whitespace(), " ");
+                let seen = cross(at, outer.clip);
+                let Some(ink) = color(look("color")).filter(|_| !text.trim().is_empty() && seen[2] > 0.0 && seen[3] > 0.0) else { continue };
+                let under = look("text-decoration-line").contains("underline").then(|| color(look("text-decoration-color")).unwrap_or(ink));
+                let cut = outer.cut && at[0] + at[2] > outer.clip[0] + outer.clip[2] + 0.5;
+                let words = Text { text, family: look("font-family").into(), size: px(look("font-size")), weight: look("font-weight").parse().unwrap_or(400), italic: look("font-style") == "italic", color: ink, under, cut, loose: false };
+                out.push(Item { at, clip: outer.clip, fade: own.fade, fixed, what: What::Text(words) });
+            }
+            continue;
+        }
+        let at = d.at(l);
+        let shadows = look("box-shadow");
+        let seen = cross(at, outer.clip);
+        if d.kinds.get(n) == Some(&3.0) || (seen[2] <= 0.0 || seen[3] <= 0.0) && shadows == "none" {
+            continue;
+        }
+        let (all, out) = (top.clip, std::cell::RefCell::new(&mut *out));
+        let within = |clip: Rect, at: Rect, what: What| out.borrow_mut().push(Item { at, clip: cross(outer.clip, clip), fade: own.fade, fixed, what });
+        let put = |at: Rect, what: What| within(all, at, what);
+        let round = ["top-left", "top-right", "bottom-right", "bottom-left"].map(|c| {
+            let r = look(&format!("border-{c}-radius"));
+            (if r.ends_with('%') { at[2].min(at[3]) * px(r) / 100.0 } else { px(r) }).min(at[2].min(at[3]) / 2.0)
+        });
+        let fill = color(look("background-color"));
+        for one in list(shadows).into_iter().filter(|s| *s != "none" && !s.contains("inset")).rev() {
+            let (ink, rest) = one.split_once(')').map_or((None, one), |(c, rest)| (color(&format!("{c})")), rest));
+            let v: Vec<f32> = rest.split_whitespace().map(px).collect();
+            if let (Some(color), &[x, y, blur, spread]) = (ink, &v[..]) {
+                let shadow = What::Shadow { round, color, x, y, blur, spread };
+                if fill.is_some_and(|c| c & 0xff == 0xff) {
+                    put(at, shadow);
+                    continue;
+                }
+                // It's never seen through its own box, so it's drawn once for each side of it.
+                let [far, right, bottom] = [blur * 2.0 + spread.max(0.0) + x.abs().max(y.abs()), at[0] + at[2], at[1] + at[3]];
+                let wide = at[2] + 2.0 * far;
+                for side in [[at[0] - far, at[1] - far, wide, far], [at[0] - far, bottom, wide, far], [at[0] - far, at[1], far, at[3]], [right, at[1], far, at[3]]] {
+                    within(side, at, shadow.clone());
+                }
+            }
+        }
+        if let Some(u) = link(look("mask-image")) {
+            if let Some(color) = fill {
+                put(at, What::Stencil { picture: u.into(), color, fit: fit(look("mask-size"), look("mask-position"), false) });
+            }
+            continue;
+        }
+        if let Some(fill) = fill {
+            put(at, What::Box { round, fill });
+        }
+        // The first is on top, so they're drawn from the last.
+        for one in list(look("background-image")).into_iter().rev() {
+            if let Some(u) = link(one) {
+                put(at, What::Picture { round, picture: u.into(), fit: fit(look("background-size"), look("background-position"), look("background-repeat") == "repeat") });
+            } else if one.starts_with("linear-gradient(") {
+                let to = match fit(look("background-size"), look("background-position"), false) {
+                    Fit::Tile { size, place, .. } => Fit::Tile { size: size.map(|s| if s == Length::Auto { Length::Part(1.0) } else { s }), place, repeat: false }.lay(at, (1.0, 1.0)),
+                    _ => at,
+                };
+                let Some((angle, stops)) = gradient(one, to) else { continue };
+                let parts = pieces(to, angle, &stops);
+                let round = if parts.len() == 1 { round } else { [0.0; 4] };
+                parts.into_iter().for_each(|(part, from, to)| within(at, part, What::Gradient { round, angle, from, to }));
+            }
+        }
+        let sides = ["top", "right", "bottom", "left"];
+        let color_of = sides.map(|k| color(look(&format!("border-{k}-color"))));
+        let wide = [0, 1, 2, 3].map(|i| if color_of[i].is_none() || ["none", "hidden", ""].contains(&look(&format!("border-{}-style", sides[i]))) { 0.0 } else { px(look(&format!("border-{}-width", sides[i]))) });
+        if wide.iter().any(|w| *w > 0.0) {
+            put(at, What::Border { round, wide, color: color_of.map(|c| c.unwrap_or(0)) });
+        }
+        let line = px(look("outline-width"));
+        if let Some(c) = color(look("outline-color")).filter(|_| line > 0.0 && look("outline-style") != "none") {
+            let by = line + px(look("outline-offset"));
+            put([at[0] - by, at[1] - by, at[2] + 2.0 * by, at[3] + 2.0 * by], What::Border { round: round.map(|r| if r > 0.0 { r + by } else { 0.0 }), wide: [line; 4], color: [c; 4] });
+        }
+        let pad = sides.map(|k| px(look(&format!("padding-{k}"))));
+        let content = [at[0] + pad[3] + wide[3], at[1] + pad[0] + wide[0], at[2] - pad[1] - pad[3] - wide[1] - wide[3], at[3] - pad[0] - pad[2] - wide[0] - wide[2]];
+        match d.name(n) {
+            "IMG" => {
+                if let Some(u) = sources.get(&n).map(|v| d.text(v)).filter(|u| !u.is_empty()) {
+                    let fit = match look("object-fit") { "cover" => Fit::Cover, "contain" | "scale-down" => Fit::Contain, _ => Fit::Stretch };
+                    put(content, What::Picture { round, picture: u.into(), fit });
+                }
+            }
+            "VIDEO" => put(content, What::Video),
+            name @ ("INPUT" | "TEXTAREA") => {
+                let of = |key: &str| attributes(n).find(|(k, _)| *k == key).map(|(_, v)| v);
+                let kind = of("type").unwrap_or("text");
+                let typed = ["inputValue", "textValue"].iter().find_map(|k| written[*k].get(&n)).map(|v| d.text(v)).filter(|t| !t.is_empty());
+                let Some(ink) = color(look("color")).filter(|_| !["checkbox", "radio", "range", "file", "image", "color", "hidden"].contains(&kind)) else { continue };
+                let (words, color) = match typed {
+                    Some(t) if kind == "password" => ("\u{2022}".repeat(t.chars().count()), ink),
+                    Some(t) => (t.to_string(), ink),
+                    // The hint's own colour isn't told, so it's the text's, half see-through.
+                    None => (of("placeholder").unwrap_or_default().to_string(), ink & !0xff | (ink & 0xff) / 2),
+                };
+                let size = px(look("font-size"));
+                let line = size * 1.2;
+                let first = if name == "INPUT" { content[1] + (content[3] - line) / 2.0 } else { content[1] };
+                for (i, row) in words.lines().enumerate().filter(|(_, r)| !r.trim().is_empty()) {
+                    let text = Text { text: row.into(), family: look("font-family").into(), size, weight: look("font-weight").parse().unwrap_or(400), italic: look("font-style") == "italic", color, under: None, cut: false, loose: true };
+                    within(content, [content[0], first + i as f32 * line, content[2], line], What::Text(text));
+                }
+            }
+            name if name.eq_ignore_ascii_case("svg") => {
+                if let Some(id) = ids.get(n).map(|i| *i as i64).filter(|i| s.icons.contains_key(i)) {
+                    put(at, What::Picture { round: [0.0; 4], picture: format!("icon:{id}"), fit: Fit::Stretch });
+                }
+            }
+            "IFRAME" => {
+                if let Some(inner) = frames.get(&n).and_then(|v| v.as_u64()).filter(|_| deep < 4) {
+                    let inner = inner as usize;
+                    let scrolled = |k: &str| s.snapshot["documents"][inner][k].as_f64().unwrap_or(0.0) as f32;
+                    let shift = (content[0] - scrolled("scrollOffsetX"), content[1] - scrolled("scrollOffsetY"));
+                    document(s, strings, inner, shift, Around { clip: cross(outer.clip, content), ..own }, deep + 1, &mut out.borrow_mut());
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn colours_lengths_and_lists_are_read_as_chromium_writes_them() {
+        assert_eq!(color("rgb(255, 0, 16)"), Some(0xff0010ff));
+        assert_eq!(color("rgba(1, 2, 3, 0.5)"), Some(0x01020380));
+        assert_eq!(color("color(srgb 1 0 0 / 0.5)"), Some(0xff000080));
+        assert_eq!((color("rgba(0, 0, 0, 0)"), color("none")), (None, None));
+        assert_eq!(list("rgb(1, 2, 3) 0px, url(\"a,b\")"), ["rgb(1, 2, 3) 0px", "url(\"a,b\")"]);
+        assert_eq!(fit("20px", "100% 50%", true), Fit::Tile { size: [Length::Px(20.0), Length::Auto], place: [Length::Part(1.0), Length::Part(0.5)], repeat: true });
+        assert_eq!(color("oklch(0.25 0.065 155)"), Some(0x002a13ff));
+        assert_eq!(color("oklab(1 0 0 / 0.5)"), Some(0xffffff80));
+        let at = [0.0, 0.0, 10.0, 100.0];
+        assert_eq!(gradient("linear-gradient(to right, rgb(9, 0, 0) 10%, rgba(0, 0, 0, 0))", at), Some((90.0, vec![(0x090000ff, 0.1), (0x09000000, 1.0)])));
+        let (angle, stops) = gradient("linear-gradient(rgb(9, 0, 0) 0px, rgb(9, 0, 0) calc(100% - 50px), rgba(0, 0, 0, 0) 100%)", at).unwrap();
+        assert_eq!(pieces(at, angle, &stops), [([0.0, 0.0, 10.0, 50.0], (0x090000ff, 0.0), (0x090000ff, 1.0)), ([0.0, 50.0, 10.0, 50.0], (0x090000ff, 0.0), (0x09000000, 1.0))]);
+    }
+
+    #[test]
+    fn a_small_page_becomes_its_boxes_and_text() {
+        // The page is a box that cuts off what's outside it, with a line of text half out of it.
+        let strings = ["", "HTML", "DIV", "#text", "Hello owls", "rgb(255, 0, 0)", "rgb(0, 0, 0)", "hidden", "ellipsis", "16px", "1", "none"];
+        let style = |set: &[(&str, usize)]| STYLES.map(|s| set.iter().find(|(k, _)| *k == s).map_or(if s == "box-shadow" { 11 } else if s == "opacity" { 10 } else { 0 }, |(_, v)| *v)).to_vec();
+        let snapshot = json!({ "strings": strings, "documents": [{
+            "contentWidth": 200, "contentHeight": 100,
+            "nodes": { "parentIndex": [-1, 0, 1], "nodeName": [1, 2, 3], "nodeType": [1, 1, 3], "backendNodeId": [1, 2, 3] },
+            "layout": { "nodeIndex": [1, 2], "bounds": [[10, 10, 50, 20], [10, 12, 90, 16]], "text": [-1, 4], "paintOrders": [1, 2],
+                "styles": [style(&[("background-color", 5), ("overflow-x", 7), ("text-overflow", 8)]), style(&[("color", 6), ("font-size", 9)])] },
+            "textBoxes": { "layoutIndex": [1], "bounds": [[10, 12, 90, 16]], "start": [0], "length": [10] }
+        }] });
+        let p = page(&Source { snapshot: &snapshot, icons: &HashMap::new(), view: (200.0, 100.0) });
+        assert_eq!(p.items.len(), 2);
+        assert_eq!((p.items[0].at, &p.items[0].what), ([10.0, 10.0, 50.0, 20.0], &What::Box { round: [0.0; 4], fill: 0xff0000ff }));
+        let What::Text(t) = &p.items[1].what else { panic!("{:?}", p.items[1]) };
+        assert_eq!((t.text.as_str(), t.size, t.cut, p.items[1].clip), ("Hello owls", 16.0, true, [10.0, 10.0, 50.0, 20.0]));
+    }
+}
