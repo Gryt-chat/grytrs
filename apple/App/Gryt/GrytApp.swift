@@ -236,7 +236,7 @@ struct Avatar: View {
 }
 
 struct GrytButton: View {
-    enum Tone { case primary, neutral, ghost }
+    enum Tone { case primary, neutral, ghost, danger }
     enum Size { case small, medium, large }
     let title: String
     var tone = Tone.primary
@@ -262,7 +262,7 @@ struct GrytButton: View {
         switch tone {
         case .primary: Theme.accent
         case .neutral: Theme.surfaceRaised
-        case .ghost: .clear
+        case .ghost, .danger: .clear
         }
     }
 
@@ -271,6 +271,7 @@ struct GrytButton: View {
         case .primary: Theme.onAccent
         case .neutral: Theme.text
         case .ghost: Theme.muted
+        case .danger: Theme.dangerText
         }
     }
 }

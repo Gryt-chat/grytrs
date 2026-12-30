@@ -128,14 +128,14 @@ data class CardOpen(val host: String, val member: Member, val more: (() -> Unit)
 
 private fun fill(o: JSONObject?) = o?.let { CardFill(it.getString("from"), it.getString("to"), it.optDouble("angle", 180.0)) }
 
-private fun png(b64: String?) = b64?.let { Base64.decode(it, Base64.DEFAULT) }?.let { BitmapFactory.decodeByteArray(it, 0, it.size)?.asImageBitmap() }
+fun pngOf(b64: String?) = b64?.let { Base64.decode(it, Base64.DEFAULT) }?.let { BitmapFactory.decodeByteArray(it, 0, it.size)?.asImageBitmap() }
 
 fun memberCardArt(e: JSONObject): MemberCardArt {
     val look = e.optJSONObject("look") ?: JSONObject()
     return MemberCardArt(
         look.optBoolean("full"), fill(look.optJSONObject("card")), look.text("text"), look.text("muted"),
         look.optJSONObject("banner")?.text("from"), look.optString("fade"), look.text("accent"),
-        e.optDouble("banner_height", 96.0).toFloat(), png(e.text("banner_png")), png(e.text("pattern_png")), png(e.text("card_pattern_png")),
+        e.optDouble("banner_height", 96.0).toFloat(), pngOf(e.text("banner_png")), pngOf(e.text("pattern_png")), pngOf(e.text("card_pattern_png")),
         e.text("bio"), e.text("pronouns"), e.text("status_line"),
         look.optJSONObject("band")?.text("colour"), look.optJSONObject("band")?.text("ink"), look.text("pip"),
         look.optJSONObject("button")?.text("bg"), look.optJSONObject("button")?.text("fg"), cardGame(e.optJSONObject("game")),

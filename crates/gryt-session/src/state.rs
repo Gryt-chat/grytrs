@@ -358,7 +358,7 @@ pub struct MemberRow {
     pub profile: gryt_core::card_style::CardProfile,
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Default)]
 pub struct ChannelRow {
     pub id: String,
     pub name: String,

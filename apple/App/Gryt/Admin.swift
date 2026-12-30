@@ -143,7 +143,7 @@ struct AdminField: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text(label).font(Theme.font(13, 600)).foregroundStyle(Theme.text)
+            if !label.isEmpty { SettingsLabel(text: label) }
             TextField("", text: $text, prompt: Text(placeholder).foregroundStyle(Theme.muted), axis: lines ? .vertical : .horizontal)
                 .font(Theme.font(15)).foregroundStyle(Theme.text)
                 .keyboardType(keyboard)
@@ -153,7 +153,7 @@ struct AdminField: View {
                 .padding(.horizontal, 12).padding(.vertical, lines ? 10 : 0).frame(minHeight: 44)
                 .background(Theme.surfaceRaised, in: RoundedRectangle(cornerRadius: Theme.radiusMd))
                 .overlay(RoundedRectangle(cornerRadius: Theme.radiusMd).strokeBorder(Theme.border))
-                .accessibilityLabel(label)
+                .accessibilityLabel(label.isEmpty ? placeholder : label)
         }
     }
 }

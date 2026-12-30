@@ -115,9 +115,10 @@ private fun AdminPageScreen(shell: Shell, connection: ServerConnection, page: Ad
 }
 
 @Composable
-fun AdminPageFrame(title: String, back: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
+fun AdminPageFrame(title: String, back: () -> Unit, trailing: (@Composable () -> Unit)? = null, pinned: @Composable () -> Unit = {}, content: @Composable ColumnScope.() -> Unit) {
     Column(Modifier.fillMaxSize().background(colors.bg).clickable(remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, null) {}.imePadding()) {
-        YouHeader(title, back)
+        YouHeader(title, trailing, back)
+        pinned()
         Column(Modifier.verticalScroll(rememberScrollState()).padding(space(4)), verticalArrangement = Arrangement.spacedBy(space(4))) {
             content()
             Spacer(Modifier.height(space(10)))
@@ -210,7 +211,7 @@ fun AdminField(label: String, value: String, placeholder: String = "", number: B
     val c = colors
     val shape = RoundedCornerShape(Radius.md)
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Txt(label, c.text, 13.sp, weight = FontWeight.W600)
+        if (label.isNotEmpty()) Txt(label, c.text, 13.sp, weight = FontWeight.W600)
         BasicTextField(
             value,
             onChange,

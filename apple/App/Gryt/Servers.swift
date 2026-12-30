@@ -232,6 +232,8 @@ final class ServerConnection {
     var rights: Rights?
     var overview: ServerOverview?
     var settingsPages: [String: SettingsForm] = [:]
+    // The page whose own button did its job, so it closes.
+    var settingsDone: String?
     var inviteList: InviteList?
     var refusals = 0
     var bans: (loaded: Bool, bans: [Ban])?
@@ -972,8 +974,9 @@ final class ServerConnection {
             if let call, call.conversation, call.channelId == conversationId, people.contains(where: { $0.id != me }) { onCallConnected(conversationId) }
         case let .rights(r):
             rights = r
-        case let .settingsPage(page, toast):
+        case let .settingsPage(page, toast, done):
             settingsPages[page.value] = page
+            if let done { settingsDone = done }
             if let toast { onChatError(toast) }
         case let .serverSettings(o):
             overview = o

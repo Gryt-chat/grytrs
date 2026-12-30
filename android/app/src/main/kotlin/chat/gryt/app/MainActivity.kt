@@ -277,7 +277,7 @@ private fun Screens(shell: Shell) {
         SlidePage(connection?.takeIf { shell.settingsOpen }, { it.server.host }, { shell.settingsOpen = false }, shell.bare) { ServerSettingsScreen(shell, it.server, it) }
         SlidePage(connection?.scopeChannel, { it.id }, { connection?.scopeChannel = null }, shell.bare) { channel -> connection?.let { ChannelPermissionsScreen(it, channel) } }
         shell.channelEditing?.let { e -> connection?.let { ChannelEditor(shell, it, e) } }
-        SlidePage(connection?.let { shell.channelSettings }, { it }, { shell.channelSettings = null }, shell.bare) { id -> connection?.let { SettingsFormScreen(shell, it, "channel:$id") { shell.channelSettings = null } } }
+        SlidePage(connection?.let { shell.channelSettings }, { it }, { shell.channelSettings = null }, shell.bare) { page -> connection?.let { SettingsFormScreen(shell, it, page) { shell.channelSettings = null } } }
         shell.moderating?.let { m -> connection?.let { ModerationSheet(shell, it, m) } }
         if (shell.callOpen) shell.inCall?.let { c -> c.call?.let { CallSheet(shell, c, it, shell.audio) } }
         if (!shell.welcomeSeen) Welcome(shell)
@@ -405,7 +405,7 @@ fun Avatar(size: Dp, modifier: Modifier = Modifier, image: ImageBitmap? = null, 
     }
 }
 
-enum class Tone { Primary, Neutral, Ghost }
+enum class Tone { Primary, Neutral, Ghost, Danger }
 
 enum class ButtonSize(val minHeight: Dp, val paddingH: Dp, val font: Int) { Small(36.dp, 16.dp, 14), Medium(40.dp, 20.dp, 14), Large(48.dp, 24.dp, 16) }
 
@@ -415,8 +415,8 @@ fun GrytButton(label: String, tone: Tone = Tone.Primary, modifier: Modifier = Mo
     val source = remember { MutableInteractionSource() }
     val pressed by source.collectIsPressedAsState()
     val scale by animateFloatAsState(if (pressed) 0.96f else 1f, label = "press")
-    val fill = when (tone) { Tone.Primary -> c.accent; Tone.Neutral -> c.surfaceRaised; Tone.Ghost -> Color.Transparent }
-    val ink = when (tone) { Tone.Primary -> c.onAccent; Tone.Neutral -> c.text; Tone.Ghost -> c.muted }
+    val fill = when (tone) { Tone.Primary -> c.accent; Tone.Neutral -> c.surfaceRaised; Tone.Ghost, Tone.Danger -> Color.Transparent }
+    val ink = when (tone) { Tone.Primary -> c.onAccent; Tone.Neutral -> c.text; Tone.Ghost -> c.muted; Tone.Danger -> c.dangerText }
     Row(
         modifier.graphicsLayer { scaleX = scale; scaleY = scale }.heightIn(min = size.minHeight)
             .clip(RoundedCornerShape(Radius.full)).background(fill)

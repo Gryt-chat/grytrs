@@ -306,6 +306,8 @@ class ServerConnection(val server: JoinedServer, private val scope: CoroutineSco
     // The channel and page with the rules to agree to before writing anywhere.
     var agreeFirst by mutableStateOf<Pair<String, String>?>(null)
     val settingsPages = mutableStateMapOf<String, JSONObject>()
+    // The page whose own button did its job, so it closes.
+    var settingsDone by mutableStateOf<String?>(null)
     var inviteList by mutableStateOf<InviteList?>(null)
     var refusals by mutableStateOf(0)
     var bans by mutableStateOf<BanList?>(null)
@@ -934,6 +936,7 @@ class ServerConnection(val server: JoinedServer, private val scope: CoroutineSco
             "settings_page" -> {
                 val page = event.getJSONObject("page")
                 settingsPages[page.getString("value")] = page
+                event.text("done")?.let { settingsDone = it }
                 event.text("toast")?.let(onToast)
             }
             "server_settings" -> {

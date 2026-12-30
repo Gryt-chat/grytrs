@@ -79,7 +79,9 @@ msgstr "Tøm søket"
 
 #. Android, iPhone
 #: android/app/src/main/kotlin/chat/gryt/app/EmojiPicker.kt
+#: android/app/src/main/kotlin/chat/gryt/app/SettingsParts.kt
 #: apple/App/Gryt/EmojiPicker.swift
+#: apple/App/Gryt/SettingsParts.swift
 msgid "Emoji"
 msgstr "Emoji"
 
