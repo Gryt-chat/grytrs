@@ -1073,7 +1073,7 @@ impl Refusal {
             .flatten()
             .find(|s| !s.is_empty())
             .cloned()
-            .unwrap_or_else(|| "Unknown error".into())
+            .unwrap_or_else(|| crate::lang::tr("Unknown error").into())
     }
 
     pub fn describe(&self) -> String {

@@ -1,3 +1,4 @@
+use gryt_core::trn;
 use gryt_core::trf;
 use gryt_core::lang::{Msg, msg, tr};
 use gryt_core::bots::{self as b, Policy, Status};
@@ -63,10 +64,10 @@ pub fn act(label: &str, danger: bool, command: Value, confirm: Option<(String, S
 pub fn storage(o: &gryt_core::storage::Overview) -> Value {
     use gryt_core::{discord_import::format_file_size as size, storage as so};
     let line = |label: String, size: String| note(&format!("{label} \u{b7} {size}"));
-    let used = o.limit.map_or_else(|| size(o.used), |l| format!("{} of {}", size(o.used), size(l)));
+    let used = o.limit.map_or_else(|| size(o.used), |l| trf!("{done} of {total}", done = size(o.used), total = size(l)));
     let mut sections = vec![section(tr(so::SPACE_USED), std::iter::once(note(&used)).chain(so::kinds(o).into_iter().map(|(k, bytes)| line(so::kind_label(k).to_string(), size(bytes)))).collect())];
     if !o.channels.is_empty() {
-        sections.push(section(tr(so::BIGGEST_CHANNELS), o.channels.iter().map(|c| line(so::channel_label(c).to_string(), format!("{} in {}", size(c.bytes), if c.files == 1 { "1 file".to_string() } else { format!("{} files", c.files) }))).collect()));
+        sections.push(section(tr(so::BIGGEST_CHANNELS), o.channels.iter().map(|c| line(so::channel_label(c).to_string(), trn!(c.files, "{size} in {count} file", "{size} in {count} files", size = size(c.bytes)))).collect()));
     }
     page("storage", sections, None)["page"].clone()
 }

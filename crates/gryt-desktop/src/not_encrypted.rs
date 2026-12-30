@@ -61,15 +61,15 @@ pub fn why(changed: Option<&str>, first: Option<Blocked>, who: Option<&str>, ser
     let readable = trf!("Whoever runs {server} can read what you send here.", server);
     let name = who.unwrap_or(tr("Somebody here"));
     match first {
-        Some(Blocked::OwnKey) => return trf!("{readable} This device has no DM key yet.", readable),
-        Some(Blocked::Claimed) => return trf!("{readable} Another member here had {name}\u{2019}s key first, so messages stay with them.", readable, name),
-        Some(Blocked::Conflict) => return trf!("{readable} {name} and another member here have the same key, so neither can be used.", readable, name),
+        Some(Blocked::OwnKey) => return format!("{readable} {}", tr("This device has no DM key yet.")),
+        Some(Blocked::Claimed) => return format!("{readable} {}", trf!("Another member here had {name}\u{2019}s key first, so messages stay with them.", name)),
+        Some(Blocked::Conflict) => return format!("{readable} {}", trf!("{name} and another member here have the same key, so neither can be used.", name)),
         _ => {}
     }
     let unusable = first == Some(Blocked::Unusable);
     match who {
-        Some(name) if unusable => trf!("{readable} {name}\u{2019}s key didn\u{2019}t check out, which usually means their app is too old for this.", readable, name),
-        Some(name) => trf!("{readable} {name}\u{2019}s app hasn\u{2019}t set up a key for this server yet.", readable, name),
+        Some(name) if unusable => format!("{readable} {}", trf!("{name}\u{2019}s key didn\u{2019}t check out, which usually means their app is too old for this.", name)),
+        Some(name) => format!("{readable} {}", trf!("{name}\u{2019}s app hasn\u{2019}t set up a key for this server yet.", name)),
         None => readable,
     }
 }

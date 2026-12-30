@@ -146,13 +146,13 @@ pub fn row_line(topic: &Topic) -> String {
         .creator_nickname
         .clone()
         .filter(|n| !n.is_empty())
-        .unwrap_or_else(|| "Someone".to_string());
+        .unwrap_or_else(|| tr("Someone").to_string());
     let replies = topic.reply_count;
     let people = topic.participant_count;
     format!(
-        "{who} \u{b7} {replies} {} \u{b7} {people} {}",
-        if replies == 1 { "reply" } else { "replies" },
-        if people == 1 { "participant" } else { "participants" }
+        "{who} \u{b7} {} \u{b7} {}",
+        trn!(replies, "{count} reply", "{count} replies"),
+        trn!(people, "{count} participant", "{count} participants")
     )
 }
 

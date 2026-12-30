@@ -63,12 +63,12 @@ pub fn unpack_zip(zip: &std::path::Path, max_bytes: u64) -> Unpacked {
         Ok(found) => found,
         Err(e) => {
             eprintln!("emoji    cannot read {label}: {e}");
-            return Unpacked { paths: Vec::new(), non_image: 0, dropped: 0, note: Some(trf!("\"{label}\": failed to read archive.", label)), label };
+            return Unpacked { paths: Vec::new(), non_image: 0, dropped: 0, note: Some(trf!("\"{file}\": failed to read archive.", file = label)), label };
         }
     };
     let (non_image, dropped) = (found.skipped_non_image, found.skipped_too_large + found.skipped_empty);
     if found.images.is_empty() {
-        return Unpacked { paths: Vec::new(), non_image, dropped, note: Some(trf!("\"{label}\": no valid images found in archive.", label)), label };
+        return Unpacked { paths: Vec::new(), non_image, dropped, note: Some(trf!("\"{file}\": no valid images found in archive.", file = label)), label };
     }
     static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
     let dir = crate::local_store::private_temp().join(format!(
@@ -78,7 +78,7 @@ pub fn unpack_zip(zip: &std::path::Path, max_bytes: u64) -> Unpacked {
     ));
     if let Err(e) = std::fs::create_dir_all(&dir) {
         eprintln!("emoji    cannot unpack {label}: {e}");
-        return Unpacked { paths: Vec::new(), non_image, dropped, note: Some(trf!("\"{label}\": failed to read archive.", label)), label };
+        return Unpacked { paths: Vec::new(), non_image, dropped, note: Some(trf!("\"{file}\": failed to read archive.", file = label)), label };
     }
     let paths = found
         .images
@@ -172,7 +172,7 @@ mod tests {
         selection.unsupported = 2;
         assert_eq!(
             skipped_line(&selection, 4, 3, 5 * 1024 * 1024).as_deref(),
-            Some("Skipped 10 item(s). 1 too large (>5 MB), 2 unsupported, 3 zip entries too large/empty")
+            Some("Skipped 10 items. 1 too large (>5 MB), 2 unsupported, 3 zip entries too large/empty")
         );
     }
 

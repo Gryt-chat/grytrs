@@ -10506,7 +10506,7 @@ fn list_edge_fade(above: bool) -> gpui::AnyElement {
 
 fn unread_pill(above: bool, (mentions, target): (usize, usize), scroll: gpui::ScrollHandle, cx: &mut Context<Client>) -> gpui::AnyElement {
     let label = if mentions > 0 {
-        format!("{mentions} {}", if mentions == 1 { "mention" } else { "mentions" })
+        trn!(mentions, "{count} mention", "{count} mentions")
     } else {
         tr("New activity").to_string()
     };
@@ -12242,7 +12242,7 @@ fn rail_top(items: &[RailItem], active: usize, dms_open: bool, dms_waiting: usiz
                 .when(items.is_empty(), |d| d.child(dms_later::trigger(cx)))
                 .when(!items.is_empty(), |d| d.child(
                     ui::icon_button("dms", if dms_open { ui::Tone::Primary } else { ui::Tone::Ghost }, ui::Size::Medium)
-                        .aria_label(if dms_waiting > 0 { trf!("Direct messages, {dms_waiting} waiting", dms_waiting) } else { tr("Direct messages").into() })
+                        .aria_label(if dms_waiting > 0 { trn!(dms_waiting, "Direct messages, {count} waiting", "Direct messages, {count} waiting") } else { tr("Direct messages").into() })
                         .aria_toggled(if dms_open { gpui::Toggled::True } else { gpui::Toggled::False })
                         .relative()
                         .on_hover(|over, _, _| rail_hover::point(rail_hover::Target::Tip(tr("Direct messages")), *over))
@@ -15152,7 +15152,7 @@ impl gryt_session::connection::Host for Connection {
         let mut st = self.shared.lock().expect("ui state");
         st.sends.lost();
         mark_sends(&mut st);
-        st.status = if gave_up { trf!("{e} — gave up", e) } else { trf!("{e} — retrying in {backoff}s", e, backoff) };
+        st.status = if gave_up { trf!("{why} — gave up", why = e) } else { trf!("{why} — retrying in {seconds}s", why = e, seconds = backoff) };
         if gave_up {
             st.grace.disconnected(false, now_ms());
             show_down(&mut st, true);

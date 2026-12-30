@@ -145,7 +145,7 @@ pub fn fade_label(fade: &str) -> &'static str {
 }
 
 pub fn held_line(strength: i64) -> String {
-    trf!("Held at {strength}% so the small text on your card stays readable.", strength)
+    trf!("Held at {percent}% so the small text on your card stays readable.", percent = strength)
 }
 
 pub const BANNER: Msg = msg("Banner");
@@ -158,7 +158,7 @@ pub fn choose_emoji(picked: Option<&str>) -> String {
         Some(p) => p.strip_prefix("unicode:").unwrap_or("server emoji"),
         None => &crate::card_marks::DEFAULT_EMOJI["unicode:".len()..],
     };
-    trf!("Choose emoji \u{b7} {label}", label)
+    trf!("Choose emoji \u{b7} {name}", name = label)
 }
 
 pub const WITH_A_GAME: Msg = msg("With a game");
@@ -191,7 +191,7 @@ pub fn banner_text(hosts: usize, connected: usize) -> String {
     if hosts == connected {
         tr("A picture across the top of your card. Everywhere else your pattern shows instead.").into()
     } else {
-        trf!("A picture across the top of your card, on the {hosts} of your servers that let you upload. The others show your pattern.", hosts)
+        trf!("A picture across the top of your card, on the {servers} of your servers that let you upload. The others show your pattern.", servers = hosts)
     }
 }
 
@@ -199,7 +199,7 @@ pub fn banner_hint(video_hosts: usize, hosts: usize) -> String {
     if video_hosts == 0 {
         tr("Pictures only: none of your servers takes a video banner.").into()
     } else if video_hosts < hosts {
-        trf!("A video banner goes to the {video_hosts} of your servers that take one. The others keep the banner they have.", video_hosts)
+        trf!("A video banner goes to the {servers} of your servers that take one. The others keep the banner they have.", servers = video_hosts)
     } else {
         tr("A picture or a short video. A video plays silently, up to ten seconds.").into()
     }

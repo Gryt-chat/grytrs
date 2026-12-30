@@ -1371,7 +1371,7 @@ impl gpui::Render for ReactionCard {
                             .child(crate::ui::avatar_for(name, worn.as_deref(), picture.clone(), 20.0).flex_none().text_size(px(9.0)))
                             .child(div().min_w(px(0.0)).overflow_hidden().text_ellipsis().whitespace_nowrap().text_size(px(t::TEXT_SM)).text_color(rgb(t::TEXT)).child(name.clone()))
                     }))
-                    .when(more > 0, |d| d.child(div().text_size(px(t::TEXT_XS)).text_color(rgb(t::MUTED)).child(trf!("and {more} more", more)))),
+                    .when(more > 0, |d| d.child(div().text_size(px(t::TEXT_XS)).text_color(rgb(t::MUTED)).child(trf!("and {count} more", count = more)))),
             )
     }
 }
@@ -1969,11 +1969,7 @@ pub(crate) fn poll_card(
                                 .text_right()
                                 .text_size(px(13.0))
                                 .text_color(rgb(t::NEUTRAL_11))
-                                .child(format!(
-                                    "{} vote{}",
-                                    o.count,
-                                    if o.count == 1 { "" } else { "s" }
-                                )),
+                                .child(trn!(o.count, "{count} vote", "{count} votes")),
                         );
                 }
                 row.child(inner)
@@ -3376,10 +3372,10 @@ fn origin_tags(ix: usize, m: &Message) -> Vec<AnyElement> {
     let shared = m.shared_by.as_ref().map(|by| {
         div()
             .id(("shared-by", ix))
-            .tooltip(crate::ui::tip(trf!("From {by}\u{2019}s copy of this conversation", by)))
+            .tooltip(crate::ui::tip(trf!("From {name}\u{2019}s copy of this conversation", name = by)))
             .text_size(px(10.0))
             .text_color(rgb(t::NEUTRAL_8))
-            .child(trf!("shared by {by}", by))
+            .child(trf!("shared by {name}", name = by))
             .into_any_element()
     });
     discord.into_iter().chain(shared).collect()
@@ -3706,10 +3702,7 @@ fn row_inner(
             div()
                 .text_size(px(t::TEXT_XS))
                 .text_color(rgb(t::SECONDARY_11))
-                .child(format!(
-                    "{attachments} {}",
-                    if attachments == 1 { "file" } else { "files" }
-                ))
+                .child(trn!(attachments, "{count} file", "{count} files"))
         }))
         .children((!m.files().is_empty()).then(|| {
             div()

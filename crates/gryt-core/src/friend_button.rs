@@ -112,7 +112,7 @@ pub fn request_title(nickname: Option<&str>) -> String {
 }
 
 pub fn request_server_line(server_name: &str) -> String {
-    trf!("On {server_name}", server_name)
+    trf!("On {server}", server = server_name)
 }
 
 pub const ALREADY_ANSWERED: Msg = msg("You\u{2019}ve already answered this one.");

@@ -1,5 +1,4 @@
 use gryt_core::lang::{msg, tr};
-#[cfg(windows)]
 use gryt_core::trf;
 use std::rc::Rc;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -140,7 +139,7 @@ pub fn page(cx: &mut Context<Client>) -> AnyElement {
             .bg(crate::theme::rgba(0x000000a6))
             .text_size(px(t::TEXT_XS))
             .text_color(rgb(0xffffff))
-            .child(format!("{}\u{d7}{}{}", m.width, m.height, if live { " sent" } else { "" }))
+            .child(if live { trf!("{width}\u{d7}{height} sent", width = m.width, height = m.height) } else { format!("{}\u{d7}{}", m.width, m.height) })
     });
     let error = crate::camera_ui::preview_error().map(page_error);
     let preview = div()

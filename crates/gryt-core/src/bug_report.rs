@@ -441,7 +441,7 @@ pub fn explain(status: u16, retry_after: Option<&str>, now_ms: i64) -> Option<St
     Some(match status {
         202 => return None,
         429 => match retry_after.and_then(|h| wait(h, now_ms)) {
-            Some(w) => trf!("That is a lot of reports at once. Try again in {w}.", w),
+            Some(w) => trf!("That is a lot of reports at once. Try again in {time}.", time = w),
             None => tr("That is a lot of reports at once. Try again shortly.").into(),
         },
         413 => tr("That is too long to send. Try trimming it down.").into(),

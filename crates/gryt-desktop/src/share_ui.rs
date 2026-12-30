@@ -1,3 +1,4 @@
+use gryt_core::trn;
 use gryt_core::lang::{Msg, msg, tr};
 use gryt_core::trf;
 use std::sync::{Arc, Mutex};
@@ -713,12 +714,12 @@ fn live_menu(cx: &mut Context<Client>) -> AnyElement {
 }
 
 fn sound_hint(picks_screen: bool) -> String {
-    let lead = tr("Click more than one to share several windows. Each picked window sets its own quality and sound");
     if picks_screen {
-        trf!("{lead}. Sound comes from everything playing on this computer except Gryt.", lead)
+        tr("Click more than one to share several windows. Each picked window sets its own quality and sound. Sound comes from everything playing on this computer except Gryt.")
     } else {
-        trf!("{lead}, and sound only ever comes from the windows you pick.", lead)
+        tr("Click more than one to share several windows. Each picked window sets its own quality and sound, and sound only ever comes from the windows you pick.")
     }
+    .into()
 }
 
 fn limits(source: &Source) -> (u32, u32) {
@@ -994,12 +995,16 @@ pub fn dialog(cx: &mut Context<Client>, replay: bool) -> Option<AnyElement> {
         })
         .collect();
     let empty = cards.is_empty();
-    let noun = if tab == Tab::Windows { "windows" } else { "screens" };
     let n = picks.len();
     let picks_screen = picks.iter().any(|x| matches!(x.source, Source::Monitor { .. }));
-    let go_noun = if picks.iter().all(|x| matches!(x.source, Source::Monitor { .. })) { "screen" } else { "window" };
-    let verb = if adding { tr("Add") } else { tr("Share") };
-    let go_label = if n > 0 { format!("{verb} {n} {go_noun}{}", if n > 1 { "s" } else { "" }) } else { verb.to_string() };
+    let screens = picks.iter().all(|x| matches!(x.source, Source::Monitor { .. }));
+    let go_label = match (adding, screens) {
+        _ if n == 0 => if adding { tr("Add") } else { tr("Share") }.to_string(),
+        (true, true) => trn!(n, "Add {count} screen", "Add {count} screens"),
+        (true, false) => trn!(n, "Add {count} window", "Add {count} windows"),
+        (false, true) => trn!(n, "Share {count} screen", "Share {count} screens"),
+        (false, false) => trn!(n, "Share {count} window", "Share {count} windows"),
+    };
     let mut go_button = ui::button("share-go", ui::Tone::Primary, ui::Size::Small).child(go_label);
     if n > 0 {
         let names: Vec<String> = picks
@@ -1059,7 +1064,7 @@ pub fn dialog(cx: &mut Context<Client>, replay: bool) -> Option<AnyElement> {
                         .text_center()
                         .text_size(px(t::TEXT_SM))
                         .text_color(rgb(t::MUTED))
-                        .child(if any { trf!("No {noun} found", noun) } else { tr("Looking for windows\u{2026}").to_string() })
+                        .child(if !any { tr("Looking for windows\u{2026}") } else if tab == Tab::Windows { tr("No windows found") } else { tr("No screens found") })
                 }))),
         )
         .child(

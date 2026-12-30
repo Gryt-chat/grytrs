@@ -93,7 +93,7 @@ fn read_raw(item: &str) -> Result<Option<Vec<u8>>, String> {
 }
 
 fn write_raw(item: &str, bytes: Option<&[u8]>) -> Result<(), String> {
-    let fail = |e: String| trf!("Couldn't save your sign-in: {e}", e);
+    let fail = |e: String| trf!("Couldn't save your sign-in: {why}", why = e);
     if let Some(p) = dev_path(item) {
         return match bytes {
             Some(b) => write_private(&p, b).map_err(|e| fail(e.to_string())),
@@ -348,7 +348,7 @@ pub fn start(shared: Arc<Mutex<Shared>>, flow: Flow, cx: &mut gpui::App) {
         Ok(l) => l,
         Err(e) => {
             let _ = WAITING.compare_exchange(id, 0, std::sync::atomic::Ordering::Relaxed, std::sync::atomic::Ordering::Relaxed);
-            return toast(&shared, trf!("Couldn't start signing in: {e}", e));
+            return toast(&shared, trf!("Couldn't start signing in: {why}", why = e));
         }
     };
     let port = listener.local_addr().map(|a| a.port()).unwrap_or_default();
@@ -697,7 +697,7 @@ pub fn check_legacy_copy(shared: Arc<Mutex<Shared>>) {
                 return None;
             }
             let url = format!("{}/", oidc::account_url(origin));
-            let result = gryt_core::http::send_with_headers("GET", &url, 256 * 1024, Some(&token), None, &[(tr("Accept"), "application/json")]).await.ok()?;
+            let result = gryt_core::http::send_with_headers("GET", &url, 256 * 1024, Some(&token), None, &[("Accept", "application/json")]).await.ok()?;
             if result.status != 200 { return None; }
             legacy_copy(&result.body)
         });

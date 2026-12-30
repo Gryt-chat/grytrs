@@ -1,3 +1,4 @@
+use crate::trn;
 use crate::lang::{Msg, msg, tr};
 use crate::trf;
 use crate::links::hostname_of;
@@ -168,9 +169,9 @@ pub fn twitch_last_streamed(game: Option<&str>, at: Option<&str>, now_ms: i64) -
         Some(at.show(if this_year { crate::lang::tr("{day} {mon}") } else { crate::lang::tr("{day} {mon} {year}") }))
     });
     match (game.filter(|g| !g.is_empty()), date) {
-        (Some(g), Some(d)) => Some(trf!("last streamed {g}, {d}", g, d)),
-        (Some(g), None) => Some(trf!("last streamed {g}", g)),
-        (None, Some(d)) => Some(trf!("last streamed {d}", d)),
+        (Some(g), Some(d)) => Some(trf!("last streamed {game}, {date}", game = g, date = d)),
+        (Some(g), None) => Some(trf!("last streamed {game}", game = g)),
+        (None, Some(d)) => Some(trf!("last streamed {date}", date = d)),
         (None, None) => None,
     }
 }
@@ -219,7 +220,7 @@ fn capitalised(s: String) -> Option<String> {
 pub fn twitch_card(login: &str, data: Option<&crate::links::Preview>, direct: bool, now_ms: i64, served: impl Fn(&str) -> Option<String>) -> TwitchCard {
     let own = |id: Option<&String>| id.and_then(|id| served(id));
     if let Some(info) = data.and_then(|d| d.twitch.as_ref()) {
-        let followers = info.followers.map(|f| format!("{} {}", compact_count(f), if f == 1 { "follower" } else { "followers" }));
+        let followers = info.followers.map(|f| trn!(f, "{count} follower", "{count} followers", count = compact_count(f)));
         let last = twitch_last_streamed(info.last_game.as_deref(), info.last_streamed_at.as_deref(), now_ms);
         return TwitchCard {
             name: Some(info.name.clone()).filter(|n| !n.is_empty()).unwrap_or_else(|| login.to_string()),

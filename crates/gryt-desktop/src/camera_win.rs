@@ -634,10 +634,10 @@ mod tests {
 
     #[test]
     fn a_blocked_camera_reads_as_denied_and_a_taken_one_as_busy() {
-        assert_eq!(taken(&E_ACCESSDENIED.into()), DENIED);
-        assert_eq!(lost(&E_ACCESSDENIED.into()), DENIED);
-        assert_eq!(taken(&MF_E_VIDEO_RECORDING_DEVICE_PREEMPTED.into()), BUSY);
-        assert_eq!(lost(&MF_E_VIDEO_RECORDING_DEVICE_INVALIDATED.into()), NONE);
+        assert_eq!(taken(&E_ACCESSDENIED.into()), tr(DENIED));
+        assert_eq!(lost(&E_ACCESSDENIED.into()), tr(DENIED));
+        assert_eq!(taken(&MF_E_VIDEO_RECORDING_DEVICE_PREEMPTED.into()), tr(BUSY));
+        assert_eq!(lost(&MF_E_VIDEO_RECORDING_DEVICE_INVALIDATED.into()), tr(NONE));
     }
 
     #[test]

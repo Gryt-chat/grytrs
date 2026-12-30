@@ -44,7 +44,7 @@ pub enum Action {
 
 pub fn removed_here_line(signed_in: bool) -> String {
     let again = if signed_in { tr("To set it up again, sign out and sign back in.") } else { tr("To set it up again, restore your identity from its recovery key.") };
-    trf!("This device was removed from encrypted DMs on this server. {again}", again)
+    format!("{} {again}", tr("This device was removed from encrypted DMs on this server."))
 }
 
 pub fn notice(refused: Option<&str>, problems: &Problems, peer: &str, peer_key_changed: bool, signed_in: bool) -> Option<String> {
@@ -113,7 +113,7 @@ pub fn sent_copy_text(peer: &str, n: usize) -> String {
 pub fn send_failure(code: &str) -> String {
     const TRY_AGAIN: Msg = msg("It's back in the message box. Press Send to try again.");
     match code {
-        "unexpected_member" => trf!("Not sent. Someone in this chat has a key this device doesn't know, so Gryt won't send it to them. If you just linked this device, restart Gryt. {again}", again = tr(TRY_AGAIN)),
+        "unexpected_member" => format!("{} {}", tr("Not sent. Someone in this chat has a key this device doesn't know, so Gryt won't send it to them. If you just linked this device, restart Gryt."), tr(TRY_AGAIN)),
         "device_removed" => tr("Not sent. This device was removed from encrypted messages on this server.").into(),
         "request_waiting" => crate::lang::tr("Not sent. You can write more once they accept your message.").into(),
         "request_text_only" => crate::lang::tr("Not sent. You can send files once they accept your message.").into(),
@@ -133,7 +133,7 @@ pub fn send_failure(code: &str) -> String {
                 "too_many_attachments" => tr("That's more files than one message can carry."),
                 _ => tr("Something went wrong while encrypting it."),
             };
-            trf!("Not sent. {why} {again}", why, again = tr(TRY_AGAIN))
+            format!("{} {why} {}", tr("Not sent."), tr(TRY_AGAIN))
         }
     }
 }

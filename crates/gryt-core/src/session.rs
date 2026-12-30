@@ -1,5 +1,4 @@
 use crate::lang::{Msg, msg, tr};
-use crate::trf;
 use serde_json::{json, Value};
 
 use crate::identity::Identity;
@@ -1700,9 +1699,13 @@ impl Session {
                 vec![Action::Event(Event::Kicked { reason, ban })]
             }
             events::PROFILE_MEDIA_REFUSED => {
-                let what = if first.get("purpose").and_then(Value::as_str) == Some("banner") { "banner" } else { "avatar" };
+                let said = if first.get("purpose").and_then(Value::as_str) == Some("banner") {
+                    tr("That banner couldn't be processed, so you still have your old one. Try a different file.")
+                } else {
+                    tr("That avatar couldn't be processed, so you still have your old one. Try a different file.")
+                };
                 vec![
-                    Action::Event(Event::MediaRefused(trf!("That {what} couldn't be processed, so you still have your old one. Try a different file.", what))),
+                    Action::Event(Event::MediaRefused(said.into())),
                     Action::Send(socketio::encode_event(events::AVATAR_UPDATED, &[])),
                 ]
             }

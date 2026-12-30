@@ -78,7 +78,7 @@ pub fn socket_line(state: Socket, holder: Option<(&str, bool)>) -> SocketLine {
 
 pub fn helper_state_line(enabled: bool, needs_approval: bool, error: Option<&str>) -> Option<(String, bool)> {
     if let Some(error) = error {
-        return Some((trf!("The helper couldn\u{2019}t be set up: {error}", error), true));
+        return Some((trf!("The helper couldn\u{2019}t be set up: {why}", why = error), true));
     }
     if enabled && needs_approval {
         return Some((tr(HELPER_NEEDS_APPROVAL).to_string(), true));

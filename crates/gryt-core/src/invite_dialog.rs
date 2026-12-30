@@ -322,7 +322,7 @@ pub const SIGN_IN: Msg = msg("Sign in to join");
 pub const NOTHING_ANSWERED: Msg = msg("Nothing answered at this address.");
 
 pub fn members_line(members: &str) -> String {
-    format!("{members} member{}", if members == "1" { "" } else { "s" })
+    crate::add_server::members_line(members)
 }
 
 pub fn responded_with(status: u16) -> String {

@@ -1,3 +1,4 @@
+use gryt_core::trn;
 use gryt_core::trf;
 use gryt_core::lang::tr;
 use gpui::{div, prelude::*, px, AnyElement, Context, MouseButton};
@@ -437,7 +438,7 @@ pub fn row(
         .children(quote(m, messages, &p.channels, cx))
         .children(bubble)
         .children(loose)
-        .children((attachments > 0 && m.files().is_empty()).then(|| caption("files-count").child(format!("{attachments} {}", if attachments == 1 { "file" } else { "files" }))))
+        .children((attachments > 0 && m.files().is_empty()).then(|| caption("files-count").child(trn!(attachments, "{count} file", "{count} files"))))
         .children((!m.files().is_empty()).then(|| div().flex().flex_col().gap_1().when(sent, |d| d.items_end()).children(super::attachment_elements(ix, m, view, cx))))
         .children(super::poll_card(ix, m, poll_first, view, cx))
         .children(super::webhook_cards(ix, m, actions, view, cx))

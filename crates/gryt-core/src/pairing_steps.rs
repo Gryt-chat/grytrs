@@ -50,8 +50,8 @@ pub const STOP: Msg = msg("Stop linking");
 
 pub fn heading(device: Option<&str>, done: bool) -> String {
     match (device.filter(|d| !d.is_empty()), done) {
-        (Some(d), false) => trf!("Linking {d}", d),
-        (Some(d), true) => trf!("{d} is linked", d),
+        (Some(d), false) => trf!("Linking {device}", device = d),
+        (Some(d), true) => trf!("{device} is linked", device = d),
         (None, false) => tr("Linking this device").into(),
         (None, true) => tr("This device is linked").into(),
     }

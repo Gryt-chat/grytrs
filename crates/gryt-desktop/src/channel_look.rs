@@ -528,7 +528,7 @@ pub fn page(view: &Shared, icon_search: &gpui::Entity<crate::composer::Composer>
             ),
         );
         if media && words {
-            controls = controls.child(field(&trf!("Shade {shade}%", shade), crate::display::slider("look-shade", shade.into(), 0, 100, 5, |this, v| edit(this, json!({ "shade": v })), cx).into_any_element()));
+            controls = controls.child(field(&trf!("Shade {percent}%", percent = shade), crate::display::slider("look-shade", shade.into(), 0, 100, 5, |this, v| edit(this, json!({ "shade": v })), cx).into_any_element()));
         }
     }
     controls = controls.children(takes_icon.then(|| field("Icon", icon_picker(view, channel, icon_search, cx)))).child(

@@ -28,18 +28,14 @@ crates/gryt-core/src/fake_participants.rs
 
 # Formats, keys and protocols, where the words never reach a person
 crates/gryt-core/src/account_cert.rs
-crates/gryt-core/src/approve_ticket.rs
 crates/gryt-core/src/device_certificate.rs
 crates/gryt-core/src/discord_ipc.rs
-crates/gryt-core/src/dm_archive.rs
-crates/gryt-core/src/embedded_config.rs
 crates/gryt-core/src/emoji.rs
 crates/gryt-core/src/history_chunks.rs
 crates/gryt-core/src/http.rs
 crates/gryt-core/src/identity.rs
 crates/gryt-core/src/js.rs
 crates/gryt-core/src/lang.rs
-crates/gryt-core/src/lan_discovery.rs
 crates/gryt-core/src/member_keys.rs
 crates/gryt-core/src/mls.rs
 crates/gryt-core/src/mls_driver.rs

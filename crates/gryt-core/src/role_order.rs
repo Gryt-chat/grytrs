@@ -1,4 +1,4 @@
-use crate::lang::{Msg, msg, tr};
+use crate::lang::{Msg, msg};
 use crate::trf;
 
 pub const OWNER_ROLE: &str = "owner";

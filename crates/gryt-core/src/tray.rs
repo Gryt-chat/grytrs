@@ -15,11 +15,11 @@ pub fn tooltip(v: &VoiceState) -> String {
     }
     let at = v.server_name.as_deref().filter(|n| !n.is_empty()).map_or(String::new(), |n| format!(" \u{2014} {n}"));
     if v.deafened {
-        trf!("Gryt \u{2014} deafened{at}", at)
+        format!("{}{at}", tr("Gryt \u{2014} deafened"))
     } else if v.muted {
-        trf!("Gryt \u{2014} muted{at}", at)
+        format!("{}{at}", tr("Gryt \u{2014} muted"))
     } else {
-        trf!("Gryt \u{2014} in voice{at}", at)
+        format!("{}{at}", tr("Gryt \u{2014} in voice"))
     }
 }
 

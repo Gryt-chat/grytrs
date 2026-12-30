@@ -1,3 +1,4 @@
+use crate::trn;
 use crate::lang::{Msg, msg, tr};
 use crate::trf;
 
@@ -46,7 +47,7 @@ pub fn ban_count(loaded: bool, count: usize) -> String {
     if !loaded {
         return tr(LOADING).to_string();
     }
-    format!("{count} {}", if count == 1 { "ban" } else { "bans" })
+    trn!(count, "{count} ban", "{count} bans")
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -63,7 +64,7 @@ pub fn ban_length(expires_at: Option<&str>) -> BanLength {
 }
 
 pub fn by_line(when: &str, actor: &str) -> String {
-    trf!("{when} \u{b7} by {actor}", when, actor)
+    trf!("{when} \u{b7} by {name}", when, name = actor)
 }
 
 pub const NO_AUDIT: Msg = msg("No audit entries.");
@@ -97,7 +98,7 @@ pub fn waiting_count(loaded: bool, count: usize) -> String {
     if !loaded {
         return tr(LOADING).to_string();
     }
-    format!("{count} {}", if count == 1 { "person waiting" } else { "people waiting" })
+    trn!(count, "{count} person waiting", "{count} people waiting")
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

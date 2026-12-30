@@ -213,7 +213,7 @@ fn run(shared: Arc<Mutex<Shared>>, dm: di::Dm, links_until: Option<i64>, message
         let mut st = shared.lock().expect("ui state");
         st.discord_job = match result {
             Err(e) => {
-                crate::toasts::push(&mut st, crate::toasts::line("discord-import", trf!("The import stopped: {e}", e), crate::toasts::Tone::Bad, now_ms()));
+                crate::toasts::push(&mut st, crate::toasts::line("discord-import", trf!("The import stopped: {why}", why = e), crate::toasts::Tone::Bad, now_ms()));
                 saved(&conversation_id)
             }
             Ok(done) => {

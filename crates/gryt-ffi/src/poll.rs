@@ -6,7 +6,7 @@ use gryt_session::state::ServerState;
 use serde_json::{json, Value};
 
 fn votes(n: u32) -> String {
-    format!("{n} vote{}", if n == 1 { "" } else { "s" })
+    trn!(n, "{count} vote", "{count} votes")
 }
 
 pub fn view(st: &ServerState, conversation_id: &str, p: &PublicPoll, now_ms: i64) -> Value {

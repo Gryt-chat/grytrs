@@ -1,3 +1,4 @@
+use crate::lang::tr;
 use std::collections::BTreeMap;
 
 use base64::Engine as _;
@@ -197,7 +198,7 @@ pub fn decode(bytes: &[u8]) -> Result<Envelope, String> {
         return refuse("encoding");
     }
     match raw.get("v").and_then(Value::as_f64) {
-        Some(v) if v > VERSION as f64 => return Err("This device was linked from a newer version of Gryt. Update this one first.".into()),
+        Some(v) if v > VERSION as f64 => return Err(tr("This device was linked from a newer version of Gryt. Update this one first.").into()),
         Some(v) if v == VERSION as f64 => {}
         _ => return refuse("version"),
     }

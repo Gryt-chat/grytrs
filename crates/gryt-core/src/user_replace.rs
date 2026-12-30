@@ -91,7 +91,7 @@ pub const CONFIRM_TITLE: Msg = msg("Replace user identity?");
 pub const MENU_ITEM: Msg = msg("Replace with another account");
 
 pub fn dialog_title(nickname: &str) -> String {
-    trf!("Replace {nickname}\u{2019}s account", nickname)
+    trf!("Replace {name}\u{2019}s account", name = nickname)
 }
 pub const CONFIRM_LABEL: Msg = msg("Confirm replace");
 pub const SELECT_USER: Msg = msg("Select a user to replace.");
