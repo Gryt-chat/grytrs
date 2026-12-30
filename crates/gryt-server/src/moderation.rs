@@ -155,6 +155,7 @@ pub(crate) fn ban(db: &Connection, gryt: &str, by: &str, reason: Option<&str>, e
 pub(crate) fn evict(state: &State, db: &Connection, server_user_id: &str, gryt: &str, action: &str, reason: Option<&str>) -> rusqlite::Result<()> {
     db.execute("UPDATE users SET is_active = 0 WHERE server_user_id = ?", [server_user_id])?;
     db.execute("DELETE FROM push_devices WHERE server_user_id = ?", [server_user_id])?;
+    db.execute("DELETE FROM roles WHERE server_user_id = ? AND role = 'owner'", [server_user_id])?;
     db.execute("UPDATE refresh_tokens SET revoked = 1 WHERE gryt_user_id = ? AND revoked = 0", [gryt])?;
     let nickname = crate::db::members::user_by_server_id(db, server_user_id).ok().flatten().map(|u| u.nickname);
     let left = if action == "ban" { "banned" } else { "kicked" };

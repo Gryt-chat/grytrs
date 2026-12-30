@@ -362,7 +362,7 @@ pub(crate) fn outranks(db: &Connection, conn: &Conn, me: &TokenPayload, st: &Sta
         refuse(format!("Cannot {action} yourself."));
         return false;
     }
-    if st.rank <= permissions::rank_of(db, target) {
+    if !st.is_main_owner && st.rank <= permissions::rank_of(db, target) {
         refuse(format!("Cannot {action} a user with an equal or higher role."));
         return false;
     }

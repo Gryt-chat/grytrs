@@ -808,7 +808,7 @@ mod rule_tests {
             "member" => Some(10),
             _ => None,
         };
-        let st = Standing { role_id: "mod".into(), role_ids: vec!["mod".into()], rank: 50, permissions: vec!["read_messages", "send_messages"], is_owner: false, gate: None };
+        let st = Standing { role_id: "mod".into(), role_ids: vec!["mod".into()], rank: 50, permissions: vec!["read_messages", "send_messages"], is_owner: false, is_main_owner: false, gate: None };
         let set = |rules: &[RuleKey]| rules.to_vec();
         let kept = set(&[rule("admin", "read_messages", false)]);
         assert_eq!(rules_refusal(&kept, &set(&[rule("admin", "read_messages", false), rule("member", "send_messages", true)]), rank, &st), None);
