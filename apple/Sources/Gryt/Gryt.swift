@@ -938,8 +938,13 @@ public struct SettingsForm: Decodable, Sendable, Equatable, Identifiable {
             public let command: [String: String]
             public let confirm: Confirm?
         }
+        public struct Face: Decodable, Sendable, Equatable {
+            public let url: String?
+            public let letter: String
+        }
         public let id: String
         public let title: String
+        public let face: Face?
         public let by: String?
         public let at: String?
         public let chips: [String]

@@ -13,7 +13,7 @@ use tokio::sync::mpsc::UnboundedSender;
 
 use crate::now_ms;
 
-pub const COMMANDS: &[&str] = &["folder_save", "folder_move", "sidebar_move", "storage_overview", "server_settings", "server_setting", "settings_page", "folder_new", "folder_name", "folder_place", "folder_delete", "report_resolve", "user_report_resolve", "join_request_decide", "bot_policy", "bot_tick", "bot_approve", "bot_decline", "bot_revoke", "invites", "invite_create", "invite_revoke", "bans", "unban", "member_actions", "kick", "ban", "server_mute", "server_deafen", "voice_disconnect", "report_user", "member_roles", "member_role"];
+pub const COMMANDS: &[&str] = &["folder_save", "folder_move", "sidebar_move", "storage_overview", "server_settings", "server_setting", "settings_page", "folder_new", "folder_name", "folder_place", "folder_delete", "report_resolve", "user_report_resolve", "join_request_decide", "bot_policy", "bot_tick", "bot_create", "bot_token_seen", "bot_approve", "bot_decline", "bot_revoke", "invites", "invite_create", "invite_revoke", "bans", "unban", "member_actions", "kick", "ban", "server_mute", "server_deafen", "voice_disconnect", "report_user", "member_roles", "member_role"];
 
 pub fn handle(commands: &UnboundedSender<Command>, state: &Mutex<ServerState>, command: &Value) -> Option<Value> {
     let text = |key: &str| command.get(key).and_then(Value::as_str).map(str::trim).filter(|s| !s.is_empty()).map(str::to_string);
@@ -48,8 +48,9 @@ pub fn handle(commands: &UnboundedSender<Command>, state: &Mutex<ServerState>, c
         ("settings_page", _) if command["value"] == "folders" => Some(crate::folders::view(&state.lock().expect("state"))),
         (kind, _) if crate::folders::COMMANDS.contains(&kind) => crate::folders::change(&state.lock().expect("state"), command).map_or_else(|| Some(json!({ "type": "chat_error", "message": "That folder couldn\u{2019}t be changed. Your role may not allow it." })), send),
         ("settings_page", _) => crate::moderation_pages::load(command["value"].as_str().unwrap_or_default()).map_or_else(|| refuse("a page"), send),
-        ("bot_tick", _) => crate::moderation_pages::tick(&mut state.lock().expect("state"), command),
-        ("report_resolve" | "user_report_resolve" | "join_request_decide" | "bot_policy" | "bot_approve" | "bot_decline" | "bot_revoke", _) => match crate::moderation_pages::decide(&state.lock().expect("state"), command) {
+        ("bot_create", _) if field("value").trim().is_empty() => Some(json!({ "type": "chat_error", "message": gryt_core::bots::NAME_LABEL })),
+        ("bot_tick" | "bot_token_seen", _) => crate::moderation_pages::tick(&mut state.lock().expect("state"), command),
+        ("report_resolve" | "user_report_resolve" | "join_request_decide" | "bot_policy" | "bot_create" | "bot_approve" | "bot_decline" | "bot_revoke", _) => match crate::moderation_pages::decide(&state.lock().expect("state"), command) {
             Some(c) => send(c),
             None => Some(json!({ "type": "chat_error", "message": "Somebody has already answered that one." })),
         },
