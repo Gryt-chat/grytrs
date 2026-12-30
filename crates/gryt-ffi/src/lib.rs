@@ -681,6 +681,7 @@ impl GrytSession {
                 _ => Some(json!({ "type": "error", "message": "pin needs a conversation_id and message_id" })),
             },
             (Some("forum_filter" | "forum_create"), Some(l)) => forum::handle(&l.commands, &l.state, &command),
+            (Some("readme_file"), Some(l)) => readme::add_file(&l.state, &l.commands, &l.upload, &self.events, &command),
             (Some(kind), Some(l)) if readme::COMMANDS.contains(&kind) => readme::handle(&mut l.state.lock().expect("state"), &l.commands, &l.upload, &self.events, &command),
             (Some(kind), Some(l)) if scope::COMMANDS.contains(&kind) => scope::handle(&l.commands, &l.state, &command),
             (Some("thread_start"), Some(l)) => match (text("conversation_id"), text("root_message_id")) {
