@@ -45,6 +45,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import chat.gryt.core.tr
+import chat.gryt.core.trf
 import org.json.JSONObject
 
 data class SettingsTab(val value: String, val label: String, val pages: List<String>)
@@ -74,10 +76,10 @@ data class InviteDraft(
 }
 
 enum class AdminPage(val tab: String, val icon: Icon, val hint: String) {
-    Templates("roles", Icon.FileTextFill, "Sets of permissions that channels share"),
-    Storage("hosting", Icon.FileFill, "Server storage usage by category and channel"),
-    Invites("invites", Icon.LinkFill, "Codes that let people in"),
-    Bans("moderation", Icon.FlagFill, "Who is banned, and unbanning"),
+    Templates("roles", Icon.FileTextFill, tr("Sets of permissions that channels share")),
+    Storage("hosting", Icon.FileFill, tr("Server storage usage by category and channel")),
+    Invites("invites", Icon.LinkFill, tr("Codes that let people in")),
+    Bans("moderation", Icon.FlagFill, tr("Who is banned, and unbanning")),
 }
 
 fun rightsTabs(e: JSONObject) = e.getJSONArray("tabs").objects().map { SettingsTab(it.getString("value"), it.getString("label"), it.getJSONArray("pages").objects().map { p -> p.getString("value") }) }
@@ -90,11 +92,11 @@ fun inviteListOf(e: JSONObject) = InviteList(
     e.getJSONArray("roles").objects().map { RoleName(it.getString("id"), it.getString("name")) },
 )
 
-fun pagesFor(tabs: List<SettingsTab>) = tabs.filter { it.value != "moderation" || "bans" in it.pages }.mapNotNull { tab -> AdminPage.entries.firstOrNull { it.tab == tab.value }?.let { (if (it == AdminPage.Bans) "Bans" else if (it == AdminPage.Templates) "Permission templates" else tab.label) to it } }
+fun pagesFor(tabs: List<SettingsTab>) = tabs.filter { it.value != "moderation" || "bans" in it.pages }.mapNotNull { tab -> AdminPage.entries.firstOrNull { it.tab == tab.value }?.let { (if (it == AdminPage.Bans) tr("Bans") else if (it == AdminPage.Templates) tr("Permission templates") else tab.label) to it } }
 
 @Composable
 fun ServerSettingsScreen(shell: Shell, server: JoinedServer, connection: ServerConnection) {
-    AdminPageFrame("Server settings", { shell.settingsOpen = false }) {
+    AdminPageFrame(tr("Server settings"), { shell.settingsOpen = false }) {
         LaunchedEffect(Unit) { connection.ask(JSONObject(mapOf("type" to "server_settings"))) }
         Overview(shell, server, connection)
     }
@@ -133,25 +135,25 @@ private fun Overview(shell: Shell, server: JoinedServer, connection: ServerConne
             BasicTextOneLine(server.host)
         }
     }
-    GrytButton("Invite a friend", modifier = Modifier.fillMaxWidth()) {
+    GrytButton(tr("Invite a friend"), modifier = Modifier.fillMaxWidth()) {
         val o = connection.overview
         if (o != null && o.join == "open") shell.copyInvite(o.link) else shell.settingsPage = AdminPage.Invites
     }
     Row(horizontalArrangement = Arrangement.spacedBy(space(2))) {
-        Stat("Members", "${connection.members.size}")
-        connection.overview?.messageCount?.let { Stat("Messages", "%,d".format(it)) }
-        Stat("Online", "${connection.members.count { it.presence != "offline" }}")
+        Stat(tr("Members"), "${connection.members.size}")
+        connection.overview?.messageCount?.let { Stat(tr("Messages"), "%,d".format(it)) }
+        Stat(tr("Online"), "${connection.members.count { it.presence != "offline" }}")
     }
     val pages = pagesFor(connection.rights).filter { it.second != AdminPage.Templates || connection.canManageRoles }
     val forms = connection.overview?.pages.orEmpty() + connection.settingsForms.filter { it.getString("value") != "storage" }
-    if (pages.isEmpty() && forms.isEmpty()) Txt("Your role does not include any of the permissions these settings need.", c.muted, 14.sp)
+    if (pages.isEmpty() && forms.isEmpty()) Txt(tr("Your role does not include any of the permissions these settings need."), c.muted, 14.sp)
     forms.forEach { f ->
         val value = f.getString("value")
         AdminRow(SETTINGS_ICONS[value] ?: Icon.GearSixFill, f.getString("label"), f.getString("hint")) { shell.settingsForm = value }
     }
     pages.forEach { (label, page) -> Box(Modifier.tourTarget("server-settings-${page.tab}")) { AdminRow(page.icon, label, page.hint) { shell.settingsPage = page } } }
     if (connection.owner) {
-        Txt("Show me around", colors.accentText, 14.sp, Modifier.clickable(role = Role.Button) { shell.startTour(TourKind.Owner, asks = false) }.padding(vertical = 4.dp), weight = FontWeight.W600)
+        Txt(tr("Show me around"), colors.accentText, 14.sp, Modifier.clickable(role = Role.Button) { shell.startTour(TourKind.Owner, asks = false) }.padding(vertical = 4.dp), weight = FontWeight.W600)
     }
 }
 
@@ -252,39 +254,39 @@ private fun InvitesScreen(shell: Shell, connection: ServerConnection) {
     var creating by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { connection.ask(JSONObject(mapOf("type" to "invites"))) }
     LaunchedEffect(connection.inviteList, connection.refusals) { creating = false }
-    AdminPageFrame("Invites", { shell.settingsPage = null }) {
+    AdminPageFrame(tr("Invites"), { shell.settingsPage = null }) {
         val list = connection.inviteList
         if (list == null) {
-            Txt("Loading…", c.muted, 14.sp)
+            Txt(tr("Loading…"), c.muted, 14.sp)
             return@AdminPageFrame
         }
         Txt(list.intro, c.muted, 13.sp, lineHeight = 18.sp)
         AdminCard {
-            AdminToggle("Infinite uses", draft.infinite) { draft = draft.copy(infinite = it) }
-            if (!draft.infinite) AdminField("Max uses", draft.maxUses, "1", number = true) { draft = draft.copy(maxUses = it) }
-            AdminField("Expires (hours)", draft.expiresInHours, "e.g. 24", number = true) { draft = draft.copy(expiresInHours = it) }
-            AdminField("Custom code", draft.customCode, "Leave blank for random") { draft = draft.copy(customCode = it) }
-            AdminField("Note", draft.note, "Optional") { draft = draft.copy(note = it) }
+            AdminToggle(tr("Infinite uses"), draft.infinite) { draft = draft.copy(infinite = it) }
+            if (!draft.infinite) AdminField(tr("Max uses"), draft.maxUses, "1", number = true) { draft = draft.copy(maxUses = it) }
+            AdminField(tr("Expires (hours)"), draft.expiresInHours, "e.g. 24", number = true) { draft = draft.copy(expiresInHours = it) }
+            AdminField(tr("Custom code"), draft.customCode, tr("Leave blank for random")) { draft = draft.copy(customCode = it) }
+            AdminField(tr("Note"), draft.note, tr("Optional")) { draft = draft.copy(note = it) }
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Txt("Gives the role", c.text, 13.sp, weight = FontWeight.W600)
+                Txt(tr("Gives the role"), c.text, 13.sp, weight = FontWeight.W600)
                 if (list.roles.isEmpty()) {
-                    Hint("No role can be handed out by an invite yet, so there’s nothing to pick here. Turn on “Can be given out by an invite” for a role in the Role editor and it’ll show up. Owner, admin, and any role that can hand out permissions are never eligible.")
+                    Hint(tr("No role can be handed out by an invite yet, so there’s nothing to pick here. Turn on “Can be given out by an invite” for a role in the Role editor and it’ll show up. Owner, admin, and any role that can hand out permissions are never eligible."))
                 } else {
-                    val none = "No role, they join as normal"
+                    val none = tr("No role, they join as normal")
                     GrytButton(list.roles.firstOrNull { it.id == draft.grantsRole }?.name ?: none, Tone.Neutral, size = ButtonSize.Medium) {
-                        shell.sheet = Sheet("Gives the role", null, listOf(SheetOption(none) { draft = draft.copy(grantsRole = "") }) + list.roles.map { r -> SheetOption(r.name) { draft = draft.copy(grantsRole = r.id) } })
+                        shell.sheet = Sheet(tr("Gives the role"), null, listOf(SheetOption(none) { draft = draft.copy(grantsRole = "") }) + list.roles.map { r -> SheetOption(r.name) { draft = draft.copy(grantsRole = r.id) } })
                     }
-                    Hint("Anybody joining on this link arrives holding that role, so the link is worth as much as the role is. Set the uses or an expiry unless you mean to hand it out forever. Only roles you have marked as invite-grantable appear here, and only ones below your own.")
+                    Hint(tr("Anybody joining on this link arrives holding that role, so the link is worth as much as the role is. Set the uses or an expiry unless you mean to hand it out forever. Only roles you have marked as invite-grantable appear here, and only ones below your own."))
                 }
             }
-            GrytButton(if (creating) "Creating…" else "Create invite", modifier = Modifier.fillMaxWidth()) {
+            GrytButton(if (creating) tr("Creating…") else tr("Create invite"), modifier = Modifier.fillMaxWidth()) {
                 if (creating) return@GrytButton
                 creating = true
                 connection.ask(draft.command())
             }
         }
-        Txt("Active & past invites", c.text, 14.sp, weight = FontWeight.W600)
-        if (list.invites.isEmpty()) Txt("No invites yet.", c.muted, 14.sp)
+        Txt(tr("Active & past invites"), c.text, 14.sp, weight = FontWeight.W600)
+        if (list.invites.isEmpty()) Txt(tr("No invites yet."), c.muted, 14.sp)
         list.invites.forEach { InviteRow(shell, connection, it) }
     }
 }
@@ -302,10 +304,10 @@ private fun InviteRow(shell: Shell, connection: ServerConnection, invite: Invite
             invite.note?.let { Txt(it, c.muted, 12.sp) }
         }
         Row(horizontalArrangement = Arrangement.spacedBy(space(2))) {
-            GrytButton("Copy", Tone.Ghost, Modifier.semantics { contentDescription = "Copy ${invite.code}" }, ButtonSize.Small, { IconView(Icon.Copy, 16.dp, c.muted) }) {
+            GrytButton(tr("Copy"), Tone.Ghost, Modifier.semantics { contentDescription = trf("Copy {code}", "code" to invite.code) }, ButtonSize.Small, { IconView(Icon.Copy, 16.dp, c.muted) }) {
                 shell.copyInvite(invite.link)
             }
-            if (!invite.revoked) GrytButton("Revoke", Tone.Ghost, Modifier.semantics { contentDescription = "Revoke ${invite.code}" }, ButtonSize.Small) {
+            if (!invite.revoked) GrytButton(tr("Revoke"), Tone.Ghost, Modifier.semantics { contentDescription = trf("Revoke {code}", "code" to invite.code) }, ButtonSize.Small) {
                 connection.ask(JSONObject(mapOf("type" to "invite_revoke", "code" to invite.code)))
             }
         }
@@ -314,9 +316,9 @@ private fun InviteRow(shell: Shell, connection: ServerConnection, invite: Invite
 
 @Composable
 private fun StorageScreen(shell: Shell, connection: ServerConnection) {
-    AdminPageFrame("Storage", { shell.settingsPage = null }) {
+    AdminPageFrame(tr("Storage"), { shell.settingsPage = null }) {
         if (!connection.canViewStorage) {
-            Hint("Manage server permission required.")
+            Hint(tr("Manage server permission required."))
             return@AdminPageFrame
         }
         val cloud = connection.owner && shell.account != null && connection.server.host.endsWith(".gryt.host", ignoreCase = true)
@@ -331,18 +333,18 @@ private fun StorageScreen(shell: Shell, connection: ServerConnection) {
             val usage = connection.cloudUsage
             val uri = androidx.compose.ui.platform.LocalUriHandler.current
             AdminCard {
-                Hint("Gryt Cloud")
+                Hint(tr("Gryt Cloud"))
                 when {
-                    usage == null -> Hint("Loading plan…")
-                    !usage.optBoolean("available") -> Hint("Plan unavailable. Check your cloud account and refresh.")
+                    usage == null -> Hint(tr("Loading plan…"))
+                    !usage.optBoolean("available") -> Hint(tr("Plan unavailable. Check your cloud account and refresh."))
                     else -> {
                         Txt(usage.getString("plan"), colors.text, 18.sp, weight = FontWeight.W600)
                         Hint(usage.getString("cycle"))
-                        Hint("Storage: " + (usage.text("used") ?: "Not counted yet") + " of " + usage.getString("limit"))
-                        Hint("Transfer this month: " + (usage.text("sent") ?: "Not counted yet"))
+                        Hint(tr("Storage: ") + (usage.text("used") ?: tr("Not counted yet")) + tr(" of ") + usage.getString("limit"))
+                        Hint(tr("Transfer this month: ") + (usage.text("sent") ?: tr("Not counted yet")))
                         usage.text("manage")?.let { url ->
-                            GrytButton("Manage in Gryt Cloud", Tone.Neutral) {
-                                runCatching { uri.openUri(url) }.onFailure { shell.show("Could not open Gryt Cloud.") }
+                            GrytButton(tr("Manage in Gryt Cloud"), Tone.Neutral) {
+                                runCatching { uri.openUri(url) }.onFailure { shell.show(tr("Could not open Gryt Cloud.")) }
                             }
                         }
                     }
@@ -351,12 +353,12 @@ private fun StorageScreen(shell: Shell, connection: ServerConnection) {
         }
         val summary = connection.storageSummary
         when {
-            summary == null -> Hint("Loading storage usage…")
+            summary == null -> Hint(tr("Loading storage usage…"))
             summary.optString("type") == "storage_error" -> Hint(summary.optString("message"))
             else -> {
                 val quota = if (summary.isNull("limit")) "" else " of " + summary.getString("limit")
-                Txt(summary.getString("used") + quota + " used", colors.text, 18.sp, weight = FontWeight.W600)
-                for ((key, title) in listOf("kinds" to "Categories", "channels" to "Channels")) {
+                Txt(summary.getString("used") + quota + tr(" used"), colors.text, 18.sp, weight = FontWeight.W600)
+                for ((key, title) in listOf("kinds" to tr("Categories"), "channels" to tr("Channels"))) {
                     val rows = summary.getJSONArray(key).objects()
                     if (rows.isEmpty()) continue
                     Hint(title)
@@ -369,7 +371,7 @@ private fun StorageScreen(shell: Shell, connection: ServerConnection) {
                 }
             }
         }
-        GrytButton("Refresh", modifier = Modifier.fillMaxWidth()) { refresh() }
+        GrytButton(tr("Refresh"), modifier = Modifier.fillMaxWidth()) { refresh() }
     }
 }
 
@@ -379,19 +381,19 @@ private fun TemplatesScreen(shell: Shell, connection: ServerConnection) {
     var refresh by remember(connection) { mutableStateOf(0) }
     val roles = connection.roleDefinitions
     val templates = connection.templateDefinitions
-    AdminPageFrame("Permission templates", { shell.settingsPage = null }, { GrytButton("New template", size = ButtonSize.Small) { draft = JSONObject().put("id", "__new__") } }) {
+    AdminPageFrame(tr("Permission templates"), { shell.settingsPage = null }, { GrytButton(tr("New template"), size = ButtonSize.Small) { draft = JSONObject().put("id", "__new__") } }) {
         LaunchedEffect(connection, refresh) {
             if (refresh > 0) kotlinx.coroutines.delay(450)
             connection.ask(JSONObject().put("type", "definitions"))
         }
-        if (templates == null || roles == null) Hint("Loading…")
+        if (templates == null || roles == null) Hint(tr("Loading…"))
         templates?.getJSONArray("templates")?.objects()?.forEach { item ->
             val label = item.text("name") ?: item.getString("id")
-            if (item.optBoolean("editable")) AdminRow(Icon.FileTextFill, label, "Channels using this template: " + item.optInt("channels")) { draft = item } else Hint("$label (read only)")
+            if (item.optBoolean("editable")) AdminRow(Icon.FileTextFill, label, tr("Channels using this template: ") + item.optInt("channels")) { draft = item } else Hint(trf("{label} (read only)", "label" to label))
         }
     }
     SlidePage(draft, { it }, { draft = null }, shell.bare) { edit ->
-        AdminPageFrame("Permission templates", { draft = null }) {
+        AdminPageFrame(tr("Permission templates"), { draft = null }) {
             if (roles == null || templates == null) return@AdminPageFrame
             TemplateEditor(edit, roles, templates) { command ->
                 connection.ask(command)
@@ -409,10 +411,10 @@ private fun TemplateEditor(item: JSONObject, roles: JSONObject, data: JSONObject
     var rules by remember(item) { mutableStateOf(original.objects()) }
     val available = roles.getJSONArray("roles").objects().filter { it.optBoolean("editable") }
     var role by remember(item) { mutableStateOf(available.firstOrNull()?.getString("id")) }
-    AdminField("Template name", name) { name = it }
+    AdminField(tr("Template name"), name) { name = it }
     val count = item.optInt("channels")
     if (count > 0) Hint("Saving changes permissions for $count channels.")
-    Hint("Select a role, then tap a permission to cycle through inherit, deny and allow.")
+    Hint(tr("Select a role, then tap a permission to cycle through inherit, deny and allow."))
     for (r in available) {
         val id = r.getString("id")
         GrytButton(r.text("name") ?: id, if (role == id) Tone.Primary else Tone.Neutral, size = ButtonSize.Small) { role = id }
@@ -427,7 +429,7 @@ private fun TemplateEditor(item: JSONObject, roles: JSONObject, data: JSONObject
                 .put("permission", permission).put("effect", if (effect == "deny") "allow" else "deny")
         }
     }
-    if (name.isNotBlank()) GrytButton("Save changes") {
+    if (name.isNotBlank()) GrytButton(tr("Save changes")) {
         save(
             JSONObject().put("type", "save_template").put("id", item.getString("id")).put("original", original)
                 .put("originalName", item.text("name").orEmpty()).put("name", name.trim()).put("rules", org.json.JSONArray(rules)),

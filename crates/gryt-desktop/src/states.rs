@@ -1,3 +1,5 @@
+use gryt_core::lang::{msg, tr};
+use gryt_core::trf;
 use gpui::{div, prelude::*, px, AnyElement, Context};
 use crate::ui::Release;
 use crate::theme::{rgb, rgba};
@@ -13,8 +15,8 @@ const REFUSALS: [&str; 4] = [
 
 fn sign_in_heading(error: &str) -> Option<&'static str> {
     match error {
-        "session_expired" => Some("Your session has expired"),
-        "session_ended" => Some("Your session was ended"),
+        "session_expired" => Some(tr("Your session has expired")),
+        "session_ended" => Some(tr("Your session was ended")),
         _ => None,
     }
 }
@@ -81,7 +83,7 @@ fn retry(cx: &mut Context<Client>) -> crate::fade::Fade {
     ui::button("state-retry", ui::Tone::Primary, ui::Size::Small)
         .mt_1()
         .child(icons::icon(icons::ARROWS_CLOCKWISE_FILL, 16.0, t::ON_ACCENT))
-        .child(crate::ui::lift("Retry"))
+        .child(crate::ui::lift(tr("Retry")))
         .on_release(
             cx.listener(|this, _, _, cx| {
                 this.reconnect();
@@ -101,14 +103,14 @@ fn timed_out(cx: &mut Context<Client>) -> gpui::Div {
                 .flex_col()
                 .items_center()
                 .gap_2()
-                .child(heading("Taking longer than expected".into()))
-                .child(body("The server is taking a while to respond. This could be due to network conditions or the server being under load.".into())),
+                .child(heading(msg("Taking longer than expected").english().into()))
+                .child(body(tr("The server is taking a while to respond. This could be due to network conditions or the server being under load.").into())),
         )
         .child(
             ui::button("state-retry", ui::Tone::Primary, ui::Size::Small)
                 .mt_1()
                 .child(icons::icon(icons::ARROWS_CLOCKWISE_FILL, 16.0, t::ON_ACCENT))
-                .child(crate::ui::lift("Retry"))
+                .child(crate::ui::lift(tr("Retry")))
                 .on_release(
                     cx.listener(|this, _, _, cx| {
                         let _ = this.commands.send(gryt_core::session::Command::Rejoin);
@@ -158,14 +160,14 @@ pub fn pane(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
                     .gap_2()
                     .child(heading(title.to_string()))
                     .child(body(message.unwrap_or_else(|| {
-                        "Sign in again to reconnect to this server.".into()
+                        tr("Sign in again to reconnect to this server.").into()
                     }))),
             );
         if error == "session_ended" {
             inner = inner.child(
                 ui::button("state-resume", ui::Tone::Primary, ui::Size::Small)
                     .mt_1()
-                    .child(crate::ui::lift("Use this server here again"))
+                    .child(crate::ui::lift(tr("Use this server here again")))
                     .on_release(
                         cx.listener(|this, _, _, cx| {
                             this.resume_here();
@@ -183,7 +185,7 @@ pub fn pane(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
 
     let was_refused = REFUSALS.contains(&error.as_str());
     let text = if error == "rate_limited" {
-        "You're being rate limited. Please wait a moment and try again.".to_string()
+        tr("You're being rate limited. Please wait a moment and try again.").to_string()
     } else {
         message.unwrap_or_else(|| "An error occurred while loading server details.".into())
     };
@@ -202,9 +204,9 @@ pub fn pane(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
                 .gap_2()
                 .child(heading(
                     if was_refused {
-                        "You can't join this server"
+                        tr("You can't join this server")
                     } else {
-                        "Failed to load server"
+                        tr("Failed to load server")
                     }
                     .to_string(),
                 ))
@@ -260,7 +262,7 @@ fn unreachable(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
                                             .rounded(px(3.5))
                                             .bg(rgb(t::WARNING_9)),
                                     )
-                                    .child("Can\u{2019}t reach it"),
+                                    .child(tr("Can\u{2019}t reach it")),
                             ),
                     ),
                 )
@@ -270,7 +272,7 @@ fn unreachable(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
                         .text_size(px(t::TEXT_SM))
                         .line_height(px(t::TEXT_SM * 1.45))
                         .text_color(rgb(t::MUTED))
-                        .child("The channels show up once it answers."),
+                        .child(tr("The channels show up once it answers.")),
                 )
         }))
         .child(
@@ -306,10 +308,10 @@ fn unreachable(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
                                 .text_size(px(t::TEXT_LG))
                                 .font_family(t::font_body_bold())
                                 .font_weight(gpui::FontWeight::BOLD)
-                                .child(format!("{name} isn\u{2019}t answering")),
+                                .child(trf!("{name} isn\u{2019}t answering", name)),
                         )
                         .child(body(
-                            "It might be down, or this network can\u{2019}t see it.".into(),
+                            tr("It might be down, or this network can\u{2019}t see it.").into(),
                         ))
                         .child(
                             div()
@@ -323,7 +325,7 @@ fn unreachable(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
                                             16.0,
                                             t::ON_ACCENT,
                                         ))
-                                        .child(crate::ui::lift("Try now"))
+                                        .child(crate::ui::lift(tr("Try now")))
                                         .on_release(
                                             cx.listener(|this, _, _, cx| {
                                                 this.reconnect();
@@ -338,7 +340,7 @@ fn unreachable(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
                                             16.0,
                                             t::NEUTRAL_11,
                                         ))
-                                        .child(crate::ui::lift("Check the connection"))
+                                        .child(crate::ui::lift(tr("Check the connection")))
                                         .on_release(
                                             cx.listener(|this, _, _, cx| {
                                                 this.run_doctor();

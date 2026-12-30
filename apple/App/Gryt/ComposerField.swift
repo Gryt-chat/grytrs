@@ -3,9 +3,9 @@ import SwiftUI
 import UIKit
 
 private let marks = [
-    ("Bold", "bold"), ("Italic", "italic"), ("Strikethrough", "strike"), ("Code", "code"), ("Link", "link"),
-    ("Heading 1", "h1"), ("Heading 2", "h2"), ("Heading 3", "h3"),
-    ("Bullet list", "list"), ("Numbered list", "olist"), ("Quote", "quote")
+    (msg("Bold"), "bold"), (msg("Italic"), "italic"), (msg("Strikethrough"), "strike"), (msg("Code"), "code"), (msg("Link"), "link"),
+    (msg("Heading 1"), "h1"), (msg("Heading 2"), "h2"), (msg("Heading 3"), "h3"),
+    (msg("Bullet list"), "list"), (msg("Numbered list"), "olist"), (msg("Quote"), "quote")
 ]
 
 struct ComposerTools: View {
@@ -33,7 +33,7 @@ struct ComposerTools: View {
                         ForEach(picks, id: \.insert) { pick in
                             let mass = pick.kind == "everyone" || pick.kind == "here"
                             let sigil = pick.kind == "channel" ? "#" : "@"
-                            Button(confirming == pick.insert ? "Tap again to mention \(sigil)\(pick.name)" : "\(sigil)\(pick.name)\(pick.tag ?? "")") {
+                            Button(confirming == pick.insert ? trf("Tap again to mention {sigil}{name}", ["sigil": sigil, "name": pick.name]) : "\(sigil)\(pick.name)\(pick.tag ?? "")") {
                                 if mass && confirming != pick.insert {
                                     confirming = pick.insert
                                     return
@@ -245,7 +245,7 @@ struct ComposerField: UIViewRepresentable {
                     (parent.text, parent.selection) = (edit.text, edit.selection)
                 }
             }
-            return UIMenu(children: [UIMenu(title: "Format", children: formats)] + suggestedActions)
+            return UIMenu(children: [UIMenu(title: tr("Format"), children: formats)] + suggestedActions)
         }
 
         func textViewDidBeginEditing(_ view: UITextView) { if !updating { parent.focused = true } }

@@ -58,6 +58,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import chat.gryt.core.msg
+import chat.gryt.core.tr
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
@@ -141,7 +142,7 @@ fun TileRow(shell: Shell, connection: ServerConnection, p: JSONObject, row: List
                 if (!add) return@selectable pick(o.getString("value"))
                 connection.ask(JSONObject(mapOf("type" to "emoji_picker")))
                 more = true
-            }.semantics { contentDescription = if (add) "More emoji" else o.getString("label") }
+            }.semantics { contentDescription = if (add) tr("More emoji") else o.getString("label") }
             val (glyph, emoji) = o.text("glyph") to o.text("emoji")
             if (add || glyph != null || emoji != null) Box(tap.aspectRatio(1f).background(if (on) c.accent else c.surfaceRaised), contentAlignment = Alignment.Center) {
                 if (emoji != null) EmojiGlyph(emoji, 22, connection.emojiPicture(emoji)?.let { shell.image(it) })
@@ -181,7 +182,7 @@ fun SettingsColours(p: JSONObject, pick: (String) -> Unit) {
     val dots = buildList<@Composable () -> Unit> {
         p.text("none")?.let { add { dot(it, c.surfaceHover, value.isEmpty(), Icon.XBold) { pick("") } } }
         options.forEach { o -> add { dot(o.getString("label"), parseHex(o.getString("value")) ?: Color.Transparent, o.getString("value") == value, null) { pick(o.getString("value")) } } }
-        add { dot("Any other colour", if (own) parseHex(value) ?: c.surfaceHover else c.surfaceHover, own, if (own) null else Icon.PlusBold) { choosing = true } }
+        add { dot(tr("Any other colour"), if (own) parseHex(value) ?: c.surfaceHover else c.surfaceHover, own, if (own) null else Icon.PlusBold) { choosing = true } }
     }
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         if (label.isNotEmpty()) SettingsLabel(label)
@@ -192,7 +193,7 @@ fun SettingsColours(p: JSONObject, pick: (String) -> Unit) {
             }
         }
     }
-    if (choosing) ColourSheet(label.ifEmpty { "Colour" }, value.ifEmpty { options.first().getString("value") }, { choosing = false }, pick)
+    if (choosing) ColourSheet(label.ifEmpty { tr("Colour") }, value.ifEmpty { options.first().getString("value") }, { choosing = false }, pick)
 }
 
 @Composable
@@ -234,7 +235,7 @@ fun SettingsGroup(p: JSONObject, row: @Composable (JSONObject) -> Unit) {
     var open by remember { mutableStateOf(false) }
     val turn by animateFloatAsState(if (open) 90f else 0f, label = "fold")
     Column {
-        Row(Modifier.fillMaxWidth().heightIn(min = 44.dp).clickable(role = Role.Button) { open = !open }.semantics { stateDescription = if (open) "Open" else "Closed" }, verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.fillMaxWidth().heightIn(min = 44.dp).clickable(role = Role.Button) { open = !open }.semantics { stateDescription = if (open) tr("Open") else tr("Closed") }, verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Txt(p.getString("label"), c.text, 15.sp, weight = FontWeight.W600)
                 Txt(p.getString("text"), c.muted, 12.sp)

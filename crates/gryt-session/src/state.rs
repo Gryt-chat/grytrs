@@ -1,3 +1,4 @@
+use gryt_core::lang::tr;
 use std::collections::{HashMap, HashSet};
 
 use gryt_core::held_presence::{HeldPresence, Roster};
@@ -1308,7 +1309,7 @@ impl ServerState {
                 refusal
                     .message
                     .clone()
-                    .unwrap_or_else(|| gryt_core::reports::LOAD_FAILED.to_string()),
+                    .unwrap_or_else(|| tr(gryt_core::reports::LOAD_FAILED).to_string()),
             );
         }
         if self.overview.saves.refused(refusal.error.as_deref()) {
@@ -1579,7 +1580,7 @@ impl ServerState {
 
     pub fn apply_user_report_answer(&mut self, id: &str, already: bool) -> Option<&'static str> {
         use gryt_core::report_user::{ALREADY, SENT};
-        self.report_waiting.settle(id).then_some(if already { ALREADY } else { SENT })
+        self.report_waiting.settle(id).then_some(if already { tr(ALREADY) } else { tr(SENT) })
     }
 
     pub fn apply_server_notice(&mut self, host: &str, payload: &serde_json::Value) {
@@ -2076,7 +2077,7 @@ mod tests {
         let mut st = ServerState::default();
         assert_eq!(st.apply_user_report_answer("u", false), None);
         st.report_waiting.start("u", 1);
-        assert_eq!(st.apply_user_report_answer("u", true), Some(gryt_core::report_user::ALREADY));
+        assert_eq!(st.apply_user_report_answer("u", true), Some(tr(gryt_core::report_user::ALREADY)));
         assert_eq!(st.apply_user_report_answer("u", false), None);
     }
 

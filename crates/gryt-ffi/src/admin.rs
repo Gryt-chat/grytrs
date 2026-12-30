@@ -1,3 +1,4 @@
+use gryt_core::lang::tr;
 use std::sync::Mutex;
 
 use gryt_core::member_facts::{RoleSummary, BAN_DURATIONS};
@@ -37,7 +38,7 @@ pub fn handle(commands: &UnboundedSender<Command>, state: &Mutex<ServerState>, c
             if can_view_storage(&state.lock().expect("state")) {
                 send(Command::StorageOverview)
             } else {
-                Some(json!({ "type": "storage_error", "message": "Manage server permission required." }))
+                Some(json!({ "type": "storage_error", "message": tr("Manage server permission required.") }))
             }
         }
         ("server_setting", _) => match crate::settings_form::save(&mut state.lock().expect("state"), command["key"].as_str().unwrap_or_default(), &command["value"]) {
@@ -46,13 +47,13 @@ pub fn handle(commands: &UnboundedSender<Command>, state: &Mutex<ServerState>, c
             Err(message) => Some(json!({ "type": "chat_error", "message": message })),
         },
         ("settings_page", _) if command["value"] == "folders" => Some(crate::folders::view(&state.lock().expect("state"))),
-        (kind, _) if crate::folders::COMMANDS.contains(&kind) => crate::folders::change(&state.lock().expect("state"), command).map_or_else(|| Some(json!({ "type": "chat_error", "message": "That folder couldn\u{2019}t be changed. Your role may not allow it." })), send),
+        (kind, _) if crate::folders::COMMANDS.contains(&kind) => crate::folders::change(&state.lock().expect("state"), command).map_or_else(|| Some(json!({ "type": "chat_error", "message": tr("That folder couldn\u{2019}t be changed. Your role may not allow it.") })), send),
         ("settings_page", _) => crate::moderation_pages::load(command["value"].as_str().unwrap_or_default()).map_or_else(|| refuse("a page"), send),
-        ("bot_create", _) if field("value").trim().is_empty() => Some(json!({ "type": "chat_error", "message": gryt_core::bots::NAME_LABEL })),
+        ("bot_create", _) if field("value").trim().is_empty() => Some(json!({ "type": "chat_error", "message": tr(gryt_core::bots::NAME_LABEL) })),
         ("bot_tick" | "bot_token_seen", _) => crate::moderation_pages::tick(&mut state.lock().expect("state"), command),
         ("report_resolve" | "user_report_resolve" | "join_request_decide" | "bot_policy" | "bot_create" | "bot_approve" | "bot_decline" | "bot_revoke", _) => match crate::moderation_pages::decide(&state.lock().expect("state"), command) {
             Some(c) => send(c),
-            None => Some(json!({ "type": "chat_error", "message": "Somebody has already answered that one." })),
+            None => Some(json!({ "type": "chat_error", "message": tr("Somebody has already answered that one.") })),
         },
         ("server_settings", _) => send(Command::GetServerSettings),
         ("invites", _) => {
@@ -149,7 +150,7 @@ pub fn invites(st: &ServerState, host: &str) -> Value {
         .iter()
         .map(|i| json!({ "code": i.code, "line": inv::uses_line(i, stamp_ms(i.expires_at.as_ref()), now), "note": i.note, "revoked": i.revoked, "link": inv::invite_link(host, Some(&i.code)) }))
         .collect();
-    let intro = if st.overview.join == JoinPolicy::Open { inv::INTRO_OPEN } else { inv::INTRO_INVITE_ONLY };
+    let intro = if st.overview.join == JoinPolicy::Open { tr(inv::INTRO_OPEN) } else { tr(inv::INTRO_INVITE_ONLY) };
     let roles: Vec<Value> = st.invite_roles.iter().map(|(id, name)| json!({ "id": id, "name": name })).collect();
     json!({ "type": "invites", "intro": intro, "invites": invites, "roles": roles })
 }

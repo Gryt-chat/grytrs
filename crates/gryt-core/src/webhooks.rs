@@ -1,3 +1,4 @@
+use crate::lang::{Msg, msg, tr};
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, Default, Deserialize, Serialize, PartialEq, Eq)]
@@ -30,10 +31,10 @@ pub fn create_target<'a>(text_channel_ids: &[&'a str]) -> Option<&'a str> {
     text_channel_ids.first().copied()
 }
 
-pub const NEW_NAME: &str = "New Webhook";
+pub const NEW_NAME: Msg = msg("New Webhook");
 
 pub fn create_body(channel_id: &str) -> String {
-    serde_json::json!({ "channel_id": channel_id, "display_name": NEW_NAME }).to_string()
+    serde_json::json!({ "channel_id": channel_id, "display_name": tr(NEW_NAME) }).to_string()
 }
 
 pub fn url(webhook: &Webhook, http_base: &str) -> String {
@@ -69,7 +70,7 @@ pub fn fallback_letter(name: &str) -> String {
 
 // Uploads a picture for a webhook and gives back its id, or what to say when it didn't work.
 pub async fn upload_avatar(base: &str, token: &str, name: &str, mime: &str, bytes: &[u8]) -> Result<String, String> {
-    let failed = || AVATAR_FAILED.to_string();
+    let failed = || tr(AVATAR_FAILED).to_string();
     if !AVATAR_TYPES.contains(&mime) {
         return Err(failed());
     }
@@ -78,7 +79,7 @@ pub async fn upload_avatar(base: &str, token: &str, name: &str, mime: &str, byte
     let body = crate::http::Body { content_type: &format!("multipart/form-data; boundary={boundary}"), bytes: &form };
     let r = crate::http::send("POST", &format!("{base}/api/uploads/webhook-avatar"), 64 * 1024, Some(token), Some(&body)).await.map_err(|_| failed())?;
     if r.status == 404 {
-        return Err(AVATAR_NEEDS_UPDATE.to_string());
+        return Err(tr(AVATAR_NEEDS_UPDATE).to_string());
     }
     let data: serde_json::Value = serde_json::from_slice(&r.body).unwrap_or_default();
     match data["fileId"].as_str() {
@@ -117,38 +118,38 @@ pub fn lines(text_channels: usize, loading: bool, webhooks: usize) -> Vec<Line> 
 impl Line {
     pub fn text(self) -> &'static str {
         match self {
-            Line::NoTextChannels => NO_TEXT_CHANNELS,
+            Line::NoTextChannels => tr(NO_TEXT_CHANNELS),
             Line::Loading => LOADING,
-            Line::NoWebhooks => NO_WEBHOOKS,
+            Line::NoWebhooks => tr(NO_WEBHOOKS),
         }
     }
 }
 
-pub const INTRO: &str = "Webhooks let external services post messages into your channels. Each webhook gets a unique URL that can be used to send messages.";
-pub const HEADING: &str = "Webhooks";
-pub const CREATE: &str = "Create webhook";
-pub const NO_TEXT_CHANNELS: &str = "No text channels available. Create a text channel first.";
+pub const INTRO: Msg = msg("Webhooks let external services post messages into your channels. Each webhook gets a unique URL that can be used to send messages.");
+pub const HEADING: Msg = msg("Webhooks");
+pub const CREATE: Msg = msg("Create webhook");
+pub const NO_TEXT_CHANNELS: Msg = msg("No text channels available. Create a text channel first.");
 pub const LOADING: &str = "Loading...";
-pub const NO_WEBHOOKS: &str = "No webhooks yet.";
-pub const NAME: &str = "Name";
-pub const NAME_PLACEHOLDER: &str = "Webhook name";
-pub const CHANNEL: &str = "Channel";
-pub const CHANNEL_PLACEHOLDER: &str = "Select channel";
-pub const AVATAR_TIP: &str = "Click to change avatar";
-pub const COPY_TIP: &str = "Copy webhook URL";
-pub const DELETE_TIP: &str = "Delete webhook";
+pub const NO_WEBHOOKS: Msg = msg("No webhooks yet.");
+pub const NAME: Msg = msg("Name");
+pub const NAME_PLACEHOLDER: Msg = msg("Webhook name");
+pub const CHANNEL: Msg = msg("Channel");
+pub const CHANNEL_PLACEHOLDER: Msg = msg("Select channel");
+pub const AVATAR_TIP: Msg = msg("Click to change avatar");
+pub const COPY_TIP: Msg = msg("Copy webhook URL");
+pub const DELETE_TIP: Msg = msg("Delete webhook");
 
-pub const CREATED: &str = "Webhook created";
-pub const CREATE_FAILED: &str = "Failed to create webhook";
-pub const DELETED: &str = "Webhook deleted";
-pub const DELETE_FAILED: &str = "Failed to delete webhook";
-pub const LOAD_FAILED: &str = "Failed to load webhooks";
-pub const SAVE_FAILED: &str = "Failed to save webhook";
-pub const AVATAR_UPDATED: &str = "Avatar updated";
-pub const AVATAR_FAILED: &str = "Failed to upload avatar";
-pub const AVATAR_NEEDS_UPDATE: &str = "This server needs an update before you can change a webhook's avatar.";
-pub const COPIED: &str = "Webhook URL copied";
-pub const COPY_FAILED: &str = "Failed to copy";
+pub const CREATED: Msg = msg("Webhook created");
+pub const CREATE_FAILED: Msg = msg("Failed to create webhook");
+pub const DELETED: Msg = msg("Webhook deleted");
+pub const DELETE_FAILED: Msg = msg("Failed to delete webhook");
+pub const LOAD_FAILED: Msg = msg("Failed to load webhooks");
+pub const SAVE_FAILED: Msg = msg("Failed to save webhook");
+pub const AVATAR_UPDATED: Msg = msg("Avatar updated");
+pub const AVATAR_FAILED: Msg = msg("Failed to upload avatar");
+pub const AVATAR_NEEDS_UPDATE: Msg = msg("This server needs an update before you can change a webhook's avatar.");
+pub const COPIED: Msg = msg("Webhook URL copied");
+pub const COPY_FAILED: Msg = msg("Failed to copy");
 
 #[cfg(test)]
 mod tests {
@@ -184,7 +185,7 @@ mod tests {
     fn the_create_body_is_the_channel_and_a_placeholder_name() {
         let body: serde_json::Value = serde_json::from_str(&create_body("c-1")).expect("json");
         assert_eq!(body["channel_id"], "c-1");
-        assert_eq!(body["display_name"], NEW_NAME);
+        assert_eq!(body["display_name"], tr(NEW_NAME));
     }
 
     #[test]

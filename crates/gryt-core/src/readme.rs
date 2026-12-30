@@ -1,3 +1,4 @@
+use crate::lang::tr;
 use std::collections::BTreeMap;
 
 use serde::Deserialize;
@@ -62,7 +63,7 @@ pub const PAGE_SWITCHES: [(&str, &str); 4] = [("pic", "Banner"), ("toc", "Conten
 
 // What every page follows unless it chose for itself.
 pub fn channel_switches() -> impl Iterator<Item = (&'static str, &'static str)> {
-    [("front", "Front page"), ("cover", "Banner on the front page")].into_iter().chain(PAGE_SWITCHES.map(|(k, l)| (k, if k == "pic" { "Banner on pages" } else { l })))
+    [("front", tr("Front page")), ("cover", tr("Banner on the front page"))].into_iter().chain(PAGE_SWITCHES.map(|(k, l)| (k, if k == "pic" { tr("Banner on pages") } else { l })))
 }
 
 impl Book {

@@ -25,6 +25,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import org.json.JSONObject
 import chat.gryt.core.GrytSession
+import chat.gryt.core.trf
 import java.util.UUID
 
 internal class Editor(val value: TextFieldValue, val change: (TextFieldValue) -> Unit)
@@ -124,7 +125,7 @@ internal fun EditorTools(field: Editor, connection: ServerConnection, channel: S
     if (picks.isEmpty()) return
     Row(Modifier.horizontalScroll(rememberScrollState())) {
         for ((name, insert) in picks) {
-            Txt(if (confirming == insert) "Tap again to mention $name" else name, colors.accentText, 14.sp, Modifier.clickable(role = Role.Button) {
+            Txt(if (confirming == insert) trf("Tap again to mention {name}", "name" to name) else name, colors.accentText, 14.sp, Modifier.clickable(role = Role.Button) {
                 if (insert in listOf("[@everyone](mention:everyone) ", "[@here](mention:here) ") && confirming != insert) {
                     confirming = insert
                 } else {

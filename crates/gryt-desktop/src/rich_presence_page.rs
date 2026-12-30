@@ -1,3 +1,4 @@
+use gryt_core::lang::tr;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, AtomicI64, Ordering};
 
@@ -100,24 +101,24 @@ fn app_row(c: &Client, i: usize, app: &SeenApp, hidden: &[SeenApp], names: &std:
         row = row.child(muted(copy::HIDDEN));
     }
     if editing {
-        row = row.child(div().w(px(160.0)).child(c.rp_name.clone())).child(small_button(("rp-name-save", i), "Save", ui::Tone::Primary, cx, save_naming));
+        row = row.child(div().w(px(160.0)).child(c.rp_name.clone())).child(small_button(("rp-name-save", i), tr("Save"), ui::Tone::Primary, cx, save_naming));
     } else if can_name {
         let (id, current) = (app.id.clone(), own.clone().unwrap_or_default());
-        row = row.child(small_button(("rp-name", i), if own.is_some() { copy::RENAME } else { copy::NAME_IT }, ui::Tone::Neutral, cx, move |c, cx| start_naming(c, &id, &current, cx)));
+        row = row.child(small_button(("rp-name", i), if own.is_some() { tr(copy::RENAME) } else { tr(copy::NAME_IT) }, ui::Tone::Neutral, cx, move |c, cx| start_naming(c, &id, &current, cx)));
         if let Some(name) = own {
             let id = app.id.clone();
-            row = row.child(small_button(("rp-suggest", i), copy::SUGGEST, ui::Tone::Neutral, cx, move |_, cx| cx.open_url(&copy::suggest_url(&id, &name))));
+            row = row.child(small_button(("rp-suggest", i), tr(copy::SUGGEST), ui::Tone::Neutral, cx, move |_, cx| cx.open_url(&copy::suggest_url(&id, &name))));
         }
     }
     let (app, all) = (app.clone(), hidden.to_vec());
-    row.child(small_button(("rp-hide", i), if is_hidden { copy::SHOW } else { copy::HIDE }, ui::Tone::Neutral, cx, move |_, _| toggle_hidden(&app, &all))).into_any_element()
+    row.child(small_button(("rp-hide", i), if is_hidden { tr(copy::SHOW) } else { tr(copy::HIDE) }, ui::Tone::Neutral, cx, move |_, _| toggle_hidden(&app, &all))).into_any_element()
 }
 
 fn log_view(cx: &mut Context<Client>) -> AnyElement {
     let (log, _) = rp::log_and_seen();
     let open = LOG_OPEN.load(Ordering::Relaxed);
     let body = if log.is_empty() {
-        muted(copy::LOG_EMPTY).into_any_element()
+        muted(tr(copy::LOG_EMPTY)).into_any_element()
     } else {
         crate::ui::with_bar("rp-log", div()
             .id("rp-log")
@@ -152,7 +153,7 @@ fn log_view(cx: &mut Context<Client>) -> AnyElement {
                 .line_height(px(16.0))
                 .text_color(rgb(t::MUTED))
                 .child(icons::icon(if open { icons::CARET_DOWN_FILL } else { icons::CARET_RIGHT_FILL }, 10.0, t::MUTED))
-                .child(copy::RECEIVES)
+                .child(tr(copy::RECEIVES))
                 .on_release(cx.listener(|_, _, _, cx| {
                     LOG_OPEN.fetch_xor(true, Ordering::Relaxed);
                     cx.notify();
@@ -177,10 +178,10 @@ fn detection(cx: &mut Context<Client>) -> AnyElement {
         .py_2()
         .rounded(px(t::radius_md()))
         .bg(rgb(t::NEUTRAL_3))
-        .child(heading(copy::DETECT_TITLE, true))
-        .child(muted(copy::DETECT_TEXT))
-        .child(disclosure("rp-detect-how", gryt_core::watched_programs::HOW_IT_WORKS, &DETECT_HOW_OPEN, vec![copy::DETECT_HOW_1, copy::DETECT_HOW_2], cx))
-        .child(div().flex().items_center().gap_2().mt_1().child(small_button("rp-detect", if on { copy::TURN_OFF } else { copy::TURN_ON }, if on { ui::Tone::Neutral } else { ui::Tone::Primary }, cx, move |_, _| game_detect::set_enabled(!on))))
+        .child(heading(tr(copy::DETECT_TITLE), true))
+        .child(muted(tr(copy::DETECT_TEXT)))
+        .child(disclosure("rp-detect-how", gryt_core::watched_programs::HOW_IT_WORKS, &DETECT_HOW_OPEN, vec![tr(copy::DETECT_HOW_1), tr(copy::DETECT_HOW_2)], cx))
+        .child(div().flex().items_center().gap_2().mt_1().child(small_button("rp-detect", if on { tr(copy::TURN_OFF) } else { tr(copy::TURN_ON) }, if on { ui::Tone::Neutral } else { ui::Tone::Primary }, cx, move |_, _| game_detect::set_enabled(!on))))
         .children((!rows.is_empty()).then(|| {
             div().flex().flex_col().gap_1().mt_1().children(rows.into_iter().enumerate().map(|(i, (id, name, shown))| {
                 let (a, b, label) = (id.clone(), id.clone(), name.unwrap_or_else(|| copy::unknown_app(&id)));
@@ -199,8 +200,8 @@ fn detection(cx: &mut Context<Client>) -> AnyElement {
                     .child(icon)
                     .child(div().flex_1().min_w_0().truncate().text_size(px(t::TEXT_SM)).line_height(px(20.0)).child(label))
                     .child(muted(if shown { copy::SHOWN } else { copy::NEVER_SHOWN }))
-                    .child(small_button(("rp-answer", i), if shown { copy::DONT_SHOW } else { copy::SHOW }, ui::Tone::Neutral, cx, move |_, _| game_detect::answer(&a, Some(if shown { "hide" } else { "show" }))))
-                    .child(small_button(("rp-forget", i), copy::REMOVE, ui::Tone::Neutral, cx, move |_, _| game_detect::answer(&b, None)))
+                    .child(small_button(("rp-answer", i), if shown { tr(copy::DONT_SHOW) } else { tr(copy::SHOW) }, ui::Tone::Neutral, cx, move |_, _| game_detect::answer(&a, Some(if shown { "hide" } else { "show" }))))
+                    .child(small_button(("rp-forget", i), tr(copy::REMOVE), ui::Tone::Neutral, cx, move |_, _| game_detect::answer(&b, None)))
             }))
         }))
         .into_any_element()
@@ -217,8 +218,8 @@ fn helper_box(cx: &mut Context<Client>) -> AnyElement {
         .py_2()
         .rounded(px(t::radius_md()))
         .bg(rgb(t::NEUTRAL_3))
-        .child(heading(copy::HELPER_TITLE, true))
-        .child(disclosure("rp-helper-how", "How it works", &HELPER_HOW_OPEN, vec![copy::HELPER_ABOUT, copy::HELPER_COST], cx))
+        .child(heading(tr(copy::HELPER_TITLE), true))
+        .child(disclosure("rp-helper-how", tr("How it works"), &HELPER_HOW_OPEN, vec![tr(copy::HELPER_ABOUT), tr(copy::HELPER_COST)], cx))
         .children(line.map(|(text, warn)| div().text_size(px(t::TEXT_XS)).line_height(px(16.0)).text_color(rgb(if warn { t::WARNING_11 } else { t::MUTED })).child(ui::lift(text))))
         .child(
             div()
@@ -226,8 +227,8 @@ fn helper_box(cx: &mut Context<Client>) -> AnyElement {
                 .items_center()
                 .gap_2()
                 .mt_1()
-                .child(small_button("rp-helper", if enabled { copy::HELPER_TURN_OFF } else { copy::HELPER_TURN_ON }, if enabled { ui::Tone::Neutral } else { ui::Tone::Primary }, cx, move |_, _| rp::turn_helper(!enabled)))
-                .children(enabled.then(|| muted(copy::HELPER_OFF_NOTE))),
+                .child(small_button("rp-helper", if enabled { tr(copy::HELPER_TURN_OFF) } else { tr(copy::HELPER_TURN_ON) }, if enabled { ui::Tone::Neutral } else { ui::Tone::Primary }, cx, move |_, _| rp::turn_helper(!enabled)))
+                .children(enabled.then(|| muted(tr(copy::HELPER_OFF_NOTE)))),
         )
         .into_any_element()
 }
@@ -239,10 +240,10 @@ pub fn section(c: &Client, cx: &mut Context<Client>) -> Option<AnyElement> {
                 .flex()
                 .flex_col()
                 .gap_2()
-                .child(heading(copy::TITLE, false))
-                .child(muted(copy::ASK))
-                .child(disclosure("rp-how", gryt_core::watched_programs::HOW_IT_WORKS, &HOW_OPEN, vec![copy::HOW_1, copy::HOW_2], cx))
-                .child(div().flex().items_center().gap_2().mt_1().child(small_button("rp-on", copy::TURN_ON, ui::Tone::Primary, cx, |_, _| rp::set_consent(true))))
+                .child(heading(tr(copy::TITLE), false))
+                .child(muted(tr(copy::ASK)))
+                .child(disclosure("rp-how", gryt_core::watched_programs::HOW_IT_WORKS, &HOW_OPEN, vec![tr(copy::HOW_1), tr(copy::HOW_2)], cx))
+                .child(div().flex().items_center().gap_2().mt_1().child(small_button("rp-on", tr(copy::TURN_ON), ui::Tone::Primary, cx, |_, _| rp::set_consent(true))))
                 .into_any_element(),
         );
     }
@@ -258,7 +259,7 @@ pub fn section(c: &Client, cx: &mut Context<Client>) -> Option<AnyElement> {
             .flex()
             .flex_col()
             .gap_2()
-            .child(heading(copy::TITLE, false))
+            .child(heading(tr(copy::TITLE), false))
             .children((!line.text.is_empty()).then(|| {
                 let mut d = div().flex().flex_col().gap_1().rounded(px(t::radius_md())).px_2().py_1();
                 if line.warn {
@@ -272,11 +273,11 @@ pub fn section(c: &Client, cx: &mut Context<Client>) -> Option<AnyElement> {
                             .items_center()
                             .gap_2()
                             .mt_1()
-                            .child(small_button("rp-helper-hint", copy::HELPER_TURN_ON, ui::Tone::Primary, cx, |_, _| rp::turn_helper(true)))
-                            .child(div().text_size(px(t::TEXT_XS)).line_height(px(16.0)).child(ui::lift(copy::HELPER_WARNING_HINT)))
+                            .child(small_button("rp-helper-hint", tr(copy::HELPER_TURN_ON), ui::Tone::Primary, cx, |_, _| rp::turn_helper(true)))
+                            .child(div().text_size(px(t::TEXT_XS)).line_height(px(16.0)).child(ui::lift(tr(copy::HELPER_WARNING_HINT))))
                     }))
             }))
-            .children(current.map(|card| muted(format!("{} {}{}", copy::SHOWING_NOW, card.name, card.details.as_deref().map(|d| format!(", {d}")).unwrap_or_default()))))
+            .children(current.map(|card| muted(format!("{} {}{}", tr(copy::SHOWING_NOW), card.name, card.details.as_deref().map(|d| format!(", {d}")).unwrap_or_default()))))
             .children((!apps.is_empty()).then(|| div().flex().flex_col().gap_1().children(apps.iter().enumerate().map(|(i, app)| app_row(c, i, app, &hidden, &names, cx)))))
             .child(log_view(cx))
             .child(detection(cx))
@@ -287,8 +288,8 @@ pub fn section(c: &Client, cx: &mut Context<Client>) -> Option<AnyElement> {
                     .items_center()
                     .gap_2()
                     .mt_2()
-                    .child(small_button("rp-off", copy::TURN_OFF, ui::Tone::Neutral, cx, |_, _| rp::set_consent(false)))
-                    .child(muted(copy::TURN_OFF_TEXT)),
+                    .child(small_button("rp-off", tr(copy::TURN_OFF), ui::Tone::Neutral, cx, |_, _| rp::set_consent(false)))
+                    .child(muted(tr(copy::TURN_OFF_TEXT))),
             )
             .into_any_element(),
     )

@@ -655,7 +655,7 @@ fn failed_picture(id: impl Into<gpui::ElementId>, url: &str, (w, h): (f32, f32),
     div()
         .id(id)
         .role(gpui::Role::Button)
-        .aria_label("Image didn\u{2019}t load. Try again")
+        .aria_label(tr("Image didn\u{2019}t load. Try again"))
         .flex()
         .flex_none()
         .flex_col()
@@ -671,8 +671,8 @@ fn failed_picture(id: impl Into<gpui::ElementId>, url: &str, (w, h): (f32, f32),
         .cursor_pointer()
         .hover(|d| d.bg(rgb(t::NEUTRAL_3)))
         .child(icons::icon(icons::IMAGE_FILL, 20.0, t::NEUTRAL_9))
-        .child(div().text_size(px(t::TEXT_XS)).text_color(rgb(t::MUTED)).child("Image didn\u{2019}t load"))
-        .child(div().text_size(px(t::TEXT_XS)).text_color(rgb(t::ACCENT_11)).child("Try again"))
+        .child(div().text_size(px(t::TEXT_XS)).text_color(rgb(t::MUTED)).child(tr("Image didn\u{2019}t load")))
+        .child(div().text_size(px(t::TEXT_XS)).text_color(rgb(t::ACCENT_11)).child(tr("Try again")))
         .on_release(cx.listener(move |_, _, _, cx| {
             images::cache().retry(&url);
             cx.notify();
@@ -1013,7 +1013,7 @@ fn deleted(f: &gryt_core::protocol::Attachment) -> AnyElement {
             .gap(px(6.0))
             .size(px(square()))
             .child(icons::icon(icons::IMAGE_FILL, 20.0, t::NEUTRAL_9))
-            .child(div().text_size(px(t::TEXT_XS)).text_color(rgb(t::MUTED)).child("Image deleted"))
+            .child(div().text_size(px(t::TEXT_XS)).text_color(rgb(t::MUTED)).child(tr("Image deleted")))
             .into_any_element();
     }
     shell
@@ -1029,7 +1029,7 @@ fn deleted(f: &gryt_core::protocol::Attachment) -> AnyElement {
                 .text_size(px(13.0))
                 .text_color(rgb(t::MUTED))
                 .children(name.map(|n| div().truncate().line_through().child(n.to_string())))
-                .child(if name.is_some() { "\u{a0}\u{b7} Deleted" } else { "File deleted" }),
+                .child(if name.is_some() { tr("\u{a0}\u{b7} Deleted") } else { tr("File deleted") }),
         )
         .into_any_element()
 }
@@ -1058,7 +1058,7 @@ fn reply_preview(
     max: usize,
 ) -> String {
     let Some(q) = quoted else {
-        return "Original message".to_string();
+        return tr("Original message").to_string();
     };
     let name = |id: &str, host: Option<&str>| {
         host.is_none()
@@ -1080,7 +1080,7 @@ fn reply_preview(
         .filter_map(|f| f.original_name.clone())
         .collect();
     if names.is_empty() {
-        "Attachment".to_string()
+        tr("Attachment").to_string()
     } else {
         names.join(", ")
     }
@@ -1202,7 +1202,7 @@ fn failed_line(m: &Message) -> gpui::Div {
         .mt(px(2.0))
         .text_size(px(t::TEXT_XS))
         .text_color(rgb(t::DANGER_12))
-        .child(m.failure.clone().unwrap_or_else(|| gryt_core::chat_view::FAILED_LINE.into()))
+        .child(m.failure.clone().unwrap_or_else(|| tr(gryt_core::chat_view::FAILED_LINE).into()))
 }
 
 fn reaction_pills(m: &Message, view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
@@ -1371,7 +1371,7 @@ impl gpui::Render for ReactionCard {
                             .child(crate::ui::avatar_for(name, worn.as_deref(), picture.clone(), 20.0).flex_none().text_size(px(9.0)))
                             .child(div().min_w(px(0.0)).overflow_hidden().text_ellipsis().whitespace_nowrap().text_size(px(t::TEXT_SM)).text_color(rgb(t::TEXT)).child(name.clone()))
                     }))
-                    .when(more > 0, |d| d.child(div().text_size(px(t::TEXT_XS)).text_color(rgb(t::MUTED)).child(format!("and {more} more")))),
+                    .when(more > 0, |d| d.child(div().text_size(px(t::TEXT_XS)).text_color(rgb(t::MUTED)).child(trf!("and {more} more", more)))),
             )
     }
 }
@@ -1864,7 +1864,7 @@ pub(crate) fn poll_card(
                 .mt(px(-6.0))
                 .text_size(px(13.0))
                 .text_color(rgb(t::NEUTRAL_11))
-                .child(if poll.multi { "Pick one or more" } else { "Pick one" }),
+                .child(if poll.multi { tr("Pick one or more") } else { tr("Pick one") }),
         );
     }
 
@@ -1986,7 +1986,7 @@ pub(crate) fn poll_card(
         if poll.voter_count == 1 { "" } else { "s" }
     );
     let mut line = if ended {
-        format!("Final results \u{b7} {votes}")
+        trf!("Final results \u{b7} {votes}", votes)
     } else {
         match polls::ends_in_text(poll.ends_at.as_deref(), now) {
             Some(ends) => format!("{votes} \u{b7} {ends}"),
@@ -1994,7 +1994,7 @@ pub(crate) fn poll_card(
         }
     };
     if poll.anonymous {
-        line.push_str(" \u{b7} anonymous");
+        line.push_str(tr(" \u{b7} anonymous"));
     }
 
     let mut foot = div()
@@ -2014,7 +2014,7 @@ pub(crate) fn poll_card(
                 .text_color(rgb(t::ACCENT_11))
                 .cursor_pointer()
                 .hover(|d| d.underline())
-                .child("Take back vote")
+                .child(tr("Take back vote"))
                 .on_release(
                     cx.listener(move |this, _, _, cx| {
                         this.vote(&conversation, &message, Vec::new());
@@ -2671,12 +2671,12 @@ fn file_items(view: &Shared, file: &str, picture: bool, cx: &mut Context<Client>
         items.push(menu_item(
             "menu-copy-image",
             icons::IMAGE_FILL,
-            "Copy Image".into(),
+            tr("Copy Image").into(),
             t::TEXT,
             move |this, _, cx| {
                 let why = match images::cache().get(&from) {
-                    None => "The image hasn\u{2019}t loaded yet.",
-                    Some(image) if crate::picture_copy::copy(&image, cx).is_none() => "Couldn\u{2019}t copy the image.",
+                    None => tr("The image hasn\u{2019}t loaded yet."),
+                    Some(image) if crate::picture_copy::copy(&image, cx).is_none() => tr("Couldn\u{2019}t copy the image."),
                     Some(_) => return,
                 };
                 crate::toasts::push(&mut this.shared.lock().expect("ui state"), crate::toasts::line("copy-image", why, crate::toasts::Tone::Bad, crate::now_ms()));
@@ -2685,19 +2685,19 @@ fn file_items(view: &Shared, file: &str, picture: bool, cx: &mut Context<Client>
         ));
     }
     let (save, name) = (file.to_string(), crate::sealed_files::name_of(view, file));
-    items.push(menu_item("menu-save", icons::DOWNLOAD_SIMPLE_FILL, "Save As".into(), t::TEXT, move |this, _, cx| crate::sealed_files::save_as(this, &save, &name, cx), cx));
+    items.push(menu_item("menu-save", icons::DOWNLOAD_SIMPLE_FILL, tr("Save As").into(), t::TEXT, move |this, _, cx| crate::sealed_files::save_as(this, &save, &name, cx), cx));
     if !local && !url.starts_with(crate::sealed_files::PREFIX) {
         let copy = url.clone();
         items.push(menu_item(
             "menu-copy-link",
             icons::COPY_FILL,
-            "Copy Link".into(),
+            tr("Copy Link").into(),
             t::TEXT,
             move |_, _, cx| cx.write_to_clipboard(gpui::ClipboardItem::new_string(copy.clone())),
             cx,
         ));
         items.push(menu_rule());
-        items.push(menu_item("menu-open", icons::ARROW_SQUARE_OUT_FILL, "Open in Browser".into(), t::TEXT, move |_, _, cx| cx.open_url(&url), cx));
+        items.push(menu_item("menu-open", icons::ARROW_SQUARE_OUT_FILL, tr("Open in Browser").into(), t::TEXT, move |_, _, cx| cx.open_url(&url), cx));
     }
     items
 }
@@ -2708,7 +2708,7 @@ fn report_item(view: &Shared, m: &crate::Message, cx: &mut Context<Client>) -> O
     // The server has no copy of an MLS row, so it takes the reporter's, and only when server:info says so.
     let reportable = !mls_row || (view.mls_reports && !mine && !m.waiting && !m.failed);
     let id = m.message_id.clone();
-    (reportable && view.may_here("report_messages")).then(|| menu_item("menu-report", icons::FLAG_FILL, "Report".into(), t::TEXT, move |this, _, _| this.report_message(&id), cx))
+    (reportable && view.may_here("report_messages")).then(|| menu_item("menu-report", icons::FLAG_FILL, tr("Report").into(), t::TEXT, move |this, _, _| this.report_message(&id), cx))
 }
 
 pub fn lightbox_menu(view: &Shared, file: &str, picture: bool, at: gpui::Point<gpui::Pixels>, cx: &mut Context<Client>) -> AnyElement {
@@ -2764,7 +2764,7 @@ pub fn context_menu(view: &Shared, search: &gpui::Entity<crate::composer::Compos
 
     if menu.go_to {
         let go = id.clone();
-        items.push(menu_item("menu-go-to", icons::ARROW_RIGHT_BOLD, gryt_core::storage::GO_TO.into(), t::TEXT, move |this, _, _| this.jump_to_message(&go), cx));
+        items.push(menu_item("menu-go-to", icons::ARROW_RIGHT_BOLD, tr(gryt_core::storage::GO_TO).into(), t::TEXT, move |this, _, _| this.jump_to_message(&go), cx));
         items.push(menu_rule());
     }
     if let Some(file) = menu.file.as_deref() {
@@ -2779,7 +2779,7 @@ pub fn context_menu(view: &Shared, search: &gpui::Entity<crate::composer::Compos
         items.push(menu_item(
             "menu-copy-selection",
             icons::COPY_FILL,
-            "Copy".into(),
+            tr("Copy").into(),
             t::TEXT,
             move |_, _, cx| cx.write_to_clipboard(gpui::ClipboardItem::new_string(selected.clone())),
             cx,
@@ -2789,7 +2789,7 @@ pub fn context_menu(view: &Shared, search: &gpui::Entity<crate::composer::Compos
         items.push(menu_item(
             "menu-copy",
             icons::COPY_FILL,
-            "Copy Message".into(),
+            tr("Copy Message").into(),
             t::TEXT,
             move |_, _, cx| cx.write_to_clipboard(gpui::ClipboardItem::new_string(body.clone())),
             cx,
@@ -2799,7 +2799,7 @@ pub fn context_menu(view: &Shared, search: &gpui::Entity<crate::composer::Compos
     items.push(menu_item(
         "menu-reply",
         icons::ARROW_BEND_UP_LEFT_FILL,
-        "Reply".into(),
+        tr("Reply").into(),
         t::TEXT,
         move |this, window, cx| this.reply_from(chain, &reply_id, window, cx),
         cx,
@@ -2819,7 +2819,7 @@ pub fn context_menu(view: &Shared, search: &gpui::Entity<crate::composer::Compos
         items.push(menu_item(
             "menu-pin",
             if pinned { icons::PUSH_PIN_SLASH_FILL } else { icons::PUSH_PIN_FILL },
-            if pinned { "Unpin Message".into() } else { "Pin Message".into() },
+            if pinned { tr("Unpin Message").into() } else { tr("Pin Message").into() },
             t::TEXT,
             move |this, _, _| this.pin(&pin_id, !pinned),
             cx,
@@ -2829,7 +2829,7 @@ pub fn context_menu(view: &Shared, search: &gpui::Entity<crate::composer::Compos
         items.push(menu_item(
             "menu-edit",
             icons::PENCIL_SIMPLE_FILL,
-            "Edit Message".into(),
+            tr("Edit Message").into(),
             t::TEXT,
             move |this, window, cx| this.start_edit(&edit_id, window, cx),
             cx,
@@ -2840,7 +2840,7 @@ pub fn context_menu(view: &Shared, search: &gpui::Entity<crate::composer::Compos
         items.push(menu_item(
             "menu-delete",
             icons::TRASH_SIMPLE_FILL,
-            "Delete Message".into(),
+            tr("Delete Message").into(),
             t::DANGER_11,
             move |this, _, _| this.request_delete(&delete_id),
             cx,
@@ -2984,9 +2984,9 @@ fn fold_toggle(ix: usize, hidden: usize, open: bool, cx: &mut Context<Client>) -
         .font_weight(gpui::FontWeight::MEDIUM)
         .text_color(rgb(t::NEUTRAL_11))
         .map(|d| if open {
-            d.child("Show less")
+            d.child(tr("Show less"))
         } else {
-            d.child("Show")
+            d.child(tr("Show"))
                 .child(div().text_color(rgb(t::NEUTRAL_12)).child(hidden.to_string()))
                 .child(if hidden == 1 { "more line" } else { "more lines" })
         })
@@ -3007,7 +3007,7 @@ fn fold_toggle(ix: usize, hidden: usize, open: bool, cx: &mut Context<Client>) -
 pub fn name_tag(tag: &str, em: f32) -> AnyElement {
     div()
         .id("name-tag")
-        .tooltip(crate::ui::tip(gryt_core::name_tags::TAG_TIP))
+        .tooltip(crate::ui::tip(tr(gryt_core::name_tags::TAG_TIP)))
         .flex_none()
         .font_family(t::font_ui_mono())
         .text_size(px(em * 0.85))
@@ -3023,8 +3023,8 @@ pub fn bot_tag(id: impl Into<gpui::ElementId>, ink: gpui::Rgba, small: bool) -> 
     let (y, x) = if small { (0.13, 0.3) } else { (0.16, 0.36) };
     div()
         .id(id)
-        .aria_label("This account is a bot")
-        .tooltip(crate::ui::tip("A bot. Its permissions were granted by a server admin."))
+        .aria_label(tr("This account is a bot"))
+        .tooltip(crate::ui::tip(tr("A bot. Its permissions were granted by a server admin.")))
         .flex()
         .flex_none()
         .items_center()
@@ -3039,7 +3039,7 @@ pub fn bot_tag(id: impl Into<gpui::ElementId>, ink: gpui::Rgba, small: bool) -> 
         .font_family(t::font_body_bold())
         .font_weight(gpui::FontWeight::BOLD)
         .text_color(ink)
-        .child("BOT")
+        .child(tr("BOT"))
         .into_any_element()
 }
 
@@ -3056,7 +3056,7 @@ fn webhook_tag() -> AnyElement {
         .font_family(t::font_body_semibold())
         .font_weight(gpui::FontWeight::SEMIBOLD)
         .text_color(rgb(t::ON_ACCENT))
-        .child("BOT")
+        .child(tr("BOT"))
         .into_any_element()
 }
 
@@ -3065,7 +3065,7 @@ fn loading_older_line() -> AnyElement {
         .flex()
         .justify_center()
         .py_2()
-        .child(div().text_size(px(t::TEXT_XS)).text_color(rgb(t::MUTED)).child("Loading older messages..."))
+        .child(div().text_size(px(t::TEXT_XS)).text_color(rgb(t::MUTED)).child(tr("Loading older messages...")))
         .into_any_element()
 }
 
@@ -3099,7 +3099,7 @@ pub fn row(
     if !after_marker {
         return row;
     }
-    div().flex().flex_col().w_full().child(labelled_divider("New", t::DANGER_8, t::DANGER)).child(row).into_any_element()
+    div().flex().flex_col().w_full().child(labelled_divider(tr("New"), t::DANGER_8, t::DANGER)).child(row).into_any_element()
 }
 
 pub fn row_of(
@@ -3138,9 +3138,9 @@ pub fn row_of(
         (Some(at), Some(before), Some(this)) => before < at && this >= at,
         _ => false,
     };
-    let encrypted = encrypted_here.then(|| note_divider(icons::SHIELD_CHECK_FILL, gryt_core::chat_view::ENCRYPTED_FROM));
+    let encrypted = encrypted_here.then(|| note_divider(icons::SHIELD_CHECK_FILL, tr(gryt_core::chat_view::ENCRYPTED_FROM)));
     let discord_ends = prev.is_some_and(|p| p.imported_from.is_some()) && m.imported_from.is_none();
-    let ends = discord_ends.then(|| note_divider(icons::ARCHIVE_FILL, gryt_core::chat_view::DISCORD_ENDS));
+    let ends = discord_ends.then(|| note_divider(icons::ARCHIVE_FILL, tr(gryt_core::chat_view::DISCORD_ENDS)));
     let row = row_inner(messages, ix, m, view, actions, cx);
     match (divider, encrypted, ends) {
         (None, None, None) => row,
@@ -3151,8 +3151,8 @@ pub fn row_of(
 fn unencrypted_dot(ix: usize, align_right: bool) -> AnyElement {
     div()
         .id(("not-encrypted", ix as u64))
-        .aria_label("Not encrypted")
-        .tooltip(crate::ui::tip(gryt_core::chat_view::NOT_ENCRYPTED_TIP))
+        .aria_label(tr("Not encrypted"))
+        .tooltip(crate::ui::tip(tr(gryt_core::chat_view::NOT_ENCRYPTED_TIP)))
         .absolute()
         .top_0()
         .bottom_0()
@@ -3368,7 +3368,7 @@ fn origin_tags(ix: usize, m: &Message) -> Vec<AnyElement> {
     let discord = m.imported_from.is_some().then(|| {
         div()
             .id(("discord-tag", ix))
-            .tooltip(crate::ui::tip(gryt_core::chat_view::DISCORD_TAG_TIP))
+            .tooltip(crate::ui::tip(tr(gryt_core::chat_view::DISCORD_TAG_TIP)))
             .px(px(6.0))
             .rounded_full()
             .border_1()
@@ -3383,10 +3383,10 @@ fn origin_tags(ix: usize, m: &Message) -> Vec<AnyElement> {
     let shared = m.shared_by.as_ref().map(|by| {
         div()
             .id(("shared-by", ix))
-            .tooltip(crate::ui::tip(format!("From {by}\u{2019}s copy of this conversation")))
+            .tooltip(crate::ui::tip(trf!("From {by}\u{2019}s copy of this conversation", by)))
             .text_size(px(10.0))
             .text_color(rgb(t::NEUTRAL_8))
-            .child(format!("shared by {by}"))
+            .child(trf!("shared by {by}", by))
             .into_any_element()
     });
     discord.into_iter().chain(shared).collect()
@@ -3563,7 +3563,7 @@ fn row_inner(
         ))
         .child({
             let on = id_reply.clone();
-            bar_button("reply", cx).aria_label("Reply")
+            bar_button("reply", cx).aria_label(tr("Reply"))
                 .child(icons::icon(
                     icons::ARROW_BEND_UP_LEFT_BOLD,
                     20.0,
@@ -3592,7 +3592,7 @@ fn row_inner(
     }
     let on = m.message_id.clone();
     toolbar = toolbar.child(
-        bar_button("more", cx).aria_label("More")
+        bar_button("more", cx).aria_label(tr("More"))
             .child(icons::icon(icons::DOTS_THREE_BOLD, 20.0, t::NEUTRAL_11))
             .on_mouse_down(
                 MouseButton::Left,
@@ -3702,7 +3702,7 @@ fn row_inner(
                     .text_size(px(10.0))
                     .text_color(rgb(t::NEUTRAL_9))
                     .child(icons::icon(icons::PUSH_PIN_FILL, 10.0, t::NEUTRAL_9))
-                    .child(crate::ui::lift("pinned")),
+                    .child(crate::ui::lift(tr("pinned"))),
             )
         })
         .when(edited && !first_in_group, |d| d.child(div().flex().child(edited_note(ix, &m))))
@@ -3727,7 +3727,7 @@ fn row_inner(
                 .children(attachment_elements(ix, &m, view, cx))
         }))
         .children(m.failed.then(|| failed_line(&m)))
-        .children(m.waiting.then(|| div().mt(px(2.0)).text_size(px(t::TEXT_XS)).text_color(rgb(t::NEUTRAL_9)).child(gryt_core::chat_view::WAITING_LINE)))
+        .children(m.waiting.then(|| div().mt(px(2.0)).text_size(px(t::TEXT_XS)).text_color(rgb(t::NEUTRAL_9)).child(tr(gryt_core::chat_view::WAITING_LINE))))
         .children(poll_card(ix, &m, poll_first, view, cx))
         .children(webhook_cards(ix, &m, actions, view, cx))
         .children(link_cards(ix, &m, mine, draws_text, false, view, cx).map(|cards| div().flex().flex_col().gap_1().py(px(2.0)).children(cards)))
@@ -3904,7 +3904,7 @@ fn jump_to_present(new_below: u64, window: bool, cx: &mut Context<Client>) -> Op
                                     .child(format!("{n} new"))
                             }))
                             .children((new_below > 0).then(|| div().text_color(rgb(t::NEUTRAL_9)).child("\u{b7}")))
-                            .child(div().child("Jump to present"))
+                            .child(div().child(tr("Jump to present")))
                             .child(icons::icon(icons::ARROW_DOWN_BOLD, 12.0, t::NEUTRAL_12)),
                     )
                     .on_release(
@@ -3931,19 +3931,19 @@ fn welcome(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
     let copy = dm.as_ref().and(view.dm_open.as_ref()).and_then(|id| Some((id.clone(), *view.dm_copy.get(id)?)));
     let (title, line, history) = match &dm {
         Some(peer) if copy.is_some() => (
-            format!("You and {peer}."),
-            if matches!(copy, Some((_, crate::mls_desktop::Copy::Asking))) { gryt_core::chat_view::DM_COPY_ASKING } else { gryt_core::chat_view::DM_COPY_MISSING }.to_string(),
+            trf!("You and {peer}.", peer),
+            if matches!(copy, Some((_, crate::mls_desktop::Copy::Asking))) { tr(gryt_core::chat_view::DM_COPY_ASKING) } else { tr(gryt_core::chat_view::DM_COPY_MISSING) }.to_string(),
             gryt_core::chat_view::dm_history_line(&view.server),
         ),
         Some(peer) => (
-            format!("You and {peer}."),
-            if view.dm_group && view.dm_seal != gryt_core::dm_privacy::Decision::Seal { gryt_core::chat_view::DM_EMPTY_CLEAR_LINE } else { gryt_core::chat_view::DM_EMPTY_LINE }.to_string(),
+            trf!("You and {peer}.", peer),
+            if view.dm_group && view.dm_seal != gryt_core::dm_privacy::Decision::Seal { tr(gryt_core::chat_view::DM_EMPTY_CLEAR_LINE) } else { tr(gryt_core::chat_view::DM_EMPTY_LINE) }.to_string(),
             gryt_core::chat_view::dm_history_line(&view.server),
         ),
         None => (
             format!("{}{name} is open.", if voice { "" } else { "#" }),
-            "There\u{2019}s nothing to catch up on. Start wherever you like.".to_string(),
-            "The first message begins the history.".to_string(),
+            tr("There\u{2019}s nothing to catch up on. Start wherever you like.").to_string(),
+            tr("The first message begins the history.").to_string(),
         ),
     };
     div()
@@ -4005,7 +4005,7 @@ fn welcome(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
                                 .child(div().min_w(px(0.0)).child(line)),
                         )
                         .children(copy.filter(|(_, c)| *c == crate::mls_desktop::Copy::Missing).map(|(conversation_id, _)| {
-                            div().mt_4().flex().child(crate::ui::button("dm-copy-again", crate::ui::Tone::Primary, crate::ui::Size::Small).child("Try again").on_release(cx.listener(move |this, _, _, cx| {
+                            div().mt_4().flex().child(crate::ui::button("dm-copy-again", crate::ui::Tone::Primary, crate::ui::Size::Small).child(tr("Try again")).on_release(cx.listener(move |this, _, _, cx| {
                                 let mut st = this.shared.lock().expect("ui state");
                                 st.dm_copy.insert(conversation_id.clone(), crate::mls_desktop::Copy::Asking);
                                 if let Some(mls) = &st.mls {
@@ -4130,7 +4130,7 @@ fn call_action(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
     if view.outgoing_call.as_ref().is_some_and(|r| r.conversation_id == id) {
         return Some(
             crate::ui::button("dm-call-cancel", crate::ui::Tone::Primary, crate::ui::Size::Small)
-                .child(crate::ui::lift("Cancel"))
+                .child(crate::ui::lift(tr("Cancel")))
                 .on_release(cx.listener(move |this, _, _, cx| {
                     this.stop_call(&id);
                     cx.notify();
@@ -4138,7 +4138,7 @@ fn call_action(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
                 .into_any_element(),
         );
     }
-    Some(round("dm-call", "Call", icons::PHONE_FILL, t::TEXT, move |this, _, _| this.start_call(&id), cx))
+    Some(round("dm-call", tr("Call"), icons::PHONE_FILL, t::TEXT, move |this, _, _| this.start_call(&id), cx))
 }
 
 fn header(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
@@ -4257,14 +4257,14 @@ fn header(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
                     this.open_panel(Panel::Search);
                 }
             };
-            if dm_open { round("search-panel", "Search", icons::MAGNIFYING_GLASS_BOLD, colour, press, cx) } else { action("search-panel", "Search", icons::MAGNIFYING_GLASS_BOLD, colour, press, cx) }
+            if dm_open { round("search-panel", tr("Search"), icons::MAGNIFYING_GLASS_BOLD, colour, press, cx) } else { action("search-panel", tr("Search"), icons::MAGNIFYING_GLASS_BOLD, colour, press, cx) }
         }))
         .children((!dm_open).then(|| {
             div()
                 .relative()
                 .child(action(
                     "pins-panel",
-                    "Pinned messages",
+                    tr("Pinned messages"),
                     icons::PINNED_MESSAGES,
                     t::NEUTRAL_11,
                     |this, _, _| crate::panels::toggle_pins(this),
@@ -4277,7 +4277,7 @@ fn header(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
                 .relative()
                 .child(action(
                     "chat-more",
-                    "More",
+                    tr("More"),
                     icons::DOTS_THREE_BOLD,
                     t::NEUTRAL_11,
                     |this, _, _| {
@@ -4330,9 +4330,9 @@ fn more_menu(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
             fold.save();
         }, cx)
     };
-    let mut items = vec![side_item("more-channels", icons::SIDEBAR_SIMPLE_FILL, Side::Left, view.left_fold.pinned, "Hide channels", "Keep channels open", cx)];
+    let mut items = vec![side_item("more-channels", icons::SIDEBAR_SIMPLE_FILL, Side::Left, view.left_fold.pinned, tr("Hide channels"), tr("Keep channels open"), cx)];
     if view.can("view_members") {
-        items.push(side_item("more-members", icons::SIDEBAR_SIMPLE_FILL_MIRRORED, Side::Right, view.right_fold.pinned, "Hide members", "Keep members open", cx));
+        items.push(side_item("more-members", icons::SIDEBAR_SIMPLE_FILL_MIRRORED, Side::Right, view.right_fold.pinned, tr("Hide members"), tr("Keep members open"), cx));
     }
     items.push(crate::sidebar_menu::rule());
     if let Some(open) = view.open.clone() {
@@ -4451,7 +4451,7 @@ pub(crate) fn mention_suggestions(
     }
     let scroll = suggest_scroll("mention-autocomplete", Some(at + usize::from(query.is_empty())));
     let composer = composer.clone();
-    let title = if sigil == '#' { "Channels" } else { "Members" };
+    let title = if sigil == '#' { tr("Channels") } else { tr("Members") };
 
     Some(suggest_frame(
         "mention-autocomplete-bar",
@@ -4618,7 +4618,7 @@ pub(crate) fn emoji_suggestions(
                             .bg(rgb(t::NEUTRAL_3))
                             .text_size(px(10.0))
                             .text_color(rgb(t::NEUTRAL_9))
-                            .child("custom"),
+                            .child(tr("custom")),
                     )
                     .on_pick(
                         cx.listener(move |_, _, window, cx| {
@@ -4680,9 +4680,9 @@ pub fn composing_banner(view: &Shared, panel: bool, cx: &mut Context<Client>) ->
     };
     let (lead, who, tail) = if !panel && view.editing.is_some() {
         (
-            "Editing message",
+            tr("Editing message"),
             None,
-            Some("press Escape to cancel".to_string()),
+            Some(tr("press Escape to cancel").to_string()),
         )
     } else if let Some(m) = answered {
         let channels: Vec<(String, String)> = view
@@ -4691,7 +4691,7 @@ pub fn composing_banner(view: &Shared, panel: bool, cx: &mut Context<Client>) ->
             .map(|c| (c.id.clone(), c.name.clone()))
             .collect();
         (
-            "Replying to",
+            tr("Replying to"),
             Some(m.who().to_string()),
             Some(reply_preview(Some(m), &channels, 80)),
         )
@@ -5008,7 +5008,7 @@ pub(crate) fn card(flush: bool) -> gpui::Stateful<gpui::Div> {
     div()
         .id("conversation")
         .role(gpui::Role::Main)
-        .aria_label("Conversation")
+        .aria_label(tr("Conversation"))
         .relative()
         .flex()
         .flex_col()
@@ -5049,8 +5049,8 @@ fn local_history_line(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElem
             }
         })
     };
-    let retry = crate::ui::button("history-retry", crate::ui::Tone::Neutral, crate::ui::Size::XSmall).child("Try again").on_release(job(|| crate::mls_desktop::Job::RetryArchive));
-    let clear = crate::ui::button("history-clear", crate::ui::Tone::Danger, crate::ui::Size::XSmall).child(mn::CLEAR_LOCAL_HISTORY).on_release(
+    let retry = crate::ui::button("history-retry", crate::ui::Tone::Neutral, crate::ui::Size::XSmall).child(tr("Try again")).on_release(job(|| crate::mls_desktop::Job::RetryArchive));
+    let clear = crate::ui::button("history-clear", crate::ui::Tone::Danger, crate::ui::Size::XSmall).child(tr(mn::CLEAR_LOCAL_HISTORY)).on_release(
         cx.listener(|this, _, _, cx| {
             this.shared.lock().expect("ui state").clear_history_confirm = true;
             cx.notify();
@@ -5072,7 +5072,7 @@ fn local_history_line(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElem
                     .items_start()
                     .gap(px(6.0))
                     .child(div().flex_none().mt(px(1.0)).child(icons::icon(icons::WARNING_FILL, 13.0, t::WARNING_11)))
-                    .child(format!("{} Until then, you can't send messages here. Nothing has been deleted.", mn::LOCAL_HISTORY_PROBLEM)),
+                    .child(format!("{} Until then, you can't send messages here. Nothing has been deleted.", tr(mn::LOCAL_HISTORY_PROBLEM))),
             )
             .child(div().flex().flex_wrap().gap_2().child(retry).child(clear))
             .into_any_element(),
@@ -5092,7 +5092,7 @@ pub fn delete_confirm(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElem
         this.shared.lock().expect("ui state").delete_confirm = None;
         cx.notify();
     });
-    let mut c = crate::confirm_dialog::Confirm::new("delete-message-confirm", cv::DELETE_TITLE, "Delete", Box::new(on_confirm), Box::new(on_cancel));
+    let mut c = crate::confirm_dialog::Confirm::new("delete-message-confirm", tr(cv::DELETE_TITLE), tr("Delete"), Box::new(on_confirm), Box::new(on_cancel));
     c.description = Some(div().child(cv::delete_description(replies)).into_any_element());
     Some(crate::confirm_dialog::confirm(c))
 }
@@ -5119,8 +5119,8 @@ pub fn clear_history_confirm(view: &Shared, cx: &mut Context<Client>) -> Option<
         this.shared.lock().expect("ui state").clear_history_confirm = false;
         cx.notify();
     });
-    let mut c = crate::confirm_dialog::Confirm::new("clear-history-confirm", mn::CLEAR_CONFIRM_TITLE, "Clear local history", Box::new(on_confirm), Box::new(on_cancel));
-    c.description = Some(div().child(mn::CLEAR_CONFIRM_TEXT).into_any_element());
+    let mut c = crate::confirm_dialog::Confirm::new("clear-history-confirm", tr(mn::CLEAR_CONFIRM_TITLE), tr("Clear local history"), Box::new(on_confirm), Box::new(on_cancel));
+    c.description = Some(div().child(tr(mn::CLEAR_CONFIRM_TEXT)).into_any_element());
     Some(crate::confirm_dialog::confirm(c))
 }
 
@@ -5185,7 +5185,7 @@ pub fn set_thread_placeholder(view: &Shared, composer: &gpui::Entity<crate::comp
     let answers = channel.map(|c| &c.answers);
     let may_post = gryt_core::permissions::can_in(answers, |p| view.can(p), "send_messages");
     let may_send = may_post && view.text_mutes.mute_for(&view.host, crate::now_ms() as f64).is_none();
-    let text = if may_post { gryt_core::chat_view::THREAD_PLACEHOLDER } else { gryt_core::chat_view::READ_ONLY_LINE };
+    let text = if may_post { tr(gryt_core::chat_view::THREAD_PLACEHOLDER) } else { tr(gryt_core::chat_view::READ_ONLY_LINE) };
     let current = composer.read(cx);
     if current.placeholder() != text || current.disabled() == may_send {
         composer.update(cx, |c, cx| {
@@ -5329,7 +5329,7 @@ pub fn pane(
                         .text_center()
                         .text_size(px(t::TEXT_SM))
                         .text_color(rgb(t::MUTED))
-                        .child(gryt_core::chat_view::VOICE_TEXT_NOTICE),
+                        .child(tr(gryt_core::chat_view::VOICE_TEXT_NOTICE)),
                 )
                 .into_any_element()
         } else if empty {

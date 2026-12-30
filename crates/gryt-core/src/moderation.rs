@@ -1,3 +1,6 @@
+use crate::lang::{Msg, msg, tr};
+use crate::trf;
+
 pub fn stamp(raw: &str, parsed: Option<String>) -> String {
     match parsed {
         Some(text) => text,
@@ -5,10 +8,10 @@ pub fn stamp(raw: &str, parsed: Option<String>) -> String {
     }
 }
 
-pub const NOT_CONNECTED: &str = "Not connected to the server yet.";
-pub const JOIN_FIRST: &str = "Join the server first.";
-pub const LOADING: &str = "Loading\u{2026}";
-pub const REFRESH: &str = "Refresh";
+pub const NOT_CONNECTED: Msg = msg("Not connected to the server yet.");
+pub const JOIN_FIRST: Msg = msg("Join the server first.");
+pub const LOADING: Msg = msg("Loading\u{2026}");
+pub const REFRESH: Msg = msg("Refresh");
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Refusal {
@@ -19,8 +22,8 @@ pub enum Refusal {
 impl Refusal {
     pub fn text(self) -> &'static str {
         match self {
-            Refusal::NotConnected => NOT_CONNECTED,
-            Refusal::NotJoined => JOIN_FIRST,
+            Refusal::NotConnected => tr(NOT_CONNECTED),
+            Refusal::NotJoined => tr(JOIN_FIRST),
         }
     }
 }
@@ -35,13 +38,13 @@ pub fn refusal(connected: bool, access_token: Option<&str>) -> Option<Refusal> {
     }
 }
 
-pub const NO_BANS: &str = "Nobody is banned from this server.";
-pub const UNBAN: &str = "Unban";
+pub const NO_BANS: Msg = msg("Nobody is banned from this server.");
+pub const UNBAN: Msg = msg("Unban");
 pub const PERMANENT: &str = "permanent";
 
 pub fn ban_count(loaded: bool, count: usize) -> String {
     if !loaded {
-        return LOADING.to_string();
+        return tr(LOADING).to_string();
     }
     format!("{count} {}", if count == 1 { "ban" } else { "bans" })
 }
@@ -60,10 +63,10 @@ pub fn ban_length(expires_at: Option<&str>) -> BanLength {
 }
 
 pub fn by_line(when: &str, actor: &str) -> String {
-    format!("{when} \u{b7} by {actor}")
+    trf!("{when} \u{b7} by {actor}", when, actor)
 }
 
-pub const NO_AUDIT: &str = "No audit entries.";
+pub const NO_AUDIT: Msg = msg("No audit entries.");
 
 pub const AUDIT_LIMIT: i64 = 100;
 
@@ -82,22 +85,22 @@ pub fn audit_meta(meta: Option<&serde_json::Value>) -> Option<String> {
     }
 }
 
-pub const NOBODY_WAITING: &str = "Nobody is waiting.";
-pub const TURN_DOWN: &str = "Turn down";
-pub const LET_IN: &str = "Let in";
+pub const NOBODY_WAITING: Msg = msg("Nobody is waiting.");
+pub const TURN_DOWN: Msg = msg("Turn down");
+pub const LET_IN: Msg = msg("Let in");
 
-pub const REQUESTS_NOTE_BEFORE: &str = "Only fills up while ";
-pub const REQUESTS_NOTE_BOLD: &str = "Who can join";
-pub const REQUESTS_NOTE_AFTER: &str =
-    " is set to asking first. Approving somebody does not pull them in \u{2014} they get in the next time they try.";
+pub const REQUESTS_NOTE_BEFORE: Msg = msg("Only fills up while ");
+pub const REQUESTS_NOTE_BOLD: Msg = msg("Who can join");
+pub const REQUESTS_NOTE_AFTER: Msg =
+    msg(" is set to asking first. Approving somebody does not pull them in \u{2014} they get in the next time they try.");
 
 pub fn requests_note() -> String {
-    format!("{REQUESTS_NOTE_BEFORE}{REQUESTS_NOTE_BOLD}{REQUESTS_NOTE_AFTER}")
+    format!("{}{}{}", tr(REQUESTS_NOTE_BEFORE), tr(REQUESTS_NOTE_BOLD), tr(REQUESTS_NOTE_AFTER))
 }
 
 pub fn waiting_count(loaded: bool, count: usize) -> String {
     if !loaded {
-        return LOADING.to_string();
+        return tr(LOADING).to_string();
     }
     format!("{count} {}", if count == 1 { "person waiting" } else { "people waiting" })
 }
@@ -122,8 +125,8 @@ impl Decision {
 
     pub fn toast(self) -> &'static str {
         match self {
-            Decision::Approved => "Let in.",
-            Decision::Denied => "Turned down.",
+            Decision::Approved => tr("Let in."),
+            Decision::Denied => tr("Turned down."),
         }
     }
 }
@@ -150,8 +153,8 @@ mod tests {
 
     #[test]
     fn the_refusals_say_what_to_do() {
-        assert_eq!(Refusal::NotConnected.text(), NOT_CONNECTED);
-        assert_eq!(Refusal::NotJoined.text(), JOIN_FIRST);
+        assert_eq!(Refusal::NotConnected.text(), tr(NOT_CONNECTED));
+        assert_eq!(Refusal::NotJoined.text(), tr(tr(JOIN_FIRST)));
     }
 
     #[test]
@@ -166,7 +169,7 @@ mod tests {
         assert_eq!(ban_count(true, 1), "1 ban");
         assert_eq!(ban_count(true, 0), "0 bans");
         assert_eq!(ban_count(true, 7), "7 bans");
-        assert_eq!(ban_count(false, 7), LOADING);
+        assert_eq!(ban_count(false, 7), tr(LOADING));
     }
 
     #[test]
@@ -219,7 +222,7 @@ mod tests {
         assert_eq!(waiting_count(true, 1), "1 person waiting");
         assert_eq!(waiting_count(true, 0), "0 people waiting");
         assert_eq!(waiting_count(true, 3), "3 people waiting");
-        assert_eq!(waiting_count(false, 3), LOADING);
+        assert_eq!(waiting_count(false, 3), tr(LOADING));
     }
 
     #[test]

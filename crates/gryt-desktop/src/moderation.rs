@@ -1,3 +1,4 @@
+use gryt_core::lang::tr;
 use gpui::{div, prelude::*, px, AnyElement, Context};
 use crate::ui::Release;
 use crate::theme::{rgb};
@@ -14,7 +15,7 @@ pub fn bans(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
     ));
 
     if view.bans_loaded && view.bans.is_empty() {
-        col = col.child(muted(md::NO_BANS));
+        col = col.child(muted(tr(md::NO_BANS)));
     }
 
     col.children(view.bans.iter().map(|ban| ban_row(ban, cx)).collect::<Vec<_>>())
@@ -78,7 +79,7 @@ fn ban_row(ban: &protocol::Ban, cx: &mut Context<Client>) -> AnyElement {
                 .child(
                     ui::button("unban", ui::Tone::Neutral, ui::Size::XSmall)
                         .flex_none()
-                        .child(crate::ui::lift(md::UNBAN))
+                        .child(crate::ui::lift(tr(md::UNBAN)))
                         .on_release(
                             cx.listener(move |this, _, _, cx| {
                                 this.unban(&which.clone());
@@ -107,7 +108,7 @@ pub fn audit(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
     let mut col = column(4.0).child(
         div().flex().justify_end().gap_2().child(
             ui::button("audit-refresh", ui::Tone::Neutral, ui::Size::Small)
-                .child(crate::ui::lift(md::REFRESH))
+                .child(crate::ui::lift(tr(md::REFRESH)))
                 .on_release(
                     cx.listener(|this, _, _, cx| {
                         this.refresh_moderation("audit");
@@ -119,7 +120,7 @@ pub fn audit(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
 
     let list = div().flex().w_full().flex_col().gap_2();
     col = col.child(if view.audit.is_empty() {
-        list.child(muted(md::NO_AUDIT))
+        list.child(muted(tr(md::NO_AUDIT)))
     } else {
         list.children(view.audit.iter().map(audit_row).collect::<Vec<_>>())
     });
@@ -178,15 +179,15 @@ pub fn requests(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
                 .line_height(px(t::TEXT_XS * 1.4))
                 .text_color(rgb(t::MUTED))
                 .child(ui::with_bold(
-                    md::REQUESTS_NOTE_BEFORE,
-                    md::REQUESTS_NOTE_BOLD,
-                    md::REQUESTS_NOTE_AFTER,
+                    tr(md::REQUESTS_NOTE_BEFORE),
+                    tr(md::REQUESTS_NOTE_BOLD),
+                    tr(md::REQUESTS_NOTE_AFTER),
                     t::MUTED,
                 )),
         );
 
     if view.join_requests_loaded && view.join_requests.is_empty() {
-        col = col.child(muted(md::NOBODY_WAITING));
+        col = col.child(muted(tr(md::NOBODY_WAITING)));
     }
 
     col.children(
@@ -248,8 +249,8 @@ fn request_row(
                         .flex()
                         .flex_none()
                         .gap_2()
-                        .child(decide_button("turn-down", md::TURN_DOWN, waiting, no, false, cx))
-                        .child(decide_button("let-in", md::LET_IN, waiting, yes, true, cx)),
+                        .child(decide_button("turn-down", tr(md::TURN_DOWN), waiting, no, false, cx))
+                        .child(decide_button("let-in", tr(md::LET_IN), waiting, yes, true, cx)),
                 ),
         )
         .into_any_element()
@@ -296,7 +297,7 @@ fn header(count: String, which: &'static str, cx: &mut Context<Client>) -> AnyEl
         )
         .child(
             ui::button(which, ui::Tone::Neutral, ui::Size::XSmall)
-                .child(crate::ui::lift(md::REFRESH))
+                .child(crate::ui::lift(tr(md::REFRESH)))
                 .on_release(
                     cx.listener(move |this, _, _, cx| {
                         this.refresh_moderation(which);

@@ -1,3 +1,4 @@
+use gryt_core::lang::tr;
 use gpui::{div, prelude::*, px, AnyElement, Context};
 use crate::ui::Release;
 use crate::theme::{rgb, rgba};
@@ -85,13 +86,13 @@ fn chip(code: &'static str, active: bool, cx: &mut Context<Client>) -> Option<An
 pub fn section(group: impl Fn(&'static str, &'static str) -> gpui::Div, cx: &mut Context<Client>) -> AnyElement {
     let on = ON.load(Ordering::Relaxed);
     let off: Vec<String> = DISABLED.lock().expect("smileys").clone();
-    let switch = group(sm::TITLE, sm::TEXT).child(
+    let switch = group(tr(sm::TITLE), tr(sm::TEXT)).child(
         div()
             .flex()
             .items_center()
             .justify_between()
             .h(px(24.0))
-            .child(div().text_size(px(t::TEXT_SM)).line_height(px(20.0)).text_color(rgb(t::MUTED)).child(ui::lift(gryt_core::user_settings::enable_label(sm::TITLE))))
+            .child(div().text_size(px(t::TEXT_SM)).line_height(px(20.0)).text_color(rgb(t::MUTED)).child(ui::lift(gryt_core::user_settings::enable_label(tr(sm::TITLE)))))
             .child(ui::switch("smiley-conversion", on).on_release(
                 cx.listener(move |_, _, _, cx| {
                     set_on(!on);
@@ -104,14 +105,14 @@ pub fn section(group: impl Fn(&'static str, &'static str) -> gpui::Div, cx: &mut
         let buttons = div()
             .flex()
             .gap_2()
-            .child(ui::button("smileys-all-on", ui::Tone::Neutral, ui::Size::XSmall).child(sm::ENABLE_ALL).on_release(
+            .child(ui::button("smileys-all-on", ui::Tone::Neutral, ui::Size::XSmall).child(tr(sm::ENABLE_ALL)).on_release(
                 cx.listener(|_, _, _, cx| {
                     DISABLED.lock().expect("smileys").clear();
                     save(&[]);
                     cx.notify();
                 }),
             ))
-            .child(ui::button("smileys-all-off", ui::Tone::Neutral, ui::Size::XSmall).child(sm::DISABLE_ALL).on_release(
+            .child(ui::button("smileys-all-off", ui::Tone::Neutral, ui::Size::XSmall).child(tr(sm::DISABLE_ALL)).on_release(
                 cx.listener(|_, _, _, cx| {
                     let all: Vec<String> = sm::CATEGORIES.iter().flat_map(|(_, c)| c.iter().map(|s| s.to_string())).collect();
                     save(&all);
@@ -133,7 +134,7 @@ pub fn section(group: impl Fn(&'static str, &'static str) -> gpui::Div, cx: &mut
         }
         list = list
             .child(div().h(px(1.0)).w_full().bg(rgb(t::BORDER)))
-            .child(div().text_size(px(t::TEXT_SM)).text_color(rgb(t::MUTED)).child(sm::FOOT));
+            .child(div().text_size(px(t::TEXT_SM)).text_color(rgb(t::MUTED)).child(tr(sm::FOOT)));
         col = col.child(list);
     }
     col.into_any_element()

@@ -49,6 +49,7 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
+import chat.gryt.core.tr
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -130,7 +131,7 @@ private fun PollBody(poll: JSONObject, vote: (List<Int>) -> Unit) {
         val takeBack = poll.optBoolean("take_back")
         Row(verticalAlignment = Alignment.CenterVertically) {
             Txt(poll.getString("footer") + if (takeBack) " · " else "", c.muted, 13.sp)
-            if (takeBack) Txt("Take back vote", c.accentText, 13.sp, Modifier.clickable(role = Role.Button) { vote(emptyList()) })
+            if (takeBack) Txt(tr("Take back vote"), c.accentText, 13.sp, Modifier.clickable(role = Role.Button) { vote(emptyList()) })
         }
         poll.text("roles")?.let { Txt(it, c.muted, 13.sp) }
     }
@@ -156,10 +157,10 @@ fun PollSheet(connection: ServerConnection, conversationId: String) {
     val filled = options.map { it.trim() }.filter { it.isNotEmpty() }
     val repeated = filled.map { it.lowercase() }.toSet().size != filled.size
     val problem = when {
-        question.isBlank() -> "Add a question first."
-        filled.size < 2 -> "Add at least two options."
-        repeated -> "Two of the options are the same."
-        limitRoles && picked.isEmpty() -> "Pick at least one role."
+        question.isBlank() -> tr("Add a question first.")
+        filled.size < 2 -> tr("Add at least two options.")
+        repeated -> tr("Two of the options are the same.")
+        limitRoles && picked.isEmpty() -> tr("Pick at least one role.")
         else -> null
     }
     val setOption = { i: Int, v: String ->
@@ -173,9 +174,9 @@ fun PollSheet(connection: ServerConnection, conversationId: String) {
     BottomSheet(close) {
         Column(Modifier.padding(SheetPadding), verticalArrangement = Arrangement.spacedBy(space(4))) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Txt("Cancel", c.accentText, 16.sp, Modifier.clickable(role = Role.Button, onClick = close))
-                Txt("New poll", c.text, 17.sp, Modifier.weight(1f), weight = FontWeight.W700, align = TextAlign.Center)
-                Txt("Post", if (problem == null) c.accent else c.muted, 16.sp, Modifier.clickable(role = Role.Button) {
+                Txt(tr("Cancel"), c.accentText, 16.sp, Modifier.clickable(role = Role.Button, onClick = close))
+                Txt(tr("New poll"), c.text, 17.sp, Modifier.weight(1f), weight = FontWeight.W700, align = TextAlign.Center)
+                Txt(tr("Post"), if (problem == null) c.accent else c.muted, 16.sp, Modifier.clickable(role = Role.Button) {
                     tried = true
                     if (problem == null) {
                         connection.ask(JSONObject().put("type", "poll").put("conversation_id", conversationId).put("question", question.trim()).put("options", JSONArray(filled))
@@ -186,14 +187,14 @@ fun PollSheet(connection: ServerConnection, conversationId: String) {
             }
             if (tried && problem != null) Txt(problem, c.dangerText, 13.sp)
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Txt("Question", c.muted, 13.sp, weight = FontWeight.W700)
-                PollField(question, "What are we playing Friday?", "Question", Modifier.focusRequester(first)) { question = it.take(300) }
+                Txt(tr("Question"), c.muted, 13.sp, weight = FontWeight.W700)
+                PollField(question, tr("What are we playing Friday?"), tr("Question"), Modifier.focusRequester(first)) { question = it.take(300) }
             }
             Column(verticalArrangement = Arrangement.spacedBy(space(2))) {
-                Txt("Options", c.muted, 13.sp, weight = FontWeight.W700)
+                Txt(tr("Options"), c.muted, 13.sp, weight = FontWeight.W700)
                 options.forEachIndexed { i, o ->
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        PollField(o, if (i < 2) "Option ${i + 1}" else "Add an option", "Option ${i + 1}", Modifier.weight(1f)) { setOption(i, it) }
+                        PollField(o, if (i < 2) "Option ${i + 1}" else tr("Add an option"), "Option ${i + 1}", Modifier.weight(1f)) { setOption(i, it) }
                         if (o.isNotBlank()) {
                             PollIcon(Icon.ArrowUpBold, "Move option ${i + 1} up", i > 0) { move(i, i - 1) }
                             PollIcon(Icon.ArrowDownBold, "Move option ${i + 1} down", options.getOrNull(i + 1)?.isNotBlank() == true) { move(i, i + 1) }
@@ -201,16 +202,16 @@ fun PollSheet(connection: ServerConnection, conversationId: String) {
                         }
                     }
                 }
-                if (repeated) Txt("Two of the options are the same.", c.dangerText, 13.sp)
+                if (repeated) Txt(tr("Two of the options are the same."), c.dangerText, 13.sp)
             }
             Column(Modifier.layout { m, cs ->
                 val inset = space(5).roundToPx()
                 val p = m.measure(cs.copy(minWidth = cs.maxWidth + 2 * inset, maxWidth = cs.maxWidth + 2 * inset))
                 layout(cs.maxWidth, p.height) { p.place(-inset, 0) }
             }) {
-                SwitchRow("Allow more than one answer", "People can pick several options.", multi) { multi = it }
-                SwitchRow("Anonymous", "Nobody sees who voted for what, only the totals.", anonymous) { anonymous = it }
-                SwitchRow("Only some roles can answer", "Everyone else sees the results.", limitRoles) { limitRoles = it }
+                SwitchRow(tr("Allow more than one answer"), tr("People can pick several options."), multi) { multi = it }
+                SwitchRow(tr("Anonymous"), tr("Nobody sees who voted for what, only the totals."), anonymous) { anonymous = it }
+                SwitchRow(tr("Only some roles can answer"), tr("Everyone else sees the results."), limitRoles) { limitRoles = it }
             }
             if (limitRoles) Pills {
                 connection.pollRoles.orEmpty().forEach { r ->
@@ -222,7 +223,7 @@ fun PollSheet(connection: ServerConnection, conversationId: String) {
                 }
             }
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Txt("Ends", c.muted, 13.sp, weight = FontWeight.W700)
+                Txt(tr("Ends"), c.muted, 13.sp, weight = FontWeight.W700)
                 Pills { durations.forEach { (label, seconds) -> PollPill(duration == seconds, { duration = seconds }) { Txt(label, c.text, 14.sp, oneLine = true) } } }
             }
         }

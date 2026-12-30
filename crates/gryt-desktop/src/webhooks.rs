@@ -1,3 +1,4 @@
+use gryt_core::lang::tr;
 use std::rc::Rc;
 use std::sync::Mutex;
 
@@ -27,7 +28,7 @@ pub fn tab(view: &Shared, name: &Entity<Composer>, cx: &mut Context<Client>) -> 
 
     let mut create = ui::button("webhook-create", ui::Tone::Primary, ui::Size::Small)
         .child(icons::icon(icons::PLUS_REGULAR, 16.0, t::ON_ACCENT))
-        .child(crate::ui::lift(wh::CREATE));
+        .child(crate::ui::lift(tr(wh::CREATE)));
     if can_create {
         create = create.on_release(
             cx.listener(|this, _, _, cx| this.create_webhook(cx)),
@@ -41,7 +42,7 @@ pub fn tab(view: &Shared, name: &Entity<Composer>, cx: &mut Context<Client>) -> 
         .w_full()
         .flex_col()
         .gap_4()
-        .child(text(wh::INTRO))
+        .child(text(tr(wh::INTRO)))
         .child(
             div()
                 .flex()
@@ -54,7 +55,7 @@ pub fn tab(view: &Shared, name: &Entity<Composer>, cx: &mut Context<Client>) -> 
                         .text_size(px(16.0))
                         .font_family(t::font_body_bold())
                         .font_weight(gpui::FontWeight::BOLD)
-                        .child(wh::HEADING),
+                        .child(tr(wh::HEADING)),
                 )
                 .child(create),
         );
@@ -103,14 +104,14 @@ fn card(
         .collect();
     let picker = crate::select::select_small(
         crate::select::key(format!("webhook-channel-{}", hook.webhook_id)),
-        channel.clone().unwrap_or_else(|| wh::CHANNEL_PLACEHOLDER.to_string()),
+        channel.clone().unwrap_or_else(|| tr(wh::CHANNEL_PLACEHOLDER).to_string()),
         options,
         cx,
     );
     let copy_id = hook.webhook_id.clone();
     let delete_id = hook.webhook_id.clone();
     let name_field = if view.webhook_editing.as_deref() == Some(hook.webhook_id.as_str()) {
-        field_box(wh::NAME, div().flex_1().min_w(px(0.0)).child(name.clone()).into_any_element(), None)
+        field_box(tr(wh::NAME), div().flex_1().min_w(px(0.0)).child(name.clone()).into_any_element(), None)
     } else {
         let id = hook.webhook_id.clone();
         div()
@@ -122,7 +123,7 @@ fn card(
                 cx.stop_propagation();
                 this.edit_webhook_name(&id, window, cx);
             }))
-            .child(field(wh::NAME, &typed, wh::NAME_PLACEHOLDER, None))
+            .child(field(tr(wh::NAME), &typed, tr(wh::NAME_PLACEHOLDER), None))
             .into_any_element()
     };
 
@@ -148,7 +149,7 @@ fn card(
                                 .items_end()
                                 .gap_2()
                                 .child(name_field)
-                                .child(labelled(wh::CHANNEL, picker))
+                                .child(labelled(tr(wh::CHANNEL), picker))
                                 .child(
                                     div()
                                         .flex()
@@ -226,7 +227,7 @@ fn upload_avatar(c: &Client, id: String, path: std::path::PathBuf) {
         let name = path.file_name().unwrap_or_default().to_string_lossy().to_string();
         let mime = gryt_core::emoji_files::mime_of(&name);
         let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().expect("runtime");
-        let uploaded = std::fs::read(&path).map_err(|_| wh::AVATAR_FAILED.to_string()).and_then(|bytes| rt.block_on(wh::upload_avatar(&base, &token, &name, mime, &bytes)));
+        let uploaded = std::fs::read(&path).map_err(|_| tr(wh::AVATAR_FAILED).to_string()).and_then(|bytes| rt.block_on(wh::upload_avatar(&base, &token, &name, mime, &bytes)));
         let answer = uploaded.map(|file_id| {
             let patch = serde_json::json!({ "avatar_file_id": file_id }).to_string();
             let url = format!("{base}/api/webhooks/{id}");
@@ -239,7 +240,7 @@ fn upload_avatar(c: &Client, id: String, path: std::path::PathBuf) {
                 let ok = saved.is_some();
                 crate::apply_webhook_answer(&mut st, crate::Hook::Saved(id), saved);
                 if ok {
-                    toasts::push(&mut st, toasts::line("webhooks", wh::AVATAR_UPDATED, toasts::Tone::Good, crate::now_ms()));
+                    toasts::push(&mut st, toasts::line("webhooks", tr(wh::AVATAR_UPDATED), toasts::Tone::Good, crate::now_ms()));
                 }
             }
             Err(why) => toasts::push(&mut st, toasts::line("webhooks", &why, toasts::Tone::Bad, crate::now_ms())),

@@ -85,7 +85,7 @@ struct VoiceCall: Equatable {
 
 enum ScreenShare { case off, asked, live }
 
-private let unreachable = "It might be down, or this network can’t see it. Gryt keeps trying in the background."
+private let unreachable = msg("It might be down, or this network can’t see it. Gryt keeps trying in the background.")
 
 @MainActor @Observable
 final class ServerConnection {
@@ -565,7 +565,7 @@ final class ServerConnection {
         held = nil
         if let sent = dmFiles[h.conversationId], sent.id == h.id {
             if unencrypted { return ask(.groupSend(conversationId: h.conversationId, id: h.id, text: sent.text, plaintextOk: true, replyTo: sent.replyTo, files: sent.files)) }
-            _ = dmFilesDone(h.conversationId, id: h.id, error: "Not sent.")
+            _ = dmFilesDone(h.conversationId, id: h.id, error: tr("Not sent."))
             return
         }
         if unencrypted {
@@ -643,7 +643,7 @@ final class ServerConnection {
 
     private func lost(gaveUp: Bool) {
         online = false
-        if gaveUp { callFailed("Lost the connection to the server.") } else if call?.phase == .connected { call?.phase = .connecting }
+        if gaveUp { callFailed(tr("Lost the connection to the server.")) } else if call?.phase == .connected { call?.phase = .connecting }
         if gaveUp, let r = ringing {
             ringing = nil
             onRingEnded(r.conversationId, nil)
@@ -928,7 +928,7 @@ final class ServerConnection {
         case let .dmDevices(list, message):
             (ownDevices, ownDevicesError) = (list, message)
         case let .dmDeviceRemoved(_, message):
-            onChatError(message ?? "Device removed")
+            onChatError(message ?? tr("Device removed"))
             listDevices()
         case .dmDevicesChanged:
             if ownDevices != nil { listDevices() }
@@ -949,7 +949,7 @@ final class ServerConnection {
         case .voiceGranted:
             if call?.phase == .asking { call?.phase = .connecting }
         case let .voiceStarted(ok):
-            if ok { connected() } else { callFailed("The voice engine didn’t start.") }
+            if ok { connected() } else { callFailed(tr("The voice engine didn’t start.")) }
             if ok, call?.since == nil { call?.since = .now }
         case let .userVolumes(all): volumes = all
         case let .voiceReport(speaking, micSpeaking):
@@ -1147,7 +1147,7 @@ final class Shell {
 
     func copyThemeLink(_ link: String) {
         UIPasteboard.general.string = link
-        show("Link copied", "It opens the theme in the generator.")
+        show(tr("Link copied"), tr("It opens the theme in the generator."))
     }
     var tab = Tab.server
     var switcherOpen = false
@@ -1379,7 +1379,7 @@ final class Shell {
             if ok, !startingNew {
                 tourSeen = true
                 restores += 1
-                show("Restored", "Gryt is joining your servers with it now.")
+                show(tr("Restored"), tr("Gryt is joining your servers with it now."))
             }
             startingNew = false
         case .backupUnreachable: backupUnreachable = true
@@ -1432,12 +1432,12 @@ final class Shell {
     }
 
     func restore(_ entry: String) {
-        if inCall != nil { return show("Leave the call first", "Restoring reconnects to every server.") }
-        guard let you else { return show("Gryt couldn’t open your identity on this phone.") }
+        if inCall != nil { return show(tr("Leave the call first"), tr("Restoring reconnects to every server.")) }
+        guard let you else { return show(tr("Gryt couldn’t open your identity on this phone.")) }
         connections.values.forEach { $0.stop() }
         do { try you.send(.seedRestore(words: entry, hosts: servers.map(\.host))) } catch {
             connections.values.forEach { $0.reconnect() }
-            show("Gryt couldn’t restore from those words.")
+            show(tr("Gryt couldn’t restore from those words."))
         }
     }
 
@@ -1469,8 +1469,8 @@ final class Shell {
             case .yes: (scanning, scanHint, scanPending, scanRefused, cameraBlocked) = (want, nil, nil, nil, false)
             case .no:
                 (scanning, cameraBlocked) = (want, true)
-                show("Gryt can’t use the camera", "Allow it for Gryt in Settings, or type it instead.")
-            case .noCamera: show("This phone has no camera Gryt can use", "Type it instead.")
+                show(tr("Gryt can’t use the camera"), tr("Allow it for Gryt in Settings, or type it instead."))
+            case .noCamera: show(tr("This phone has no camera Gryt can use"), tr("Type it instead."))
             }
         }
     }
@@ -1479,7 +1479,7 @@ final class Shell {
         guard let want = scanning, scanPending == nil, text != scanRefused else { return }
         guard let you else {
             stopScan()
-            return show("Gryt couldn’t read that code.")
+            return show(tr("Gryt couldn’t read that code."))
         }
         scanPending = text
         try? you.send(.scan(text: text, want: want))
@@ -1499,11 +1499,11 @@ final class Shell {
 
     private func openPairing(_ role: LinkRole) -> GrytSession? {
         if pairing != nil, linkCommitted, !["done", "ended"].contains(link?.phase ?? "") {
-            show("Linking is still finishing", "Try again once it’s done.")
+            show(tr("Linking is still finishing"), tr("Try again once it’s done."))
             return nil
         }
         cancelPairing()
-        guard let session = try? GrytSession(storage: .app) else { show("Gryt couldn’t start linking."); return nil }
+        guard let session = try? GrytSession(storage: .app) else { show(tr("Gryt couldn’t start linking.")); return nil }
         (pairing, linkRole, link, linkQr, linkCommitted, approving) = (session, role, nil, nil, false, false)
         pairingListener = Task { [weak self] in
             for await event in session.events { self?.applyPairing(event) }
@@ -1517,7 +1517,7 @@ final class Shell {
 
     func approveDevice(code: String) {
         let code = code.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !code.isEmpty else { return show("Type the code from the other device first") }
+        guard !code.isEmpty else { return show(tr("Type the code from the other device first")) }
         try? openPairing(.approver)?.send(.approveStart(relay: relay, code: code))
     }
 
@@ -1529,7 +1529,7 @@ final class Shell {
         OwnerCheck.ask("Link \(link?.device?.name ?? "this device")") { [weak self] ok in
             guard let self, session === pairing, link?.phase == "confirming" else { return }
             approving = false
-            guard ok else { return show("Not linked yet", "Unlock to approve it, or tap They don't match.") }
+            guard ok else { return show(tr("Not linked yet"), tr("Unlock to approve it, or tap They don't match.")) }
             linkCommitted = true
             let servers = servers.map { ApprovedServer(host: $0.host, name: $0.name, secure: $0.secure, nickname: connections[$0.host]?.mine?.name) }
             try? pairing?.send(.approve(servers: servers, name: UIDevice.current.name))
@@ -1626,7 +1626,7 @@ final class Shell {
         guard let connection else { return }
         let (bytes, mime) = Self.uploadable(data)
         let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-        guard let bytes, (try? bytes.write(to: file)) != nil else { return show("Couldn't read that picture") }
+        guard let bytes, (try? bytes.write(to: file)) != nil else { return show(tr("Couldn't read that picture")) }
         connection.setPicture(path: file.path, mime: mime)
     }
 
@@ -1703,7 +1703,7 @@ final class Shell {
     }
 
     func add(_ input: String) {
-        guard let typed = Tour.server(input), !typed.host.isEmpty else { return show("Type an address first") }
+        guard let typed = Tour.server(input), !typed.host.isEmpty else { return show(tr("Type an address first")) }
         join(typed.host, code: typed.code, secure: typed.secure)
         activeHost = typed.host
         addServerOpen = false
@@ -1760,7 +1760,7 @@ final class Shell {
     private func join(host: String, conversationId: String, waitForAudio: Bool) {
         guard let connection = connections[host], connection.call?.channelId != conversationId else { return }
         inCall?.leaveVoice()
-        connection.answer(conversationId, name: connection.title(of: conversationId, or: connection.ringing?.from.nickname ?? "Call"), waitForAudio: waitForAudio)
+        connection.answer(conversationId, name: connection.title(of: conversationId, or: connection.ringing?.from.nickname ?? tr("Call")), waitForAudio: waitForAudio)
     }
 
     func hangUp(host: String, conversationId: String, ringing: Bool) {
@@ -1776,7 +1776,7 @@ final class Shell {
 
     func joinVoice(_ channel: Channel) {
         guard let connection else { return }
-        guard channel.locked != true else { return show("You can’t join this voice channel.") }
+        guard channel.locked != true else { return show(tr("You can’t join this voice channel.")) }
         callOpen = true
         guard connection.call?.channelId != channel.id else { return }
         withMic { [self] in
@@ -1805,7 +1805,7 @@ final class Shell {
         Task {
             if await AVAudioApplication.requestRecordPermission() { return then() }
             callOpen = false
-            show("Gryt needs the microphone for voice.")
+            show(tr("Gryt needs the microphone for voice."))
         }
     }
 

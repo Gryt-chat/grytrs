@@ -1,15 +1,16 @@
+use crate::lang::tr;
 use serde_json::Value;
 
 pub const CAPABILITIES: [&str; 6] = ["status", "messaging", "display", "processes", "media", "activity"];
 
 pub fn capability_label(c: &str) -> &'static str {
     match c {
-        "status" => "Set what you are doing, on every server you are on",
-        "messaging" => "Exchange its own messages with the servers you are on",
-        "display" => "Show its own panel beside the member list",
-        "processes" => "See which of your listed programs are running",
-        "media" => "See what your computer's media controls say is playing",
-        "activity" => "Put a card on your profile, like \"Listening to\", on every server you are on",
+        "status" => tr("Set what you are doing, on every server you are on"),
+        "messaging" => tr("Exchange its own messages with the servers you are on"),
+        "display" => tr("Show its own panel beside the member list"),
+        "processes" => tr("See which of your listed programs are running"),
+        "media" => tr("See what your computer's media controls say is playing"),
+        "activity" => tr("Put a card on your profile, like \"Listening to\", on every server you are on"),
         _ => "",
     }
 }
@@ -31,9 +32,9 @@ pub fn capability_risk(c: &str) -> Risk {
 
 pub fn risk_label(r: Risk) -> &'static str {
     match r {
-        Risk::Low => "Low: only changes what you see",
-        Risk::Medium => "Medium: can show things about you to others",
-        Risk::High => "High: can send data to the servers you're on",
+        Risk::Low => tr("Low: only changes what you see"),
+        Risk::Medium => tr("Medium: can show things about you to others"),
+        Risk::High => tr("High: can send data to the servers you're on"),
     }
 }
 

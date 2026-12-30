@@ -1,3 +1,5 @@
+use crate::lang::{Msg, msg, tr};
+use crate::trf;
 use crate::security_notices::compare_versions;
 use serde::Deserialize;
 use std::cmp::Ordering;
@@ -194,10 +196,10 @@ pub const KIND_ORDER: [&str; 4] = ["security", "new", "changed", "fixed"];
 
 pub fn kind_label(kind: &str) -> &str {
     match kind {
-        "new" => "New",
-        "fixed" => "Fixed",
-        "changed" => "Changed",
-        "security" => "Security",
+        "new" => tr("New"),
+        "fixed" => tr("Fixed"),
+        "changed" => tr("Changed"),
+        "security" => tr("Security"),
         other => other,
     }
 }
@@ -252,7 +254,7 @@ pub fn grouped(changes: &[Change]) -> Vec<AreaGroup> {
         .chain(unknown)
         .chain(none)
         .map(|area| AreaGroup {
-            label: AREAS.iter().find(|(k, _)| *k == area).map(|(_, l)| l.to_string()).unwrap_or_else(|| if area.is_empty() { "Other".into() } else { area.clone() }),
+            label: AREAS.iter().find(|(k, _)| *k == area).map(|(_, l)| l.to_string()).unwrap_or_else(|| if area.is_empty() { tr("Other").into() } else { area.clone() }),
             changes: changes.iter().filter(|c| area_of(c) == area).cloned().collect(),
             area,
         })
@@ -269,7 +271,7 @@ pub fn readable_date(iso: &str) -> String {
 
 pub fn ahead_line(count: usize, capped: bool, latest: &str) -> String {
     if count == 0 {
-        format!("The newest is {latest}")
+        trf!("The newest is {latest}", latest)
     } else if capped {
         format!("The newest {count} releases, up to {latest}")
     } else {
@@ -279,8 +281,8 @@ pub fn ahead_line(count: usize, capped: bool, latest: &str) -> String {
 
 pub fn greeting(several: bool, since: Option<&str>) -> String {
     match since.filter(|_| several) {
-        Some(v) => format!("What\u{2019}s new since {v}"),
-        None => "Here\u{2019}s what\u{2019}s new in Gryt Chat".into(),
+        Some(v) => trf!("What\u{2019}s new since {v}", v),
+        None => tr("Here\u{2019}s what\u{2019}s new in Gryt Chat").into(),
     }
 }
 
@@ -302,35 +304,35 @@ pub fn blog_href(post: &str) -> String {
 
 pub fn foot_link(several: bool, newest: &str, changelog_href: Option<&str>) -> (String, &'static str) {
     if several {
-        (changelog_href.unwrap_or("https://gryt.chat/changelog").to_string(), "Full changelog")
+        (changelog_href.unwrap_or("https://gryt.chat/changelog").to_string(), tr("Full changelog"))
     } else {
-        (format!("https://gryt.chat/changelog/{newest}"), "Read more")
+        (format!("https://gryt.chat/changelog/{newest}"), tr("Read more"))
     }
 }
 
-pub const READ_POST: &str = "Read the post";
+pub const READ_POST: Msg = msg("Read the post");
 
 // The thank-you line and the byte range of the sponsor's name, which is set bold.
 pub fn thanks(sponsor: &str) -> (String, std::ops::Range<usize>) {
-    let start = "Thanks to ".len();
-    (format!("Thanks to {sponsor} for sponsoring this release."), start..start + sponsor.len())
+    let start = tr("Thanks to ").len();
+    (trf!("Thanks to {sponsor} for sponsoring this release.", sponsor), start..start + sponsor.len())
 }
-pub const DONE: &str = "Done";
-pub const SECURITY: &str = "Security";
-pub const NOT_YET: &str = "Not on this server yet";
+pub const DONE: Msg = msg("Done");
+pub const SECURITY: Msg = msg("Security");
+pub const NOT_YET: Msg = msg("Not on this server yet");
 
-pub const HOW_TO_UPDATE: &str = "How to update";
-pub const HOSTED_HERE: &str = "This app hosts the server, so there\u{2019}s nothing to do. It updates by itself.";
-pub const DEPENDS: &str = "It depends on how the server is run.";
+pub const HOW_TO_UPDATE: Msg = msg("How to update");
+pub const HOSTED_HERE: Msg = msg("This app hosts the server, so there\u{2019}s nothing to do. It updates by itself.");
+pub const DEPENDS: Msg = msg("It depends on how the server is run.");
 pub const ROUTES: &[(&str, Option<&str>, &str, Option<&str>)] = &[
     ("Gryt CLI", None, "gryt pull <server>", Some("gryt list")),
     ("Docker Compose", Some("In the folder with the compose file:"), "docker compose pull\ndocker compose up -d", None),
     ("Gryt desktop app", Some("Nothing to do. It updates by itself."), "", None),
 ];
-pub const SHOWS_THE_NAME: &str = " shows the name.";
-pub const UPDATED: &str = "Gryt updated";
-pub const NO_NOTES: &str = "No notes for this version yet.";
-pub const NO_NOTES_YET: &str = "There aren\u{2019}t any notes for these releases yet.";
+pub const SHOWS_THE_NAME: Msg = msg(" shows the name.");
+pub const UPDATED: Msg = msg("Gryt updated");
+pub const NO_NOTES: Msg = msg("No notes for this version yet.");
+pub const NO_NOTES_YET: Msg = msg("There aren\u{2019}t any notes for these releases yet.");
 pub const SERVER_CHANGELOG: &str = "https://gryt.chat/changelog?surface=server";
 
 pub fn chip(latest: &str) -> String {
@@ -338,11 +340,11 @@ pub fn chip(latest: &str) -> String {
 }
 
 pub fn server_runs(running: &str) -> String {
-    format!("This server runs {running}")
+    trf!("This server runs {running}", running)
 }
 
 pub fn ahead_lead(latest: &str) -> String {
-    format!("None of this is on the server yet. Updating to {latest} adds all of it.")
+    trf!("None of this is on the server yet. Updating to {latest} adds all of it.", latest)
 }
 
 #[cfg(test)]

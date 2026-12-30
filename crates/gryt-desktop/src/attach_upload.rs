@@ -1,3 +1,4 @@
+use gryt_core::lang::tr;
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
 
@@ -100,7 +101,7 @@ pub fn send_sealed(shared: &Arc<Mutex<Shared>>, (base, token): (String, String),
             *attachments = Some(ids.iter().filter_map(|id| Some((id.clone(), keys.get(id)?.clone()))).collect());
         }
         if mls.send(crate::mls_desktop::Job::Send { conversation_id: conversation_id.clone(), content, attachment_ids: ids }).is_err() {
-            restore(&shared, Draft { dm: true, conversation_id, thread_id: None, text, reply_to, files, edit: None }, "Disconnected before sending files.".into());
+            restore(&shared, Draft { dm: true, conversation_id, thread_id: None, text, reply_to, files, edit: None }, tr("Disconnected before sending files.").into());
         }
     });
 }
@@ -127,7 +128,7 @@ pub fn edit_sealed(shared: &Arc<Mutex<Shared>>, (base, token): (String, String),
         }
         let content = gryt_core::dm_archive::Content::Edit { id: message_id.clone(), text: text.clone(), attachments: Some(attachments) };
         if mls.send(crate::mls_desktop::Job::Send { conversation_id: conversation_id.clone(), content, attachment_ids: ids }).is_err() {
-            fail("Disconnected before saving the edit.".into());
+            fail(tr("Disconnected before saving the edit.").into());
         }
     });
 }
@@ -234,7 +235,7 @@ pub fn picture(shared: &Arc<Mutex<Shared>>, path: std::path::PathBuf, done: impl
             let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().expect("runtime");
             rt.block_on(upload_file(&base, &token, &Staged { path, name, size, mime, kept: None, url: None, voice: None }))
         } else {
-            Err("Pick a picture or a video for the banner.".to_string())
+            Err(tr("Pick a picture or a video for the banner.").to_string())
         };
         if let Err(why) = &sent {
             toasts::push(&mut shared.lock().expect("ui state"), toasts::line("attach", why.clone(), toasts::Tone::Bad, crate::now_ms()));

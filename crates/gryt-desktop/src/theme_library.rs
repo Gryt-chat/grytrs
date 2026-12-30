@@ -1,3 +1,4 @@
+use gryt_core::lang::tr;
 use std::sync::Mutex;
 
 use gpui::{div, prelude::*, px, relative, AnyElement, Context, Rgba};
@@ -308,7 +309,7 @@ fn draw_row(r: Row, client: gpui::WeakEntity<Client>) -> AnyElement {
                     let _ = client.update(cx, |this, cx| {
                         cx.write_to_clipboard(gpui::ClipboardItem::new_string(link.clone()));
                         let mut st = this.shared.lock().expect("ui state");
-                        crate::toasts::push(&mut st, crate::toasts::line("theme", lib::COPIED.to_string(), crate::toasts::Tone::Good, crate::now_ms()));
+                        crate::toasts::push(&mut st, crate::toasts::line("theme", tr(lib::COPIED).to_string(), crate::toasts::Tone::Good, crate::now_ms()));
                     });
                 })
                 .into_any_element()
@@ -459,15 +460,15 @@ pub fn library(cx: &mut Context<Client>) -> AnyElement {
         groups.push(collection(name, note, accents, presets.len(), rows, is_open, cx));
     }
     if !s.themes.is_empty() {
-        let is_open = open.iter().any(|c| c == lib::YOURS);
+        let is_open = open.iter().any(|c| c == tr(lib::YOURS));
         let accents = s.themes.iter().map(|e| colour(&e.theme.hue, "accent")).collect();
         let rows = s
             .themes
             .iter()
             .filter(|_| is_open)
-            .map(|e| row(e.id.clone(), &e.name, lib::IMPORTED, None, &e.theme, active.as_deref() == Some(e.id.as_str()), &[Act::Generator, Act::Copy, Act::Delete], cx))
+            .map(|e| row(e.id.clone(), &e.name, tr(lib::IMPORTED), None, &e.theme, active.as_deref() == Some(e.id.as_str()), &[Act::Generator, Act::Copy, Act::Delete], cx))
             .collect();
-        groups.push(collection(lib::YOURS, lib::YOURS_NOTE, accents, s.themes.len(), rows, is_open, cx));
+        groups.push(collection(tr(lib::YOURS), tr(lib::YOURS_NOTE), accents, s.themes.len(), rows, is_open, cx));
     }
     div()
         .flex()
@@ -476,7 +477,7 @@ pub fn library(cx: &mut Context<Client>) -> AnyElement {
         .child(div().flex().flex_col().gap_1().p_1().rounded(px(t::radius_surface())).border_1().border_color(rgb(t::BORDER)).bg(rgb(t::SURFACE)).children(groups))
         .child(
             div().flex().flex_wrap().items_center().gap_3().pt_1().child(
-                ui::button("theme-import", ui::Tone::Primary, ui::Size::Small).child(lib::IMPORT).on_release(cx.listener(|this, _, window, cx| {
+                ui::button("theme-import", ui::Tone::Primary, ui::Size::Small).child(tr(lib::IMPORT)).on_release(cx.listener(|this, _, window, cx| {
                     crate::theme_import::open(this, window, cx);
                     cx.notify();
                 })),
@@ -487,7 +488,7 @@ pub fn library(cx: &mut Context<Client>) -> AnyElement {
                     .text_color(rgb(t::ACCENT_11))
                     .underline()
                     .cursor_pointer()
-                    .child(lib::MAKE_ONE)
+                    .child(tr(lib::MAKE_ONE))
                     .on_release(|_, _, cx| cx.open_url(lib::GENERATOR)),
             ),
         )
@@ -531,9 +532,9 @@ pub fn delete_dialog(cx: &mut Context<Client>) -> Option<AnyElement> {
         *DELETING.lock().expect("theme delete") = None;
         cx.notify();
     });
-    let mut c = crate::confirm_dialog::Confirm::new("theme-delete", lib::delete_title(&name), lib::DELETE, Box::new(on_confirm), Box::new(on_cancel));
-    c.description = Some(div().child(lib::DELETE_TEXT).into_any_element());
-    c.cancel_label = lib::KEEP.into();
+    let mut c = crate::confirm_dialog::Confirm::new("theme-delete", lib::delete_title(&name), tr(lib::DELETE), Box::new(on_confirm), Box::new(on_cancel));
+    c.description = Some(div().child(tr(lib::DELETE_TEXT)).into_any_element());
+    c.cancel_label = tr(lib::KEEP).into();
     c.width = 420.0;
     Some(crate::confirm_dialog::confirm(c))
 }

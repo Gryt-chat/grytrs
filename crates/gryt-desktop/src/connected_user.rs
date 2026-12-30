@@ -1,3 +1,4 @@
+use gryt_core::lang::tr;
 use gpui::{div, img, prelude::*, px, AnyElement, AnimationExt, Context, MouseButton};
 use crate::ui::Release;
 use crate::{icons, images, skeletons, theme as t, theme::{rgb, rgba}, Client, Shared};
@@ -182,7 +183,7 @@ pub fn row(view: &Shared, seat: &Seat, channel: &str, leaving: bool, gap: f32, c
                     .font_family(t::font_body_bold())
                     .font_weight(gpui::FontWeight::BOLD)
                     .text_color(rgb(t::WARNING_11))
-                    .child(crate::ui::lift("AFK")),
+                    .child(crate::ui::lift(tr("AFK"))),
             )
         });
     let motion = gpui::Animation::new(t::once(std::time::Duration::from_millis(ENTER_MS))).with_easing(t::motion_ease_in_out);
@@ -374,7 +375,7 @@ fn live_card(client: &str, name: &str, channel: &str, underlay: u64, row: gpui::
                                 .font_family(t::font_body_bold())
                                 .font_weight(gpui::FontWeight::BOLD)
                                 .text_color(rgb(t::NEUTRAL_12))
-                                .child(crate::ui::lift("Open the call"))
+                                .child(crate::ui::lift(tr("Open the call")))
                                 .on_release(cx.listener(move |this, _, _, cx| {
                                     this.open_channel(&channel);
                                     cx.notify();

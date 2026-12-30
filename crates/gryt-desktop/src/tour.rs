@@ -1,3 +1,4 @@
+use gryt_core::lang::tr;
 use crate::owl::{self, Line, Props};
 use crate::{theme as t, ui, Client, Shared};
 use gpui::{div, prelude::*, px, AnyElement, Bounds, Context, Pixels, Window};
@@ -443,8 +444,8 @@ fn controls() -> gpui::Stateful<gpui::Div> {
 fn ask(cx: &mut Context<Client>) -> AnyElement {
     controls()
         .pl_1()
-        .child(ui::button("tour-not-now", ui::Tone::Ghost, ui::Size::Small).child(tr::NOT_NOW).on_release(act(cx, goodbye)))
-        .child(ui::button("tour-show-around", ui::Tone::Primary, ui::Size::Small).child(tr::SHOW_ME_AROUND).on_release(act(cx, show_around)))
+        .child(ui::button("tour-not-now", ui::Tone::Ghost, ui::Size::Small).child(tr(tr::NOT_NOW)).on_release(act(cx, goodbye)))
+        .child(ui::button("tour-show-around", ui::Tone::Primary, ui::Size::Small).child(tr(tr::SHOW_ME_AROUND)).on_release(act(cx, show_around)))
         .into_any_element()
 }
 
@@ -452,16 +453,16 @@ fn pill(index: usize, of: usize, cx: &mut Context<Client>) -> AnyElement {
     let last = index + 1 == of;
     controls()
         .child(div().font_family(t::font_mono()).text_size(px(t::TEXT_XS)).text_color(rgb(t::MUTED)).child(tr::step_label(index, of)))
-        .child(ui::button("tour-skip", ui::Tone::Ghost, ui::Size::Small).child(tr::SKIP).on_release(act(cx, goodbye)))
+        .child(ui::button("tour-skip", ui::Tone::Ghost, ui::Size::Small).child(tr(tr::SKIP)).on_release(act(cx, goodbye)))
         .when(index > 0, |d| {
-            d.child(ui::button("tour-back", ui::Tone::Neutral, ui::Size::Small).child(tr::BACK).on_release(
+            d.child(ui::button("tour-back", ui::Tone::Neutral, ui::Size::Small).child(tr(tr::BACK)).on_release(
                 act(cx, |tour| {
                     let back = tour.index.saturating_sub(1);
                     go_to(tour, back);
                 }),
             ))
         })
-        .child(ui::button("tour-next", ui::Tone::Primary, ui::Size::Small).child(if last { tr::DONE } else { tr::NEXT }).on_release(act(cx, forward)))
+        .child(ui::button("tour-next", ui::Tone::Primary, ui::Size::Small).child(if last { tr(tr::DONE) } else { tr(tr::NEXT) }).on_release(act(cx, forward)))
         .into_any_element()
 }
 
@@ -499,15 +500,15 @@ pub fn overlay(view: &Shared, size: (f32, f32), window: &Window, cx: &mut Contex
     let reduced = gryt_core::spring::reduced();
     let shown = tour.steps()[tour.shown];
     let asking = matches!(tour.phase, Phase::Ask);
-    let goodbye_line = if asking { tr::OWNER_LATER } else if tour.owner { tr::OWNER_BYE } else { tr::BYE };
+    let goodbye_line = if asking { tr(tr::OWNER_LATER) } else if tour.owner { tr(tr::OWNER_BYE) } else { tr(tr::BYE) };
     let lit = if tour.focus_shown && !bye { tour.rect } else { None };
     let line = |id: &str, title: &str, body: Option<&str>| Line { id: id.into(), title: title.into(), body: body.map(str::to_string) };
     let said = if bye {
-        Some(line("bye", goodbye_line, None))
+        Some(line("bye", tr(goodbye_line), None))
     } else if asking {
-        Some(line("ask", tr::OWNER_HELLO, Some(tr::OWNER_ASK)))
+        Some(line("ask", tr(tr::OWNER_HELLO), Some(tr(tr::OWNER_ASK))))
     } else if tour.waving {
-        Some(line("hello", tr::HELLO, None))
+        Some(line("hello", tr(tr::HELLO), None))
     } else if let Some((_, id, said)) = tour.pointing {
         Some(line(id, said, None))
     } else {

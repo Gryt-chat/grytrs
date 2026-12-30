@@ -32,6 +32,8 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import chat.gryt.core.msg
+import chat.gryt.core.tr
 
 private const val BARS = 48
 private const val SILENCE = -46.0
@@ -68,9 +70,9 @@ class MicCheck {
 }
 
 private val ABOUT = listOf(
-    "The bars show how loud the microphone is over the last couple of seconds. It’s a level, not an equaliser.",
-    "Nothing is recorded, and nothing leaves the phone.",
-    "If this says the microphone works and calls are still silent, the problem is in Gryt rather than in the phone or the permission. Put that in the bug report.",
+    msg("The bars show how loud the microphone is over the last couple of seconds. It’s a level, not an equaliser."),
+    msg("Nothing is recorded, and nothing leaves the phone."),
+    msg("If this says the microphone works and calls are still silent, the problem is in Gryt rather than in the phone or the permission. Put that in the bug report."),
 )
 
 @Composable
@@ -90,19 +92,19 @@ fun MicTestScreen(shell: Shell) {
         else -> c.muted
     }
     val message = when (verdict) {
-        MicVerdict.Working -> "The microphone works."
-        MicVerdict.Blocked -> "Gryt needs the microphone for voice."
-        MicVerdict.Silent -> "The microphone is open and completely silent. Not even room noise."
-        MicVerdict.Starting -> "Say something."
-        MicVerdict.Stopped -> "Stopped."
+        MicVerdict.Working -> tr("The microphone works.")
+        MicVerdict.Blocked -> tr("Gryt needs the microphone for voice.")
+        MicVerdict.Silent -> tr("The microphone is open and completely silent. Not even room noise.")
+        MicVerdict.Starting -> tr("Say something.")
+        MicVerdict.Stopped -> tr("Stopped.")
     }
     Column(Modifier.fillMaxSize().background(c.bg)) {
-        YouHeader("Microphone test") { shell.youPage = null }
+        YouHeader(tr("Microphone test")) { shell.youPage = null }
         Column(Modifier.verticalScroll(rememberScrollState()).padding(space(4)), verticalArrangement = Arrangement.spacedBy(space(4))) {
             val shape = RoundedCornerShape(Radius.lg)
             Row(
                 Modifier.fillMaxWidth().height(140.dp).clip(shape).background(c.surfaceRaised).border(1.dp, c.border, shape).padding(space(3))
-                    .semantics { contentDescription = "Microphone level" },
+                    .semantics { contentDescription = tr("Microphone level") },
                 horizontalArrangement = Arrangement.spacedBy(3.dp),
                 verticalAlignment = Alignment.Bottom,
             ) {
@@ -115,12 +117,12 @@ fun MicTestScreen(shell: Shell) {
                 Box(Modifier.size(10.dp).clip(CircleShape).background(tone))
                 Txt(message, c.text, 15.sp, lineHeight = 21.sp)
             }
-            GrytButton(if (running) "Stop" else "Start again", Tone.Neutral, Modifier.fillMaxWidth(), ButtonSize.Medium) {
+            GrytButton(if (running) tr("Stop") else tr("Start again"), Tone.Neutral, Modifier.fillMaxWidth(), ButtonSize.Medium) {
                 running = !running
                 shell.micTest(running)
             }
             Column(verticalArrangement = Arrangement.spacedBy(space(2))) {
-                Txt("WHAT THIS IS", c.muted, 13.sp, weight = FontWeight.W600)
+                Txt(tr("WHAT THIS IS"), c.muted, 13.sp, weight = FontWeight.W600)
                 for (line in ABOUT) Txt(line, c.muted, 13.sp, lineHeight = 19.sp)
             }
             Spacer(Modifier.height(Bar.space()))

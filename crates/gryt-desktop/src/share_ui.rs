@@ -1,3 +1,5 @@
+use gryt_core::lang::{Msg, msg, tr};
+use gryt_core::trf;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -287,7 +289,7 @@ pub fn debug(c: &mut Client, line: &str) {
                 .into_iter()
                 .map(|pick| {
                     let name = match &pick.source {
-                        Source::Monitor { .. } => "Screen 1".to_string(),
+                        Source::Monitor { .. } => tr("Screen 1").to_string(),
                         Source::Window { title, .. } => title.clone(),
                     };
                     let mut start = Start::of(pick, name);
@@ -352,7 +354,7 @@ fn go(c: &mut Client, starts: Vec<Start>) {
 }
 
 const MAX_SOUNDS: usize = 8;
-const OWN_SOUND_TIP: &str = "Gryt can't share its own sound. Everyone would hear the call played back to them.";
+const OWN_SOUND_TIP: Msg = msg("Gryt can't share its own sound. Everyone would hear the call played back to them.");
 
 static LAST_SOUND: Mutex<Option<String>> = Mutex::new(None);
 
@@ -495,7 +497,7 @@ fn custom_row(i: usize, track: u8, source: &Source, current: ShareChoice, cx: &m
     use gryt_core::stream_quality as sq;
     let (max_height, max_fps) = limits(source);
     let pick = move |choice: ShareChoice| -> crate::select::Pick { std::rc::Rc::new(move |_: &mut Client| set_quality(track, choice)) };
-    let size = |h: u32| if h == 0 { "Native".to_string() } else { format!("{h}p") };
+    let size = |h: u32| if h == 0 { tr("Native").to_string() } else { format!("{h}p") };
     let heights = sq::share_heights(max_height, current.height)
         .into_iter()
         .map(|h| (size(h), h == current.height, pick(ShareChoice { height: h, ..current })))
@@ -546,9 +548,9 @@ fn strain_text(s: &crate::share_health::Strain) -> String {
     let at = s.lowered.map_or(String::new(), |h| format!(" at {h}p for now"));
     let sending = format!("Sending {} of {}{at}", bitrate_label(s.kbps as f32), bitrate_label(s.chosen as f32));
     if s.loss > 0 {
-        format!("Some of the video isn't reaching viewers. {sending}.")
+        trf!("Some of the video isn't reaching viewers. {sending}.", sending)
     } else {
-        format!("Your upload can't keep up. {sending}.")
+        trf!("Your upload can't keep up. {sending}.", sending)
     }
 }
 
@@ -605,7 +607,7 @@ pub fn rail_button(allowed: bool, cx: &mut Context<Client>) -> Option<AnyElement
     }
     let count = count_badge(out, 16.0, 10.0);
     let button = crate::call_capsule::media_button("rail-share", icons::MONITOR_ARROW_UP_FILL, live)
-        .aria_label(if live { "Stop sharing" } else { "Share your screen" })
+        .aria_label(if live { tr("Stop sharing") } else { tr("Share your screen") })
         .children(count)
         .on_release(cx.listener(move |this, _, _, cx| {
             if live {
@@ -639,7 +641,7 @@ fn live_menu(cx: &mut Context<Client>) -> AnyElement {
             .child(icons::icon(if on { icons::SPEAKER_HIGH_FILL } else { icons::SPEAKER_SLASH_FILL }, 14.0, if on { t::ACCENT_11 } else { t::MUTED }))
             .child(
                 ui::switch(("share-sound", i), on)
-                    .when(own, |d| d.opacity(0.5).tooltip(ui::tip(OWN_SOUND_TIP)))
+                    .when(own, |d| d.opacity(0.5).tooltip(ui::tip(tr(OWN_SOUND_TIP))))
                     .when(!own, |d| {
                         d.cursor_pointer().on_release(cx.listener(move |_, _, _, cx| {
                             set_sound(track, !on);
@@ -671,7 +673,7 @@ fn live_menu(cx: &mut Context<Client>) -> AnyElement {
         .cursor_pointer()
         .hover(|s| s.bg(rgb(t::NEUTRAL_3)))
         .child(icons::icon(icons::PLUS, 14.0, t::ACCENT_11))
-        .child("Add a window")
+        .child(tr("Add a window"))
         .on_pick(cx.listener(|_, _, _, cx| {
             *MENU.lock().unwrap() = false;
             open_picker(true);
@@ -697,11 +699,11 @@ fn live_menu(cx: &mut Context<Client>) -> AnyElement {
         .rounded(px(t::radius_popup()))
         .map(crate::ui::dialog)
         .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-        .child(div().px_2p5().py_1().text_size(px(t::TEXT_XS)).text_color(rgb(t::MUTED)).child("You\u{2019}re sharing"))
+        .child(div().px_2p5().py_1().text_size(px(t::TEXT_XS)).text_color(rgb(t::MUTED)).child(tr("You\u{2019}re sharing")))
         .children(rows)
         .child(add)
         .child(div().my_1().h(px(1.0)).bg(rgb(t::BORDER)))
-        .child(item("share-stop", "Stop sharing", t::DANGER_11).child("Stop sharing").on_pick(
+        .child(item("share-stop", tr("Stop sharing"), t::DANGER_11).child(tr("Stop sharing")).on_pick(
             cx.listener(|this, _, _, cx| {
                 stop(this);
                 cx.notify();
@@ -711,11 +713,11 @@ fn live_menu(cx: &mut Context<Client>) -> AnyElement {
 }
 
 fn sound_hint(picks_screen: bool) -> String {
-    let lead = "Click more than one to share several windows. Each picked window sets its own quality and sound";
+    let lead = tr("Click more than one to share several windows. Each picked window sets its own quality and sound");
     if picks_screen {
-        format!("{lead}. Sound comes from everything playing on this computer except Gryt.")
+        trf!("{lead}. Sound comes from everything playing on this computer except Gryt.", lead)
     } else {
-        format!("{lead}, and sound only ever comes from the windows you pick.")
+        trf!("{lead}, and sound only ever comes from the windows you pick.", lead)
     }
 }
 
@@ -732,7 +734,7 @@ fn within(source: &Source, choice: ShareChoice) -> ShareChoice {
 fn app_key(source: &Source) -> String {
     let name = match source {
         Source::Window { title, .. } => title.as_str(),
-        Source::Monitor { .. } => "Screen",
+        Source::Monitor { .. } => tr("Screen"),
     };
     gryt_core::stream_quality::share_app_key("", name)
 }
@@ -766,13 +768,13 @@ fn screen_access() -> bool {
 }
 
 fn access_banner(cx: &mut Context<Client>) -> AnyElement {
-    const LEAD: &str = "macOS needs Screen Recording permission. Turn on Gryt in ";
-    const PLACE: &str = "System Settings \u{2192} Privacy & Security \u{2192} Screen Recording";
-    const TAIL: &str = ", then restart the app.";
+    const LEAD: Msg = msg("macOS needs Screen Recording permission. Turn on Gryt in ");
+    const PLACE: Msg = msg("System Settings \u{2192} Privacy & Security \u{2192} Screen Recording");
+    const TAIL: Msg = msg(", then restart the app.");
     let run = |text: &str, family: &'static str| gpui::TextRun { len: text.len(), font: gpui::font(family), color: rgb(t::WARNING).into(), ..Default::default() };
-    let runs = vec![run(LEAD, t::font_body()), run(PLACE, t::font_body_bold()), run(TAIL, t::font_body())];
+    let runs = vec![run(tr(LEAD), t::font_body()), run(tr(PLACE), t::font_body_bold()), run(tr(TAIL), t::font_body())];
     let open = ui::button("share-access-settings", ui::Tone::Neutral, ui::Size::XSmall)
-        .child("Open Settings")
+        .child(tr("Open Settings"))
         .on_release(cx.listener(|_, _, _, cx| {
             cx.open_url("x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture");
         }));
@@ -793,7 +795,7 @@ fn access_banner(cx: &mut Context<Client>) -> AnyElement {
                 .min_w(px(0.0))
                 .text_size(px(t::TEXT_SM))
                 .text_color(rgb(t::WARNING_11))
-                .child(gpui::StyledText::new(format!("{LEAD}{PLACE}{TAIL}")).with_runs(runs)),
+                .child(gpui::StyledText::new([tr(LEAD), tr(PLACE), tr(TAIL)].concat()).with_runs(runs)),
         )
         .child(open)
         .child(crate::probe::probe("share-access-banner"))
@@ -810,7 +812,7 @@ fn sliders(index: usize, source: &Source, current: ShareChoice, cx: &mut Context
             }
         })
     };
-    let size = |h: u32| if h == 0 { "Native".to_string() } else { format!("{h}p") };
+    let size = |h: u32| if h == 0 { tr("Native").to_string() } else { format!("{h}p") };
     let heights = sq::share_heights(max_height, current.height)
         .into_iter()
         .map(|h| (size(h), h == current.height, pick(ShareChoice { height: h, ..current })))
@@ -854,7 +856,7 @@ fn quality_bar(index: usize, sound: bool, own: bool, cx: &mut Context<Client>) -
         } else if own {
             div()
                 .id(("share-pick-echo", index))
-                .tooltip(ui::tip(OWN_SOUND_TIP))
+                .tooltip(ui::tip(tr(OWN_SOUND_TIP)))
                 .flex()
                 .flex_none()
                 .items_center()
@@ -863,7 +865,7 @@ fn quality_bar(index: usize, sound: bool, own: bool, cx: &mut Context<Client>) -
                 .text_size(px(t::TEXT_XS))
                 .text_color(rgb(t::MUTED))
                 .child(icons::icon(icons::SPEAKER_SLASH_FILL, 16.0, t::MUTED))
-                .child("Would echo")
+                .child(tr("Would echo"))
                 .into_any_element()
         } else {
             div()
@@ -927,7 +929,7 @@ pub fn dialog(cx: &mut Context<Client>, replay: bool) -> Option<AnyElement> {
         .bg(rgb(t::NEUTRAL_3))
         .text_size(px(13.0))
         .font_weight(gpui::FontWeight::BOLD)
-        .children([(Tab::Windows, "Windows", "share-tab-windows"), (Tab::Screens, "Whole screen", "share-tab-screens")].map(|(which, label, id)| {
+        .children([(Tab::Windows, tr("Windows"), "share-tab-windows"), (Tab::Screens, tr("Whole screen"), "share-tab-screens")].map(|(which, label, id)| {
             let on = which == tab;
             div()
                 .id(id)
@@ -996,7 +998,7 @@ pub fn dialog(cx: &mut Context<Client>, replay: bool) -> Option<AnyElement> {
     let n = picks.len();
     let picks_screen = picks.iter().any(|x| matches!(x.source, Source::Monitor { .. }));
     let go_noun = if picks.iter().all(|x| matches!(x.source, Source::Monitor { .. })) { "screen" } else { "window" };
-    let verb = if adding { "Add" } else { "Share" };
+    let verb = if adding { tr("Add") } else { tr("Share") };
     let go_label = if n > 0 { format!("{verb} {n} {go_noun}{}", if n > 1 { "s" } else { "" }) } else { verb.to_string() };
     let mut go_button = ui::button("share-go", ui::Tone::Primary, ui::Size::Small).child(go_label);
     if n > 0 {
@@ -1036,7 +1038,7 @@ pub fn dialog(cx: &mut Context<Client>, replay: bool) -> Option<AnyElement> {
                 .items_center()
                 .justify_between()
                 .gap_3()
-                .child(div().text_size(px(18.0)).font_weight(gpui::FontWeight::EXTRA_BOLD).child(if adding { "Add a window" } else { "Share your screen" }))
+                .child(div().text_size(px(18.0)).font_weight(gpui::FontWeight::EXTRA_BOLD).child(if adding { tr("Add a window") } else { tr("Share your screen") }))
                 .child(tabs),
         )
         .children((!access).then(|| access_banner(cx)))
@@ -1057,7 +1059,7 @@ pub fn dialog(cx: &mut Context<Client>, replay: bool) -> Option<AnyElement> {
                         .text_center()
                         .text_size(px(t::TEXT_SM))
                         .text_color(rgb(t::MUTED))
-                        .child(if any { format!("No {noun} found") } else { "Looking for windows\u{2026}".to_string() })
+                        .child(if any { trf!("No {noun} found", noun) } else { tr("Looking for windows\u{2026}").to_string() })
                 }))),
         )
         .child(
@@ -1069,7 +1071,7 @@ pub fn dialog(cx: &mut Context<Client>, replay: bool) -> Option<AnyElement> {
                 .gap_4()
                 .child(div().flex_1().min_w(px(0.0)).text_size(px(13.0)).text_color(rgb(t::MUTED)).child(sound_hint(picks_screen)))
                 .child(div().flex().flex_none().gap_2()
-                .child(ui::button("share-cancel", ui::Tone::Ghost, ui::Size::Small).child("Cancel").on_release(
+                .child(ui::button("share-cancel", ui::Tone::Ghost, ui::Size::Small).child(tr("Cancel")).on_release(
                     cx.listener(|_, _, _, cx| {
                         close_picker();
                         cx.notify();
@@ -1160,7 +1162,7 @@ pub fn audio_button(cx: &mut Context<Client>) -> Option<AnyElement> {
         open_audio();
         cx.notify();
     });
-    let tip = "Choose which apps you're sharing audio from";
+    let tip = tr("Choose which apps you're sharing audio from");
     Some(div().id("call-share-audio-tip").tooltip(ui::tip(tip)).child(crate::voice_view::bar_button_pub("call-share-audio", icons::SLIDERS_HORIZONTAL_FILL, gryt_core::call_controls::State::Idle, click)).into_any_element())
 }
 
@@ -1215,8 +1217,8 @@ pub fn audio_dialog(cx: &mut Context<Client>) -> Option<AnyElement> {
         .rounded(px(t::radius_popup()))
         .map(crate::ui::dialog)
         .text_color(rgb(t::TEXT))
-        .child(div().text_size(px(18.0)).font_weight(gpui::FontWeight::EXTRA_BOLD).child("Audio you're sharing"))
-        .child(div().mt_1().text_size(px(t::TEXT_SM)).text_color(rgb(t::MUTED)).child("Pick the applications to send. Anything you leave out stays out of the share, including a voice app you're in."))
+        .child(div().text_size(px(18.0)).font_weight(gpui::FontWeight::EXTRA_BOLD).child(tr("Audio you're sharing")))
+        .child(div().mt_1().text_size(px(t::TEXT_SM)).text_color(rgb(t::MUTED)).child(tr("Pick the applications to send. Anything you leave out stays out of the share, including a voice app you're in.")))
         .child(
             div()
                 .py_3()
@@ -1224,7 +1226,7 @@ pub fn audio_dialog(cx: &mut Context<Client>) -> Option<AnyElement> {
                 .flex_col()
                 .gap_2()
                 .children(whole.map(|on| {
-                    row("share-audio-whole".into(), on).child("Everything except Gryt").on_release(cx.listener(|_, _, _, cx| {
+                    row("share-audio-whole".into(), on).child(tr("Everything except Gryt")).on_release(cx.listener(|_, _, _, cx| {
                         tick(None);
                         cx.notify();
                     }))
@@ -1238,10 +1240,10 @@ pub fn audio_dialog(cx: &mut Context<Client>) -> Option<AnyElement> {
                         .max_h(px(260.0))
                         .overflow_y_scroll()
                         .children(apps)
-                        .children(none.then(|| div().p_3().text_center().text_size(px(t::TEXT_SM)).text_color(rgb(t::MUTED)).child("No open windows found")))),
+                        .children(none.then(|| div().p_3().text_center().text_size(px(t::TEXT_SM)).text_color(rgb(t::MUTED)).child(tr("No open windows found"))))),
                 ),
         )
-        .child(div().flex().justify_end().child(ui::button("share-audio-done", ui::Tone::Primary, ui::Size::Small).child("Done").on_release(
+        .child(div().flex().justify_end().child(ui::button("share-audio-done", ui::Tone::Primary, ui::Size::Small).child(tr("Done")).on_release(
             cx.listener(|_, _, _, cx| {
                 close_audio();
                 cx.notify();

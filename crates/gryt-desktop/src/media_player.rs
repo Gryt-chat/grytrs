@@ -1,3 +1,4 @@
+use gryt_core::lang::tr;
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicU8, Ordering};
@@ -619,7 +620,7 @@ fn player(file: &Attachment, url: String, poster: Option<String>, size: Option<(
                 div().absolute().inset_0().flex().items_center().justify_center().child(round_button(
                     "video-pause",
                     if playing { icons::PAUSE_FILL } else { icons::PLAY_FILL },
-                    if playing { "Pause" } else { "Play" },
+                    if playing { tr("Pause") } else { tr("Play") },
                     true,
                     move |_| toggle(&i, &u, true),
                     cx,
@@ -632,7 +633,7 @@ fn player(file: &Attachment, url: String, poster: Option<String>, size: Option<(
             d.child(div().absolute().inset_0().flex().items_center().justify_center().child(round_button(
                 "video-play",
                 if again { icons::ARROW_COUNTER_CLOCKWISE_BOLD } else { icons::PLAY_FILL },
-                if again { "Play again" } else { "Play video" },
+                if again { tr("Play again") } else { tr("Play video") },
                 false,
                 move |_| toggle(&i, &u, true),
                 cx,
@@ -654,8 +655,8 @@ fn player(file: &Attachment, url: String, poster: Option<String>, size: Option<(
                     .bg(rgba(0x000000bf))
                     .text_color(rgb(0xffffff))
                     .child(icons::icon(icons::WARNING_CIRCLE_REGULAR, 32.0, 0xffffff))
-                    .child(div().text_size(px(t::TEXT_SM)).child("This video couldn\u{2019}t be played."))
-                    .child(ui::button("video-retry", ui::Tone::Neutral, ui::Size::XSmall).child("Try again").stop_press().on_release(cx.listener(move |_, _, _, cx| {
+                    .child(div().text_size(px(t::TEXT_SM)).child(tr("This video couldn\u{2019}t be played.")))
+                    .child(ui::button("video-retry", ui::Tone::Neutral, ui::Size::XSmall).child(tr("Try again")).stop_press().on_release(cx.listener(move |_, _, _, cx| {
                         cx.stop_propagation();
                         retry(&i, &u, true);
                         cx.notify();
@@ -682,8 +683,8 @@ fn player(file: &Attachment, url: String, poster: Option<String>, size: Option<(
                     }))
                     .child(
                         ui::icon_button("video-mute", ui::Tone::Ghost, ui::Size::XSmall)
-                            .aria_label(if s.silent { "Unmute" } else { "Mute" })
-                            .tooltip(ui::tip(if s.silent { "Unmute (M)" } else { "Mute (M)" }))
+                            .aria_label(if s.silent { tr("Unmute") } else { tr("Mute") })
+                            .tooltip(ui::tip(if s.silent { tr("Unmute (M)") } else { tr("Mute (M)") }))
                             .child(icons::icon(volume_glyph(s.silent), 18.0, 0xffffff))
                             .stop_press().on_release(cx.listener(move |_, _, _, cx| {
                                 cx.stop_propagation();
@@ -709,8 +710,8 @@ fn player(file: &Attachment, url: String, poster: Option<String>, size: Option<(
                     )))
                     .child(
                         ui::icon_button("video-full", ui::Tone::Ghost, ui::Size::XSmall)
-                            .aria_label(if full { "Exit fullscreen" } else { "Fullscreen" })
-                            .tooltip(ui::tip(if full { "Exit fullscreen (F)" } else { "Fullscreen (F)" }))
+                            .aria_label(if full { tr("Exit fullscreen") } else { tr("Fullscreen") })
+                            .tooltip(ui::tip(if full { tr("Exit fullscreen (F)") } else { tr("Fullscreen (F)") }))
                             .child(icons::icon(if full { icons::CORNERS_IN_FILL } else { icons::CORNERS_OUT_FILL }, 18.0, 0xffffff))
                             .stop_press().on_release(cx.listener(move |_, _, window, cx| {
                                 cx.stop_propagation();
@@ -809,7 +810,7 @@ fn wave(id: &str, bars: &[f64], done: f32, on: impl Fn(&str, gpui::Pixels) + 'st
         .items_center()
         .justify_between()
         .cursor_pointer()
-        .aria_label("Sound wave")
+        .aria_label(tr("Sound wave"))
         .child(crate::probe::probe(name))
         .children(bars.iter().enumerate().map(|(i, level)| {
             let heard = (i as f32 + 0.5) / count <= done;
@@ -925,18 +926,18 @@ fn more_menu(file: &Attachment, rate: f64, repeat: bool, cx: &mut Context<Client
     let trigger = crate::probe::bounds(&format!("audio-more:{id}"))?;
     let (i, name) = (id.to_string(), crate::sealed_files::save_name(file));
     let mut items = vec![
-        item_in("audio-more-download", None, "Download".into(), t::TEXT, true, close_more, move |this, _, cx| crate::sealed_files::save_as(this, &i, &name, cx), cx),
+        item_in("audio-more-download", None, tr("Download").into(), t::TEXT, true, close_more, move |this, _, cx| crate::sealed_files::save_as(this, &i, &name, cx), cx),
         rule(),
     ];
     for (n, speed) in SPEEDS.into_iter().enumerate() {
         let i = id.to_string();
-        let label = if speed == 1.0 { "Normal speed".to_string() } else { format!("{speed}\u{d7}") };
+        let label = if speed == 1.0 { tr("Normal speed").to_string() } else { format!("{speed}\u{d7}") };
         let now = if rate > 0.0 { rate } else { 1.0 };
         items.push(radio_row(gpui::SharedString::from(format!("audio-speed-{n}")), label, now == speed, move |_| set_rate(&i, speed), cx));
     }
     items.push(rule());
     let i = id.to_string();
-    items.push(check_item("audio-more-loop", "Loop", repeat, move |_, on| with(&i, |m| {
+    items.push(check_item("audio-more-loop", tr("Loop"), repeat, move |_, on| with(&i, |m| {
         m.repeat = on;
         if let Some(p) = &m.player {
             p.set_loop(on);
@@ -1016,7 +1017,7 @@ pub fn audio(file: &Attachment, url: String, large: bool, cx: &mut Context<Clien
         let (i, u) = (id.clone(), url.clone());
         capsule
             .child(div().flex_none().ml(px(12.0)).child(icons::icon(icons::WARNING_CIRCLE_REGULAR, 18.0, t::DANGER_11)))
-            .child(div().flex_1().text_size(px(14.0)).text_color(rgb(t::NEUTRAL_12)).child("This file couldn\u{2019}t be played."))
+            .child(div().flex_1().text_size(px(14.0)).text_color(rgb(t::NEUTRAL_12)).child(tr("This file couldn\u{2019}t be played.")))
             .child(
                 div()
                     .id(gpui::SharedString::from(format!("audio-retry:{id}")))
@@ -1030,7 +1031,7 @@ pub fn audio(file: &Attachment, url: String, large: bool, cx: &mut Context<Clien
                     .text_color(rgb(t::NEUTRAL_12))
                     .text_size(px(13.0))
                     .cursor_pointer()
-                    .child("Try again")
+                    .child(tr("Try again"))
                     .on_release(cx.listener(move |_, _, _, cx| {
                         retry(&i, &u, false);
                         cx.notify();
@@ -1063,7 +1064,7 @@ pub fn audio(file: &Attachment, url: String, large: bool, cx: &mut Context<Clien
                     .bg(rgb(t::ACCENT_9))
                     .hover(|d| d.bg(rgb(t::ACCENT_10)))
                     .cursor_pointer()
-                    .aria_label(if playing || waiting { "Pause" } else { "Play" })
+                    .aria_label(if playing || waiting { tr("Pause") } else { tr("Play") })
                     .child(match () {
                         _ if waiting => ui::spinner("audio-wait", 20.0),
                         _ if playing => icons::icon(icons::PAUSE_FILL, 16.0, t::ON_ACCENT),
@@ -1111,7 +1112,7 @@ pub fn audio(file: &Attachment, url: String, large: bool, cx: &mut Context<Clien
                             cx.notify();
                         }))
                         .child(
-                            quiet_button(format!("audio-mute:{iv}"), if s.silent { icons::SPEAKER_SLASH_FILL } else { icons::SPEAKER_HIGH_FILL }, if s.silent { "Unmute" } else { "Mute" })
+                            quiet_button(format!("audio-mute:{iv}"), if s.silent { icons::SPEAKER_SLASH_FILL } else { icons::SPEAKER_HIGH_FILL }, if s.silent { tr("Unmute") } else { tr("Mute") })
                                 .on_release(cx.listener(move |_, _, _, cx| {
                                     toggle_mute(&im);
                                     cx.notify();
@@ -1148,7 +1149,7 @@ pub fn audio(file: &Attachment, url: String, large: bool, cx: &mut Context<Clien
     };
     let iz = id.clone();
     let capsule = capsule.child(div().relative().flex_none().child(crate::probe::probe(format!("audio-more:{iz}"))).child(
-        quiet_button(format!("audio-more-button:{iz}"), icons::DOTS_THREE_BOLD, "More").on_mouse_down(MouseButton::Left, cx.listener(move |_, e: &gpui::MouseDownEvent, _, cx| {
+        quiet_button(format!("audio-more-button:{iz}"), icons::DOTS_THREE_BOLD, tr("More")).on_mouse_down(MouseButton::Left, cx.listener(move |_, e: &gpui::MouseDownEvent, _, cx| {
             cx.stop_propagation();
             crate::ui::menu_pressed(e.position);
             toggle_more(&iz);

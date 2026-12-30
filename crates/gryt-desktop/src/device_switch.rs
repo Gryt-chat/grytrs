@@ -1,3 +1,4 @@
+use gryt_core::lang::{Msg, msg, tr};
 use gpui::{div, prelude::*, px, AnyElement, Context};
 use crate::ui::Release;
 use crate::theme::{rgb};
@@ -6,11 +7,11 @@ use crate::{icons, theme as t, ui, Client, Shared};
 
 pub use gryt_session::state::DeviceSwitch as Switch;
 
-pub const TITLE: &str = "Device Switch Detected";
-pub const BODY: &str =
-    "You\u{2019}ve been disconnected because you joined from another device.";
-pub const NOTE: &str =
-    "Only one device can be connected to voice at a time. You can rejoin from any device.";
+pub const TITLE: Msg = msg("Device Switch Detected");
+pub const BODY: Msg =
+    msg("You\u{2019}ve been disconnected because you joined from another device.");
+pub const NOTE: Msg =
+    msg("Only one device can be connected to voice at a time. You can rejoin from any device.");
 
 pub fn dialog(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
     let switch = view.device_switch.clone()?;
@@ -41,7 +42,7 @@ pub fn dialog(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
                         .font_family(t::font_body_semibold())
                         .font_weight(gpui::FontWeight::BOLD)
                         .text_color(rgb(t::ink(t::WARNING_9)))
-                        .child(TITLE),
+                        .child(tr(TITLE)),
                 ),
         )
         .child(
@@ -49,7 +50,7 @@ pub fn dialog(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
                 .text_size(px(16.0))
                 .text_align(gpui::TextAlign::Center)
                 .text_color(rgb(t::MUTED))
-                .child(BODY),
+                .child(tr(BODY)),
         )
         .children(switch.new_device.as_ref().map(|who| {
             div()
@@ -66,7 +67,7 @@ pub fn dialog(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
                         .font_family(t::font_body_medium())
                         .font_weight(gpui::FontWeight::MEDIUM)
                         .text_color(rgb(t::MUTED))
-                        .child("New connection from:"),
+                        .child(tr("New connection from:")),
                 )
                 .child(
                     div()
@@ -82,12 +83,12 @@ pub fn dialog(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
                 .text_size(px(t::TEXT_SM))
                 .text_align(gpui::TextAlign::Center)
                 .text_color(rgb(t::MUTED))
-                .child(NOTE),
+                .child(tr(NOTE)),
         )
         .child(
             ui::button("device-switch-ok", ui::Tone::Primary, ui::Size::Small)
                 .mt_2()
-                .child(crate::ui::lift("Got it"))
+                .child(crate::ui::lift(tr("Got it")))
                 .on_release(
                     cx.listener(|this, _, _, cx| {
                         this.close_device_switch();
@@ -97,7 +98,7 @@ pub fn dialog(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
         )
         .child(
             ui::icon_button("device-switch-close", ui::Tone::Ghost, ui::Size::XSmall)
-                .aria_label("Close")
+                .aria_label(tr("Close"))
                 .absolute()
                 .top(px(12.0))
                 .right(px(12.0))

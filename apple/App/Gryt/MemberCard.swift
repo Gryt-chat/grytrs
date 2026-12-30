@@ -3,7 +3,7 @@ import Gryt
 import SwiftUI
 import UIKit
 
-private let statusLabel = ["in_voice": "In Voice", "online": "Online", "afk": "AFK", "offline": "Offline"]
+private let statusLabel = ["in_voice": msg("In Voice"), "online": msg("Online"), "afk": "AFK", "offline": "Offline"]
 
 private func rgba(_ hex: String) -> (Double, Double, Double, Double)? {
     let h = hex.dropFirst()
@@ -105,7 +105,7 @@ struct MemberCard: View {
                     VStack(alignment: .leading, spacing: 0) {
                         (Text(verbatim: member.name) + Text(verbatim: member.tag.map { " \($0)" } ?? "").font(Theme.font(13, 600)).foregroundColor(muted))
                             .font(Theme.font(21, 800)).foregroundStyle(overInk ?? text).lineLimit(2)
-                        (Text(statusLabel[member.presence] ?? "Online").foregroundColor(overInk ?? statusInk)
+                        (Text(statusLabel[member.presence] ?? tr("Online")).foregroundColor(overInk ?? statusInk)
                             + Text(verbatim: member.presence == "in_voice" ? member.voiceChannel.map { " · \($0)" } ?? "" : "").foregroundColor(muted))
                             .font(Theme.font(12.5))
                     }
@@ -120,7 +120,7 @@ struct MemberCard: View {
                          line: !full && look?.band != nil ? color(blend(hexOf(Theme.border, scheme), look?.accent ?? "#000000", 0.32)) : nil)
             } else if let line = art?.statusLine {
                 VStack(alignment: .leading, spacing: 4) {
-                    Text("Status").font(Theme.font(12, 700)).foregroundStyle(heading)
+                    Text(tr("Status")).font(Theme.font(12, 700)).foregroundStyle(heading)
                     Text(verbatim: line).font(Theme.font(17, 700)).foregroundStyle(text)
                 }
                 .padding(.horizontal, 16).padding(.top, 12).padding(.bottom, 4)
@@ -281,8 +281,8 @@ struct MemberCardSheet: View {
     private var buttons: [(label: String, action: () -> Void)] {
         guard open.member.id != connection.me else { return [] }
         let withThem = shell.openDm.flatMap { t in connection.conversations.first { $0.id == t.id && $0.kind != "group" } }?.other?.id == open.member.id
-        let more = ("More", { held = live })
-        return withThem ? [more] : [("Message", {
+        let more = (tr("More"), { held = live })
+        return withThem ? [more] : [(tr("Message"), {
             shell.card = nil
             shell.membersOpen = false
             connection.startDm(with: open.member.id)

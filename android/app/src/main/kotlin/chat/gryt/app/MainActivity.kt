@@ -103,6 +103,8 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import androidx.compose.ui.layout.ContentScale
+import chat.gryt.core.tr
+import chat.gryt.core.trf
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -178,7 +180,7 @@ class MainActivity : ComponentActivity() {
         intent.data?.takeIf { it.scheme == "gryt" && it.host == "auth" }?.let { kept?.signedInAt(it.toString()) }
         readShare(this, intent)?.let { s ->
             kept?.share = s
-            if (s.dropped > 0) kept?.show("Only $MAX_ATTACHMENTS at a time", "${s.dropped} more ${if (s.dropped == 1) "file was" else "files were"} left out.")
+            if (s.dropped > 0) kept?.show(trf("Only {max_attachments} at a time", "max_attachments" to MAX_ATTACHMENTS), "${s.dropped} more ${if (s.dropped == 1) "file was" else "files were"} left out.")
         }
         intent.getStringExtra(PUSH_TAG)?.let { kept?.openPushed(it, intent.getStringExtra(PUSH_BLOB).orEmpty()) }
     }

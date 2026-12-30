@@ -1,3 +1,5 @@
+use gryt_core::lang::tr;
+use gryt_core::trf;
 use gryt_core::notification_prefs::{level_words, menu_choices, parse_stored, stored_json, Level, Placement, Prefs, Scope};
 use gryt_core::protocol::Message;
 use gryt_core::push_rules::{loud_conversations, muted_conversations, push_level};
@@ -44,12 +46,12 @@ pub fn view(store: Option<&dyn Storage>) -> Value {
 }
 
 pub fn set(store: Option<&dyn Storage>, command: &Value) -> Value {
-    let Some(s) = store else { return json!({ "type": "error", "message": "Nowhere to keep notification settings on this device." }) };
+    let Some(s) = store else { return json!({ "type": "error", "message": tr("Nowhere to keep notification settings on this device.") }) };
     let picked = SOUNDS.iter().find(|(which, ..)| command.get(which).is_some());
     let saved = if let Some((which, key, presets)) = picked {
         match command[which].as_str().filter(|id| *id != presets[0].0) {
             Some(id) if presets.iter().any(|(p, _)| *p == id) => s.put(key, id.as_bytes()),
-            Some(_) => return json!({ "type": "error", "message": format!("No {which} by that name") }),
+            Some(_) => return json!({ "type": "error", "message": trf!("No {which} by that name", which) }),
             None => s.delete(key),
         }
     } else if let Some(on) = command["dm_text"].as_bool() {
@@ -66,7 +68,7 @@ pub fn set(store: Option<&dyn Storage>, command: &Value) -> Value {
     };
     match saved {
         Ok(()) => view(store),
-        Err(e) => json!({ "type": "error", "message": format!("Couldn't save the notification setting: {e}") }),
+        Err(e) => json!({ "type": "error", "message": trf!("Couldn't save the notification setting: {e}", e) }),
     }
 }
 
@@ -90,7 +92,7 @@ pub fn menu(store: Option<&dyn Storage>, host: &str, st: &ServerState, id: &str)
     let now = own.map_or_else(|| choices[3].0.clone(), |l| level_words(l).to_string());
     let name = channel.map_or(id, |c| c.name.as_str());
     let choices: Vec<Value> = choices.into_iter().map(|(label, level)| json!({ "label": label, "level": level.map(Level::as_str) })).collect();
-    json!({ "type": "notify_menu", "host": host, "conversation_id": id, "message": format!("{name}\n\nNow: {now}"), "choices": choices })
+    json!({ "type": "notify_menu", "host": host, "conversation_id": id, "message": trf!("{name}\n\nNow: {now}", name, now), "choices": choices })
 }
 
 fn hide_key(host: &str) -> String {

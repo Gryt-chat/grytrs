@@ -1,3 +1,4 @@
+use gryt_core::lang::tr;
 use gpui::{div, prelude::*, px, AnyElement, Context};
 use crate::ui::Release;
 use crate::theme::rgb;
@@ -57,9 +58,9 @@ fn row(n: usize, topic: &Topic, waiting: (usize, usize), palette: &[Tag], now_ms
         .collect();
 
     let state = match topic.status.as_str() {
-        "solved" => Some(("Solved", icons::CHECK_BOLD, t::SUCCESS_6, t::SUCCESS_3, t::SUCCESS_11)),
+        "solved" => Some((tr("Solved"), icons::CHECK_BOLD, t::SUCCESS_6, t::SUCCESS_3, t::SUCCESS_11)),
         "closed" => Some((
-            "Closed",
+            tr("Closed"),
             icons::LOCK_SIMPLE_FILL,
             t::BORDER,
             t::SURFACE_RAISED,
@@ -189,7 +190,7 @@ pub fn view(
         .children(may_post.then(|| {
             ui::button("forum-new", Tone::Primary, Size::Small)
                 .child(icons::icon(icons::PLUS_REGULAR, 14.0, t::ON_ACCENT))
-                .child(crate::ui::lift("New topic"))
+                .child(crate::ui::lift(tr("New topic")))
                 .on_release(
                     cx.listener(|this, _, window, cx| {
                         this.open_new_topic(window, cx);
@@ -201,7 +202,7 @@ pub fn view(
             div()
                 .text_size(px(t::TEXT_SM))
                 .text_color(rgb(t::MUTED))
-                .child("You can read this forum but not post in it.")
+                .child(tr("You can read this forum but not post in it."))
         }));
 
     let tags = (!palette.is_empty()).then(|| {
@@ -251,7 +252,7 @@ pub fn view(
                         .p_6()
                         .text_size(px(13.0))
                         .text_color(rgb(t::NEUTRAL_10))
-                        .child("Loading topics\u{2026}")
+                        .child(tr("Loading topics\u{2026}"))
                 }))
                 .children((!state.loading && rows.is_empty()).then(|| {
                     div()
@@ -267,9 +268,9 @@ pub fn view(
                                 .child(icons::icon(icons::CHATS_TEARDROP_FILL, 28.0, t::NEUTRAL_10)),
                         )
                         .child(div().mt_2().text_size(px(14.0)).child(if empty {
-                            "No topics yet. Start the first one."
+                            tr("No topics yet. Start the first one.")
                         } else {
-                            "Nothing matches this filter."
+                            tr("Nothing matches this filter.")
                         }))
                 }))
                 .children((!state.loading).then(|| {
@@ -325,11 +326,11 @@ pub fn composer(
                         .text_size(px(t::TEXT_BASE))
                         .font_family(t::font_body_semibold())
                         .font_weight(gpui::FontWeight::SEMIBOLD)
-                        .child("New topic"),
+                        .child(tr("New topic")),
                 )
                 .child(
                     ui::icon_button("forum-close", Tone::Ghost, Size::XSmall)
-                        .aria_label("Close")
+                        .aria_label(tr("Close"))
                         .child(icons::icon(icons::X_BOLD, 16.0, t::MUTED))
                         .on_release(
                             cx.listener(|this, _, window, cx| {
@@ -348,7 +349,7 @@ pub fn composer(
                 .flex()
                 .flex_col()
                 .gap(px(6.0))
-                .child(crate::create_channel::field_label("Tags", false))
+                .child(crate::create_channel::field_label(tr("Tags"), false))
                 .child(
                     div()
                         .flex()
@@ -395,7 +396,7 @@ pub fn composer(
             .gap_3()
             .child(
                 ui::button("forum-cancel", Tone::Neutral, Size::Small)
-                    .child(crate::ui::lift("Cancel"))
+                    .child(crate::ui::lift(tr("Cancel")))
                     .on_release(
                         cx.listener(|this, _, window, cx| {
                             this.close_new_topic(window, cx);
@@ -407,9 +408,9 @@ pub fn composer(
                 ui::button("forum-post", Tone::Primary, Size::Small)
                     .map(|b| if !ready { crate::ui::off(b) } else { b })
                     .child(if state.creating {
-                        "Creating\u{2026}"
+                        tr("Creating\u{2026}")
                     } else {
-                        "Create topic"
+                        tr("Create topic")
                     })
                     .on_release(
                         cx.listener(move |this, _, _, cx| {

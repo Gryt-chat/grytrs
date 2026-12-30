@@ -1,3 +1,5 @@
+use gryt_core::lang::tr;
+use gryt_core::trf;
 use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
@@ -21,12 +23,12 @@ static APPROVING: Mutex<Option<Running>> = Mutex::new(None);
 
 pub fn this_device() -> gryt_core::pairing_new_device::DeviceInfo {
     let (name, platform) = match std::env::consts::OS {
-        "macos" => ("Mac", "macOS"),
-        "windows" => ("Windows PC", "Windows"),
-        "linux" => ("Linux PC", "Linux"),
-        _ => ("Computer", "an unknown system"),
+        "macos" => (tr("Mac"), "macOS"),
+        "windows" => (tr("Windows PC"), tr("Windows")),
+        "linux" => (tr("Linux PC"), tr("Linux")),
+        _ => (tr("Computer"), "an unknown system"),
     };
-    gryt_core::pairing_new_device::DeviceInfo { name: name.into(), app: "Gryt desktop".into(), platform: platform.into() }
+    gryt_core::pairing_new_device::DeviceInfo { name: name.into(), app: tr("Gryt desktop").into(), platform: platform.into() }
 }
 
 pub fn relay_origin() -> String {
@@ -487,7 +489,7 @@ pub fn start_link(c: &Client) {
                 relay_origin: custom,
                 approval_ms: pn::APPROVAL_MS,
                 // keep() signs in with block_on, which panics inside this thread's runtime.
-                commit: Box::new(|e, t| std::thread::scope(|s| s.spawn(|| keep(e, t)).join().unwrap_or_else(|_| Err("Linking failed.".into())))),
+                commit: Box::new(|e, t| std::thread::scope(|s| s.spawn(|| keep(e, t)).join().unwrap_or_else(|_| Err(tr("Linking failed.").into())))),
                 on_state: Box::new(set),
                 stop: stop_rx,
                 ready: ready_rx,
@@ -546,7 +548,7 @@ fn history_needs(window: Window) -> pn::HistoryNeeds {
                 let tx = JOINED.lock().unwrap().get(&host).and_then(|s| s.lock().expect("ui state").mls.clone());
                 match tx {
                     Some(tx) if DEVICES.lock().unwrap().contains_key(&host) => break tx,
-                    _ if std::time::Instant::now() > until => return Err(format!("{host} didn't open its message archive.")),
+                    _ if std::time::Instant::now() > until => return Err(trf!("{host} didn't open its message archive.", host)),
                     _ => std::thread::sleep(std::time::Duration::from_millis(250)),
                 }
             };
