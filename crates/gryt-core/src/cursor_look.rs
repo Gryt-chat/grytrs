@@ -1,3 +1,4 @@
+use crate::lang::{Msg, msg};
 use serde_json::{Value, json};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -9,8 +10,8 @@ pub enum Shape {
     Star,
 }
 
-pub const SHAPES: [(Shape, &str); 4] = [(Shape::Arrow, "Arrow"), (Shape::Kite, "Kite"), (Shape::Dot, "Dot"), (Shape::Star, "Star")];
-pub const SIZES: [&str; 3] = ["Small", "Medium", "Large"];
+pub const SHAPES: [(Shape, Msg); 4] = [(Shape::Arrow, msg("Arrow")), (Shape::Kite, msg("Kite")), (Shape::Dot, msg("Dot")), (Shape::Star, msg("Star"))];
+pub const SIZES: [Msg; 3] = [msg("Small"), msg("Medium"), msg("Large")];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct CursorLook {
@@ -46,14 +47,14 @@ impl CursorLook {
     }
 
     pub fn to_json(self) -> Value {
-        json!({ "color": self.color.map(hex), "shape": SHAPES[self.shape as usize].1, "size": self.size, "named": self.named })
+        json!({ "color": self.color.map(hex), "shape": SHAPES[self.shape as usize].1.english(), "size": self.size, "named": self.named })
     }
 
     pub fn from_json(v: &Value) -> CursorLook {
         let plain = Self::default();
         CursorLook {
             color: v["color"].as_str().and_then(rgb),
-            shape: SHAPES.iter().find(|s| v["shape"] == s.1).map_or(plain.shape, |s| s.0),
+            shape: SHAPES.iter().find(|s| v["shape"] == s.1.english()).map_or(plain.shape, |s| s.0),
             size: v["size"].as_u64().map_or(plain.size, |s| s.min(SIZES.len() as u64 - 1) as u8),
             named: v["named"].as_bool().unwrap_or(plain.named),
         }

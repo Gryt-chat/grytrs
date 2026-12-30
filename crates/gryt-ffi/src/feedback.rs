@@ -43,7 +43,7 @@ pub fn form(store: Option<&dyn Storage>, command: &Value) -> Value {
     let copy = br::copy(r.kind);
     let lines: Vec<Value> = br::describe(&r).into_iter().map(|(label, value)| json!({ "label": label, "value": value })).collect();
     json!({
-        "type": "report_form", "title": copy.title, "description": copy.description, "placeholder": copy.placeholder, "send": copy.send,
+        "type": "report_form", "title": tr(copy.title), "description": tr(copy.description), "placeholder": tr(copy.placeholder), "send": tr(copy.send),
         "privacy": br::privacy_line(false), "attached": tr(br::SUMMARY_ATTACHED), "lines": lines, "max": br::MESSAGE_MAX,
         "sent_title": br::sent_title(r.kind), "sent_body": br::sent_body(r.kind),
     })

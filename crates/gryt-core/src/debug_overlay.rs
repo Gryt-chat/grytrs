@@ -1,6 +1,6 @@
 pub const ADVANCED_TITLE: &str = "Advanced";
 pub const SHOW_ADVANCED: &str = "Show advanced settings";
-pub const SHOW_ADVANCED_TEXT: &str = "Reveals diagnostics and internals across every section. They appear in a different colour so you can tell them apart.";
+pub const SHOW_ADVANCED_TEXT: crate::lang::Msg = crate::lang::msg("Reveals diagnostics and internals across every section. They appear in a different colour so you can tell them apart.");
 pub const DIAGNOSTICS: &str = "Diagnostics";
 pub const SHOW_PEER_LATENCY: &str = "Show peer latency";
 pub const SHOW_PEER_LATENCY_TEXT: &str = "Show each person's latency (ping) next to them in the voice view.";

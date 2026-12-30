@@ -1,3 +1,4 @@
+use gryt_core::trf;
 use gryt_core::lang::{Msg, msg, tr};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
@@ -147,7 +148,7 @@ fn well(mode: Mode, label: &'static str, cx: &mut Context<Client>) -> AnyElement
     div()
         .id(label)
         .role(gpui::Role::Button)
-        .aria_label(format!("Choose the {}", label.to_lowercase()))
+        .aria_label(match mode { Mode::Light => tr("Choose the light picture"), Mode::Dark => tr("Choose the dark picture") })
         .flex()
         .flex_col()
         .flex_1()
@@ -200,7 +201,7 @@ fn swatches(cx: &mut Context<Client>) -> Option<AnyElement> {
             div()
                 .id(("theme-lead", i))
                 .role(gpui::Role::Button)
-                .aria_label(format!("Colour {}", i + 1))
+                .aria_label(trf!("Colour {number}", number = i + 1))
                 .size(px(40.0))
                 .p(px(3.0))
                 .rounded_full()

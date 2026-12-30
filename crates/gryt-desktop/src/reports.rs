@@ -450,8 +450,7 @@ pub fn confirms(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
         let report = view.reports.iter().find(|r| r.message_id == message_id)?;
         let kind = rp::confirm_kind(action, report.unverified);
         let description: AnyElement = if kind == rp::Confirm::Ban {
-            let parts = rp::ban_description(report.sender_nickname.as_deref());
-            two_bold(&parts).into_any_element()
+            ui::bold_in(rp::ban_description(report.sender_nickname.as_deref()), t::TEXT).into_any_element()
         } else {
             div().child(kind.description()).into_any_element()
         };
@@ -487,24 +486,6 @@ pub fn confirms(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
         ));
     }
     None
-}
-
-fn two_bold(parts: &[String; 5]) -> gpui::StyledText {
-    let text = parts.concat();
-    let first = parts[0].len()..parts[0].len() + parts[1].len();
-    let start = parts[0].len() + parts[1].len() + parts[2].len();
-    let second = start..start + parts[3].len();
-    let bold = gpui::HighlightStyle {
-        color: Some(rgb(t::TEXT).into()),
-        font_weight: Some(gpui::FontWeight::BOLD),
-        ..Default::default()
-    };
-    gpui::StyledText::new(text)
-        .with_highlights(vec![(first.clone(), bold), (second.clone(), bold)])
-        .with_font_family_overrides(vec![
-            (first, gpui::SharedString::from(t::font_body_bold())),
-            (second, gpui::SharedString::from(t::font_body_bold())),
-        ])
 }
 
 fn dialog(

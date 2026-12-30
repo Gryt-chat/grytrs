@@ -1,3 +1,4 @@
+use gryt_core::trn;
 use gryt_core::lang::msg;
 use gpui::{div, prelude::*, px, AnyElement, Context};
 use crate::ui::Release;
@@ -371,9 +372,9 @@ fn settings(this: &Client, view: &Shared, cx: &mut Context<Client>) -> AnyElemen
                         .text_size(px(t::TEXT_2XS))
                         .text_color(rgb(t::MUTED))
                         .child(format!(
-                            "{} \u{b7} {} permissions{}",
-                            if view.role.is_empty() { "no role" } else { &view.role },
-                            view.permissions.len(),
+                            "{} \u{b7} {}{}",
+                            if view.role.is_empty() { tr("no role") } else { &view.role },
+                            trn!(view.permissions.len(), "{count} permission", "{count} permissions"),
                             match view.latency_ms {
                                 Some(ms) => format!(" \u{b7} {ms} ms"),
                                 None => String::new(),

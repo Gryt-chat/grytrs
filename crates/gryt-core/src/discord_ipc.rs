@@ -239,7 +239,7 @@ pub fn describe_holder(pid: Option<u32>, raw: &str) -> Holder {
             return Holder { pid, name: name.into(), is_discord: true };
         }
     }
-    Holder { pid, name: if base.is_empty() { "another program".into() } else { base.into() }, is_discord: false }
+    Holder { pid, name: if base.is_empty() { crate::lang::tr("another program").into() } else { base.into() }, is_discord: false }
 }
 
 fn is_slot_name(name: &str, path: &str) -> bool {

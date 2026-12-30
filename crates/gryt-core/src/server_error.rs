@@ -62,19 +62,19 @@ pub fn hints(r: &Refusal, host: &str, recent: &mut RecentToasts, now: f64) -> Sh
                 .collect()
         }
         "invalid_invite" => {
-            let hints = vec![error("Invalid invite code.", 6_000), hint(Look::Plain, trf!("Open a fresh invite link to re-join {host}.", host), 8_000)];
+            let hints = vec![error(tr("Invalid invite code."), 6_000), hint(Look::Plain, trf!("Open a fresh invite link to re-join {host}.", host), 8_000)];
             return Shown { hints, drop_invite: true };
         }
-        "invite_rate_limited" => vec![error("Too many incorrect invite attempts. Please wait.", 6_000)],
+        "invite_rate_limited" => vec![error(tr("Too many incorrect invite attempts. Please wait."), 6_000)],
         "approval_pending" => vec![hint(Look::Clock, or(tr("This server admits people by request. Yours is with the moderators.")), 8_000)],
-        "invite_required" => vec![error("This server is invite-only.", 6_000), hint(Look::Plain, trf!("Open an invite link to join {host}.", host), 8_000)],
+        "invite_required" => vec![error(tr("This server is invite-only."), 6_000), hint(Look::Plain, trf!("Open an invite link to join {host}.", host), 8_000)],
         "user_not_authorized" | "join_token_invalid" | "join_verification_failed" => {
             let next = if r.can_reapply == Some(true) { hint(Look::Info, tr(REAPPLY).into(), 8_000) } else { hint(Look::Info, tr(REMOVE).into(), 6_000) };
-            vec![error("You are not authorized to join this server.", 6_000), Hint { after_ms: 2_000, ..next }]
+            vec![error(tr("You are not authorized to join this server."), 6_000), Hint { after_ms: 2_000, ..next }]
         }
-        "owner_cannot_leave" | "leave_failed" | "not_registered" => vec![error("Could not leave this server.", 8_000)],
-        c if MODERATION.contains(&c) => vec![error("That action was refused.", TOAST_MS)],
-        "identity_tier_refused" => vec![error("This server requires a Gryt account to join.", 6_000)],
+        "owner_cannot_leave" | "leave_failed" | "not_registered" => vec![error(tr("Could not leave this server."), 8_000)],
+        c if MODERATION.contains(&c) => vec![error(tr("That action was refused."), TOAST_MS)],
+        "identity_tier_refused" => vec![error(tr("This server requires a Gryt account to join."), 6_000)],
         "join_refused" | "banned" | "membership_required" => vec![error(&trf!("Sorry, you can't join {host}.", host), TOAST_MS)],
         _ => vec![error(&trf!("Couldn't join {host}. Try again in a moment.", host), TOAST_MS)],
     };

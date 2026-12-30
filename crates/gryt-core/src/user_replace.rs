@@ -69,14 +69,10 @@ pub fn still_submitting(since_ms: Option<i64>, now_ms: i64) -> bool {
 }
 
 pub fn success_toast(target: &str, owner_updated: bool) -> String {
-    format!(
-        "Replaced identity for {target}.{}",
-        if owner_updated { tr(" Server ownership was transferred.") } else { "" }
-    )
+    if owner_updated { trf!("Replaced identity for {name}. Server ownership was transferred.", name = target) } else { trf!("Replaced identity for {name}.", name = target) }
 }
 
-pub const CONFIRM_BEFORE: Msg = msg("This will permanently re-bind ");
-pub const CONFIRM_AFTER: Msg = msg("\u{2019}s server identity to a new Keycloak account. The old account will lose access and any active sessions will be revoked.");
+pub const CONFIRM: Msg = msg("This will permanently re-bind {name}\u{2019}s server identity to a new Keycloak account. The old account will lose access and any active sessions will be revoked.");
 
 pub fn confirm_name<'a>(target: &'a str, members: &'a [Member]) -> &'a str {
     display_value(target, members)
@@ -95,7 +91,7 @@ pub const CONFIRM_TITLE: Msg = msg("Replace user identity?");
 pub const MENU_ITEM: Msg = msg("Replace with another account");
 
 pub fn dialog_title(nickname: &str) -> String {
-    trf!("Replace {nickname}\u{2019}s account", nickname)
+    trf!("Replace {name}\u{2019}s account", name = nickname)
 }
 pub const CONFIRM_LABEL: Msg = msg("Confirm replace");
 pub const SELECT_USER: Msg = msg("Select a user to replace.");

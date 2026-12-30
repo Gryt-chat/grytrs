@@ -1,5 +1,4 @@
 use crate::lang::{Msg, msg, tr};
-use crate::trf;
 use std::num::NonZeroU32;
 
 use aes_gcm::aead::{Aead, KeyInit};
@@ -90,7 +89,7 @@ pub fn restore(raw: &str) -> Result<Restored, String> {
         if !js::truthy(scope) || !js::truthy(private) || !js::truthy(public) {
             continue;
         }
-        let identity = import_jwk(private, "sign")?.ok_or_else(|| "The backup's private key can't be read.".to_string())?;
+        let identity = import_jwk(private, "sign")?.ok_or_else(|| tr("The backup's private key can't be read.").to_string())?;
         import_jwk(public, "verify")?;
         let host = e.get("host").filter(|h| !h.is_null()).map(js::string);
         keys.push(Key { scope: js::string(scope), host, identity });
@@ -99,7 +98,7 @@ pub fn restore(raw: &str) -> Result<Restored, String> {
 }
 
 fn import_jwk(jwk: &Value, usage: &str) -> Result<Option<Identity>, String> {
-    let bad = || trf!("The backup has a {usage} key that can't be read.", usage);
+    let bad = || if usage == "sign" { tr("The backup has a sign key that can't be read.") } else { tr("The backup has a verify key that can't be read.") }.to_string();
     let text = |field: &str| jwk.get(field).map(|v| v.as_str().map(str::to_string).ok_or_else(bad)).transpose();
     let point = |field: &str| text(field)?.and_then(|s| base64url_decode(&s)).filter(|b| b.len() == 32).ok_or_else(bad);
     if !jwk.is_object() || text("kty")?.as_deref() != Some("EC") || text("crv")?.as_deref() != Some("P-256") {
@@ -178,7 +177,7 @@ pub fn unlock(raw: &str, passphrase: &str) -> Result<String, String> {
     if b["type"] != LOCKED_BACKUP_TYPE {
         return Err(tr("That file isn't a locked Gryt identity backup.").into());
     }
-    let damaged = || "Wrong password, or the backup file is damaged.".to_string();
+    let damaged = || tr("Wrong password, or the backup file is damaged.").to_string();
     let field = |name: &str| b[name].as_str().and_then(base64url_decode).ok_or_else(damaged);
     let (salt, iv, data) = (field("salt")?, field("iv")?, field("data")?);
     let iterations = match &b["iterations"] {

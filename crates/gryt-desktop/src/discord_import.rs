@@ -56,8 +56,13 @@ fn title(text: impl Into<gpui::SharedString>) -> gpui::Div {
         .child(text.into())
 }
 
-fn rich(parts: &di::Rich) -> gpui::StyledText {
-    rich_and(parts, "")
+fn rich((text, bold): &di::Rich) -> gpui::StyledText {
+    let mut bold = bold.clone();
+    bold.sort_by_key(|r| r.start);
+    let weight = gpui::HighlightStyle { font_weight: Some(gpui::FontWeight::BOLD), ..Default::default() };
+    gpui::StyledText::new(text.clone())
+        .with_highlights(bold.iter().map(|r| (r.clone(), weight)).collect::<Vec<_>>())
+        .with_font_family_overrides(bold.into_iter().map(|r| (r, t::font_body_bold().into())).collect::<Vec<_>>())
 }
 
 // The bold parts bold, and something quieter after them.
@@ -218,6 +223,7 @@ pub fn dialog(
         })))
         .child(close_button("discord-close", |c| c.close_discord_dialog(), cx));
 
+    let (text, at) = gryt_core::spans!(di::DROP, drop = tr(di::DROP_BOLD), choose = tr(di::DROP_LINK));
     let body: Vec<AnyElement> = match d.step {
         1 => vec![
             title(di::get_title(&peer)).into_any_element(),
@@ -241,11 +247,10 @@ pub fn dialog(
                 .hover(|h| h.border_color(rgb(t::ACCENT_9)).text_color(rgb(t::NEUTRAL_12)))
                 .child(icons::icon(icons::UPLOAD_SIMPLE_REGULAR, 24.0, t::NEUTRAL_11))
                 .child(
-                    gpui::StyledText::new(format!("{}{}{}", tr(di::DROP_BOLD), di::DROP_OR, di::DROP_LINK))
-                        .with_font_family_overrides(vec![(0..tr(di::DROP_BOLD).len(), t::font_body_bold().into())])
+                    gpui::StyledText::new(text)
+                        .with_font_family_overrides(vec![(at[0].clone(), t::font_body_bold().into())])
                         .with_highlights(vec![(
-                            tr(di::DROP_BOLD).len() + di::DROP_OR.len()
-                                ..tr(di::DROP_BOLD).len() + di::DROP_OR.len() + di::DROP_LINK.len(),
+                            at[1].clone(),
                             gpui::HighlightStyle {
                                 color: Some(rgb(t::ACCENT_11).into()),
                                 underline: Some(gpui::UnderlineStyle {

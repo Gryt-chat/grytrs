@@ -1,5 +1,5 @@
+use crate::trn;
 use crate::lang::{Msg, msg, tr};
-use crate::trf;
 
 pub const INVITE: Msg = msg("Invite a friend");
 pub const MEMBERS: Msg = msg("Members");
@@ -21,11 +21,10 @@ pub struct Need {
 pub fn needs(waiting: usize, reports: usize) -> Vec<Need> {
     let mut out = Vec::new();
     if waiting > 0 {
-        out.push(Need { title: trf!("{waiting} waiting to join", waiting), line: tr("Let them in from Members"), tab: "members", action: tr("Review") });
+        out.push(Need { title: trn!(waiting, "{count} waiting to join", "{count} waiting to join"), line: tr("Let them in from Members"), tab: "members", action: tr("Review") });
     }
     if reports > 0 {
-        let noun = if reports == 1 { "report" } else { "reports" };
-        out.push(Need { title: format!("{reports} open {noun}"), line: tr("In Moderation"), tab: "moderation", action: tr("Open") });
+        out.push(Need { title: trn!(reports, "{count} open report", "{count} open reports"), line: tr("In Moderation"), tab: "moderation", action: tr("Open") });
     }
     out
 }

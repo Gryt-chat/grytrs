@@ -1,3 +1,4 @@
+use crate::trn;
 use crate::lang::tr;
 use crate::voice_note::{self, VoiceNote};
 use std::collections::BTreeMap;
@@ -71,10 +72,10 @@ pub fn notification_line(content: &Content) -> Option<String> {
     match (files.len(), pictures) {
         (0, _) => None,
         (1, _) if files[0]["voice"].is_object() => Some(tr(voice_note::LINE).into()),
-        (1, true) => Some("Sent a picture".into()),
-        (1, false) => Some("Sent a file".into()),
-        (n, true) => Some(format!("Sent {n} pictures")),
-        (n, false) => Some(format!("Sent {n} files")),
+        (1, true) => Some(tr("Sent a picture").into()),
+        (1, false) => Some(tr("Sent a file").into()),
+        (n, true) => Some(trn!(n, "Sent {count} picture", "Sent {count} pictures")),
+        (n, false) => Some(trn!(n, "Sent {count} file", "Sent {count} files")),
     }
 }
 
