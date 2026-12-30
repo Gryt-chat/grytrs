@@ -292,7 +292,7 @@ private fun BuildRow() {
 }
 
 @Composable
-fun YouHeader(title: String, onBack: () -> Unit, trailing: (@Composable () -> Unit)? = null) {
+fun YouHeader(title: String, trailing: (@Composable () -> Unit)? = null, onBack: () -> Unit) {
     val c = colors
     Row(
         Modifier.fillMaxWidth().background(c.surface).drawBehind { drawLine(c.border, Offset(0f, size.height), Offset(size.width, size.height), 1.dp.toPx()) }

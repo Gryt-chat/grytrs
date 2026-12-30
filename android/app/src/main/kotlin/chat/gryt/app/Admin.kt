@@ -117,7 +117,7 @@ private fun AdminPageScreen(shell: Shell, connection: ServerConnection, page: Ad
 @Composable
 fun AdminPageFrame(title: String, back: () -> Unit, trailing: (@Composable () -> Unit)? = null, pinned: @Composable () -> Unit = {}, content: @Composable ColumnScope.() -> Unit) {
     Column(Modifier.fillMaxSize().background(colors.bg).clickable(remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, null) {}.imePadding()) {
-        YouHeader(title, back, trailing)
+        YouHeader(title, trailing, back)
         pinned()
         Column(Modifier.verticalScroll(rememberScrollState()).padding(space(4)), verticalArrangement = Arrangement.spacedBy(space(4))) {
             content()

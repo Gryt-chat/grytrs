@@ -48,7 +48,6 @@ import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -58,17 +57,10 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.foundation.gestures.awaitEachGesture
-import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.gestures.drag
-import androidx.compose.foundation.layout.offset
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.ProgressBarRangeInfo
-import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.role
-import androidx.compose.ui.semantics.setProgress
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -80,7 +72,6 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import chat.gryt.core.tr
-import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
 
 data class CallPerson(val id: String, val name: String, val muted: Boolean, val deafened: Boolean, val speaking: Boolean, val picture: String? = null, val camera: Boolean = false, val shares: Int = 0)
@@ -384,113 +375,6 @@ private fun VolumeSheet(connection: ServerConnection, person: CallPerson, close:
             GrytSlider(percent, 0..200, 5, tr("Volume")) { if (it != percent) connection.askVolumes(person.id, it) }
             GrytButton(tr("Reset volume"), Tone.Neutral, Modifier.fillMaxWidth()) { connection.askVolumes(person.id) }
         }
-    }
-}
-
-@Composable
-private fun CallTiles(connection: ServerConnection, people: List<CallPerson>, image: (String?) -> ImageBitmap?) {
-    val shares = people.filter { it.id != connection.me }.flatMap { p -> (1..p.shares).map { p to it } }
-    BoxWithConstraints(Modifier.fillMaxSize().padding(horizontal = space(2))) {
-        // Shares sit full width above everyone, as in the phone app.
-        val shareHeight = if (shares.isEmpty()) 0.dp else min(maxWidth * 9 / 16, maxHeight / 2)
-        val left = maxHeight - (shareHeight + 8.dp) * shares.size
-        val columns = if (people.size <= 2 && left > maxWidth) 1 else if (people.size <= 4) 2 else 3
-        val rows = people.chunked(columns)
-        val height = maxOf(80.dp, (left - 8.dp * (rows.size - 1)) / rows.size.coerceAtLeast(1))
-        Column(Modifier.verticalScroll(rememberScrollState(), enabled = left < 0.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            shares.forEach { (p, track) -> key("${p.id}/$track") { ShareTile(connection, p, track, Modifier.fillMaxWidth().height(shareHeight)) } }
-            rows.forEach { row ->
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    row.forEach { CallTile(connection, it, image(it.picture), Modifier.weight(1f).height(height)) }
-                    repeat(columns - row.size) { Spacer(Modifier.weight(1f)) }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun ShareTile(connection: ServerConnection, person: CallPerson, track: Int, modifier: Modifier) {
-    val c = colors
-    var watching by remember { mutableStateOf(false) }
-    var full by remember { mutableStateOf(false) }
-    Box(modifier.clip(RoundedCornerShape(16.dp)).background(c.surfaceRaised), contentAlignment = Alignment.Center) {
-        if (watching) {
-            VideoView(connection, person.id, track, Modifier.fillMaxSize().clickable(role = Role.Button, onClickLabel = "Opens it fullscreen") { full = true })
-            if (full) FullscreenShare(connection, person.id, track) { full = false }
-            Box(
-                Modifier.align(Alignment.TopEnd).padding(8.dp).size(26.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.45f))
-                    .clickable(role = Role.Button) { watching = false }.semantics { contentDescription = "Stop watching ${person.name}" },
-                contentAlignment = Alignment.Center,
-            ) { IconView(Icon.XBold, 14.dp, Color.White) }
-        } else {
-            Box(Modifier.clip(RoundedCornerShape(8.dp)).border(1.dp, c.muted, RoundedCornerShape(8.dp)).clickable(role = Role.Button) { watching = true }.padding(horizontal = 14.dp, vertical = 7.dp)) {
-                Txt("Watch", c.text, 15.sp, weight = FontWeight.W600)
-            }
-        }
-        Txt(person.name, if (watching) Color.White else c.text, 16.sp, Modifier.align(Alignment.BottomStart).padding(start = 12.dp, bottom = 9.dp, end = 34.dp), weight = FontWeight.W500, oneLine = true)
-    }
-}
-
-// A watched share filling the screen, turned sideways when it's wider than a portrait phone.
-@Composable
-private fun FullscreenShare(connection: ServerConnection, user: String, track: Int, close: () -> Unit) {
-    Dialog(close, DialogProperties(usePlatformDefaultWidth = false)) {
-        VideoView(connection, user, track, Modifier.fillMaxSize(), turn = true) {
-            Box(
-                Modifier.align(Alignment.TopEnd).padding(16.dp).size(40.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.5f))
-                    .clickable(role = Role.Button, onClick = close).semantics { contentDescription = "Exit fullscreen" },
-                contentAlignment = Alignment.Center,
-            ) { IconView(Icon.CornersInBold, 20.dp, Color.White) }
-        }
-    }
-}
-
-// How loud one person is for you, held out of their tile.
-@Composable
-private fun VolumeSheet(connection: ServerConnection, person: CallPerson, close: () -> Unit) {
-    val c = colors
-    val percent = connection.volumes[person.id] ?: 100
-    FloatingSheet(close) {
-        Column(Modifier.padding(SheetPadding), verticalArrangement = Arrangement.spacedBy(space(3))) {
-            Txt(person.name, c.text, 20.sp, weight = FontWeight.W700, oneLine = true)
-            Row {
-                Txt(tr("Volume"), c.muted, 15.sp, Modifier.weight(1f), weight = FontWeight.W600)
-                Txt("$percent%", c.text, 15.sp, weight = FontWeight.W600)
-            }
-            GrytSlider(percent, 0..200, 5, tr("Volume")) { if (it != percent) connection.askVolumes(person.id, it) }
-            GrytButton(tr("Reset volume"), Tone.Neutral, Modifier.fillMaxWidth()) { connection.askVolumes(person.id) }
-        }
-    }
-}
-
-@Composable
-private fun VolumeSlider(percent: Int, set: (Int) -> Unit) {
-    val c = colors
-    val pick by rememberUpdatedState(set)
-    val said = tr("Volume")
-    BoxWithConstraints(
-        Modifier.fillMaxWidth().height(48.dp)
-            .semantics {
-                contentDescription = said
-                progressBarRangeInfo = ProgressBarRangeInfo(percent.toFloat(), 0f..200f, 39)
-                setProgress { pick((it / 5).roundToInt() * 5); true }
-            }
-            .pointerInput(Unit) {
-                awaitEachGesture {
-                    val at = { x: Float -> pick(((x / size.width).coerceIn(0f, 1f) * 40).roundToInt() * 5) }
-                    val down = awaitFirstDown()
-                    down.consume()
-                    at(down.position.x)
-                    drag(down.id) { it.consume(); at(it.position.x) }
-                }
-            },
-        contentAlignment = Alignment.CenterStart,
-    ) {
-        val done = percent / 200f
-        Box(Modifier.fillMaxWidth().height(6.dp).clip(CircleShape).background(c.surfaceHover))
-        Box(Modifier.fillMaxWidth(done).height(6.dp).clip(CircleShape).background(c.accent))
-        Box(Modifier.offset(x = (maxWidth - 24.dp) * done).size(24.dp).clip(CircleShape).background(c.accent))
     }
 }
 
