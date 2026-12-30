@@ -94,6 +94,7 @@ pub(super) fn send(state: &Weak<State>, id: &str, req: &Value) -> bool {
     true
 }
 
+#[track_caller]
 fn refuse(conn: &Conn, error: &str, plugin_id: &str, extra: Map<String, Value>, message: &str) {
     let mut e = Map::new();
     e.insert("error".into(), error.into());

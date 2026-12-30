@@ -11,6 +11,7 @@ use crate::socket::Conn;
 const WEBHOOK_PREFIX: &str = "webhook:";
 const DISCORD_PREFIX: &str = "discord:";
 
+#[track_caller]
 pub(crate) fn refuse_read(conn: &Conn, identified: bool, event: &str) {
     conn.emit(event, if identified {
         json!({ "error": "forbidden", "message": "You do not have permission to read this channel.", "permission": "read_messages" })

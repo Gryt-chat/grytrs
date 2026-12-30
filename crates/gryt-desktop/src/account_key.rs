@@ -29,6 +29,7 @@ pub fn sealed_name(seed: &[u8; 32]) -> String {
     gryt_core::device_name::seal(seed, &crate::mls_desktop::device_name())
 }
 
+#[track_caller]
 fn toast(shared: &Arc<Mutex<Shared>>, text: &str, tone: toasts::Tone) {
     let mut st = shared.lock().expect("ui state");
     toasts::push(&mut st, toasts::line("account-key", text, tone, crate::now_ms()));

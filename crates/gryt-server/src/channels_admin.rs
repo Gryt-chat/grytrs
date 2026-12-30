@@ -10,6 +10,7 @@ use crate::permissions::Standing;
 use crate::reports::auth_with;
 use crate::socket::Conn;
 
+#[track_caller]
 fn fail(conn: &Conn, error: &str, message: &str) {
     conn.emit("server:error", json!({ "error": error, "message": message }));
 }

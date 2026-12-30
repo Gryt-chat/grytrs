@@ -1631,6 +1631,10 @@ impl Session {
         }
         let mut rest = data.into_iter();
         let first = rest.next().unwrap_or(Value::Null);
+        if name.ends_with(":error") {
+            let at = rest.as_slice().first().and_then(|r| r["at"].as_str()).map(|at| format!(", from the server's {:?}", at.chars().take(60).collect::<String>()));
+            eprintln!("refused  {} {name:?} {}{}", self.host, crate::server_error::brief(&first), at.unwrap_or_default());
+        }
         match name {
             events::IDENTITY => {
                 let proof = first.get("proof").and_then(Value::as_str).map(String::from);
