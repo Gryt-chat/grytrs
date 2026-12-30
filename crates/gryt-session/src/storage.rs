@@ -14,6 +14,7 @@ pub const INSTALL_ID_KEY: &str = "push-install-id";
 pub const PROFILE_KEY: &str = "profile";
 pub const PEER_PINS_KEY: &str = "peer-pins";
 pub const IMPORTED_KEY: &str = "imported-identities";
+pub const BACKUP_UNREACHABLE: &str = "Gryt couldn\u{2019}t reach your backup.";
 const IMPORTED_LABEL: &str = "gryt-rs-imported-identities-v1";
 
 static SHARED_KEYS: Mutex<()> = Mutex::new(());
@@ -187,7 +188,7 @@ pub(crate) mod tests {
     use std::sync::Mutex;
 
     #[derive(Default)]
-    pub(crate) struct Memory {
+    pub struct Memory {
         fail_reads: std::sync::atomic::AtomicBool,
         values: Mutex<HashMap<String, Vec<u8>>>,
         seed: Mutex<Option<[u8; SEED_BYTES]>>,

@@ -48,7 +48,7 @@ struct ChannelScreen: View {
             ChannelHeader(server: server, channel: channel, newTopic: may("send_messages") ? { shell.whenTermsAgreed { connection.composingTopic = true } } : nil) { pinsOpen = true }
             ConnectionNotice(connection: connection)
             ForumTopics(connection: connection, channel: channel)
-            if !may("send_messages") { ReadOnlyLine() }
+            if let gate = connection.rights?.agreeFirst { AgreeFirstLine(connection: connection, gate: gate) } else if !may("send_messages") { ReadOnlyLine() }
         }
         .background(Theme.bg.ignoresSafeArea())
         .overlay { PinsSheet(pins: connection.pins[channel.id], open: $pinsOpen) { _ in } }
@@ -64,7 +64,7 @@ struct ChannelScreen: View {
             messages.frame(maxWidth: .infinity, maxHeight: .infinity).safeAreaInset(edge: .bottom, spacing: 0) {
                 VStack(spacing: 0) {
                     TypingLine(label: connection.typing?.conversationId == channel.id ? connection.typing?.label : nil)
-                    if connection.canWrite(channel, key: channel.id) { Composer(server: server, connection: connection, channel: channel) } else { ReadOnlyLine() }
+                    if let gate = connection.rights?.agreeFirst { AgreeFirstLine(connection: connection, gate: gate) } else if connection.canWrite(channel, key: channel.id) { Composer(server: server, connection: connection, channel: channel) } else { ReadOnlyLine() }
                 }
             }
         }
@@ -86,16 +86,16 @@ struct ChannelScreen: View {
             connection.openedAt = nil
             switch at.result {
             case "window": jump = at.messageId
-            case "missing": shell.show("That message isn’t there any more")
-            default: shell.show("That message is further back than what’s loaded")
+            case "missing": shell.show(tr("That message isn’t there any more"))
+            default: shell.show(tr("That message is further back than what’s loaded"))
             }
         }
         .modifier(HoldMenu(held: $held, connection: connection, pinned: pinned) { allowed($0) })
-        .alert("Delete message?", isPresented: Binding { deleting != nil } set: { if !$0 { deleting = nil } }, presenting: deleting) { m in
-            Button("Delete", role: .destructive) { connection.delete(m) }
-            Button("Cancel", role: .cancel) {}
+        .alert(tr("Delete message?"), isPresented: Binding { deleting != nil } set: { if !$0 { deleting = nil } }, presenting: deleting) { m in
+            Button(tr("Delete"), role: .destructive) { connection.delete(m) }
+            Button(tr("Cancel"), role: .cancel) {}
         } message: { m in
-            Text("This deletes the message and the \(repliesLabel(connection.threads[m.messageId]?.replies ?? 0)) in its thread. You can’t undo it.")
+            Text(trn(connection.threads[m.messageId]?.replies ?? 0, "This deletes the message and the {count} reply in its thread. You can’t undo it.", "This deletes the message and the {count} replies in its thread. You can’t undo it."))
         }
         .onChange(of: pinsOpen) { _, covered in
             if covered { UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil) }
@@ -105,7 +105,7 @@ struct ChannelScreen: View {
     private func allowed(_ m: Message, _ key: String? = nil) -> MessageCan {
         var can = connection.can(m, in: channel.id, key: key)
         let ours = m.canReply && connection.acknowledged(m.messageId)
-        can.thread = connection.threadItem(m) ?? (ours && connection.chain == nil && may("send_messages") ? ("Start thread", { connection.startThread(on: m) }) : nil)
+        can.thread = connection.threadItem(m) ?? (ours && connection.chain == nil && may("send_messages") ? (tr("Start thread"), { connection.startThread(on: m) }) : nil)
         if ours, may("manage_messages") { can.pin = { connection.setPinned(m, $0) } }
         if let delete = can.delete { can.delete = { if (connection.threads[m.messageId]?.replies ?? 0) > 0 { deleting = m } else { delete() } } }
         return can
@@ -125,7 +125,7 @@ struct ChannelScreen: View {
         } else if list.isEmpty {
             VStack(spacing: 0) {
                 poster
-                Text(may("send_messages") ? "No messages yet. Say something." : "No messages yet.")
+                Text(may("send_messages") ? tr("No messages yet. Say something.") : tr("No messages yet."))
                     .font(Theme.font(15)).lineSpacing(6).foregroundStyle(Theme.muted).multilineTextAlignment(.center)
                     .onPill().padding(32).frame(maxWidth: .infinity, maxHeight: .infinity)
             }
@@ -186,7 +186,7 @@ struct ChannelScreen: View {
                         } label: {
                             HStack(spacing: 8) {
                                 IconView(.arrowDownBold, size: 16, color: Theme.text)
-                                Text("Jump to latest").font(Theme.font(14, 600)).foregroundStyle(Theme.text)
+                                Text(tr("Jump to latest")).font(Theme.font(14, 600)).foregroundStyle(Theme.text)
                                 if fresh > 0 { UnreadPill(count: fresh, mentions: 0) }
                             }
                             .padding(.horizontal, 16).frame(height: 40)
@@ -194,7 +194,7 @@ struct ChannelScreen: View {
                             .shadow(color: .black.opacity(0.4), radius: 12, y: 8)
                         }
                         .buttonStyle(PressScale()).padding(.bottom, 8)
-                        .accessibilityLabel(fresh > 0 ? "\(fresh) new. Jump to latest" : "Jump to latest")
+                        .accessibilityLabel(fresh > 0 ? trf("{count} new. Jump to latest", ["count": fresh]) : tr("Jump to latest"))
                     }
                 }
                 .modifier(Jumps(jump: $jump, proxy: proxy))
@@ -237,7 +237,7 @@ struct ChannelHeader: View {
                         .frame(width: 40, height: 40).glass(in: Circle())
                 }
                 .buttonStyle(PressScale())
-                .accessibilityLabel("Back")
+                .accessibilityLabel(tr("Back"))
             }
             HStack(spacing: 10) {
                 ServerIcon(server: server, size: 32)
@@ -260,7 +260,7 @@ struct ChannelHeader: View {
                         .background(Theme.surfaceRaised.opacity(strip == nil ? 0 : 0.88), in: Circle()).contentShape(Circle())
                 }
                 .buttonStyle(PressScale())
-                .accessibilityLabel("Pinned messages")
+                .accessibilityLabel(tr("Pinned messages"))
             }
         }
         .modifier(PosterStrip(poster: strip))
@@ -292,9 +292,9 @@ struct ConnectionNotice: View {
 
     private var line: (text: String, danger: Bool, spinner: Bool)? {
         switch connection.status {
-        case .refused: ("This is not the same server", true, false)
+        case .refused: (tr("This is not the same server"), true, false)
         case let .error(_, message): (message, true, false)
-        case .ready where !connection.online: ("Reconnecting…", false, true)
+        case .ready where !connection.online: (tr("Reconnecting…"), false, true)
         default: nil
         }
     }
@@ -347,7 +347,7 @@ struct MessageRow: View {
                 if let links = message.links, !links.isEmpty {
                     LinkCards(urls: links, message: message, mine: mine, connection: connection)
                 }
-                let marks = [pinned ? "pinned" : nil, message.edited == true ? "edited" : nil].compactMap { $0 }
+                let marks = [pinned ? tr("pinned") : nil, message.edited == true ? tr("edited") : nil].compactMap { $0 }
                 if !marks.isEmpty { Text(verbatim: marks.joined(separator: " · ")).font(Theme.font(12)).foregroundStyle(Theme.muted).onPill() }
                 if let r = message.reactions, !r.isEmpty {
                     let can = connection.may(message.conversationId, "add_reactions")
@@ -362,7 +362,7 @@ struct MessageRow: View {
         .padding(.top, showHeader ? (compact ? 12 : 8) : 0)
         .padding(.bottom, 2)
         .accessibilityElement(children: .combine)
-        .accessibilityAction(named: "Show card", openCard)
+        .accessibilityAction(named: tr("Show card"), openCard)
     }
 
     @ViewBuilder private var avatar: some View {
@@ -458,7 +458,7 @@ struct Composer: View {
         VStack(spacing: 8) {
             if focused { ComposerTools(text: $draft, selection: $selection, connection: connection, conversationId: channel.id).background(Theme.surface, in: RoundedRectangle(cornerRadius: 14)) }
             if let editing {
-                ComposerContext(label: "Editing message", quote: editing.quote, cancelLabel: "Stop editing", cancel: stopEditing)
+                ComposerContext(label: tr("Editing message"), quote: editing.quote, cancelLabel: tr("Stop editing"), cancel: stopEditing)
             } else if let parent = connection.replying[key] {
                 ReplyBar(parent: parent, mine: parent.senderId == connection.me) { connection.replying[key] = nil }
             }
@@ -482,7 +482,7 @@ struct Composer: View {
                         }
                         .padding(.horizontal, 8).padding(.vertical, 8)
                     Button { connection.ask(.emojiPicker); choosingEmoji = true } label: { IconView(.smileyFill, size: 24).frame(width: 36, height: 36).contentShape(Rectangle()) }
-                        .buttonStyle(PressScale()).accessibilityLabel("Emoji")
+                        .buttonStyle(PressScale()).accessibilityLabel(tr("Emoji"))
                     if !trimmed(draft).isEmpty || !staged.isEmpty {
                         Button(action: send) {
                             Group {
@@ -493,7 +493,7 @@ struct Composer: View {
                         }
                         .buttonStyle(PressScale())
                         .padding(.bottom, 2)
-                        .accessibilityLabel(editing != nil ? "Save" : uploading ? "Sending" : "Send")
+                        .accessibilityLabel(editing != nil ? tr("Save") : uploading ? tr("Sending") : tr("Send"))
                     }
                 }
                 .padding(6)
@@ -533,7 +533,7 @@ struct Composer: View {
             connection.shared[key] = nil
             if trimmed(draft).isEmpty, let text = incoming.text { draft = text }
             let picked = incoming.files.compactMap(stagedShared)
-            if picked.count < incoming.files.count { problem = "Couldn’t read that file." }
+            if picked.count < incoming.files.count { problem = tr("Couldn’t read that file.") }
             staged = Array((staged + picked).prefix(maxAttachments))
         }
         .onChange(of: connection.filesSent[channel.id]) { _, done in
@@ -565,12 +565,12 @@ struct Composer: View {
             CameraPicker { image in
                 choosingCamera = false
                 guard let image else { return }
-                if let shot = stagedShot(image) { staged = Array((staged + [shot]).prefix(maxAttachments)) } else { problem = "Couldn’t read that picture." }
+                if let shot = stagedShot(image) { staged = Array((staged + [shot]).prefix(maxAttachments)) } else { problem = tr("Couldn’t read that picture.") }
             }
             .ignoresSafeArea()
         }
         .sheet(isPresented: $choosingEmoji) {
-            EmojiPicker(connection: connection, title: "Emoji") { emoji in
+            EmojiPicker(connection: connection, title: msg("Emoji")) { emoji in
                 var next = ComposerEdit(text: draft, selection: selection)
                 next.replace(selection, with: emoji)
                 (draft, selection, focused) = (next.text, next.selection, true)
@@ -584,9 +584,9 @@ struct Composer: View {
     }
 
     private func openCamera() {
-        guard UIImagePickerController.isSourceTypeAvailable(.camera) else { return problem = "There’s no camera on this device." }
+        guard UIImagePickerController.isSourceTypeAvailable(.camera) else { return problem = tr("There’s no camera on this device.") }
         if [.denied, .restricted].contains(AVCaptureDevice.authorizationStatus(for: .video)) {
-            return problem = "Camera access is off for Gryt. Turn it on in Settings."
+            return problem = tr("Camera access is off for Gryt. Turn it on in Settings.")
         }
         choosingCamera = true
     }
@@ -596,24 +596,24 @@ struct Composer: View {
     @ViewBuilder private var add: some View {
         let label = IconView(.plusBold, size: 18, color: Theme.text).frame(width: 36, height: 36).background(Theme.surfaceRaised, in: Circle())
         if room == 0 || uploading {
-            Button { shell.show(uploading ? "Still sending the last files" : "You can send up to \(maxAttachments) files at once") } label: { label }
-                .accessibilityLabel("Add a picture or a file")
+            Button { shell.show(uploading ? tr("Still sending the last files") : trf("You can send up to {count} files at once", ["count": maxAttachments])) } label: { label }
+                .accessibilityLabel(tr("Add a picture or a file"))
         } else {
             Menu {
-                Button("Camera") { problem = nil; openCamera() }
-                Button("Photos") { problem = nil; choosingPhotos = true }
-                Button("Files") { problem = nil; choosingFiles = true }
+                Button(tr("Camera")) { problem = nil; openCamera() }
+                Button(tr("Photos")) { problem = nil; choosingPhotos = true }
+                Button(tr("Files")) { problem = nil; choosingFiles = true }
                 if threadId == nil, chain == nil, connection.pollRoles != nil, connection.may(channel.id, "send_messages") {
-                    Button("Poll") { problem = nil; shell.whenTermsAgreed { polling = true } }
+                    Button(tr("Poll")) { problem = nil; shell.whenTermsAgreed { polling = true } }
                 }
             } label: { label }
-            .accessibilityLabel("Add a picture or a file")
+            .accessibilityLabel(tr("Add a picture or a file"))
         }
     }
 
     private func stage(_ items: [PhotosPickerItem]) async {
         var picked: [StagedFile] = []
-        for item in items { if let file = await stagedPhoto(item) { picked.append(file) } else { problem = "Couldn’t read that file." } }
+        for item in items { if let file = await stagedPhoto(item) { picked.append(file) } else { problem = tr("Couldn’t read that file.") } }
         staged = Array((staged + picked).prefix(maxAttachments))
     }
 
@@ -621,7 +621,7 @@ struct Composer: View {
 
     private var editing: Message? { connection.editing[key] }
     private var key: String { chain?.key ?? threadId.map { "\(channel.id)/\($0)" } ?? channel.id }
-    private var placeholder: String { editing != nil ? "Edit your message" : key != channel.id ? "Reply in thread" : "Message #\(channel.name.replacing(/:[A-Za-z0-9_]+:\s*/, with: ""))" }
+    private var placeholder: String { editing != nil ? tr("Edit your message") : key != channel.id ? tr("Reply in thread") : trf("Message #{channel}", ["channel": channel.name.replacing(/:[A-Za-z0-9_]+:\s*/, with: "")]) }
 
     private var draftKey: String? {
         guard let me = connection.me else { return nil }
@@ -634,7 +634,7 @@ struct Composer: View {
         let saved = ChannelDraft.read(draftKey)
         draft = saved?.text ?? ""
         staged = saved?.files.compactMap { $0.restore() } ?? []
-        if staged.count < (saved?.files.count ?? 0) { problem = "Some draft attachments are no longer available." }
+        if staged.count < (saved?.files.count ?? 0) { problem = tr("Some draft attachments are no longer available.") }
     }
 
     private func keepDraft() {
@@ -657,7 +657,7 @@ struct Composer: View {
         guard !uploading else { return }
         stopTyping()
         guard connection.status == .ready, connection.online else {
-            return shell.show("\(server.name) isn’t connected", "Your message is still in the box. Send it again once the server is back.")
+            return shell.show(trf("{name} isn’t connected", ["name": server.name]), tr("Your message is still in the box. Send it again once the server is back."))
         }
         if let editing {
             connection.edit(editing, trimmed(draft))
@@ -674,7 +674,7 @@ struct Composer: View {
             keepDraft()
         } else {
             guard let draftKey, connection.pendingDrafts[channel.id] == nil else {
-                return shell.show("Still sending files", "Wait for the previous upload to finish.")
+                return shell.show(tr("Still sending files"), tr("Wait for the previous upload to finish."))
             }
             keepDraft()
             connection.pendingDrafts[channel.id] = draftKey

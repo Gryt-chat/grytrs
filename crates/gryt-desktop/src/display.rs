@@ -1,3 +1,5 @@
+use gryt_core::lang::{msg, tr};
+use gryt_core::trf;
 use gpui::{div, prelude::*, px, relative, AnyElement, Bounds, Context, MouseButton, Pixels};
 use crate::ui::Release;
 use crate::theme::{rgb};
@@ -85,7 +87,7 @@ fn background_setting(cx: &mut Context<Client>) -> gpui::Div {
     let (path, opacity) = with_background(|b| b.clone());
     let name = path.as_deref().and_then(|p| std::path::Path::new(p).file_name()).map(|n| n.to_string_lossy().to_string());
     let choose = crate::ui::button("background-picture-choose", crate::ui::Tone::Neutral, crate::ui::Size::Small)
-        .child(if path.is_some() { "Change picture" } else { "Choose picture" })
+        .child(if path.is_some() { tr("Change picture") } else { tr("Choose picture") })
         .on_release(cx.listener(|_, _, _, cx| {
             let picked = cx.prompt_for_paths(gpui::PathPromptOptions { files: true, directories: false, multiple: false, prompt: None });
             cx.spawn(async move |this, cx| {
@@ -98,13 +100,13 @@ fn background_setting(cx: &mut Context<Client>) -> gpui::Div {
             .detach();
         }));
     let row = div().flex().items_center().gap_2().child(choose).children(path.is_some().then(|| {
-        crate::ui::button("background-picture-remove", crate::ui::Tone::Danger, crate::ui::Size::Small).child("Remove").on_release(cx.listener(|_, _, _, cx| {
+        crate::ui::button("background-picture-remove", crate::ui::Tone::Danger, crate::ui::Size::Small).child(tr("Remove")).on_release(cx.listener(|_, _, _, cx| {
             set_background(None);
             cx.notify();
         }))
     }));
-    setting("Background picture", name.unwrap_or_else(|| "None".into()), row.into_any_element())
-        .children(path.is_some().then(|| setting("Picture opacity", format!("{opacity}%"), slider("background-picture-opacity", opacity, 5, 100, 5, |_, v| set_background_opacity(v), cx))))
+    setting(msg("Background picture").english(), name.unwrap_or_else(|| "None".into()), row.into_any_element())
+        .children(path.is_some().then(|| setting(msg("Picture opacity").english(), format!("{opacity}%"), slider("background-picture-opacity", opacity, 5, 100, 5, |_, v| set_background_opacity(v), cx))))
 }
 
 pub fn chat_font() -> f32 {
@@ -321,11 +323,11 @@ pub fn page(cx: &mut Context<Client>) -> AnyElement {
         .flex_col()
         .gap_8()
         .pb_4()
-        .child(crate::user_settings::heading("Display"))
+        .child(crate::user_settings::heading(msg("Display").english()))
         .children(crate::language::section(cx))
         .child(
-            setting("UI scale", format!("{scale}%"), slider("ui-scale", scale, 50, 200, 10, |_, v| save_scale(|t| t.set_ui_scale(f64::from(v) / 100.0)), cx))
-                .child(muted("Ctrl+Plus / Ctrl+Minus to zoom, Ctrl+0 to reset"))
+            setting(msg("UI scale").english(), format!("{scale}%"), slider("ui-scale", scale, 50, 200, 10, |_, v| save_scale(|t| t.set_ui_scale(f64::from(v) / 100.0)), cx))
+                .child(muted(tr("Ctrl+Plus / Ctrl+Minus to zoom, Ctrl+0 to reset")))
                 .children((scale != 100).then(|| {
                     div()
                         .id("ui-scale-reset")
@@ -333,7 +335,7 @@ pub fn page(cx: &mut Context<Client>) -> AnyElement {
                         .text_size(px(t::TEXT_XS)).line_height(px(16.0))
                         .text_color(rgb(t::ACCENT_11))
                         .cursor_pointer()
-                        .child("Reset to 100%")
+                        .child(tr("Reset to 100%"))
                         .on_release(cx.listener(|_, _, _, cx| {
                             save_scale(|t| t.reset_zoom());
                             cx.notify();
@@ -341,22 +343,22 @@ pub fn page(cx: &mut Context<Client>) -> AnyElement {
                 })),
         )
         .child(
-            setting("Chat font size", format!("{font}px"), slider("chat-font-size", font, 10, 24, 1, |_, v| set_chat_font(v), cx)).child(
+            setting(msg("Chat font size").english(), format!("{font}px"), slider("chat-font-size", font, 10, 24, 1, |_, v| set_chat_font(v), cx)).child(
                 div()
                     .text_size(px(font as f32))
                     .line_height(px(font as f32 * 1.5))
                     .text_color(rgb(t::MUTED))
-                    .child(format!("Preview text at {font}px")),
+                    .child(trf!("Preview text at {font}px", font)),
             ),
         )
         .child(
-            setting("Standalone emoji size", format!("{emoji}px"), slider("standalone-emoji-size", emoji, 12, 96, 4, |_, v| set_emoji_size(v), cx)).child(
+            setting(msg("Standalone emoji size").english(), format!("{emoji}px"), slider("standalone-emoji-size", emoji, 12, 96, 4, |_, v| set_emoji_size(v), cx)).child(
                 div()
                     .flex()
                     .items_center()
                     .gap_2()
                     .pt_1()
-                    .child(div().text_size(px(t::TEXT_XS)).line_height(px(16.0)).text_color(rgb(t::MUTED)).child("Preview:"))
+                    .child(div().text_size(px(t::TEXT_XS)).line_height(px(16.0)).text_color(rgb(t::MUTED)).child(tr("Preview:")))
                     .child(div().text_size(px(emoji as f32)).line_height(px(emoji as f32 * 1.25)).child("\u{1f600}")),
             ),
         )

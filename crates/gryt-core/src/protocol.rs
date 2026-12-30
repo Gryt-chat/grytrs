@@ -307,6 +307,9 @@ pub struct ServerInfo {
     pub engine: Option<String>,
     #[serde(default)]
     pub is_owner: bool,
+    // Only from a server that takes several owners.
+    #[serde(default)]
+    pub is_main_owner: Option<bool>,
     #[serde(default)]
     pub roles: Vec<Role>,
     #[serde(default)]

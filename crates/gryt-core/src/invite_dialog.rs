@@ -1,3 +1,6 @@
+use crate::lang::{Msg, msg, tr};
+use crate::trf;
+
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Info {
     pub name: String,
@@ -36,7 +39,7 @@ pub enum Lookup {
     Error(String),
 }
 
-const NO_RESPONSE: &str = "No response from this server. It may be advertising an address it is not reachable on.";
+const NO_RESPONSE: Msg = msg("No response from this server. It may be advertising an address it is not reachable on.");
 
 pub async fn fetch_info(host: &str) -> Lookup {
     fetch_info_from(host, None).await.0
@@ -59,12 +62,12 @@ async fn fetch_info_as(host: &str, remembered_secure: Option<bool>, plain: crate
         Ok(Ok(r)) => (Ok(Ok(r)), first),
         Ok(Err(e)) if first && !plain_ok => (Ok(Err(e)), first),
         Ok(Err(_)) => (get(!first).await, !first),
-        Err(_) => return (Lookup::Error(NO_RESPONSE.into()), None),
+        Err(_) => return (Lookup::Error(tr(NO_RESPONSE).into()), None),
     };
     let r = match answer {
         Ok(Ok(r)) => r,
-        Ok(Err(_)) => return (Lookup::Error(crate::cloud::status_line_for(host).await.unwrap_or_else(|| NOTHING_ANSWERED.into())), None),
-        Err(_) => return (Lookup::Error(NO_RESPONSE.into()), None),
+        Ok(Err(_)) => return (Lookup::Error(crate::cloud::status_line_for(host).await.unwrap_or_else(|| tr(NOTHING_ANSWERED).into())), None),
+        Err(_) => return (Lookup::Error(tr(NO_RESPONSE).into()), None),
     };
     let lookup = match r.status {
         404 => Lookup::Private,
@@ -72,7 +75,7 @@ async fn fetch_info_as(host: &str, remembered_secure: Option<bool>, plain: crate
         s if s >= 400 => Lookup::Error(responded_with(s)),
         _ => match serde_json::from_slice::<serde_json::Value>(&r.body) {
             Ok(v) => Lookup::Info(Info { secure, ..Info::from_json(&v) }),
-            Err(_) => Lookup::Error("Server is not responding".into()),
+            Err(_) => Lookup::Error(tr("Server is not responding").into()),
         },
     };
     (lookup, Some(secure))
@@ -121,18 +124,18 @@ pub async fn fetch_sent(host: &str, code: &str, secure: bool) -> Sent {
 
 pub fn invited_by(server: &str, inviter: Option<&str>) -> String {
     match inviter {
-        Some(who) => format!("You\u{2019}ve been invited to {server} by {who}."),
-        None => format!("You\u{2019}ve been invited to {server}."),
+        Some(who) => trf!("You\u{2019}ve been invited to {server} by {who}.", server, who),
+        None => trf!("You\u{2019}ve been invited to {server}.", server),
     }
 }
 
 pub fn expires_line(expires_at_ms: Option<i64>, now_ms: i64) -> String {
-    let Some(at) = expires_at_ms else { return "Never expires".into() };
+    let Some(at) = expires_at_ms else { return tr("Never expires").into() };
     let left = at - now_ms;
     let unit = |n: i64, one: &str| format!("Expires in {n} {one}{}", if n == 1 { "" } else { "s" });
     match left {
-        ..=0 => "Expired".into(),
-        1..60_000 => "Expires in under a minute".into(),
+        ..=0 => tr("Expired").into(),
+        1..60_000 => tr("Expires in under a minute").into(),
         60_000..3_600_000 => unit(left / 60_000, "minute"),
         3_600_000..172_800_000 => unit(left / 3_600_000, "hour"),
         _ => unit(left / 86_400_000, "day"),
@@ -141,10 +144,10 @@ pub fn expires_line(expires_at_ms: Option<i64>, now_ms: i64) -> String {
 
 pub fn gone_text(gone: Gone) -> &'static str {
     match gone {
-        Gone::NotFound => "This invite doesn\u{2019}t exist.",
-        Gone::Expired => "This invite has expired.",
-        Gone::UsedUp => "This invite has been used up.",
-        Gone::Revoked => "This invite was revoked.",
+        Gone::NotFound => tr("This invite doesn\u{2019}t exist."),
+        Gone::Expired => tr("This invite has expired."),
+        Gone::UsedUp => tr("This invite has been used up."),
+        Gone::Revoked => tr("This invite was revoked."),
     }
 }
 
@@ -161,12 +164,12 @@ pub enum Message {
 
 pub fn message_text(m: Message) -> &'static str {
     match m {
-        Message::Member => "You're already a member of this server.",
-        Message::Invited => "You've been invited to join this server. No password required.",
-        Message::NeedsCode => "This server needs an invite code.",
-        Message::Request => "Somebody who runs this server has to let you in.",
-        Message::Open => "Anyone can join this server.",
-        Message::Private => "This server doesn't share its details. You can still try to join.",
+        Message::Member => tr("You're already a member of this server."),
+        Message::Invited => tr("You've been invited to join this server. No password required."),
+        Message::NeedsCode => tr("This server needs an invite code."),
+        Message::Request => tr("Somebody who runs this server has to let you in."),
+        Message::Open => tr("Anyone can join this server."),
+        Message::Private => tr("This server doesn't share its details. You can still try to join."),
         Message::None => "",
     }
 }
@@ -231,11 +234,11 @@ pub fn view(input: &Input) -> View {
         Message::None
     };
     let label = if invited {
-        "Accept Invite"
+        tr("Accept Invite")
     } else if policy == Some("request") {
-        "Ask to join"
+        tr("Ask to join")
     } else {
-        "Join"
+        tr("Join")
     };
     let action = if input.already_member {
         Action::GoToServer
@@ -256,22 +259,22 @@ pub fn view(input: &Input) -> View {
     }
 }
 
-pub const TITLE: &str = "Server Invite";
-pub const NEEDS_ACCOUNT: &str = "You need a Gryt account to join. Sign in and you\u{2019}ll come back to this invite.";
-pub const CODE_PLACEHOLDER: &str = "Paste invite code";
-pub const NOTE_PLACEHOLDER: &str = "Say who you are (optional)";
+pub const TITLE: Msg = msg("Server Invite");
+pub const NEEDS_ACCOUNT: Msg = msg("You need a Gryt account to join. Sign in and you\u{2019}ll come back to this invite.");
+pub const CODE_PLACEHOLDER: Msg = msg("Paste invite code");
+pub const NOTE_PLACEHOLDER: Msg = msg("Say who you are (optional)");
 pub const NOTE_MAX: usize = 300;
-pub const ASKED: &str = "Asked. Somebody who runs this server has to let you in. It\u{2019}s in your server list now, marked as waiting, and opens on its own once they do.";
-pub const GO_TO: &str = "Go to Server";
-pub const ACCEPT: &str = "Accept Invite";
-pub const OPEN_INVITE: &str = "Open Invite";
-pub const INVITED: &str = "You\u{2019}re invited";
-pub const YOUR_INVITE: &str = "Your invite";
-pub const ALREADY_IN: &str = "You\u{2019}re already a member";
-pub const NEVER_SEEN: &str = "You haven\u{2019}t been on this server";
+pub const ASKED: Msg = msg("Asked. Somebody who runs this server has to let you in. It\u{2019}s in your server list now, marked as waiting, and opens on its own once they do.");
+pub const GO_TO: Msg = msg("Go to Server");
+pub const ACCEPT: Msg = msg("Accept Invite");
+pub const OPEN_INVITE: Msg = msg("Open Invite");
+pub const INVITED: Msg = msg("You\u{2019}re invited");
+pub const YOUR_INVITE: Msg = msg("Your invite");
+pub const ALREADY_IN: Msg = msg("You\u{2019}re already a member");
+pub const NEVER_SEEN: Msg = msg("You haven\u{2019}t been on this server");
 
 pub fn who_invited(who: &str) -> String {
-    format!("{who} invited you")
+    trf!("{who} invited you", who)
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -299,42 +302,42 @@ pub fn card(host: &str, held: Option<(&Lookup, &Sent)>, member: bool, mine: bool
     Card {
         name: info.map(|i| i.name.clone()).filter(|n| !n.is_empty()).or(sent_name).unwrap_or_else(|| host.to_string()),
         line: match (held, inviter) {
-            _ if member => ALREADY_IN.into(),
-            _ if mine => YOUR_INVITE.into(),
+            _ if member => tr(ALREADY_IN).into(),
+            _ if mine => tr(YOUR_INVITE).into(),
             (_, Some(who)) => who_invited(who),
             (Some((Lookup::Error(why), _)), _) => why.clone(),
-            (Some(_), _) => INVITED.into(),
-            (None, _) => NEVER_SEEN.into(),
+            (Some(_), _) => tr(INVITED).into(),
+            (None, _) => tr(NEVER_SEEN).into(),
         },
         loading: matches!(held, Some((Lookup::Loading, _))),
         gone,
         description: info.filter(|_| gone.is_none()).and_then(|i| i.description.clone()),
         members: info.filter(|_| gone.is_none() && !member).and_then(|i| i.members.as_deref()).map(members_line),
         expires: expires_at.filter(|_| !member).map(|at| expires_line(Some(at), now_ms)),
-        main: if member { Some(GO_TO) } else if gone.is_some() || mine { None } else if info.is_none() { Some(OPEN_INVITE) } else { Some(ACCEPT) },
+        main: if member { Some(tr(GO_TO)) } else if gone.is_some() || mine { None } else if info.is_none() { Some(tr(OPEN_INVITE)) } else { Some(tr(ACCEPT)) },
     }
 }
 
-pub const SIGN_IN: &str = "Sign in to join";
-pub const NOTHING_ANSWERED: &str = "Nothing answered at this address.";
+pub const SIGN_IN: Msg = msg("Sign in to join");
+pub const NOTHING_ANSWERED: Msg = msg("Nothing answered at this address.");
 
 pub fn members_line(members: &str) -> String {
     format!("{members} member{}", if members == "1" { "" } else { "s" })
 }
 
 pub fn responded_with(status: u16) -> String {
-    format!("Server responded with {status}")
+    trf!("Server responded with {status}", status)
 }
 
 pub fn leave_title_verb(leaving: bool) -> &'static str {
-    if leaving { "Leave" } else { "Remove" }
+    if leaving { tr("Leave") } else { tr("Remove") }
 }
 
 pub fn leave_body(name: &str, leaving: bool) -> String {
     if leaving {
-        format!("You stop being a member of {name}. Your messages stay and keep your name on them, but your picture there is deleted, and if the server is invite-only you will need a new invite to come back.")
+        trf!("You stop being a member of {name}. Your messages stay and keep your name on them, but your picture there is deleted, and if the server is invite-only you will need a new invite to come back.", name)
     } else {
-        format!("{name} goes from your sidebar. You are still a member, so you keep your roles and anything you own there. You just will not be connected: nobody sees you online, and changing your picture will not change it there.")
+        trf!("{name} goes from your sidebar. You are still a member, so you keep your roles and anything you own there. You just will not be connected: nobody sees you online, and changing your picture will not change it there.", name)
     }
 }
 
@@ -346,11 +349,11 @@ pub fn leave_dms(conversations: &[crate::dm::Conversation]) -> Option<String> {
         [first @ .., last] if names.len() <= 3 => format!("{} and {last}", first.join(", ")),
         [a, b, rest @ ..] => format!("{a}, {b} and {} others", rest.len()),
     };
-    Some(format!("You won\u{2019}t see your messages with {who} until you join again. If everyone in a conversation leaves, its messages are deleted."))
+    Some(trf!("You won\u{2019}t see your messages with {who} until you join again. If everyone in a conversation leaves, its messages are deleted.", who))
 }
 
 pub fn leave_confirm(leaving: bool) -> &'static str {
-    if leaving { "Leave server" } else { "Remove from sidebar" }
+    if leaving { tr("Leave server") } else { tr("Remove from sidebar") }
 }
 
 #[cfg(test)]
@@ -362,13 +365,13 @@ mod tests {
         let info = Lookup::Info(Info { name: "Finches".into(), members: Some("1".into()), ..Default::default() });
         let valid = Sent::Valid { server_name: None, inviter: Some("Heron".into()), expires_at_ms: Some(3_600_000) };
         let theirs = card("a.example", Some((&info, &valid)), false, false, 0);
-        assert_eq!((theirs.name.as_str(), theirs.line.as_str(), theirs.main), ("Finches", "Heron invited you", Some(ACCEPT)));
+        assert_eq!((theirs.name.as_str(), theirs.line.as_str(), theirs.main), ("Finches", "Heron invited you", Some(tr(ACCEPT))));
         assert_eq!((theirs.members.as_deref(), theirs.expires.as_deref()), (Some("1 member"), Some("Expires in 1 hour")));
         assert_eq!(card("a.example", Some((&info, &valid)), false, true, 0).main, None);
         let member = card("a.example", Some((&info, &Sent::Gone(Gone::Expired))), true, false, 0);
-        assert_eq!((member.line.as_str(), member.main, member.gone, member.members), (ALREADY_IN, Some(GO_TO), None, None));
+        assert_eq!((member.line.as_str(), member.main, member.gone, member.members), (tr(ALREADY_IN), Some(tr(GO_TO)), None, None));
         let unseen = card("a.example", None, false, false, 0);
-        assert_eq!((unseen.name.as_str(), unseen.line.as_str(), unseen.main), ("a.example", NEVER_SEEN, Some(OPEN_INVITE)));
+        assert_eq!((unseen.name.as_str(), unseen.line.as_str(), unseen.main), ("a.example", tr(NEVER_SEEN), Some(tr(OPEN_INVITE))));
         assert_eq!(card("a.example", Some((&info, &Sent::Gone(Gone::Expired))), false, false, 0).main, None);
     }
 

@@ -1,3 +1,4 @@
+use crate::lang::{Msg, msg, tr};
 use std::ops::Range;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -40,17 +41,17 @@ impl Format {
 
     pub fn label(self) -> &'static str {
         match self {
-            Format::Bold => "Bold (Ctrl+B)",
-            Format::Italic => "Italic (Ctrl+I)",
-            Format::Strike => "Strikethrough (Ctrl+Shift+X)",
-            Format::Code => "Code",
-            Format::Link => "Link",
-            Format::H1 => "Heading 1",
-            Format::H2 => "Heading 2",
-            Format::H3 => "Heading 3",
-            Format::List => "Bullet list",
-            Format::Olist => "Numbered list",
-            Format::Quote => "Quote",
+            Format::Bold => tr("Bold (Ctrl+B)"),
+            Format::Italic => tr("Italic (Ctrl+I)"),
+            Format::Strike => tr("Strikethrough (Ctrl+Shift+X)"),
+            Format::Code => tr("Code"),
+            Format::Link => tr("Link"),
+            Format::H1 => tr("Heading 1"),
+            Format::H2 => tr("Heading 2"),
+            Format::H3 => tr("Heading 3"),
+            Format::List => tr("Bullet list"),
+            Format::Olist => tr("Numbered list"),
+            Format::Quote => tr("Quote"),
         }
     }
 }
@@ -96,7 +97,7 @@ pub fn active(text: &str, selection: Range<usize>, format: Format) -> bool {
     link_at(text, selection).is_some()
 }
 
-pub const LINK_PLACEHOLDER: &str = "Paste or type a link";
+pub const LINK_PLACEHOLDER: Msg = msg("Paste or type a link");
 pub const NEW_LINK: &str = "https://";
 
 #[derive(Debug, Clone, PartialEq, Eq)]

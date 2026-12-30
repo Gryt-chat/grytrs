@@ -1,3 +1,6 @@
+use crate::lang::{Msg, msg, tr};
+use crate::trf;
+
 pub const OWNER_ROLE: &str = "owner";
 
 pub const TOP: i64 = 90;
@@ -99,19 +102,32 @@ pub const MAX_NAME: usize = 32;
 pub const NEW_RANK: i64 = 5;
 
 pub fn taken(name: &str) -> String {
-    format!("There is already a role called \"{name}\".")
+    trf!("There is already a role called \"{name}\".", name)
 }
 
-pub const HEADING: &str = "A role is a set of permissions and a rank. Permissions are what somebody may do; rank is who they may act on. Kicks, bans and role changes always refuse against an equal or higher rank.";
-pub const LOADING: &str = "Loading roles\u{2026}";
-pub const PICK_ONE: &str = "Pick a role to edit.";
+pub const HEADING: Msg = msg("A role is a set of permissions and a rank. Permissions are what somebody may do; rank is who they may act on. Kicks, bans and role changes always refuse against an equal or higher rank.");
+pub const LOADING: Msg = msg("Loading roles\u{2026}");
+pub const PICK_ONE: Msg = msg("Pick a role to edit.");
 pub const AUTO: &str = "auto";
-pub const NAME_PLACEHOLDER: &str = "Name this role";
+pub const NAME_PLACEHOLDER: Msg = msg("Name this role");
 pub const UNSAVED: &str = "unsaved";
-pub const BUILT_IN: &str = " \u{b7} built in";
-pub const GIVEN_AUTOMATICALLY: &str = "Given out automatically";
-pub const OWNER_NOTE: &str = "The owner holds every permission, and its name, rank and permissions cannot be changed. It is what the server falls back to if anything else here goes wrong, which is the only reason a mistake on this screen is recoverable.";
-pub const OWNER_COLOUR_NOTE: &str = "Colours the owner\u{2019}s name in the member list and in chat. It is the one thing here that changes nothing about what the owner can do.";
+pub const BUILT_IN: Msg = msg(" \u{b7} built in");
+pub const GIVEN_AUTOMATICALLY: Msg = msg("Given out automatically");
+pub const OWNER_NOTE: Msg = msg("The owner holds every permission, and its name, rank and permissions cannot be changed. It is what the server falls back to if anything else here goes wrong, which is the only reason a mistake on this screen is recoverable.");
+// What no permission covers, so no other role can have it.
+pub const ONLY_OWNERS: Msg = msg("Only owners can");
+const OWNER_ONLY: [&str; 5] = [
+    "Change the server\u{2019}s icon, banner and invite background",
+    "Import from Discord",
+    "See how many messages the server has",
+    "See every channel, whatever its permissions say",
+    "Add or remove owners. Only the main owner can do that",
+];
+pub fn owner_only(several_owners: bool) -> &'static [&'static str] {
+    &OWNER_ONLY[..OWNER_ONLY.len() - usize::from(!several_owners)]
+}
+
+pub const OWNER_COLOUR_NOTE: Msg = msg("Colours the owner\u{2019}s name in the member list and in chat. It is the one thing here that changes nothing about what the owner can do.");
 
 pub fn id_line(creating: bool, id: &str, name: &str, is_system: bool) -> String {
     let shown = if creating {
@@ -120,7 +136,7 @@ pub fn id_line(creating: bool, id: &str, name: &str, is_system: bool) -> String 
     } else {
         id.to_string()
     };
-    format!("id: {shown}{}", if is_system { BUILT_IN } else { "" })
+    format!("id: {shown}{}", if is_system { tr(BUILT_IN) } else { "" })
 }
 
 #[cfg(test)]

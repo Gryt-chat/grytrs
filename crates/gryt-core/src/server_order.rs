@@ -1,3 +1,6 @@
+use crate::lang::tr;
+use crate::trf;
+
 pub fn merged_order(server_order: &[String], keep: &str, dropped: &[String]) -> Vec<String> {
     let in_group = |h: &String| h == keep || dropped.contains(h);
     let remaining: Vec<String> = server_order.iter().filter(|h| !in_group(h)).cloned().collect();
@@ -18,15 +21,15 @@ pub fn merged_order(server_order: &[String], keep: &str, dropped: &[String]) -> 
 }
 
 pub fn merge_label(others: usize) -> &'static str {
-    if others == 1 { "Merge with the other entry\u{2026}" } else { "Merge the other entries\u{2026}" }
+    if others == 1 { tr("Merge with the other entry\u{2026}") } else { tr("Merge the other entries\u{2026}") }
 }
 
 pub fn merge_title(host: &str) -> String {
-    format!("Merge into {host}?")
+    trf!("Merge into {host}?", host)
 }
 
 pub fn keep_label(host: &str) -> String {
-    format!("Keep {host}")
+    trf!("Keep {host}", host)
 }
 
 pub fn merge_description(host: &str, others: &[String]) -> String {
@@ -36,8 +39,8 @@ pub fn merge_description(host: &str, others: &[String]) -> String {
         format!("{} are the same server as {host}, reached at different addresses.", others.join(", "))
     };
     let entries = if others.len() == 1 { "other entry" } else { "other entries" };
-    format!(
-        "{first} Keeping {host} removes the {entries} from your list. You stay a member either way \u{2014} this is your list, not the server. Your place in the list and the channel you were last in are kept."
+    trf!(
+        "{first} Keeping {host} removes the {entries} from your list. You stay a member either way \u{2014} this is your list, not the server. Your place in the list and the channel you were last in are kept.", first, host, entries
     )
 }
 

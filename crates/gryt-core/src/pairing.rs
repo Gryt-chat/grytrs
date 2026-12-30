@@ -1,3 +1,6 @@
+use crate::lang::{Msg, msg, tr};
+use crate::trf;
+
 pub fn seconds_left(deadline: Option<i64>, now: i64) -> i64 {
     deadline.map_or(0, |d| ((d - now) as f64 / 1000.0).floor().max(0.0) as i64)
 }
@@ -15,20 +18,20 @@ pub struct HistoryProgress {
 
 pub fn new_device_end_text(reason: &str) -> &'static str {
     match reason {
-        "cancelled_by_other" => "Your other device said no, so nothing was shared. If that was a mistake, try again.",
-        "mismatch" => "The pictures didn't match, so nothing was shared. That's the safe answer if anything looked off. Try again for four new ones.",
-        "timed_out" => "Your other device didn't answer in time. It might be off, out of battery or offline. Try again when it's on.",
-        "expired" => "The code ran out before it was used, so an old one can't be approved by accident. Try again for a new one.",
-        "tampered" => "A message from the other device didn't check out, so nothing was linked.",
-        "wrong_account" => "You got signed in as a different account from the one on your other device. Nothing was kept.",
-        "sign_in_failed" => "Signing in didn't finish, so nothing was kept on this device.",
-        "newer_version" => "Your other device is on a newer version of Gryt. Update this one first.",
-        "rate_limited" => "Too many tries. Wait a while and try again.",
-        "relay_error" => "Couldn't reach the linking service. Check your connection.",
-        "history_failed" => "You're linked, but this device couldn't save your message history. Link again from the other device to get it.",
-        "access_denied" => "The sign-in was turned down, so nothing was kept. Try again.",
-        "expired_token" => "The sign-in ran out before the other device approved it, so nothing was kept. Try again.",
-        _ => "Linking stopped before it finished.",
+        "cancelled_by_other" => tr("Your other device said no, so nothing was shared. If that was a mistake, try again."),
+        "mismatch" => tr("The pictures didn't match, so nothing was shared. That's the safe answer if anything looked off. Try again for four new ones."),
+        "timed_out" => tr("Your other device didn't answer in time. It might be off, out of battery or offline. Try again when it's on."),
+        "expired" => tr("The code ran out before it was used, so an old one can't be approved by accident. Try again for a new one."),
+        "tampered" => tr("A message from the other device didn't check out, so nothing was linked."),
+        "wrong_account" => tr("You got signed in as a different account from the one on your other device. Nothing was kept."),
+        "sign_in_failed" => tr("Signing in didn't finish, so nothing was kept on this device."),
+        "newer_version" => tr("Your other device is on a newer version of Gryt. Update this one first."),
+        "rate_limited" => tr("Too many tries. Wait a while and try again."),
+        "relay_error" => tr("Couldn't reach the linking service. Check your connection."),
+        "history_failed" => tr("You're linked, but this device couldn't save your message history. Link again from the other device to get it."),
+        "access_denied" => tr("The sign-in was turned down, so nothing was kept. Try again."),
+        "expired_token" => tr("The sign-in ran out before the other device approved it, so nothing was kept. Try again."),
+        _ => tr("Linking stopped before it finished."),
     }
 }
 
@@ -56,41 +59,41 @@ pub fn history_lines(progress: Option<&HistoryProgress>, date: impl Fn(i64) -> S
 
 pub fn approver_end_text(reason: &str) -> String {
     let known = match reason {
-        "cancelled" => "Nothing was linked.",
-        "cancelled_by_other" => "It was cancelled on the new device.",
-        "mismatch" => "You said the emoji didn't match, so nothing was sent. Someone may have been in the middle of the connection.",
-        "timed_out" => "It wasn't approved in time, so nothing was sent.",
-        "expired" => "That code ran out. The new device shows a fresh one.",
-        "already_claimed" => "Somebody else already entered this code. If that wasn't you, cancel on the new device.",
-        "unknown_code" => "No device is showing that code. Check it, or wait for the new device to show a fresh one.",
-        "wrong_relay" => "That code is for a different linking service from the one this device uses.",
-        "not_pairing" => "That isn't a Gryt linking code.",
-        "newer_version" => "The new device is on a newer version of Gryt. Update this one first.",
-        "tampered" => "A message from the new device didn't check out, so nothing was sent.",
-        "rate_limited" => "Too many tries. Wait a while and try again.",
-        "relay_error" => "Couldn't reach the linking service. Check your connection.",
-        "code_used" => "That sign-in was already answered. Start again from the new device.",
-        "code_expired" => "The new device's sign-in ran out before you approved it. Start again from the new device.",
-        "required_actions" => "Your account has something to finish first, like verifying your email. Do that in your account settings, then try again.",
-        "stale_token" => "This device's sign-in is too old to approve with. Sign in again, then try again.",
-        "access_denied" => "The sign-in service turned the new device down. Start again from the new device.",
-        "expired_token" => "The new device's sign-in ran out before you approved it. Start again from the new device.",
-        "approve:network" => "Couldn't reach the sign-in server to approve the new device.",
-        "approve:user_locked" => "Your account is locked for now after too many sign-in attempts.",
+        "cancelled" => tr("Nothing was linked."),
+        "cancelled_by_other" => tr("It was cancelled on the new device."),
+        "mismatch" => tr("You said the emoji didn't match, so nothing was sent. Someone may have been in the middle of the connection."),
+        "timed_out" => tr("It wasn't approved in time, so nothing was sent."),
+        "expired" => tr("That code ran out. The new device shows a fresh one."),
+        "already_claimed" => tr("Somebody else already entered this code. If that wasn't you, cancel on the new device."),
+        "unknown_code" => tr("No device is showing that code. Check it, or wait for the new device to show a fresh one."),
+        "wrong_relay" => tr("That code is for a different linking service from the one this device uses."),
+        "not_pairing" => tr("That isn't a Gryt linking code."),
+        "newer_version" => tr("The new device is on a newer version of Gryt. Update this one first."),
+        "tampered" => tr("A message from the new device didn't check out, so nothing was sent."),
+        "rate_limited" => tr("Too many tries. Wait a while and try again."),
+        "relay_error" => tr("Couldn't reach the linking service. Check your connection."),
+        "code_used" => tr("That sign-in was already answered. Start again from the new device."),
+        "code_expired" => tr("The new device's sign-in ran out before you approved it. Start again from the new device."),
+        "required_actions" => tr("Your account has something to finish first, like verifying your email. Do that in your account settings, then try again."),
+        "stale_token" => tr("This device's sign-in is too old to approve with. Sign in again, then try again."),
+        "access_denied" => tr("The sign-in service turned the new device down. Start again from the new device."),
+        "expired_token" => tr("The new device's sign-in ran out before you approved it. Start again from the new device."),
+        "approve:network" => tr("Couldn't reach the sign-in server to approve the new device."),
+        "approve:user_locked" => tr("Your account is locked for now after too many sign-in attempts."),
         _ => "",
     };
     if !known.is_empty() {
         return known.into();
     }
     if let Some(why) = reason.strip_prefix("approve:") {
-        return format!("The sign-in service turned this down ({why}). Start again from the new device.");
+        return trf!("The sign-in service turned this down ({why}). Start again from the new device.", why);
     }
-    "Linking stopped before it finished.".into()
+    tr("Linking stopped before it finished.").into()
 }
 
 pub fn sending_history_text(progress: Option<&HistoryProgress>) -> String {
     match progress {
-        None => "Sending your message history\u{2026}".into(),
+        None => tr("Sending your message history\u{2026}").into(),
         Some(p) => match p.total {
             None => format!("Sending your message history: {} so far", p.messages),
             Some(total) => format!("Sending your message history: {} of {total}", p.messages.min(total)),
@@ -150,8 +153,8 @@ pub fn group_linked_device_notices(all: &[LinkedDeviceNotice]) -> Vec<LinkedDevi
 pub fn linked_device_line(name: Option<&str>, when: Option<&str>) -> String {
     let name = name.map(|n| format!(": {n}")).unwrap_or_default();
     match when {
-        None => format!("New device linked{name}. Not you? Remove it."),
-        Some(when) => format!("New device linked{name}, {when}. Not you? Remove it."),
+        None => trf!("New device linked{name}. Not you? Remove it.", name),
+        Some(when) => trf!("New device linked{name}, {when}. Not you? Remove it.", name, when),
     }
 }
 
@@ -164,48 +167,48 @@ pub fn linked_device_toast_text(name: Option<&str>, servers: usize) -> String {
 }
 
 pub const LINKED_TOAST_MS: i64 = 30_000;
-pub const LINKED_CLOSE: &str = "Close";
-pub const LINKED_YOUR_DEVICES: &str = "Your devices";
+pub const LINKED_CLOSE: Msg = msg("Close");
+pub const LINKED_YOUR_DEVICES: Msg = msg("Your devices");
 
-pub const WORDS_LABEL: &str = "Your 24 words";
+pub const WORDS_LABEL: Msg = msg("Your 24 words");
 pub const WORDS_PLACEHOLDER: &str = "word word word \u{2026}";
-pub const WORDS_USE: &str = "Use these words";
-pub const CANCEL: &str = "Cancel";
-pub const BACK: &str = "Back";
-pub const SHOW_CODE: &str = "Show the code";
-pub const RESTORED: &str = "Your key is on this device now. Reloading\u{2026}";
-pub const WORDS_FAILED: &str = "Those words didn't work.";
-pub const TRY_AGAIN: &str = "That didn't go through. Try again in a moment.";
+pub const WORDS_USE: Msg = msg("Use these words");
+pub const CANCEL: Msg = msg("Cancel");
+pub const BACK: Msg = msg("Back");
+pub const SHOW_CODE: Msg = msg("Show the code");
+pub const RESTORED: Msg = msg("Your key is on this device now. Reloading\u{2026}");
+pub const WORDS_FAILED: Msg = msg("Those words didn't work.");
+pub const TRY_AGAIN: Msg = msg("That didn't go through. Try again in a moment.");
 
-pub const KEPT_TITLE: &str = "This device now holds your account key";
-pub const KEPT_BODY: &str = "Gryt now uses one encryption key for all your devices. The next time you use one of your other devices, approve it from this one.";
-pub const KEPT_APPROVE: &str = "Approve a device";
+pub const KEPT_TITLE: Msg = msg("This device now holds your account key");
+pub const KEPT_BODY: Msg = msg("Gryt now uses one encryption key for all your devices. The next time you use one of your other devices, approve it from this one.");
+pub const KEPT_APPROVE: Msg = msg("Approve a device");
 
-pub const CODE_TITLE: &str = "Where is Gryt open?";
-pub const ON_COMPUTER: &str = "Computer";
-pub const ON_PHONE: &str = "Phone";
+pub const CODE_TITLE: Msg = msg("Where is Gryt open?");
+pub const ON_COMPUTER: Msg = msg("Computer");
+pub const ON_PHONE: Msg = msg("Phone");
 pub const CODE_PATH: [&str; 3] = ["Settings", "Your devices", "Link a device"];
-pub const SCAN: &str = "Scan with the camera";
-pub const CODE_WAITING: &str = "Waiting";
-pub const OTHER_WAYS: &str = "Other ways";
-pub const SIGN_IN_NEW_CODE: &str = "Get a new code";
-pub const SIGN_IN_LOST: &str = "I\u{2019}ve lost every device";
+pub const SCAN: Msg = msg("Scan with the camera");
+pub const CODE_WAITING: Msg = msg("Waiting");
+pub const OTHER_WAYS: Msg = msg("Other ways");
+pub const SIGN_IN_NEW_CODE: Msg = msg("Get a new code");
+pub const SIGN_IN_LOST: Msg = msg("I\u{2019}ve lost every device");
 
 pub fn sign_in_reset_note(date: &str) -> String {
-    format!("This device gets in on {date}, unless one of your devices stops it.")
+    trf!("This device gets in on {date}, unless one of your devices stops it.", date)
 }
 
-pub const WARNING_TITLE: &str = "Someone is trying to sign in as you";
+pub const WARNING_TITLE: Msg = msg("Someone is trying to sign in as you");
 
 pub fn warning_body(date: &str) -> String {
-    format!(
-        "A device without your key said it lost every other device. It gets into your account on {date} unless you stop it. If that wasn\u{2019}t you, stop it and change your password."
+    trf!(
+        "A device without your key said it lost every other device. It gets into your account on {date} unless you stop it. If that wasn\u{2019}t you, stop it and change your password.", date
     )
 }
 
-pub const WARNING_STOP: &str = "It wasn\u{2019}t me, stop it";
-pub const WARNING_ME: &str = "It was me";
-pub const WARNING_STOPPED: &str = "Stopped. Change your password if that wasn't you.";
+pub const WARNING_STOP: Msg = msg("It wasn\u{2019}t me, stop it");
+pub const WARNING_ME: Msg = msg("It was me");
+pub const WARNING_STOPPED: Msg = msg("Stopped. Change your password if that wasn't you.");
 
 #[cfg(test)]
 mod tests {
@@ -327,22 +330,22 @@ mod code_tests {
     }
 }
 
-pub const LINK_TITLE: &str = "Link this device";
-pub const LINK_COMPARING_TITLE: &str = "Check the pictures match";
-pub const LINK_WARN: &str = "You\u{2019}ve already used Gryt on this device. Linking swaps its identity for the one on your other device. Servers you joined here as a guest will see you as someone new.";
-pub const LINK_ANYWAY: &str = "Link anyway";
-pub const LINK_GETTING: &str = "Getting a code\u{2026}";
-pub const LINK_COPY_CODE: &str = "Copy code";
-pub const LINK_CODE_COPIED: &str = "Copied";
-pub const LINK_RENEWED: &str = "The last one wasn\u{2019}t approved in time, so this is a new code.";
-pub const LINK_WAITING: &str = "Waiting for your other device\u{2026}";
-pub const LINK_COMPARE: &str = "If your other device shows the same four, choose They match here and Approve there.";
-pub const LINK_MATCH: &str = "They match";
-pub const LINK_MISMATCH: &str = "They don\u{2019}t match";
-pub const RESTART: &str = "Restart Gryt";
-pub const DONE: &str = "Done";
-pub const TRY_AGAIN_BUTTON: &str = "Try again";
-pub const CLOSE: &str = "Close";
+pub const LINK_TITLE: Msg = msg("Link this device");
+pub const LINK_COMPARING_TITLE: Msg = msg("Check the pictures match");
+pub const LINK_WARN: Msg = msg("You\u{2019}ve already used Gryt on this device. Linking swaps its identity for the one on your other device. Servers you joined here as a guest will see you as someone new.");
+pub const LINK_ANYWAY: Msg = msg("Link anyway");
+pub const LINK_GETTING: Msg = msg("Getting a code\u{2026}");
+pub const LINK_COPY_CODE: Msg = msg("Copy code");
+pub const LINK_CODE_COPIED: Msg = msg("Copied");
+pub const LINK_RENEWED: Msg = msg("The last one wasn\u{2019}t approved in time, so this is a new code.");
+pub const LINK_WAITING: Msg = msg("Waiting for your other device\u{2026}");
+pub const LINK_COMPARE: Msg = msg("If your other device shows the same four, choose They match here and Approve there.");
+pub const LINK_MATCH: Msg = msg("They match");
+pub const LINK_MISMATCH: Msg = msg("They don\u{2019}t match");
+pub const RESTART: Msg = msg("Restart Gryt");
+pub const DONE: Msg = msg("Done");
+pub const TRY_AGAIN_BUTTON: Msg = msg("Try again");
+pub const CLOSE: Msg = msg("Close");
 
 pub fn link_url(qr: &str) -> String {
     let mut out = String::from("gryt://link?p=");
@@ -378,40 +381,40 @@ pub fn qr_from_link(text: &str) -> String {
 }
 
 pub fn seconds_left_text(seconds: i64) -> String {
-    if seconds > 0 { format!("{seconds} seconds left to approve.") } else { "Time's up.".into() }
+    if seconds > 0 { trf!("{seconds} seconds left to approve.", seconds) } else { tr("Time's up.").into() }
 }
 
 pub fn signing_in_as(username: &str) -> String {
-    format!("Signing in as {username}\u{2026}")
+    trf!("Signing in as {username}\u{2026}", username)
 }
 
 pub fn joining(servers: usize) -> String {
     let what = if servers == 1 { "server".to_string() } else { format!("{servers} servers") };
-    format!("Joining your {what}\u{2026}")
+    trf!("Joining your {what}\u{2026}", what)
 }
 
 pub fn linked_to(from: &str, still_adding: bool) -> String {
-    let mut s = format!("This device is linked to {from}.");
+    let mut s = trf!("This device is linked to {from}.", from);
     if still_adding {
-        s.push_str(" Your other device is adding it to your conversations. You can use Gryt while that finishes.");
+        s.push_str(tr(" Your other device is adding it to your conversations. You can use Gryt while that finishes."));
     }
     s
 }
 
-pub const APPROVE_TITLE: &str = "Link a new device";
-pub const APPROVE_CONFIRM_TITLE: &str = "Link this device?";
-pub const CODE_INTRO: &str = "On the new device, choose Link with another device. Type the code it shows under the QR code.";
-pub const CODE_LABEL: &str = "Code";
+pub const APPROVE_TITLE: Msg = msg("Link a new device");
+pub const APPROVE_CONFIRM_TITLE: Msg = msg("Link this device?");
+pub const CODE_INTRO: Msg = msg("On the new device, choose Link with another device. Type the code it shows under the QR code.");
+pub const CODE_LABEL: Msg = msg("Code");
 pub const CODE_PLACEHOLDER: &str = "XXXX-XXXX";
-pub const CODE_WRONG: &str = "That's 8 letters and numbers, like 7KQM-X4TD.";
-pub const CONTINUE: &str = "Continue";
-pub const FINDING: &str = "Finding the new device\u{2026}";
-pub const WAITING_NEW: &str = "Waiting for the new device\u{2026}";
-pub const DENY: &str = "Deny";
-pub const BROWSER: &str = "Your sign-in server can\u{2019}t approve this from inside Gryt, so it opened in your browser. Choose Yes there, then come back here.";
+pub const CODE_WRONG: Msg = msg("That's 8 letters and numbers, like 7KQM-X4TD.");
+pub const CONTINUE: Msg = msg("Continue");
+pub const FINDING: Msg = msg("Finding the new device\u{2026}");
+pub const WAITING_NEW: Msg = msg("Waiting for the new device\u{2026}");
+pub const DENY: Msg = msg("Deny");
+pub const BROWSER: Msg = msg("Your sign-in server can\u{2019}t approve this from inside Gryt, so it opened in your browser. Choose Yes there, then come back here.");
 
 pub fn device_parts(name: &str, app: Option<&str>, platform: Option<&str>) -> (String, String) {
-    let name = if name.is_empty() { "A device".to_string() } else { name.to_string() };
+    let name = if name.is_empty() { tr("A device").to_string() } else { name.to_string() };
     let mut rest = String::new();
     if let Some(app) = app.filter(|a| !a.is_empty()) {
         rest.push_str(&format!(", {app}"));
@@ -424,8 +427,8 @@ pub fn device_parts(name: &str, app: Option<&str>, platform: Option<&str>) -> (S
 
 pub fn near(location: Option<&str>, yours: Option<&str>) -> String {
     let mut s = match location.filter(|l| !l.is_empty()) {
-        Some(l) => format!("Near {l}."),
-        None => "Its location is unknown.".into(),
+        Some(l) => trf!("Near {l}.", l),
+        None => tr("Its location is unknown.").into(),
     };
     if let Some(y) = yours.filter(|y| !y.is_empty()) {
         s.push_str(&format!(" You're near {y}."));
@@ -441,27 +444,27 @@ pub fn approve_warning(signed_in: bool) -> String {
 }
 
 pub fn approve_button(seconds: i64) -> String {
-    if seconds > 0 { format!("Approve ({seconds})") } else { "Time's up".into() }
+    if seconds > 0 { trf!("Approve ({seconds})", seconds) } else { tr("Time's up").into() }
 }
 
 pub fn signing_in_device(name: &str) -> String {
-    format!("Signing in {name}\u{2026}")
+    trf!("Signing in {name}\u{2026}", name)
 }
 
 pub fn waiting_sign_in(name: &str) -> String {
-    format!("Waiting for {name} to sign in\u{2026}")
+    trf!("Waiting for {name} to sign in\u{2026}", name)
 }
 
 pub fn waiting_ready(name: &str) -> String {
-    format!("Waiting for {name} to join your servers\u{2026}")
+    trf!("Waiting for {name} to join your servers\u{2026}", name)
 }
 
 pub fn adding(name: &str, done: u32, total: u32) -> String {
-    format!("Adding {name} to your conversations: {done} of {total}.")
+    trf!("Adding {name} to your conversations: {done} of {total}.", name, done, total)
 }
 
 pub fn approver_done(name: &str, sent: Option<&str>, failed: usize) -> String {
-    let mut s = format!("{name} is linked.");
+    let mut s = trf!("{name} is linked.", name);
     if let Some(sent) = sent {
         s.push_str(&format!(" {sent}"));
     }
@@ -473,7 +476,7 @@ pub fn approver_done(name: &str, sent: Option<&str>, failed: usize) -> String {
 }
 
 pub fn nothing_sent(failure: &str) -> String {
-    format!("Nothing was sent. {failure}")
+    trf!("Nothing was sent. {failure}", failure)
 }
 
 #[cfg(test)]

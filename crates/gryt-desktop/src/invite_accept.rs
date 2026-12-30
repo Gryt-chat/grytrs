@@ -1,3 +1,4 @@
+use gryt_core::lang::tr;
 use crate::identity_prompts::{backdrop, popup};
 use crate::{icons, theme as t, ui, Client, Shared};
 use gpui::{div, prelude::*, px, AnyElement, Context, Entity};
@@ -127,12 +128,12 @@ pub fn dialog(view: &Shared, code: &Entity<crate::composer::Composer>, note: &En
     let line = match (&invite.lookup, &invite.sent, v.message) {
         (Lookup::Error(why), ..) => why.clone(),
         (_, id::Sent::Valid { inviter: Some(who), .. }, id::Message::Invited) => id::who_invited(who),
-        (_, _, id::Message::Invited) => id::INVITED.into(),
+        (_, _, id::Message::Invited) => tr(id::INVITED).into(),
         _ => id::message_text(v.message).to_string(),
     };
     let x = div().absolute().top(px(12.0)).right(px(12.0)).child(
         ui::icon_button("invite-x", ui::Tone::Neutral, ui::Size::XSmall)
-            .aria_label("Close")
+            .aria_label(tr("Close"))
             .child(icons::icon(icons::X_BOLD, 14.0, t::TEXT))
             .on_release(cx.listener(|this, _, _, cx| {
                 close(this);
@@ -169,7 +170,7 @@ pub fn dialog(view: &Shared, code: &Entity<crate::composer::Composer>, note: &En
             });
     }
     if v.needs_account && !invite.already_member {
-        p = p.child(div().text_size(px(t::TEXT_SM)).text_center().child(id::NEEDS_ACCOUNT));
+        p = p.child(div().text_size(px(t::TEXT_SM)).text_center().child(tr(id::NEEDS_ACCOUNT)));
     }
     if v.show_code_field && !invite.awaiting {
         p = p.child(code.clone());
@@ -178,7 +179,7 @@ pub fn dialog(view: &Shared, code: &Entity<crate::composer::Composer>, note: &En
         p = p.child(note.clone());
     }
     if invite.awaiting {
-        p = p.child(crate::pairing::alert(crate::pairing::Severity::Info, id::ASKED));
+        p = p.child(crate::pairing::alert(crate::pairing::Severity::Info, tr(id::ASKED)));
     }
     if !invite.already_member && !invite.join_error.is_empty() && !v.needs_account {
         p = p.child(crate::pairing::alert(
@@ -189,7 +190,7 @@ pub fn dialog(view: &Shared, code: &Entity<crate::composer::Composer>, note: &En
 
     let mut buttons = div().flex().flex_wrap().justify_end().gap_2().child(
         ui::button("invite-cancel", ui::Tone::Neutral, ui::Size::Small)
-            .child(if gone.is_some() || invite.already_member || invite.awaiting { "Close" } else { "Cancel" })
+            .child(if gone.is_some() || invite.already_member || invite.awaiting { tr("Close") } else { tr("Cancel") })
             .on_release(cx.listener(|this, _, _, cx| {
                 close(this);
                 cx.notify();
@@ -198,7 +199,7 @@ pub fn dialog(view: &Shared, code: &Entity<crate::composer::Composer>, note: &En
     let host = invite.host.clone();
     buttons = match v.action {
         _ if gone.is_some() => buttons,
-        Action::GoToServer => buttons.child(ui::button("invite-go", ui::Tone::Primary, ui::Size::Small).child(id::GO_TO).on_release(
+        Action::GoToServer => buttons.child(ui::button("invite-go", ui::Tone::Primary, ui::Size::Small).child(tr(id::GO_TO)).on_release(
             cx.listener(move |this, _, _, cx| {
                 close(this);
                 this.go_to_host(&host);
@@ -208,7 +209,7 @@ pub fn dialog(view: &Shared, code: &Entity<crate::composer::Composer>, note: &En
         Action::SignIn => buttons.child(
             ui::button("invite-sign-in", ui::Tone::Primary, ui::Size::Small)
                 .child(icons::icon(icons::SIGN_IN_FILL, 16.0, t::ON_ACCENT))
-                .child(crate::ui::lift(id::SIGN_IN))
+                .child(crate::ui::lift(tr(id::SIGN_IN)))
                 .on_release(cx.listener(|this, _, _, cx| {
                     crate::account::sign_in(this.shared.clone(), false, cx);
                     cx.notify();
@@ -248,7 +249,7 @@ pub fn leave(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
                 .flex_wrap()
                 .justify_end()
                 .gap_3()
-                .child(ui::button("leave-cancel", ui::Tone::Ghost, ui::Size::Medium).child("Cancel").on_release(
+                .child(ui::button("leave-cancel", ui::Tone::Ghost, ui::Size::Medium).child(tr("Cancel")).on_release(
                     cx.listener(|this, _, _, cx| {
                         this.shared.lock().expect("ui state").leave_server = None;
                         cx.notify();

@@ -1,10 +1,11 @@
-use gpui::{div, img, prelude::*, px, AnyElement, Context, MouseButton};
+use gpui::{div, img, prelude::*, px, AnyElement, Context};
 use crate::ui::Release;
 use crate::theme::{rgb};
 
 use gryt_core::friend_list::{self as fl, Row};
+use gryt_core::lang::tr;
 
-use crate::{emoji, icons, images, theme as t, ui, Client, Shared};
+use crate::{emoji, images, theme as t, ui, Client, Shared};
 
 const FACE: f32 = 34.0;
 
@@ -25,50 +26,65 @@ fn row_of(view: &Shared, entry: &Entry) -> Row {
     }
 }
 
-pub fn panel(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
-    let query = view.dm_query.clone();
-    let (incoming, unconfirmed, friends) = store().groups();
+pub struct Friend {
+    pub host: String,
+    pub id: String,
+    pub name: String,
+    pub member: Option<crate::Row>,
+}
 
+thread_local! {
+    static FRIENDS: std::cell::RefCell<Vec<Friend>> = Default::default();
+}
+
+fn rank(presence: Option<&str>) -> u8 {
+    match presence {
+        Some("in_voice") => 0,
+        Some("online") => 1,
+        Some("afk") => 2,
+        _ => 3,
+    }
+}
+
+// Friends on every server, who's around first.
+pub fn note(servers: &[crate::Server]) {
+    let mut all: Vec<Friend> = store()
+        .groups()
+        .2
+        .into_iter()
+        .map(|e| {
+            let id = e.person.server_user_id;
+            let member = servers.iter().find(|s| s.host == e.host).and_then(|s| s.shared.lock().expect("ui state").members.iter().find(|m| m.id == id).cloned());
+            Friend { name: fl::row_name(member.as_ref().map(|m| m.name.as_str()), e.person.nickname.as_deref()), host: e.host, id, member }
+        })
+        .collect();
+    all.sort_by_key(|f| (rank(f.member.as_ref().map(|m| m.presence.as_str())), f.name.to_lowercase()));
+    FRIENDS.with(|f| *f.borrow_mut() = all);
+}
+
+pub fn with<T>(f: impl FnOnce(&[Friend]) -> T) -> T {
+    FRIENDS.with(|all| f(&all.borrow()))
+}
+
+pub fn requests() -> usize {
+    let (incoming, unconfirmed, _) = store().groups();
+    incoming.len() + unconfirmed.len()
+}
+
+pub fn request_rows(view: &Shared, mut body: gpui::Stateful<gpui::Div>, cx: &mut Context<Client>) -> gpui::Stateful<gpui::Div> {
+    let (incoming, unconfirmed, _) = store().groups();
     let rows = |entries: &[Entry]| {
         let mut out: Vec<Row> = entries.iter().map(|e| row_of(view, e)).collect();
         fl::by_name(&mut out);
         out
     };
-    let incoming = rows(&incoming);
-    let unconfirmed = rows(&unconfirmed);
-    let friends = rows(&friends);
-
-    if incoming.is_empty() && unconfirmed.is_empty() && friends.is_empty() {
-        return div()
-            .px_4()
-            .py_2()
-            .text_size(px(t::TEXT_XS))
-            .text_color(rgb(t::MUTED))
-            .child(fl::EMPTY_NOTE)
-            .into_any_element();
-    }
-
-    let server_name = |host: &str| crate::dm_feeds::store().name(host);
-    let keep = |r: &Row| fl::matches(r, &server_name(&r.host), &query);
-    let shown_incoming: Vec<Row> = incoming.iter().filter(|r| keep(r)).cloned().collect();
-    let shown_unconfirmed: Vec<Row> =
-        unconfirmed.iter().filter(|r| keep(r)).cloned().collect();
-    let shown_friends: Vec<Row> = friends.iter().filter(|r| keep(r)).cloned().collect();
-    let clashing = fl::clashes(&friends);
-
+    let (shown_incoming, shown_unconfirmed) = (rows(&incoming), rows(&unconfirmed));
     let requests = shown_incoming.len() + shown_unconfirmed.len();
-    let mut body = div()
-        .id("friends-panel")
-        .flex()
-        .flex_col()
-        .flex_1()
-        .min_h(px(0.0))
-        .overflow_y_scroll()
-        .px_2()
-        .pb_2();
-
-    if requests > 0 && t::cupertino() {
-        body = body.child(heading("Requests", requests)).child(
+    if requests == 0 {
+        return body.child(div().p_2().text_size(px(t::TEXT_SM)).text_color(rgb(t::MUTED)).child(tr(fl::NO_REQUESTS)));
+    }
+    if t::cupertino() {
+        body = body.child(
             div()
                 .flex()
                 .flex_col()
@@ -80,91 +96,27 @@ pub fn panel(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
                 .children((!shown_unconfirmed.is_empty()).then(|| {
                     inset_group(
                         shown_unconfirmed.iter().map(|r| inset_row(view, r, false, cx)).collect(),
-                        Some(fl::UNCONFIRMED_LINE),
+                        Some(tr(fl::UNCONFIRMED_LINE)),
                     )
                 })),
         );
-    } else if requests > 0 {
+    } else {
         body = body
-            .child(heading("Requests", requests))
             .children(
                 shown_incoming
                     .iter()
-                    .map(|r| request(view, r, fl::WANTS_LINE, true, cx))
+                    .map(|r| request(view, r, tr(fl::WANTS_LINE), true, cx))
                     .collect::<Vec<_>>(),
             )
             .children(
                 shown_unconfirmed
                     .iter()
-                    .map(|r| request(view, r, fl::UNCONFIRMED_LINE, false, cx))
+                    .map(|r| request(view, r, tr(fl::UNCONFIRMED_LINE), false, cx))
                     .collect::<Vec<_>>(),
             );
     }
-    if !shown_friends.is_empty() && t::cupertino() {
-        let rows = shown_friends
-            .iter()
-            .map(|r| inset_friend(view, r, &server_name(&r.host), clashing.contains(&r.name), cx))
-            .collect();
-        body = body
-            .child(heading("Friends", shown_friends.len()))
-            .child(inset_group(rows, None));
-    } else if !shown_friends.is_empty() {
-        body = body.child(heading("Friends", shown_friends.len())).children(
-            shown_friends
-                .iter()
-                .map(|r| friend(view, r, &server_name(&r.host), clashing.contains(&r.name), cx))
-                .collect::<Vec<_>>(),
-        );
-    }
-    if !query.trim().is_empty() && requests + shown_friends.len() == 0 {
-        body = body.child(
-            div()
-                .px(px(10.0))
-                .py_2()
-                .text_size(px(t::TEXT_XS))
-                .text_color(rgb(t::MUTED))
-                .child(fl::no_match_note(&query)),
-        );
-    }
-    body.into_any_element()
-}
 
-fn heading(title: &str, count: usize) -> AnyElement {
-    if t::cupertino() {
-        return div()
-            .flex()
-            .flex_none()
-            .items_end()
-            .px(px(10.0))
-            .pt(px(16.0))
-            .pb(px(8.0))
-            .child(
-                div()
-                    .text_size(px(17.0))
-                    .line_height(px(22.0))
-                    .font_family(t::font_body_bold())
-                    .font_weight(gpui::FontWeight::BOLD)
-                    .text_color(rgb(t::TEXT))
-                    .child(title.to_string()),
-            )
-            .child(
-                div().ml_auto().text_size(px(13.0)).line_height(px(18.0)).text_color(rgb(t::MUTED)).child(count.to_string()),
-            )
-            .into_any_element();
-    }
-    div()
-        .flex()
-        .flex_none()
-        .px(px(10.0))
-        .pb_1()
-        .pt_3()
-        .text_size(px(t::TEXT_XS))
-        .font_family(t::font_body_semibold())
-        .font_weight(gpui::FontWeight::SEMIBOLD)
-        .text_color(rgb(t::MUTED))
-        .child(title.to_string())
-        .child(div().ml_auto().child(count.to_string()))
-        .into_any_element()
+    body
 }
 
 fn face(view: &Shared, r: &Row) -> AnyElement {
@@ -188,21 +140,13 @@ fn picture(view: &Shared, r: &Row) -> Option<std::sync::Arc<gpui::Image>> {
         .or_else(|| file.as_deref().and_then(|f| crate::file_url_on(view, &r.host, f, true)).and_then(|url| images::cache().get(&url)))
 }
 
-fn server_mark(host: &str, server_name: &str) -> AnyElement {
+pub(crate) fn server_mark(host: &str, server_name: &str, size: f32) -> AnyElement {
     let icon = crate::server_icon_for(host).unwrap_or_else(|| crate::owls::for_server(server_name));
-    img(icon).flex_none().size(px(14.0)).rounded(px(5.0)).into_any_element()
+    img(icon).flex_none().size(px(size)).rounded(px(size / 3.0)).into_any_element()
 }
 
-fn face_at(view: &Shared, r: &Row, side: f32) -> AnyElement {
-    let presence = (view.host == r.host)
-        .then(|| {
-            view.members
-                .iter()
-                .find(|m| m.id == r.server_user_id)
-                .map(|m| m.presence.clone())
-        })
-        .flatten();
-    let disc = match picture(view, r) {
+fn disc(view: &Shared, r: &Row, side: f32) -> AnyElement {
+    match picture(view, r) {
         Some(image) => img(image)
             .flex_none()
             .size(px(side))
@@ -220,28 +164,19 @@ fn face_at(view: &Shared, r: &Row, side: f32) -> AnyElement {
             .text_color(rgb(t::ON_ACCENT))
             .child(crate::ui::owl_fill(&r.name))
             .into_any_element(),
-    };
-    div()
-        .relative()
-        .flex()
-        .flex_none()
-        .child(disc)
-        .children(presence.map(|p| {
-            div()
-                .absolute()
-                .right(px(-1.0))
-                .bottom(px(-1.0))
-                .p(px(2.0))
-                .rounded_full()
-                .bg(rgb(t::NEUTRAL_2))
-                .child(
-                    div()
-                        .size(px(9.0))
-                        .rounded(px(4.5))
-                        .bg(rgb(t::presence_colour(&p))),
-                )
-        }))
-        .into_any_element()
+    }
+}
+
+fn face_at(view: &Shared, r: &Row, side: f32) -> AnyElement {
+    let presence = (view.host == r.host)
+        .then(|| {
+            view.members
+                .iter()
+                .find(|m| m.id == r.server_user_id)
+                .map(|m| m.presence.clone())
+        })
+        .flatten();
+    crate::dm_list::with_dot(disc(view, r, side), presence.as_deref(), t::NEUTRAL_2)
 }
 
 pub(crate) fn who(view: &Shared, r: &Row, server_name: &str) -> AnyElement {
@@ -273,7 +208,7 @@ pub(crate) fn who(view: &Shared, r: &Row, server_name: &str) -> AnyElement {
                         .gap(px(6.0))
                         .text_size(px(t::TEXT_XS))
                         .text_color(rgb(t::MUTED))
-                        .child(server_mark(&r.host, server_name))
+                        .child(server_mark(&r.host, server_name, 14.0))
                         .child(server_name.to_string()),
                 ),
         )
@@ -305,7 +240,7 @@ fn request(view: &Shared, r: &Row, line: &str, asking: bool, cx: &mut Context<Cl
 }
 
 fn answers(r: &Row, asking: bool, cx: &mut Context<Client>) -> gpui::Div {
-    let (yes, no) = if asking { ("Accept", "Decline") } else { ("Add", "Remove") };
+    let (yes, no) = if asking { (tr("Accept"), tr("Decline")) } else { (tr("Add"), tr("Remove")) };
     let yes_args = (r.host.clone(), r.server_user_id.clone(), asking);
     let no_args = (r.host.clone(), r.server_user_id.clone(), asking);
     div()
@@ -439,93 +374,6 @@ fn inset_row(view: &Shared, r: &Row, asking: bool, cx: &mut Context<Client>) -> 
         .into_any_element()
 }
 
-fn inset_friend(
-    view: &Shared,
-    r: &Row,
-    server_name: &str,
-    clashing: bool,
-    cx: &mut Context<Client>,
-) -> AnyElement {
-    let member = (view.host == r.host)
-        .then(|| view.members.iter().find(|m| m.id == r.server_user_id))
-        .flatten();
-    let label = member.map(|m| t::presence_label(&m.presence).to_string());
-    let status = fl::status_line(
-        member.map(|m| m.presence.as_str()),
-        label.as_deref(),
-        member.and_then(|m| m.activity.as_deref()),
-        server_name,
-        clashing,
-    );
-    let open = (r.host.clone(), r.server_user_id.clone());
-    let menu = (r.host.clone(), r.server_user_id.clone(), r.name.clone());
-    let more = menu.clone();
-    let line = |size: f32, height: f32| {
-        div().overflow_hidden().text_ellipsis().whitespace_nowrap().text_size(px(size)).line_height(px(height))
-    };
-    div()
-        .id(gpui::SharedString::from(format!("friend-{}", r.server_user_id)))
-        .on_mouse_down(
-            MouseButton::Right,
-            cx.listener(move |this, e: &gpui::MouseDownEvent, _, cx| {
-                let (host, server_user_id, name) = menu.clone();
-                this.open_friend_menu(crate::friend_menu::Open { host, server_user_id, name, at: e.position, kind: crate::friend_menu::Kind::Row });
-                cx.notify();
-            }),
-        )
-        .flex()
-        .items_center()
-        .gap(px(10.0))
-        .min_h(px(56.0))
-        .px(px(10.0))
-        .py(px(8.0))
-        .child(face_at(view, r, INSET_FACE))
-        .child(
-            div()
-                .flex()
-                .flex_1()
-                .flex_col()
-                .min_w(px(0.0))
-                .child(
-                    line(13.0, 16.0)
-                        .font_family(t::font_body_semibold())
-                        .font_weight(gpui::FontWeight::SEMIBOLD)
-                        .text_color(rgb(t::TEXT))
-                        .child(emoji::shortcodes(&r.name).to_string()),
-                )
-                .child(line(11.0, 14.0).text_color(rgb(t::MUTED)).child(status)),
-        )
-        .child(
-            ui::button(
-                gpui::SharedString::from(format!("friend-msg-{}", r.server_user_id)),
-                ui::Tone::Neutral,
-                ui::Size::XSmall,
-            )
-            .flex_none()
-            .child(crate::ui::lift("Message"))
-            .on_release(cx.listener(move |this, _, _, cx| {
-                let (host, id) = open.clone();
-                this.message_person(&host, &id);
-                cx.notify();
-            })),
-        )
-        .child(
-            ui::icon_button(
-                gpui::SharedString::from(format!("friend-more-{}", r.server_user_id)),
-                ui::Tone::Ghost,
-                ui::Size::Small,
-            )
-            .aria_label("More")
-            .child(icons::icon(icons::DOTS_THREE_BOLD, 16.0, t::MUTED))
-            .on_release(cx.listener(move |this, e: &gpui::MouseDownEvent, _, cx| {
-                let (host, server_user_id, name) = more.clone();
-                this.open_friend_menu(crate::friend_menu::Open { host, server_user_id, name, at: e.position, kind: crate::friend_menu::Kind::Row });
-                cx.notify();
-            })),
-        )
-        .into_any_element()
-}
-
 fn who_for_request(view: &Shared, r: &Row, server_name: &str, cx: &mut Context<Client>) -> AnyElement {
     let (host, id) = (r.host.clone(), r.server_user_id.clone());
     div()
@@ -562,7 +410,7 @@ fn who_for_request(view: &Shared, r: &Row, server_name: &str, cx: &mut Context<C
                         .gap(px(6.0))
                         .text_size(px(t::TEXT_XS))
                         .text_color(rgb(t::MUTED))
-                        .child(server_mark(&r.host, server_name))
+                        .child(server_mark(&r.host, server_name, 14.0))
                         .child(server_name.to_string()),
                 ),
         )
@@ -573,93 +421,4 @@ fn who_for_request(view: &Shared, r: &Row, server_name: &str, cx: &mut Context<C
             }),
         )
         .into_any_element()
-}
-
-fn friend(
-    view: &Shared,
-    r: &Row,
-    server_name: &str,
-    clashing: bool,
-    cx: &mut Context<Client>,
-) -> AnyElement {
-    let member = (view.host == r.host)
-        .then(|| view.members.iter().find(|m| m.id == r.server_user_id))
-        .flatten();
-    let label = member.map(|m| t::presence_label(&m.presence).to_string());
-    let line = fl::status_line(
-        member.map(|m| m.presence.as_str()),
-        label.as_deref(),
-        member.and_then(|m| m.activity.as_deref()),
-        server_name,
-        clashing,
-    );
-    let open = (r.host.clone(), r.server_user_id.clone());
-    let menu = (r.host.clone(), r.server_user_id.clone(), r.name.clone());
-
-    div()
-        .id(gpui::SharedString::from(format!("friend-{}", r.server_user_id)))
-        .on_mouse_down(
-            MouseButton::Right,
-            cx.listener(move |this, e: &gpui::MouseDownEvent, _, cx| {
-                let (host, server_user_id, name) = menu.clone();
-                this.open_friend_menu(crate::friend_menu::Open { host, server_user_id, name, at: e.position, kind: crate::friend_menu::Kind::Row });
-                cx.notify();
-            }),
-        )
-        .flex()
-        .flex_none()
-        .items_center()
-        .gap(px(10.0))
-        .rounded(px(t::radius_lg()))
-        .px(px(10.0))
-        .py(px(6.0))
-        .hover(|d| d.bg(rgb(t::NEUTRAL_3)))
-        .child(face(view, r))
-        .child(
-            div()
-                .flex()
-                .min_w(px(0.0))
-                .flex_1()
-                .flex_col()
-                .child(
-                    div()
-                        .overflow_hidden()
-                        .text_ellipsis()
-                        .text_size(px(t::TEXT_SM))
-                        .font_family(t::font_body_semibold())
-                        .font_weight(gpui::FontWeight::SEMIBOLD)
-                        .text_color(rgb(t::TEXT))
-                        .child(emoji::shortcodes(&r.name).to_string()),
-                )
-                .child(
-                    div()
-                        .overflow_hidden()
-                        .text_ellipsis()
-                        .text_size(px(t::TEXT_XS))
-                        .text_color(rgb(t::MUTED))
-                        .child(line),
-                ),
-        )
-        .child(
-            ui::button(
-                gpui::SharedString::from(format!("friend-msg-{}", r.server_user_id)),
-                ui::Tone::Neutral,
-                ui::Size::Small,
-            )
-            .flex_none()
-            .child(icons::icon(icons::CHAT_TEARDROP_TEXT_FILL, 14.0, t::TEXT))
-            .on_release(
-                cx.listener(move |this, _, _, cx| {
-                    let (host, id) = open.clone();
-                    this.message_person(&host, &id);
-                    cx.notify();
-                }),
-            ),
-        )
-        .into_any_element()
-}
-
-#[allow(dead_code)]
-pub fn who_row(view: &Shared, r: &Row, server_name: &str) -> AnyElement {
-    who(view, r, server_name)
 }

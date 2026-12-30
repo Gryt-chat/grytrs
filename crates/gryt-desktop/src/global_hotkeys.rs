@@ -6,8 +6,8 @@ use gryt_core::hotkey_match::{Input, Mods};
 use gryt_core::hotkey_match::Matcher;
 
 static MATCHER: Mutex<Option<Matcher>> = Mutex::new(None);
-static FIRED: Mutex<Vec<usize>> = Mutex::new(Vec::new());
-static RELEASED: Mutex<Vec<usize>> = Mutex::new(Vec::new());
+// One queue in arrival order: a tap read in one go must release after it presses, or push-to-mute sticks.
+static EVENTS: Mutex<Vec<(usize, bool)>> = Mutex::new(Vec::new());
 static CAUGHT: Mutex<Option<String>> = Mutex::new(None);
 static RUNNING: AtomicBool = AtomicBool::new(false);
 static CHANGED: AtomicBool = AtomicBool::new(false);
@@ -43,12 +43,12 @@ pub fn set_bindings(combos: &[String]) {
     }
 }
 
-pub fn take() -> Vec<usize> {
-    std::mem::take(&mut *FIRED.lock().expect("hotkeys"))
+pub fn take() -> Vec<(usize, bool)> {
+    std::mem::take(&mut *EVENTS.lock().expect("hotkeys"))
 }
 
-pub fn take_released() -> Vec<usize> {
-    std::mem::take(&mut *RELEASED.lock().expect("hotkeys"))
+pub fn inject(events: &[(usize, bool)]) {
+    EVENTS.lock().expect("hotkeys").extend_from_slice(events);
 }
 
 pub fn take_caught() -> Option<String> {
@@ -75,11 +75,11 @@ fn seen(input: Input, down: bool, mods: Mods) {
     let Some(matcher) = held.as_mut() else { return };
     if down {
         if let Some(action) = matcher.press(input, mods) {
-            FIRED.lock().expect("hotkeys").push(action);
+            EVENTS.lock().expect("hotkeys").push((action, true));
             crate::wake();
         }
     } else if let Some(action) = matcher.release(input) {
-        RELEASED.lock().expect("hotkeys").push(action);
+        EVENTS.lock().expect("hotkeys").push((action, false));
         crate::wake();
     }
 }

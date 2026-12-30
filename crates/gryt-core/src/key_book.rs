@@ -1,3 +1,5 @@
+use crate::lang::{Msg, msg};
+use crate::trf;
 use std::collections::HashSet;
 
 use serde::{Deserialize, Serialize};
@@ -10,12 +12,12 @@ pub struct KeyBookEntry {
     pub how: String,
 }
 
-pub const TITLE: &str = "Your account has a new key";
-pub const CHANGE_PASSWORD: &str = "Change password";
-pub const I_RESET_IT: &str = "I reset it";
+pub const TITLE: Msg = msg("Your account has a new key");
+pub const CHANGE_PASSWORD: Msg = msg("Change password");
+pub const I_RESET_IT: Msg = msg("I reset it");
 
 pub fn body(date: &str) -> String {
-    format!("On {date} your account got a key none of your devices made. If you didn\u{2019}t reset your account, change your password.")
+    trf!("On {date} your account got a key none of your devices made. If you didn\u{2019}t reset your account, change your password.", date)
 }
 
 pub fn key_book_id(e: &KeyBookEntry) -> String {

@@ -1,3 +1,5 @@
+use gryt_core::lang::tr;
+use gryt_core::trf;
 use std::collections::HashMap;
 use std::sync::Mutex;
 
@@ -23,8 +25,8 @@ static PEOPLE: Mutex<Option<HashMap<String, Vec<Person>>>> = Mutex::new(None);
 fn status(s: &str) -> (Option<&'static str>, u32, u8) {
     match s {
         "online" => (None, t::SUCCESS_9, 0),
-        "idle" => (Some("Idle"), t::WARNING_9, 1),
-        "dnd" => (Some("Do not disturb"), t::DANGER_9, 2),
+        "idle" => (Some(tr("Idle")), t::WARNING_9, 1),
+        "dnd" => (Some(tr("Do not disturb")), t::DANGER_9, 2),
         _ => (None, t::NEUTRAL_9, 3),
     }
 }
@@ -182,7 +184,7 @@ pub fn section(view: &Shared, compact: bool, after_groups: bool, cx: &mut Contex
 pub fn card(view: &Shared) -> Option<AnyElement> {
     let id = view.card.as_deref()?.strip_prefix(CARD_PREFIX)?;
     let p = of(&view.host).into_iter().find(|p| p.id == id)?;
-    let shown = status(&p.status).0.unwrap_or(if p.status == "online" { "Online" } else { "Offline" });
+    let shown = status(&p.status).0.unwrap_or(if p.status == "online" { tr("Online") } else { tr("Offline") });
     Some(
         div()
             .id("discord-card")
@@ -213,7 +215,7 @@ pub fn card(view: &Shared) -> Option<AnyElement> {
                             .text_size(px(t::TEXT_SM))
                             .text_color(rgb(t::MUTED))
                             .child(icons::icon(icons::DISCORD_LOGO, 13.0, DISCORD_BLUE))
-                            .child(format!("Only on Discord \u{b7} {shown}")),
+                            .child(trf!("Only on Discord \u{b7} {shown}", shown)),
                     )
                     .child(div().text_size(px(t::TEXT_SM)).text_color(rgb(t::MUTED)).child(format!(
                         "{} hasn\u{2019}t joined Gryt. What you write reaches them through the bridge. Once they join and link their Discord account, this becomes their Gryt profile.",

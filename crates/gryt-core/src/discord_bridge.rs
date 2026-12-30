@@ -1,3 +1,4 @@
+use crate::lang::{Msg, msg};
 use crate::lang::tr;
 use crate::{trf, trn};
 use serde::Deserialize;
@@ -119,8 +120,8 @@ pub const DIRECTIONS: [(&str, &str, &str); 3] = [
 
 pub fn direction_label(d: &str) -> &'static str {
     match d {
-        "to_gryt" => "Discord \u{2192} Gryt",
-        "to_discord" => "Gryt \u{2192} Discord",
+        "to_gryt" => tr("Discord \u{2192} Gryt"),
+        "to_discord" => tr("Gryt \u{2192} Discord"),
         _ => "both ways",
     }
 }
@@ -138,43 +139,43 @@ pub const SYNC_KINDS: [(&str, &str); 9] = [
 ];
 
 pub const TITLE: &str = "Discord";
-pub const INTRO: &str = "Link one Discord server to this one. Messages, replies, reactions, pins and threads show up on both sides, matched message for message.";
-pub const MAKE_APP: &str = "Make a Discord app for this server";
+pub const INTRO: Msg = msg("Link one Discord server to this one. Messages, replies, reactions, pins and threads show up on both sides, matched message for message.");
+pub const MAKE_APP: Msg = msg("Make a Discord app for this server");
 pub const PORTAL_URL: &str = "https://discord.com/developers/applications";
 pub const STEP_PORTAL: [&str; 3] = ["Open the ", "Discord Developer Portal", " and make a new application. Call it what the bot should be called."];
 pub const INTENTS: [&str; 5] = ["Under Bot, turn on ", "Message Content Intent", " and ", "Server Members Intent", "."];
-pub const STEP_COPY: &str = "Copy the application ID and the bot token into the boxes below.";
-pub const APP_ID: &str = "Application ID";
+pub const STEP_COPY: Msg = msg("Copy the application ID and the bot token into the boxes below.");
+pub const APP_ID: Msg = msg("Application ID");
 pub const APP_ID_PLACEHOLDER: &str = "1290384756102938475";
-pub const BOT_TOKEN: &str = "Bot token";
-pub const NEW_BOT_TOKEN: &str = "New bot token";
-pub const TOKEN_HELP: &str = "It stays on this server and never reaches anyone's app.";
-pub const CONNECT: &str = "Connect";
-pub const RECONNECT: &str = "Reconnect";
-pub const CONNECTING: &str = "Connecting to Discord\u{2026}";
-pub const TOKEN_INVALID: &str = "Discord says the bot\u{2019}s token doesn\u{2019}t work any more";
-pub const TOKEN_INVALID_BODY: &str = "That happens when the app is deleted or its token is reset. Make a new token under Bot in the Developer Portal, or a new app if this one is gone, and paste it here.";
-pub const INTENTS_OFF: &str = "An intent the bot needs is off";
-pub const THEN_RECONNECT: &str = " Then press Reconnect.";
-pub const ADD_BOT: &str = "Add the bot to your Discord server";
-pub const INVITE_BODY: &str = "You need Manage Server there. The link asks only for what the bot uses: reading and sending messages, webhooks, reactions, pins and threads. Not Administrator.";
-pub const OPEN_INVITE: &str = "Open invite link";
-pub const COPY_LINK: &str = "Copy link";
-pub const INVITE_COPIED: &str = "Invite link copied";
-pub const WAITING_FOR_BOT: &str = "Waiting for the bot to join\u{2026}";
-pub const UNLINK: &str = "Unlink Discord";
-pub const UNLINK_BODY: &str = "Stops the bridge and logs the bot out. Everything already copied stays here.";
-pub const FAILED: &str = "That didn't work. Try again in a moment.";
-pub const COPY_BODY: &str = "It runs on the server, so you can close this. New messages already come through live.";
-pub const COPY_FAILED: &str = "The copy stopped partway. Starting it again picks up where it left off.";
-pub const TRY_AGAIN: &str = "Try again";
-pub const WHICH_WAY: &str = "Which way";
-pub const WHAT_CROSSES: &str = "What crosses over";
-pub const SYNC_NEW: &str = "Sync new Discord channels";
-pub const SYNC_NEW_HINT: &str = "Off, and a channel made on Discord later is left out until you add it here.";
+pub const BOT_TOKEN: Msg = msg("Bot token");
+pub const NEW_BOT_TOKEN: Msg = msg("New bot token");
+pub const TOKEN_HELP: Msg = msg("It stays on this server and never reaches anyone's app.");
+pub const CONNECT: Msg = msg("Connect");
+pub const RECONNECT: Msg = msg("Reconnect");
+pub const CONNECTING: Msg = msg("Connecting to Discord\u{2026}");
+pub const TOKEN_INVALID: Msg = msg("Discord says the bot\u{2019}s token doesn\u{2019}t work any more");
+pub const TOKEN_INVALID_BODY: Msg = msg("That happens when the app is deleted or its token is reset. Make a new token under Bot in the Developer Portal, or a new app if this one is gone, and paste it here.");
+pub const INTENTS_OFF: Msg = msg("An intent the bot needs is off");
+pub const THEN_RECONNECT: Msg = msg(" Then press Reconnect.");
+pub const ADD_BOT: Msg = msg("Add the bot to your Discord server");
+pub const INVITE_BODY: Msg = msg("You need Manage Server there. The link asks only for what the bot uses: reading and sending messages, webhooks, reactions, pins and threads. Not Administrator.");
+pub const OPEN_INVITE: Msg = msg("Open invite link");
+pub const COPY_LINK: Msg = msg("Copy link");
+pub const INVITE_COPIED: Msg = msg("Invite link copied");
+pub const WAITING_FOR_BOT: Msg = msg("Waiting for the bot to join\u{2026}");
+pub const UNLINK: Msg = msg("Unlink Discord");
+pub const UNLINK_BODY: Msg = msg("Stops the bridge and logs the bot out. Everything already copied stays here.");
+pub const FAILED: Msg = msg("That didn't work. Try again in a moment.");
+pub const COPY_BODY: Msg = msg("It runs on the server, so you can close this. New messages already come through live.");
+pub const COPY_FAILED: Msg = msg("The copy stopped partway. Starting it again picks up where it left off.");
+pub const TRY_AGAIN: Msg = msg("Try again");
+pub const WHICH_WAY: Msg = msg("Which way");
+pub const WHAT_CROSSES: Msg = msg("What crosses over");
+pub const SYNC_NEW: Msg = msg("Sync new Discord channels");
+pub const SYNC_NEW_HINT: Msg = msg("Off, and a channel made on Discord later is left out until you add it here.");
 
 pub fn removed(guild: &str) -> String {
-    format!("The bot was removed from {guild}")
+    trf!("The bot was removed from {guild}", guild)
 }
 
 pub fn guild_line(g: Option<&Guild>) -> String {
@@ -207,16 +208,16 @@ pub fn ago(iso: Option<&str>, now_ms: i64) -> String {
 }
 
 pub fn copying_title(guild: &str, paused: bool) -> String {
-    if paused { format!("Copying {guild} is paused") } else { format!("Copying {guild}") }
+    if paused { trf!("Copying {guild} is paused", guild) } else { trf!("Copying {guild}", guild) }
 }
 
 pub fn channel_state(c: &ChannelProgress, current: Option<&str>) -> String {
     if c.done {
         format!("Done \u{b7} {} messages", count(c.messages))
     } else if current == Some(c.name.as_str()) {
-        "Copying\u{2026}".into()
+        tr("Copying\u{2026}").into()
     } else {
-        "Waiting".into()
+        tr("Waiting").into()
     }
 }
 
@@ -247,7 +248,7 @@ pub fn refusal(body: &[u8]) -> String {
     serde_json::from_slice::<serde_json::Value>(body)
         .ok()
         .and_then(|v| v.get("message").and_then(|m| m.as_str()).map(str::to_string))
-        .unwrap_or_else(|| FAILED.into())
+        .unwrap_or_else(|| tr(FAILED).into())
 }
 
 #[derive(Debug, Clone, Default, Deserialize, PartialEq)]
@@ -318,10 +319,10 @@ pub fn match_options(d: &DiscordChannel, c: &Channels, picks: &std::collections:
         picks.iter().filter(|(_, t)| *t != "new" && *t != "skip").map(|(d, t)| (t.as_str(), d.as_str())).collect();
     let mut out = vec![
         (format!("+ New {} \u{201c}{}\u{201d}", if d.kind == "voice" { "voice channel" } else { "channel" }, d.name), "new".to_string()),
-        ("\u{2013} Skip, don't link it".to_string(), "skip".to_string()),
+        (tr("\u{2013} Skip, don't link it").to_string(), "skip".to_string()),
     ];
     for g in c.gryt.iter().filter(|g| g.kind == d.kind && taken.get(g.id.as_str()).is_none_or(|o| *o == d.id)) {
-        let hint = if d.suggested.as_deref() == Some(g.id.as_str()) { " \u{b7} suggested" } else { "" };
+        let hint = if d.suggested.as_deref() == Some(g.id.as_str()) { tr(" \u{b7} suggested") } else { "" };
         out.push((format!("{} {}{hint}", sign(&g.kind), g.name), g.id.clone()));
     }
     out
@@ -351,8 +352,8 @@ pub struct Person {
 }
 
 pub fn person_line(p: &Person) -> String {
-    let base = if p.messages > 0 { format!("{} messages", count(p.messages)) } else { "No messages copied yet".into() };
-    if p.proof.as_deref() == Some("code") { format!("{base} \u{b7} proved with /link") } else { base }
+    let base = if p.messages > 0 { format!("{} messages", count(p.messages)) } else { tr("No messages copied yet").into() };
+    if p.proof.as_deref() == Some("code") { trf!("{base} \u{b7} proved with /link", base) } else { base }
 }
 
 #[derive(Debug, Clone, Default, Deserialize, PartialEq)]
@@ -380,22 +381,22 @@ pub fn setup_pages(empty: bool) -> &'static [&'static str] {
     if empty { &["which", "members", "start"] } else { &["which", "channels", "members", "start"] }
 }
 
-pub const LATER: &str = "You can change this later in the Live step.";
-pub const MATCH_TITLE: &str = "Match the channels";
-pub const MATCH_BODY: &str = "We guessed matches by name, ignoring emoji, dashes and words like \u{201c}chat\u{201d}. Check them, then change any that are wrong. Each Discord channel goes to one channel here, and a matched channel moves into its Discord folder.";
-pub const VOICE_NOTE: &str = "Voice channels get linked too, so names and order stay in step. The voice itself isn\u{2019}t bridged.";
-pub const MATCHES_REFUSED: &str = "Each Discord channel goes to one channel here. Check for two going to the same one.";
-pub const LINK_TITLE: &str = "Link existing members";
-pub const LINK_BODY: &str = "Someone who\u{2019}s on both? Pick their member here and their Discord messages show under that member. Skip anyone you\u{2019}re not sure about: they can link themselves later with /link on the bot. Switch someone off and nothing of theirs is copied.";
-pub const NOBODY: &str = "Nobody from Discord yet.";
-pub const NOT_LINKED: &str = "Not linked \u{b7} pick a member";
-pub const NO_MEMBER: &str = "No member by that name, or they\u{2019}re linked already";
-pub const TO_DISCORD_TITLE: &str = "Members posted to Discord";
-pub const TO_DISCORD_BODY: &str = "Switch someone off and what they write here stays here.";
-pub const WAIT_BIG: &str = "Big servers take a while. It runs on the server, so you can close this while it copies.";
-pub const PEOPLE_BODY: &str = "Link a Discord account to a member here, and their messages show under their own name on both sides. Until then they show with their Discord name and a Discord badge.";
-pub const CHANNELS_BODY: &str = "Change a match any time. New messages follow it right away; history is only copied again if you ask.";
-pub const MATCHES_SAVED: &str = "Channel matches saved";
+pub const LATER: Msg = msg("You can change this later in the Live step.");
+pub const MATCH_TITLE: Msg = msg("Match the channels");
+pub const MATCH_BODY: Msg = msg("We guessed matches by name, ignoring emoji, dashes and words like \u{201c}chat\u{201d}. Check them, then change any that are wrong. Each Discord channel goes to one channel here, and a matched channel moves into its Discord folder.");
+pub const VOICE_NOTE: Msg = msg("Voice channels get linked too, so names and order stay in step. The voice itself isn\u{2019}t bridged.");
+pub const MATCHES_REFUSED: Msg = msg("Each Discord channel goes to one channel here. Check for two going to the same one.");
+pub const LINK_TITLE: Msg = msg("Link existing members");
+pub const LINK_BODY: Msg = msg("Someone who\u{2019}s on both? Pick their member here and their Discord messages show under that member. Skip anyone you\u{2019}re not sure about: they can link themselves later with /link on the bot. Switch someone off and nothing of theirs is copied.");
+pub const NOBODY: Msg = msg("Nobody from Discord yet.");
+pub const NOT_LINKED: Msg = msg("Not linked \u{b7} pick a member");
+pub const NO_MEMBER: Msg = msg("No member by that name, or they\u{2019}re linked already");
+pub const TO_DISCORD_TITLE: Msg = msg("Members posted to Discord");
+pub const TO_DISCORD_BODY: Msg = msg("Switch someone off and what they write here stays here.");
+pub const WAIT_BIG: Msg = msg("Big servers take a while. It runs on the server, so you can close this while it copies.");
+pub const PEOPLE_BODY: Msg = msg("Link a Discord account to a member here, and their messages show under their own name on both sides. Until then they show with their Discord name and a Discord badge.");
+pub const CHANNELS_BODY: Msg = msg("Change a match any time. New messages follow it right away; history is only copied again if you ask.");
+pub const MATCHES_SAVED: Msg = msg("Channel matches saved");
 
 pub fn stop_syncing(name: Option<&str>) -> String {
     format!("Stop syncing {}?", name.unwrap_or("them"))
@@ -407,33 +408,33 @@ pub fn channels_summary(linked: usize, skipped: usize) -> String {
 
 pub fn comes_over(p: &Preview, guild: Option<&str>, linked: usize) -> Vec<String> {
     let mut out = vec![
-        format!("\u{2713} Name and picture: \u{201c}{}\u{201d} becomes {}", p.name.as_deref().unwrap_or("this server"), guild.unwrap_or("the Discord name")),
+        format!("\u{2713} Name and picture: \u{201c}{}\u{201d} becomes {}", p.name.as_deref().unwrap_or("this server"), guild.unwrap_or(tr("the Discord name"))),
         format!("\u{2713} {} roles, with names and colours. People get theirs when they\u{2019}re linked.", p.roles),
-        format!("\u{2713} {linked} channels, with names, topics, folders and order. Voice channels too, without the voice."),
+        trf!("\u{2713} {linked} channels, with names, topics, folders and order. Voice channels too, without the voice.", linked),
     ];
     if p.emoji > 0 {
         out.push(format!("\u{2713} {} custom emoji", p.emoji));
     }
-    out.push("\u{2713} Every message, back to the first one, with replies, reactions, pins, threads and files".into());
+    out.push(tr("\u{2713} Every message, back to the first one, with replies, reactions, pins, threads and files").into());
     out
 }
 
 pub fn becomes_copy(guild: Option<&str>) -> String {
-    format!("This server is still empty, so it becomes a copy of {}.", guild.unwrap_or("the Discord server"))
+    format!("This server is still empty, so it becomes a copy of {}.", guild.unwrap_or(tr("the Discord server")))
 }
 
 pub fn keep_or_take(p: &Preview, guild: Option<&str>) -> String {
     format!(
         "Keep \u{201c}{}\u{201d}, or take {}\u{2019}s name and icon.",
         p.name.as_deref().unwrap_or("this server"),
-        guild.unwrap_or("the Discord server")
+        guild.unwrap_or(tr("the Discord server"))
     )
 }
 
-pub const HISTORY_BODY: &str = "Every Discord message back to the first one, with files and reactions. It slots in by date around the messages already here. Messages from before today don\u{2019}t go to Discord.";
+pub const HISTORY_BODY: Msg = msg("Every Discord message back to the first one, with files and reactions. It slots in by date around the messages already here. Messages from before today don\u{2019}t go to Discord.");
 
 pub fn emoji_line(p: &Preview) -> String {
-    let mut s = if p.emoji == 0 { "The Discord server has none.".to_string() } else { format!("{} come over.", p.emoji) };
+    let mut s = if p.emoji == 0 { tr("The Discord server has none.").to_string() } else { format!("{} come over.", p.emoji) };
     if !p.emoji_clashes.is_empty() {
         let names: Vec<String> = p.emoji_clashes.iter().map(|n| format!(":{n}:")).collect();
         s.push_str(&format!(
@@ -445,22 +446,22 @@ pub fn emoji_line(p: &Preview) -> String {
     s
 }
 
-pub const LINK_MENU: &str = "Link Discord";
-pub const LINK_TITLE_ME: &str = "Link your Discord account";
-pub const LINK_BODY_ME: &str = "Run /link on the bot in this server\u{2019}s Discord. It gives you a code only you can see. Enter it here and your Discord messages show under your name.";
-pub const CODE: &str = "Code";
+pub const LINK_MENU: Msg = msg("Link Discord");
+pub const LINK_TITLE_ME: Msg = msg("Link your Discord account");
+pub const LINK_BODY_ME: Msg = msg("Run /link on the bot in this server\u{2019}s Discord. It gives you a code only you can see. Enter it here and your Discord messages show under your name.");
+pub const CODE: Msg = msg("Code");
 pub const CODE_PLACEHOLDER: &str = "ABCD2345";
-pub const LINK: &str = "Link";
-pub const CODE_REFUSED: &str = "That code didn't work. Run /link on Discord again for a new one.";
+pub const LINK: Msg = msg("Link");
+pub const CODE_REFUSED: Msg = msg("That code didn't work. Run /link on Discord again for a new one.");
 
 pub fn linked_toast(discord_name: Option<&str>) -> String {
-    format!("Linked. Messages from {} now show as yours.", discord_name.unwrap_or("your Discord account"))
+    format!("Linked. Messages from {} now show as yours.", discord_name.unwrap_or(tr("your Discord account")))
 }
 
-pub const OFFER_TITLE: &str = "Running a Discord server already?";
-pub const OFFER_BODY: &str = "Bring it here: name, picture, channels, emoji and every message. You can keep both in step afterwards.";
-pub const OFFER_GO: &str = "Bring a Discord server";
-pub const NOT_NOW: &str = "Not now";
+pub const OFFER_TITLE: Msg = msg("Running a Discord server already?");
+pub const OFFER_BODY: Msg = msg("Bring it here: name, picture, channels, emoji and every message. You can keep both in step afterwards.");
+pub const OFFER_GO: Msg = msg("Bring a Discord server");
+pub const NOT_NOW: Msg = msg("Not now");
 
 pub fn offer_key(host: &str) -> String {
     format!("gryt:discord-offer-dismissed:{host}")
@@ -502,7 +503,7 @@ mod tests {
         assert_eq!(toggle_off(&["pins".into()], "pins", true), Vec::<String>::new());
         assert_eq!(toggle_off(&[], "files", false), vec!["files".to_string()]);
         assert_eq!(refusal(br#"{"error":"x","message":"Nope"}"#), "Nope");
-        assert_eq!(refusal(b"{}"), FAILED);
+        assert_eq!(refusal(b"{}"), tr(FAILED));
         assert_eq!(linked_toast(Some("kari")), "Linked. Messages from kari now show as yours.");
     }
 

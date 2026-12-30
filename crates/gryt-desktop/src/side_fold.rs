@@ -1,15 +1,19 @@
+use gryt_core::lang::tr;
 use gpui::{div, prelude::*, px, AnyElement, Context};
 
 use gryt_core::spring::{self, Spring};
 
 use crate::theme::rgb;
+use crate::ui::Release;
 use crate::{theme as t, Client, Shared};
 
 pub const HOVER_PX: f32 = 8.0;
 const CLOSE_DELAY_MS: i64 = 1000;
-const RAIL_PAD: f32 = 8.0;
-const RAIL_GAP: f32 = 16.0;
-pub const DRAWER_LIST_WIDTH: f32 = crate::SIDEBAR_WIDTH;
+// Long enough that a pointer crossing the edge to another screen doesn't open it.
+const EDGE_DELAY_MS: i64 = 150;
+// The window's own padding, which a folded list's handle sits in.
+const PAD: f32 = 16.0;
+const EDGE: f32 = 8.0;
 pub const LEFT_KEY: &str = "pinChannelsSidebar";
 pub const RIGHT_KEY: &str = "pinMembersSidebar";
 
@@ -22,6 +26,7 @@ pub struct Fold {
     held: bool,
     // Losing room or its pin shrinks the list in the row; only a hovered one closes as a drawer.
     shrinking: bool,
+    open_at: Option<i64>,
     close_at: Option<i64>,
     spring: Spring,
     at: i64,
@@ -29,7 +34,7 @@ pub struct Fold {
 
 impl Default for Fold {
     fn default() -> Self {
-        Self { key: LEFT_KEY, pinned: true, room: true, hover: false, held: false, shrinking: false, close_at: None, spring: Spring::new(1.0, spring::PANEL), at: 0 }
+        Self { key: LEFT_KEY, pinned: true, room: true, hover: false, held: false, shrinking: false, open_at: None, close_at: None, spring: Spring::new(1.0, spring::PANEL), at: 0 }
     }
 }
 
@@ -37,6 +42,11 @@ impl Fold {
     pub fn load(key: &'static str) -> Self {
         let pinned = crate::user_store_file::read().get(key, serde_json::json!(true)).as_bool().unwrap_or(true);
         Self { key, pinned, spring: Spring::new(if pinned { 1.0 } else { 0.0 }, spring::PANEL), ..Self::default() }
+    }
+
+    // One that never has a place in the row.
+    pub fn away() -> Self {
+        Self { pinned: false, spring: Spring::new(0.0, spring::PANEL), ..Self::default() }
     }
 
     pub fn open(&self) -> bool {
@@ -48,7 +58,7 @@ impl Fold {
         self.room && self.pinned
     }
 
-    fn in_row(&self) -> bool {
+    pub fn in_row(&self) -> bool {
         self.inline() || self.shrinking
     }
 
@@ -56,11 +66,31 @@ impl Fold {
         if self.in_row() { 0.0 } else { self.amount(now).0 }
     }
 
+    pub fn row_share(&self, now: i64) -> f32 {
+        if self.in_row() { self.amount(now).0.clamp(0.0, 1.0) } else { 0.0 }
+    }
+
+    pub fn show(&mut self, now: i64) {
+        self.held = false;
+        self.enter(now);
+    }
+
+    pub fn shut(&mut self, now: i64) {
+        self.close_at = None;
+        if self.hover {
+            self.retarget(now, |s| s.hover = false);
+        }
+    }
+
     pub fn set_room(&mut self, room: bool, now: i64) -> bool {
         if self.room == room {
             return false;
         }
-        self.retarget(now, |s| s.room = room);
+        // The pointer rested on it in the row, which doesn't make it a drawer over the chat.
+        if !room {
+            (self.open_at, self.close_at) = (None, None);
+        }
+        self.retarget(now, |s| (s.room, s.hover) = (room, s.hover && room));
         true
     }
 
@@ -89,19 +119,31 @@ impl Fold {
         }
     }
 
+    // The pointer rests on the window's edge, or comes back onto the open drawer.
+    pub fn touch_edge(&mut self, now: i64) {
+        if self.hover {
+            self.close_at = None;
+        } else {
+            self.open_at = Some(now + EDGE_DELAY_MS);
+            wake_after(EDGE_DELAY_MS);
+        }
+    }
+
     pub fn leave(&mut self, now: i64) {
         self.held = false;
+        self.open_at = None;
         if self.hover {
             self.close_at = Some(now + CLOSE_DELAY_MS);
-            std::thread::spawn(|| {
-                std::thread::sleep(std::time::Duration::from_millis(CLOSE_DELAY_MS as u64 + 10));
-                crate::wake();
-            });
+            wake_after(CLOSE_DELAY_MS);
         }
     }
 
     pub fn tick(&mut self, now: i64) {
         self.step(now);
+        if self.open_at.is_some_and(|at| now >= at) {
+            self.open_at = None;
+            self.show(now);
+        }
         if self.close_at.is_some_and(|at| now >= at) {
             self.close_at = None;
             self.retarget(now, |s| s.hover = false);
@@ -123,28 +165,43 @@ impl Fold {
     }
 }
 
+fn wake_after(ms: i64) {
+    std::thread::spawn(move || {
+        std::thread::sleep(std::time::Duration::from_millis(ms as u64 + 10));
+        crate::wake();
+    });
+}
+
 #[derive(Clone, Copy, PartialEq)]
 pub enum Side {
     Left,
     Right,
+    Info,
 }
 
 pub fn of(st: &mut Shared, side: Side) -> &mut Fold {
     match side {
         Side::Left => &mut st.left_fold,
         Side::Right => &mut st.right_fold,
+        Side::Info => &mut st.dm_info_drawer,
     }
 }
 
 fn probe_key(side: Side) -> &'static str {
-    if side == Side::Left { "left-fold" } else { "right-fold" }
+    match side {
+        Side::Left => "left-fold",
+        Side::Right => "right-fold",
+        Side::Info => "info-fold",
+    }
 }
 
-fn hovered(side: Side, cx: &mut Context<Client>) -> impl Fn(&bool, &mut gpui::Window, &mut gpui::App) + 'static {
+pub fn hovered(side: Side, cx: &mut Context<Client>) -> impl Fn(&bool, &mut gpui::Window, &mut gpui::App) + 'static {
     cx.listener(move |this, hovered: &bool, _, cx| {
         let now = crate::now_ms();
         let mut st = this.shared.lock().expect("ui state");
-        if *hovered {
+        if *hovered && side == Side::Left {
+            st.left_fold.touch_edge(now);
+        } else if *hovered {
             of(&mut st, side).enter(now);
         } else {
             of(&mut st, side).leave(now);
@@ -153,25 +210,24 @@ fn hovered(side: Side, cx: &mut Context<Client>) -> impl Fn(&bool, &mut gpui::Wi
     })
 }
 
-// The list in the row when it fits, or as a drawer to paint over the chat; the drawer goes after the row.
+// What shows at a folded list's edge, where the pointer opens it.
+fn handle(news: bool) -> gpui::Div {
+    div().w(px(4.0)).h(gpui::relative(0.33)).rounded_full().map(|d| if news { d.bg(rgb(t::UNREAD)) } else { d.bg(t::rgba(t::NEUTRAL_A4)).opacity(0.5) })
+}
+
+// A folded list's handle in the window's padding, with the whole height to point at.
+pub fn edge(side: Side, label: &'static str, news: bool, cx: &mut Context<Client>) -> gpui::Stateful<gpui::Div> {
+    div().id(("fold-edge", side as usize)).role(gpui::Role::Button).aria_label(label).flex().h_full().w(px(PAD)).items_center().justify_center().child(handle(news)).on_release(cx.listener(move |this, _, _, cx| {
+        of(&mut this.shared.lock().expect("ui state"), side).show(crate::now_ms());
+        cx.notify();
+    }))
+}
+
+// The right list in the row when it fits, or as a drawer to paint over the chat; the drawer goes after the row.
 pub fn wrap(side: Side, fold: &Fold, width: f32, list: AnyElement, now: i64, cx: &mut Context<Client>) -> (AnyElement, Option<AnyElement>) {
-    wrap_with(side, fold, width, width, list, None, now, cx)
-}
-
-// A rail given here opens with the drawer, in the same spot it had in the row.
-pub fn wrap_left(fold: &Fold, width: f32, drawer_width: f32, list: AnyElement, rail: Option<AnyElement>, now: i64, cx: &mut Context<Client>) -> (AnyElement, Option<AnyElement>) {
-    wrap_with(Side::Left, fold, width, drawer_width, list, rail, now, cx)
-}
-
-#[allow(clippy::too_many_arguments)]
-fn wrap_with(side: Side, fold: &Fold, width: f32, drawer_width: f32, list: AnyElement, rail: Option<AnyElement>, now: i64, cx: &mut Context<Client>) -> (AnyElement, Option<AnyElement>) {
     let (amount, _) = fold.amount(now);
     let open = if fold.in_row() { amount } else { 0.0 };
-    let (list, drawer) = match (fold.in_row(), rail) {
-        (true, _) => (Some(list), None),
-        (false, Some(rail)) => (None, rail_drawer(amount, drawer_width, list, rail, cx)),
-        (false, None) => (None, drawer(side, amount, drawer_width, list, cx)),
-    };
+    let (list, drawer) = if fold.in_row() { (Some(list), None) } else { (None, drawer(side, amount, width, list, cx)) };
     let clip = div()
         .flex()
         .h_full()
@@ -186,18 +242,17 @@ fn wrap_with(side: Side, fold: &Fold, width: f32, drawer_width: f32, list: AnyEl
         .justify_center()
         .overflow_hidden()
         .w(px(HOVER_PX * (1.0 - open)))
-        .child(div().w(px(4.0)).h(gpui::relative(0.33)).rounded_full().bg(t::rgba(t::NEUTRAL_A4)).opacity(0.5));
-    let (first, second) = if side == Side::Left { (clip.into_any_element(), grip.into_any_element()) } else { (grip.into_any_element(), clip.into_any_element()) };
+        .child(handle(false));
     let row = div()
-        .id(if side == Side::Left { "left-list" } else { "right-list" })
+        .id("right-list")
         .relative()
         .flex()
         .flex_none()
         .h_full()
         .on_hover(hovered(side, cx))
         .child(crate::probe::probe(probe_key(side)))
-        .child(first)
-        .child(second)
+        .child(grip)
+        .child(clip)
         .into_any_element();
     (row, drawer)
 }
@@ -208,7 +263,7 @@ fn drawer(side: Side, amount: f32, width: f32, list: AnyElement, cx: &mut Contex
     }
     let at = crate::probe::bounds(probe_key(side))?;
     let slide = 16.0 * (1.0 - amount);
-    let x = if side == Side::Left { at.left() - px(slide) } else { at.right() - px(width - slide) };
+    let x = at.right() - px(width - slide);
     Some(gpui::anchored().position(gpui::point(x, at.top())).child(drawer_box(at.size.height, width, amount, list).id(probe_key(side)).on_hover(hovered(side, cx))).into_any_element())
 }
 
@@ -216,35 +271,72 @@ pub fn drawer_box(height: gpui::Pixels, width: f32, amount: f32, panel: AnyEleme
     div().h(height).w(px(width)).flex().opacity(amount).occlude().rounded(px(t::radius_lg())).shadow_lg().bg(rgb(t::NEUTRAL_3)).child(panel)
 }
 
-pub fn rail_slot(rail: AnyElement) -> AnyElement {
-    div().relative().flex().flex_none().h_full().child(crate::probe::probe("rail-slot")).child(rail).into_any_element()
-}
-
-pub fn rail_gap() -> AnyElement {
-    let w = crate::probe::bounds("rail-slot").map_or(40.0, |b| f32::from(b.size.width));
-    div().relative().flex_none().h_full().w(px(w)).child(crate::probe::probe("rail-slot")).into_any_element()
-}
-
-// The rail stays put at full strength while the background and the list fade and slide in around it.
-fn rail_drawer(amount: f32, width: f32, list: AnyElement, rail: AnyElement, cx: &mut Context<Client>) -> Option<AnyElement> {
-    let slot = crate::probe::bounds("rail-slot")?;
-    let rail_w = f32::from(slot.size.width);
-    let slide = 16.0 * (1.0 - amount);
-    let bg = div().absolute().inset_0().rounded(px(t::radius_lg())).shadow_lg().bg(rgb(t::NEUTRAL_3)).opacity(amount);
-    let body = div().flex().flex_none().h_full().w(px(width)).ml(px(RAIL_GAP - slide)).opacity(amount).child(list);
-    let panel = div()
-        .id(probe_key(Side::Left))
-        .relative()
+// A column of the row giving up its width, and the row's gap after it.
+pub fn shrink(width: f32, share: f32, gap: f32, column: AnyElement) -> AnyElement {
+    div()
         .flex()
-        .h(slot.size.height)
-        .w(px(RAIL_PAD + rail_w + RAIL_GAP + width + RAIL_PAD))
-        .px(px(RAIL_PAD))
-        .occlude()
+        .flex_none()
+        .h_full()
+        .w(px(width * share))
+        .mr(px(-gap * (1.0 - share)))
+        .when(share < 1.0, |d| d.overflow_hidden().occlude())
+        .child(div().flex().flex_none().h_full().w(px(width)).child(column))
+        .into_any_element()
+}
+
+// The same rail and list as in the row, with the window's own gaps, on a card over the chat.
+pub fn left_drawer(view: &Shared, top: f32, width: f32, rail: Option<AnyElement>, list: AnyElement, cx: &mut Context<Client>) -> AnyElement {
+    let amount = view.left_fold.drawer(crate::now_ms());
+    let open = view.left_fold.open();
+    let full = PAD + crate::voice_view::RAIL + PAD + width + PAD;
+    let news = WAITING.get();
+    let edge = (amount < 1.0).then(|| edge(Side::Left, if news { tr("Servers and channels, something new") } else { tr("Servers and channels") }, news, cx).opacity(1.0 - amount));
+    let shut = cx.listener(|this, _: &gpui::MouseDownEvent, _, cx| {
+        let mut st = this.shared.lock().expect("ui state");
+        if !st.holds_drawer() {
+            st.left_fold.shut(crate::now_ms());
+            cx.notify();
+        }
+    });
+    // One element is both the window's edge and the drawer, so moving from one onto the other never counts as leaving.
+    div()
+        .id(probe_key(Side::Left))
+        .absolute()
+        .left_0()
+        .top(px(top))
+        .bottom_0()
+        .w(px(if open { EDGE + full } else { PAD }))
         .on_hover(hovered(Side::Left, cx))
-        .child(bg)
-        .child(div().flex().flex_none().h_full().w(px(rail_w)).child(rail))
-        .child(body);
-    Some(gpui::anchored().position(gpui::point(slot.left() - px(RAIL_PAD), slot.top())).child(panel).into_any_element())
+        .when(open, |d| d.occlude().on_mouse_down_out(shut))
+        .children(edge)
+        .children((amount > 0.0).then(|| {
+            div()
+                .absolute()
+                .top(px(EDGE))
+                .bottom(px(EDGE))
+                .left(px(EDGE - (full + 24.0) * (1.0 - amount)))
+                .w(px(full))
+                .flex()
+                .opacity(amount.clamp(0.0, 1.0))
+                .rounded(px(t::radius_xl()))
+                .border_1()
+                .border_color(rgb(t::NEUTRAL_4))
+                .shadow_lg()
+                .bg(rgb(t::BG))
+                .p(px(PAD - 1.0))
+                .gap(px(PAD))
+                .children(rail)
+                .child(div().flex().flex_none().w(px(width)).h_full().child(list))
+        }))
+        .into_any_element()
+}
+
+thread_local! {
+    static WAITING: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+pub fn set_waiting(on: bool) {
+    WAITING.set(on);
 }
 
 #[cfg(test)]
@@ -279,6 +371,39 @@ mod tests {
         assert!(f.open() && !f.inline());
         f.set_room(true, 30);
         assert!(f.inline());
+    }
+
+    #[test]
+    fn the_button_opens_the_drawer_and_a_pick_shuts_it() {
+        let mut f = Fold::default();
+        f.toggle_pin(0);
+        f.show(10);
+        assert!(f.open() && !f.in_row(), "opens at once, even right after hiding it");
+        f.shut(20);
+        assert!(!f.open());
+        assert_eq!(f.row_share(5000), 0.0);
+    }
+
+    #[test]
+    fn crossing_the_edge_leaves_it_shut_and_resting_there_opens_it() {
+        let mut f = Fold::default();
+        f.toggle_pin(0);
+        f.touch_edge(1000);
+        f.leave(1100);
+        f.tick(1200);
+        assert!(!f.open());
+        f.touch_edge(2000);
+        f.tick(2150);
+        assert!(f.open(), "even right after hiding it");
+    }
+
+    #[test]
+    fn a_list_pointed_at_when_it_loses_room_doesnt_stay_as_a_drawer() {
+        let mut f = Fold::default();
+        f.enter(0);
+        f.set_room(false, 100);
+        assert!(!f.open());
+        assert_eq!((f.amount(5_000).0, f.drawer(5_000)), (0.0, 0.0));
     }
 
     #[test]

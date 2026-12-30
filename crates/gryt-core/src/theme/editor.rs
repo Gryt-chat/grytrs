@@ -1,3 +1,4 @@
+use crate::lang::{Msg, msg, tr};
 use super::create::{create_gryt_theme, Appearance};
 use super::document::{theme_hues, theme_to_options, GrytTheme, Palette};
 use super::oklch::{contrast, hex_to_oklch, oklch_to_hex, Oklch};
@@ -37,7 +38,7 @@ pub const RADIUS_LABELS: [(&str, &str, &str); 5] = [
 
 pub const SCALE_FAMILIES: [&str; 6] = ["neutral", "accent", "secondary", "success", "danger", "warning"];
 
-pub const EYEDROPPER: &str = "Pick a colour from the screen";
+pub const EYEDROPPER: Msg = msg("Pick a colour from the screen");
 pub const RADIUS_MAX: [(&str, f64); 5] = [("sm", 24.0), ("md", 32.0), ("lg", 48.0), ("xl", 64.0), ("full", 40.0)];
 pub const PILL: f64 = 999.0;
 pub const SURFACE_KEYS: [&str; 5] = ["bg", "surface", "surfaceRaised", "surfaceHover", "border"];
@@ -49,44 +50,44 @@ pub const HUE_GROUPS: [(&str, &[&str], &[&str]); 3] = [
 ];
 pub const AUTO_LABEL_KEYS: [&str; 3] = ["onAccent", "onSecondary", "onDanger"];
 
-pub const EDITOR_TITLE: &str = "Theme editor";
-pub const REVERT: &str = "Revert";
-pub const REVERT_TITLE: &str = "Back to the theme this opened on";
-pub const LINK: &str = "Link";
-pub const COPIED: &str = "Copied";
-pub const NOT_SAVED: &str = "Not saved";
-pub const SAVED: &str = "Saved";
-pub const SAVE_NEW: &str = "Save as new theme";
-pub const CUSTOM_NAME: &str = "Custom theme";
-pub const GENERATE: &str = "Generate";
-pub const UNTITLED: &str = "Untitled theme";
-pub const OWN_HUES: &str = "Light has its own hues";
-pub const AUTO_LABELS: &str = "Pick label colours automatically";
-pub const OPEN_EDITOR: &str = "Open editor";
-pub const SPEED: &str = "Speed";
-pub const SPEED_OFF: &str = "Nothing animates. A real choice, not a broken one \u{2014} some people find movement unpleasant.";
-pub const SPEED_ON: &str = "One multiplier over every tier, so a drawer stays slower than a button.";
-pub const CURVE: &str = "Curve";
-pub const GLASS: &str = "Glass";
-pub const BACKDROP_BLUR: &str = "Backdrop blur";
-pub const BACKDROP_DIM: &str = "Backdrop dim";
-pub const BACKDROP_NOTE: &str = "What's behind a dialog. Linux doesn't draw the blur yet.";
-pub const DIALOG_BLUR: &str = "Dialog blur";
-pub const DIALOG_OPACITY: &str = "Dialog opacity";
-pub const DIALOG_BEND: &str = "Edge bend";
-pub const DIALOG_EDGE: &str = "Bend width";
-pub const DIALOG_RIM: &str = "Rim light";
-pub const DIALOG_SPLIT: &str = "Colour split";
-pub const DIALOG_NOTE: &str = "The dialog itself. Linux draws a plain blur so far.";
-pub const LIQUID_GLASS: &str = "Liquid glass";
+pub const EDITOR_TITLE: Msg = msg("Theme editor");
+pub const REVERT: Msg = msg("Revert");
+pub const REVERT_TITLE: Msg = msg("Back to the theme this opened on");
+pub const LINK: Msg = msg("Link");
+pub const COPIED: Msg = msg("Copied");
+pub const NOT_SAVED: Msg = msg("Not saved");
+pub const SAVED: Msg = msg("Saved");
+pub const SAVE_NEW: Msg = msg("Save as new theme");
+pub const CUSTOM_NAME: Msg = msg("Custom theme");
+pub const GENERATE: Msg = msg("Generate");
+pub const UNTITLED: Msg = msg("Untitled theme");
+pub const OWN_HUES: Msg = msg("Light has its own hues");
+pub const AUTO_LABELS: Msg = msg("Pick label colours automatically");
+pub const OPEN_EDITOR: Msg = msg("Open editor");
+pub const SPEED: Msg = msg("Speed");
+pub const SPEED_OFF: Msg = msg("Nothing animates. A real choice, not a broken one \u{2014} some people find movement unpleasant.");
+pub const SPEED_ON: Msg = msg("One multiplier over every tier, so a drawer stays slower than a button.");
+pub const CURVE: Msg = msg("Curve");
+pub const GLASS: Msg = msg("Glass");
+pub const BACKDROP_BLUR: Msg = msg("Backdrop blur");
+pub const BACKDROP_DIM: Msg = msg("Backdrop dim");
+pub const BACKDROP_NOTE: Msg = msg("What's behind a dialog. Linux doesn't draw the blur yet.");
+pub const DIALOG_BLUR: Msg = msg("Dialog blur");
+pub const DIALOG_OPACITY: Msg = msg("Dialog opacity");
+pub const DIALOG_BEND: Msg = msg("Edge bend");
+pub const DIALOG_EDGE: Msg = msg("Bend width");
+pub const DIALOG_RIM: Msg = msg("Rim light");
+pub const DIALOG_SPLIT: Msg = msg("Colour split");
+pub const DIALOG_NOTE: Msg = msg("The dialog itself. Linux draws a plain blur so far.");
+pub const LIQUID_GLASS: Msg = msg("Liquid glass");
 pub const CURVES: [(&str, &str); 4] = [
     ("spring", "Spring \u{2014} overshoots and settles"),
     ("smooth", "Smooth \u{2014} settles without passing"),
     ("linear", "Linear \u{2014} no easing at all"),
     ("custom", "Draw one\u{2026}"),
 ];
-pub const CURVE_NOTE: &str = "The faint line is the shipped spring, to compare against. Anything drawn above the box overshoots \u{2014} fine on a button, and it throws a drawer outside its own edge, because one curve now does both jobs.";
-pub const MOTION_PREVIEW: &str = "Preview";
+pub const CURVE_NOTE: Msg = msg("The faint line is the shipped spring, to compare against. Anything drawn above the box overshoots \u{2014} fine on a button, and it throws a drawer outside its own edge, because one curve now does both jobs.");
+pub const MOTION_PREVIEW: Msg = msg("Preview");
 pub const CUSTOM_START: [f64; 4] = [0.22, 1.0, 0.36, 1.0];
 
 pub fn speed_value(scale: f64) -> String {
@@ -102,16 +103,16 @@ pub fn drag_handle(b: [f64; 4], handle: usize, x: f64, y: f64) -> [f64; 4] {
     let y = (y * 1000.0).round() / 1000.0;
     if handle == 0 { [x, y, b[2], b[3]] } else { [b[0], b[1], x, y] }
 }
-pub const CONTRAST: &str = "Contrast";
-pub const FIX_TEXT: &str = "Fix the text colours";
-pub const LOAD_TITLE: &str = "Load one back";
-pub const LOAD_TEXT: &str = "Paste a theme\u{2019}s JSON, or a link somebody sent you.";
-pub const LOAD: &str = "Load";
-pub const SOMETHING_ELSE: &str = "Something else\u{2026}";
-pub const FAMILY: &str = "Family name";
-pub const FAMILY_PLACEHOLDER: &str = "Bodoni Moda";
-pub const SAMPLE: &str = "The quick brown fox \u{2014} 0123456789";
-pub const FETCH_BLOCKED: &str = "This one is fetched from Google, which is off on this machine. It will fall back until you turn it on.";
+pub const CONTRAST: Msg = msg("Contrast");
+pub const FIX_TEXT: Msg = msg("Fix the text colours");
+pub const LOAD_TITLE: Msg = msg("Load one back");
+pub const LOAD_TEXT: Msg = msg("Paste a theme\u{2019}s JSON, or a link somebody sent you.");
+pub const LOAD: Msg = msg("Load");
+pub const SOMETHING_ELSE: Msg = msg("Something else\u{2026}");
+pub const FAMILY: Msg = msg("Family name");
+pub const FAMILY_PLACEHOLDER: Msg = msg("Bodoni Moda");
+pub const SAMPLE: Msg = msg("The quick brown fox \u{2014} 0123456789");
+pub const FETCH_BLOCKED: Msg = msg("This one is fetched from Google, which is off on this machine. It will fall back until you turn it on.");
 
 pub fn contrast_count(checks: &[ContrastCheck]) -> (String, bool) {
     let failing = checks.iter().filter(|c| !c.advisory && c.level == Level::Fail).count();
@@ -127,13 +128,13 @@ pub fn family_stack(role: &str, family: &str) -> Option<String> {
     let next = format!("\"{}\", {tail}", crate::js::trim(family));
     (!crate::js::trim(family).is_empty() && super::document::is_font_stack(&next)).then_some(next)
 }
-pub const OPEN_EDITOR_TEXT: &str = "The editor floats over Gryt and follows every change as you make it. Drag it out of the way to see what a colour does to the part underneath.";
+pub const OPEN_EDITOR_TEXT: Msg = msg("The editor floats over Gryt and follows every change as you make it. Drag it out of the way to see what a colour does to the part underneath.");
 
 pub fn editing_line(a: Appearance, split: bool) -> String {
     format!(
         "Editing the {} half. The neutrals below belong to it{}",
         half(a),
-        if split { " and so do the hues." } else { "; the hues are shared, because step 9 is the same colour in both." }
+        if split { tr(" and so do the hues.") } else { tr("; the hues are shared, because step 9 is the same colour in both.") }
     )
 }
 
@@ -236,9 +237,9 @@ pub fn contrast_checks(draft: &GrytTheme, theme: &BTreeMap<String, String>, a: A
         ));
     }
     for (family, on, label) in [
-        ("accent", "onAccent", "Label on a filled button"),
-        ("secondary", "onSecondary", "Label on a secondary button"),
-        ("danger", "onDanger", "Label on a danger button"),
+        ("accent", "onAccent", tr("Label on a filled button")),
+        ("secondary", "onSecondary", tr("Label on a secondary button")),
+        ("danger", "onDanger", tr("Label on a danger button")),
     ] {
         let fill = &scale_from(theme, family)[8];
         let fg = hues.get(on).map_or("undefined", String::as_str);

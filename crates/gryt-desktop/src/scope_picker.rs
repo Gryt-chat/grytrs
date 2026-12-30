@@ -1,3 +1,4 @@
+use gryt_core::lang::tr;
 use gpui::{div, prelude::*, px, AnyElement, Context};
 use crate::ui::Release;
 use crate::theme::{rgb};
@@ -13,9 +14,9 @@ pub use gryt_session::state::TemplateRole as Role;
 
 pub fn cell_label(state: Cell) -> &'static str {
     match state {
-        Cell::Inherit => "Inherits from the role",
-        Cell::Allow => "Allowed here, even if the role cannot elsewhere",
-        Cell::Deny => "Denied here, even if the role can elsewhere",
+        Cell::Inherit => tr("Inherits from the role"),
+        Cell::Allow => tr("Allowed here, even if the role cannot elsewhere"),
+        Cell::Deny => tr("Denied here, even if the role can elsewhere"),
     }
 }
 
@@ -75,7 +76,7 @@ pub fn matrix(state: &State, locked: bool, target: Target, cx: &mut Context<Clie
         return div()
             .text_size(px(t::TEXT_XS))
             .text_color(rgb(t::MUTED))
-            .child("This server has no roles to set permissions for yet.")
+            .child(tr("This server has no roles to set permissions for yet."))
             .into_any_element();
     }
 
@@ -100,7 +101,7 @@ pub fn matrix(state: &State, locked: bool, target: Target, cx: &mut Context<Clie
                         .font_family(t::font_body_semibold())
                         .font_weight(gpui::FontWeight::MEDIUM)
                         .text_color(rgb(t::TEXT))
-                        .child("Permission"),
+                        .child(tr("Permission")),
                 )
                 .children(roles.iter().map(|role| {
                     div()

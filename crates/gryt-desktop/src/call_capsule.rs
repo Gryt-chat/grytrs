@@ -1,3 +1,4 @@
+use gryt_core::lang::tr;
 use gpui::{div, img, prelude::*, px, AnyElement, Context};
 use crate::ui::Release;
 use crate::theme::{rgb};
@@ -135,9 +136,9 @@ pub fn card(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
         None => view.channels.iter().find(|c| c.id == channel_id).map(|c| c.name.clone()).unwrap_or_else(|| "Voice".into()),
     };
     let kind = match &dm {
-        Some(e) if e.conversation.is_group() => "Group call",
-        Some(_) => "Call",
-        None => "Voice",
+        Some(e) if e.conversation.is_group() => tr("Group call"),
+        Some(_) => tr("Call"),
+        None => tr("Voice"),
     };
     let present = crate::voice_view::in_channel(&view.roster, &channel_id, view.in_voice.as_deref(), &view.me);
     let people: Vec<&crate::Row> = present.iter().filter_map(|id| view.members.iter().find(|m| &m.id == id)).take(PILE_MAX).collect();
@@ -233,7 +234,7 @@ pub fn card(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
             .child(
                 ui::button("capsule-back", ui::Tone::Primary, ui::Size::Small)
                     .flex_none()
-                    .child(crate::ui::lift("Back to the call"))
+                    .child(crate::ui::lift(tr("Back to the call")))
                     .on_release(
                         cx.listener(|this, _, _, cx| {
                             this.back_to_call();

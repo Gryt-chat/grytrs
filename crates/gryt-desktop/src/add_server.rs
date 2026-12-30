@@ -1,3 +1,4 @@
+use gryt_core::lang::tr;
 use crate::identity_prompts::{backdrop, popup};
 use crate::{icons, theme as t, ui, Client, Shared};
 use gpui::{div, prelude::*, px, AnyElement, App, Context, Entity, Window};
@@ -291,7 +292,7 @@ fn preview(s: &AddServer, already_member: bool) -> AnyElement {
     let line: AnyElement = match &s.lookup {
         Some(Lookup::Loading) => bar(80.0, 12.0).into_any_element(),
         Some(Lookup::Error(e)) => div().text_size(px(t::TEXT_XS)).child(e.clone()).into_any_element(),
-        Some(Lookup::Private) => div().text_size(px(t::TEXT_XS)).child(a::PRIVATE_INFO).into_any_element(),
+        Some(Lookup::Private) => div().text_size(px(t::TEXT_XS)).child(tr(a::PRIVATE_INFO)).into_any_element(),
         _ => div()
             .text_size(px(t::TEXT_XS))
             .line_clamp(2)
@@ -300,7 +301,7 @@ fn preview(s: &AddServer, already_member: bool) -> AnyElement {
     };
     let mut facts = div().flex().flex_col().gap_1().items_end().ml_auto().flex_none().pl_2();
     if already_member {
-        facts = facts.child(chip(Some(icons::INFO_FILL), a::JOINED, false));
+        facts = facts.child(chip(Some(icons::INFO_FILL), tr(a::JOINED), false));
     } else if let Some((text, green)) = a::account_chip(s.lookup.as_ref()) {
         facts = facts.child(chip(None, text, green));
     }
@@ -334,7 +335,7 @@ fn preview(s: &AddServer, already_member: bool) -> AnyElement {
 
 fn official_offer(info: Option<gryt_core::invite_dialog::Info>, cx: &mut Context<Client>) -> AnyElement {
     let host = a::OFFICIAL_SERVER_HOST;
-    let name = info.as_ref().map(|i| i.name.clone()).filter(|n| !n.is_empty()).unwrap_or_else(|| a::OFFICIAL_FALLBACK_NAME.into());
+    let name = info.as_ref().map(|i| i.name.clone()).filter(|n| !n.is_empty()).unwrap_or_else(|| tr(a::OFFICIAL_FALLBACK_NAME).into());
     let line = a::official_line(host, info.as_ref().and_then(|i| i.members.as_deref()), info.is_some());
     div()
         .flex()
@@ -348,7 +349,7 @@ fn official_offer(info: Option<gryt_core::invite_dialog::Info>, cx: &mut Context
                     .text_size(px(t::TEXT_XS))
                     .text_color(rgb(t::MUTED))
                     .underline()
-                    .child(a::HIDE_FOREVER)
+                    .child(tr(a::HIDE_FOREVER))
                     .on_release(cx.listener(|_, _, _, cx| {
                         crate::prefs::set(&OFFICIAL_HIDDEN, true);
                         cx.notify();
@@ -465,7 +466,7 @@ fn join_once(host: &str, secure: bool, nickname: &str, key: Option<&str>, code: 
                 let error = r.error.as_deref().or(r.code.as_deref()).unwrap_or("unknown");
                 let mut refused = a::describe_join_error(error, r.message.as_deref());
                 if refused.0 == a::Refused::AccountRequired && matches!(crate::account::for_session(), Ok(Some(_))) {
-                    refused.1 = "This server didn't accept your Gryt account. Sign in again from the menu at the bottom left, then try again.".into();
+                    refused.1 = tr("This server didn't accept your Gryt account. Sign in again from the menu at the bottom left, then try again.").into();
                 }
                 outcome = Some(Err(refused));
                 false
@@ -528,10 +529,10 @@ pub fn dialog(view: &Shared, c: &Client, cx: &mut Context<Client>) -> Option<Any
     let official = OFFICIAL.lock().expect("official").clone();
     let show_official = official.is_some() && !OFFICIAL_HIDDEN.load(Ordering::Relaxed) && !c.servers.iter().any(|x| x.host == a::OFFICIAL_SERVER_HOST);
     let (title, description, body) = match s.step {
-        Step::Choose => (h::CHOOSE_TITLE, h::CHOOSE_DESCRIPTION, crate::create_server::choose(show_official, cx)),
-        Step::Create => (h::CREATE_TITLE, h::CREATE_DESCRIPTION, crate::create_server::create_step(cx)),
-        Step::Host => (h::HOST_TITLE, h::HOST_DESCRIPTION, crate::create_server::host_step(view, c, cx)),
-        Step::Join => (a::TITLE, a::DESCRIPTION, join_step(s, official.filter(|_| show_official), c, cx)),
+        Step::Choose => (tr(h::CHOOSE_TITLE), tr(h::CHOOSE_DESCRIPTION), crate::create_server::choose(show_official, cx)),
+        Step::Create => (tr(h::CREATE_TITLE), tr(h::CREATE_DESCRIPTION), crate::create_server::create_step(cx)),
+        Step::Host => (tr(h::HOST_TITLE), tr(h::HOST_DESCRIPTION), crate::create_server::host_step(view, c, cx)),
+        Step::Join => (tr(a::TITLE), tr(a::DESCRIPTION), join_step(s, official.filter(|_| show_official), c, cx)),
     };
     let back = match s.step {
         Step::Choose => None,
@@ -545,7 +546,7 @@ pub fn dialog(view: &Shared, c: &Client, cx: &mut Context<Client>) -> Option<Any
         p = p.child(
             div().absolute().top_2().left_2().child(
                 ui::icon_button("add-server-back", ui::Tone::Ghost, ui::Size::Medium)
-                    .aria_label("Back")
+                    .aria_label(tr("Back"))
                     .child(icons::icon(icons::CARET_LEFT_BOLD, 16.0, t::MUTED))
                     .when(busy, |b| b.opacity(0.5))
                     .on_release(cx.listener(move |this, _, _, cx| {
@@ -561,7 +562,7 @@ pub fn dialog(view: &Shared, c: &Client, cx: &mut Context<Client>) -> Option<Any
         .child(
             div().absolute().top_2().right_2().child(
                 ui::icon_button("add-server-x", ui::Tone::Ghost, ui::Size::Medium)
-                    .aria_label("Close")
+                    .aria_label(tr("Close"))
                     .child(icons::icon(icons::X_REGULAR, 16.0, t::MUTED))
                     .on_release(cx.listener(|this, _, _, cx| {
                         let busy = this.shared.lock().expect("ui state").add_server.as_ref().is_some_and(|s| s.joining || s.draft.creating);
@@ -602,7 +603,7 @@ fn join_step(s: &AddServer, official: Option<Option<gryt_core::invite_dialog::In
     }
     // A build with no server bundled has no Create step, so the join step offers the other ways.
     if s.host.is_empty() && !crate::embedded_server::available() {
-        body = body.child(crate::create_server::rule(a::WELCOME_OR)).child(cloud_card()).child(crate::welcome::desktop_note(false));
+        body = body.child(crate::create_server::rule(tr(a::WELCOME_OR))).child(cloud_card()).child(crate::welcome::desktop_note(false));
     }
     body = body.children(details(s, already_member, "add", 16.0, c));
     body.child(div().flex().flex_wrap().justify_end().child(join_button(s, c, cx))).into_any_element()
@@ -620,7 +621,7 @@ fn cloud_card() -> AnyElement {
         .line_height(px(16.0))
         .font_family(t::font_body_medium())
         .font_weight(gpui::FontWeight::MEDIUM)
-        .child(a::SOON);
+        .child(tr(a::SOON));
     div()
         .id("add-cloud")
         .flex()
@@ -643,7 +644,7 @@ fn cloud_card() -> AnyElement {
                 .flex_1()
                 .min_w_0()
                 .child(div().flex().items_center().gap_2().text_size(px(t::TEXT_SM)).font_family(t::font_body_bold()).font_weight(gpui::FontWeight::BOLD).child(h::GRYT_CLOUD.0).child(soon))
-                .child(div().text_size(px(t::TEXT_XS)).line_height(px(16.0)).text_color(rgb(t::NEUTRAL_11)).child(a::CLOUD_HINT)),
+                .child(div().text_size(px(t::TEXT_XS)).line_height(px(16.0)).text_color(rgb(t::NEUTRAL_11)).child(tr(a::CLOUD_HINT))),
         )
         .child(icons::icon(icons::ARROW_SQUARE_OUT_BOLD, 14.0, t::NEUTRAL_11))
         .on_release(|_, _, cx| cx.open_url(h::CLOUD_URL))
@@ -656,9 +657,9 @@ pub fn details(s: &AddServer, already_member: bool, key: &str, gap: f32, c: &Cli
     let shown = |name: &str, open: bool, content: &mut dyn FnMut() -> AnyElement| crate::reveal::reveal_default(&format!("{key}-{name}"), open, gap, content);
     [
         shown("preview", !s.host.is_empty(), &mut || preview(s, already_member)),
-        shown("code", s.invite_required, &mut || labelled(a::CODE_LABEL, &c.invite_code, 8.0).into_any_element()),
-        shown("note", asks && !s.awaiting, &mut || labelled(a::NOTE_LABEL, &c.add_note, 4.0).into_any_element()),
-        shown("asked", s.awaiting, &mut || crate::pairing::alert(crate::pairing::Severity::Info, a::ASKED).into_any_element()),
+        shown("code", s.invite_required, &mut || labelled(tr(a::CODE_LABEL), &c.invite_code, 8.0).into_any_element()),
+        shown("note", asks && !s.awaiting, &mut || labelled(tr(a::NOTE_LABEL), &c.add_note, 4.0).into_any_element()),
+        shown("asked", s.awaiting, &mut || crate::pairing::alert(crate::pairing::Severity::Info, tr(a::ASKED)).into_any_element()),
         shown("error", !s.join_error.is_empty(), &mut || {
             crate::pairing::alert(
                 crate::pairing::Severity::Error,
@@ -677,7 +678,7 @@ pub fn join_button(s: &AddServer, c: &Client, cx: &mut Context<Client>) -> AnyEl
     let tone = if action == Join::AlreadyJoined { ui::Tone::Neutral } else { ui::Tone::Primary };
     let disabled = s.joining || s.awaiting || matches!(action, Join::AlreadyJoined | Join::Join { disabled: true, .. });
     let label: AnyElement = if s.joining {
-        div().flex().items_center().gap_2().child(bar(16.0, 16.0).rounded_full()).child(a::JOINING).into_any_element()
+        div().flex().items_center().gap_2().child(bar(16.0, 16.0).rounded_full()).child(tr(a::JOINING)).into_any_element()
     } else {
         a::join_label(action).into_any_element()
     };

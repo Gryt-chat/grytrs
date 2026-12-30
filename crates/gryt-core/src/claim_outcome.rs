@@ -1,3 +1,4 @@
+use crate::lang::tr;
 use std::collections::HashMap;
 
 use serde_json::Value;
@@ -17,10 +18,10 @@ pub struct Toast {
 
 pub fn claim_outcome_toast(outcome: &Value) -> Option<Toast> {
     let (tone, message) = match outcome.as_str()? {
-        "carried" => (Tone::Success, "Moved the guest to your account."),
-        "merged" => (Tone::Success, "Moved your guest messages to your account. Your account keeps its name, picture and roles."),
-        "no_prior_membership" => (Tone::Info, "This server doesn't have a guest from this device, so nothing moved."),
-        "failed" => (Tone::Error, "The server couldn't move the guest to your account."),
+        "carried" => (Tone::Success, tr("Moved the guest to your account.")),
+        "merged" => (Tone::Success, tr("Moved your guest messages to your account. Your account keeps its name, picture and roles.")),
+        "no_prior_membership" => (Tone::Info, tr("This server doesn't have a guest from this device, so nothing moved.")),
+        "failed" => (Tone::Error, tr("The server couldn't move the guest to your account.")),
         _ => return None,
     };
     Some(Toast { tone, message })
