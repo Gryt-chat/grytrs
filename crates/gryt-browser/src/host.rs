@@ -342,7 +342,7 @@ mod tests {
     #[test]
     fn it_reaches_the_sfu_the_way_the_server_does() {
         let first = |urls: &[&str]| {
-            let grant = serde_json::from_value(serde_json::json!({ "room_id": "r", "join_token": "t", "sfu_url": urls[0], "sfu_urls": urls })).unwrap();
+            let grant = serde_json::from_value(serde_json::json!({ "room_id": "r", "sfu_url": urls[0], "sfu_urls": urls })).unwrap();
             let mut udp = serde_json::from_value(serde_json::json!({ "addrs": ["203.0.113.5:10011"], "session": 1, "key": "k" })).unwrap();
             inside(&grant, &mut udp);
             udp.addrs[0].clone()
