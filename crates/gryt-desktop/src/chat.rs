@@ -892,6 +892,8 @@ fn single_image(
     div()
         .id(("single", ix as u64))
         .relative()
+        // No wider than the picture, or a click beside it opens it too.
+        .max_w(px(size.map_or(cap, |(w, _)| w)))
         .cursor_pointer()
         .child(crate::probe::probe(format!("thumb:{}", file.file_id)))
         .children(images::revealing(url.as_deref(), Some(image), &file.palette, size.map(|(w, h)| (w as u32, h as u32)), |i| match size {
