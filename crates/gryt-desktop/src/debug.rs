@@ -532,6 +532,7 @@ fn handle(line: &str, shared: &Arc<Mutex<Shared>>, tx: &UnboundedSender<Request>
         },
         "share" if rest.trim() == "stop" => send(Request::SharePicker("stop".into())),
         "share" => crate::video_send::verb(rest).to_string(),
+        "browser" => crate::shared_browser::verb(rest).to_string(),
         "sharepicker" => send(Request::SharePicker(rest.trim().into())),
         "watch" => match rest.split_whitespace().collect::<Vec<_>>()[..] {
             [user, track, ref off @ ..] if matches!(off, [] | ["off"]) => match track.parse() {
