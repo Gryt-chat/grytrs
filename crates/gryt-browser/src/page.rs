@@ -11,7 +11,8 @@ pub const MAX_TABS: usize = 20;
 
 // Second windows and native menus would open where nobody can see them, and the page's own copy buttons would write to this computer's clipboard.
 pub const PAGE_SCRIPT: &str = r#"
-pub const openTab = window.open.bind(window);
+{
+const openTab = window.open.bind(window);
 window.open = (u, name) => openTab(u, name);
 if (CSS.supports('appearance: base-select')) document.addEventListener('DOMContentLoaded', () => { const s = document.createElement('style'); s.textContent = 'select:not([multiple]):not([size]), ::picker(select) { appearance: base-select; }'; document.documentElement.append(s); });
 document.addEventListener('contextmenu', (e) => e.preventDefault(), true);
@@ -19,6 +20,7 @@ window.print = () => {};
 document.addEventListener('click', (e) => { const a = e.target.closest?.('a[href]'); if (a && e.shiftKey && !e.ctrlKey) { e.preventDefault(); openTab(a.href); } }, true);
 for (const f of ['moveTo', 'moveBy', 'resizeTo', 'resizeBy']) window[f] = () => {};
 for (const f of ['requestFullscreen', 'webkitRequestFullscreen', 'webkitRequestFullScreen']) Element.prototype[f] = () => Promise.reject(new TypeError('Fullscreen is off here.'));
+}
 (() => {
   const raw = window.grytCopy;
   if (!raw) return;
