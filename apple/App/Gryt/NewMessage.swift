@@ -29,7 +29,7 @@ struct NewMessageScreen: View {
 
     var body: some View {
         ZStack {
-            picking.background(Theme.bg.ignoresSafeArea()).swipeBack(enabled: !group) { shell.newMessageOpen = false }
+            picking.background(Theme.bg.ignoresSafeArea()).swipeBack(enabled: !group) { shell.newMessageOpen = false }.accessibilityHidden(group)
             if group { NewGroupScreen { group = false }.background(Theme.bg.ignoresSafeArea()).swipeBack { group = false }.transition(.move(edge: .trailing)) }
         }
         .animation(.easeOut(duration: 0.25), value: group)

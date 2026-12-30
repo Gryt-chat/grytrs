@@ -28,7 +28,9 @@ struct JoinedServer: Codable, Equatable, Identifiable {
 
 struct DmFiles: Equatable {
     let id: String
-    let paths: [String]
+    let text: String
+    let replyTo: String?
+    let files: [OutgoingFile]
 }
 
 enum ConnectionStatus: Equatable {
@@ -511,17 +513,17 @@ final class ServerConnection {
         try? session?.send(.dmSend(conversationId: conversationId, id: id, text: text, replyTo: replyTo))
     }
 
-    func sendDm(_ text: String, files: [OutgoingFile], to conversationId: String, replyTo: String?) {
+    func sendFiles(_ text: String, _ files: [OutgoingFile], to conversation: Conversation, replyTo: String?) {
         let id = UUID().uuidString.lowercased()
-        dmFiles[conversationId] = DmFiles(id: id, paths: files.map(\.path))
-        ask(.dmSend(conversationId: conversationId, id: id, text: text, replyTo: replyTo, files: files))
+        dmFiles[conversation.id] = DmFiles(id: id, text: text, replyTo: replyTo, files: files)
+        ask(conversation.kind == "group" ? .groupSend(conversationId: conversation.id, id: id, text: text, plaintextOk: false, replyTo: replyTo, files: files) : .dmSend(conversationId: conversation.id, id: id, text: text, replyTo: replyTo, files: files))
     }
 
     // The composer keeps the files until the message is out, so a failure can be tried again.
     private func dmFilesDone(_ conversationId: String, id: String? = nil, error: String?) -> Bool {
         guard let sent = dmFiles[conversationId], id == nil || sent.id == id else { return false }
         dmFiles[conversationId] = nil
-        if error == nil { sent.paths.forEach { try? FileManager.default.removeItem(atPath: $0) } }
+        if error == nil { sent.files.forEach { try? FileManager.default.removeItem(atPath: $0.path) } }
         filesSent[conversationId] = FilesSent(error: error)
         return true
     }
@@ -560,6 +562,11 @@ final class ServerConnection {
     func sendHeld(_ unencrypted: Bool) {
         guard let h = held else { return }
         held = nil
+        if let sent = dmFiles[h.conversationId], sent.id == h.id {
+            if unencrypted { return ask(.groupSend(conversationId: h.conversationId, id: h.id, text: sent.text, plaintextOk: true, replyTo: sent.replyTo, files: sent.files)) }
+            _ = dmFilesDone(h.conversationId, id: h.id, error: "Not sent.")
+            return
+        }
         if unencrypted {
             let replyTo = messages[h.conversationId]?.first { $0.messageId == h.id }?.replyTo
             try? session?.send(.groupSend(conversationId: h.conversationId, id: h.id, text: h.text, plaintextOk: true, replyTo: replyTo))
@@ -901,8 +908,9 @@ final class ServerConnection {
             if dmFilesDone(conversationId, id: id, error: sendFailure(error)) { break }
             dmStates[id] = .failed(error)
             echoes.remove(id)
-        case let .groupSent(_, id):
+        case let .groupSent(conversationId, id):
             dmStates[id] = nil
+            _ = dmFilesDone(conversationId, id: id, error: nil)
         case let .groupPlaintext(conversationId, id, blocked):
             let text = messages[conversationId]?.first { $0.messageId == id }?.text ?? ""
             held = HeldSend(conversationId: conversationId, id: id, text: text, blocked: blocked)

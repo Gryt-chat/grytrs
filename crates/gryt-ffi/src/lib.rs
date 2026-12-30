@@ -607,6 +607,7 @@ impl GrytSession {
                 }
                 dm::send(mls, &command)
             }
+            (Some("group_send"), Some(Link { mls: Some(mls), upload, .. })) if command["files"].as_array().is_some_and(|f| !f.is_empty()) => attach::group_send(upload, mls, &self.events, &command),
             (Some("group_send"), Some(Link { mls: Some(mls), .. })) => dm::group_send(mls, &command),
             (Some("dm_mode"), Some(Link { mls: Some(mls), .. })) => dm::mode(mls, &command),
             (Some("dm_find"), Some(Link { mls: Some(mls), .. })) => dm::find(mls, &command),

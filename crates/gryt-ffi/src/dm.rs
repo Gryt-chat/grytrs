@@ -270,7 +270,7 @@ pub fn group_send(inputs: &UnboundedSender<Input>, command: &Value) -> Option<Va
     let random: [u8; 16] = gryt_core::seed::generate_seed()[..16].try_into().expect("16 of 32");
     let id = text("id").unwrap_or_else(|| gryt_core::bug_report::uuid_v4(random));
     let plaintext_ok = command.get("plaintext_ok").and_then(Value::as_bool).unwrap_or(false);
-    let _ = inputs.send(Input::GroupSend { conversation_id, id, text: body, reply_to: text("reply_to"), plaintext_ok });
+    let _ = inputs.send(Input::GroupSend { conversation_id, id, text: body, reply_to: text("reply_to"), plaintext_ok, files: None });
     None
 }
 
