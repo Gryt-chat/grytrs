@@ -18,6 +18,11 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.text.BasicText
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -34,6 +39,10 @@ import chat.gryt.core.msg
 import chat.gryt.core.tr
 import chat.gryt.core.trf
 import chat.gryt.core.trn
+import java.time.format.FormatStyle
+import java.time.format.DateTimeFormatter
+import java.time.ZoneId
+import java.time.Instant
 
 private val STATUS = mapOf("in_voice" to msg("In Voice"), "online" to msg("Online"), "afk" to msg("AFK"), "offline" to msg("Offline"))
 private val LEVEL = mapOf("all" to msg("Everything"), "mentions" to msg("Only mentions"), "none" to msg("Muted"))
@@ -44,7 +53,7 @@ fun DmInfoSheet(shell: Shell, connection: ServerConnection, conversation: Conver
     val c = colors
     val group = conversation.kind == "group"
     val editGroup = { onClose(); shell.groupSettings = DmTarget(connection.server.host, conversation.id) }
-    LaunchedEffect(conversation.id) { if (!group) connection.askDmPictures(conversation.id) }
+    LaunchedEffect(conversation.id) { if (!group) { connection.askDmPictures(conversation.id); conversation.other?.let { connection.askCodes(it.id) } } }
     BottomSheet(onClose, 0.82f) {
         BoxWithConstraints(Modifier.weight(1f)) {
             val side = (maxWidth - 32.dp - 12.dp) / 3
@@ -62,6 +71,14 @@ fun DmInfoSheet(shell: Shell, connection: ServerConnection, conversation: Conver
                 }
                 member?.let { connection.friendSteps(it.id) }?.forEach { step -> Option(step.icon, step.label, step.run) }
                 if (!group) Option(Icon.ArchiveFill, tr("Import from Discord")) { onClose(); shell.discordOpen = true }
+                if (!group) Row(
+                    Modifier.fillMaxWidth().clickable(role = Role.Button) { shell.comparing = true }.padding(vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    IconView(Icon.ShieldCheckFill, 18.dp, c.muted)
+                    Txt(tr("Compare codes"), c.text, 15.sp, Modifier.weight(1f))
+                    if (connection.dmCodes[conversation.other?.id]?.comparedAt != null) Txt(tr("Compared"), c.muted, 14.sp)
+                }
                 Notifications(shell, connection.server.host, conversation.id, group)
                 if (conversation.themes) DmThemeRow(conversation.theme) {
                     onClose()
@@ -172,3 +189,53 @@ private fun Section(title: String, count: String?) {
         count?.let { Txt(it, c.muted, 12.sp) }
     }
 }
+
+@Composable
+fun CompareSheet(shell: Shell, connection: ServerConnection, conversation: Conversation, close: () -> Unit) {
+    val c = colors
+    val peer = conversation.other?.id ?: return
+    val name = conversation.title
+    val codes = connection.dmCodes[peer]
+    var different by remember(codes?.code) { mutableStateOf(false) }
+    val before = remember { codes?.comparedAt }
+    LaunchedEffect(peer) { connection.askCodes(peer) }
+    LaunchedEffect(codes?.comparedAt) { if (before == null && codes?.comparedAt != null) close() }
+    FloatingSheet(close) {
+        Column(Modifier.padding(SheetPadding), verticalArrangement = Arrangement.spacedBy(space(3))) {
+            Txt(trf("Compare codes with {name}", "name" to name), c.text, 20.sp, weight = FontWeight.W700, maxLines = 2)
+            val code = codes?.code
+            if (code == null) {
+                Say(trf("There\u2019s no key from {name} on this device yet, so there\u2019s nothing to compare.", "name" to name))
+                GrytButton(tr("Close"), Tone.Neutral, Modifier.fillMaxWidth(), onClick = close)
+                return@Column
+            }
+            Say(trf("Read these numbers to each other on a call, show them with a screen share, or compare in person. If {name} sees the same ones, nobody is in between.", "name" to name))
+            Column(
+                Modifier.fillMaxWidth().clip(RoundedCornerShape(Radius.md)).background(c.surfaceRaised).padding(horizontal = 8.dp, vertical = 16.dp).semantics(mergeDescendants = true) {},
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                code.split(" ").chunked(4).forEach { row ->
+                    Row { row.forEach { BasicText(it, Modifier.weight(1f), TextStyle(color = c.accentText, fontSize = 18.sp, fontFamily = FontFamily.Monospace, textAlign = TextAlign.Center), maxLines = 1) } }
+                }
+            }
+            codes.note?.let { Say(it, c.dangerText) }
+            if (different) Say(trf("Don\u2019t trust this key. Somebody may be between you and {name}. Check again on another app or in person.", "name" to name), c.dangerText)
+            if (codes.comparedAt != null) {
+                val date = DateTimeFormatter.ofLocalizedDate(FormatStyle.LONG).format(Instant.ofEpochMilli(codes.comparedAt).atZone(ZoneId.systemDefault()))
+                if (!different) Say(trf("You compared codes on {date}.", "date" to date))
+                GrytButton(tr("Close"), Tone.Neutral, Modifier.fillMaxWidth(), onClick = close)
+            } else {
+                GrytButton(tr("They match"), modifier = Modifier.fillMaxWidth()) { connection.askCodes(peer, name, code) }
+                GrytButton(tr("Not the same"), Tone.Neutral, Modifier.fillMaxWidth()) { different = true }
+            }
+            if (shell.inCall == null && connection.calling == null) GrytButton(trf("Call {name}", "name" to name), Tone.Neutral, Modifier.fillMaxWidth()) {
+                close()
+                shell.dmInfoOpen = false
+                shell.startCall(connection, conversation)
+            }
+        }
+    }
+}
+
+@Composable
+private fun Say(text: String, color: Color = colors.muted) = Txt(text, color, 15.sp, lineHeight = 21.sp)
