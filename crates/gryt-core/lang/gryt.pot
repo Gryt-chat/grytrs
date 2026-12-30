@@ -441,13 +441,17 @@ msgid "{emoji}, {count}"
 msgstr ""
 
 #. Android, iPhone
+#: android/app/src/main/kotlin/chat/gryt/app/Readme.kt
 #: android/app/src/main/kotlin/chat/gryt/app/ServerScreen.kt
+#: apple/App/Gryt/Readme.swift
 #: apple/App/Gryt/ServerScreen.swift
 msgid "Move down"
 msgstr ""
 
 #. Android, iPhone
+#: android/app/src/main/kotlin/chat/gryt/app/Readme.kt
 #: android/app/src/main/kotlin/chat/gryt/app/ServerScreen.kt
+#: apple/App/Gryt/Readme.swift
 #: apple/App/Gryt/ServerScreen.swift
 msgid "Move up"
 msgstr ""

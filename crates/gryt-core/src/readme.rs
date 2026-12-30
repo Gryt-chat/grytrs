@@ -92,6 +92,16 @@ impl Book {
         page.and_then(|p| p.banner.as_ref()).or(self.banner.as_ref())
     }
 
+    // The pages in the order they get when one moves a step. The first page is never nested.
+    pub fn moved(&self, page_id: &str, up: bool) -> Option<Vec<(String, bool)>> {
+        let at = self.pages.iter().position(|p| p.id == page_id)?;
+        let to = if up { at.checked_sub(1)? } else { (at + 1 < self.pages.len()).then_some(at + 1)? };
+        let mut order: Vec<(String, bool)> = self.pages.iter().map(|p| (p.id.clone(), p.nested)).collect();
+        order.swap(at, to);
+        order[0].1 = false;
+        Some(order)
+    }
+
     // Every page as it looks now, on every page. For undo, each page's own choices before.
     pub fn apply_to_all(&self, page: &Page) -> (BTreeMap<String, Switches>, BTreeMap<String, Switches>) {
         let now: Switches = PAGE_SWITCHES.iter().map(|(k, _)| (k.to_string(), self.on(Some(page), k))).collect();

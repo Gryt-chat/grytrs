@@ -48,7 +48,7 @@ struct ChannelScreen: View {
             ChannelHeader(server: server, channel: channel, newTopic: may("send_messages") ? { shell.whenTermsAgreed { connection.composingTopic = true } } : nil) { pinsOpen = true }
             ConnectionNotice(connection: connection)
             ForumTopics(connection: connection, channel: channel)
-            if !may("send_messages") { ReadOnlyLine() }
+            if let gate = connection.rights?.agreeFirst { AgreeFirstLine(connection: connection, gate: gate) } else if !may("send_messages") { ReadOnlyLine() }
         }
         .background(Theme.bg.ignoresSafeArea())
         .overlay { PinsSheet(pins: connection.pins[channel.id], open: $pinsOpen) { _ in } }
@@ -64,7 +64,7 @@ struct ChannelScreen: View {
             messages.frame(maxWidth: .infinity, maxHeight: .infinity).safeAreaInset(edge: .bottom, spacing: 0) {
                 VStack(spacing: 0) {
                     TypingLine(label: connection.typing?.conversationId == channel.id ? connection.typing?.label : nil)
-                    if connection.canWrite(channel, key: channel.id) { Composer(server: server, connection: connection, channel: channel) } else { ReadOnlyLine() }
+                    if let gate = connection.rights?.agreeFirst { AgreeFirstLine(connection: connection, gate: gate) } else if connection.canWrite(channel, key: channel.id) { Composer(server: server, connection: connection, channel: channel) } else { ReadOnlyLine() }
                 }
             }
         }
