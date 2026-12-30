@@ -6,12 +6,35 @@ use hyper::{Method, Request, StatusCode};
 use rusqlite::{Connection, OptionalExtension};
 use serde_json::{Value, json};
 
+use crate::auth::tokens::TokenPayload;
 use crate::http::{Res, State, json};
 use crate::socket::Conn;
 
 const MOST: usize = 100;
 const IMAGE_MAX: u64 = 10 * 1024 * 1024;
 const UPLOAD_MAX: i64 = 200 * 1024 * 1024;
+
+struct Pack {
+    id: &'static str,
+    name: &'static str,
+    model: &'static str,
+    zips: &'static [(&'static str, &'static str, usize)],
+}
+
+// Only these are ever fetched, and each zip must match its pinned sha256 and size.
+const PACKS: &[Pack] = &[Pack {
+    id: "gryt-city",
+    name: "Gryt City",
+    model: "Astra 6.3 Medium",
+    zips: &[
+        ("https://github.com/Gryt-chat/backgrounds/releases/download/gryt-city-1/gryt-city-01-city.zip", "0d33840a65f3ece0ba24f9db77cd7636fcc3c1aa568ec509ff6b6e544ea93597", 1_262_936),
+        ("https://github.com/Gryt-chat/backgrounds/releases/download/gryt-city-1/gryt-city-02-spring.zip", "c6fb9aed74adba54dcb0b39cd030ed1c052a898ad3f03e11857eae998a905627", 1_143_934),
+        ("https://github.com/Gryt-chat/backgrounds/releases/download/gryt-city-1/gryt-city-03-summer.zip", "b7b5ebb4035296a0946e06057c010e0c1fad87549e67126dfedc9ab666658172", 1_011_092),
+        ("https://github.com/Gryt-chat/backgrounds/releases/download/gryt-city-1/gryt-city-04-autumn.zip", "28f42f8496aa59594b078946553649cd0784bc42537a18d8811c54d3b46e0c06", 1_097_074),
+        ("https://github.com/Gryt-chat/backgrounds/releases/download/gryt-city-1/gryt-city-05-winter.zip", "7907e4fc88066535c16da70a2984b5bc230dac9564bbb022a6a59a99395775e2", 1_225_418),
+    ],
+}];
+const PACKS_REPO: &str = "https://github.com/Gryt-chat/backgrounds";
 
 fn list(db: &Connection) -> rusqlite::Result<Vec<Value>> {
     let mut st = db.prepare("SELECT b.id, b.file_id, b.name, b.grp, f.palette FROM browser_backgrounds b LEFT JOIN files f ON f.file_id = b.file_id ORDER BY b.position")?;
@@ -72,19 +95,8 @@ fn collect(form: &crate::upload_post::Form) -> Vec<Entry> {
     for f in &form.files {
         let zip = matches!(f.mime.as_str(), "application/zip" | "application/x-zip" | "application/x-zip-compressed") || f.name.to_lowercase().ends_with(".zip");
         if zip {
-            let Some(mut list) = std::fs::read(&**f.path).ok().and_then(|b| crate::zip::unzip(&b)) else {
+            if !std::fs::read(&**f.path).is_ok_and(|b| from_zip(&b, &f.name, &mut out)) {
                 eprintln!("[backgrounds] Could not read zip {}", f.name);
-                continue;
-            };
-            list.sort_by(|a, b| a.0.cmp(&b.0));
-            for (path, data) in list {
-                if path.starts_with("__MACOSX/") || path.ends_with('/') || data.is_empty() || data.len() as u64 > IMAGE_MAX {
-                    continue;
-                }
-                let file = path.rsplit('/').next().unwrap_or(&path);
-                let Some(mime) = image_mime(file) else { continue };
-                let group = path.rsplit('/').nth(1).map_or_else(|| label(stem(&f.name)), label);
-                out.push(Entry { name: label(stem(file)), data, mime: mime.into(), group });
             }
         } else if f.mime.starts_with("image/") && f.size > 0 && f.size <= IMAGE_MAX {
             let Ok(data) = std::fs::read(&**f.path) else { continue };
@@ -92,6 +104,21 @@ fn collect(form: &crate::upload_post::Form) -> Vec<Entry> {
         }
     }
     out
+}
+
+fn from_zip(bytes: &[u8], zip_name: &str, out: &mut Vec<Entry>) -> bool {
+    let Some(mut list) = crate::zip::unzip(bytes) else { return false };
+    list.sort_by(|a, b| a.0.cmp(&b.0));
+    for (path, data) in list {
+        if path.starts_with("__MACOSX/") || path.ends_with('/') || data.is_empty() || data.len() as u64 > IMAGE_MAX {
+            continue;
+        }
+        let file = path.rsplit('/').next().unwrap_or(&path);
+        let Some(mime) = image_mime(file) else { continue };
+        let group = path.rsplit('/').nth(1).map_or_else(|| label(stem(zip_name)), label);
+        out.push(Entry { name: label(stem(file)), data, mime: mime.into(), group });
+    }
+    true
 }
 
 struct Shrunk {
@@ -149,28 +176,30 @@ fn error(status: StatusCode, code: &str, message: &str) -> Res {
     json(status, &json!({ "error": code, "message": message }))
 }
 
-async fn upload(state: &State, req: Request<Incoming>) -> Res {
+fn allowed(state: &State, req: &Request<Incoming>) -> Result<(TokenPayload, usize), Res> {
     let header = |k: &str| req.headers().get(k).and_then(|v| v.to_str().ok()).map(String::from);
     let (auth, host) = (header("authorization"), header("host").unwrap_or("unknown".into()));
-    let Some(db) = &state.db else { return error(StatusCode::INTERNAL_SERVER_ERROR, "no_database", "No database.") };
-    let checked = (|| {
-        let db = db.lock().unwrap();
-        let p = crate::api::bearer(state, &db, auth.as_deref(), &host)?;
-        crate::api::may(&db, &p, "manage_server")?;
-        let cfg = crate::db::members::server_config(&db).ok().flatten();
-        if let Some(res) = crate::upload_post::refused_for_storage(&db, cfg.as_ref().map_or("active", |c| c.plan_mode), 0).unwrap_or(None) {
-            return Err(res);
-        }
-        let have: i64 = db.query_row("SELECT count(*) FROM browser_backgrounds", [], |r| r.get(0)).unwrap_or(0);
-        Ok((p, MOST.saturating_sub(have as usize)))
-    })();
-    let (p, room) = match checked {
+    let Some(db) = &state.db else { return Err(error(StatusCode::INTERNAL_SERVER_ERROR, "no_database", "No database.")) };
+    let db = db.lock().unwrap();
+    let p = crate::api::bearer(state, &db, auth.as_deref(), &host)?;
+    crate::api::may(&db, &p, "manage_server")?;
+    let cfg = crate::db::members::server_config(&db).ok().flatten();
+    if let Some(res) = crate::upload_post::refused_for_storage(&db, cfg.as_ref().map_or("active", |c| c.plan_mode), 0).unwrap_or(None) {
+        return Err(res);
+    }
+    let have: i64 = db.query_row("SELECT count(*) FROM browser_backgrounds", [], |r| r.get(0)).unwrap_or(0);
+    let room = MOST.saturating_sub(have as usize);
+    if room == 0 {
+        return Err(error(StatusCode::CONFLICT, "too_many", &format!("A server can have {MOST} backgrounds.")));
+    }
+    Ok((p, room))
+}
+
+async fn upload(state: &State, req: Request<Incoming>) -> Res {
+    let (p, room) = match allowed(state, &req) {
         Ok(v) => v,
         Err(res) => return crate::upload_post::unread(req, res),
     };
-    if room == 0 {
-        return crate::upload_post::unread(req, error(StatusCode::CONFLICT, "too_many", &format!("A server can have {MOST} backgrounds.")));
-    }
     let form = match crate::upload_post::read_fields(req, UPLOAD_MAX, &[("file", None), ("files", None)]).await {
         Ok(f) => f,
         Err(res) => return res,
@@ -182,6 +211,10 @@ async fn upload(state: &State, req: Request<Incoming>) -> Res {
     if entries.is_empty() {
         return error(StatusCode::BAD_REQUEST, "no_valid_files", "No pictures found. Backgrounds can be PNG, JPEG, WebP or AVIF, up to 10 MB each.");
     }
+    import(state, &entries, room, &p.server_user_id).await
+}
+
+async fn import(state: &State, entries: &[Entry], room: usize, by: &str) -> Res {
     let mut results = Vec::new();
     for (i, e) in entries.iter().enumerate() {
         if i >= room {
@@ -189,7 +222,7 @@ async fn upload(state: &State, req: Request<Incoming>) -> Res {
             continue;
         }
         let kept = match shrink(state, &e.data, &e.mime.to_lowercase()).await {
-            Ok(s) => keep(state, e, &s, &p.server_user_id),
+            Ok(s) => keep(state, e, &s, by),
             Err(err) => Err(err),
         };
         match kept {
@@ -207,9 +240,74 @@ async fn upload(state: &State, req: Request<Incoming>) -> Res {
     json(if ok { StatusCode::CREATED } else { StatusCode::BAD_REQUEST }, &json!({ "results": results }))
 }
 
+fn packs() -> Res {
+    let list: Vec<Value> = PACKS.iter().map(|p| json!({ "id": p.id, "name": p.name, "model": p.model, "repo": PACKS_REPO, "bytes": p.zips.iter().map(|z| z.2).sum::<usize>() })).collect();
+    json(StatusCode::OK, &json!({ "packs": list }))
+}
+
+async fn fetch_zip(url: &str, sha256: &str, size: usize) -> Result<Vec<u8>, String> {
+    use sha2::{Digest, Sha256};
+    let got = crate::safe_fetch::get(url, "application/zip", crate::safe_fetch::Limit::Refuse(size)).await.map_err(|f| match f {
+        crate::safe_fetch::Failure::Blocked => "blocked".to_string(),
+        crate::safe_fetch::Failure::TooLarge => "too large".to_string(),
+        crate::safe_fetch::Failure::Failed(e) => e,
+    })?;
+    if got.status != 200 {
+        return Err(format!("status {}", got.status));
+    }
+    let hash: String = Sha256::digest(&got.body).iter().map(|b| format!("{b:02x}")).collect();
+    if got.body.len() != size || hash != sha256 {
+        return Err("does not match the pinned sha256".into());
+    }
+    Ok(got.body)
+}
+
+async fn add_pack(state: &State, req: Request<Incoming>, id: &str) -> Res {
+    let (p, room) = match allowed(state, &req) {
+        Ok(v) => v,
+        Err(res) => return crate::upload_post::unread(req, res),
+    };
+    drop(req);
+    let Some(pack) = PACKS.iter().find(|p| p.id == id) else { return error(StatusCode::NOT_FOUND, "no_such_pack", "There's no pack with that id.") };
+    let mut entries = Vec::new();
+    for &(url, sha256, size) in pack.zips {
+        let read = match fetch_zip(url, sha256, size).await {
+            Ok(bytes) => from_zip(&bytes, url.rsplit('/').next().unwrap_or(url), &mut entries),
+            Err(e) => return error(StatusCode::BAD_GATEWAY, "pack_failed", &format!("Could not download {}: {e}", pack.name)),
+        };
+        if !read {
+            return error(StatusCode::BAD_GATEWAY, "pack_failed", &format!("Could not read {}.", pack.name));
+        }
+    }
+    let have: Vec<(String, String)> = {
+        let Some(db) = &state.db else { return error(StatusCode::INTERNAL_SERVER_ERROR, "no_database", "No database.") };
+        let db = db.lock().unwrap();
+        let mut st = match db.prepare("SELECT name, grp FROM browser_backgrounds") {
+            Ok(st) => st,
+            Err(e) => return error(StatusCode::INTERNAL_SERVER_ERROR, "db_error", &e.to_string()),
+        };
+        st.query_map([], |r| Ok((r.get(0)?, r.get(1)?))).map(|rows| rows.flatten().collect()).unwrap_or_default()
+    };
+    entries.retain(|e| !have.iter().any(|(n, g)| *n == e.name && *g == e.group));
+    if entries.is_empty() {
+        return json(StatusCode::OK, &json!({ "results": [] }));
+    }
+    import(state, &entries, room, &p.server_user_id).await
+}
+
 pub(crate) async fn route(state: &State, req: Request<Incoming>, rest: &str) -> Res {
-    if req.method() == Method::POST && rest.trim_end_matches('/').is_empty() {
+    let rest = rest.trim_end_matches('/');
+    if req.method() == Method::POST && rest.is_empty() {
         return upload(state, req).await;
+    }
+    if req.method() == Method::GET && rest == "/packs" {
+        return packs();
+    }
+    if req.method() == Method::POST
+        && let Some(id) = rest.strip_prefix("/packs/")
+    {
+        let id = id.to_string();
+        return add_pack(state, req, &id).await;
     }
     let res = crate::http::cannot(req.method(), &format!("/api/browser/backgrounds{rest}"));
     crate::upload_post::unread(req, res)
@@ -273,6 +371,16 @@ mod tests {
         drop(db);
         drop(state);
         let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn a_pack_zip_reads_as_named_pictures_in_its_folder_group() {
+        let mut out = Vec::new();
+        let zip: &[u8] = &[80, 75, 3, 4, 20, 0, 0, 0, 0, 0, 0, 0, 158, 93, 131, 22, 220, 140, 1, 0, 0, 0, 1, 0, 0, 0, 33, 0, 0, 0, 48, 53, 45, 87, 105, 110, 116, 101, 114, 47, 52, 52, 45, 78, 111, 114, 116, 104, 101, 114, 110, 45, 76, 105, 103, 104, 116, 115, 46, 119, 101, 98, 112, 120, 80, 75, 3, 4, 20, 0, 0, 0, 0, 0, 0, 0, 158, 93, 21, 38, 219, 251, 1, 0, 0, 0, 1, 0, 0, 0, 20, 0, 0, 0, 48, 53, 45, 87, 105, 110, 116, 101, 114, 47, 114, 101, 97, 100, 109, 101, 46, 116, 120, 116, 121, 80, 75, 3, 4, 20, 0, 0, 0, 0, 0, 0, 0, 158, 93, 175, 119, 210, 98, 1, 0, 0, 0, 1, 0, 0, 0, 28, 0, 0, 0, 95, 95, 77, 65, 67, 79, 83, 88, 47, 48, 53, 45, 87, 105, 110, 116, 101, 114, 47, 46, 95, 52, 52, 46, 119, 101, 98, 112, 122, 80, 75, 1, 2, 20, 0, 20, 0, 0, 0, 0, 0, 0, 0, 158, 93, 131, 22, 220, 140, 1, 0, 0, 0, 1, 0, 0, 0, 33, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 128, 1, 0, 0, 0, 0, 48, 53, 45, 87, 105, 110, 116, 101, 114, 47, 52, 52, 45, 78, 111, 114, 116, 104, 101, 114, 110, 45, 76, 105, 103, 104, 116, 115, 46, 119, 101, 98, 112, 80, 75, 1, 2, 20, 0, 20, 0, 0, 0, 0, 0, 0, 0, 158, 93, 21, 38, 219, 251, 1, 0, 0, 0, 1, 0, 0, 0, 20, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 128, 1, 64, 0, 0, 0, 48, 53, 45, 87, 105, 110, 116, 101, 114, 47, 114, 101, 97, 100, 109, 101, 46, 116, 120, 116, 80, 75, 1, 2, 20, 0, 20, 0, 0, 0, 0, 0, 0, 0, 158, 93, 175, 119, 210, 98, 1, 0, 0, 0, 1, 0, 0, 0, 28, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 128, 1, 115, 0, 0, 0, 95, 95, 77, 65, 67, 79, 83, 88, 47, 48, 53, 45, 87, 105, 110, 116, 101, 114, 47, 46, 95, 52, 52, 46, 119, 101, 98, 112, 80, 75, 5, 6, 0, 0, 0, 0, 3, 0, 3, 0, 219, 0, 0, 0, 174, 0, 0, 0, 0, 0];
+        assert!(from_zip(zip, "gryt-city-05-winter.zip", &mut out));
+        assert_eq!(out.iter().map(|e| (e.name.as_str(), e.group.as_str(), e.mime.as_str())).collect::<Vec<_>>(), [("Northern Lights", "Winter", "image/webp")]);
+        assert!(!from_zip(b"not a zip", "x.zip", &mut out));
+        assert!(PACKS.iter().flat_map(|p| p.zips).all(|z| z.0.starts_with(PACKS_REPO) && z.1.len() == 64 && z.2 > 0));
     }
 
     #[test]
