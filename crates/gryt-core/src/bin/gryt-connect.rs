@@ -277,7 +277,7 @@ async fn main() {
             }
             true
         }
-        Event::DiscordPeople | Event::Browser(_) | Event::BrowserError(_) | Event::BrowserRoom(_) | Event::Framing { .. } | Event::PluginMessage { .. } | Event::ApproveAsked { .. } | Event::ApproveDenied => true,
+        Event::DiscordPeople | Event::Browser(_) | Event::BrowserError(_) | Event::BrowserBackgrounds(_) | Event::BrowserRoom(_) | Event::Framing { .. } | Event::PluginMessage { .. } | Event::ApproveAsked { .. } | Event::ApproveDenied => true,
         Event::Members(ms) => {
             println!("members  {}", ms.len());
             for m in ms {

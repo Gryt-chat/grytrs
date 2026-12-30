@@ -23,6 +23,7 @@ pub(crate) static CHAT_VIDEO: AtomicBool = AtomicBool::new(false);
 pub(crate) static EMOJI_VIDEO: AtomicBool = AtomicBool::new(false);
 pub(crate) static VIDEO: AtomicBool = AtomicBool::new(false);
 pub(crate) static PREVIEWS: AtomicBool = AtomicBool::new(false);
+pub(crate) static BACKGROUNDS: AtomicBool = AtomicBool::new(false);
 
 pub(crate) fn worker_clears() -> bool {
     CLEARS.load(Ordering::Relaxed)
@@ -45,6 +46,7 @@ async fn refresh_worker() {
     EMOJI_VIDEO.store(clears && has("emojivideo-v1"), Ordering::Relaxed);
     CHAT_VIDEO.store(clears && has("chatvideo-v1"), Ordering::Relaxed);
     PREVIEWS.store(clears && has("preview-v1"), Ordering::Relaxed);
+    BACKGROUNDS.store(clears && has("background-v1"), Ordering::Relaxed);
 }
 
 pub(crate) fn start() {
