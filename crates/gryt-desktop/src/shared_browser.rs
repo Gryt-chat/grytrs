@@ -312,10 +312,12 @@ pub fn verb(line: &str) -> serde_json::Value {
                 let _ = commands.send(Command::LetIntoBrowser { user: user.to_string(), on: words.get(2) != Some(&"out") });
             }
         }
-        Some(word @ ("open" | "join" | "leave" | "close")) => {
+        Some(word @ ("choose" | "open" | "join" | "agree" | "leave" | "close")) => {
             let Some((b, commands)) = SERVER.lock().unwrap().clone() else { return json!({ "error": "no browser on this server" }) };
             match word {
-                "open" => start(words.get(1) == Some(&"private"), &commands),
+                "choose" => CHOOSING.store(true, std::sync::atomic::Ordering::Relaxed),
+                "open" => start(words.get(1) == Some(&"private")),
+                "agree" => go_on(&commands),
                 "join" => join(&b),
                 "leave" => watch(&b, false),
                 _ => drop(commands.send(Command::CloseBrowser)),
@@ -760,7 +762,10 @@ pub fn changed(st: &mut crate::Shared, b: ChannelBrowser, commands: &Commands) {
     }
     drop(held);
     let mine = st.in_voice.as_deref().is_some_and(|v| b.is_open_in(v));
-    if mine && b.live && JOIN_WHEN_LIVE.swap(false, Ordering::Relaxed) {
+    if mine && b.here.contains(&st.me) && AGREED_TO_OPEN.swap(false, Ordering::Relaxed) {
+        *AGREED.lock().unwrap() = b.opened;
+    }
+    if mine && b.live && JOIN_WHEN_LIVE.swap(false, Ordering::Relaxed) && *AGREED.lock().unwrap() == b.opened {
         watch(&b, true);
     }
     crate::voice_view::make_room(st, mine && b.here.contains(&st.me));
@@ -774,12 +779,75 @@ pub fn changed(st: &mut crate::Shared, b: ChannelBrowser, commands: &Commands) {
     }
 }
 
+// What someone is about to do when they're warned, and the opening they last said yes to.
+#[derive(Clone, Copy, PartialEq)]
+enum Ask {
+    Open { private: bool },
+    Join { opened: i64 },
+}
+
+static ASKING: Mutex<Option<Ask>> = Mutex::new(None);
+static AGREED: Mutex<i64> = Mutex::new(0);
+static AGREED_TO_OPEN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+fn go_on(commands: &Commands) {
+    use std::sync::atomic::Ordering;
+    let Some(ask) = ASKING.lock().unwrap().take() else { return };
+    match ask {
+        Ask::Open { private } => {
+            AGREED_TO_OPEN.store(true, Ordering::Relaxed);
+            JOIN_WHEN_LIVE.store(true, Ordering::Relaxed);
+            let _ = commands.send(Command::OpenBrowser { private });
+        }
+        Ask::Join { opened } => {
+            *AGREED.lock().unwrap() = opened;
+            let b = SERVER.lock().unwrap().as_ref().map(|(b, _)| b.clone());
+            if let Some(b) = b {
+                join(&b);
+            }
+        }
+    }
+}
+
+pub fn warning(view: &crate::Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
+    use crate::theme as t;
+    use gryt_core::channel_browser as cb;
+    let ask = (*ASKING.lock().unwrap())?;
+    let b = &view.browser;
+    let stands = match ask {
+        Ask::Open { .. } => view.in_voice.is_some(),
+        Ask::Join { opened } => b.opened == opened && b.may_join(&view.me) && view.in_voice.as_deref().is_some_and(|v| b.is_open_in(v)),
+    };
+    if !stands {
+        *ASKING.lock().unwrap() = None;
+        return None;
+    }
+    let yes = cx.listener(|this, _, _, cx| {
+        go_on(&this.call_server().1);
+        cx.notify();
+    });
+    let no = cx.listener(|_, _, _, cx| {
+        *ASKING.lock().unwrap() = None;
+        cx.notify();
+    });
+    let mut c = crate::confirm_dialog::Confirm::new("browser-warning", tr(cb::WARNING_TITLE), tr(cb::WARNING_GO_ON), Box::new(yes), Box::new(no));
+    c.tone = crate::ui::Tone::Primary;
+    c.cancel_label = tr(cb::WARNING_LEAVE).into();
+    c.width = 440.0;
+    c.description = Some(div().flex().flex_col().gap_3().text_color(t::rgb(t::TEXT)).children(cb::WARNING.map(|w| div().child(tr(w)))).into_any_element());
+    Some(crate::confirm_dialog::confirm(c))
+}
+
 fn watch(b: &ChannelBrowser, on: bool) {
     crate::share_ui::set_watched(&b.host, TRACK, on);
     crate::voice_view::focus_browser(on);
 }
 
 fn join(b: &ChannelBrowser) {
+    if *AGREED.lock().unwrap() != b.opened {
+        *ASKING.lock().unwrap() = Some(Ask::Join { opened: b.opened });
+        return;
+    }
     if b.live {
         watch(b, true);
     } else {
@@ -789,10 +857,9 @@ fn join(b: &ChannelBrowser) {
 
 static CHOOSING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
-fn start(private: bool, commands: &Commands) {
+fn start(private: bool) {
     CHOOSING.store(false, std::sync::atomic::Ordering::Relaxed);
-    JOIN_WHEN_LIVE.store(true, std::sync::atomic::Ordering::Relaxed);
-    let _ = commands.send(Command::OpenBrowser { private });
+    *ASKING.lock().unwrap() = Some(Ask::Open { private });
 }
 
 pub fn dialog(view: &crate::Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
@@ -809,6 +876,7 @@ pub fn dialog(view: &crate::Shared, cx: &mut Context<Client>) -> Option<AnyEleme
             .aria_label(title)
             .flex()
             .flex_1()
+            .min_w(px(0.0))
             .flex_col()
             .gap_2()
             .p_4()
@@ -819,8 +887,8 @@ pub fn dialog(view: &crate::Shared, cx: &mut Context<Client>) -> Option<AnyEleme
             .child(icons::icon(icon, 24.0, t::TEXT))
             .child(div().text_size(px(16.0)).font_weight(gpui::FontWeight::BOLD).child(title))
             .children(facts.map(|f| div().text_size(px(t::TEXT_SM)).text_color(t::rgb(t::MUTED)).child(f)))
-            .on_click(cx.listener(move |this, _, _, cx| {
-                start(private, &this.call_server().1);
+            .on_click(cx.listener(move |_, _, _, cx| {
+                start(private);
                 cx.notify();
             }))
     };
@@ -860,12 +928,12 @@ pub fn dialog(view: &crate::Shared, cx: &mut Context<Client>) -> Option<AnyEleme
 
 const PRIVATE: [&str; 3] = [
     "Your own tabs and sign-ins, saved on this server. Whoever runs the server can get to them.",
-    "Only you can use it, unless you let others.",
-    "Everyone in the channel can see the page.",
+    "Only you can use it until you let someone in.",
+    "People in the channel can join and watch.",
 ];
 const PUBLIC: [&str; 3] = [
-    "Starts empty. Everyone in the channel can use it.",
-    "If someone signs in to a site, everyone here can use that account until the browser closes.",
+    "Starts empty. Everyone who joins can use it.",
+    "If someone signs in to a site, everyone in the browser can use that account until it closes.",
     "Everything in it is deleted when everyone leaves.",
 ];
 
