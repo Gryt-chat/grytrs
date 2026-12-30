@@ -30,7 +30,7 @@ extension ThreadSummary {
     var takesReplies: Bool { status != "closed" && locked != true }
 }
 
-func repliesLabel(_ n: Int) -> String { "\(n) \(n == 1 ? "reply" : "replies")" }
+func repliesLabel(_ n: Int) -> String { trn(n, "{count} reply", "{count} replies") }
 
 extension ServerConnection {
     // The loaded messages in the chain with the first of these that's still here.
@@ -50,7 +50,7 @@ extension ServerConnection {
 
     // Its own thread, or else the chain it's in when there's more in it.
     func threadItem(_ m: Message) -> (label: String, run: () -> Void)? {
-        if let t = threads[m.messageId] { return (t.replies > 0 ? trf("Open thread ({replies})", ["replies": t.replies]) : tr("Open thread"), { self.openThread(t) }) }
+        if let t = threads[m.messageId] { return (t.replies > 0 ? trf("Open thread ({count})", ["count": t.replies]) : tr("Open thread"), { self.openThread(t) }) }
         guard chain == nil else { return nil }
         let ids = inChain([m.messageId], m.conversationId).map(\.messageId)
         return ids.count > 1 ? (tr("View thread"), { self.chain = ReplyChain(conversationId: m.conversationId, ids: ids) }) : nil
@@ -134,7 +134,7 @@ struct RepliesLine: View {
         }
         .buttonStyle(PressScale())
         .padding(.top, 8)
-        .accessibilityLabel("\(repliesLabel(thread.replies))\(mentions > 0 ? ", \(mentions) naming you" : unread > 0 ? ", \(unread) new" : ""). Open thread")
+        .accessibilityLabel([repliesLabel(thread.replies), mentions > 0 ? trf("{count} naming you", ["count": mentions]) : unread > 0 ? trf("{count} new", ["count": unread]) : nil].compactMap { $0 }.joined(separator: ", ") + ". " + tr("Open thread"))
     }
 }
 
@@ -148,7 +148,7 @@ struct UnreadPill: View {
             let capped = shown > 9 ? "9+" : "\(shown)"
             Text(mentions > 0 ? "@\(capped)" : capped).font(Theme.font(12, 700)).foregroundStyle(Theme.onAccent).lineLimit(1)
                 .padding(.horizontal, 6).frame(minWidth: 20, minHeight: 20).background(Theme.accent, in: Capsule())
-                .accessibilityLabel(mentions > 0 ? (mentions == 1 ? "1 mention" : "\(mentions) mentions") : "\(count) unread")
+                .accessibilityLabel(mentions > 0 ? trn(mentions, "{count} mention", "{count} mentions") : trf("{count} unread", ["count": count]))
         }
     }
 }
@@ -279,7 +279,7 @@ struct ThreadScreen: View {
 
     private func offer(_ m: Message) -> some View {
         HStack(spacing: 12) {
-            Text(m.nickname.flatMap { $0.isEmpty ? nil : "Did \($0)’s reply answer it?" } ?? tr("Did the last reply answer it?"))
+            Text(m.nickname.flatMap { $0.isEmpty ? nil : trf("Did {name}’s reply answer it?", ["name": $0]) } ?? tr("Did the last reply answer it?"))
                 .font(Theme.font(14)).lineSpacing(3).foregroundStyle(Theme.text).lineLimit(2).frame(maxWidth: .infinity, alignment: .leading)
             GrytButton(title: tr("Mark solved"), size: .small, icon: .checkBold) { connection.setThreadStatus("solved", answer: m.messageId) }
         }
@@ -303,9 +303,9 @@ struct ThreadScreen: View {
                     .background(Theme.surfaceRaised, in: RoundedRectangle(cornerRadius: 10))
                 VStack(alignment: .leading, spacing: 0) {
                     EmojiText(open.summary.title ?? tr("Thread"), size: 17).font(Theme.font(17, 700)).foregroundStyle(Theme.text).lineLimit(1)
-                    (Text(chained ? repliesLabel(open.summary.replies) : "Thread in #\(channel?.name ?? "")")
-                        + (open.summary.status == "solved" ? Text(tr(" · Solved")).foregroundColor(Theme.success).fontWeight(.semibold) : Text(""))
-                        + Text(open.summary.takesReplies ? "" : tr(" · Closed")))
+                    (Text(chained ? repliesLabel(open.summary.replies) : trf("Thread in #{channel}", ["channel": channel?.name ?? ""]))
+                        + (open.summary.status == "solved" ? Text(" · \(tr("Solved"))").foregroundColor(Theme.success).fontWeight(.semibold) : Text(""))
+                        + Text(open.summary.takesReplies ? "" : " · \(tr("Closed"))"))
                         .font(Theme.font(12)).foregroundStyle(Theme.muted).lineLimit(1)
                 }
                 Spacer(minLength: 0)

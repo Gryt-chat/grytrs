@@ -258,7 +258,7 @@ private fun MessageList(shell: Shell, connection: ServerConnection, conversation
         val fresh = connection.newBelow[conversation] ?: 0
         if (detached || far || fresh > 0) Row(
             Modifier.align(Alignment.BottomCenter).padding(bottom = below + space(2)).shadow(12.dp, CircleShape).clip(CircleShape).background(c.surfaceRaised).border(1.dp, c.border, CircleShape)
-                .semantics(mergeDescendants = true) { contentDescription = if (fresh > 0) trf("{fresh} new. Jump to latest", "fresh" to fresh) else tr("Jump to latest") }
+                .semantics(mergeDescendants = true) { contentDescription = if (fresh > 0) trf("{count} new. Jump to latest", "count" to fresh) else tr("Jump to latest") }
                 .clickable(role = Role.Button) { connection.toPresent(conversation); scope.launch { list.scrollToItem(0) } }
                 .height(40.dp).padding(horizontal = 16.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -326,7 +326,7 @@ fun MessageRow(
             if (message.cards.isNotEmpty()) WebhookCards(shell, connection, message)
             if (message.links.isNotEmpty()) Box(Modifier.onHold(message.id) { onHold(top) }) { LinkCards(shell, connection, message, mine) }
             thread?.let { RepliesLine(shell, connection, it) }
-            if (pinned || message.edited) Txt(listOfNotNull("pinned".takeIf { pinned }, "edited".takeIf { message.edited }).joinToString(" · "), c.muted, 12.sp, Modifier.onPill())
+            if (pinned || message.edited) Txt(listOfNotNull(tr("pinned").takeIf { pinned }, tr("edited").takeIf { message.edited }).joinToString(" · "), c.muted, 12.sp, Modifier.onPill())
             if (message.reactions.isNotEmpty()) ReactionChips(shell, connection, message)
         }
         if (face && right) avatar()
@@ -399,14 +399,14 @@ fun Composer(shell: Shell, connection: ServerConnection, channel: Channel, besid
     val photos = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(MAX_ATTACHMENTS)) { take(it, true) }
     val files = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { take(it, false) }
     val add = {
-        if (room <= 0 || uploading) shell.show(if (uploading) tr("Still sending the last files") else trf("You can send up to {max_attachments} files at once", "max_attachments" to MAX_ATTACHMENTS))
+        if (room <= 0 || uploading) shell.show(if (uploading) tr("Still sending the last files") else trf("You can send up to {count} files at once", "count" to MAX_ATTACHMENTS))
         else shell.sheet = Sheet(tr("Add a picture or a file"), null, listOf(
             SheetOption(tr("Camera")) { problem = null; allowCamera.launch(android.Manifest.permission.CAMERA) },
             SheetOption(tr("Photos")) { problem = null; photos.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo)) },
             SheetOption(tr("Files")) { problem = null; files.launch(arrayOf("*/*")) },
         ) + listOfNotNull(SheetOption(tr("Poll")) { problem = null; shell.whenTermsAgreed { connection.polling = true } }.takeIf { key == channel.id && connection.pollRoles != null && connection.may(channel.id, "send_messages") }))
     }
-    val label = if (editing != null) tr("Edit your message") else if (key != channel.id) tr("Reply in thread") else "Message #${shortChannelName(channel.name.replace(Regex(":\\w+:\\s*"), ""))}"
+    val label = if (editing != null) tr("Edit your message") else if (key != channel.id) tr("Reply in thread") else trf("Message #{channel}", "channel" to shortChannelName(channel.name.replace(Regex(":\\w+:\\s*"), "")))
     val send = {
         stopTyping()
         val body = text.trim()
@@ -496,11 +496,11 @@ fun TermsPrompt(shell: Shell) {
     LaunchedEffect(Unit) { keyboard?.hide() }
     val link = TextLinkStyles(SpanStyle(color = c.accentText, textDecoration = TextDecoration.Underline))
     val agree = buildAnnotatedString {
-        append(tr("Please agree to the "))
-        withLink(LinkAnnotation.Url(TERMS_URL, link)) { append(tr("Terms of Use")) }
-        append(" and the ")
-        withLink(LinkAnnotation.Url(GUIDELINES_URL, link)) { append(tr("Community Guidelines")) }
-        append(".")
+        for (part in tr("Please agree to the {terms} and the {guidelines}.").split(Regex("(?=\\{)|(?<=\\})"))) when (part) {
+            "{terms}" -> withLink(LinkAnnotation.Url(TERMS_URL, link)) { append(tr("Terms of Use")) }
+            "{guidelines}" -> withLink(LinkAnnotation.Url(GUIDELINES_URL, link)) { append(tr("Community Guidelines")) }
+            else -> append(part)
+        }
     }
     val body = TextStyle(color = c.muted, fontSize = 15.sp, lineHeight = 21.sp, fontFamily = Atkinson, lineHeightStyle = UNTRIMMED)
     BottomSheet({ shell.declineTerms() }) {

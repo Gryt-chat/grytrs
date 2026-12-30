@@ -88,7 +88,7 @@ private struct ServerHeader: View {
                             Text(line.text).font(Theme.font(13, 500)).foregroundStyle(ink ?? line.colour).lineLimit(1)
                         }
                     } else if online > 0 {
-                        Text(trf("{online} online", ["online": online])).font(Theme.font(13)).foregroundStyle(ink ?? Theme.muted).lineLimit(1)
+                        Text(trf("{count} online", ["count": online])).font(Theme.font(13)).foregroundStyle(ink ?? Theme.muted).lineLimit(1)
                     }
                 }
                 .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
@@ -269,7 +269,7 @@ private struct FolderRow: View {
             if connection.managesChannels { Button(tr("Create channel in this folder")) { shell.channelEditing = ChannelEditing(folder: row.id) } }
             MoveButtons(connection: connection, row: row)
         }
-        .accessibilityLabel("\(row.label ?? tr("Folder")), folder").accessibilityValue(closed ? tr("Closed") : tr("Open"))
+        .accessibilityLabel(trf("{name}, folder", ["name": row.label ?? tr("Folder")])).accessibilityValue(closed ? tr("Closed") : tr("Open"))
     }
 }
 

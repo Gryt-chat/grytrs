@@ -28,6 +28,7 @@ import androidx.compose.runtime.setValue
 import chat.gryt.core.DeviceStorage
 import chat.gryt.core.GrytSession
 import chat.gryt.core.Lang
+import chat.gryt.core.trf
 import com.google.firebase.messaging.FirebaseMessaging
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -803,7 +804,7 @@ class ServerConnection(val server: JoinedServer, private val scope: CoroutineSco
             ringing = null
             onRingEnded(it.conversationId, null)
         }
-        if (status != ConnectionStatus.Ready || gaveUp) status = ConnectionStatus.Error(null, UNREACHABLE)
+        if (status != ConnectionStatus.Ready || gaveUp) status = ConnectionStatus.Error(null, tr(UNREACHABLE))
     }
 
     private fun apply(event: JSONObject) {
@@ -1194,6 +1195,11 @@ fun JSONObject.text(key: String): String? = if (isNull(key)) null else optString
 
 private fun JSONObject?.counts(): Map<String, Int> = this?.keys()?.asSequence()?.associateWith { optInt(it) }.orEmpty()
 
+fun setLanguage(context: Context, code: String = context.getSharedPreferences("gryt", Context.MODE_PRIVATE).getString("gryt.language", null) ?: "system") {
+    val phone = android.content.res.Resources.getSystem().configuration.locales
+    Lang.set(code, List(phone.size()) { phone[it] }, context.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0)
+}
+
 enum class Tab { Server, Messages, Notifications, You }
 
 data class OwnDevice(val id: String, val name: String?, val thisDevice: Boolean)
@@ -1377,10 +1383,7 @@ class Shell(private val context: Context, intent: Intent, internal val scope: Co
     }
 
     // Android puts its own default locale back when the phone's settings change, so every start of the screen says it again.
-    fun speak(code: String = language) {
-        val phone = android.content.res.Resources.getSystem().configuration.locales
-        Lang.set(code, List(phone.size()) { phone[it] }, debuggable)
-    }
+    fun speak(code: String = language) = setLanguage(context, code)
 
     fun pickAppearance(value: String) {
         appearance = value
@@ -2031,7 +2034,7 @@ class Shell(private val context: Context, intent: Intent, internal val scope: Co
         }
         approving = true
         val session = pairing
-        askOwner("Link ${link?.device ?: "this device"}") { ok ->
+        askOwner(link?.device?.let { trf("Link {device}", "device" to it) } ?: tr("Link this device")) { ok ->
             if (session !== pairing || link?.phase != "confirming") return@askOwner
             approving = false
             if (!ok) return@askOwner show(tr("Not linked yet"), tr("Unlock to approve it, or tap They don't match."))

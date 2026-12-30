@@ -95,7 +95,7 @@ fun TwitchCard(shell: Shell, url: String, channel: TwitchChannel, player: LinkPl
 private fun Screen(shell: Shell, channel: TwitchChannel) = Box(Modifier.fillMaxWidth().aspectRatio(16f / 9).background(colors.surfaceHover)) {
     shell.image(channel.thumb)?.let { Image(it, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop) }
     Row(Modifier.padding(space(2)), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        Pill("LIVE", LIVE)
+        Pill(tr("LIVE"), LIVE)
         channel.watching?.let { Pill(it, SHADE) }
     }
     Box(Modifier.align(Alignment.Center).size(48.dp).background(SHADE, CircleShape), contentAlignment = Alignment.Center) { IconView(Icon.PlayFill, 22.dp, Color.White) }
@@ -153,7 +153,7 @@ private fun Named(channel: TwitchChannel) = Row(horizontalArrangement = Arrangem
 @Composable
 private fun TwitchLoading() {
     val c = colors
-    val sweep by rememberInfiniteTransition(label = tr("twitch")).animateFloat(-1f, 1f, infiniteRepeatable(tween(1600, easing = LinearEasing)), label = tr("sweep"))
+    val sweep by rememberInfiniteTransition(label = "twitch").animateFloat(-1f, 1f, infiniteRepeatable(tween(1600, easing = LinearEasing)), label = "sweep")
     val bar = @Composable { width: Float, height: Dp -> Box(Modifier.fillMaxWidth(width).height(height).background(c.surfaceHover, RoundedCornerShape(8.dp))) }
     Column(
         Modifier.cardFrame().drawWithContent {

@@ -33,7 +33,6 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import chat.gryt.core.tr
 
 // TS TypingLine: grows in over 160ms, three dots breathing on a 1240ms cycle.
 @Composable
@@ -47,10 +46,10 @@ fun TypingLine(label: String?) {
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(space(2)),
         ) {
-            val breath = rememberInfiniteTransition(label = tr("typing"))
+            val breath = rememberInfiniteTransition(label = "typing")
             Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
                 repeat(3) { i ->
-                    val a by breath.animateFloat(0.3f, 0.3f, infiniteRepeatable(keyframes { durationMillis = 1240; 0.3f at i * 160; 1f at i * 160 + 380; 0.3f at i * 160 + 760 }), label = tr("dot"))
+                    val a by breath.animateFloat(0.3f, 0.3f, infiniteRepeatable(keyframes { durationMillis = 1240; 0.3f at i * 160; 1f at i * 160 + 380; 0.3f at i * 160 + 760 }), label = "dot")
                     Box(Modifier.size(4.dp).graphicsLayer { alpha = a }.clip(CircleShape).background(c.muted))
                 }
             }

@@ -139,7 +139,7 @@ private struct LinkCardView: View {
                 }
                 .contentShape(Rectangle())
                 .onTapGesture(perform: play)
-                .accessibilityElement(children: .ignore).accessibilityLabel("Play \(card.title ?? card.site)").accessibilityAddTraits(.isButton)
+                .accessibilityElement(children: .ignore).accessibilityLabel(trf("Play {name}", ["name": card.title ?? card.site])).accessibilityAddTraits(.isButton)
             }
         }
         .frame(maxWidth: .infinity)
@@ -292,7 +292,7 @@ private struct LinkPending: View {
         .background(Theme.surface)
         .clipShape(RoundedRectangle(cornerRadius: Theme.radiusMd))
         .overlay(RoundedRectangle(cornerRadius: Theme.radiusMd).strokeBorder(Theme.border))
-        .accessibilityLabel("Loading preview for \(hostname(url))")
+        .accessibilityLabel(trf("Loading preview for {site}", ["site": hostname(url)]))
     }
 }
 

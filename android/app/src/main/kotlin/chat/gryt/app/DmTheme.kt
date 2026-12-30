@@ -71,6 +71,7 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import chat.gryt.core.tr
+import chat.gryt.core.trf
 import kotlin.math.max
 import kotlin.math.roundToInt
 import org.json.JSONArray
@@ -220,7 +221,7 @@ fun DmThemeRow(theme: DmTheme?, onClick: () -> Unit) {
     val c = colors
     val name = theme?.name ?: tr("Default")
     Row(
-        Modifier.fillMaxWidth().semantics { contentDescription = "Theme, $name" }.clickable(role = Role.Button, onClick = onClick).padding(vertical = 8.dp),
+        Modifier.fillMaxWidth().semantics { contentDescription = trf("Theme, {name}", "name" to name) }.clickable(role = Role.Button, onClick = onClick).padding(vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         IconView(Icon.PaletteFill, 18.dp, c.muted)
@@ -238,7 +239,7 @@ fun DmThemeSheet(shell: Shell) {
         BackHandler(shell.making != null) { shell.stopMaking() }
         if (shell.making != null) ThemeMaker(shell, Modifier.weight(1f)) else LazyColumn(Modifier.weight(1f).padding(horizontal = 16.dp), shell.dmDraft?.list ?: rememberLazyListState(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             item { Txt(tr("Theme"), c.text, 20.sp, weight = FontWeight.W700) }
-            val own = listOfNotNull(null to tr("Default"), picked?.takeIf { it.name == "Custom" }?.let { it to it.name })
+            val own = listOfNotNull(null to tr("Default"), picked?.takeIf { it.name == "Custom" }?.let { it to tr("Custom") })
             shell.dmThemes.forEachIndexed { at, section ->
                 item {
                     Column(Modifier.padding(top = 6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {

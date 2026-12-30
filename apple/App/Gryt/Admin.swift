@@ -83,7 +83,7 @@ struct ServerSettingsScreen: View {
             AdminRow(icon: SettingsFormScreen.icons[form.value] ?? .gearSixFill, label: form.label, hint: form.hint) { shell.settingsPath.append(.form(form.value)) }
         }
         ForEach(tabs, id: \.0) { label, tab, value in
-            AdminRow(icon: tab.icon, label: label, hint: tab.hint) { shell.settingsPath.append(tab.page) }.tourTarget("server-settings-\(value)")
+            AdminRow(icon: tab.icon, label: label, hint: tr(tab.hint)) { shell.settingsPath.append(tab.page) }.tourTarget("server-settings-\(value)")
         }
         if connection.rights?.owner == true {
             Button(tr("Show me around")) { (shell.tourAsks, shell.touring) = (false, .owner) }

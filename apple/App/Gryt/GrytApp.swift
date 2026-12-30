@@ -51,7 +51,7 @@ struct ShellView: View {
                 guard let due = shell.tourDue, (try? await Task.sleep(for: .seconds(1.5))) != nil, shell.tourDue == due else { return }
                 (shell.tourAsks, shell.touring) = (true, due)
             }
-            .alert("Notifications from \(shell.pushAsking?.name ?? "")?", isPresented: Binding(get: { shell.pushAsking != nil }, set: { _ in }), presenting: shell.pushAsking) { server in
+            .alert(trf("Notifications from {server}?", ["server": shell.pushAsking?.name ?? ""]), isPresented: Binding(get: { shell.pushAsking != nil }, set: { _ in }), presenting: shell.pushAsking) { server in
                 Button(tr("Not now"), role: .cancel) { shell.answerPush(server.host, false) }
                 Button(tr("Turn on")) { shell.answerPush(server.host, true) }
             } message: { _ in
@@ -153,10 +153,10 @@ struct TabBar: View {
                     .offset(x: 6 + index * slot)
                 HStack(spacing: 0) {
                     slotButton(.server, tr("Server")) { icon(.server, .houseLine, .houseLineFill) }
-                    slotButton(.messages, waiting > 0 ? trf("Messages, {waiting} unread", ["waiting": waiting]) : tr("Messages")) {
+                    slotButton(.messages, waiting > 0 ? trf("Messages, {count} unread", ["count": waiting]) : tr("Messages")) {
                         icon(.messages, .chatTeardropText, .chatTeardropTextFill).overlay(alignment: .topTrailing) { TabCount(count: waiting) }
                     }
-                    slotButton(.notices, shell.inbox.unseen > 0 ? trf("Notifications, {unseen} new", ["unseen": shell.inbox.unseen]) : tr("Notifications")) {
+                    slotButton(.notices, shell.inbox.unseen > 0 ? trf("Notifications, {count} new", ["count": shell.inbox.unseen]) : tr("Notifications")) {
                         icon(.notices, .bell, .bellFill).overlay(alignment: .topTrailing) { TabCount(count: shell.inbox.unseen) }
                     }
                     slotButton(.you, tr("You")) {

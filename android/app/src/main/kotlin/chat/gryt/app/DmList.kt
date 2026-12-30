@@ -59,6 +59,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import chat.gryt.core.tr
 import chat.gryt.core.trf
+import chat.gryt.core.trn
 import java.time.Duration
 import java.time.Instant
 import kotlinx.coroutines.delay
@@ -220,11 +221,11 @@ fun ChatRow(shell: Shell, entry: DmEntry, server: Boolean, pinned: Boolean, modi
     val conversation = entry.conversation
     val muted = shell.muted(entry)
     val unread = !muted && shell.unread(entry)
-    val line = conversation.preview?.replace(MENTION, "$1") ?: if (conversation.kind == "group") "${conversation.members.size + 1} people" else ""
+    val line = conversation.preview?.replace(MENTION, "$1") ?: if (conversation.kind == "group") trn(conversation.members.size + 1, "{count} person", "{count} people") else ""
     val ago = shortAgo(conversation.lastMessageAt)
     val bounds = remember { arrayOf(Rect.Zero) }
     val presence = if (conversation.kind == "group") null else entry.connection.member(conversation.other?.id)?.presence
-    val said = listOfNotNull(conversation.title, if (unread) "unread" else null, presence?.let { STATUS_LABEL[it] }?.let(::tr), line, ago).filter { it.isNotEmpty() }.joinToString(", ")
+    val said = listOfNotNull(conversation.title, if (unread) tr("unread") else null, presence?.let { STATUS_LABEL[it] }?.let(::tr), line, ago).filter { it.isNotEmpty() }.joinToString(", ")
     ListLine(
         modifier.fillMaxWidth().onGloballyPositioned { bounds[0] = it.boundsInRoot() }
             .then(if (hold != null) Modifier.onHold(entry.key) { hold(bounds[0]) } else Modifier)
@@ -286,7 +287,7 @@ fun PersonRow(shell: Shell, person: PersonPick, picked: Boolean? = null, onClick
     val c = colors
     Row(
         Modifier.fillMaxWidth().clickable(role = if (picked == null) Role.Button else Role.Checkbox, onClick = onClick)
-            .semantics(mergeDescendants = true) { contentDescription = "${person.name} on ${shell.serverName(person.host)}${if (picked == true) tr(", picked") else ""}" }
+            .semantics(mergeDescendants = true) { contentDescription = trf("{name} on {server}", "name" to person.name, "server" to shell.serverName(person.host)) + if (picked == true) ", " + tr("picked") else "" }
             .padding(horizontal = space(4), vertical = 9.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp),
     ) {

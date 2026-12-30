@@ -52,6 +52,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import chat.gryt.core.tr
+import chat.gryt.core.trn
 
 private val BUBBLE = PathParser().parsePathString(Icon.ChatTeardropText.path).toPath()
 private val PIN = PathParser().parsePathString(Icon.PushPinFill.path).toPath()
@@ -151,13 +152,13 @@ fun messageActions(shell: Shell, context: Context, connection: ServerConnection,
             context.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText(tr("Message"), m.text))
         }.takeIf { m.text.isNotEmpty() },
         pictures.singleOrNull()?.let { Action(tr("Copy image"), Icon.ImageFill) { shell.copyPicture(context, it) } },
-        Action(if (pictures.size == 1) tr("Save image") else "Save ${pictures.size} images", Icon.DownloadSimpleFill) { shell.savePictures(context, pictures) }.takeIf { pictures.isNotEmpty() },
+        Action(if (pictures.size == 1) tr("Save image") else trn(pictures.size, "Save {count} image", "Save {count} images"), Icon.DownloadSimpleFill) { shell.savePictures(context, pictures) }.takeIf { pictures.isNotEmpty() },
         Action(if (pinned) tr("Unpin") else tr("Pin"), if (pinned) Icon.PushPinSlashFill else Icon.PushPin) { connection.pin(conversation, m.id, !pinned) }.takeIf { ours && if (channel) may("manage_messages") else !mls },
         Action(tr("Edit"), Icon.PencilSimpleFill) { connection.replying.remove(key); connection.editing[key] = m }.takeIf { ours && mine && m.text.isNotBlank() && !m.sealed && may("edit_own_messages") },
         reportOf(connection, m)?.let { Action(tr("Report"), Icon.FlagFill, danger = true, it) },
         Action(tr("Delete"), Icon.TrashSimpleFill, danger = true) {
             if (replies == 0) delete()
-            else ask(Sheet(tr("Delete message?"), "This deletes the message and the ${repliesLabel(replies)} in its thread. You can’t undo it.", listOf(SheetOption(tr("Delete"), destructive = true, run = delete))))
+            else ask(Sheet(tr("Delete message?"), trn(replies, "This deletes the message and the {count} reply in its thread. You can’t undo it.", "This deletes the message and the {count} replies in its thread. You can’t undo it."), listOf(SheetOption(tr("Delete"), destructive = true, run = delete))))
         }.takeIf { !root && ours && mine && may("delete_own_messages") },
     )
 }
