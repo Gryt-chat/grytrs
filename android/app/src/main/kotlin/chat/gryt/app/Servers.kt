@@ -1713,6 +1713,7 @@ class Shell(private val context: Context, intent: Intent, internal val scope: Co
     var settingsOpen by mutableStateOf(false)
     var settingsPage by mutableStateOf<AdminPage?>(null)
     var settingsForm by mutableStateOf<String?>(null)
+    var channelSettings by mutableStateOf<String?>(null)
     var moderating by mutableStateOf<Moderating?>(null)
     private var sheetMember: Member? = null
     private var you = GrytSession(storage = storage)

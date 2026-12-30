@@ -20,6 +20,7 @@ struct ChannelEditor: View {
     @State private var kind = "chat"
     @State private var deleting = false
     @State private var tried = false
+    @State private var more = false
     @FocusState private var naming: Bool
 
     var body: some View {
@@ -66,7 +67,8 @@ struct ChannelEditor: View {
                         if let hint = connection.kinds.first(where: { $0.id == kind })?.hint { Text(hint).font(Theme.font(13)).foregroundStyle(Theme.muted) }
                     }
                     field("Description") { TextField("", text: $about, axis: .vertical).lineLimit(1 ... 5).accessibilityLabel("Description") }
-                    if editing.channel != nil {
+                    if let channel = editing.channel {
+                        AdminRow(icon: channel.type == "voice" ? .speakerHighFill : .bellFill, label: channel.type == "voice" ? "Voice and notifications" : "Notifications", hint: "Saved as you change them") { more = true }
                         Button { deleting = true } label: {
                             Text("Delete channel").font(Theme.font(16, 600)).foregroundStyle(Theme.dangerText).frame(maxWidth: .infinity, minHeight: 48).contentShape(Rectangle())
                         }
@@ -78,6 +80,7 @@ struct ChannelEditor: View {
             .scrollDismissesKeyboard(.interactively)
         }
         .sheetLook([.large])
+        .sheet(isPresented: $more) { if let id = editing.channel?.id { SettingsFormScreen(connection: connection, value: "channel:\(id)").sheetLook([.large]) } }
         .modifier(DeleteChannel(connection: connection, channel: Binding { deleting ? editing.channel : nil } set: { if $0 == nil { deleting = false } }) { dismiss() })
         .onAppear {
             if let c = editing.channel { (name, about, kind) = (c.name, c.description ?? "", c.type ?? "chat") } else { naming = true }
