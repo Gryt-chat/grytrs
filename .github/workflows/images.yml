@@ -51,6 +51,7 @@ jobs:
     if: github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     outputs:
+      images: ${{ steps.version.outputs.images }}
       version: ${{ steps.version.outputs.version }}
       sha: ${{ steps.version.outputs.sha }}
     steps:
@@ -89,6 +90,8 @@ jobs:
           fi
           echo "::notice::Releasing $IMAGE $version"
           {
+            # The server comes with and without the browser, always at the same version.
+            [[ "$IMAGE" == server ]] && echo 'images=["server", "server-browser"]' || echo "images=[\"$IMAGE\"]"
             echo "version=$version"
             echo "sha=$(git rev-parse HEAD)"
           } >> "$GITHUB_OUTPUT"
@@ -100,7 +103,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        image: ${{ fromJSON(github.event_name == 'workflow_dispatch' && format('["{0}"]', inputs.image) || '["server", "image-worker", "sfu", "reports", "push"]') }}
+        image: ${{ fromJSON(needs.prepare.outputs.images || '["server", "server-browser", "image-worker", "sfu", "reports", "push"]') }}
         arch: [amd64, arm64]
         include:
           - arch: amd64
@@ -143,9 +146,11 @@ jobs:
           else
             output="type=cacheonly"
           fi
+          target=()
+          [[ "$IMAGE" != server-browser ]] || target=(--target with-browser)
           docker buildx build \
             --platform "linux/$ARCH" \
-            -f "crates/gryt-$IMAGE/Dockerfile" \
+            -f "crates/gryt-${IMAGE%-browser}/Dockerfile" "${target[@]}" \
             --build-arg VERSION="$version" \
             --build-arg IMAGE_WORKER_VERSION="$version" \
             --label org.opencontainers.image.source="https://github.com/$GITHUB_REPOSITORY" \
@@ -163,14 +168,18 @@ jobs:
       - if: env.PUSH == 'true'
         uses: actions/upload-artifact@v4
         with:
-          name: digest-${{ matrix.image }}-${{ matrix.arch }}
+          name: digest-${{ matrix.arch }}-${{ matrix.image }}
           path: ${{ runner.temp }}/digests/${{ matrix.arch }}
           if-no-files-found: error
 
   publish:
-    name: Publish ${{ inputs.image }}
+    name: Publish ${{ matrix.image }}
     if: github.event_name == 'workflow_dispatch'
     needs: [prepare, build]
+    strategy:
+      fail-fast: false
+      matrix:
+        image: ${{ fromJSON(needs.prepare.outputs.images) }}
     runs-on: ubuntu-24.04
     permissions:
       contents: write
@@ -178,7 +187,7 @@ jobs:
       id-token: write
       attestations: write
     env:
-      REPO: ghcr.io/gryt-chat/${{ inputs.image }}-rs
+      REPO: ghcr.io/gryt-chat/${{ matrix.image }}-rs
       IMAGE: ${{ inputs.image }}
       VERSION: ${{ needs.prepare.outputs.version }}
     steps:
@@ -189,7 +198,7 @@ jobs:
 
       - uses: actions/download-artifact@v4
         with:
-          pattern: digest-${{ inputs.image }}-*
+          pattern: digest-*-${{ matrix.image }}
           path: ${{ runner.temp }}/digests
           merge-multiple: true
 
@@ -235,6 +244,7 @@ jobs:
           push-to-registry: true
 
       - name: Tag the commit
+        if: matrix.image == inputs.image
         run: |
           git tag "$IMAGE-v$VERSION"
           git push origin "$IMAGE-v$VERSION"
