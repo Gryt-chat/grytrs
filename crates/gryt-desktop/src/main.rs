@@ -2103,6 +2103,12 @@ impl Client {
                     };
                     match words.as_slice() {
                         ["listen", a] => hotkeys::listen(index(a)),
+                        [how @ ("down" | "up" | "tap"), a] => {
+                            if let Some(i) = index(a) {
+                                let events: Vec<(usize, bool)> = match *how { "down" => vec![(i, true)], "up" => vec![(i, false)], _ => vec![(i, true), (i, false)] };
+                                global_hotkeys::inject(&events);
+                            }
+                        }
                         ["set", a, combo] => {
                             if let Some(i) = index(a) {
                                 hotkeys::set(i, combo.to_string(), cx);
@@ -4884,19 +4890,20 @@ impl Client {
             (Some(combo), None) if ptt_modal::open() => ptt_modal::capture(combo),
             _ => {}
         }
-        for action in global_hotkeys::take_released() {
-            if action == hotkeys::PTT && self.ptt_held {
-                self.ptt_held = false;
-                self.apply_sending();
-                cx.notify();
+        for (action, down) in global_hotkeys::take() {
+            if !down {
+                if action == hotkeys::PTT && self.ptt_held {
+                    self.ptt_held = false;
+                    self.apply_sending();
+                    cx.notify();
+                }
+                if action == hotkeys::PTM && self.ptm_muted {
+                    self.ptm_muted = false;
+                    self.set_muted(false);
+                    cx.notify();
+                }
+                continue;
             }
-            if action == hotkeys::PTM && self.ptm_muted {
-                self.ptm_muted = false;
-                self.set_muted(false);
-                cx.notify();
-            }
-        }
-        for action in global_hotkeys::take() {
             if action == hotkeys::PTT {
                 if !self.ptt_held {
                     self.ptt_held = true;

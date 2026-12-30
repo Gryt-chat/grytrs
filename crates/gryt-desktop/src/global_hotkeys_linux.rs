@@ -45,7 +45,7 @@ fn fire(id: &str, down: bool) {
         return;
     }
     let Some(i) = IDS.iter().position(|known| *known == id) else { return };
-    (if down { &super::FIRED } else { &super::RELEASED }).lock().expect("hotkeys").push(i);
+    super::EVENTS.lock().expect("hotkeys").push((i, down));
     crate::wake();
 }
 
