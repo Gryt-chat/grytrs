@@ -58,6 +58,10 @@ impl Tab {
 }
 
 impl Site {
+    fn is_empty_tab(&self) -> bool {
+        !self.tabs.is_empty() && self.url.is_empty() && self.shown().is_none_or(|t| t.title.is_empty())
+    }
+
     fn shown(&self) -> Option<&Tab> {
         self.tabs.iter().find(|t| t.id == self.at)
     }
@@ -206,7 +210,7 @@ fn visit(all: &mut Vec<Visited>, page: &Site) {
     let site = |url: &str| url.split('/').nth(2).unwrap_or_default().to_string();
     all.retain(|v| site(&v.url) != site(&page.url));
     all.insert(0, Visited { url: page.url.clone(), title: tab.title.clone(), icon: tab.icon });
-    all.truncate(5);
+    all.truncate(6);
 }
 
 fn from_page(host: u32, action: Action) {
@@ -1615,12 +1619,12 @@ fn address(url: &str, big: bool, field: &gpui::Entity<crate::composer::Composer>
         .min_w(px(120.0))
         .items_center()
         .gap(px(10.0))
-        .h(px(if big { 52.0 } else { 38.0 }))
-        .px(px(if big { 18.0 } else { 13.0 }))
-        .rounded(px(if big { 16.0 } else { t::radius_md() }))
+        .h(px(if big { 58.0 } else { 38.0 }))
+        .px(px(if big { 22.0 } else { 13.0 }))
+        .rounded(px(if big { 29.0 } else { t::radius_md() }))
         .bg(t::rgb(t::NEUTRAL_1))
         .border_2()
-        .border_color(if typing { t::rgb(t::ACCENT_9) } else if big { t::rgb(t::NEUTRAL_7) } else { gpui::Rgba { a: 0.0, ..t::rgb(t::NEUTRAL_1) } })
+        .border_color(if typing { t::rgb(t::ACCENT_9) } else { gpui::Rgba { a: 0.0, ..t::rgb(t::NEUTRAL_1) } })
         .when(!typing, |d| d.hover(|s| s.border_color(t::rgb(t::NEUTRAL_7))))
         .cursor(gpui::CursorStyle::IBeam)
         .child(icons::icon(icon, 14.0, t::MUTED))
@@ -1651,41 +1655,76 @@ fn address(url: &str, big: bool, field: &gpui::Entity<crate::composer::Composer>
         .into_any_element()
 }
 
-const CITY: [&[u8]; 10] = [
-    include_bytes!("../assets/gryt-city/coffee-in-the-rain.webp"),
-    include_bytes!("../assets/gryt-city/dawn-market.webp"),
-    include_bytes!("../assets/gryt-city/downhill-delivery.webp"),
-    include_bytes!("../assets/gryt-city/duck-crossing.webp"),
-    include_bytes!("../assets/gryt-city/gryt-city.webp"),
-    include_bytes!("../assets/gryt-city/gryt-on-air.webp"),
-    include_bytes!("../assets/gryt-city/night-tram.webp"),
-    include_bytes!("../assets/gryt-city/rooftop-band.webp"),
-    include_bytes!("../assets/gryt-city/slow-snail.webp"),
-    include_bytes!("../assets/gryt-city/the-endless-scarf.webp"),
-];
-
-// A picture from Gryt City. Each new tab gets the next one, and it stays while the tab does.
-fn city(tab: u32) -> std::sync::Arc<gpui::Image> {
-    static NOW: Mutex<Option<(usize, std::sync::Arc<gpui::Image>)>> = Mutex::new(None);
-    let at = tab as usize % CITY.len();
-    let mut now = NOW.lock().unwrap();
-    match now.as_ref().filter(|(i, _)| *i == at) {
-        Some((_, picture)) => picture.clone(),
-        None => now.insert((at, std::sync::Arc::new(gpui::Image::from_bytes(gpui::ImageFormat::Webp, CITY[at].to_vec())))).1.clone(),
-    }
+// On an empty tab the field itself is on the page, as it can only be drawn once. This one hands the keyboard over.
+fn address_stand_in(field: &gpui::Entity<crate::composer::Composer>, cx: &mut Context<Client>) -> AnyElement {
+    use crate::{icons, theme as t};
+    let handle = field.read(cx).focus_handle.clone();
+    div()
+        .id("browser-address-bar")
+        .flex()
+        .flex_1()
+        .min_w(px(120.0))
+        .items_center()
+        .gap(px(10.0))
+        .h(px(38.0))
+        .px(px(15.0))
+        .rounded(px(t::radius_md()))
+        .bg(t::rgb(t::NEUTRAL_1))
+        .cursor(gpui::CursorStyle::IBeam)
+        .child(icons::icon(icons::MAGNIFYING_GLASS_BOLD, 14.0, t::MUTED))
+        .child(div().min_w(px(0.0)).truncate().text_size(px(16.0)).text_color(t::rgb(t::MUTED)).child(SEARCH))
+        .on_mouse_down(gpui::MouseButton::Left, move |_, window, cx| {
+            cx.stop_propagation();
+            window.prevent_default();
+            window.focus(&handle, cx);
+        })
+        .into_any_element()
 }
 
-// Covers the empty page. The address stands where people look, with the places this browser has been.
+pub const SEARCH: &str = "Search Google or type an address";
+
+// The pictures from Gryt City, each with its own colours, three across and two down, to show while it loads.
+const CITY: [(&[u8], [u32; 6]); 10] = [
+    (include_bytes!("../assets/gryt-city/coffee-in-the-rain.webp"), [0xba7a67, 0xc98581, 0xc89c90, 0xa18074, 0xaf7a77, 0xa8908b]),
+    (include_bytes!("../assets/gryt-city/dawn-market.webp"), [0xdab3a8, 0xdab19a, 0xbca98b, 0xb59b99, 0xc6a186, 0xb4906f]),
+    (include_bytes!("../assets/gryt-city/downhill-delivery.webp"), [0xcea394, 0xc2a79b, 0xcbb4a9, 0xc49992, 0xac9d9c, 0xafaca6]),
+    (include_bytes!("../assets/gryt-city/duck-crossing.webp"), [0xb79d95, 0xbb9ea1, 0xc69e9c, 0xbaa79a, 0xc7a29e, 0xcea29c]),
+    (include_bytes!("../assets/gryt-city/gryt-city.webp"), [0xaf8e82, 0xaf988a, 0xb89b88, 0xa78875, 0x9f9084, 0xa48c7a]),
+    (include_bytes!("../assets/gryt-city/gryt-on-air.webp"), [0xac8aa3, 0xa593b4, 0xac9abd, 0xaa86ab, 0xaf8ea1, 0xb895a5]),
+    (include_bytes!("../assets/gryt-city/night-tram.webp"), [0xb3746f, 0xb67c7a, 0xa27887, 0xa67b83, 0xbb7272, 0xa8737e]),
+    (include_bytes!("../assets/gryt-city/rooftop-band.webp"), [0xcba1a5, 0xc29180, 0xc09a94, 0xb09395, 0xb28480, 0xb77d87]),
+    (include_bytes!("../assets/gryt-city/slow-snail.webp"), [0xc4a188, 0xcfb8a3, 0xcdb2a5, 0xc8a891, 0xbfa791, 0xcab8a4]),
+    (include_bytes!("../assets/gryt-city/the-endless-scarf.webp"), [0xc6ae9e, 0xc8b4a4, 0xc8b6ad, 0xbc877a, 0xb2746f, 0xbda499]),
+];
+
+// Each new tab gets the next picture, and it stays while the tab does.
+fn city(tab: u32) -> (String, std::sync::Arc<gpui::Image>, Vec<gryt_core::links::PalettePoint>) {
+    static NOW: Mutex<Option<(usize, std::sync::Arc<gpui::Image>)>> = Mutex::new(None);
+    let at = tab as usize % CITY.len();
+    let (bytes, colours) = CITY[at];
+    let mut now = NOW.lock().unwrap();
+    let picture = match now.as_ref().filter(|(i, _)| *i == at) {
+        Some((_, picture)) => picture.clone(),
+        None => now.insert((at, std::sync::Arc::new(gpui::Image::from_bytes(gpui::ImageFormat::Webp, bytes.to_vec())))).1.clone(),
+    };
+    let points = colours.iter().enumerate().map(|(i, c)| gryt_core::links::PalettePoint { x: ((i % 3) as f32 + 0.5) / 3.0, y: ((i / 3) as f32 + 0.5) / 2.0, colour: *c }).collect();
+    (format!("gryt-city/{at}"), picture, points)
+}
+
+// Covers the empty page, laid out like the new tab page people know: the logo, the search field, and where this browser has been.
 pub fn empty_tab(host: u32, track: u8, edge: f32, cx: &mut Context<Client>) -> Option<AnyElement> {
     use crate::theme as t;
     let page = page_of(host);
     let field = FIELD.with(|f| f.borrow().clone())?;
-    if page.tabs.is_empty() || !page.url.is_empty() || page.shown().is_some_and(|t| !t.title.is_empty()) {
+    if !page.is_empty_tab() {
         return None;
     }
     let visited = room(|r| r.visited.clone());
     let beside = focus(cx);
+    let (width, height) = AREA.lock().unwrap().map_or((1184.0, 572.0), |a| (f32::from(a.size.width), f32::from(a.size.height)));
+    let k = if width >= 1600.0 { 1.3 } else { 1.0 };
     let place = |(i, v): (usize, Visited)| {
+        let round = div().flex().flex_none().items_center().justify_center().size(px(56.0 * k)).rounded_full().bg(t::rgb(t::NEUTRAL_2)).child(site_icon(v.icon, 26.0 * k));
         div()
             .id(("browser-visited", i as u64))
             .role(gpui::Role::Button)
@@ -1693,17 +1732,28 @@ pub fn empty_tab(host: u32, track: u8, edge: f32, cx: &mut Context<Client>) -> O
             .flex()
             .flex_col()
             .items_center()
-            .gap_2()
-            .w(px(96.0))
-            .px(px(6.0))
+            .gap(px(10.0 * k))
+            .w(px(108.0 * k))
+            .px(px(8.0))
             .py(px(12.0))
-            .rounded(px(16.0))
+            .rounded(px(18.0))
             .cursor_pointer()
-            .hover(|s| s.bg(t::rgb(t::NEUTRAL_4)))
-            .child(site_icon(v.icon, 30.0))
-            .child(div().w_full().truncate().text_center().text_size(px(t::TEXT_SM)).child(v.title))
+            .hover(|s| s.bg(gpui::Rgba { a: 0.8, ..t::rgb(t::NEUTRAL_4) }))
+            .child(round)
+            .child(div().w_full().truncate().text_center().text_size(px(t::TEXT_SM * k)).font_family(t::font_body_medium()).child(v.title))
             .on_click(move |_, _, _| act(host, track, (0, 0), &Action::Goto(v.url.clone())))
     };
+    let (key, art, colours) = city(page.at);
+    let picture = crate::images::revealing(Some(&key), Some(art), &colours, Some((1672, 941)), |i| i.absolute().inset_0().size_full().rounded_b(px(edge)).object_fit(gpui::ObjectFit::Cover));
+    let name = 64.0 * k;
+    let logo = div()
+        .relative()
+        .flex()
+        .flex_none()
+        .items_center()
+        .gap(px(18.0 * k))
+        .child(gpui::img(crate::first_run::logo()).size(px(name * 1.25)).rounded_full())
+        .child(div().text_size(px(name)).line_height(gpui::relative(1.0)).font_family(t::font_body_bold()).font_weight(gpui::FontWeight::BOLD).child("Gryt"));
     Some(
         div()
             .id("browser-empty-tab")
@@ -1712,21 +1762,27 @@ pub fn empty_tab(host: u32, track: u8, edge: f32, cx: &mut Context<Client>) -> O
             .flex()
             .flex_col()
             .items_center()
-            .justify_center()
-            .gap(px(18.0))
+            .gap(px(28.0 * k))
             .px_4()
+            .pt(px(new_tab_top(height)))
             .rounded_b(px(edge))
+            .overflow_hidden()
             .bg(t::rgb(t::NEUTRAL_2))
             .cursor_default()
             .occlude()
             // A click beside the field leaves it.
             .on_mouse_down(gpui::MouseButton::Left, move |_, window, cx| window.focus(&beside, cx))
-            .child(gpui::img(city(page.at)).absolute().inset_0().size_full().rounded_b(px(edge)).object_fit(gpui::ObjectFit::Cover).opacity(0.25))
-            .child(div().relative().text_size(px(22.0)).font_family(t::font_body_bold()).font_weight(gpui::FontWeight::BOLD).child("Where to?"))
-            .child(div().id("browser-search").relative().flex().w_full().max_w(px(520.0)).on_mouse_down(gpui::MouseButton::Left, |_, _, cx| cx.stop_propagation()).child(address("", true, &field, cx)))
-            .child(div().relative().flex().gap(px(10.0)).h(px(92.0)).children(visited.into_iter().enumerate().map(place)))
+            .child(div().absolute().inset_0().opacity(0.15).children(picture))
+            .child(logo)
+            .child(div().id("browser-search").relative().flex().flex_none().w_full().max_w(px(640.0 * k)).on_mouse_down(gpui::MouseButton::Left, |_, _, cx| cx.stop_propagation()).child(address("", true, &field, cx)))
+            .child(div().relative().flex().flex_wrap().justify_center().children(visited.into_iter().enumerate().map(place)))
             .into_any_element(),
     )
+}
+
+// Above the logo. A low page gives most of it up, so the places still fit.
+fn new_tab_top(height: f32) -> f32 {
+    (height * 0.13).min((height - 380.0) / 2.0).clamp(16.0, 150.0)
 }
 
 // Everyone in the browser. Whoever only listens is faded.
@@ -1792,7 +1848,7 @@ pub fn bar(host: u32, track: u8, b: &ChannelBrowser, look: Look, cx: &mut Contex
         .child(button("browser-back", icons::CARET_LEFT_BOLD, "Back", Action::Back))
         .child(button("browser-forward", icons::CARET_RIGHT_BOLD, "Forward", Action::Forward))
         .child(button("browser-reload", icons::ARROWS_CLOCKWISE_BOLD, "Reload", Action::Reload))
-        .child(if page.url.is_empty() { div().flex_1().into_any_element() } else { div().flex().flex_1().min_w(px(0.0)).mx(px(6.0)).child(address(&page.url, false, field, cx)).into_any_element() })
+        .child(div().flex().flex_1().min_w(px(0.0)).mx(px(6.0)).child(if page.is_empty_tab() { address_stand_in(field, cx) } else { address(&page.url, false, field, cx) }))
         .child(watchers(&look.here, &look.listening))
         .child(round_button("browser-menu-open", icons::DOTS_THREE_BOLD, "More").when(shown.is_some(), |d| d.bg(t::rgb(t::NEUTRAL_6))).on_click(cx.listener(move |_, _, _, cx| {
             *PANEL.lock().unwrap() = shown.is_none().then_some(Panel::Menu);
@@ -1834,6 +1890,11 @@ mod tests {
         assert_eq!((key("ctrl-t"), key("ctrl-w")), (Some(Action::NewTab), Some(Action::CloseTab(9))));
         assert_eq!((key("ctrl-tab"), key("ctrl-shift-tab")), (Some(Action::ShowTab(4)), Some(Action::ShowTab(4))));
         assert_eq!((key("t"), key("ctrl-alt-t")), (None, None));
+    }
+
+    #[test]
+    fn the_new_tab_page_moves_up_when_the_page_is_low() {
+        assert_eq!([984.0, 572.0, 420.0, 300.0].map(|h| new_tab_top(h).round()), [128.0, 74.0, 20.0, 16.0]);
     }
 
     #[test]
