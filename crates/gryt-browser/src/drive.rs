@@ -58,7 +58,7 @@ type Outgoing = UnboundedSender<Value>;
 async fn settle(mut tabs: tokio::sync::mpsc::UnboundedReceiver<(String, String)>, sound: Sound, out: Outgoing) {
     while let Some((session, target)) = tabs.recv().await {
         let (done, heard) = tokio::sync::oneshot::channel();
-        let _ = sound.send(crate::sound::Added { target, done });
+        let _ = sound.send(crate::sound::Ask::Add { target, done });
         match tokio::time::timeout(Duration::from_secs(4), heard).await {
             Ok(Ok(Ok(()))) => {}
             Ok(Ok(Err(e))) => eprintln!("browser  a tab has no sound: {e}"),
@@ -68,7 +68,7 @@ async fn settle(mut tabs: tokio::sync::mpsc::UnboundedReceiver<(String, String)>
     }
 }
 
-pub type Sound = UnboundedSender<crate::sound::Added>;
+pub type Sound = UnboundedSender<crate::sound::Ask>;
 
 pub struct Run {
     pub hub: Arc<Hub>,
@@ -367,6 +367,17 @@ pub async fn drive(socket: &str, run: &mut Run) -> Result<(), String> {
                             }
                         }
                         Action::ShowTab(id) => show = Some(id),
+                        Action::MoveTab { id, to } => {
+                            tabs.put(id, to.into());
+                            run.tell(&tabs);
+                        }
+                        Action::MuteTab { id, on } => {
+                            if let (Some(t), Some(sound)) = (tabs.all.iter_mut().find(|t| t.id == id), &run.sound) {
+                                t.muted = on;
+                                let _ = sound.send(crate::sound::Ask::Mute { target: t.target.clone(), on });
+                            }
+                            run.tell(&tabs);
+                        }
                         Action::CloseTab(id) => {
                             if let Some(tab) = tabs.all.iter().find(|t| t.id == id) {
                                 // Closing the last tab would close the window that is being streamed.
