@@ -219,7 +219,7 @@ pub fn settings(cx: &mut Context<Client>) -> AnyElement {
             .line_height(px(20.0))
             .cursor_pointer()
             .child(ui::radio(gpui::SharedString::from(format!("server-theme-follow-{}-dot", f.key())), now == f))
-            .child(label)
+            .child(tr(label))
             .on_release(cx.listener(move |_, _, _, cx| {
                 set_follow(f);
                 cx.refresh_windows();
@@ -234,7 +234,7 @@ pub fn settings(cx: &mut Context<Client>) -> AnyElement {
             let picks = st::CHOICES.iter().enumerate().map(|(j, (c, label))| {
                 let (host, c) = (k.host.clone(), *c);
                 let tone = if mine == c { ui::Tone::Primary } else { ui::Tone::Neutral };
-                ui::button(("server-theme-choice", i * 3 + j), tone, ui::Size::Small).child(*label).on_release(cx.listener(move |_, _, _, cx| {
+                ui::button(("server-theme-choice", i * 3 + j), tone, ui::Size::Small).child(tr(*label)).on_release(cx.listener(move |_, _, _, cx| {
                     set_choice(&host, c);
                     cx.refresh_windows();
                 }))

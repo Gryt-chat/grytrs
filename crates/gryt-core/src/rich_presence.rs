@@ -272,8 +272,10 @@ impl Board {
                 }
                 let card = card_from_activity(activity, shown.as_deref().unwrap_or(tr(UNKNOWN_GAME)), Some(&event.client_id));
                 let parts: Vec<&str> = [card.details.as_deref(), card.state.as_deref()].into_iter().flatten().filter(|s| !s.is_empty()).collect();
-                let hide = if self.hidden.contains(&event.client_id) { tr(" (hidden by you)") } else { "" };
-                let text = format!("{}{hide}", if parts.is_empty() { tr("sent an activity with no details").to_string() } else { parts.join(" \u{b7} ") });
+                let mut text = if parts.is_empty() { tr("sent an activity with no details").to_string() } else { parts.join(" \u{b7} ") };
+                if self.hidden.contains(&event.client_id) {
+                    text = format!("{text} {}", tr("(hidden by you)"));
+                }
                 let name = Some(card.name.clone());
                 match self.live.iter_mut().find(|e| e.connection == event.connection) {
                     Some(previous) => {

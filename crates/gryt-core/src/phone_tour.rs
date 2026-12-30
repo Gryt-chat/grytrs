@@ -1,35 +1,35 @@
-use crate::lang::tr;
+use crate::lang::{Msg, msg, tr};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
 // The phone app's tours (mobile onboarding/steps.ts): four stops after the first join, and four for a first owner.
-#[derive(Debug, Clone, Copy, Serialize)]
+#[derive(Debug, Clone, Copy)]
 pub struct Step {
     pub id: &'static str,
     pub target: &'static str,
-    pub title: &'static str,
-    pub body: &'static str,
+    pub title: Msg,
+    pub body: Msg,
     pub mood: &'static str,
     pub point: bool,
     pub enter: Option<&'static str>,
 }
 
-const fn step(id: &'static str, target: &'static str, title: &'static str, body: &'static str, mood: &'static str, enter: Option<&'static str>) -> Step {
+const fn step(id: &'static str, target: &'static str, title: Msg, body: Msg, mood: &'static str, enter: Option<&'static str>) -> Step {
     Step { id, target, title, body, mood, point: true, enter }
 }
 
 pub const STEPS: [Step; 4] = [
-    step("menu", "you-tab", "Everything about you is here", "Your profile, your settings, and signing in when you want to. The rightmost tab, always.", "open", None),
-    step("profile", "profile-card", "Pick a name and a face", "A nickname, and a picture if you want one. Neither is permanent, and you can change them whenever.", "wink", Some("tab:you")),
-    step("account", "account-row", "An account, if you ever want one", "Gryt works without one. An account gives you a way back in if you lose this device, and makes you the same person on every server. Some servers only let in people who have one.", "open", None),
-    step("server", "server-switcher", "Switch servers, or add another", "Tap here to jump between servers you have joined, or add one — a friend's, or your own.", "open", Some("tab:server")),
+    step("menu", "you-tab", msg("Everything about you is here"), msg("Your profile, your settings, and signing in when you want to. The rightmost tab, always."), "open", None),
+    step("profile", "profile-card", msg("Pick a name and a face"), msg("A nickname, and a picture if you want one. Neither is permanent, and you can change them whenever."), "wink", Some("tab:you")),
+    step("account", "account-row", msg("An account, if you ever want one"), msg("Gryt works without one. An account gives you a way back in if you lose this device, and makes you the same person on every server. Some servers only let in people who have one."), "open", None),
+    step("server", "server-switcher", msg("Switch servers, or add another"), msg("Tap here to jump between servers you have joined, or add one — a friend's, or your own."), "open", Some("tab:server")),
 ];
 
 pub const OWNER_STEPS: [Step; 4] = [
-    step("owner-menu", "server-menu", "Your server's settings are here", "Tap the server's name for its menu. Server settings is in there.", "open", Some("tab:server")),
-    step("owner-invites", "server-settings-invites", "Invites let people in", "Make a code to share with friends, and see who has used it.", "open", Some("server-settings")),
-    step("owner-emojis", "server-settings-emoji", "Your server's own emoji", "Add pictures everyone here can use in messages and reactions.", "open", None),
-    step("owner-roles", "server-settings-roles", "Roles decide who can do what", "Give your moderators what they need here, and keep the rest for yourself.", "wink", None),
+    step("owner-menu", "server-menu", msg("Your server's settings are here"), msg("Tap the server's name for its menu. Server settings is in there."), "open", Some("tab:server")),
+    step("owner-invites", "server-settings-invites", msg("Invites let people in"), msg("Make a code to share with friends, and see who has used it."), "open", Some("server-settings")),
+    step("owner-emojis", "server-settings-emoji", msg("Your server's own emoji"), msg("Add pictures everyone here can use in messages and reactions."), "open", None),
+    step("owner-roles", "server-settings-roles", msg("Roles decide who can do what"), msg("Give your moderators what they need here, and keep the rest for yourself."), "wink", None),
 ];
 
 pub const HALO: f64 = 6.0;
@@ -46,11 +46,15 @@ const GAP: f64 = 12.0;
 const EDGE: f64 = 12.0;
 const COLUMN_WIDTH: f64 = 300.0;
 
+fn shown(steps: &[Step]) -> Vec<Value> {
+    steps.iter().map(|s| json!({ "id": s.id, "target": s.target, "title": tr(s.title), "body": tr(s.body), "mood": s.mood, "point": s.point, "enter": s.enter })).collect()
+}
+
 pub fn script() -> Value {
     json!({
         "type": "tour_script",
-        "steps": STEPS, "hello": tr("Hi! Let me show you around."), "bye": tr("Goodbye! Enjoy Gryt!"),
-        "owner_steps": OWNER_STEPS, "owner_hello": tr(crate::tour::OWNER_ASK), "owner_bye": tr("That's the tour. Have fun with your server!"),
+        "steps": shown(&STEPS), "hello": tr("Hi! Let me show you around."), "bye": tr("Goodbye! Enjoy Gryt!"),
+        "owner_steps": shown(&OWNER_STEPS), "owner_hello": tr(crate::tour::OWNER_ASK), "owner_bye": tr("That's the tour. Have fun with your server!"),
         "not_now": tr(crate::tour::NOT_NOW), "show": tr(crate::tour::SHOW_ME_AROUND), "later": tr(crate::tour::OWNER_LATER), "first_ask": tr("Want me to show you around?"), "first_later": tr("Okay! You'll find the tour under You if you want it later."),
         "halo": HALO, "settle_ms": SETTLE_MS, "poll_ms": POLL_MS, "target_wait_ms": TARGET_WAIT_MS, "prompt_grace_ms": PROMPT_GRACE_MS,
         "hello_ms": HELLO_MS, "bye_ms": BYE_MS, "fly_ms": FLY_MS, "force_ms": FORCE_MS, "size": SIZE,

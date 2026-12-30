@@ -383,12 +383,8 @@ pub fn uses(invite: &Invite) -> String {
 }
 
 pub fn uses_line(invite: &Invite, expires_at_ms: Option<i64>, now_ms: i64) -> String {
-    format!(
-        "Uses: {} \u{b7} Expires: {}{}",
-        uses(invite),
-        format_expiry(expires_at_ms, now_ms),
-        if invite.revoked { tr(" \u{b7} Revoked") } else { "" }
-    )
+    let line = trf!("Uses: {uses} \u{b7} Expires: {when}", uses = uses(invite), when = format_expiry(expires_at_ms, now_ms));
+    if invite.revoked { format!("{line} \u{b7} {}", tr("Revoked")) } else { line }
 }
 
 pub const TICK_MS: i64 = 60_000;

@@ -160,6 +160,7 @@ pub const ICONS: &[(&str, &[u8])] = &[
     ("icons/cursor-star.svg", include_bytes!("../assets/icons/cursor-star.svg")),
     ("icons/cursor-star-rim.svg", include_bytes!("../assets/icons/cursor-star-rim.svg")),
     ("icons/globe-bold.svg", include_bytes!("../assets/icons/globe-bold.svg")),
+    ("icons/globe-fill.svg", include_bytes!("../assets/icons/globe-fill.svg")),
     ("icons/palette-fill.svg", include_bytes!("../assets/icons/palette-fill.svg")),
     ("icons/paperclip-bold.svg", include_bytes!("../assets/icons/paperclip-bold.svg")),
     ("icons/pause-fill.svg", include_bytes!("../assets/icons/pause-fill.svg")),
@@ -390,6 +391,7 @@ pub const SHIELD_SLASH_FILL: &str = "icons/shield-slash-fill.svg";
 pub const SHIELD_WARNING_FILL: &str = "icons/shield-warning-fill.svg";
 pub const SIGN_IN_FILL: &str = "icons/sign-in-fill.svg";
 pub const GLOBE_BOLD: &str = "icons/globe-bold.svg";
+pub const GLOBE_FILL: &str = "icons/globe-fill.svg";
 pub const SIGN_OUT_FILL: &str = "icons/sign-out-fill.svg";
 pub const SMILEY_BOLD: &str = "icons/smiley-bold.svg";
 pub const SMILEY_WINK_BOLD: &str = "icons/smiley-wink-bold.svg";

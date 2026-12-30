@@ -90,7 +90,7 @@ pub fn cycle_label(cycle: &str) -> &'static str {
 }
 
 pub fn plan_chip(u: &Usage) -> String {
-    format!("{} plan", u.plan.name)
+    trf!("{plan} plan", plan = u.plan.name)
 }
 
 pub fn manage_url(u: &Usage) -> String {
@@ -151,8 +151,11 @@ pub fn status_line(s: Option<&Status>, fallback_name: &str) -> Option<String> {
     let name = s.name.as_deref().filter(|n| !n.is_empty()).unwrap_or(fallback_name);
     let payment = s.reason.as_deref() == Some("payment");
     match s.state.as_str() {
-        "deleted" => Some(format!("{name} was {}. It was deleted on {}.", if payment { "closed" } else { tr("closed by its owner") }, day(s.deleted_on.as_deref().unwrap_or_default()))),
-        "paused" => Some(format!("{name} is paused. {}", if payment { tr("Its plan wasn\u{2019}t renewed.") } else { tr("Its owner cancelled it.") })),
+        "deleted" => {
+            let date = day(s.deleted_on.as_deref().unwrap_or_default());
+            Some(if payment { trf!("{name} was closed. It was deleted on {date}.", name, date) } else { trf!("{name} was closed by its owner. It was deleted on {date}.", name, date) })
+        }
+        "paused" => Some(if payment { trf!("{name} is paused. Its plan wasn\u{2019}t renewed.", name) } else { trf!("{name} is paused. Its owner cancelled it.", name) }),
         "down" => Some(trf!("{name} is down on Gryt Cloud\u{2019}s side. It comes back by itself.", name)),
         _ => None,
     }
@@ -172,7 +175,7 @@ pub enum Away {
 pub fn away(server: &str, status: Option<&Status>, gone_on: Option<&str>) -> Option<Away> {
     let gone = |on: &str, reason: Option<&str>| Away::Gone {
         title: if reason == Some("payment") { trf!("{server} was closed", server) } else { trf!("{server} was closed by its owner", server) },
-        line: format!("It was deleted on {}, with its messages and files.", day(on)),
+        line: trf!("It was deleted on {date}, with its messages and files.", date = day(on)),
     };
     if let Some(s) = status.filter(|s| s.state == "deleted")
         && let Some(on) = &s.deleted_on
@@ -186,8 +189,8 @@ pub fn away(server: &str, status: Option<&Status>, gone_on: Option<&str>) -> Opt
     match s.state.as_str() {
         "paused" => {
             let why = if s.reason.as_deref() == Some("payment") { tr("Its plan wasn\u{2019}t renewed.") } else { tr("Its owner cancelled it.") };
-            let until = s.until.as_deref().map(|u| format!(" They can still restore it until {}, and then it\u{2019}s deleted.", day(u))).unwrap_or_default();
-            Some(Away::Paused { title: trf!("{server} is paused", server), text: format!("{why}{until}") })
+            let until = s.until.as_deref().map(|u| trf!("They can still restore it until {date}, and then it\u{2019}s deleted.", date = day(u)));
+            Some(Away::Paused { title: trf!("{server} is paused", server), text: [why].into_iter().chain(until.as_deref()).collect::<Vec<_>>().join(" ") })
         }
         "down" => Some(Away::Down {
             title: trf!("{server} is down", server),

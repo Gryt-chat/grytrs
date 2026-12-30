@@ -30,7 +30,7 @@ impl Storage for Memory {
     }
     fn seed(&self) -> Result<Option<[u8; SEED_BYTES]>, String> {
         if self.unreachable.load(std::sync::atomic::Ordering::Relaxed) {
-            return Err(gryt_session::storage::BACKUP_UNREACHABLE.into());
+            return Err(gryt_core::lang::tr(gryt_session::storage::BACKUP_UNREACHABLE).into());
         }
         Ok(*self.seed.lock().unwrap())
     }

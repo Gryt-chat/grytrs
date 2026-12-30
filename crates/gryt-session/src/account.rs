@@ -1,4 +1,5 @@
-use gryt_core::lang::tr;
+use gryt_core::trf;
+use gryt_core::lang::{Msg, msg, tr};
 use gryt_core::account_cert::{self, Certificate};
 use gryt_core::http::{self, Body};
 use gryt_core::identity::{Identity, SELF_ISSUER};
@@ -11,7 +12,7 @@ use crate::storage::Storage;
 
 pub const KEY: &str = "account";
 pub const REDIRECT: &str = "gryt://auth/callback";
-pub const APPROVAL: &str = "Approve this device from one that's already signed in, then try again.";
+pub const APPROVAL: Msg = msg("Approve this device from one that's already signed in, then try again.");
 
 #[derive(Clone, Debug)]
 pub struct Account {
@@ -121,7 +122,7 @@ pub async fn exchange(at: &Where, query: &str, pkce: &Pkce) -> Result<Tokens, St
     let code = oidc::callback_code(query, &pkce.state)?;
     let (status, body) = post_form(&oidc::token_url(&at.issuer), &oidc::code_body(&code, REDIRECT, &pkce.verifier)).await?;
     if !(200..300).contains(&status) {
-        return Err(format!("Signing in failed ({status})."));
+        return Err(trf!("Signing in failed ({status}).", status));
     }
     oidc::tokens_from(&body, now_ms(), None)
 }
@@ -134,7 +135,7 @@ pub async fn certify(at: Where, tokens: Tokens, seed: &[u8; SEED_BYTES]) -> Resu
 pub async fn certify_or_ticket(at: Where, tokens: Tokens, seed: &[u8; SEED_BYTES]) -> Result<Account, (String, Option<String>)> {
     let message = |e: String| (e, None);
     let proof_key = gryt_core::seed::local_identity(seed, account_cert::PROOF_SCOPE).map_err(message)?;
-    let sub = oidc::claims(&tokens.access_token).and_then(|c| c["sub"].as_str().map(str::to_string)).ok_or_else(|| message("The sign-in gave no account id.".into()))?;
+    let sub = oidc::claims(&tokens.access_token).and_then(|c| c["sub"].as_str().map(str::to_string)).ok_or_else(|| message(tr("The sign-in gave no account id.").into()))?;
     let key = Identity::generate();
     let proof = account_cert::proof(&proof_key, &sub, key.public_jwk(), now_ms() / 1000);
     let sealed = gryt_core::device_name::seal(seed, &at.device);
@@ -146,14 +147,14 @@ pub async fn certify_or_ticket(at: Where, tokens: Tokens, seed: &[u8; SEED_BYTES
         return Err((tr(APPROVAL).into(), answer["ticket"].as_str().map(str::to_string)));
     }
     if !(200..300).contains(&r.status) {
-        return Err(message(format!("The identity service said no ({}).", r.status)));
+        return Err(message(trf!("The identity service said no ({status}).", status = r.status)));
     }
     let certificate = Certificate::from_response(&answer).map_err(message)?;
     if certificate.sub != sub {
-        return Err(message("The certificate named another account.".into()));
+        return Err(message(tr("The certificate named another account.").into()));
     }
     if (certificate.x.as_str(), certificate.y.as_str()) != (key.public_jwk().x.as_str(), key.public_jwk().y.as_str()) {
-        return Err(message("The certificate is for a different key.".into()));
+        return Err(message(tr("The certificate is for a different key.").into()));
     }
     Ok(Account { tokens, key: key.secret_bytes(), certificate, at })
 }
@@ -321,7 +322,7 @@ mod tests {
 
         let (origin, served) = serve(|_| (403, json!({ "error": "approval_required", "ticket": "t.k.s" }).to_string()));
         let at = |origin: String| Where { issuer: origin.clone(), identity_service: origin, ..Where::new("Ada's phone", "iPhone") };
-        assert_eq!(certify_or_ticket(at(origin), tokens.clone(), &seed).await.unwrap_err(), (APPROVAL.into(), Some("t.k.s".into())));
+        assert_eq!(certify_or_ticket(at(origin), tokens.clone(), &seed).await.unwrap_err(), (tr(APPROVAL).into(), Some("t.k.s".into())));
         served.join().unwrap();
 
         let (origin, served) = serve(certificate_for);

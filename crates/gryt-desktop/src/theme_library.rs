@@ -443,6 +443,7 @@ pub fn library(cx: &mut Context<Client>) -> AnyElement {
         groups.push(collection(s.title, s.note.unwrap_or_default(), accents, s.presets.len(), tiles, is_open, cx));
     }
     for (name, note, presets) in by_collection() {
+        let (name, note) = (tr(name), tr(note));
         let accents = presets.iter().map(|p| colour(&p.theme.hue, "accent")).collect();
         let is_open = open.iter().any(|c| c == name);
         let rows = if is_open {

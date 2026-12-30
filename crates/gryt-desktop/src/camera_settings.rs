@@ -1,4 +1,5 @@
-use gryt_core::lang::tr;
+use gryt_core::lang::{msg, tr};
+use gryt_core::trf;
 use std::rc::Rc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -84,10 +85,10 @@ fn tuning(cx: &mut Context<Client>) -> Option<AnyElement> {
             .flex()
             .flex_col()
             .gap_3()
-            .child(tune(format!("Strength: {:.0}%", now.strength * 100.0), slider("face-strength", now.strength * 100.0, 0, 100, 5, "faceStrength", false, cx)))
-            .child(tune(format!("Deadzone: {:.1}% of the frame", now.deadzone * 100.0), slider("face-deadzone", now.deadzone * 1000.0, 0, 100, 5, "faceDeadzone", false, cx)))
-            .child(tune(format!("Speed: {:.0}", now.speed), slider("face-glide-speed", now.speed, 20, 400, 10, "faceGlideSpeed", true, cx)))
-            .child(tune(format!("Damping: {:.0}%{}", now.damping * 100.0, if now.damping < 1.0 { tr(", overshoots a little") } else { "" }), slider("face-glide-damping", now.damping * 100.0, 30, 200, 5, "faceGlideDamping", true, cx)))
+            .child(tune(trf!("Strength: {percent}%", percent = format!("{:.0}", now.strength * 100.0)), slider("face-strength", now.strength * 100.0, 0, 100, 5, "faceStrength", false, cx)))
+            .child(tune(trf!("Deadzone: {percent}% of the frame", percent = format!("{:.1}", now.deadzone * 100.0)), slider("face-deadzone", now.deadzone * 1000.0, 0, 100, 5, "faceDeadzone", false, cx)))
+            .child(tune(trf!("Speed: {speed}", speed = format!("{:.0}", now.speed)), slider("face-glide-speed", now.speed, 20, 400, 10, "faceGlideSpeed", true, cx)))
+            .child(tune(if now.damping < 1.0 { trf!("Damping: {percent}%, overshoots a little", percent = format!("{:.0}", now.damping * 100.0)) } else { trf!("Damping: {percent}%", percent = format!("{:.0}", now.damping * 100.0)) }, slider("face-glide-damping", now.damping * 100.0, 30, 200, 5, "faceGlideDamping", true, cx)))
             .child(div().text_size(px(t::TEXT_XS)).text_color(rgb(t::MUTED)).child(tr("Strength is how far toward your face the crop moves. Deadzone is how far you can move before it follows. Speed and damping set how crops glide on your screen, for everyone's camera.")))
             .into_any_element(),
     )
@@ -103,7 +104,7 @@ fn detection(has_picture: bool, cx: &mut Context<Client>) -> Option<AnyElement> 
     let shown = crate::face_debug::shown();
     let toggle = crate::user_settings::toggle(
         "camera-face-debug",
-        tr("Show detection"),
+        msg("Show detection"),
         tr("Shows the frame face detection looks at, each face it finds and where it aims the crop. It runs while this is open even when centering is off."),
         shown,
         |_, on| crate::user_store_file::set("faceDebugShown", json!(on)),
@@ -138,7 +139,7 @@ pub fn page(cx: &mut Context<Client>) -> AnyElement {
             .bg(crate::theme::rgba(0x000000a6))
             .text_size(px(t::TEXT_XS))
             .text_color(rgb(0xffffff))
-            .child(format!("{}\u{d7}{}{}", m.width, m.height, if live { " sent" } else { "" }))
+            .child(if live { trf!("{width}\u{d7}{height} sent", width = m.width, height = m.height) } else { format!("{}\u{d7}{}", m.width, m.height) })
     });
     let error = crate::camera_ui::preview_error().map(page_error);
     let preview = div()
@@ -193,7 +194,7 @@ pub fn page(cx: &mut Context<Client>) -> AnyElement {
         .flex_col()
         .gap_8()
         .pb_4()
-        .child(crate::user_settings::plain_heading(tr("Camera")))
+        .child(crate::user_settings::plain_heading(msg("Camera")))
         .child(block(tr("Preview"), preview.into_any_element()))
         .child(div().h(px(1.0)).w_full().bg(rgb(t::BORDER)))
         .child(block(tr("Camera Device"), crate::select::select("camera-device", device_label, device_options, cx)))
@@ -201,7 +202,7 @@ pub fn page(cx: &mut Context<Client>) -> AnyElement {
         .child(block(tr("Frame Rate"), crate::select::select("camera-fps-setting", format!("{fps} FPS"), rate_options, cx)))
         .child(crate::user_settings::toggle(
             "camera-flip",
-            tr("Flip camera"),
+            msg("Flip camera"),
             tr("Flips the video everyone else sees. This changes the stream itself, not just your preview."),
             crate::user_store_file::read().get("cameraFlipped", json!(false)).as_bool().unwrap_or(false),
             |_, on| {
@@ -212,7 +213,7 @@ pub fn page(cx: &mut Context<Client>) -> AnyElement {
         ))
         .children(cfg!(any(target_os = "macos", windows, target_os = "linux")).then(|| crate::user_settings::toggle(
             "camera-face",
-            tr("Keep my face centered"),
+            msg("Keep my face centered"),
             tr("Cameras get cropped to fit a tile, so a face off to one side gets cut off. This checks where yours is every few seconds and moves everyone else's crop when you've moved. Detection runs on this machine; only two numbers are sent, never video."),
             crate::face::enabled(),
             |_, on| crate::user_store_file::set("faceFramingEnabled", json!(on)),
@@ -222,7 +223,7 @@ pub fn page(cx: &mut Context<Client>) -> AnyElement {
         .children(detection(has_picture, cx))
         .child(crate::user_settings::toggle(
             "camera-mirror-preview",
-            tr("Mirror preview"),
+            msg("Mirror preview"),
             tr("Mirrors your own preview. Nobody else sees any difference."),
             crate::user_store_file::read().get("cameraMirrored", json!(true)).as_bool().unwrap_or(true),
             |_, on| crate::user_store_file::set("cameraMirrored", json!(on)),

@@ -1,4 +1,4 @@
-use crate::lang::tr;
+use crate::lang::{Msg, msg, tr};
 use crate::trf;
 use std::collections::{HashMap, HashSet};
 
@@ -166,10 +166,10 @@ impl State {
     }
 }
 
-pub const ACTIONS: [(&str, &str); 3] = [
-    ("reply", "Reply"),
-    ("react", "React"),
-    ("open", "Open in chat"),
+pub const ACTIONS: [(&str, Msg); 3] = [
+    ("reply", msg("Reply")),
+    ("react", msg("React")),
+    ("open", msg("Open in chat")),
 ];
 
 pub fn card_line(host: &str) -> String {

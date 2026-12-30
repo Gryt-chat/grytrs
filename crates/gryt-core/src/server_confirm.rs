@@ -26,10 +26,10 @@ pub const FOLLOW_FOLDER: Msg = msg("Follow folder");
 pub const KEEP_ITS_OWN: Msg = msg("Keep its own");
 
 pub fn folder_move_text(channel: &str, folder: Option<&str>) -> String {
-    let channel = if channel.is_empty() { "channel" } else { channel };
+    let channel = if channel.is_empty() { tr("channel") } else { channel };
     match folder.filter(|f| !f.is_empty()) {
-        Some(f) => format!("#{channel} has its own permissions. Replace them with the {f} folder's?"),
-        None => format!("#{channel} has its own permissions. Replace them with the folder's?"),
+        Some(f) => trf!("#{channel} has its own permissions. Replace them with the {folder} folder's?", channel, folder = f),
+        None => trf!("#{channel} has its own permissions. Replace them with the folder's?", channel),
     }
 }
 
@@ -41,7 +41,7 @@ pub fn delete_title(channel: bool) -> &'static str {
 }
 
 pub fn delete_channel_text(name: &str) -> String {
-    let name = if name.is_empty() { "this channel" } else { name };
+    let name = if name.is_empty() { tr("this channel") } else { name };
     trf!("This will permanently delete the channel \"{name}\" and all associated data. This action cannot be undone.", name)
 }
 
@@ -65,8 +65,8 @@ pub fn ban_title(name: &str) -> String {
     trf!("Ban {name}?", name)
 }
 
-pub fn phrase_label(name: &str) -> [String; 3] {
-    ["Type ".into(), name.into(), " to confirm".into()]
+pub fn phrase_label(name: &str) -> (String, Vec<std::ops::Range<usize>>) {
+    crate::spans!("Type {name} to confirm", name)
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
