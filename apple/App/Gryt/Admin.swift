@@ -54,6 +54,7 @@ struct ServerSettingsScreen: View {
                 }
             }
         }
+        .modifier(PermissionsCover(connection: connection, inSettings: true))
         .task { connection.ask(.serverSettings) }
     }
 

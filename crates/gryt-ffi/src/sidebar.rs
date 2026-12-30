@@ -179,7 +179,7 @@ mod tests {
     }
 }
 
-fn can_move(st: &ServerState) -> bool {
+pub fn can_move(st: &ServerState) -> bool {
     st.is_owner || (st.permissions_known && st.can("manage_sidebar"))
 }
 
@@ -189,7 +189,7 @@ pub fn can_manage(st: &ServerState) -> bool {
 
 pub fn edit(st: &ServerState, command: &Value) -> Option<gryt_core::session::Command> {
     use gryt_core::{session::Command, sidebar};
-    if !(if command["type"] == "sidebar_move" { can_move(st) } else { can_manage(st) }) { return None; }
+    if !can_move(st) { return None; }
     let items = &st.sidebar;
     let folder = |id: &str| items.iter().find(|i| i.id == id && i.kind == Kind::Folder);
     match command["type"].as_str()? {

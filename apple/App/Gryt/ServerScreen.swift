@@ -355,9 +355,7 @@ private struct ChannelList: View {
             }
             .modifier(NotifyMenuDialog(connection: connection, fromChannel: false))
             .modifier(DeleteChannel(connection: connection, channel: $deleting))
-            .fullScreenCover(isPresented: Binding(get: { connection.scopeChannel != nil }, set: { if !$0 { connection.scopeChannel = nil } })) {
-                if let channel = connection.scopeChannel { ChannelPermissions(connection: connection, channel: channel) }
-            }
+            .modifier(PermissionsCover(connection: connection, inSettings: false))
         }
     }
 }

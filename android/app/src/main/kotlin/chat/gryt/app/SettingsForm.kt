@@ -25,7 +25,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import org.json.JSONObject
 
-val SETTINGS_ICONS = mapOf("profile" to Icon.PencilSimpleFill, "uploads" to Icon.UploadSimpleFill, "chat" to Icon.ChatTeardropTextFill, "joining" to Icon.DoorOpenFill, "reports" to Icon.ShieldWarningFill, "waiting" to Icon.UserPlusFill, "audit" to Icon.ListChecksFill, "bots" to Icon.RobotFill, "webhooks" to Icon.LinkFill)
+val SETTINGS_ICONS = mapOf("profile" to Icon.PencilSimpleFill, "uploads" to Icon.UploadSimpleFill, "chat" to Icon.ChatTeardropTextFill, "joining" to Icon.DoorOpenFill, "reports" to Icon.ShieldWarningFill, "waiting" to Icon.UserPlusFill, "audit" to Icon.ListChecksFill, "bots" to Icon.RobotFill, "webhooks" to Icon.LinkFill, "folders" to Icon.ListChecksFill)
 
 // Runs when a field that was being typed in is left.
 fun Modifier.leaving(done: () -> Unit) = composed {
@@ -41,7 +41,7 @@ fun Modifier.leaving(done: () -> Unit) = composed {
 fun SettingsFormScreen(shell: Shell, connection: ServerConnection, value: String) {
     val loads = connection.settingsForms.firstOrNull { it.getString("value") == value }
     val form = connection.settingsPages[value] ?: connection.overview?.pages?.firstOrNull { it.getString("value") == value }
-    LaunchedEffect(value) { if (loads != null) connection.ask(JSONObject(mapOf("type" to "settings_page", "value" to value))) }
+    LaunchedEffect(value, connection.sidebar.takeIf { value == "folders" }) { if (loads != null) connection.ask(JSONObject(mapOf("type" to "settings_page", "value" to value))) }
     AdminPageFrame((form ?: loads)?.getString("label") ?: "Server settings", { shell.settingsForm = null }) {
         if (form == null) Txt("Loading…", colors.muted, 14.sp)
         form?.getJSONArray("sections")?.objects()?.forEachIndexed { i, section ->
@@ -98,7 +98,13 @@ private fun Card(shell: Shell, connection: ServerConnection, card: JSONObject) {
         if (actions.isNotEmpty()) Row(horizontalArrangement = Arrangement.spacedBy(space(2))) {
             actions.forEach { a ->
                 val command = a.getJSONObject("command")
-                val send = { if (command.optString("type") == "copy") shell.copy(command.getString("text"), command.getString("toast")) else connection.ask(command) }
+                val send = {
+                    when (command.optString("type")) {
+                        "copy" -> shell.copy(command.getString("text"), command.getString("toast"))
+                        "scope" -> connection.openScope(Channel(command.getString("id"), command.getString("label"), "folder"))
+                        else -> connection.ask(command)
+                    }
+                }
                 GrytButton(a.getString("label"), if (a.getBoolean("danger")) Tone.Ghost else Tone.Neutral, size = ButtonSize.Small) {
                     val ask = a.optJSONObject("confirm") ?: return@GrytButton send()
                     shell.sheet = Sheet(ask.getString("title"), ask.getString("text"), listOf(SheetOption(ask.getString("label"), destructive = true) { send() }))
