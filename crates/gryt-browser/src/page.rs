@@ -342,6 +342,9 @@ pub struct Tabs {
     pub over: (u32, u8, String),
     // The addresses of closed tabs, the last one last.
     pub closed: Vec<String>,
+    pub figures: crate::control::Figures,
+    // The last thing a page couldn't fetch, and how many so far.
+    pub trouble: (u32, String),
     next_icon: usize,
 }
 
@@ -404,7 +407,7 @@ impl Tabs {
         let cut = |s: &str, n: usize| s.chars().take(n).collect::<String>();
         let title = |t: &Tab, n: usize| if t.url.starts_with("about:") || t.url.starts_with("data:") { String::new() } else { cut(&t.title, n) };
         let url = self.shown().map(|t| t.url.as_str()).filter(|u| !u.starts_with("about:") && !u.starts_with("data:")).unwrap_or_default();
-        let body = |n: usize| json!({ "url": cut(url, 160), "at": self.shown, "quality": quality as u8, "over": [self.over.0, self.over.1, cut(&self.over.2, 100)], "tabs": self.all.iter().map(|t| json!([t.id, title(t, n), if t.icon.is_empty() { 0 } else { browser_icons::key_of(&t.icon) }, u8::from(t.playing), t.by, u8::from(t.muted)])).collect::<Vec<_>>() }).to_string();
+        let body = |n: usize| json!({ "url": cut(url, 160), "at": self.shown, "quality": quality as u8, "stats": self.figures.list(), "trouble": [self.trouble.0, cut(&self.trouble.1, 60)], "over": [self.over.0, self.over.1, cut(&self.over.2, 100)], "tabs": self.all.iter().map(|t| json!([t.id, title(t, n), if t.icon.is_empty() { 0 } else { browser_icons::key_of(&t.icon) }, u8::from(t.playing), t.by, u8::from(t.muted)])).collect::<Vec<_>>() }).to_string();
         let body = [32, 16, 8, 0].into_iter().map(body).find(|b| b.len() <= si::MAX_PAYLOAD).unwrap_or_default();
         si::write(Head { kind: si::STATE, track: TRACK, to: 0, seq: 0, x: 0, y: 0 }, body.as_bytes())
     }
@@ -418,6 +421,14 @@ pub fn saved_tabs(text: &str, else_open: &str) -> (VecDeque<String>, usize) {
     }
     let front = (v["front"].as_u64().unwrap_or(0) as usize).min(tabs.len() - 1);
     (tabs, front)
+}
+
+// Chromium's own line about something that didn't load, as the site and the reason. Never the address, which can hold a sign-in.
+pub fn trouble_of(entry: &Value) -> Option<String> {
+    let text = entry["text"].as_str().filter(|_| entry["source"] == "network" && entry["level"] == "error")?;
+    let reason = text.split(|c: char| !c.is_ascii_alphanumeric() && c != '_').find(|w| w.starts_with("ERR_") || w.len() == 3 && w.bytes().all(|b| b.is_ascii_digit()))?;
+    let site = entry["url"].as_str()?.split('/').nth(2)?.split(['@', ':']).next()?;
+    Some(format!("{site} {reason}"))
 }
 
 pub fn origin_of(url: &str) -> Option<String> {
@@ -543,6 +554,14 @@ mod tests {
         let (tabs, front) = saved_tabs(r#"{"front":7,"tabs":["https://a.example/","file:///c:/x","https://b.example/"]}"#, "about:blank");
         assert_eq!((tabs.iter().map(String::as_str).collect::<Vec<_>>(), front), (vec!["https://a.example/", "https://b.example/"], 1));
         assert_eq!(saved_tabs("", "https://start.example/").0, ["https://start.example/"]);
+    }
+
+    #[test]
+    fn a_failed_request_is_told_without_its_address() {
+        let entry = |text: &str, level: &str| json!({ "source": "network", "level": level, "text": text, "url": "https://video.example/play?key=secret" });
+        assert_eq!(trouble_of(&entry("Failed to load resource: the server responded with a status of 403 ()", "error")), Some("video.example 403".into()));
+        assert_eq!(trouble_of(&entry("Failed to load resource: net::ERR_TIMED_OUT", "error")), Some("video.example ERR_TIMED_OUT".into()));
+        assert_eq!(trouble_of(&entry("Something slow", "warning")), None);
     }
 
     #[test]
