@@ -1,6 +1,9 @@
 use gryt_core::lang::tr;
 use gryt_core::contact_prefs::{Prefs, Rule};
+use gryt_core::dm::Conversation;
 use gryt_core::dm_archive::{self, Content, Read};
+use gryt_core::member_keys::MemberKeyState;
+use gryt_core::peer_pins::Decision;
 use gryt_core::mls_driver::Wire;
 use gryt_core::session::{Command, Event, Session};
 use gryt_core::transport::{Push, Request};
@@ -10,7 +13,7 @@ use gryt_core::push_rules::{tap_target, Tap};
 use gryt_session::mls_dm::{self, DmEvent, Input, Page, PushRequest};
 use gryt_session::storage::{load_push, Storage};
 use base64::Engine as _;
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::sync::{Arc, Mutex};
 use gryt_session::state::ServerState;
 use serde_json::{json, Value};
@@ -36,6 +39,7 @@ pub fn spawn(rt: &tokio::runtime::Runtime, seed: [u8; 32], nickname: String, sto
     let reactions = Reactions::default();
     let kept = reactions.clone();
     let mut limit = false;
+    let mut new_keys = HashSet::new();
     crate::inbox::keep_keys(prefs.as_ref(), &host, &files);
     rt.spawn(mls_dm::run(host.clone(), seed, nickname, Wire::new(requests_tx), store, commands, inputs_rx, pushes_rx, move |e| {
         match &e {
@@ -51,7 +55,12 @@ pub fn spawn(rt: &tokio::runtime::Runtime, seed: [u8; 32], nickname: String, sto
         // The React Native phone keeps an import from its dm_change; the native apps reload on dm_imported.
         let imported = match &e { DmEvent::Message { conversation_id, content: Content::Import { .. }, .. } => Some(conversation_id.clone()), _ => None };
         let mut st = state.lock().expect("state");
-        let notices = notices(&mut st, &host, &e, &mut limit);
+        let mut notices = notices(&mut st, &host, &e, &mut limit);
+        if let DmEvent::Keys(states) = e {
+            notices = key_notices(&mut st, &host, states, &mut new_keys, limit);
+            drop(st);
+            return notices.into_iter().for_each(|n| push(&events, n));
+        }
         if matches!(&e, DmEvent::Requested | DmEvent::Ready { .. } | DmEvent::Message { .. } | DmEvent::Sent { .. } | DmEvent::Imported { .. }) {
             let _ = bundles.send(Input::Latest);
         }
@@ -138,6 +147,19 @@ fn notices(st: &mut ServerState, host: &str, e: &DmEvent, limit: &mut bool) -> V
     touched.iter().map(|id| notice_json(st, host, id, *limit)).collect()
 }
 
+fn key_notices(st: &mut ServerState, host: &str, states: BTreeMap<String, MemberKeyState>, before: &mut HashSet<String>, limit: bool) -> Vec<Value> {
+    st.key_states = states;
+    let strange = |c: &Conversation| dm_key(st, c).is_some_and(|k| k.key_conflict() || matches!(k.decision, Decision::Changed { .. }));
+    let now: HashSet<String> = gryt_session::dm_feeds::store().for_host(host).iter().filter(|c| strange(c)).map(|c| c.conversation_id.clone()).collect();
+    let touched: Vec<String> = now.symmetric_difference(before).cloned().collect();
+    *before = now;
+    touched.iter().map(|id| notice_json(st, host, id, limit)).collect()
+}
+
+fn dm_key<'a>(st: &'a ServerState, c: &Conversation) -> Option<&'a MemberKeyState> {
+    st.key_states.get(&c.other.as_ref().filter(|_| !c.is_group())?.server_user_id)
+}
+
 fn every_dm(st: &ServerState, host: &str) -> Vec<String> {
     let mut ids: Vec<String> = gryt_session::dm_feeds::store().for_host(host).into_iter().map(|c| c.conversation_id).collect();
     ids.extend(st.dm_problems.keys().filter(|k| !ids.contains(k)).cloned().collect::<Vec<_>>());
@@ -153,21 +175,33 @@ fn notice_json(st: &ServerState, host: &str, conversation_id: &str, limit: bool)
         problems.lost = Some(Lost::TooManyDevices);
     }
     let feeds = gryt_session::dm_feeds::store().for_host(host);
-    let peer = feeds.iter().find(|c| c.conversation_id == conversation_id).map(gryt_core::dm::conversation_title).unwrap_or_else(|| "them".into());
-    // Compare has no screen on the phones yet, so its buttons are left out rather than shown dead.
-    let actions: Vec<Value> = mn::actions(&problems, &peer, false)
+    let chat = feeds.iter().find(|c| c.conversation_id == conversation_id);
+    let peer = chat.map(gryt_core::dm::conversation_title).unwrap_or_else(|| "them".into());
+    let (text, actions) = mn::dm_line(chat.and_then(|c| dm_key(st, c)), &problems, &peer).unzip();
+    let actions: Vec<Value> = actions
+        .unwrap_or_default()
         .into_iter()
-        .filter_map(|(label, action)| {
+        .map(|(label, action)| {
             let action = match action {
                 Action::Ask => "ask",
                 Action::AskCopy => "ask_copy",
                 Action::RemoveDevices => "remove_devices",
-                Action::Compare => return None,
+                Action::Compare => "compare",
             };
-            Some(json!({ "label": label, "action": action }))
+            json!({ "label": label, "action": action })
         })
         .collect();
-    json!({ "type": "dm_notice", "conversation_id": conversation_id, "peer": peer, "text": mn::notice(None, &problems, &peer, false, false), "actions": actions })
+    json!({ "type": "dm_notice", "conversation_id": conversation_id, "peer": peer, "text": text, "actions": actions })
+}
+
+pub fn codes(inputs: &UnboundedSender<Input>, command: &Value) -> Option<Value> {
+    let text = |key: &str| command.get(key).and_then(Value::as_str).map(str::to_string);
+    let Some(peer) = text("peer") else { return Some(json!({ "type": "error", "message": "dm_codes needs a peer" })) };
+    let _ = inputs.send(match text("match") {
+        Some(code) => Input::CodesMatch { peer, name: text("name").unwrap_or_default(), code },
+        None => Input::Codes { peer },
+    });
+    None
 }
 
 pub fn ask(inputs: &UnboundedSender<Input>, command: &Value) -> Option<Value> {
@@ -417,7 +451,7 @@ fn page_start(messages: &[dm_archive::Archived], page: &Page) -> usize {
 
 fn event_json(e: DmEvent) -> Value {
     match e {
-        DmEvent::Requested | DmEvent::Latest { .. } => Value::Null,
+        DmEvent::Requested | DmEvent::Latest { .. } | DmEvent::Keys(_) => Value::Null,
         DmEvent::Found { query, messages } => {
             let needle = query.trim().to_lowercase();
             let hit = |(c, m): (String, dm_archive::Archived)| json!({ "conversation_id": c, "message_id": m.message_id, "sender_id": m.sender_id, "text": gryt_core::dm_search::snippet(&m.text, &needle), "created_at": ms_to_iso(m.sent_at) });
@@ -489,6 +523,7 @@ fn event_json(e: DmEvent) -> Value {
             }
         }
         DmEvent::Error(message) => json!({ "type": "mls_error", "message": message }),
+        DmEvent::Codes { peer, code, compared_at, note } => json!({ "type": "dm_codes", "peer": peer, "code": code, "compared_at": compared_at, "note": note }),
         DmEvent::Told(text) => json!({ "type": "dm_told", "text": text }),
         DmEvent::DeviceLimit(on) => json!({ "type": "dm_device_limit", "on": on }),
     }
@@ -513,6 +548,23 @@ mod tests {
     }
 
     #[test]
+    fn a_new_key_is_told_once_and_goes_when_its_trusted() {
+        let (mut st, mut before, host) = (ServerState::default(), HashSet::new(), "new-key.test");
+        let chat = serde_json::from_value(json!({ "conversation_id": "c", "kind": "dm", "other": { "server_user_id": "u", "nickname": "Wren" } })).unwrap();
+        gryt_session::dm_feeds::store().set_host(host, vec![chat]);
+        let v = |k: u8| gryt_core::dm_binding::Verified { dm_public_key: [k; 32], identity_thumbprint: format!("t{k}"), scope: "s".into(), signed_at: 0.0, proven: false, prev: None };
+        let pin = gryt_core::peer_pins::pin_peer_key(&mut Default::default(), "s", "u", &v(1), 1);
+        let states = |decision| BTreeMap::from([("u".to_string(), MemberKeyState { decision, is_self: false, own_key_rewritten: None, person_key: gryt_core::peer_pins::PersonDecision::None, own_person_key_rewritten: None })]);
+        let changed = Decision::Changed { verified: v(2), pin: pin.clone(), changed_identity: true, changed_key: true };
+        let n = key_notices(&mut st, host, states(changed.clone()), &mut before, false);
+        assert!(n[0]["text"].as_str().unwrap().starts_with("Wren has a new key"));
+        assert_eq!(n[0]["actions"], json!([{ "label": "Compare codes", "action": "compare" }]));
+        assert!(key_notices(&mut st, host, states(changed), &mut before, false).is_empty());
+        let n = key_notices(&mut st, host, states(Decision::Known { verified: v(1), pin }), &mut before, false);
+        assert_eq!((n.len(), &n[0]["text"], &n[0]["actions"]), (1, &Value::Null, &json!([])));
+    }
+
+    #[test]
     fn a_dm_problem_gives_the_desktops_notice_and_a_history_copy_clears_it() {
         let (mut st, mut limit, host) = (ServerState::default(), false, "notices.test");
         let missing = DmEvent::Undecryptable { conversation_id: "c".into(), seq: 4, reason: "unreadable".into() };
@@ -526,7 +578,7 @@ mod tests {
         assert_eq!(n[0]["actions"][0]["action"], "remove_devices");
         assert!(notices(&mut st, host, &DmEvent::DeviceLimit(true), &mut limit).is_empty());
         let n = notices(&mut st, host, &DmEvent::Lost { conversation_id: "c".into(), reason: "not_added".into() }, &mut limit);
-        assert_eq!(n[0]["actions"], json!([{ "label": "Ask again", "action": "ask" }]));
+        assert_eq!(n[0]["actions"], json!([{ "label": "Show code", "action": "compare" }, { "label": "Ask again", "action": "ask" }]));
     }
 
     #[test]

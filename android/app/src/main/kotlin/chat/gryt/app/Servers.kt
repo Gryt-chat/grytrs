@@ -109,6 +109,8 @@ class NoticeAction(val label: String, val action: String)
 
 class DmNotice(val peer: String, val text: String, val actions: List<NoticeAction>)
 
+class DmCodes(val code: String?, val comparedAt: Long?, val note: String?)
+
 class ApproveAsk(val host: String, val id: String, val title: String, val body: String, val approve: String, val notMe: String, val notMeTitle: String, val notMeBody: String)
 
 data class Blocked(val memberId: String, val reason: String)
@@ -224,6 +226,7 @@ class ServerConnection(val server: JoinedServer, private val scope: CoroutineSco
     private val opening = mutableSetOf<String>()
     val dmModes = mutableStateMapOf<String, DmMode>()
     val dmNotices = mutableStateMapOf<String, DmNotice>()
+    val dmCodes = mutableStateMapOf<String, DmCodes>()
     var reachable by mutableStateOf<Set<String>?>(null)
     var mlsReady by mutableStateOf(false)
     var friends by mutableStateOf(emptyList<Person>())
@@ -717,6 +720,8 @@ class ServerConnection(val server: JoinedServer, private val scope: CoroutineSco
     }
 
     // How loud somebody is for you, 0 to 200. Nobody given only reads them back, and no percent sets them back to 100.
+    fun askCodes(peer: String, name: String? = null, match: String? = null) = ask(JSONObject().put("type", "dm_codes").put("peer", peer).put("name", name).put("match", match))
+
     fun askVolumes(user: String? = null, percent: Int? = null) = ask(JSONObject().put("type", "user_volumes").put("server_user_id", user).put("percent", percent))
 
     fun setVoice(muted: Boolean, deafened: Boolean) {
@@ -1079,6 +1084,7 @@ class ServerConnection(val server: JoinedServer, private val scope: CoroutineSco
                 if (text == null) dmNotices.remove(id)
                 else dmNotices[id] = DmNotice(event.getString("peer"), text, event.getJSONArray("actions").objects().map { NoticeAction(it.getString("label"), it.getString("action")) })
             }
+            "dm_codes" -> dmCodes[event.getString("peer")] = DmCodes(event.text("code"), event.optLong("compared_at").takeIf { it > 0 }, event.text("note"))
             "dm_told" -> event.text("text")?.let(onToast)
             "approve_ask" -> onApproveAsk(
                 ApproveAsk(server.host, event.getString("ask_id"), event.getString("title"), event.getString("body"), event.getString("approve"), event.getString("not_me"), event.getString("not_me_title"), event.getString("not_me_body")),
@@ -1654,6 +1660,7 @@ class Shell(private val context: Context, intent: Intent, internal val scope: Co
     var searchingChannel by mutableStateOf(false)
     var dmInfoOpen by mutableStateOf(false)
     var discordOpen by mutableStateOf(false)
+    var comparing by mutableStateOf(false)
     var card by mutableStateOf<CardOpen?>(null)
     var jumpTo by mutableStateOf<String?>(null)
     // In a channel that may still be loading.
