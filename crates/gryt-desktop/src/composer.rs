@@ -1715,6 +1715,10 @@ impl Composer {
         self.select_to(self.word_after(self.cursor()), cx);
     }
 
+    pub fn select_whole(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.select_all(&SelectAll, window, cx);
+    }
+
     fn select_all(&mut self, _: &SelectAll, _window: &mut Window, cx: &mut Context<Self>) {
         self.selected_range = 0..self.content.len();
         self.selection_reversed = false;
