@@ -1274,13 +1274,13 @@ msgstr "Kunne ikke spille inn fra mikrofonen din."
 
 #. Desktop
 #: crates/gryt-desktop/src/voice_recorder.rs
-msgid "Gryt can’t use your microphone. Allow it in System Settings, under Privacy & Security."
-msgstr "Gryt har ikke tilgang til mikrofonen din. Gi tilgang i Systeminnstillinger, under Personvern og sikkerhet."
+msgid "Gryt can’t use your microphone. Allow it in Settings, under Privacy & security > Microphone."
+msgstr "Gryt har ikke tilgang til mikrofonen din. Gi tilgang i Innstillinger, under Personvern og sikkerhet > Mikrofon."
 
 #. Desktop
 #: crates/gryt-desktop/src/voice_recorder.rs
-msgid "Gryt can’t use your microphone. Allow it in Settings, under Privacy & security > Microphone."
-msgstr "Gryt har ikke tilgang til mikrofonen din. Gi tilgang i Innstillinger, under Personvern og sikkerhet > Mikrofon."
+msgid "Gryt can’t use your microphone. Allow it in System Settings, under Privacy & Security."
+msgstr "Gryt har ikke tilgang til mikrofonen din. Gi tilgang i Systeminnstillinger, under Personvern og sikkerhet."
 
 #. Desktop
 #: crates/gryt-desktop/src/voice_recorder.rs

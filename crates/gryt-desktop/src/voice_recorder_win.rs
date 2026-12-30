@@ -12,6 +12,8 @@ pub const AVAILABLE: bool = true;
 
 const RATE: u32 = 44_100;
 const BYTES_PER_SECOND: u32 = 6_000;
+// Windows 10's AAC encoder starts at 96 kbit/s and rejects 48 with MF_E_INVALIDMEDIATYPE.
+const RATES: [u32; 2] = [BYTES_PER_SECOND, 12_000];
 const STREAM: u32 = MF_SOURCE_READER_FIRST_AUDIO_STREAM.0 as u32;
 
 static WRITTEN: AtomicBool = AtomicBool::new(true);
@@ -59,6 +61,21 @@ fn pcm() -> Result<IMFMediaType> {
 }
 
 fn writer(path: &Path) -> Result<IMFSinkWriter> {
+    writer_at(path, &RATES)
+}
+
+fn writer_at(path: &Path, rates: &[u32]) -> Result<IMFSinkWriter> {
+    let mut last = windows::core::Error::empty();
+    for &rate in rates {
+        match writer_with(path, rate) {
+            Ok(w) => return Ok(w),
+            Err(e) => last = e,
+        }
+    }
+    Err(last)
+}
+
+fn writer_with(path: &Path, bytes_per_second: u32) -> Result<IMFSinkWriter> {
     // SAFETY: Media Foundation sink writer set-up on objects made here.
     unsafe {
         let mut attrs = None;
@@ -66,7 +83,7 @@ fn writer(path: &Path) -> Result<IMFSinkWriter> {
         let attrs = attrs.ok_or_else(windows::core::Error::empty)?;
         attrs.SetGUID(&MF_TRANSCODE_CONTAINERTYPE, &MFTranscodeContainerType_MPEG4)?;
         let w = MFCreateSinkWriterFromURL(&HSTRING::from(path.as_os_str()), None, &attrs)?;
-        let stream = w.AddStream(&media(&MFAudioFormat_AAC, &[(&MF_MT_AUDIO_AVG_BYTES_PER_SECOND, BYTES_PER_SECOND)])?)?;
+        let stream = w.AddStream(&media(&MFAudioFormat_AAC, &[(&MF_MT_AUDIO_AVG_BYTES_PER_SECOND, bytes_per_second)])?)?;
         w.SetInputMediaType(stream, &pcm()?, None)?;
         w.BeginWriting()?;
         Ok(w)
@@ -232,9 +249,8 @@ mod tests {
         std::fs::write(path, out).unwrap();
     }
 
-    #[test]
-    fn a_stereo_48k_source_becomes_mono_aac_at_44k_and_48_kbit() {
-        let dir = std::env::temp_dir().join(format!("gryt-voice-test-{}", std::process::id()));
+    fn encode(rates: &[u32], tag: &str) -> (GUID, u32, u32, u32, u64, Vec<u8>, f64) {
+        let dir = std::env::temp_dir().join(format!("gryt-voice-test-{}-{tag}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let (src, dst) = (dir.join("in.wav"), dir.join("out.m4a"));
         wav(&src, 3);
@@ -244,10 +260,8 @@ mod tests {
         unsafe {
             let reader = MFCreateSourceReaderFromURL(&HSTRING::from(src.as_os_str()), None).unwrap();
             reader.SetCurrentMediaType(STREAM, None, &pcm().unwrap()).unwrap();
-            pump(&reader, &writer(&dst).unwrap(), &AtomicBool::new(false), &db).unwrap();
+            pump(&reader, &writer_at(&dst, rates).unwrap(), &AtomicBool::new(false), &db).unwrap();
         }
-        let loud = f64::from_bits(db.load(Relaxed));
-        assert!((-16.0..-14.0).contains(&loud), "{loud}");
         // SAFETY: a source reader on the file the writer just closed.
         let (subtype, rate, channels, bitrate) = unsafe {
             let back = MFCreateSourceReaderFromURL(&HSTRING::from(dst.as_os_str()), None).unwrap();
@@ -257,9 +271,24 @@ mod tests {
         let size = std::fs::metadata(&dst).unwrap().len();
         let head = std::fs::read(&dst).unwrap();
         std::fs::remove_dir_all(&dir).ok();
+        (subtype, rate, channels, bitrate, size, head, f64::from_bits(db.load(Relaxed)))
+    }
+
+    #[test]
+    fn a_stereo_48k_source_becomes_mono_aac_at_44k() {
+        let (subtype, rate, channels, bitrate, size, head, loud) = encode(&RATES, "a");
+        assert!((-16.0..-14.0).contains(&loud), "{loud}");
         assert_eq!(subtype, MFAudioFormat_AAC);
-        assert_eq!((rate, channels, bitrate), (RATE, 1, BYTES_PER_SECOND));
+        assert_eq!((rate, channels), (RATE, 1));
+        assert!(RATES.contains(&bitrate), "{bitrate}");
         assert_eq!(&head[4..8], b"ftyp");
-        assert!((12_000..30_000).contains(&size), "{size} bytes for 3 s");
+        let per_second = u64::from(bitrate);
+        assert!((per_second * 2..per_second * 5).contains(&size), "{size} bytes for 3 s at {bitrate} B/s");
+    }
+
+    #[test]
+    fn a_rate_the_encoder_refuses_falls_back_to_the_next() {
+        let (subtype, _, _, bitrate, _, _, _) = encode(&[1, 12_000], "b");
+        assert_eq!((subtype, bitrate), (MFAudioFormat_AAC, 12_000));
     }
 }

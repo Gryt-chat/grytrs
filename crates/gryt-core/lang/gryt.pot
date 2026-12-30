@@ -1273,6 +1273,11 @@ msgstr ""
 
 #. Desktop
 #: crates/gryt-desktop/src/voice_recorder.rs
+msgid "Gryt can’t use your microphone. Allow it in Settings, under Privacy & security > Microphone."
+msgstr ""
+
+#. Desktop
+#: crates/gryt-desktop/src/voice_recorder.rs
 msgid "Gryt can’t use your microphone. Allow it in System Settings, under Privacy & Security."
 msgstr ""
 
