@@ -45,7 +45,53 @@ struct Media {
     still: Option<std::sync::Arc<gpui::RenderImage>>,
     frames: u32,
     frame: Option<std::sync::Arc<(u32, u32, Vec<u8>)>>,
-    cuts: Vec<(String, std::sync::Arc<gpui::RenderImage>)>,
+    cuts: Vec<Cut>,
+}
+
+type Slot = std::sync::Arc<std::sync::Mutex<Option<std::sync::Arc<gpui::RenderImage>>>>;
+
+// One shape of a looping video's frame. `shown` stays up until the worker has the next one ready.
+struct Cut {
+    key: String,
+    shown: Option<std::sync::Arc<gpui::RenderImage>>,
+    of: u32,
+    making: Option<(Slot, u32)>,
+}
+
+// Cropping and halving a 1080p frame takes tens of milliseconds, too long for the frame that draws it.
+fn on_worker(job: Box<dyn FnOnce() + Send>) {
+    use std::sync::mpsc;
+    static JOBS: std::sync::OnceLock<std::sync::Mutex<mpsc::Sender<Box<dyn FnOnce() + Send>>>> = std::sync::OnceLock::new();
+    let jobs = JOBS.get_or_init(|| {
+        let (tx, rx) = mpsc::channel::<Box<dyn FnOnce() + Send>>();
+        let rx = std::sync::Arc::new(std::sync::Mutex::new(rx));
+        for i in 0..2 {
+            let rx = rx.clone();
+            let _ = std::thread::Builder::new().name(format!("video-cut-{i}")).spawn(move || loop {
+                let Ok(job) = rx.lock().expect("video cuts").recv() else { break };
+                job();
+            });
+        }
+        std::sync::Mutex::new(tx)
+    });
+    if let Err(mpsc::SendError(job)) = jobs.lock().expect("video cuts").send(job) {
+        job();
+    }
+}
+
+fn cut_frame(raw: &(u32, u32, Vec<u8>), mask: Option<(f32, &str)>) -> Option<std::sync::Arc<gpui::RenderImage>> {
+    let (w, h, bgra) = match mask {
+        Some((aspect, fade)) => masked(raw.0, raw.1, &raw.2, aspect, fade),
+        None => (raw.0, raw.1, raw.2.clone()),
+    };
+    let image = std::sync::Arc::new(gpui::RenderImage::new(vec![image::Frame::new(image::RgbaImage::from_raw(w, h, bgra)?)]).halved_when_drawn());
+    // The halves a card or the sidebar draws it at, made here so the frame that shows it finds them done.
+    let mut level = 1;
+    while w >> level >= 240 && level <= 2 {
+        image.mip(0, level);
+        level += 1;
+    }
+    Some(image)
 }
 
 // One frame per looping video, kept after its player closes, so it reopens on a picture rather than nothing.
@@ -136,7 +182,7 @@ pub fn sweep(window: &mut gpui::Window) {
         m.retain(|_, x| {
             let keep = !(x.looping || (cfg!(target_os = "linux") && x.video)) || x.seen + 1 >= frame;
             if !keep {
-                RETIRED.with_borrow_mut(|r| r.extend(x.still.take().into_iter().chain(x.cuts.drain(..).map(|(_, i)| i))));
+                RETIRED.with_borrow_mut(|r| r.extend(x.still.take().into_iter().chain(x.cuts.drain(..).filter_map(|c| c.shown))));
             }
             keep
         })
@@ -154,7 +200,7 @@ pub fn shown_in(conversation: &str) {
         m.retain(|id, x| {
             let keep = x.looping || full.as_deref() == Some(id.as_str());
             if !keep {
-                RETIRED.with_borrow_mut(|r| r.extend(x.still.take().into_iter().chain(x.cuts.drain(..).map(|(_, i)| i))));
+                RETIRED.with_borrow_mut(|r| r.extend(x.still.take().into_iter().chain(x.cuts.drain(..).filter_map(|c| c.shown))));
             }
             keep
         })
@@ -181,7 +227,12 @@ fn masked(w: u32, h: u32, bgra: &[u8], aspect: f32, fade: &str) -> (u32, u32, Ve
     for y in 0..ch {
         let a = gryt_core::card_pattern::fade_alpha(Some(fade), (y as f64 + 0.5) / ch as f64);
         let start = (((y0 + y) * w + x0) * 4) as usize;
-        for p in bgra[start..start + (cw * 4) as usize].chunks_exact(4) {
+        let row = &bgra[start..start + (cw * 4) as usize];
+        if a >= 1.0 {
+            out.extend_from_slice(row);
+            continue;
+        }
+        for p in row.chunks_exact(4) {
             out.extend_from_slice(&[p[0], p[1], p[2], (p[3] as f64 * a).round() as u8]);
         }
     }
@@ -215,22 +266,37 @@ fn looping_with(url: &str, poster: Option<std::sync::Arc<gpui::Image>>, mask: Op
             m.frames = m.frames.saturating_add(1);
             keep_still(url, w, h, &bgra, m.frames);
             m.frame = Some(std::sync::Arc::new((w, h, bgra)));
-            RETIRED.with_borrow_mut(|r| r.extend(m.cuts.drain(..).map(|(_, i)| i)));
         }
-        if let Some((_, image)) = m.cuts.iter().find(|(k, _)| *k == cut) {
-            return Some(image.clone());
-        }
-        let raw = m.frame.clone()?;
-        let (w, h, bgra) = match mask {
-            Some((aspect, fade)) => masked(raw.0, raw.1, &raw.2, aspect, fade),
-            None => (raw.0, raw.1, raw.2.clone()),
+        let (newest, raw) = (m.frames, m.frame.clone());
+        let at = match m.cuts.iter().position(|c| c.key == cut) {
+            Some(at) => at,
+            None => {
+                if m.cuts.len() >= 4 {
+                    RETIRED.with_borrow_mut(|r| r.extend(m.cuts.remove(0).shown));
+                }
+                m.cuts.push(Cut { key: cut, shown: None, of: 0, making: None });
+                m.cuts.len() - 1
+            }
         };
-        let image = std::sync::Arc::new(gpui::RenderImage::new(vec![image::Frame::new(image::RgbaImage::from_raw(w, h, bgra)?)]).halved_when_drawn());
-        if m.cuts.len() >= 4 {
-            RETIRED.with_borrow_mut(|r| r.push(m.cuts.remove(0).1));
+        let c = &mut m.cuts[at];
+        if let Some((slot, of)) = &c.making {
+            let done = slot.lock().expect("video cut").take();
+            if let Some(done) = done {
+                c.of = *of;
+                c.making = None;
+                RETIRED.with_borrow_mut(|r| r.extend(c.shown.replace(done)));
+            }
         }
-        m.cuts.push((cut, image.clone()));
-        Some(image)
+        if let (None, true, Some(raw)) = (&c.making, c.of < newest, raw) {
+            let slot = Slot::default();
+            let (filled, mask) = (slot.clone(), mask.map(|(aspect, fade)| (aspect, fade.to_string())));
+            on_worker(Box::new(move || {
+                *filled.lock().expect("video cut") = cut_frame(&raw, mask.as_ref().map(|(a, f)| (*a, f.as_str())));
+                crate::wake();
+            }));
+            c.making = Some((slot, newest));
+        }
+        c.shown.clone()
     });
     match (frame, poster) {
         (Some(f), _) => shape(gpui::img(gpui::ImageSource::Render(f))).object_fit(gpui::ObjectFit::Cover).size_full().into_any_element(),
