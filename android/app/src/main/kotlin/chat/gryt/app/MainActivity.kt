@@ -148,7 +148,11 @@ class MainActivity : ComponentActivity() {
         })
         if (savedInstanceState == null) opened(intent)
         shell.speak()
-        setContent { key(shell.language, shell.languageCame) { GrytTheme(shell.appearance, shell.palette) { FoldLayout(this, shell) } } }
+        setContent {
+            key(shell.language, shell.languageCame) { GrytTheme(shell.appearance, shell.palette) { FoldLayout(this, shell) } }
+            // Out here, so it stays open when a language arrives and the rest is drawn again.
+            if (shell.addingLanguage) GrytTheme(shell.appearance, shell.palette) { LanguageAddSheet(shell) }
+        }
     }
 
     private fun askOwner(title: String, then: (Boolean) -> Unit, unlock: (Intent) -> Unit) {

@@ -12,6 +12,8 @@ struct GrytApp: App {
     var body: some Scene {
         WindowGroup {
             ShellView().id("\(delegate.shell.language) \(delegate.shell.languageCame)").environment(delegate.shell)
+                // Out here, so it stays open when a language arrives and the rest is drawn again.
+                .sheet(isPresented: Bindable(delegate.shell).addingLanguage) { LanguageAdd().environment(delegate.shell) }
         }
     }
 }

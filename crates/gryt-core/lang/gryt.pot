@@ -3623,6 +3623,90 @@ msgstr ""
 msgid "You’ve left that server"
 msgstr ""
 
+#. Android, iPhone, Desktop
+#: android/app/src/main/kotlin/chat/gryt/app/LanguageAdd.kt
+#: apple/App/Gryt/LanguageAdd.swift
+#: crates/gryt-desktop/src/language_add.rs
+msgid "Add a language"
+msgstr ""
+
+#. Android, iPhone, Desktop
+#: android/app/src/main/kotlin/chat/gryt/app/LanguageAdd.kt
+#: apple/App/Gryt/LanguageAdd.swift
+#: crates/gryt-desktop/src/language_add.rs
+msgid "Be the one who translates it"
+msgstr ""
+
+#. Android, iPhone, Desktop
+#: android/app/src/main/kotlin/chat/gryt/app/LanguageAdd.kt
+#: apple/App/Gryt/LanguageAdd.swift
+#: crates/gryt-desktop/src/language_add.rs
+msgid "Couldn't download it. Try again."
+msgstr ""
+
+#. Android, iPhone, Desktop
+#: android/app/src/main/kotlin/chat/gryt/app/LanguageAdd.kt
+#: apple/App/Gryt/LanguageAdd.swift
+#: crates/gryt-desktop/src/language_add.rs
+msgid "Delete {language}"
+msgstr ""
+
+#. Android, iPhone, Desktop
+#: android/app/src/main/kotlin/chat/gryt/app/LanguageAdd.kt
+#: apple/App/Gryt/LanguageAdd.swift
+#: crates/gryt-desktop/src/language_add.rs
+msgid "Download {language}, {size}"
+msgstr ""
+
+#. Android, iPhone, Desktop
+#: android/app/src/main/kotlin/chat/gryt/app/LanguageAdd.kt
+#: apple/App/Gryt/LanguageAdd.swift
+#: crates/gryt-desktop/src/language_add.rs
+msgid "Help translate Gryt"
+msgstr ""
+
+#. Android, iPhone, Desktop
+#: android/app/src/main/kotlin/chat/gryt/app/LanguageAdd.kt
+#: apple/App/Gryt/LanguageAdd.swift
+#: crates/gryt-desktop/src/language_add.rs
+msgid "Not translated yet"
+msgstr ""
+
+#. Android, iPhone, Desktop
+#: android/app/src/main/kotlin/chat/gryt/app/LanguageAdd.kt
+#: apple/App/Gryt/LanguageAdd.swift
+#: crates/gryt-desktop/src/language_add.rs
+msgid "Search languages"
+msgstr ""
+
+#. Android, iPhone, Desktop
+#: android/app/src/main/kotlin/chat/gryt/app/LanguageAdd.kt
+#: apple/App/Gryt/LanguageAdd.swift
+#: crates/gryt-desktop/src/language_add.rs
+msgid "Use {language}"
+msgstr ""
+
+#. Android, iPhone, Desktop
+#: android/app/src/main/kotlin/chat/gryt/app/LanguageAdd.kt
+#: apple/App/Gryt/LanguageAdd.swift
+#: crates/gryt-desktop/src/language_add.rs
+msgid "Yours isn't here?"
+msgstr ""
+
+#. Android, iPhone, Desktop
+#: android/app/src/main/kotlin/chat/gryt/app/LanguageAdd.kt
+#: apple/App/Gryt/LanguageAdd.swift
+#: crates/gryt-desktop/src/language_add.rs
+msgid "{language} · In use"
+msgstr ""
+
+#. Android, iPhone, Desktop
+#: android/app/src/main/kotlin/chat/gryt/app/LanguageAdd.kt
+#: apple/App/Gryt/LanguageAdd.swift
+#: crates/gryt-desktop/src/language_add.rs
+msgid "{percent}%"
+msgstr ""
+
 #. Android, iPhone
 #: android/app/src/main/kotlin/chat/gryt/app/LinkCards.kt
 #: apple/App/Gryt/LinkCards.swift
@@ -6528,6 +6612,13 @@ msgstr ""
 #: apple/App/Gryt/You.swift
 #: crates/gryt-core/src/user_settings.rs
 msgid "Account & security"
+msgstr ""
+
+#. Android, iPhone, Desktop
+#: android/app/src/main/kotlin/chat/gryt/app/You.kt
+#: apple/App/Gryt/You.swift
+#: crates/gryt-desktop/src/language.rs
+msgid "Add a language…"
 msgstr ""
 
 #. Android, iPhone, Everywhere
@@ -23987,71 +24078,6 @@ msgstr ""
 #. Desktop
 #: crates/gryt-desktop/src/incoming_call.rs
 msgid "{name}’s key changed. On the call, compare codes before you trust it’s them."
-msgstr ""
-
-#. Desktop
-#: crates/gryt-desktop/src/language.rs
-msgid "Add a language…"
-msgstr ""
-
-#. Desktop
-#: crates/gryt-desktop/src/language_add.rs
-msgid "Add a language"
-msgstr ""
-
-#. Desktop
-#: crates/gryt-desktop/src/language_add.rs
-msgid "Be the one who translates it"
-msgstr ""
-
-#. Desktop
-#: crates/gryt-desktop/src/language_add.rs
-msgid "Couldn't download it. Try again."
-msgstr ""
-
-#. Desktop
-#: crates/gryt-desktop/src/language_add.rs
-msgid "Delete {language}"
-msgstr ""
-
-#. Desktop
-#: crates/gryt-desktop/src/language_add.rs
-msgid "Download {language}, {size}"
-msgstr ""
-
-#. Desktop
-#: crates/gryt-desktop/src/language_add.rs
-msgid "Help translate Gryt"
-msgstr ""
-
-#. Desktop
-#: crates/gryt-desktop/src/language_add.rs
-msgid "Not translated yet"
-msgstr ""
-
-#. Desktop
-#: crates/gryt-desktop/src/language_add.rs
-msgid "Search languages"
-msgstr ""
-
-#. Desktop
-#: crates/gryt-desktop/src/language_add.rs
-msgid "Use {language}"
-msgstr ""
-
-#. Desktop
-#: crates/gryt-desktop/src/language_add.rs
-msgid "Yours isn't here?"
-msgstr ""
-
-#. Desktop
-#: crates/gryt-desktop/src/language_add.rs
-msgid "{language} · In use"
-msgstr ""
-
-#. Desktop
-#: crates/gryt-desktop/src/language_add.rs
-msgid "{percent}%"
 msgstr ""
 
 #. Desktop

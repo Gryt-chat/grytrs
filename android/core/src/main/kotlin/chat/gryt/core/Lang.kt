@@ -1,17 +1,28 @@
 package chat.gryt.core
 
+import org.json.JSONArray
 import org.json.JSONObject
 import java.util.Locale
 
 data class Language(val code: String, val name: String)
 
+// state is away, getting, failed or here.
+data class LanguageOffer(val code: String, val name: String, val english: String, val hello: String, val size: String, val state: String, val percent: Int)
+
+fun languageOffers(list: JSONArray) = List(list.length()) {
+    list.getJSONObject(it).run { LanguageOffer(getString("code"), getString("name"), getString("english"), getString("hello"), getString("size"), getString("state"), optInt("percent")) }
+}
+
 object Lang {
     @Volatile private var lines: Map<String, List<String>> = emptyMap()
     @Volatile var code = "en"
         private set
-    // "now" while the chosen language is on its way, "failed" when it didn't come.
-    var getting: String? = null
+    // The phone's own language, or the nearest there is.
+    var spoken = "en"
         private set
+    var offers = emptyList<LanguageOffer>()
+        private set
+    // The ones that are here.
     var languages = listOf(Language("en", "English"))
         private set
 
@@ -25,12 +36,18 @@ object Lang {
         val strings = answer.getJSONObject("lines")
         lines = strings.keys().asSequence().associateWith { key -> strings.getJSONArray(key).let { a -> List(a.length()) { a.getString(it) } } }
         code = answer.getString("code")
-        getting = if (answer.isNull("getting")) null else answer.getString("getting")
+        spoken = answer.getString("spoken")
+        offers = languageOffers(answer.getJSONArray("offers"))
         languages = answer.getJSONArray("languages").let { a -> List(a.length()) { a.getJSONObject(it).run { Language(getString("code"), getString("name")) } } }
         val spoken = Locale.forLanguageTag(code.removeSuffix("-XA"))
         val phone = system.firstOrNull() ?: spoken
         Locale.setDefault(if (phone.language == spoken.language) phone else Locale.Builder().setLocale(spoken).apply { if (spoken.country.isEmpty()) setRegion(phone.country) }.build())
         return lines != before
+    }
+
+    // set tells what's left.
+    fun remove(code: String, dir: String) {
+        GrytNative.lang(JSONObject(mapOf("remove" to code, "dir" to dir)).toString().toByteArray())
     }
 
     internal fun forms(context: String, english: String): List<String>? = lines[if (context.isEmpty()) english else "$context\u0004$english"]
