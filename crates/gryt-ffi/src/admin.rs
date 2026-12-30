@@ -120,7 +120,7 @@ pub fn rights(st: &ServerState) -> Value {
         .iter()
         .map(|t| json!({ "value": t.value, "label": t.label, "pages": ss::pages(st.permissions_known, &has, t).iter().map(|p| json!({ "value": p.value, "label": p.label })).collect::<Vec<_>>() }))
         .collect();
-    json!({ "type": "rights", "role": st.role, "owner": st.is_owner, "permissions": st.permissions_known.then_some(&st.permissions), "tabs": tabs, "forms": crate::moderation_pages::rows(st) })
+    json!({ "type": "rights", "role": st.role, "owner": st.is_owner, "permissions": st.permissions_known.then_some(&st.permissions), "tabs": tabs, "forms": crate::moderation_pages::rows(st), "agree_first": st.agree_first.as_ref().map(|g| json!({ "channel_id": g.channel_id, "page_id": g.page_id })) })
 }
 
 // What the server's name stands on: its banner, or its own colour with a readable ink.

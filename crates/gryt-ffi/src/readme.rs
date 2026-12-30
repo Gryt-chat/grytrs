@@ -11,7 +11,7 @@ use crate::{message_json, push, Events, FileUrl};
 
 type Commands = UnboundedSender<Command>;
 
-pub const COMMANDS: &[&str] = &["readme_edit", "readme_save", "readme_cancel", "readme_agree", "readme_banner", "readme_switch", "readme_apply_all"];
+pub const COMMANDS: &[&str] = &["readme_edit", "readme_save", "readme_cancel", "readme_agree", "readme_banner", "readme_switch", "readme_apply_all", "readme_move", "readme_delete"];
 pub const SCENE_URL: &str = "gryt-scene:/";
 
 fn send(commands: &Commands, event: &'static str, data: Value) {
@@ -172,6 +172,14 @@ fn set(st: &ServerState, commands: &Commands, command: &Value) -> Option<Value> 
     let book = st.book(&channel_id)?;
     let page = command["page_id"].as_str().and_then(|id| book.pages.iter().find(|p| p.id == id));
     let mut change = match (command["type"].as_str(), command["key"].as_str(), page) {
+        (Some("readme_delete"), _, Some(p)) => {
+            send(commands, ev::README_DELETE, json!({ "channelId": channel_id, "pageId": p.id }));
+            return None;
+        }
+        (Some("readme_move"), _, Some(p)) => {
+            let order = book.moved(&p.id, command["up"] == true)?;
+            json!({ "order": order.iter().map(|(id, nested)| json!({ "id": id, "nested": nested })).collect::<Vec<_>>() })
+        }
         (Some("readme_apply_all"), _, Some(p)) => json!({ "own": book.apply_to_all(p).0 }),
         (_, Some("gate"), Some(p)) if p.is_rules() => json!({ "gate": { "pageId": p.id, "on": command["on"] == true } }),
         (_, Some(key), Some(p)) if core::PAGE_SWITCHES.iter().any(|(k, _)| *k == key) => {
@@ -392,7 +400,7 @@ pub fn handle(st: &mut ServerState, commands: &Commands, upload: &Upload, events
     match command["type"].as_str() {
         Some("readme_edit") => edit(st, commands, text("page_id")),
         Some("readme_save") => save(st, commands, &text("title").unwrap_or_default(), &text("text").unwrap_or_default()),
-        Some("readme_switch" | "readme_apply_all") => set(st, commands, command),
+        Some("readme_switch" | "readme_apply_all" | "readme_move" | "readme_delete") => set(st, commands, command),
         Some("readme_banner") => set_banner(st, commands, upload, events, command),
         Some("readme_agree") => {
             send(commands, ev::README_AGREE, json!({ "pageId": command["page_id"] }));
@@ -461,6 +469,9 @@ mod tests {
         assert_eq!(ask(json!({ "type": "readme_switch", "key": "front", "on": false })).1.unwrap()["defaults"], json!({ "front": false }));
         assert_eq!(ask(json!({ "type": "readme_apply_all", "page_id": "a" })).1.unwrap()["own"]["b"]["toc"], false);
         assert_eq!(ask(json!({ "type": "readme_switch", "page_id": "a", "key": "gate", "on": true })), (true, None));
+        assert_eq!(ask(json!({ "type": "readme_move", "page_id": "b", "up": true })).1.unwrap()["order"], json!([{ "id": "b", "nested": false }, { "id": "a", "nested": false }]));
+        assert_eq!(ask(json!({ "type": "readme_move", "page_id": "a", "up": true })), (false, None));
+        assert_eq!(ask(json!({ "type": "readme_delete", "page_id": "b" })).1.unwrap()["pageId"], "b");
     }
 
     #[test]

@@ -34,6 +34,8 @@ public enum Command: Encodable, Sendable {
     case readmeBanner(pageId: String?, file: OutgoingFile?)
     case readmeSwitch(pageId: String?, key: String, on: Bool)
     case readmeApplyAll(pageId: String)
+    case readmeMove(pageId: String, up: Bool)
+    case readmeDelete(pageId: String)
     case pin(conversationId: String, messageId: String, pinned: Bool)
     case pollVote(conversationId: String, messageId: String, choices: [Int])
     case react(conversationId: String, messageId: String, src: String, record: Bool)
@@ -341,6 +343,13 @@ public enum Command: Encodable, Sendable {
             try c.encode(on, forKey: .on)
         case let .readmeApplyAll(pageId):
             try c.encode("readme_apply_all", forKey: .type)
+            try c.encode(pageId, forKey: .pageId)
+        case let .readmeMove(pageId, up):
+            try c.encode("readme_move", forKey: .type)
+            try c.encode(pageId, forKey: .pageId)
+            try c.encode(up, forKey: .up)
+        case let .readmeDelete(pageId):
+            try c.encode("readme_delete", forKey: .type)
             try c.encode(pageId, forKey: .pageId)
         case let .readmeBanner(pageId, file):
             try file?.encode(to: encoder)
@@ -870,6 +879,13 @@ public struct Rights: Decodable, Sendable, Equatable {
     public let permissions: [String]?
     public let tabs: [SettingsTab]
     public let forms: [SettingsForm]
+    public var agreeFirst: AgreeFirst? = nil
+}
+
+// The rules page to agree to before writing anywhere on the server.
+public struct AgreeFirst: Decodable, Sendable, Equatable {
+    public let channelId: String
+    public let pageId: String
 }
 
 public struct ServerOverview: Decodable, Sendable, Equatable {
