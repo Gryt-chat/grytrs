@@ -1,4 +1,5 @@
 import Gryt
+import PhotosUI
 import SwiftUI
 
 // One page of server settings. Every change saves itself.
@@ -6,6 +7,9 @@ struct SettingsFormScreen: View {
     let connection: ServerConnection
     let value: String
     @State private var asking: SettingsForm.Card.Action?
+    @State private var pictureFor: [String: String]?
+    @State private var picking = false
+    @State private var photo: PhotosPickerItem?
 
     static let icons: [String: Icon] = ["profile": .pencilSimpleFill, "uploads": .uploadSimpleFill, "chat": .chatTeardropTextFill, "joining": .doorOpenFill, "reports": .shieldWarningFill, "waiting": .userPlusFill, "audit": .listChecksFill, "bots": .robotFill, "webhooks": .linkFill, "storage": .archiveFill, "folders": .listChecksFill]
 
@@ -33,6 +37,15 @@ struct SettingsFormScreen: View {
         .toolbar(.hidden, for: .navigationBar)
         .onChange(of: connection.sidebar) { if value == "folders" { connection.ask(.settingsPage(value)) } }
         .task { if loads != nil { connection.ask(.settingsPage(value)) } }
+        .photosPicker(isPresented: $picking, selection: $photo, matching: .images, preferredItemEncoding: .compatible)
+        .onChange(of: photo) { _, item in
+            guard let item, let command = pictureFor else { return }
+            photo = nil
+            Task {
+                guard let file = await stagedPhoto(item)?.file else { return connection.onChatError("Couldn’t read that picture.") }
+                connection.ask(.answer(command.merging(["path": file.path, "name": file.name, "mime": file.mime]) { $1 }))
+            }
+        }
         .alert(asking?.confirm?.title ?? "", isPresented: Binding(get: { asking != nil }, set: { if !$0 { asking = nil } }), presenting: asking) { action in
             Button(action.confirm?.label ?? action.label, role: .destructive) { connection.ask(.answer(action.command)) }
             Button("Cancel", role: .cancel) {}
@@ -45,6 +58,7 @@ struct SettingsFormScreen: View {
 
     private func run(_ command: [String: String]) {
         if command["type"] == "scope", let id = command["id"] { return connection.openScope(Channel(folder: id, name: command["label"] ?? "Folder")) }
+        if command["type"] == "webhook_picture" { return (pictureFor, picking) = (command, true) }
         guard command["type"] == "copy" else { return connection.ask(.answer(command)) }
         UIPasteboard.general.string = command["text"]
         connection.onChatError(command["toast"] ?? "")
@@ -58,10 +72,13 @@ struct SettingsFormScreen: View {
 
     private func card(_ card: SettingsForm.Card) -> some View {
         AdminCard {
-            VStack(alignment: .leading, spacing: 4) {
-                Text(card.title).font(Theme.font(15, 700)).foregroundStyle(Theme.text)
-                let under = ([shortAgo(card.at), card.by ?? ""] + card.chips).filter { !$0.isEmpty }
-                if !under.isEmpty { Text(under.joined(separator: " · ")).font(Theme.font(12)).foregroundStyle(Theme.muted) }
+            HStack(spacing: 12) {
+                if let face = card.face { Avatar(size: 40, picture: face.url.flatMap(URL.init), initial: face.letter) }
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(card.title).font(Theme.font(15, 700)).foregroundStyle(Theme.text)
+                    let under = ([shortAgo(card.at), card.by ?? ""] + card.chips).filter { !$0.isEmpty }
+                    if !under.isEmpty { Text(under.joined(separator: " · ")).font(Theme.font(12)).foregroundStyle(Theme.muted) }
+                }
             }
             ForEach(Array(card.lines.enumerated()), id: \.offset) { _, line in
                 VStack(alignment: .leading, spacing: 4) {
@@ -96,6 +113,8 @@ struct SettingsFormScreen: View {
                 }
                 .pickerStyle(.menu).tint(Theme.text)
             }
+        case "form":
+            SettingsAsk(part: p) { save(p, $0) }
         case "text", "lines", "number":
             SettingsField(part: p) { save(p, $0) }
         default:
@@ -121,6 +140,21 @@ struct SettingsSwitch: View {
         .tint(Theme.accent)
         .onChange(of: part.on) { changed = nil }
         .onChange(of: again) { changed = nil }
+    }
+}
+
+// Typed first, then sent with a button, for what can't be undone by typing again.
+private struct SettingsAsk: View {
+    let part: SettingsForm.Part
+    let send: (String) -> Void
+    @State private var text = ""
+
+    var body: some View {
+        AdminField(label: part.label ?? "", text: $text, placeholder: part.placeholder ?? "")
+        GrytButton(title: part.text ?? "", size: .small) {
+            send(text)
+            text = ""
+        }
     }
 }
 

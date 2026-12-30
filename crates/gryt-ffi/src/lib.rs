@@ -487,7 +487,7 @@ impl GrytSession {
             }
             (Some("emoji_admin" | "emoji_stage" | "emoji_rename"), Some(l)) => custom_emoji::admin(l, &self.events, &command),
             (Some("definitions" | "save_definition" | "save_template"), Some(l)) => definitions::handle(&l.commands, &l.state, &command),
-            (Some(kind), Some(l)) if webhooks::COMMANDS.contains(&kind) || kind == "settings_page" && command["value"] == "webhooks" => webhooks::run(&l.upload, &l.state, &self.events, &command),
+            (Some(kind), Some(l)) if webhooks::COMMANDS.contains(&kind) || kind == "settings_page" && command["value"] == "webhooks" => webhooks::run(&l.upload, &l.state, &l.files, &self.events, &command),
             (Some(kind), Some(l)) if admin::COMMANDS.contains(&kind) => admin::handle(&l.commands, &l.state, &command),
             (Some("join"), Some(l)) => match text("conversation_id") {
                 Some(id) => {
@@ -1346,8 +1346,8 @@ fn apply(st: &mut ServerState, host: &str, secure: bool, s: &Session, event: Eve
             Some(moderation_pages::bots(st, None))
         }
         Event::BotRegistered { nickname, claim_token } => {
-            st.apply_bot_registered(nickname.clone(), claim_token.clone());
-            Some(json!({ "type": "bot_registered", "nickname": nickname, "claim_token": claim_token }))
+            st.apply_bot_registered(nickname, claim_token);
+            Some(moderation_pages::bots(st, None))
         }
         Event::OwnClient(me) => {
             st.apply_own_client(&me, host);
