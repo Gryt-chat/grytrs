@@ -83,6 +83,9 @@ impl Browser {
     // Fills in cfg.browser_id, so the server knows its own browser when it signs in.
     pub fn prepare(cfg: &mut Config, port: u16) -> Result<Option<Browser>, String> {
         let Some(s) = &cfg.browser else { return Ok(None) };
+        if !installed(&s.program) {
+            return Err("there's no browser in this image. Use ghcr.io/gryt-chat/server-browser-rs instead of server-rs, or turn GRYT_BROWSER off.".into());
+        }
         let data = std::path::absolute(cfg.data_dir.join("browser")).map_err(|e| e.to_string())?;
         let who = identity(&data)?;
         let host = match cfg.host.as_str() {
@@ -112,6 +115,14 @@ impl Browser {
             let _ = t.join();
         }
     }
+}
+
+fn installed(program: &str) -> bool {
+    let named = |p: std::path::PathBuf| p.is_file() || p.with_extension(std::env::consts::EXE_EXTENSION).is_file();
+    if Path::new(program).components().count() > 1 {
+        return named(program.into());
+    }
+    std::env::var_os("PATH").is_some_and(|all| std::env::split_paths(&all).any(|dir| named(dir.join(program))))
 }
 
 fn spawn(program: &str, line: &str) -> Result<Child, String> {
@@ -205,13 +216,21 @@ mod tests {
     fn it_keeps_its_identity() {
         let dir = std::env::temp_dir().join(format!("gryt-browser-id-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
-        let mut a = cfg(&[("GRYT_BROWSER", "on"), ("DATA_DIR", dir.to_str().unwrap())]);
+        let here = std::env::current_exe().unwrap();
+        let mut a = cfg(&[("GRYT_BROWSER", "on"), ("GRYT_BROWSER_PROGRAM", here.to_str().unwrap()), ("DATA_DIR", dir.to_str().unwrap())]);
         let mut b = a.clone();
         let first = Browser::prepare(&mut a, 1).unwrap().unwrap();
         assert!(Browser::prepare(&mut b, 1).unwrap().unwrap().line == first.line);
         assert!(a.browser_id.is_some() && a.browser_id == b.browser_id && a.is_browser(a.browser_id.as_deref().unwrap()));
         assert!(serde_json::from_str::<Value>(&first.line).unwrap()["server"] == "127.0.0.1:1", "{}", a.host);
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn an_image_without_it_says_which_one_has_it() {
+        let mut c = cfg(&[("GRYT_BROWSER", "on"), ("GRYT_BROWSER_PROGRAM", "no-such-gryt-browser")]);
+        assert!(Browser::prepare(&mut c, 1).err().unwrap().contains("server-browser-rs") && c.browser_id.is_none());
+        assert!(!installed("no/such/gryt-browser") && installed(if cfg!(windows) { "cmd" } else { "sh" }));
     }
 
     #[test]
