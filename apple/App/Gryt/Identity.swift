@@ -74,20 +74,7 @@ struct IdentityScreen: View {
             } else {
                 GrytButton(title: "Scan a code instead", tone: .neutral, wide: true) { shell.startScan("words") }
             }
-            TextField("Your twenty-four words, separated by spaces", text: $entry, axis: .vertical)
-                .font(Theme.font(15)).foregroundStyle(Theme.text)
-                .textInputAutocapitalization(.never)
-                .autocorrectionDisabled()
-                .lineLimit(3...6)
-                .padding(12)
-                .background(Theme.surface, in: RoundedRectangle(cornerRadius: Theme.radiusMd))
-                .overlay(RoundedRectangle(cornerRadius: Theme.radiusMd).strokeBorder(shell.restoreError == nil ? Theme.border : Theme.danger))
-                .privacySensitive()
-                .accessibilityLabel("Your twenty-four words")
-                .onChange(of: entry) { shell.restoreError = nil }
-            if let error = shell.restoreError {
-                Text(error).font(Theme.font(14)).foregroundStyle(Theme.danger)
-            }
+            WordsEntry(entry: $entry)
             GrytButton(title: "Restore", tone: .neutral, wide: true) { shell.restore(entry) }
         }
     }
@@ -95,6 +82,59 @@ struct IdentityScreen: View {
     private func copy(_ words: [String]) {
         UIPasteboard.general.setItems([[UTType.utf8PlainText.identifier: words.joined(separator: " ")]], options: [.localOnly: true, .expirationDate: Date.now.addingTimeInterval(60)])
         shell.show("Copied", "It stays on this phone and clears from the clipboard in a minute.")
+    }
+}
+
+private struct WordsEntry: View {
+    @Environment(Shell.self) private var shell
+    @Binding var entry: String
+
+    var body: some View {
+        TextField("Your twenty-four words, separated by spaces", text: $entry, axis: .vertical)
+            .font(Theme.font(15)).foregroundStyle(Theme.text)
+            .textInputAutocapitalization(.never)
+            .autocorrectionDisabled()
+            .lineLimit(3...6)
+            .padding(12)
+            .background(Theme.surface, in: RoundedRectangle(cornerRadius: Theme.radiusMd))
+            .overlay(RoundedRectangle(cornerRadius: Theme.radiusMd).strokeBorder(shell.restoreError == nil ? Theme.border : Theme.danger))
+            .privacySensitive()
+            .accessibilityLabel("Your twenty-four words")
+            .onChange(of: entry) { shell.restoreError = nil }
+        if let error = shell.restoreError {
+            Text(error).font(Theme.font(14)).foregroundStyle(Theme.danger)
+        }
+    }
+}
+
+struct BackupUnreachable: View {
+    @Environment(Shell.self) private var shell
+    @State private var restoring = false
+    @State private var confirming = false
+    @State private var entry = ""
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            Text(restoring ? "Restore with 24 words" : "We couldn’t reach your backup").font(Theme.font(22, 700)).foregroundStyle(Theme.text).accessibilityAddTraits(.isHeader)
+            if restoring {
+                WordsEntry(entry: $entry)
+                GrytButton(title: "Restore", wide: true) { shell.restore(entry) }
+                GrytButton(title: "Back", tone: .ghost, wide: true) { (restoring, shell.restoreError) = (false, nil) }
+            } else {
+                if let error = shell.restoreError { Text(error).font(Theme.font(14)).foregroundStyle(Theme.danger) }
+                GrytButton(title: "Try again", wide: true) { shell.retryBackup() }
+                GrytButton(title: "Restore with 24 words", tone: .neutral, wide: true) { (restoring, shell.restoreError) = (true, nil) }
+                GrytButton(title: "Start as someone new", tone: .ghost, wide: true) { confirming = true }
+            }
+        }
+        .padding(20).frame(maxWidth: 480).frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(Theme.bg.ignoresSafeArea())
+        .alert("Start as someone new?", isPresented: $confirming) {
+            Button("Start as someone new", role: .destructive) { shell.startNew() }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("Your servers and DMs will see a new person. You can only get back to who you were with your 24 words or your backup.")
+        }
     }
 }
 

@@ -9,6 +9,7 @@ pub struct Memory {
     pub values: Mutex<HashMap<String, Vec<u8>>>,
     pub seed: Mutex<Option<[u8; SEED_BYTES]>>,
     pub seed_fails: bool,
+    pub unreachable: std::sync::atomic::AtomicBool,
     pub deletes_fail: std::sync::atomic::AtomicBool,
 }
 
@@ -28,6 +29,9 @@ impl Storage for Memory {
         Ok(())
     }
     fn seed(&self) -> Result<Option<[u8; SEED_BYTES]>, String> {
+        if self.unreachable.load(std::sync::atomic::Ordering::Relaxed) {
+            return Err(gryt_session::storage::BACKUP_UNREACHABLE.into());
+        }
         Ok(*self.seed.lock().unwrap())
     }
     fn put_seed(&self, seed: &[u8; SEED_BYTES]) -> Result<(), String> {
@@ -35,6 +39,7 @@ impl Storage for Memory {
             return Err("locked".into());
         }
         *self.seed.lock().unwrap() = Some(*seed);
+        self.unreachable.store(false, std::sync::atomic::Ordering::Relaxed);
         Ok(())
     }
 }

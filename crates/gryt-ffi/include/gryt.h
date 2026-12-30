@@ -23,6 +23,9 @@ typedef struct {
     int (*put_seed)(void *ctx, const uint8_t *seed, size_t len);
 } GrytStorage;
 
+/* get_seed returns this when the backed-up seed can't be read: a backup_unreachable event follows, and no new seed is made. */
+#define GRYT_SEED_UNREACHABLE 1
+
 /* Copies bytes into out. Only valid inside a get or get_seed callback. */
 void gryt_value_set(GrytValue *out, const uint8_t *bytes, size_t len);
 
