@@ -2,7 +2,7 @@ use crate::member_facts::{rank_of, RoleSummary};
 
 pub const OWNER_ROLE: &str = "owner";
 
-pub const HEADING: &str = "Who holds which role. Somebody can hold several, and the roles add up. They can do anything any of their roles allows. What each role can do is on the Role editor tab. You can only give a role to somebody you outrank. And only roles below your own rank.";
+pub const HEADING: &str = "Who holds which role. Somebody can hold several, and the roles add up. They can do anything any of their roles allows. What each role can do is on the Role editor tab. You can only give a role to somebody you outrank. And only roles below your own rank. Only the main owner can add or remove owners.";
 
 pub const REFRESH: &str = "Refresh";
 pub const GIVE_A_ROLE: &str = "Give a role";
@@ -39,28 +39,28 @@ pub fn outranked(roles: &[RoleSummary], my_role: Option<&str>, held: &[String]) 
     rank_of(roles, my_role) > their_rank(roles, held)
 }
 
-pub fn available(roles: &[RoleSummary], held: &[String]) -> Vec<RoleSummary> {
+pub fn available(roles: &[RoleSummary], held: &[String], main_owner: bool) -> Vec<RoleSummary> {
     roles
         .iter()
-        .filter(|r| r.id != OWNER_ROLE && !held.iter().any(|h| h == &r.id))
+        .filter(|r| (main_owner || r.id != OWNER_ROLE) && !held.iter().any(|h| h == &r.id))
         .cloned()
         .collect()
 }
 
 // Only roles below your own, highest first: the server refuses the rest.
-pub fn assignable(roles: &[RoleSummary], my_role: Option<&str>) -> Vec<RoleSummary> {
+pub fn assignable(roles: &[RoleSummary], my_role: Option<&str>, main_owner: bool) -> Vec<RoleSummary> {
     let mine = rank_of(roles, my_role);
-    let mut out: Vec<RoleSummary> = roles.iter().filter(|r| r.id != OWNER_ROLE && r.rank < mine).cloned().collect();
+    let mut out: Vec<RoleSummary> = roles.iter().filter(|r| if r.id == OWNER_ROLE { main_owner } else { r.rank < mine }).cloned().collect();
     out.sort_by(|a, b| b.rank.cmp(&a.rank));
     out
 }
 
-pub fn can_remove(role_id: &str, submitting: bool) -> bool {
-    role_id != OWNER_ROLE && !submitting
+pub fn can_remove(role_id: &str, main_owner: bool) -> bool {
+    main_owner || role_id != OWNER_ROLE
 }
 
-pub fn shows_picker(held: &[String], available: &[RoleSummary]) -> bool {
-    !held.iter().any(|r| r == OWNER_ROLE) && !available.is_empty()
+pub fn shows_picker(held: &[String], available: &[RoleSummary], main_owner: bool) -> bool {
+    (main_owner || !held.iter().any(|r| r == OWNER_ROLE)) && !available.is_empty()
 }
 
 pub const NOT_CONNECTED: &str = "Not connected to the server yet.";
@@ -104,9 +104,10 @@ mod tests {
         let mut shuffled = roles();
         shuffled.reverse();
         let ids = |v: Vec<RoleSummary>| v.into_iter().map(|r| r.id).collect::<Vec<_>>();
-        assert_eq!(ids(assignable(&shuffled, Some("owner"))), ["admin", "mod", "member"]);
-        assert_eq!(ids(assignable(&shuffled, Some("mod"))), ["member"]);
-        assert!(assignable(&shuffled, None).is_empty());
+        assert_eq!(ids(assignable(&shuffled, Some("owner"), false)), ["admin", "mod", "member"]);
+        assert_eq!(ids(assignable(&shuffled, Some("owner"), true)), ["owner", "admin", "mod", "member"]);
+        assert_eq!(ids(assignable(&shuffled, Some("mod"), false)), ["member"]);
+        assert!(assignable(&shuffled, None, false).is_empty());
     }
 
     #[test]
@@ -140,9 +141,10 @@ mod tests {
     }
 
     #[test]
-    fn owner_is_never_offered() {
+    fn owner_is_only_offered_by_the_main_owner() {
         let r = roles();
-        let offered = available(&r, &held(&[]));
+        assert!(available(&r, &held(&[]), true).iter().any(|o| o.id == OWNER_ROLE));
+        let offered = available(&r, &held(&[]), false);
         assert!(!offered.iter().any(|o| o.id == OWNER_ROLE));
         assert_eq!(offered.len(), 3);
     }
@@ -150,7 +152,7 @@ mod tests {
     #[test]
     fn a_role_already_held_is_not_offered_again() {
         let r = roles();
-        let offered = available(&r, &held(&["mod"]));
+        let offered = available(&r, &held(&["mod"]), false);
         let ids: Vec<&str> = offered.iter().map(|o| o.id.as_str()).collect();
         assert_eq!(ids, vec!["admin", "member"]);
     }
@@ -158,18 +160,17 @@ mod tests {
     #[test]
     fn an_owner_gets_no_picker_however_much_is_left_to_give() {
         let r = roles();
-        let offered = available(&r, &held(&["owner"]));
+        let offered = available(&r, &held(&["owner"]), false);
         assert_eq!(offered.len(), 3);
-        assert!(!shows_picker(&held(&["owner"]), &offered));
-        assert!(!shows_picker(&held(&["admin", "mod", "member"]), &[]));
-        assert!(shows_picker(&held(&["member"]), &offered));
+        assert!(!shows_picker(&held(&["owner"]), &offered, false));
+        assert!(!shows_picker(&held(&["admin", "mod", "member"]), &[], true));
+        assert!(shows_picker(&held(&["member"]), &offered, false));
     }
 
     #[test]
-    fn the_owners_chip_has_no_remove() {
-        assert!(!can_remove(OWNER_ROLE, false));
+    fn only_the_main_owner_removes_an_owner() {
+        assert!(!can_remove(OWNER_ROLE, false) && can_remove(OWNER_ROLE, true));
         assert!(can_remove("mod", false));
-        assert!(!can_remove("mod", true));
     }
 
     #[test]

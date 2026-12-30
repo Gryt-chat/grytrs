@@ -23,6 +23,11 @@ impl Client {
         if let Some(why) = refused {
             return toasts::push(&mut st, toasts::line("member-role", why, toasts::Tone::Bad, crate::now_ms()));
         }
+        if add && role == sr::OWNER_ROLE {
+            let name = st.members.iter().find(|m| m.id == server_user_id).map_or_else(|| server_user_id.to_string(), |m| m.name.clone());
+            st.server_confirm = Some(crate::server_confirm::Pending::MakeOwner { id: server_user_id.to_string(), name });
+            return;
+        }
         let _ = self.commands.send(gryt_core::session::Command::MemberRole {
             add,
             server_user_id: server_user_id.to_string(),
@@ -154,11 +159,11 @@ fn row(
         .get(&m.id)
         .cloned()
         .unwrap_or_else(|| if m.role.is_empty() { Vec::new() } else { vec![m.role.clone()] });
-    let is_owner = held.iter().any(|r| r == sr::OWNER_ROLE);
+    let main_owner = view.chooses_owners() && m.id != view.me;
     let outranked = sr::outranked(roles, my_role, &held);
     let (may_kick, may_ban) = (may_kick && outranked, may_ban && outranked);
     let can_act = may_kick || may_ban || may_replace;
-    let offered = sr::available(roles, &held);
+    let offered = sr::available(roles, &held, main_owner);
     let name_of = |id: &str| {
         roles
             .iter()
@@ -231,10 +236,10 @@ fn row(
                 }))
                 .children(
                     held.iter()
-                        .map(|r| role_chip(&m.id, r, &name_of(r), cx))
+                        .map(|r| role_chip(&m.id, r, &name_of(r), main_owner, cx))
                         .collect::<Vec<_>>(),
                 )
-                .children(sr::shows_picker(&held, &offered).then(|| {
+                .children(sr::shows_picker(&held, &offered, main_owner).then(|| {
                     let options = offered
                         .iter()
                         .map(|r| {
@@ -247,7 +252,6 @@ fn row(
                     div().w_full().child(crate::select::select_small(give_id(&m.id), sr::GIVE_A_ROLE, options, cx))
                 }))
                 .children(can_act.then(|| {
-                    let _ = is_owner;
                     let open = view.roles_menu.as_deref() == Some(m.id.as_str());
                     let toggle_id = m.id.clone();
                     let item = |ix: usize, icon: &'static str, label: &'static str, danger: bool, ban: bool| {
@@ -378,8 +382,8 @@ fn give_id(member: &str) -> &'static str {
         .or_insert_with(|| Box::leak(format!("roles-give-{member}").into_boxed_str()))
 }
 
-fn role_chip(member: &str, role: &str, label: &str, cx: &mut Context<Client>) -> AnyElement {
-    let owner = !sr::can_remove(role, false);
+fn role_chip(member: &str, role: &str, label: &str, main_owner: bool, cx: &mut Context<Client>) -> AnyElement {
+    let (owner, removable) = (role == sr::OWNER_ROLE, sr::can_remove(role, main_owner));
     let (member, role) = (member.to_string(), role.to_string());
     div()
         .flex()
@@ -397,7 +401,7 @@ fn role_chip(member: &str, role: &str, label: &str, cx: &mut Context<Client>) ->
         .font_weight(gpui::FontWeight::MEDIUM)
         .text_color(rgb(if owner { t::ACCENT_11 } else { t::TEXT }))
         .child(label.to_string())
-        .children((!owner).then(|| {
+        .children(removable.then(|| {
             div()
                 .id(gpui::SharedString::from(format!("roles-take-{member}-{role}")))
                 .cursor_pointer()

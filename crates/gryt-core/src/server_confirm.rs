@@ -8,6 +8,8 @@ pub const KICK_TEXT: &str = "They will be removed from the server and can rejoin
 pub const BAN_TEXT: &str = "They will be removed and cannot rejoin until the ban lifts.";
 pub const ROLES_KICK_TEXT: &str = "They are disconnected and can join again straight away.";
 pub const ROLES_BAN_TEXT: &str = "They are removed and cannot rejoin until the ban lifts.";
+pub const MAKE_OWNER: &str = "Make owner";
+pub const MAKE_OWNER_TEXT: &str = "They can do everything you can, except add or remove owners. Only you can take it back.";
 pub const REASON_LABEL: &str = "Reason (optional \u{2014} shown to them)";
 pub const KICK_PLACEHOLDER: &str = "Spamming the general channel";
 pub const BAN_PLACEHOLDER: &str = "Repeated harassment after a warning";
@@ -47,6 +49,10 @@ pub fn disconnect_title(name: &str) -> String {
 
 pub fn disconnect_text(name: &str) -> String {
     format!("This will disconnect {name} from the voice channel.")
+}
+
+pub fn owner_title(name: &str) -> String {
+    format!("Make {name} an owner?")
 }
 
 pub fn kick_title(name: &str) -> String {

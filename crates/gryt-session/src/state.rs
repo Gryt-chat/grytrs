@@ -17,6 +17,8 @@ pub struct ServerState {
     pub catalogue: Vec<String>,
     pub roles: Vec<Role>,
     pub is_owner: bool,
+    // Whether you choose the owners. None from a server that has only one.
+    pub is_main_owner: Option<bool>,
     pub plugins: Vec<Announced>,
     pub clients: Vec<PublicClient>,
     pub roster: Roster,
@@ -384,6 +386,15 @@ pub struct ChannelRow {
 }
 
 impl ServerState {
+    pub fn chooses_owners(&self) -> bool {
+        self.is_main_owner == Some(true)
+    }
+
+    // Everyone else can leave, other owners too.
+    pub fn cannot_leave(&self) -> bool {
+        self.is_main_owner.unwrap_or(self.is_owner)
+    }
+
     pub fn apply_info(&mut self, info: &ServerInfo) {
         self.role = info.role.clone();
         self.role_ids = info.role_ids.clone();
@@ -398,6 +409,7 @@ impl ServerState {
             r.member_count = counts.get(&r.id).copied().unwrap_or(0);
         }
         self.is_owner = info.is_owner;
+        self.is_main_owner = info.is_main_owner;
         self.polls = info.polls;
         self.external_emojis = info.external_emojis;
         self.keep_emojis = info.keep_emojis;

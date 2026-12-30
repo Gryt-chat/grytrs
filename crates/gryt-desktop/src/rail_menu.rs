@@ -24,14 +24,14 @@ impl Target {
     pub fn of(st: &Shared) -> Target {
         Target {
             contact: st.contact_prefs.clone(),
-            owner: st.is_owner,
+            owner: st.cannot_leave(),
             open_join: st.overview.join == gryt_core::server_overview::JoinPolicy::Open,
             waiting: gryt_core::mark_read::waiting_in(&gryt_core::mark_read::Scope::Server, &crate::sidebar_menu::tallies(st)),
         }
     }
 }
 
-// An owner can't leave their own server, so theirs only goes off the sidebar.
+// The main owner can't leave their own server, so theirs only goes off the sidebar.
 pub fn way_out(id: &'static str, icon: Option<(&'static str, f32, f32)>, host: String, owner: bool, close: fn(&Client), cx: &mut Context<Client>) -> AnyElement {
     let ink = if owner { t::TEXT } else { t::DANGER_11 };
     item_in(id, icon, gryt_core::invite_dialog::leave_confirm(!owner).into(), ink, true, close, move |this, _, _| this.shared.lock().expect("ui state").leave_server = Some((host.clone(), !owner)), cx)
