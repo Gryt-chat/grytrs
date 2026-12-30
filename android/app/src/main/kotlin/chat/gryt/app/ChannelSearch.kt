@@ -100,7 +100,7 @@ fun ChannelSearch(shell: Shell, connection: ServerConnection, channel: Channel) 
         // Asked once typing pauses: the server rate-limits search.
         delay(300)
         asked = term
-        connection.ask(JSONObject(mapOf("type" to "search", "query" to term, "conversation_id" to channel.id)))
+        connection.search(term, channel.id)
     }
     val answer = connection.searchAnswer?.takeIf { term.isNotEmpty() && asked == term && !it.optBoolean("loading") }
     val hits = answer?.optJSONArray("hits")?.objects().orEmpty()

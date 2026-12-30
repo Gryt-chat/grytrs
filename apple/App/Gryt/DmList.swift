@@ -328,7 +328,27 @@ private struct DmResults: View {
     let query: String
     let done: () -> Void
 
-    private struct Hit: Identifiable { let entry: DmEntry; let hit: DmHit; var id: String { "\(entry.host)/\(hit.id)" } }
+    // A message in a chat on this phone, or in a channel on one of the servers.
+    private struct Hit: Identifiable {
+        let host: String, connection: ServerConnection, spot: Spot, title: String, sender: String?, text: String, at: String
+        var chat: DmEntry?
+        var id: String { "\(host)/\(spot.message)" }
+    }
+
+    private func found(_ server: JoinedServer, _ chats: [String: DmEntry]) -> [Hit] {
+        guard let c = shell.connections[server.host] else { return [] }
+        func name(_ id: String, _ known: String? = nil) -> String? { id == c.me ? "You" : c.members.first { $0.id == id }?.name ?? known }
+        let direct = c.dmHits.query != query ? [] : c.dmHits.hits.compactMap { h in
+            chats["\(server.host)/\(h.conversationId)"].map { e in
+                Hit(host: server.host, connection: c, spot: Spot(conversation: h.conversationId, message: h.messageId), title: e.conversation.title, sender: h.senderId == c.me || e.conversation.kind == "group" ? name(h.senderId) : nil, text: h.text, at: h.createdAt, chat: e)
+            }
+        }
+        let hits = c.searchAnswer == nil || c.searched != query ? [] : c.searchAnswer!.hits
+        return direct + hits.compactMap { h in
+            guard h.senderId != "system", !c.blocked.contains(where: { $0.id == h.senderId }), let channel = c.channels.first(where: { $0.id == h.conversationId }) else { return nil }
+            return Hit(host: server.host, connection: c, spot: Spot(conversation: h.conversationId, message: h.messageId, thread: h.threadId), title: channel.name, sender: name(h.senderId, h.name), text: h.snippet.isEmpty ? "Attachment" : h.snippet, at: h.createdAt)
+        }
+    }
 
     var body: some View {
         let needle = query.lowercased()
@@ -336,10 +356,7 @@ private struct DmResults: View {
         let written = Set(chats.compactMap { e in e.conversation.other.map { "\(e.host)/\($0.id)" } })
         let people = shell.people.filter { needle.isEmpty || $0.name.lowercased().contains(needle) && !written.contains($0.key) }
         let entries = Dictionary(shell.dmEntries.map { ($0.id, $0) }) { a, _ in a }
-        let hits = shell.servers.flatMap { s -> [Hit] in
-            guard let found = shell.connections[s.host]?.dmHits, found.query == query else { return [] }
-            return found.hits.compactMap { h in entries["\(s.host)/\(h.conversationId)"].map { Hit(entry: $0, hit: h) } }
-        }.sorted { $0.hit.createdAt > $1.hit.createdAt }
+        let hits = needle.isEmpty ? [] : shell.servers.flatMap { found($0, entries) }.sorted { $0.at > $1.at }
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 0) {
                 if !chats.isEmpty { ListTitle(title: "Chats") }
@@ -358,32 +375,35 @@ private struct DmResults: View {
         .task { shell.askReachable() }
         .task(id: query) {
             try? await Task.sleep(for: .milliseconds(200))
-            if !Task.isCancelled { shell.connections.values.forEach { $0.findDms(query) } }
+            if !Task.isCancelled { shell.connections.values.forEach { $0.findDms(query); $0.search(query) } }
         }
     }
 
     private func message(_ h: Hit) -> some View {
-        let from = h.hit.senderId == h.entry.connection.me ? "You: " : h.entry.conversation.kind == "group" ? h.entry.connection.members.first { $0.id == h.hit.senderId }.map { "\($0.name): " } ?? "" : ""
-        return Button {
+        Button {
             done()
-            shell.jumpTo = Spot(conversation: h.hit.conversationId, message: h.hit.messageId)
-            shell.openDm = DmTarget(host: h.entry.host, id: h.entry.conversation.id)
+            shell.open(h.host, h.spot.conversation, at: h.spot, channel: h.chat == nil)
         } label: {
             HStack(spacing: 12) {
-                DmFace(connection: h.entry.connection, conversation: h.entry.conversation, size: 46)
+                if let chat = h.chat {
+                    DmFace(connection: h.connection, conversation: chat.conversation, size: 46)
+                } else if let server = shell.servers.first(where: { $0.host == h.host }) {
+                    ServerIcon(server: server, size: 46)
+                }
                 VStack(alignment: .leading, spacing: 2) {
                     HStack(spacing: 6) {
-                        EmojiText(h.entry.conversation.title, size: 16).font(Theme.font(16, 600)).foregroundStyle(Theme.text).lineLimit(1)
+                        EmojiText(h.title, size: 16).font(Theme.font(16, 600)).foregroundStyle(Theme.text).lineLimit(1)
+                        if h.chat == nil { Text(verbatim: "· \(shell.serverName(h.host))").font(Theme.font(14)).foregroundStyle(Theme.muted).lineLimit(1) }
                         Spacer(minLength: 0)
-                        Text(shortAgo(h.hit.createdAt)).font(Theme.font(13)).monospacedDigit().foregroundStyle(Theme.muted)
+                        Text(shortAgo(h.at)).font(Theme.font(13)).monospacedDigit().foregroundStyle(Theme.muted)
                     }
-                    EmojiText(AttributedString(from) + Self.marked(h.hit.text), size: 14.5).font(Theme.font(14.5)).foregroundStyle(Theme.muted).lineLimit(2)
+                    EmojiText(AttributedString(h.sender.map { "\($0): " } ?? "") + Self.marked(h.text), size: 14.5).font(Theme.font(14.5)).foregroundStyle(Theme.muted).lineLimit(2)
                 }
             }
             .padding(.horizontal, 16).padding(.vertical, 8).contentShape(Rectangle())
         }
         .buttonStyle(RowPress())
-        .environment(\.emojiServer, h.entry.connection)
+        .environment(\.emojiServer, h.connection)
     }
 
     static func marked(_ text: String) -> AttributedString {

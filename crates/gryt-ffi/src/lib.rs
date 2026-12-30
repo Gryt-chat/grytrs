@@ -1095,7 +1095,7 @@ fn apply(st: &mut ServerState, host: &str, secure: bool, s: &Session, event: Eve
         Event::SearchResults(r) => {
             st.apply_search_results(r);
             let tab = |t: &gryt_session::state::SearchTab| {
-                let hits: Vec<Value> = t.items.iter().map(|h| json!({ "conversation_id": h.conversation_id, "message_id": h.message_id, "snippet": h.snippet, "sender_id": h.sender_server_id, "name": h.sender_display_name, "created_at": h.created_at })).collect();
+                let hits: Vec<Value> = t.items.iter().map(|h| json!({ "conversation_id": h.conversation_id, "message_id": h.message_id, "snippet": h.snippet, "sender_id": h.sender_server_id, "name": h.sender_display_name, "created_at": h.created_at, "thread_id": h.thread_id })).collect();
                 json!({ "hits": hits, "total": t.total, "loading": t.loading, "error": t.error, "has_more": t.has_more })
             };
             let [messages, files] = &st.search_answers.tabs;

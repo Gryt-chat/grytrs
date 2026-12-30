@@ -40,7 +40,7 @@ public enum Command: Encodable, Sendable {
     case emojiSearch(query: String)
     case mentionCandidates(requestId: String, conversationId: String, query: String, sigil: String)
     case typing(conversationId: String, threadId: String?, typing: Bool)
-    case search(query: String, conversationId: String)
+    case search(query: String, conversationId: String? = nil)
     case poll(conversationId: String, question: String, options: [String], multi: Bool, anonymous: Bool, endsInSeconds: Int?, allowedRoles: [String]?)
     case pins(conversationId: String)
     case history(_ kind: HistoryPage, conversationId: String, messageId: String? = nil)
@@ -358,7 +358,7 @@ public enum Command: Encodable, Sendable {
         case let .search(query, conversationId):
             try c.encode("search", forKey: .type)
             try c.encode(query, forKey: .query)
-            try c.encode(conversationId, forKey: .conversationId)
+            try c.encodeIfPresent(conversationId, forKey: .conversationId)
         case let .typing(conversationId, threadId, typing):
             try c.encode("typing", forKey: .type)
             try c.encode(conversationId, forKey: .conversationId)
@@ -1044,6 +1044,7 @@ public struct SearchHit: Decodable, Sendable, Equatable, Identifiable {
     public let senderId: String
     public let name: String?
     public let createdAt: String
+    public let threadId: String?
     public var id: String { messageId }
 }
 
