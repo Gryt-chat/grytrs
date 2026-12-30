@@ -1,7 +1,7 @@
 use gryt_core::http::{boundary, multipart, send, Body};
 use gryt_core::session::Command;
 use gryt_core::voice_note::VoiceNote;
-use gryt_session::mls_dm::Input;
+use gryt_session::mls_dm::{GroupFiles, Input};
 use serde_json::{json, Value};
 use tokio::sync::mpsc::UnboundedSender;
 
@@ -83,6 +83,33 @@ pub fn dm_send(upload_to: &Upload, inputs: &UnboundedSender<Input>, events: &Eve
         };
         if let Some(event) = refused {
             push(&events, event);
+        }
+    });
+    None
+}
+
+// As dm_send, but the group's keys decide first whether the files are sealed.
+pub fn group_send(upload_to: &Upload, inputs: &UnboundedSender<Input>, events: &Events, command: &Value) -> Option<Value> {
+    let failed = |message: &str| Some(json!({ "type": "files_sent", "conversation_id": command["conversation_id"], "error": message }));
+    let text = |key: &str| command[key].as_str().map(str::to_string);
+    let (Some(conversation_id), Some(id), Some(files)) = (text("conversation_id"), text("id"), command["files"].as_array().and_then(|f| staged(f))) else {
+        return failed("group_send needs a conversation_id, an id and each file's path, name and mime");
+    };
+    let Some((base, token)) = upload_to.lock().expect("upload").clone() else { return failed("Wait until you're connected to send files.") };
+    let (inputs, events, body, reply_to, plaintext_ok) = (inputs.clone(), events.clone(), text("text").unwrap_or_default(), text("reply_to"), command["plaintext_ok"] == true);
+    std::thread::spawn(move || {
+        let (sealed, answer) = std::sync::mpsc::channel();
+        let _ = inputs.send(Input::GroupGate { conversation_id: conversation_id.clone(), id: id.clone(), plaintext_ok, sealed });
+        let Ok(sealed) = answer.recv() else { return };
+        let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().expect("runtime");
+        let uploaded: Result<GroupFiles, String> = if sealed {
+            files.iter().map(|f| upload_sealed(&rt, &base, &token, &conversation_id, f)).collect::<Result<_, _>>().map(GroupFiles::Sealed)
+        } else {
+            files.iter().map(|f| upload(&rt, &base, &token, f)).collect::<Result<_, _>>().map(GroupFiles::Plain)
+        };
+        match uploaded {
+            Ok(files) => drop(inputs.send(Input::GroupSend { conversation_id, id, text: body, reply_to, plaintext_ok, files: Some(files) })),
+            Err(message) => push(&events, json!({ "type": "files_sent", "conversation_id": conversation_id, "error": message })),
         }
     });
     None

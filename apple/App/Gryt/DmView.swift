@@ -359,7 +359,7 @@ struct DmComposer: View {
     private func attach(_ then: () -> Void) {
         problem = nil
         if let request = conversation.request { return shell.show(request.files) }
-        if conversation.kind == "group" { shell.show("Files don’t work in group chats here yet", "You can send them from the desktop app.") } else { then() }
+        then()
     }
 
     private var recorder: VoiceRecorder? { shell.recordings[key] }
@@ -390,7 +390,7 @@ struct DmComposer: View {
         recorder.stop()
         shell.whenTermsAgreed {
             uploading = true
-            connection.sendDm("", files: [recorder.finish()], to: conversation.id, replyTo: replyTo)
+            connection.sendFiles("", [recorder.finish()], to: conversation, replyTo: replyTo)
         }
     }
 
@@ -431,7 +431,7 @@ struct DmComposer: View {
     private func post() {
         if !staged.isEmpty {
             (problem, uploading) = (nil, true)
-            return connection.sendDm(trimmed, files: staged.map(\.file), to: conversation.id, replyTo: replyTo)
+            return connection.sendFiles(trimmed, staged.map(\.file), to: conversation, replyTo: replyTo)
         }
         if conversation.kind == "group" { connection.sendGroup(trimmed, to: conversation.id, replyTo: replyTo) } else { connection.sendDm(trimmed, to: conversation.id, replyTo: replyTo) }
         connection.privateDrafts[key] = nil

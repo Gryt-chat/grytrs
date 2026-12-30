@@ -274,8 +274,7 @@ fun DmComposer(shell: Shell, connection: ServerConnection, conversation: Convers
     val files = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { take(it, false) }
     val attach = { then: () -> Unit ->
         problem = null
-        if (conversation.limits != null) shell.show(conversation.limits.files)
-        else if (conversation.kind == "group") shell.show("Files don’t work in group chats here yet", "You can send them from the desktop app.") else then()
+        if (conversation.limits != null) shell.show(conversation.limits.files) else then()
     }
     val recorder = shell.recordings[key]
     DisposableEffect(key) { onDispose { shell.recordings[key]?.stop() } }
@@ -295,7 +294,7 @@ fun DmComposer(shell: Shell, connection: ServerConnection, conversation: Convers
         else if (!sending) shell.whenTermsAgreed {
             if (staged.isNotEmpty()) {
                 problem = null
-                connection.sendDmFiles(id, body, staged.map { it.json }, replyTo) { error ->
+                connection.sendFiles(conversation, body, staged.map { it.json }, replyTo) { error ->
                     if (error != null) problem = error
                     else {
                         staged = emptyList()
@@ -372,7 +371,7 @@ fun DmComposer(shell: Shell, connection: ServerConnection, conversation: Convers
                         shell.show(notice, "Your voice message is still here.")
                     } else if (!sending) shell.whenTermsAgreed {
                         problem = null
-                        connection.sendDmFiles(id, "", listOf(rec.finish()), replyTo) { error ->
+                        connection.sendFiles(conversation, "", listOf(rec.finish()), replyTo) { error ->
                             if (error != null) problem = error
                             else {
                                 shell.recordings.remove(key)

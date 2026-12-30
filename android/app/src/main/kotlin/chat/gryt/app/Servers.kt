@@ -97,7 +97,7 @@ sealed interface DmState {
     data class Failed(val code: String?) : DmState
 }
 
-class DmFiles(val id: String, val paths: List<String>, val done: (String?) -> Unit)
+class DmFiles(val id: String, val command: JSONObject, val paths: List<String>, val done: (String?) -> Unit)
 
 data class DmMode(val mode: String, val reason: String?)
 
@@ -548,10 +548,11 @@ class ServerConnection(val server: JoinedServer, private val scope: CoroutineSco
     var onConnected: (() -> Unit)? = null
 
     // The composer keeps the files until the message is out, so a failure can be tried again.
-    fun sendDmFiles(conversation: String, text: String, files: List<JSONObject>, replyTo: String?, done: (String?) -> Unit) {
+    fun sendFiles(conversation: Conversation, text: String, files: List<JSONObject>, replyTo: String?, done: (String?) -> Unit) {
         val id = java.util.UUID.randomUUID().toString()
-        dmFiles[conversation] = DmFiles(id, files.map { it.getString("path") }, done)
-        ask(JSONObject(mapOf("type" to "dm_send", "conversation_id" to conversation, "id" to id, "text" to text, "files" to JSONArray(files))).putOpt("reply_to", replyTo))
+        val command = JSONObject(mapOf("type" to if (conversation.kind == "group") "group_send" else "dm_send", "conversation_id" to conversation.id, "id" to id, "text" to text, "files" to JSONArray(files))).putOpt("reply_to", replyTo)
+        dmFiles[conversation.id] = DmFiles(id, command, files.map { it.getString("path") }, done)
+        ask(command)
     }
 
     private fun dmFilesDone(conversation: String, id: String?, error: String?): Boolean {
@@ -593,6 +594,10 @@ class ServerConnection(val server: JoinedServer, private val scope: CoroutineSco
     fun sendHeld(unencrypted: Boolean) {
         val h = held ?: return
         held = null
+        dmFiles[h.conversation]?.takeIf { it.id == h.id }?.let { sent ->
+            if (unencrypted) ask(sent.command.put("plaintext_ok", true)) else dmFilesDone(h.conversation, h.id, "Not sent.")
+            return
+        }
         if (unencrypted) return groupSend(h.conversation, h.id, h.text, true)
         messages[h.conversation] = messages[h.conversation].orEmpty().filter { it.id != h.id }
         dmStates.remove(h.id)
@@ -1052,7 +1057,10 @@ class ServerConnection(val server: JoinedServer, private val scope: CoroutineSco
                 dmStates[event.getString("id")] = DmState.Failed(event.text("error"))
                 echoes -= event.getString("id")
             }
-            "group_sent" -> dmStates.remove(event.getString("id"))
+            "group_sent" -> {
+                dmStates.remove(event.getString("id"))
+                dmFilesDone(event.getString("conversation_id"), event.getString("id"), null)
+            }
             "group_plaintext" -> {
                 val (conversation, id) = event.getString("conversation_id") to event.getString("id")
                 val blocked = event.getJSONArray("blocked").objects().map { Blocked(it.getString("member_id"), it.getString("reason")) }
