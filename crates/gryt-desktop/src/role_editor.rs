@@ -1,3 +1,4 @@
+use gryt_core::lang::tr;
 use gpui::{div, prelude::*, px, AnyElement, Context, Entity};
 use crate::ui::Release;
 use crate::theme::{rgb};
@@ -299,7 +300,7 @@ pub fn tab(view: &Shared, name: &Entity<Composer>, grid: &Entity<Composer>, auto
         return div()
             .text_size(px(t::TEXT_SM))
             .text_color(rgb(t::MUTED))
-            .child(ro::LOADING)
+            .child(tr(ro::LOADING))
             .into_any_element();
     }
 
@@ -322,7 +323,7 @@ pub fn tab(view: &Shared, name: &Entity<Composer>, grid: &Entity<Composer>, auto
                 .text_size(px(t::TEXT_SM))
                 .line_height(px(t::TEXT_SM * 1.5))
                 .text_color(rgb(t::MUTED))
-                .child(ro::HEADING),
+                .child(tr(ro::HEADING)),
         )
         .child(
             div()
@@ -392,7 +393,7 @@ fn list(
                         .min_w(px(0.0))
                         .overflow_hidden()
                         .text_ellipsis()
-                        .child(if typed.is_empty() { "New role".to_string() } else { typed.clone() }),
+                        .child(if typed.is_empty() { tr("New role").to_string() } else { typed.clone() }),
                 )
                 .child(div().text_size(px(t::TEXT_XS)).text_color(rgb(t::MUTED)).child(ro::UNSAVED))
         }))
@@ -401,7 +402,7 @@ fn list(
                 .flex_none()
                 .gap_1()
                 .child(icons::icon(icons::PLUS_BOLD, 12.0, t::TEXT))
-                .child(crate::ui::lift("New role"))
+                .child(crate::ui::lift(tr("New role")))
                 .on_release(
                     cx.listener(move |this, _, window, cx| {
                         this.new_role(cx);
@@ -481,7 +482,7 @@ fn panel(view: &Shared, picked: Option<&str>, name: &Entity<Composer>, auto: &[E
                 div()
                     .text_size(px(t::TEXT_SM))
                     .text_color(rgb(t::MUTED))
-                    .child(ro::PICK_ONE),
+                    .child(tr(ro::PICK_ONE)),
             )
             .into_any_element();
     };
@@ -500,9 +501,9 @@ fn panel(view: &Shared, picked: Option<&str>, name: &Entity<Composer>, auto: &[E
                     .text_size(px(t::TEXT_SM))
                     .line_height(px(t::TEXT_SM * 1.5))
                     .text_color(rgb(t::MUTED))
-                    .child(ro::OWNER_NOTE),
+                    .child(tr(ro::OWNER_NOTE)),
             )
-            .child(label("Colour"))
+            .child(label(tr("Colour")))
             .child(swatches(look(view, &role.id, &role.name, role.color.as_deref()).1.as_deref(), cx))
             .child(
                 div()
@@ -510,7 +511,7 @@ fn panel(view: &Shared, picked: Option<&str>, name: &Entity<Composer>, auto: &[E
                     .text_size(px(t::TEXT_XS))
                     .line_height(px(t::TEXT_XS * 1.4))
                     .text_color(rgb(t::MUTED))
-                    .child(ro::OWNER_COLOUR_NOTE),
+                    .child(tr(ro::OWNER_COLOUR_NOTE)),
             )
             .into_any_element();
     }
@@ -550,7 +551,7 @@ fn panel(view: &Shared, picked: Option<&str>, name: &Entity<Composer>, auto: &[E
                     .child(icons::icon(icons::TRASH_SIMPLE_BOLD, 14.0, t::DANGER))
             })),
     )
-    .child(label("Colour"))
+    .child(label(tr("Colour")))
     .child(swatches(look(view, &role.id, &role.name, role.color.as_deref()).1.as_deref(), cx))
     .children(settings(view, &role.id, role.is_system, auto, cx))
     .into_any_element()
@@ -598,7 +599,7 @@ fn creating(page: gpui::Stateful<gpui::Div>, view: &Shared, name: &Entity<Compos
                     ),
             ),
     )
-    .child(label("Colour"))
+    .child(label(tr("Colour")))
     .child(swatches(colour.as_deref(), cx))
     .children(settings(view, ro::NEW_ROLE, false, auto, cx))
     .into_any_element()
@@ -619,7 +620,7 @@ fn settings(view: &Shared, id: &str, is_system: bool, auto: &[Entity<Composer>; 
                 .w_full()
                 .flex_col()
                 .gap_1()
-                .child(check_row("role-mention", on, rs::MENTION_LABEL, cx.listener(|this, _, _, cx| {
+                .child(check_row("role-mention", on, tr(rs::MENTION_LABEL), cx.listener(|this, _, _, cx| {
                     this.toggle_role_mention();
                     cx.notify();
                 })))
@@ -641,7 +642,7 @@ fn settings(view: &Shared, id: &str, is_system: bool, auto: &[Entity<Composer>; 
                         .w_full()
                         .flex_col()
                         .gap_1()
-                        .child(check_row("role-invite", def.grantable_by_invite, rs::INVITE_LABEL, cx.listener(|this, _, _, cx| {
+                        .child(check_row("role-invite", def.grantable_by_invite, tr(rs::INVITE_LABEL), cx.listener(|this, _, _, cx| {
                             this.toggle_role_invite();
                             cx.notify();
                         })))
@@ -652,14 +653,14 @@ fn settings(view: &Shared, id: &str, is_system: bool, auto: &[Entity<Composer>; 
                         .flex()
                         .w_full()
                         .flex_col()
-                        .child(bold(rs::AUTO_TITLE))
+                        .child(bold(tr(rs::AUTO_TITLE)))
                         .child(
                             div()
                                 .w_full()
                                 .text_size(px(t::TEXT_XS))
                                 .line_height(px(t::TEXT_XS * 1.5))
                                 .text_color(rgb(t::MUTED))
-                                .child(ui::with_italic(rs::AUTO_NOTE_BEFORE, rs::AUTO_NOTE_AND, rs::AUTO_NOTE_AFTER)),
+                                .child(ui::with_italic(tr(rs::AUTO_NOTE_BEFORE), rs::AUTO_NOTE_AND, tr(rs::AUTO_NOTE_AFTER))),
                         ),
                 )
                 .child(
@@ -667,10 +668,10 @@ fn settings(view: &Shared, id: &str, is_system: bool, auto: &[Entity<Composer>; 
                         .flex()
                         .flex_wrap()
                         .gap_4()
-                        .child(count_field(rs::AFTER_DAYS, &auto[0]))
-                        .child(count_field(rs::AFTER_MESSAGES, &auto[1])),
+                        .child(count_field(tr(rs::AFTER_DAYS), &auto[0]))
+                        .child(count_field(tr(rs::AFTER_MESSAGES), &auto[1])),
                 )
-                .child(note(rs::AUTO_PROMOTES))
+                .child(note(tr(rs::AUTO_PROMOTES)))
                 .into_any_element(),
         );
     }
@@ -759,7 +760,7 @@ fn joins(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
                 let role = d.id.clone();
                 let pick: crate::select::Pick = std::rc::Rc::new(move |c: &mut Client| {
                     if refused {
-                        c.toast_bad("role-guests", rs::NO_GUESTS);
+                        c.toast_bad("role-guests", tr(rs::NO_GUESTS));
                     } else {
                         c.set_role_default(account, &role);
                     }
@@ -776,9 +777,9 @@ fn joins(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
             .child(crate::select::select_small(id, current, options, cx))
     };
 
-    let mut guest = picker("role-default-guest", rs::AS_GUEST, false, name(&default_role(view, false)), refused);
+    let mut guest = picker("role-default-guest", tr(rs::AS_GUEST), false, name(&default_role(view, false)), refused);
     if refused {
-        guest = guest.child(div().max_w(px(260.0)).child(note(rs::NO_GUESTS)));
+        guest = guest.child(div().max_w(px(260.0)).child(note(tr(rs::NO_GUESTS))));
     }
 
     let mut body = div()
@@ -786,17 +787,17 @@ fn joins(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
         .w_full()
         .flex_col()
         .gap_3()
-        .child(div().flex().w_full().flex_col().child(bold(rs::JOINS_TITLE)).child(note(rs::JOINS_NOTE)))
+        .child(div().flex().w_full().flex_col().child(bold(tr(rs::JOINS_TITLE))).child(note(tr(rs::JOINS_NOTE))))
         .child(
             div()
                 .flex()
                 .flex_wrap()
                 .gap_4()
-                .child(picker("role-default-account", rs::WITH_ACCOUNT, true, name(&default_role(view, true)), false))
+                .child(picker("role-default-account", tr(rs::WITH_ACCOUNT), true, name(&default_role(view, true)), false))
                 .child(guest),
         );
     if rs::shows_tier_note(tiers) {
-        body = body.child(note(rs::TIER_NOTE));
+        body = body.child(note(tr(rs::TIER_NOTE)));
     }
     Some(ui::surface(false).child(body).into_any_element())
 }

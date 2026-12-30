@@ -36,6 +36,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.LifecycleOwner
+import chat.gryt.core.tr
 import com.google.mlkit.vision.barcode.BarcodeScannerOptions
 import com.google.mlkit.vision.barcode.BarcodeScanning
 import com.google.mlkit.vision.barcode.common.Barcode
@@ -94,14 +95,14 @@ fun ScanBox(shell: Shell, prompt: String) {
     Column(verticalArrangement = Arrangement.spacedBy(space(2))) {
         if (shell.cameraBlocked) {
             Column(Modifier.fillMaxWidth().clip(shape).background(c.surfaceRaised).padding(space(4)), Arrangement.spacedBy(space(3)), Alignment.CenterHorizontally) {
-                Txt("Gryt can’t use the camera. Turn it on for Gryt in Settings, or type it instead.", c.text, 15.sp, align = TextAlign.Center)
-                GrytButton("Open Settings", Tone.Neutral) {
+                Txt(tr("Gryt can’t use the camera. Turn it on for Gryt in Settings, or type it instead."), c.text, 15.sp, align = TextAlign.Center)
+                GrytButton(tr("Open Settings"), Tone.Neutral) {
                     context.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", context.packageName, null)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
                 }
             }
         } else {
             val reader = remember { QrReader(shell::scanned) }
-            val camera = remember { QrCamera(context, owner, reader) { shell.show("Gryt couldn’t open the camera", "Type it instead.") } }
+            val camera = remember { QrCamera(context, owner, reader) { shell.show(tr("Gryt couldn’t open the camera"), tr("Type it instead.")) } }
             DisposableEffect(Unit) {
                 onDispose {
                     camera.stop()
@@ -110,10 +111,10 @@ fun ScanBox(shell: Shell, prompt: String) {
             }
             AndroidView(
                 { PreviewView(it).also(camera::start) },
-                Modifier.fillMaxWidth().aspectRatio(1f).clip(shape).background(c.surfaceRaised).semantics { contentDescription = "Camera" },
+                Modifier.fillMaxWidth().aspectRatio(1f).clip(shape).background(c.surfaceRaised).semantics { contentDescription = tr("Camera") },
             )
             Txt(shell.scanHint ?: prompt, if (shell.scanHint == null) c.muted else c.text, 14.sp, Modifier.fillMaxWidth(), align = TextAlign.Center)
         }
-        GrytButton("Stop scanning", Tone.Ghost, Modifier.fillMaxWidth()) { shell.stopScan() }
+        GrytButton(tr("Stop scanning"), Tone.Ghost, Modifier.fillMaxWidth()) { shell.stopScan() }
     }
 }

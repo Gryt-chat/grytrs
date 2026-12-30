@@ -76,6 +76,7 @@ pub enum Request {
     Tour(String),
     Terms(String),
     WhatsNew(String),
+    VoiceNote(String),
     Banner(String),
     Update(String),
     InviteAccept(String),
@@ -308,8 +309,7 @@ fn snapshot(st: &Shared) -> Value {
         "dmHosts": crate::dm_feeds::store().host_count(),
         "voiceStop": format!("{:?}", st.voice_stop),
         "voiceSheet": st.voice_sheet,
-        "dmTab": if st.dm_friends_tab { "friends" } else { "chats" },
-        "dmHiddenExpanded": st.dm_hidden_expanded,
+        "friendRequestsOpen": st.friend_requests_open,
         "dmOpen": st.dm_open,
         "dmMessages": st.dm_open.as_ref().and_then(|id| st.dm_messages.get(id).or_else(|| st.state.cache.get(id))).map(|l| l.iter().map(|m| json!({ "from": m.sender_id, "text": m.text, "sealed": m.sealed_state.map(|s| format!("{s:?}")) })).collect::<Vec<_>>()),
         "mls": st.mls.is_some(),
@@ -532,6 +532,7 @@ fn handle(line: &str, shared: &Arc<Mutex<Shared>>, tx: &UnboundedSender<Request>
         },
         "share" if rest.trim() == "stop" => send(Request::SharePicker("stop".into())),
         "share" => crate::video_send::verb(rest).to_string(),
+        "browser" => crate::shared_browser::verb(rest).to_string(),
         "sharepicker" => send(Request::SharePicker(rest.trim().into())),
         "watch" => match rest.split_whitespace().collect::<Vec<_>>()[..] {
             [user, track, ref off @ ..] if matches!(off, [] | ["off"]) => match track.parse() {
@@ -703,6 +704,7 @@ fn handle(line: &str, shared: &Arc<Mutex<Shared>>, tx: &UnboundedSender<Request>
         "firstrun" => send(Request::FirstRun(rest.trim().into())),
         "tour" => send(Request::Tour(rest.trim().into())),
         "terms" => send(Request::Terms(rest.trim().into())),
+        "voicenote" => send(Request::VoiceNote(rest.trim().into())),
         "whatsnew" => send(Request::WhatsNew(rest.trim().into())),
         "banner" => send(Request::Banner(rest.trim().into())),
         "update" => send(Request::Update(rest.trim().into())),

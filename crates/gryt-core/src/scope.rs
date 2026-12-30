@@ -1,3 +1,5 @@
+use crate::lang::tr;
+use crate::trf;
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -98,13 +100,13 @@ pub fn set_payload(choice: &Choice, rules: &[Rule]) -> serde_json::Value {
 }
 
 pub fn options(templates: &[(String, Option<String>)]) -> Vec<(String, String)> {
-    let mut out = vec![("Everyone".to_string(), EVERYONE_VALUE.to_string())];
+    let mut out = vec![(tr("Everyone").to_string(), EVERYONE_VALUE.to_string())];
     for (id, name) in templates {
         if let Some(name) = name.as_ref().filter(|n| !n.is_empty()) {
             out.push((name.clone(), id.clone()));
         }
     }
-    out.push(("Custom\u{2026}".to_string(), CUSTOM_VALUE.to_string()));
+    out.push((tr("Custom\u{2026}").to_string(), CUSTOM_VALUE.to_string()));
     out
 }
 
@@ -139,7 +141,7 @@ fn plural(n: usize) -> &'static str {
 
 pub fn describe_rules(rules: &[Rule], role_names: &[(String, String)]) -> String {
     if rules.is_empty() {
-        return "Everyone on the server can see and use this channel.".into();
+        return tr("Everyone on the server can see and use this channel.").into();
     }
     let (hidden, others) = hidden_and_others(rules, role_names);
     if hidden.is_empty() {
@@ -158,7 +160,7 @@ pub fn describe_rules(rules: &[Rule], role_names: &[(String, String)]) -> String
 
 pub fn describe_folder_rules(rules: &[Rule], role_names: &[(String, String)]) -> String {
     if rules.is_empty() {
-        return "Everyone on the server can see and use the channels in this folder.".into();
+        return tr("Everyone on the server can see and use the channels in this folder.").into();
     }
     let (hidden, others) = hidden_and_others(rules, role_names);
     if hidden.is_empty() {
@@ -180,7 +182,7 @@ pub fn describe_folder_rules(rules: &[Rule], role_names: &[(String, String)]) ->
 
 pub fn folder_phrase(name: Option<&str>) -> String {
     match name.filter(|n| !n.is_empty()) {
-        Some(name) => format!("the {name} folder"),
+        Some(name) => trf!("the {name} folder", name),
         None => "its folder".to_string(),
     }
 }
@@ -191,8 +193,8 @@ pub fn folder_follow_note(name: Option<&str>) -> String {
 
 pub fn follow_folder_label(name: Option<&str>) -> String {
     match name.filter(|n| !n.is_empty()) {
-        Some(name) => format!("Follow the {name} folder"),
-        None => "Follow folder".to_string(),
+        Some(name) => trf!("Follow the {name} folder", name),
+        None => tr("Follow folder").to_string(),
     }
 }
 
@@ -216,35 +218,35 @@ pub fn following_folder_description(
     template_name: Option<&str>,
 ) -> String {
     let folder = match folder_name {
-        Some(name) => format!("The {name} folder"),
-        None => "Its folder".to_string(),
+        Some(name) => trf!("The {name} folder", name),
+        None => tr("Its folder").to_string(),
     };
-    let lead = format!("{folder} decides who can use this channel.");
+    let lead = trf!("{folder} decides who can use this channel.", folder);
     match template_name {
-        Some(name) => format!("{lead} It uses the {name} template."),
+        Some(name) => trf!("{lead} It uses the {name} template.", lead, name),
         None => format!("{lead} {}", describe_folder_rules(rules, role_names)),
     }
 }
 
 pub fn channel_line(choice: &str, rules: &[Rule], role_names: &[(String, String)]) -> String {
     if choice == EVERYONE_VALUE {
-        return "Everyone on the server can see and use this channel.".into();
+        return tr("Everyone on the server can see and use this channel.").into();
     }
     if choice == CUSTOM_VALUE {
         return describe_rules(rules, role_names);
     }
-    "Follows a template. Change it in server settings and every channel using it changes with it."
+    tr("Follows a template. Change it in server settings and every channel using it changes with it.")
         .into()
 }
 
 pub fn folder_line(choice: &str, rules: &[Rule], role_names: &[(String, String)]) -> String {
     if choice == EVERYONE_VALUE {
-        return "Everyone on the server can see and use the channels in this folder.".into();
+        return tr("Everyone on the server can see and use the channels in this folder.").into();
     }
     if choice == CUSTOM_VALUE {
         return describe_folder_rules(rules, role_names);
     }
-    "Uses a template. Edit it in server settings and everything using it changes too.".into()
+    tr("Uses a template. Edit it in server settings and everything using it changes too.").into()
 }
 
 #[cfg(test)]

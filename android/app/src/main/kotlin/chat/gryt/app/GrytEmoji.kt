@@ -28,12 +28,13 @@ import androidx.compose.ui.text.PlaceholderVerticalAlign
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.em
+import chat.gryt.core.msg
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
-const val EMOJI_CREDIT = "Emoji from Microsoft Fluent Emoji (MIT). Flags from Twemoji, © Twitter, Inc and other contributors, CC-BY 4.0."
+val EMOJI_CREDIT = msg("Emoji from Microsoft Fluent Emoji (MIT). Flags from Twemoji, © Twitter, Inc and other contributors, CC-BY 4.0.")
 
 // crates/gryt-desktop/src/emoji_pack.rs: a table of emoji without U+FE0F, then an AVIF for each.
 class EmojiPack(private val data: ByteBuffer) {

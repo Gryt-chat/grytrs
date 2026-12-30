@@ -1,3 +1,4 @@
+use gryt_core::lang::tr;
 use crate::identity_prompts::{backdrop, popup};
 use crate::{icons, theme as t, ui, Client, Shared};
 use gpui::{div, prelude::*, px, AnyElement, Animation, AnimationExt, Context};
@@ -121,7 +122,7 @@ pub fn welcome(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
         return None;
     }
     let x = ui::icon_button("welcome-x", ui::Tone::Ghost, ui::Size::Small)
-        .aria_label("Close")
+        .aria_label(tr("Close"))
         .absolute()
         .top_3()
         .right_3()
@@ -142,7 +143,7 @@ pub fn welcome(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
                 .flex_col()
                 .min_w_0()
                 .child(div().text_size(px(t::TEXT_SM)).font_family(t::font_body_semibold()).font_weight(gpui::FontWeight::SEMIBOLD).child(fr::WELCOME_FROM))
-                .child(div().text_size(px(t::TEXT_XS)).text_color(rgb(t::MUTED)).child(fr::WELCOME_ROLE)),
+                .child(div().text_size(px(t::TEXT_XS)).text_color(rgb(t::MUTED)).child(tr(fr::WELCOME_ROLE))),
         );
     let bubble = div()
         .px_4()
@@ -162,14 +163,14 @@ pub fn welcome(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
             ui::button("welcome-tour", ui::Tone::Primary, ui::Size::Medium)
                 .gap_2()
                 .child(gpui::img(logo()).flex_none().size(px(18.0)))
-                .child(crate::ui::lift(fr::GET_A_TOUR))
+                .child(crate::ui::lift(tr(fr::GET_A_TOUR)))
                 .on_release(cx.listener(|this, _, _, cx| {
                     close(this);
                     crate::tour::start(&mut this.shared.lock().expect("ui state"));
                     cx.notify();
                 })),
         )
-        .child(ui::button("welcome-skip", ui::Tone::Ghost, ui::Size::Medium).child(fr::LOOK_MYSELF).on_release(
+        .child(ui::button("welcome-skip", ui::Tone::Ghost, ui::Size::Medium).child(tr(fr::LOOK_MYSELF)).on_release(
             cx.listener(|this, _, _, cx| {
                 close(this);
                 cx.notify();

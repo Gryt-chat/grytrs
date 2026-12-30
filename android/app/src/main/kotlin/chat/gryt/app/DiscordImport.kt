@@ -24,6 +24,7 @@ import androidx.compose.runtime.produceState
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.foundation.Image
 import android.graphics.BitmapFactory
+import chat.gryt.core.trn
 import kotlinx.coroutines.sync.withPermit
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -40,6 +41,9 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import chat.gryt.core.Lang
+import chat.gryt.core.tr
+import chat.gryt.core.trf
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -64,14 +68,14 @@ data class DiscordImport(
     val done: JSONObject? = null,
 )
 
-private fun fmt(n: Int) = "%,d".format(Locale.US, n)
+private fun fmt(n: Int) = "%,d".format(Locale.forLanguageTag(Lang.code), n)
 
 // Pick the package, pick the chat, import from here.
 @Composable
 fun DiscordImportSheet(connection: ServerConnection, conversation: Conversation, onClose: () -> Unit) {
     val c = colors
     val d = connection.discord
-    val peer = conversation.other?.nickname ?: "They"
+    val peer = conversation.other?.nickname ?: tr("They")
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var everything by remember { mutableStateOf(false) }
@@ -81,56 +85,56 @@ fun DiscordImportSheet(connection: ServerConnection, conversation: Conversation,
         scope.launch {
             val dest = File(context.cacheDir, "discord-package.zip")
             val copied = withContext(Dispatchers.IO) { runCatching { context.contentResolver.openInputStream(uri)!!.use { i -> dest.outputStream().use { i.copyTo(it) } } }.isSuccess }
-            if (copied) connection.discordOpen(dest.path) else connection.discord = DiscordImport(error = "That file couldn’t be read.")
+            if (copied) connection.discordOpen(dest.path) else connection.discord = DiscordImport(error = tr("That file couldn’t be read."))
         }
     }
     BottomSheet(onClose, 0.94f) {
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(SheetPadding), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Txt("Import from Discord", c.text, 20.sp, weight = FontWeight.W700)
+            Txt(tr("Import from Discord"), c.text, 20.sp, weight = FontWeight.W700)
             val done = d.done
             val plan = d.plan
             val picked = d.picked
             when {
                 done != null -> {
-                    Hint("${fmt(done.optInt("messages"))} messages are in.")
+                    Hint(done.optInt("messages").let { trn(it, "{count} message is in.", "{count} messages are in.", "count" to fmt(it)) })
                     val tooLarge = done.optInt("too_large")
                     val leftOut = done.optJSONArray("left_out")?.objects().orEmpty()
                     if (tooLarge > 0) {
                         val mb = Math.ceil((leftOut.maxOfOrNull { it.optDouble("size", 0.0) } ?: 0.0) / (1024 * 1024)).toInt()
-                        Hint("${fmt(tooLarge)} files were too big for this server, and their messages say so. Ask whoever runs it to raise the upload limit to at least ${fmt(mb)} MB, then import the same package again.")
+                        Hint(trn(tooLarge, "{count} file was too big for this server, and its message says so. Ask whoever runs it to raise the upload limit to at least {size} MB, then import the same package again.", "{count} files were too big for this server, and their messages say so. Ask whoever runs it to raise the upload limit to at least {size} MB, then import the same package again.", "count" to fmt(tooLarge), "size" to fmt(mb)))
                     }
                     leftOut.forEach { Txt(it.optString("name"), c.muted, 13.sp, oneLine = true) }
-                    done.optInt("missing").takeIf { it > 0 }?.let { Hint("${fmt(it)} files couldn’t be downloaded, and their messages say so. A newer package from Discord gets them: import it the same way.") }
+                    done.optInt("missing").takeIf { it > 0 }?.let { Hint(trn(it, "{count} file couldn’t be downloaded, and its message says so. A newer package from Discord gets it: import it the same way.", "{count} files couldn’t be downloaded, and their messages say so. A newer package from Discord gets them: import it the same way.", "count" to fmt(it))) }
                     val withFiles = plan?.second ?: 0
-                    if (!everything && withFiles > 0) Hint("The ${fmt(withFiles)} messages with files are left for your computer. Open Gryt there, go to this chat, and import the same package.")
-                    GrytButton("Done", onClick = onClose)
+                    if (!everything && withFiles > 0) Hint(trn(withFiles, "The {count} message with files is left for your computer. Open Gryt there, go to this chat, and import the same package.", "The {count} messages with files are left for your computer. Open Gryt there, go to this chat, and import the same package.", "count" to fmt(withFiles)))
+                    GrytButton(tr("Done"), onClick = onClose)
                 }
                 d.started -> {
-                    Hint("Keep Gryt open until it’s done.")
+                    Hint(tr("Keep Gryt open until it’s done."))
                     val p = d.progress
                     p?.optDouble("finishes_at")?.takeIf { !it.isNaN() }?.let { at ->
-                        Hint("Finishes around ${DateTimeFormatter.ofLocalizedTime(FormatStyle.SHORT).format(Instant.ofEpochMilli(at.toLong()).atZone(ZoneId.systemDefault()))}.")
+                        Hint(trf("Finishes around {time}.", "time" to DateTimeFormatter.ofLocalizedTime(FormatStyle.SHORT).format(Instant.ofEpochMilli(at.toLong()).atZone(ZoneId.systemDefault()))))
                     }
                     if (p != null) {
-                        Bar("Messages", p.optJSONObject("messages"))
-                        p.optJSONObject("downloaded")?.takeIf { it.optInt("total") > 0 }?.let { Bar("Downloaded", it) }
-                        p.optJSONObject("sent")?.takeIf { it.optInt("total") > 0 }?.let { Bar("Sent to server", it) }
+                        Bar(tr("Messages"), p.optJSONObject("messages"))
+                        p.optJSONObject("downloaded")?.takeIf { it.optInt("total") > 0 }?.let { Bar(tr("Downloaded"), it) }
+                        p.optJSONObject("sent")?.takeIf { it.optInt("total") > 0 }?.let { Bar(tr("Sent to server"), it) }
                     }
-                    GrytButton("Stop", Tone.Neutral, onClick = onClose)
+                    GrytButton(tr("Stop"), Tone.Neutral, onClick = onClose)
                 }
                 picked != null && plan != null -> {
-                    Hint("Found ${picked.name} in your package: ${fmt(picked.messages)} messages and ${fmt(picked.files)} files.")
-                    Option("Messages now, files on desktop", "${fmt(plan.first - plan.second)} messages import here in a few minutes. The ${fmt(plan.second)} with files come over when you import the same package in Gryt on your computer.", !everything) { everything = false }
-                    Option("Everything on this phone", "All ${fmt(picked.messages)} messages and ${fmt(picked.files)} files. Files download to this phone first, so it needs the space. Wi-Fi is best, and Gryt has to stay open.", everything) { everything = true }
-                    Hint("Only your side is in your package. $peer sees yours come in, tagged Discord, and can add theirs from their own package.")
+                    Hint(trf("Found {name} in your package: {messages} and {files}.", "name" to picked.name, "messages" to trn(picked.messages, "{count} message", "{count} messages", "count" to fmt(picked.messages)), "files" to trn(picked.files, "{count} file", "{count} files", "count" to fmt(picked.files))))
+                    Option(tr("Messages now, files on desktop"), trn(plan.first - plan.second, "{count} message imports here in a few minutes. The {files} with files come over when you import the same package in Gryt on your computer.", "{count} messages import here in a few minutes. The {files} with files come over when you import the same package in Gryt on your computer.", "count" to fmt(plan.first - plan.second), "files" to fmt(plan.second)), !everything) { everything = false }
+                    Option(tr("Everything on this phone"), trf("All {messages} and {files}. Files download to this phone first, so it needs the space. Wi-Fi is best, and Gryt has to stay open.", "messages" to trn(picked.messages, "{count} message", "{count} messages", "count" to fmt(picked.messages)), "files" to trn(picked.files, "{count} file", "{count} files", "count" to fmt(picked.files))), everything) { everything = true }
+                    Hint(trf("Only your side is in your package. {peer} sees yours come in, tagged Discord, and can add theirs from their own package.", "peer" to peer))
                     d.error?.let { Hint(it, danger = true) }
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)) {
-                        GrytButton("Cancel", Tone.Neutral, onClick = onClose)
-                        GrytButton("Start") { connection.discordStart(conversation.id, everything, context.cacheDir.path) }
+                        GrytButton(tr("Cancel"), Tone.Neutral, onClick = onClose)
+                        GrytButton(tr("Start")) { connection.discordStart(conversation.id, everything, context.cacheDir.path) }
                     }
                 }
                 d.dms.isNotEmpty() -> {
-                    Hint("Your package has ${fmt(d.dms.size)} ${if (d.dms.size == 1) "DM" else "DMs"}. The one you talk most in is first. Tap the one to import.")
+                    Hint(trn(d.dms.size, "Your package has {count} DM. The one you talk most in is first. Tap the one to import.", "Your package has {count} DMs. The one you talk most in is first. Tap the one to import.", "count" to fmt(d.dms.size)))
                     val duplicates = remember(d.dms) { d.dms.groupingBy { it.name }.eachCount().filterValues { it > 1 }.keys }
                     d.dms.forEach { dm ->
                         Row(
@@ -141,19 +145,19 @@ fun DiscordImportSheet(connection: ServerConnection, conversation: Conversation,
                             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                 Txt(dm.name, c.text, 15.sp, weight = FontWeight.W700)
                                 if (dm.name in duplicates) Txt(dm.channelId, c.muted, 12.sp)
-                                Txt("${fmt(dm.messages)} ${if (dm.messages == 1) "message" else "messages"} from you · ${fmt(dm.files)} ${if (dm.files == 1) "file" else "files"}", c.muted, 12.5.sp)
+                                Txt(trn(dm.messages, "{count} message from you", "{count} messages from you", "count" to fmt(dm.messages)) + " · " + trn(dm.files, "{count} file", "{count} files", "count" to fmt(dm.files)), c.muted, 12.5.sp)
                             }
                         }
                     }
                     d.error?.let { Hint(it, danger = true) }
                 }
                 else -> {
-                    Hint("Bring your Discord chat with $peer over. Gryt doesn’t log in to Discord: you ask Discord for a copy of your data, and this phone reads it.")
-                    Hint("1. In Discord, open Settings → Data & Privacy → Request all of my data.")
-                    Hint("2. Tick Account, Messages and Servers. Discord emails you a .zip, usually within a few days.")
-                    Hint("3. Choose the .zip here the day the email comes.")
+                    Hint(trf("Bring your Discord chat with {peer} over. Gryt doesn’t log in to Discord: you ask Discord for a copy of your data, and this phone reads it.", "peer" to peer))
+                    Hint(tr("1. In Discord, open Settings → Data & Privacy → Request all of my data."))
+                    Hint(tr("2. Tick Account, Messages and Servers. Discord emails you a .zip, usually within a few days."))
+                    Hint(tr("3. Choose the .zip here the day the email comes."))
                     d.error?.let { Hint(it, danger = true) }
-                    GrytButton(if (d.busy) "Reading the package…" else "Choose the .zip") { if (!d.busy) pick.launch(arrayOf("application/zip")) }
+                    GrytButton(if (d.busy) tr("Reading the package…") else tr("Choose the .zip")) { if (!d.busy) pick.launch(arrayOf("application/zip")) }
                 }
             }
         }
@@ -172,7 +176,7 @@ private fun Bar(label: String, count: JSONObject?) {
         Row(Modifier.fillMaxWidth()) {
             Txt(label, c.muted, 13.sp)
             Spacer(Modifier.weight(1f))
-            Txt("${fmt(done)} of ${fmt(total)}", c.muted, 13.sp)
+            Txt(trf("{number} of {total}", "number" to fmt(done), "total" to fmt(total)), c.muted, 13.sp)
         }
         Box(Modifier.fillMaxWidth().height(6.dp).clip(CircleShape).background(c.surfaceRaised)) {
             Box(Modifier.fillMaxWidth(if (total > 0) done.toFloat() / total else 1f).fillMaxHeight().clip(CircleShape).background(c.accent))

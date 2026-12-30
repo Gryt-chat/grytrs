@@ -1,3 +1,5 @@
+use gryt_core::lang::tr;
+use gryt_core::trf;
 use std::sync::{Arc, Mutex};
 
 use gryt_core::http::{boundary, multipart, send, Body};
@@ -32,10 +34,10 @@ fn post(base: &str, token: &str, bytes: &[u8], mime: &str) -> Result<(), String>
 
 pub fn set(upload: &Upload, commands: &UnboundedSender<Command>, events: &Events, command: &Value) -> Option<Value> {
     let (Some(path), Some(mime)) = (command["path"].as_str(), command["mime"].as_str().filter(|m| m.starts_with("image/"))) else {
-        return Some(json!({ "type": "picture_saved", "error": "That file isn't a picture." }));
+        return Some(json!({ "type": "picture_saved", "error": tr("That file isn't a picture.") }));
     };
     let Some((base, token)) = upload.lock().expect("upload").clone() else {
-        return Some(json!({ "type": "picture_saved", "error": "Wait until you're connected to change your picture." }));
+        return Some(json!({ "type": "picture_saved", "error": tr("Wait until you're connected to change your picture.") }));
     };
     let (path, mime, commands, events) = (path.to_string(), mime.to_string(), commands.clone(), events.clone());
     std::thread::spawn(move || {
@@ -43,10 +45,12 @@ pub fn set(upload: &Upload, commands: &UnboundedSender<Command>, events: &Events
         let _ = std::fs::remove_file(&path);
         match done {
             Ok(()) => {
+                // A designed owl is shown before a picture, so it has to go.
+                let _ = commands.send(Command::AvatarWorn(None));
                 let _ = commands.send(Command::AvatarUpdated);
                 push(&events, json!({ "type": "picture_saved" }));
             }
-            Err(message) => push(&events, json!({ "type": "picture_saved", "error": format!("Couldn't change your picture: {message}") })),
+            Err(message) => push(&events, json!({ "type": "picture_saved", "error": trf!("Couldn't change your picture: {message}", message) })),
         }
     });
     None
@@ -62,7 +66,7 @@ pub fn fetch(events: &Events, command: &Value) -> Option<Value> {
         });
         return None;
     }
-    if let Some(url) = command["url"].as_str().filter(|u| u.starts_with("gryt-owl:") || u.starts_with("gryt-scene:")) {
+    if let Some(url) = command["url"].as_str().filter(|u| ["gryt-owl:", "gryt-scene:", crate::editors::SWATCH_URL].iter().any(|s| u.starts_with(s))) {
         let (url, events) = (url.to_string(), events.clone());
         std::thread::spawn(move || {
             let out = crate::art::owl_png(&url).map_or_else(|| json!({ "type": "image", "url": url, "error": "no such owl" }), |data| json!({ "type": "image", "url": url, "data": data }));

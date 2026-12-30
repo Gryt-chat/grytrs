@@ -1,3 +1,4 @@
+use crate::lang::{Msg, msg, tr};
 use std::collections::BTreeSet;
 
 use crate::owl::{self, encode_worn, Accessory, Options, EAR_STYLES, PALETTE_NAMES, SCHEMES};
@@ -5,37 +6,37 @@ use crate::owl::{self, encode_worn, Accessory, Options, EAR_STYLES, PALETTE_NAME
 pub const PANES: [(&str, &str); 5] =
     [("expression", "Expression"), ("eyewear", "Glasses"), ("head", "Head"), ("neck", "Neck"), ("body", "Clothes")];
 pub const COLOUR: &str = "colour";
-pub const COLOUR_LABEL: &str = "Colour";
+pub const COLOUR_LABEL: Msg = msg("Colour");
 
-pub const CHOICE_TITLE: &str = "Your avatar";
-pub const CHOICE_TEXT: &str = "Gryt draws you an owl from your name. Choose how it looks, or use a picture instead.";
-pub const DESIGN: &str = "Design your owl";
-pub const DESIGN_TEXT: &str = "Its colours, its expression, and what it is wearing.";
-pub const UPLOAD: &str = "Upload a picture";
-pub const UPLOAD_TEXT: &str = "PNG, JPG, WebP or GIF.";
+pub const CHOICE_TITLE: Msg = msg("Your avatar");
+pub const CHOICE_TEXT: Msg = msg("Gryt draws you an owl from your name. Choose how it looks, or use a picture instead.");
+pub const DESIGN: Msg = msg("Design your owl");
+pub const DESIGN_TEXT: Msg = msg("Its colours, its expression, and what it is wearing.");
+pub const UPLOAD: Msg = msg("Upload a picture");
+pub const UPLOAD_TEXT: Msg = msg("PNG, JPG, WebP or GIF.");
 
-pub const NOTHING: &str = "Nothing";
-pub const TIME_OF_DAY: &str = "Time of day";
-pub const EARS: &str = "Ears";
-pub const WORN_BEFORE: &str = "Worn before";
-pub const WEAR_AGAIN: &str = "Wear this again";
-pub const FORGET_LOOK: &str = "Forget this look";
-pub const SURPRISE_ME: &str = "Surprise me";
-pub const USE_THIS_OWL: &str = "Use this owl";
+pub const NOTHING: Msg = msg("Nothing");
+pub const TIME_OF_DAY: Msg = msg("Time of day");
+pub const EARS: Msg = msg("Ears");
+pub const WORN_BEFORE: Msg = msg("Worn before");
+pub const WEAR_AGAIN: Msg = msg("Wear this again");
+pub const FORGET_LOOK: Msg = msg("Forget this look");
+pub const SURPRISE_ME: Msg = msg("Surprise me");
+pub const USE_THIS_OWL: Msg = msg("Use this owl");
 pub const SAVING: &str = "Saving...";
-pub const CANCEL: &str = "Cancel";
-pub const SAVE_AS: &str = "Save as";
-pub const COPY_LINK: &str = "Copy link";
-pub const COPIED: &str = "Copied";
-pub const COULDNT_COPY: &str = "Couldn't copy";
-pub const SAVE_FAILED: &str = "Could not save the owl";
-pub const SAVED_FOR_LATER: &str = "Avatar saved. Your servers get it next time you connect.";
+pub const CANCEL: Msg = msg("Cancel");
+pub const SAVE_AS: Msg = msg("Save as");
+pub const COPY_LINK: Msg = msg("Copy link");
+pub const COPIED: Msg = msg("Copied");
+pub const COULDNT_COPY: Msg = msg("Couldn't copy");
+pub const SAVE_FAILED: Msg = msg("Could not save the owl");
+pub const SAVED_FOR_LATER: Msg = msg("Avatar saved. Your servers get it next time you connect.");
 
 pub fn upload_refused(hosts: usize) -> &'static str {
     if hosts == 1 {
-        "This server does not let you upload a picture. Designing an owl still works."
+        tr("This server does not let you upload a picture. Designing an owl still works.")
     } else {
-        "None of your servers let you upload a picture. Designing an owl still works."
+        tr("None of your servers let you upload a picture. Designing an owl still works.")
     }
 }
 
@@ -56,7 +57,7 @@ pub fn pane_count(pane: &str) -> String {
 }
 
 pub fn pane_label(pane: &str) -> &'static str {
-    PANES.iter().find(|(p, _)| *p == pane).map_or(COLOUR_LABEL, |(_, l)| l)
+    PANES.iter().find(|(p, _)| *p == pane).map_or(tr(COLOUR_LABEL), |(_, l)| l)
 }
 
 pub fn accessories_in(slot: &str) -> Vec<&'static Accessory> {

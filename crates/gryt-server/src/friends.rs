@@ -109,6 +109,7 @@ fn ids(u: &User) -> (&str, &str) {
     (&u.gryt_user_id, &u.server_user_id)
 }
 
+#[track_caller]
 fn friend_error(conn: &Conn, v: Value) {
     conn.emit("friend:error", v);
 }
@@ -252,6 +253,7 @@ pub(crate) fn remove(state: &State, conn: &Conn, p: &Value) {
     });
 }
 
+#[track_caller]
 pub(crate) fn server_error(conn: &Conn, v: Value) {
     conn.emit("server:error", v);
 }

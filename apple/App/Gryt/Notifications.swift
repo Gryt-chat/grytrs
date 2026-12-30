@@ -2,53 +2,52 @@ import AVFoundation
 import Gryt
 import SwiftUI
 
-private let levels = [("all", "Everything"), ("mentions", "Only mentions"), ("none", "Nothing")]
+let notifyLevels = [("all", msg("Everything")), ("mentions", msg("Only mentions")), ("none", msg("Nothing"))]
 private let loudness = ["none": 0, "mentions": 1, "all": 2]
 
-private func levelLabel(_ level: String) -> String { levels.first { $0.0 == level }?.1 ?? level }
+private func levelLabel(_ level: String) -> String { notifyLevels.first { $0.0 == level }.map { tr($0.1) } ?? level }
 
 struct NotificationsScreen: View {
     @Environment(Shell.self) private var shell
-    @State private var picking: JoinedServer?
     @State private var preview: AVAudioPlayer?
 
     var body: some View {
         let prefs = shell.notify
         let global = prefs?.global ?? "all"
         VStack(spacing: 0) {
-            YouHeader(title: "Notifications")
+            YouHeader(title: tr("Notifications"))
             ScrollView {
                 VStack(alignment: .leading, spacing: 20) {
-                    Section("Notification level", hint: "Applies to every server. It can only quieten one, never make one louder — a server you have already muted stays muted.") {
-                        ForEach(levels, id: \.0) { value, label in
-                            ChoiceRow(label: label, hint: nil, chosen: global == value) { shell.setNotify(.notifySet(host: nil, level: value)) }
+                    Section(tr("Notification level"), hint: tr("Applies to every server. It can only quieten one, never make one louder — a server you have already muted stays muted.")) {
+                        ForEach(notifyLevels, id: \.0) { value, label in
+                            ChoiceRow(label: tr(label), hint: nil, chosen: global == value) { shell.setNotify(.notifySet(host: nil, level: value)) }
                         }
                     }
-                    Section("Message sound", hint: "Plays while Gryt is open. With the app closed, a notification uses the phone’s own sound.") {
+                    Section(tr("Message sound"), hint: tr("Plays while Gryt is open. With the app closed, a notification uses the phone’s own sound.")) {
                         ForEach(prefs?.messageSounds ?? [], id: \.id) { preset in
                             ChoiceRow(label: preset.label, hint: nil, chosen: prefs?.messageSound == preset.id) { pick(ringtone: false, preset.id, first: prefs?.messageSounds.first?.id) }
                         }
                     }
-                    Section("Ringtone", hint: "Plays while somebody is calling you. Tap one to hear it.") {
+                    Section(tr("Ringtone"), hint: tr("Plays while somebody is calling you. Tap one to hear it.")) {
                         ForEach(prefs?.ringtones ?? [], id: \.id) { preset in
                             ChoiceRow(label: preset.label, hint: nil, chosen: prefs?.ringtone == preset.id) { pick(ringtone: true, preset.id, first: prefs?.ringtones.first?.id) }
                         }
                     }
-                    Section("Per server", hint: "How loud each server is on its own. Set from its long-press menu too — this is the same setting, in one place.") {
-                        if shell.servers.isEmpty { Empty("No servers yet. Join one and it will show up here.") }
+                    Section(tr("Per server"), hint: tr("How loud each server is on its own. Set from its long-press menu too — this is the same setting, in one place.")) {
+                        if shell.servers.isEmpty { Empty(tr("No servers yet. Join one and it will show up here.")) }
                         ForEach(shell.servers) { server in
-                            YouRow(nil, server.name, detail: line(global, prefs?.servers[server.host])) { picking = server }
+                            YouRow(nil, server.name, detail: line(global, prefs?.servers[server.host])) { shell.levelFor = server }
                         }
                     }
-                    Section("When the app is closed", hint: "A server you turn on here can wake this phone for whatever your notification settings let through. The others never reach the push service at all.") {
-                        if shell.servers.isEmpty { Empty("No servers yet.") }
+                    Section(tr("When the app is closed"), hint: tr("A server you turn on here can wake this phone for whatever your notification settings let through. The others never reach the push service at all.")) {
+                        if shell.servers.isEmpty { Empty(tr("No servers yet.")) }
                         ForEach(shell.servers) { server in
                             let choice = shell.pushChoices[server.host]
-                            SwitchRow(label: server.name, detail: choice.map { $0 ? "On" : "Off" } ?? "Not asked yet", on: choice == true) { shell.answerPush(server.host, $0) }
+                            SwitchRow(label: server.name, detail: choice.map { $0 ? tr("On") : tr("Off") } ?? tr("Not asked yet"), on: choice == true) { shell.answerPush(server.host, $0) }
                         }
                     }
-                    Section("Message text", hint: "Shows the first line of a direct message in its notification. It’s sealed on the sender’s device to this phone, so the server and the push service never see it.") {
-                        SwitchRow(label: "Show message text", detail: nil, on: prefs?.dmText ?? true) { shell.setNotify(.notifyDmText($0)) }
+                    Section(tr("Message text"), hint: tr("Shows the first line of a direct message in its notification. It’s sealed on the sender’s device to this phone, so the server and the push service never see it.")) {
+                        SwitchRow(label: tr("Show message text"), detail: nil, on: prefs?.dmText ?? true) { shell.setNotify(.notifyDmText($0)) }
                     }
                 }
                 .padding(16)
@@ -59,12 +58,6 @@ struct NotificationsScreen: View {
         .toolbar(.hidden, for: .navigationBar)
         .onAppear { try? shell.you?.send(.notifyPrefs) }
         .onDisappear { preview?.stop() }
-        .confirmationDialog(picking?.name ?? "", isPresented: Binding(get: { picking != nil }, set: { if !$0 { picking = nil } }), titleVisibility: .visible, presenting: picking) { server in
-            Button("Default") { shell.setNotify(.notifySet(host: server.host, level: nil)) }
-            ForEach(levels, id: \.0) { value, label in
-                Button(label) { shell.setNotify(.notifySet(host: server.host, level: value)) }
-            }
-        } message: { _ in Text("Notifications") }
     }
 
     private func pick(ringtone: Bool, _ id: String, first: String?) {
@@ -76,9 +69,9 @@ struct NotificationsScreen: View {
 
     private func line(_ global: String, _ own: String?) -> String {
         if loudness[global, default: 2] < loudness[own ?? "all", default: 2] {
-            return global == "none" ? "Muted by your notification level" : "Limited to mentions by your notification level"
+            return global == "none" ? tr("Muted by your notification level") : tr("Limited to mentions by your notification level")
         }
-        return own.map(levelLabel) ?? "Default"
+        return own.map(levelLabel) ?? tr("Default")
     }
 }
 

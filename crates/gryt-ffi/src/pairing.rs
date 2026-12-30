@@ -1,3 +1,5 @@
+use gryt_core::lang::tr;
+use gryt_core::trf;
 use std::collections::HashMap;
 use std::sync::{mpsc, Arc, Mutex};
 use std::time::Duration;
@@ -353,7 +355,7 @@ pub fn handle(runs: &Mutex<Runs>, events: &Events, storage: Option<Arc<dyn Stora
         Some("link_start") => {
             let Some(origin) = text(command, "relay") else { return error("link_start needs a relay") };
             if command["anyway"] != true && storage.as_ref().is_some_and(|s| !matches!(s.seed(), Ok(None))) {
-                return Some(json!({ "type": "link", "phase": "warn", "text": gryt_core::pairing::LINK_WARN }));
+                return Some(json!({ "type": "link", "phase": "warn", "text": tr(gryt_core::pairing::LINK_WARN) }));
             }
             stop_link(&mut runs, "cancelled");
             let (stop, stop_rx) = watch::channel(None);
@@ -382,7 +384,7 @@ pub fn handle(runs: &Mutex<Runs>, events: &Events, storage: Option<Arc<dyn Stora
                         keep(&**store, envelope, &own_hosts)?;
                         // The link still counts without the account; signing in again from You fixes it.
                         if let Some(Err(message)) = tokens.map(|t| crate::account::adopt(&**store, t, envelope.account.as_ref(), &device_name, &platform)) {
-                            push(&on_commit, json!({ "type": "error", "message": format!("Linked, but this phone isn't signed in to your Gryt account: {message}") }));
+                            push(&on_commit, json!({ "type": "error", "message": trf!("Linked, but this phone isn't signed in to your Gryt account: {message}", message) }));
                         }
                     }
                     push(&on_commit, commit_json(envelope, tokens)?);
@@ -599,7 +601,7 @@ mod tests {
         stop_link(&mut runs.lock().unwrap(), "cancelled");
         seed_or_create(&*phone).unwrap();
         let warned = handle(&runs, &events, Some(phone.clone()), &start).unwrap();
-        assert_eq!((warned["phase"].as_str(), warned["text"].as_str()), (Some("warn"), Some(gryt_core::pairing::LINK_WARN)));
+        assert_eq!((warned["phase"].as_str(), warned["text"].as_str()), (Some("warn"), Some(tr(gryt_core::pairing::LINK_WARN))));
         assert!(runs.lock().unwrap().link.is_none());
         let anyway = json!({ "type": "link_start", "relay": "http://127.0.0.1:9", "anyway": true });
         assert_eq!(handle(&runs, &events, Some(phone), &anyway), None);

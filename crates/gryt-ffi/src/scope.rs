@@ -1,3 +1,5 @@
+use gryt_core::lang::tr;
+use gryt_core::trf;
 use gryt_core::permission_labels::label_for;
 use gryt_core::scope::{self, Cell, Effect, Rule};
 use gryt_core::session::Command;
@@ -15,7 +17,7 @@ fn plural(n: usize) -> &'static str {
 // The phone app's own wording, which differs from the desktop's scope::channel_line.
 fn describe_rules(rules: &[Rule], name: impl Fn(&str) -> String) -> String {
     if rules.is_empty() {
-        return "Changes nothing yet.".into();
+        return tr("Changes nothing yet.").into();
     }
     let hidden: Vec<String> = rules.iter().filter(|r| r.permission == "read_messages" && r.effect == Effect::Deny).map(|r| name(&r.role_id)).collect();
     let others = rules.iter().filter(|r| r.permission != "read_messages").count();
@@ -25,7 +27,7 @@ fn describe_rules(rules: &[Rule], name: impl Fn(&str) -> String) -> String {
         [head @ .., last] => format!("{} and {last}", head.join(", ")),
     };
     let rest = if others > 0 { format!(", and {others} other change{}", plural(others)) } else { String::new() };
-    format!("{list} cannot see the channel at all{rest}.")
+    trf!("{list} cannot see the channel at all{rest}.", list, rest)
 }
 
 fn same_rules(a: &[Rule], b: &[Rule]) -> bool {
@@ -40,18 +42,18 @@ pub fn view(st: &ServerState) -> Value {
     let name = |id: &str| roles.iter().find(|r| r.id == id).map_or(id.to_string(), |r| r.name.clone());
     let template_name = |id: &str| st.tpl_list.iter().find(|t| t.id == id).and_then(|t| t.name.clone()).or_else(|| s.templates.iter().find(|t| t.0 == id).and_then(|t| t.1.clone()));
     let option = |value: &str, label: &str, hint: String| json!({ "value": value, "label": label, "hint": hint, "selected": s.choice == value });
-    let mut options = vec![option(scope::EVERYONE_VALUE, "Everyone", "Anyone on the server can see and use this channel.".into())];
+    let mut options = vec![option(scope::EVERYONE_VALUE, tr("Everyone"), tr("Anyone on the server can see and use this channel.").into())];
     for t in st.tpl_list.iter().filter(|t| t.name.is_some()) {
         let hint = match t.channel_count {
-            ..=1 => "A shared template.".to_string(),
+            ..=1 => tr("A shared template.").to_string(),
             n => format!("Shared with {} other channel{}.", n - 1, plural(n as usize - 1)),
         };
         options.push(option(&t.id, t.name.as_deref().unwrap_or_default(), hint));
     }
-    options.push(option(scope::CUSTOM_VALUE, "Custom", "Rules for this channel only.".into()));
+    options.push(option(scope::CUSTOM_VALUE, tr("Custom"), tr("Rules for this channel only.").into()));
     let line = match scope::choice_from_value(&s.choice) {
-        scope::Choice::Everyone => "Everyone on the server can see and use this channel.".to_string(),
-        scope::Choice::Template(id) => template_name(&id).map_or("Follows a template.".into(), |n| format!("Follows the {n} template. Changing it there changes every channel on it.")),
+        scope::Choice::Everyone => tr("Everyone on the server can see and use this channel.").to_string(),
+        scope::Choice::Template(id) => template_name(&id).map_or(tr("Follows a template.").into(), |n| format!("Follows the {n} template. Changing it there changes every channel on it.")),
         scope::Choice::Custom => describe_rules(&s.rules, name),
     };
     let folder_note = s.folder.as_ref().map(|(_, n)| match s.follows_folder {

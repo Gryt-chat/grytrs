@@ -33,6 +33,8 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import chat.gryt.core.tr
+import chat.gryt.core.trf
 import org.json.JSONObject
 
 // TS ChannelScopeScreen: Everyone, a template or Custom, and Custom's rules one role at a time.
@@ -44,11 +46,11 @@ fun ChannelPermissionsScreen(connection: ServerConnection, channel: Channel) {
     val view = connection.scopeView?.takeIf { it.text(target) == channel.id }
     Column(Modifier.fillMaxSize().background(c.bg).clickable(remember { MutableInteractionSource() }, null) {}.padding(WindowInsets.systemBars.asPaddingValues())) {
         Row(Modifier.fillMaxWidth().background(c.surface).padding(horizontal = space(4), vertical = space(2.5f)), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(space(3))) {
-            Box(Modifier.size(40.dp).clip(CircleShape).background(c.surfaceRaised).semantics { contentDescription = "Back" }.clickable(role = Role.Button, onClick = close), contentAlignment = Alignment.Center) {
+            Box(Modifier.size(40.dp).clip(CircleShape).background(c.surfaceRaised).semantics { contentDescription = tr("Back") }.clickable(role = Role.Button, onClick = close), contentAlignment = Alignment.Center) {
                 IconView(Icon.CaretLeftBold, 20.dp, c.text)
             }
             Column {
-                Txt("Permissions", c.text, 18.sp, weight = FontWeight.W700)
+                Txt(tr("Permissions"), c.text, 18.sp, weight = FontWeight.W700)
                 Txt(channel.name, c.muted, 12.sp, oneLine = true)
             }
         }
@@ -71,7 +73,7 @@ private fun ScopeContent(connection: ServerConnection, view: JSONObject, close: 
     view.text("folder_note")?.let { note ->
         Column(verticalArrangement = Arrangement.spacedBy(space(2))) {
             Txt(note, c.muted, 12.sp, lineHeight = 18.sp)
-            if (view.optBoolean("can_follow")) GrytButton("Follow folder", Tone.Neutral, size = ButtonSize.Small) { ask("scope_follow") }
+            if (view.optBoolean("can_follow")) GrytButton(tr("Follow folder"), Tone.Neutral, size = ButtonSize.Small) { ask("scope_follow") }
         }
     }
     Column(verticalArrangement = Arrangement.spacedBy(space(2))) {
@@ -94,11 +96,11 @@ private fun ScopeContent(connection: ServerConnection, view: JSONObject, close: 
     if (view.optBoolean("custom")) {
         val roles = view.getJSONArray("roles").objects()
         val rows = view.getJSONArray("rows").objects()
-        if (roles.isEmpty() || rows.isEmpty()) Txt("This server has no roles to set permissions for yet.", c.muted, 14.sp)
+        if (roles.isEmpty() || rows.isEmpty()) Txt(tr("This server has no roles to set permissions for yet."), c.muted, 14.sp)
         else {
             val role = roles.firstOrNull { it.optBoolean("selected") } ?: roles[0]
             Column(verticalArrangement = Arrangement.spacedBy(space(2))) {
-                Txt("Role", c.text, 14.sp, weight = FontWeight.W600)
+                Txt(tr("Role"), c.text, 14.sp, weight = FontWeight.W600)
                 Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(space(2))) {
                     roles.forEach { r -> GrytButton(r.getString("name"), if (r.optBoolean("selected")) Tone.Primary else Tone.Neutral, size = ButtonSize.Small) { ask("scope_role", "role_id" to r.getString("id")) } }
                 }
@@ -106,12 +108,12 @@ private fun ScopeContent(connection: ServerConnection, view: JSONObject, close: 
             Column(Modifier.fillMaxWidth().clip(card).background(c.surface).border(1.dp, c.border, card)) {
                 rows.forEachIndexed { i, row ->
                     val state = row.getString("state")
-                    val word = when (state) { "allow" -> "Allowed"; "deny" -> "Denied"; else -> "Inherits" }
+                    val word = when (state) { "allow" -> tr("Allowed"); "deny" -> tr("Denied"); else -> tr("Inherits") }
                     val tint = when (state) { "allow" -> c.success; "deny" -> c.dangerText; else -> c.muted }
                     val label = row.getString("label")
                     if (i > 0) Box(Modifier.fillMaxWidth().height(1.dp).background(c.border))
                     Row(
-                        Modifier.fillMaxWidth().semantics { contentDescription = "$label for ${role.getString("name")}: $word" }
+                        Modifier.fillMaxWidth().semantics { contentDescription = trf("{permission} for {role}: {state}", "permission" to label, "role" to role.getString("name"), "state" to word) }
                             .clickable(role = Role.Button) { ask("scope_cell", "role_id" to role.getString("id"), "permission" to row.getString("permission")) }.padding(space(3)),
                         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(space(2)),
                     ) {
@@ -124,7 +126,7 @@ private fun ScopeContent(connection: ServerConnection, view: JSONObject, close: 
         }
     }
     val saving = view.optBoolean("saving")
-    GrytButton(if (saving) "Saving…" else "Save", modifier = Modifier.fillMaxWidth()) {
+    GrytButton(if (saving) tr("Saving…") else tr("Save"), modifier = Modifier.fillMaxWidth()) {
         if (!saving && !view.optBoolean("unchanged")) ask("scope_save")
         close()
     }

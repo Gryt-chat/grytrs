@@ -1,3 +1,4 @@
+use gryt_core::trf;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{Arc, Mutex};
@@ -174,7 +175,7 @@ pub fn sync(c: &mut Client) {
             Effect::Media(on) => crate::now_playing::want(on),
             Effect::Stopped(name) => {
                 turn_off(&id);
-                c.toast_bad("addon-stopped", &format!("{name} was turned off because it used too much processing time."));
+                c.toast_bad("addon-stopped", &trf!("{name} was turned off because it used too much processing time.", name));
             }
         }
     }

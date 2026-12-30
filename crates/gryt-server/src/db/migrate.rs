@@ -104,6 +104,7 @@ const COLUMNS: &[(&str, &[&str])] = &[
     ("files", &["deleted_at TEXT"]),
     ("files", &["uploaded_by_server_user_id TEXT"]),
     ("files", &["palette TEXT"]),
+    ("files", &["voice TEXT"]),
     ("server_config", &["theme TEXT"]),
 ];
 
@@ -222,7 +223,7 @@ fn seed_built_in_roles(conn: &Connection) -> rusqlite::Result<()> {
     Ok(())
 }
 
-const PERMISSION_SCHEMA_VERSION: f64 = 12.0;
+const PERMISSION_SCHEMA_VERSION: f64 = 13.0;
 
 const PERMISSION_BACKFILLS: &[(f64, &str, Option<&str>)] = &[
     (2.0, "read_messages", None),
@@ -248,6 +249,9 @@ const PERMISSION_BACKFILLS: &[(f64, &str, Option<&str>)] = &[
     (10.0, "upload_banner_image", Some("upload_avatar_image")),
     (11.0, "view_diagnostics", Some("manage_server")),
     (12.0, "use_external_emojis", Some("send_messages")),
+    (13.0, "join_browser", Some("share_screen")),
+    (13.0, "open_private_browser", Some("manage_channels")),
+    (13.0, "open_public_browser", Some("manage_channels")),
 ];
 
 fn backfill_for(held: &mut Vec<String>, from: f64) -> bool {
@@ -283,7 +287,7 @@ fn backfill_role_permissions(conn: &Connection) -> rusqlite::Result<()> {
             conn.execute("UPDATE role_definitions SET permissions = ?1, updated_at = ?2 WHERE role_id = ?3", [&json, &now, &role_id])?;
         }
     }
-    write_meta(conn, key, "12")
+    write_meta(conn, key, &PERMISSION_SCHEMA_VERSION.to_string())
 }
 
 fn rank_gates_to_scopes(conn: &Connection) -> rusqlite::Result<()> {

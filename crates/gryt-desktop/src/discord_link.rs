@@ -1,3 +1,4 @@
+use gryt_core::lang::tr;
 use std::cell::RefCell;
 
 use gpui::{div, prelude::*, px, AnyElement, Context, Entity};
@@ -40,16 +41,16 @@ pub fn dialog(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
                 .flex()
                 .items_center()
                 .justify_between()
-                .child(div().text_size(px(t::TEXT_LG)).font_family(t::font_body_bold()).font_weight(gpui::FontWeight::BOLD).child(db::LINK_TITLE_ME))
+                .child(div().text_size(px(t::TEXT_LG)).font_family(t::font_body_bold()).font_weight(gpui::FontWeight::BOLD).child(tr(db::LINK_TITLE_ME)))
                 .child(close("discord-link-close", cx)),
         )
-        .child(div().text_size(px(t::TEXT_SM)).text_color(rgb(t::MUTED)).child(db::LINK_BODY_ME))
+        .child(div().text_size(px(t::TEXT_SM)).text_color(rgb(t::MUTED)).child(tr(db::LINK_BODY_ME)))
         .child(
             div()
                 .flex()
                 .flex_col()
                 .gap_1()
-                .child(div().text_size(px(t::TEXT_SM)).font_family(t::font_body_medium()).font_weight(gpui::FontWeight::MEDIUM).child(db::CODE))
+                .child(div().text_size(px(t::TEXT_SM)).font_family(t::font_body_medium()).font_weight(gpui::FontWeight::MEDIUM).child(tr(db::CODE)))
                 .child(div().w_full().overflow_hidden().rounded(px(t::radius_field())).children(field)),
         )
         .child(
@@ -58,7 +59,7 @@ pub fn dialog(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
                 .flex_wrap()
                 .justify_end()
                 .gap_2()
-                .child(ui::button("discord-link-cancel", ui::Tone::Ghost, ui::Size::Small).child("Cancel").on_release(
+                .child(ui::button("discord-link-cancel", ui::Tone::Ghost, ui::Size::Small).child(tr("Cancel")).on_release(
                     cx.listener(|this, _, _, cx| {
                         this.shared.lock().expect("ui state").discord_link_open = false;
                         cx.notify();
@@ -67,7 +68,7 @@ pub fn dialog(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
                 .child(
                     ui::button("discord-link-go", ui::Tone::Primary, ui::Size::Small)
                         .when(view.discord_link_busy, ui::off)
-                        .child(db::LINK)
+                        .child(tr(db::LINK))
                         .on_release(cx.listener(|this, _, _, cx| {
                             this.submit_discord_link(cx);
                             cx.notify();
@@ -102,8 +103,8 @@ pub fn offer(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
                             .flex_col()
                             .flex_1()
                             .min_w(px(0.0))
-                            .child(div().text_size(px(16.0)).font_family(t::font_body_bold()).font_weight(gpui::FontWeight::BOLD).child(db::OFFER_TITLE))
-                            .child(div().text_size(px(t::TEXT_SM)).text_color(rgb(t::MUTED)).child(db::OFFER_BODY)),
+                            .child(div().text_size(px(16.0)).font_family(t::font_body_bold()).font_weight(gpui::FontWeight::BOLD).child(tr(db::OFFER_TITLE)))
+                            .child(div().text_size(px(t::TEXT_SM)).text_color(rgb(t::MUTED)).child(tr(db::OFFER_BODY))),
                     ),
             )
             .child(
@@ -114,14 +115,14 @@ pub fn offer(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
                     .child(
                         ui::button("discord-offer-go", ui::Tone::Primary, ui::Size::Small)
                             .child(icons::icon(icons::DISCORD_LOGO, 16.0, t::ON_ACCENT))
-                            .child(db::OFFER_GO)
+                            .child(tr(db::OFFER_GO))
                             .on_release(cx.listener(|this, _, _, cx| {
                                 this.open_server_settings("discord", cx);
                                 cx.notify();
                             })),
                     )
                     .child(div().flex_1())
-                    .child(ui::button("discord-offer-later", ui::Tone::Ghost, ui::Size::Small).child(db::NOT_NOW).on_release(
+                    .child(ui::button("discord-offer-later", ui::Tone::Ghost, ui::Size::Small).child(tr(db::NOT_NOW)).on_release(
                         cx.listener(move |_, _, _, cx| {
                             crate::local_store::set_item(&db::offer_key(&host), "1".into());
                             cx.notify();
@@ -152,7 +153,7 @@ impl Client {
                 st.discord_link_open = false;
                 (db::linked_toast(v["discordName"].as_str()), toasts::Tone::Good)
             } else {
-                (v["message"].as_str().unwrap_or(db::CODE_REFUSED).to_string(), toasts::Tone::Bad)
+                (v["message"].as_str().unwrap_or(tr(db::CODE_REFUSED)).to_string(), toasts::Tone::Bad)
             };
             toasts::push(&mut st, toasts::line("discord-link", text, tone, crate::now_ms()));
         });

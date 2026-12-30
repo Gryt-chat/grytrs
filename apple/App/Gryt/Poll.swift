@@ -25,7 +25,7 @@ struct PollCard: View {
             HStack(spacing: 0) {
                 Text(poll.footer + (poll.takeBack ? " · " : "")).font(Theme.font(13)).foregroundStyle(Theme.muted)
                 if poll.takeBack {
-                    Button { vote([]) } label: { Text("Take back vote").font(Theme.font(13)).foregroundStyle(Theme.accentText) }.buttonStyle(.plain)
+                    Button { vote([]) } label: { Text(tr("Take back vote")).font(Theme.font(13)).foregroundStyle(Theme.accentText) }.buttonStyle(.plain)
                 }
             }
             if let roles = poll.roles { Text(roles).font(Theme.font(13)).foregroundStyle(Theme.muted).padding(.top, -6) }

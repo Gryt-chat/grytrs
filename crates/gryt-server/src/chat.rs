@@ -11,6 +11,7 @@ use crate::socket::Conn;
 const WEBHOOK_PREFIX: &str = "webhook:";
 const DISCORD_PREFIX: &str = "discord:";
 
+#[track_caller]
 pub(crate) fn refuse_read(conn: &Conn, identified: bool, event: &str) {
     conn.emit(event, if identified {
         json!({ "error": "forbidden", "message": "You do not have permission to read this channel.", "permission": "read_messages" })
@@ -195,6 +196,9 @@ pub(crate) fn enrich_attachments(state: &State, db: &Connection, messages: Vec<M
                     }
                     if let Some(p) = &f.palette {
                         a.insert("palette".into(), p.clone());
+                    }
+                    if let Some(v) = &f.voice {
+                        a.insert("voice".into(), v.clone());
                     }
                     Value::Object(a)
                 }

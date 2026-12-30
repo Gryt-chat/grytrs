@@ -55,7 +55,29 @@ pub fn idle_ms() -> Option<i64> {
     // SAFETY: GetLastInputInfo writes only into the LASTINPUTINFO we sized; GetTickCount takes nothing.
     let read = unsafe { GetLastInputInfo(&mut info) }.as_bool();
     // SAFETY: as above.
-    read.then(|| ticks_since(unsafe { GetTickCount() }, info.dwTime))
+    read.then(|| ticks_since(unsafe { GetTickCount() }, info.dwTime).min(pad_idle_ms()))
+}
+
+// GetLastInputInfo never sees a controller, so XInput pads are read once a second for a new packet number.
+#[cfg(windows)]
+fn pad_idle_ms() -> i64 {
+    use std::time::{Duration, Instant};
+    use windows::Win32::UI::Input::XboxController::{XInputGetState, XINPUT_STATE};
+    static PADS: Mutex<(Option<Instant>, [u32; 4], Option<Instant>)> = Mutex::new((None, [0; 4], None));
+    let now = Instant::now();
+    let Ok(mut pads) = PADS.lock() else { return i64::MAX };
+    if pads.0.is_none_or(|t| now - t >= Duration::from_secs(1)) {
+        pads.0 = Some(now);
+        for i in 0..4 {
+            let mut state = XINPUT_STATE::default();
+            // SAFETY: XInputGetState writes only into the XINPUT_STATE we pass; 0 means a pad is there.
+            if unsafe { XInputGetState(i as u32, &mut state) } == 0 && state.dwPacketNumber != pads.1[i] {
+                pads.1[i] = state.dwPacketNumber;
+                pads.2 = Some(now);
+            }
+        }
+    }
+    pads.2.map_or(i64::MAX, |t| now.duration_since(t).as_millis() as i64)
 }
 
 // Both are 32-bit tick counts that wrap after 49.7 days, so the difference has to wrap too.

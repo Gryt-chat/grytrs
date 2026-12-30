@@ -78,6 +78,48 @@ The server can't read a DM, so it goes by what it sees: who sends, how many, how
 - `request` on a conversation is `first` or `waiting` for the one who asks. The sender is never told it was deleted.
 - The apps don't take the server's word for who was accepted, see MOBILE.md.
 
+## The shared browser
+
+The server can run a Chromium that people in a voice channel use together. It's off until
+`GRYT_BROWSER=on`, and there's one browser per server at a time. It needs the image
+`ghcr.io/gryt-chat/server-browser-rs`, which is the same server with Chromium in it, about 430 MB to
+download. `server-rs` is about 22 MB and has no browser. If you turn it on there, the server runs as
+usual and its log says which image to use. Both get the same version numbers.
+
+Chromium's own sandbox needs a few system calls Docker blocks, so the container needs the settings in
+[`docker/browser/compose.yml`](../crates/gryt-server/docker/browser/compose.yml).
+Don't run it with `--no-sandbox` instead.
+
+- **Private** keeps its opener's tabs and sign-ins. Only they can use it until they let someone in,
+  one by one or everyone in the channel. It closes when they leave the channel.
+- **Public** starts empty and everyone who joins can use it. It's deleted when everyone has left.
+
+A browser runs from memory (`/dev/shm`), so the container needs `shm_size: 1gb`. When a private one
+closes, it's encrypted and saved as one file in `DATA_DIR/browser/people`. The key comes from the
+owner's app each time they open it, and the server never saves it. A backup or a copied disk is no
+use without that key. It doesn't protect against whoever runs the server while the browser is open,
+since the server has the key and the page then.
+
+Changes are saved when the browser closes. If the server crashes, it goes back to the last time it
+closed. A file that doesn't open is renamed to `.old`, and the browser starts empty.
+
+Three permissions decide who gets to: Open a private browser, Open a public browser and Join a browser.
+Someone without the last one is told that a browser is open, but gets no picture of it.
+
+Pages can't reach the server itself or its local network.
+
+| Setting | What it does |
+|---|---|
+| `GRYT_BROWSER_SIZE` | Size of the page. `2560x1440` unless set. |
+| `GRYT_BROWSER_FPS` | Most frames a second. `120` unless set. |
+| `GRYT_BROWSER_KBPS` | Most bandwidth for the picture, per viewer. `40000` unless set. |
+| `GRYT_BROWSER_GPU` | `auto`, `off`, or a device such as `/dev/dri/renderD128`. |
+| `GRYT_BROWSER_LINGER_SECONDS` | How long it stays after the last person leaves. `15` unless set. |
+| `GRYT_BROWSER_ALLOW` | Local addresses pages may open, as `host:port`, separated by commas. |
+
+With no GPU that can encode video, it drops to 30 frames a second at 1080p, or at 720p on fewer
+than eight cores.
+
 ## Slices
 
 1. The crate, the binary, config, `GET /health` and `/info`, and the

@@ -1,3 +1,4 @@
+use crate::lang::tr;
 use super::document::{default_fonts, Palette};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -56,7 +57,7 @@ const MONO: &str = if cfg!(target_os = "macos") { "Menlo" } else { "Consolas" };
 fn generic(name: &str) -> Option<&'static str> {
     match name {
         "ui-sans-serif" | "system-ui" | "sans-serif" | "-apple-system" => Some(SANS),
-        "ui-serif" | "serif" => Some("Georgia"),
+        "ui-serif" | "serif" => Some(tr("Georgia")),
         "ui-monospace" | "monospace" => Some(MONO),
         _ => None,
     }

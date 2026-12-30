@@ -1,3 +1,5 @@
+use gryt_core::lang::tr;
+use gryt_core::trf;
 use std::sync::{Arc, Mutex};
 
 use gpui::{div, prelude::*, px, AnyElement, Context, MouseButton};
@@ -142,14 +144,14 @@ fn sign_out(c: &mut Client, id: &str) {
 }
 
 fn shown_name(e: &Entry) -> String {
-    if e.name.is_empty() { "Account".into() } else { e.name.clone() }
+    if e.name.is_empty() { tr("Account").into() } else { e.name.clone() }
 }
 
 fn under(e: &Entry) -> String {
     match &e.mail {
         Some(mail) => mail.clone(),
-        None if e.signed_out => "Signed out".into(),
-        None => "Only on this PC".into(),
+        None if e.signed_out => tr("Signed out").into(),
+        None => tr("Only on this PC").into(),
     }
 }
 
@@ -172,7 +174,7 @@ fn row(ix: usize, known: &Known, cx: &mut Context<Client>) -> AnyElement {
         cx.notify();
     });
     let more = ui::icon_button(("account-more", ix), ui::Tone::Ghost, ui::Size::XSmall)
-        .aria_label(format!("More for {name}"))
+        .aria_label(trf!("More for {name}", name))
         .child(icons::icon(icons::DOTS_THREE_BOLD, 18.0, t::MUTED))
         .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
         .on_release(cx.listener(move |_, e: &gpui::MouseDownEvent, _, cx| {
@@ -183,7 +185,7 @@ fn row(ix: usize, known: &Known, cx: &mut Context<Client>) -> AnyElement {
     div()
         .id(("account", ix))
         .role(gpui::Role::MenuItem)
-        .aria_label(if here { format!("{name}, in use") } else { name.clone() })
+        .aria_label(if here { trf!("{name}, in use", name) } else { name.clone() })
         .w_full()
         .flex()
         .items_center()
@@ -208,23 +210,35 @@ fn row(ix: usize, known: &Known, cx: &mut Context<Client>) -> AnyElement {
         .into_any_element()
 }
 
-pub fn submenu(cx: &mut Context<Client>) -> AnyElement {
-    let add = item_in("account-add", Some((icons::PLUS_BOLD, 14.0, 4.0)), "Add account".into(), t::TEXT, true, Client::close_account_menu, |c, _, _| {
+fn add(cx: &mut Context<Client>) -> AnyElement {
+    item_in("account-add", Some((icons::PLUS_BOLD, 14.0, 4.0)), tr("Add account").into(), t::TEXT, true, Client::close_account_menu, |c, _, _| {
         let ask = if in_call(c) { Ask::LeaveCall(None) } else { Ask::Add };
         page(|p| p.ask = Some(ask));
-    }, cx);
-    let known = known();
-    let rows: Vec<AnyElement> = known.iter().enumerate().map(|(ix, k)| row(ix, k, cx)).collect();
+    }, cx)
+}
+
+fn faces(cx: &mut Context<Client>) -> Vec<AnyElement> {
+    known().iter().enumerate().map(|(ix, k)| row(ix, k, cx)).collect()
+}
+
+pub fn rows(cx: &mut Context<Client>) -> Vec<AnyElement> {
+    let mut rows = faces(cx);
+    rows.push(add(cx));
+    rows
+}
+
+pub fn submenu(cx: &mut Context<Client>) -> AnyElement {
+    let rows = faces(cx);
     let list = div().id("accounts-list").w_full().max_h(px(TALLEST)).overflow_y_scroll().flex().flex_col().children(rows).into_any_element();
     // The row sits near the bottom of the menu, so the popup grows upwards from it.
-    submenu_with("account-menu-switch", crate::sidebar_menu::ACCOUNTS, Some((icons::ARROWS_LEFT_RIGHT_FILL, 14.0, 4.0)), "Switch account", |d| d.bottom(px(-9.0)).ml(px(12.0)).w(px(WIDTH)), vec![list, rule(), add], cx)
+    submenu_with("account-menu-switch", crate::sidebar_menu::ACCOUNTS, Some((icons::ARROWS_LEFT_RIGHT_FILL, 14.0, 4.0)), tr("Switch account"), |d| d.bottom(px(-9.0)).ml(px(12.0)).w(px(WIDTH)), vec![list, rule(), add(cx)], cx)
 }
 
 // Up for the moment it takes Gryt to close and open again.
 pub fn switching() -> Option<AnyElement> {
     let name = page(|p| p.switching.clone())?;
     let whole = div().absolute().inset_0().occlude().bg(rgb(t::NEUTRAL_1)).text_color(rgb(t::TEXT)).flex().flex_col().items_center().justify_center().gap_4();
-    Some(whole.child(ui::spinner("account-switching", 28.0)).child(ui::lift(format!("Switching to {name}\u{2026}"))).into_any_element())
+    Some(whole.child(ui::spinner("account-switching", 28.0)).child(ui::lift(trf!("Switching to {name}\u{2026}", name))).into_any_element())
 }
 
 pub fn more_menu(cx: &mut Context<Client>) -> Option<AnyElement> {
@@ -233,11 +247,11 @@ pub fn more_menu(cx: &mut Context<Client>) -> Option<AnyElement> {
     crate::confirm_dialog::escape_closes(cx, |c, _, _| close_menu(c));
     let (one, two) = (entry.clone(), entry.clone());
     let first = if entry.mail.is_some() {
-        item_in("account-sign-out", Some((icons::SIGN_OUT_FILL, 14.0, 4.0)), "Sign out".into(), t::TEXT, true, close_menu, move |c, _, _| sign_out(c, &one.id), cx)
+        item_in("account-sign-out", Some((icons::SIGN_OUT_FILL, 14.0, 4.0)), tr("Sign out").into(), t::TEXT, true, close_menu, move |c, _, _| sign_out(c, &one.id), cx)
     } else {
-        item_in("account-sign-in", Some((icons::SIGN_IN_FILL, 14.0, 4.0)), "Sign in".into(), t::TEXT, true, close_menu, move |c, _, cx| go(c, &one, Some("sign-in"), cx), cx)
+        item_in("account-sign-in", Some((icons::SIGN_IN_FILL, 14.0, 4.0)), tr("Sign in").into(), t::TEXT, true, close_menu, move |c, _, cx| go(c, &one, Some("sign-in"), cx), cx)
     };
-    let gone = item_in("account-remove", Some((icons::TRASH_SIMPLE_FILL, 14.0, 4.0)), "Remove from this PC".into(), t::DANGER_11, true, close_menu, move |_, _, _| page(|p| p.ask = Some(Ask::Remove(two.clone()))), cx);
+    let gone = item_in("account-remove", Some((icons::TRASH_SIMPLE_FILL, 14.0, 4.0)), tr("Remove from this PC").into(), t::DANGER_11, true, close_menu, move |_, _, _| page(|p| p.ask = Some(Ask::Remove(two.clone()))), cx);
     let dismiss = |c: &mut Client, _: &gpui::MouseDownEvent, _: &mut gpui::Window, cx: &mut Context<Client>| {
         close_menu(c);
         cx.notify();
@@ -279,7 +293,7 @@ pub fn dialog(cx: &mut Context<Client>) -> Option<AnyElement> {
     let ask = page(|p| p.ask.clone())?;
     match ask {
         Ask::LeaveCall(to) => {
-            let label = if to.is_some() { "Leave and switch" } else { "Continue" };
+            let label = if to.is_some() { tr("Leave and switch") } else { tr("Continue") };
             let yes = cx.listener(move |c, _, _, cx| {
                 match &to {
                     Some((entry, then)) => go(c, entry, *then, cx),
@@ -287,9 +301,9 @@ pub fn dialog(cx: &mut Context<Client>) -> Option<AnyElement> {
                 }
                 cx.notify();
             });
-            let mut c = Confirm::new("accounts-leave-call", "Leave the call?", label, Box::new(yes), Box::new(drop_ask(cx)));
-            c.description = words("You leave the call when you switch to another account.");
-            (c.tone, c.cancel_label, c.width) = (ui::Tone::Primary, "Stay".into(), 400.0);
+            let mut c = Confirm::new("accounts-leave-call", tr("Leave the call?"), label, Box::new(yes), Box::new(drop_ask(cx)));
+            c.description = words(tr("You leave the call when you switch to another account."));
+            (c.tone, c.cancel_label, c.width) = (ui::Tone::Primary, tr("Stay").into(), 400.0);
             Some(confirm(c))
         }
         Ask::Remove(entry) => {
@@ -298,14 +312,14 @@ pub fn dialog(cx: &mut Context<Client>) -> Option<AnyElement> {
                 remove(c, &gone);
                 cx.notify();
             });
-            let mut c = Confirm::new("accounts-remove", format!("Remove {name}?"), "Remove", Box::new(yes), Box::new(drop_ask(cx)));
+            let mut c = Confirm::new("accounts-remove", trf!("Remove {name}?", name), tr("Remove"), Box::new(yes), Box::new(drop_ask(cx)));
             c.description = words(if entry.mail.is_some() || entry.signed_out {
-                "Its servers and messages go from this PC. To read its private messages again you need another device with this account, or its 24 words.".to_string()
+                tr("Its servers and messages go from this PC. To read its private messages again you need another device with this account, or its 24 words.").to_string()
             } else {
-                format!("{name} is only on this PC. Without its 24 words, nobody can get it back.")
+                trf!("{name} is only on this PC. Without its 24 words, nobody can get it back.", name)
             });
             c.secondary = Some((
-                "Show the words".into(),
+                tr("Show the words").into(),
                 Box::new(cx.listener(move |c, _, _, cx| {
                     go(c, &kept, Some("words"), cx);
                     cx.notify();
@@ -331,16 +345,16 @@ pub fn dialog(cx: &mut Context<Client>) -> Option<AnyElement> {
                 cx.notify();
             });
             let wide = |id: &'static str, tone, label: &'static str| ui::button(id, tone, ui::Size::Medium).w_full().justify_center().child(ui::lift(label));
-            let body = popup(400.0, "Add account".into())
+            let body = popup(400.0, tr("Add account").into())
                 .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                 .child(
                     div()
                         .flex()
                         .flex_col()
                         .gap_2()
-                        .child(wide("account-add-sign-in", ui::Tone::Primary, "Sign in").on_release(cx.listener(browser(false))))
-                        .child(wide("account-add-create", ui::Tone::Neutral, "Create account").on_release(cx.listener(browser(true))))
-                        .child(wide("account-add-guest", ui::Tone::Neutral, "Use without an account").on_release(guest)),
+                        .child(wide("account-add-sign-in", ui::Tone::Primary, tr("Sign in")).on_release(cx.listener(browser(false))))
+                        .child(wide("account-add-create", ui::Tone::Neutral, tr("Create account")).on_release(cx.listener(browser(true))))
+                        .child(wide("account-add-guest", ui::Tone::Neutral, tr("Use without an account")).on_release(guest)),
                 );
             Some(ui::scrim("accounts-add").occlude().on_mouse_down(MouseButton::Left, drop_ask(cx)).child(body).into_any_element())
         }
@@ -354,12 +368,12 @@ pub fn dialog(cx: &mut Context<Client>) -> Option<AnyElement> {
                 page(|p| p.ask = None);
             };
             crate::confirm_dialog::escape_closes(cx, move |c, _, _| stop(c));
-            let cancel = ui::button("account-browser-cancel", ui::Tone::Neutral, ui::Size::Small).child("Cancel").on_release(cx.listener(move |c, _, _, cx| {
+            let cancel = ui::button("account-browser-cancel", ui::Tone::Neutral, ui::Size::Small).child(tr("Cancel")).on_release(cx.listener(move |c, _, _, cx| {
                 stop(c);
                 cx.notify();
             }));
-            let body = popup(400.0, "Finish in your browser".into())
-                .child(div().text_size(px(t::TEXT_SM)).line_height(px(24.0)).text_color(rgb(t::MUTED)).child("Gryt continues here when you\u{2019}re signed in."))
+            let body = popup(400.0, tr("Finish in your browser").into())
+                .child(div().text_size(px(t::TEXT_SM)).line_height(px(24.0)).text_color(rgb(t::MUTED)).child(tr("Gryt continues here when you\u{2019}re signed in.")))
                 .child(div().flex().items_center().justify_between().child(ui::spinner("account-browser", 22.0)).child(cancel));
             Some(ui::scrim("accounts-browser").occlude().child(body).into_any_element())
         }
