@@ -1,3 +1,4 @@
+use gryt_core::lang::tr;
 use gryt_core::mention_bar::{self, Candidate, Kind};
 use gryt_core::permissions::{can_in, knows};
 use gryt_session::state::ServerState;
@@ -37,12 +38,12 @@ pub fn search(st: &ServerState, command: &Value) -> Value {
         if knows(&st.catalogue, "mention_everyone") {
             let mass = (st.permissions_known || channel.answers.my_permissions.is_some()) && may("mention_everyone");
             if mass {
-                add(Kind::Everyone, "everyone", "everyone", None, Some(mention_bar::EVERYONE_HINT));
-                add(Kind::Here, "here", "here", None, Some(mention_bar::HERE_HINT));
+                add(Kind::Everyone, "everyone", "everyone", None, Some(tr(mention_bar::EVERYONE_HINT)));
+                add(Kind::Here, "here", "here", None, Some(tr(mention_bar::HERE_HINT)));
             }
             for r in &st.roles {
                 if mass || r.mentionable {
-                    add(Kind::Role, &r.id, &r.name, None, Some("Role"));
+                    add(Kind::Role, &r.id, &r.name, None, Some(tr("Role")));
                 }
             }
         }

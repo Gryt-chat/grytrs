@@ -1,3 +1,4 @@
+use crate::lang::{Msg, msg, tr};
 use std::collections::HashSet;
 
 use serde::Serialize;
@@ -6,7 +7,7 @@ use serde_json::{Map, Number, Value};
 use crate::bug_report::cap_utf16;
 use crate::discord_ipc::ActivityEvent;
 
-pub const UNKNOWN_GAME: &str = "A game";
+pub const UNKNOWN_GAME: Msg = msg("A game");
 pub const MIN_INTERVAL_MS: i64 = 15_000;
 pub const LOG_MAX: usize = 50;
 pub const CONSENT_KEY: &str = "richPresenceConsent";
@@ -208,7 +209,7 @@ impl Board {
         if let Some(s) = &found.state {
             activity.insert("state".into(), s.clone().into());
         }
-        let name = found.name.clone().or_else(|| (self.name_for_app)(&found.app_id)).unwrap_or_else(|| UNKNOWN_GAME.to_string());
+        let name = found.name.clone().or_else(|| (self.name_for_app)(&found.app_id)).unwrap_or_else(|| tr(UNKNOWN_GAME).to_string());
         let mut card = card_from_activity(&activity, &name, Some(&found.app_id));
         if let Some(kind) = found.kind {
             card.kind = kind;
@@ -259,7 +260,7 @@ impl Board {
             None => {
                 self.live.retain(|e| e.connection != event.connection);
                 let name = seen_name(&self.seen, &event.client_id);
-                self.add(LogEntry { at: now, app_id: Some(event.client_id.clone()), name, text: "cleared its activity".into() });
+                self.add(LogEntry { at: now, app_id: Some(event.client_id.clone()), name, text: tr("cleared its activity").into() });
             }
             Some(activity) => {
                 let listed = (self.name_for_app)(&event.client_id);
@@ -269,10 +270,10 @@ impl Board {
                     Some(slot) => slot.1 = shown.clone(),
                     None => self.seen.push((event.client_id.clone(), shown.clone())),
                 }
-                let card = card_from_activity(activity, shown.as_deref().unwrap_or(UNKNOWN_GAME), Some(&event.client_id));
+                let card = card_from_activity(activity, shown.as_deref().unwrap_or(tr(UNKNOWN_GAME)), Some(&event.client_id));
                 let parts: Vec<&str> = [card.details.as_deref(), card.state.as_deref()].into_iter().flatten().filter(|s| !s.is_empty()).collect();
-                let hide = if self.hidden.contains(&event.client_id) { " (hidden by you)" } else { "" };
-                let text = format!("{}{hide}", if parts.is_empty() { "sent an activity with no details".to_string() } else { parts.join(" \u{b7} ") });
+                let hide = if self.hidden.contains(&event.client_id) { tr(" (hidden by you)") } else { "" };
+                let text = format!("{}{hide}", if parts.is_empty() { tr("sent an activity with no details").to_string() } else { parts.join(" \u{b7} ") });
                 let name = Some(card.name.clone());
                 match self.live.iter_mut().find(|e| e.connection == event.connection) {
                     Some(previous) => {
@@ -296,7 +297,7 @@ impl Board {
         let before: HashSet<String> = self.detected.iter().map(|a| a.app_id.clone()).collect();
         for app in apps.iter().filter(|a| !before.contains(&a.app_id)) {
             let name = app.name.clone().or_else(|| (self.name_for_app)(&app.app_id));
-            self.add(LogEntry { at: now, app_id: Some(app.app_id.clone()), name, text: "is running (spotted by its program)".into() });
+            self.add(LogEntry { at: now, app_id: Some(app.app_id.clone()), name, text: tr("is running (spotted by its program)").into() });
         }
         self.detected = apps;
         self.schedule(now)

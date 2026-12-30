@@ -1,3 +1,4 @@
+use gryt_core::lang::tr;
 use gpui::{div, img, prelude::*, px, AnyElement, Context, MouseButton, Render, Window};
 use crate::ui::Release;
 use crate::theme::{rgb, rgba};
@@ -72,7 +73,7 @@ fn fullscreen_label(channel_name: &str, server: &str, people: usize, shown: f32)
         .child(div().size(px(8.0)).rounded_full().bg(rgb(t::SUCCESS_9)))
         .child(div().font_family(t::font_body_bold()).font_weight(gpui::FontWeight::BOLD).child(crate::emoji::shortcodes(channel_name).into_owned()))
         .child(div().text_color(rgb(t::MUTED)).child(format!("{server} \u{b7} {}", gryt_core::voice_call::people_line(people))))
-        .child(div().text_color(rgb(t::MUTED)).child("Esc to exit"))
+        .child(div().text_color(rgb(t::MUTED)).child(tr("Esc to exit")))
         .into_any_element()
 }
 
@@ -158,7 +159,7 @@ pub fn panel(
     let open = channel_id?;
     let name = match view.channels.iter().find(|c| c.id == open) {
         Some(c) if c.kind == "voice" => c.name.clone(),
-        None if view.in_voice.as_deref() == Some(open) => "Voice".to_string(),
+        None if view.in_voice.as_deref() == Some(open) => tr("Voice").to_string(),
         _ => return None,
     };
     let present = in_channel(&view.roster, open, view.in_voice.as_deref(), &view.me);
@@ -195,11 +196,14 @@ pub fn panel(
     hide_cursor_when_idle(hidden);
     let shown = crate::call_motion::fade("voice-chrome", !hidden, 300.0, crate::now_ms(), |p| t::cubic_bezier(0.4, 0.0, 0.2, 1.0, p));
     let popout = in_popout();
+    let page_fills = fullscreen && !popout && browser_is_big() && shares.iter().any(|s| s.browser);
     let text_chat = connected
         && !popout
         && !view.voice_sheet
         && view.channels.iter().any(|c| c.id == open && c.text_in_voice)
         && gryt_core::voice_grip::forced_full(view.voice_room());
+
+    // Over the chat, the call covers the chat's own button for the servers and channels.
 
     let body = if here.is_empty() && connected {
         crate::skeletons::voice_view()
@@ -224,7 +228,8 @@ pub fn panel(
                     .flex_col()
                     .h_full()
                     .w_full()
-                    .when(!popout, |d| d.p_3().child(crate::probe::probe(crate::call_devices::VOICE_PANEL)))
+                    .when(!popout && !page_fills, |d| d.p_3())
+                    .when(!popout, |d| d.child(crate::probe::probe(crate::call_devices::VOICE_PANEL)))
                     .when(!fullscreen && !popout, |d| d.rounded(px(t::radius_lg())).bg(rgb(t::NEUTRAL_3)))
                     .when(fullscreen, |d| d.bg(rgb(t::NEUTRAL_1)))
                     .map(|d| {
@@ -232,9 +237,9 @@ pub fn panel(
                             d
                         } else if fullscreen {
                             let server = if view.server.is_empty() { view.host.clone() } else { view.server.clone() };
-                            d.child(fullscreen_label(&name, &server, here.len(), shown))
+                            d.when(!page_fills, |d| d.child(fullscreen_label(&name, &server, here.len(), shown)))
                         } else {
-                            d.child(header(&name, &view.http_base(), here.len(), text_chat.then(|| text_chat_button(&name, open, cx))))
+                            d.child(header(&name, &view.http_base(), here.len(), text_chat.then(|| text_chat_button(&name, open, cx)), (connected && !popout && !corner_fits(view, width)).then(|| crate::shared_browser::call_button(view, true, cx)).flatten()))
                         }
                     })
                     .children(alone_bar(view, cx))
@@ -246,14 +251,18 @@ pub fn panel(
                             .flex_1()
                             .min_h(px(0.0))
                             .child(body)
-                            .children((connected && !popout).then(|| bar(view, width >= CORNER_FULLSCREEN_MIN, shown, cx))),
+                            .children((connected && !popout).then(|| {
+                                let controls = bar(view, corner_fits(view, width), if page_fills { 1.0 } else { shown }, cx);
+                                // Over a page that fills the screen, the call's buttons only come out from under the pointer.
+                                if page_fills { div().id("call-over-page").absolute().bottom_0().left_0().right_0().h(px(voice_layout::CONTROLS_HEIGHT)).opacity(0.0).hover(|s| s.opacity(1.0)).child(controls).into_any_element() } else { controls }
+                            })),
                     ),
             )
             .into_any_element(),
     )
 }
 
-fn header(channel_name: &str, base: &str, people: usize, text_chat: Option<AnyElement>) -> AnyElement {
+fn header(channel_name: &str, base: &str, people: usize, text_chat: Option<AnyElement>, browser: Option<AnyElement>) -> AnyElement {
     div()
         .flex()
         .flex_none()
@@ -284,6 +293,7 @@ fn header(channel_name: &str, base: &str, people: usize, text_chat: Option<AnyEl
                 .text_color(rgb(t::MUTED))
                 .child(gryt_core::voice_call::people_line(people)),
         )
+        .children(browser.map(|b| div().self_center().child(b)))
         .children(text_chat.map(|b| div().self_center().child(b)))
         .into_any_element()
 }
@@ -299,7 +309,7 @@ fn text_chat_button(channel_name: &str, channel_id: &str, cx: &mut Context<Clien
         .on_release(cx.listener(move |this, _, _, cx| {
             let switch = {
                 let mut st = this.shared.lock().expect("ui state");
-                st.voice_stop = gryt_core::voice_grip::Stop::Hidden;
+                st.hide_call();
                 st.hidden_for_chat = true;
                 st.open.as_deref() != Some(id.as_str())
             };
@@ -336,7 +346,7 @@ fn alone_bar(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
             .child(
                 ui::button("voice-stay", ui::Tone::Ghost, ui::Size::XSmall)
                     .flex_none()
-                    .child(gryt_core::voice_call::STAY_LABEL)
+                    .child(tr(gryt_core::voice_call::STAY_LABEL))
                     .on_release(
                         cx.listener(|this, _, _, cx| {
                             this.stay_in_call();
@@ -360,16 +370,16 @@ fn empty(connected: bool) -> AnyElement {
                 .text_size(px(t::TEXT_XS))
                 .text_color(rgb(t::MUTED))
                 .child(if connected {
-                    "You are the only one here"
+                    tr("You are the only one here")
                 } else {
-                    "Nobody is in this channel"
+                    tr("Nobody is in this channel")
                 }),
         )
         .into_any_element()
 }
 
-const RAIL: f32 = 40.0;
-const GUTTER: f32 = 16.0;
+pub const RAIL: f32 = 40.0;
+pub const GUTTER: f32 = 16.0;
 
 pub const MIDDLE_LEFT: f32 = GUTTER + RAIL + GUTTER + 200.0 + GUTTER;
 
@@ -399,6 +409,7 @@ pub fn measured(panel: AnyElement) -> AnyElement {
 }
 pub const GUTTER_WIDTH: f32 = 16.0;
 
+#[derive(Clone)]
 pub struct ShareTile {
     own: bool,
     id: String,
@@ -406,13 +417,82 @@ pub struct ShareTile {
     nickname: String,
     name: Option<String>,
     track: u8,
+    browser: bool,
     sound: bool,
     worn: Option<String>,
+}
+
+const BROWSER_ITEM: &str = "browser";
+
+pub fn focus_browser(on: bool) {
+    let mut focused = FOCUSED.lock().unwrap();
+    if on {
+        *focused = Some(BROWSER_ITEM.into());
+    } else if focused.as_deref() == Some(BROWSER_ITEM) {
+        *focused = None;
+    }
+}
+
+pub fn browser_is_big() -> bool {
+    FOCUSED.lock().unwrap().as_deref() == Some(BROWSER_ITEM)
+}
+
+// In a window of its own, or in the popped-out call.
+pub fn browser_is_elsewhere() -> bool {
+    crate::video_popout::popped().iter().any(|i| i == BROWSER_ITEM) || browser_is_big() && crate::call_popout::is_open()
+}
+
+pub fn pop_out_browser(cx: &mut Context<Client>) {
+    focus_browser(false);
+    crate::video_popout::open(BROWSER_ITEM.into(), tr("Shared browser").into(), cx);
+}
+
+// It sits among the people, whatever way they're laid out.
+fn browser_person() -> Tile {
+    Tile { id: BROWSER_ITEM.into(), name: String::new(), worn: None, level: 0.0, target: 0.0, muted: false, deafened: false, rtt: None, camera: None }
+}
+
+fn browser_door(view: &Shared, w: f32, h: f32, cx: &mut Context<Client>) -> AnyElement {
+    let can_join = view.in_voice.as_deref().is_some_and(|v| view.browser.is_open_in(v));
+    let radius = px(voice_layout::tile_radius(h));
+    div().flex_none().w(px(w)).h(px(h)).rounded(radius).overflow_hidden().border_1().border_color(rgb(t::NEUTRAL_6)).child(crate::shared_browser::door(&view.browser, browser_owner(view), browser_people(view), !view.browser.may_join(&view.me), can_join, h < 150.0, cx)).into_any_element()
+}
+
+fn browser_owner(view: &Shared) -> Option<&str> {
+    let owner = view.browser.owner.as_ref()?;
+    Some(view.members.iter().find(|m| &m.id == owner).map_or(tr("Someone"), |m| m.name.as_str()))
+}
+
+fn browser_others(view: &Shared, here: &[Tile]) -> Vec<crate::shared_browser::Other> {
+    let b = &view.browser;
+    let others = here.iter().filter(|t| t.id != view.me && t.id != b.host).filter_map(|t| view.members.iter().find(|m| m.id == t.id));
+    others.map(|m| crate::shared_browser::Other { id: m.id.clone(), who: person(view, m), uses: b.may_use(&m.id), kept_out: !b.may_join(&m.id) }).collect()
+}
+
+fn people_of<'a>(view: &Shared, ids: impl Iterator<Item = &'a String>) -> Vec<crate::shared_browser::Person> {
+    ids.filter_map(|id| view.members.iter().find(|m| &m.id == id)).map(|m| person(view, m)).collect()
+}
+
+fn browser_people(view: &Shared) -> Vec<crate::shared_browser::Person> {
+    people_of(view, view.browser.here.iter())
 }
 
 fn shares_here(view: &Shared, channel: &str, order: &[String]) -> Vec<ShareTile> {
     use gryt_core::screen_items as si;
     let mut out = Vec::new();
+    if view.browser.is_open_in(channel) {
+        out.push(ShareTile {
+            own: false,
+            id: BROWSER_ITEM.into(),
+            user: view.browser.host.clone(),
+            nickname: tr("Channel browser").into(),
+            sound: false,
+            browser: true,
+            name: None,
+            worn: None,
+            track: gryt_core::channel_browser::TRACK,
+        });
+    }
     for user in order {
         let Some(client) = view.clients.iter().find(|c| &c.server_user_id == user && c.has_joined_channel && c.voice_channel_id == channel) else {
             continue;
@@ -429,6 +509,7 @@ fn shares_here(view: &Shared, channel: &str, order: &[String]) -> Vec<ShareTile>
                 user: user.clone(),
                 nickname: nickname.clone(),
                 sound: if own { crate::share_ui::own_sound(track) } else { !share.audio_stream_id.is_empty() },
+                browser: false,
                 name: share.name,
                 worn: worn.clone(),
                 track,
@@ -439,9 +520,12 @@ fn shares_here(view: &Shared, channel: &str, order: &[String]) -> Vec<ShareTile>
 }
 
 fn share_title(s: &ShareTile) -> String {
+    if s.browser {
+        return s.nickname.clone();
+    }
     match (&s.name, s.own) {
         (Some(n), true) => format!("Your {n}"),
-        (None, true) => "Your Screen".to_string(),
+        (None, true) => tr("Your Screen").to_string(),
         (Some(n), false) => format!("{} \u{b7} {n}", s.nickname),
         (None, false) => format!("{}'s Screen", s.nickname),
     }
@@ -481,7 +565,7 @@ fn share_tile_view(s: &ShareTile, w: f32, h: f32, second: bool, cx: &mut Context
             .gap_2()
             .child(div().relative().child(icons::icon(icons::MONITOR_ARROW_UP_FILL, 28.0, 0xffffff)))
             .child(div().relative().text_size(px(13.0)).font_weight(gpui::FontWeight::BOLD).text_color(rgb(0xffffff)).child(title))
-            .child(ui::button(gpui::ElementId::Name(format!("watch-{}", s.id).into()), ui::Tone::Primary, ui::Size::Small).child("Watch").on_release(
+            .child(ui::button(gpui::ElementId::Name(format!("watch-{}", s.id).into()), ui::Tone::Primary, ui::Size::Small).child(tr("Watch")).on_release(
                 cx.listener(move |_, _, _, cx| {
                     crate::share_ui::set_watched(&user, track, true);
                     cx.notify();
@@ -525,7 +609,7 @@ fn share_tile_view(s: &ShareTile, w: f32, h: f32, second: bool, cx: &mut Context
                 .justify_center()
                 .text_size(px(t::TEXT_SM))
                 .text_color(rgb(t::MUTED))
-                .child(if s.own { "Starting your screen share\u{2026}".to_string() } else { format!("{} is starting their screen share\u{2026}", s.nickname) })
+                .child(if s.own { tr("Starting your screen share\u{2026}").to_string() } else { format!("{} is starting their screen share\u{2026}", s.nickname) })
         }))
         .child(video_card_name(&title))
         .children(s.sound.then(|| {
@@ -539,7 +623,7 @@ fn share_tile_view(s: &ShareTile, w: f32, h: f32, second: bool, cx: &mut Context
                 .text_size(px(t::TEXT_XS))
                 .bg(crate::theme::rgba(ON_VIDEO_GLASS))
                 .text_color(rgb(ON_VIDEO_SOUND))
-                .child(if own { "\u{266a} sound on" } else { "\u{266a} sound" })
+                .child(if own { tr("\u{266a} sound on") } else { tr("\u{266a} sound") })
         }))
         .children(stats.as_ref().map(|st| div().absolute().top(px(10.0)).left(px(10.0)).child(quality_pill(&s.id, st, cx))))
         .children(stats.filter(|_| pill_open(&s.id)).map(|st| quality_details(&st)))
@@ -619,14 +703,14 @@ fn quality_pill(tile: &str, st: &crate::video_receive::StreamStats, cx: &mut Con
 fn quality_details(st: &crate::video_receive::StreamStats) -> AnyElement {
     let ms = |v: Option<f32>| v.map_or("\u{2013}".to_string(), |v| format!("{v:.1} ms"));
     let rows = [
-        ("Size", format!("{} \u{d7} {}", st.width, st.height)),
-        ("Frame rate", format!("{} fps", st.fps.round() as u32)),
-        ("Codec", "H.264".to_string()),
-        ("Bitrate", gryt_core::stream_quality::bitrate_label(st.kbps)),
-        ("Capture to arrival", ms(st.arrival_ms)),
-        ("Decode", ms(Some(st.decode_ms))),
-        ("Capture to screen", ms(st.shown_ms)),
-        ("Freezes", if st.freezes == 0 { "none".to_string() } else { st.freezes.to_string() }),
+        (tr("Size"), format!("{} \u{d7} {}", st.width, st.height)),
+        (tr("Frame rate"), format!("{} fps", st.fps.round() as u32)),
+        (tr("Codec"), "H.264".to_string()),
+        (tr("Bitrate"), gryt_core::stream_quality::bitrate_label(st.kbps)),
+        (tr("Capture to arrival"), ms(st.arrival_ms)),
+        (tr("Decode"), ms(Some(st.decode_ms))),
+        (tr("Capture to screen"), ms(st.shown_ms)),
+        (tr("Freezes"), if st.freezes == 0 { "none".to_string() } else { st.freezes.to_string() }),
     ];
     div()
         .absolute()
@@ -671,6 +755,7 @@ struct Focus {
     underlay: Option<u64>,
     stop: Option<(String, u8)>,
     audio: Option<u32>,
+    browser: Option<(u32, u8)>,
 }
 
 fn camera_focus_id(member: &str) -> String {
@@ -687,10 +772,11 @@ fn focused_item(view: &Shared, here: &[Tile], shares: &[ShareTile]) -> Option<Fo
     let id = focused.clone()?;
     let camera = here.iter().find(|m| m.camera.is_some() && camera_focus_id(&m.id) == id).map(|m| Focus {
         id: id.clone(),
-        title: if m.id == view.me { "Your Camera".to_string() } else { format!("{}'s Camera", m.name) },
+        title: if m.id == view.me { tr("Your Camera").to_string() } else { format!("{}'s Camera", m.name) },
         underlay: m.camera,
         stop: None,
         audio: None,
+        browser: None,
     });
     let found = camera.or_else(|| {
         shares.iter().find(|s| s.id == id && shown(s)).map(|s| Focus {
@@ -699,6 +785,7 @@ fn focused_item(view: &Shared, here: &[Tile], shares: &[ShareTile]) -> Option<Fo
             underlay: share_underlay(s),
             stop: (!s.own).then(|| (s.user.clone(), s.track)),
             audio: if s.own { None } else { crate::video_receive::sender_of(&s.user).map(|id| gryt_core::video_wire::share_audio_id(id, s.track)) },
+            browser: crate::video_receive::sender_of(&s.user).filter(|_| s.browser && !s.own).map(|id| (id, s.track)),
         })
     });
     if found.is_none() {
@@ -735,6 +822,34 @@ fn video_card_name(title: &str) -> AnyElement {
 
 static SHARE_VOLUMES: std::sync::Mutex<Option<std::collections::HashMap<u32, u32>>> = std::sync::Mutex::new(None);
 
+// What someone's shares are turned to. A new connection gives them new sound ids, so it's kept by person.
+const SHARES: &str = "shareVolumes";
+
+fn sharer(audio: u32) -> Option<String> {
+    let id = |user: &str, track: u8| crate::video_receive::sender_of(user).map(|s| gryt_core::video_wire::share_audio_id(s, track));
+    crate::share_ui::watched().into_iter().find(|(user, track)| id(user, *track) == Some(audio)).map(|(user, _)| user)
+}
+
+fn kept_volume(audio: u32) -> Option<u32> {
+    let all = crate::user_store_file::read().get(SHARES, serde_json::Value::Null);
+    all[sharer(audio)?].as_u64().map(|v| v.min(200) as u32)
+}
+
+pub fn keep_share_volume(audio: u32, percent: u32) {
+    if let Some(user) = sharer(audio) {
+        let mut all = crate::user_store_file::read().get(SHARES, serde_json::json!({}));
+        all[user] = percent.into();
+        crate::user_store_file::set(SHARES, all);
+    }
+}
+
+// Shares that came up since the last look and were turned up or down before.
+pub fn returning_shares() -> Vec<(u32, u32)> {
+    let new = |id: &u32| SHARE_VOLUMES.lock().unwrap().as_ref().is_none_or(|v| !v.contains_key(id));
+    let ids = crate::share_ui::watched().into_iter().filter_map(|(user, track)| Some(gryt_core::video_wire::share_audio_id(crate::video_receive::sender_of(&user)?, track)));
+    ids.filter(new).map(|id| (id, kept_volume(id).unwrap_or(100))).collect()
+}
+
 pub fn set_share_volume(audio: u32, percent: u32) {
     SHARE_VOLUMES.lock().unwrap().get_or_insert_with(Default::default).insert(audio, percent.min(200));
 }
@@ -769,7 +884,7 @@ fn share_tile_bar(
             .items_center()
             .gap(px(10.0))
             .child(icons::icon(icons::SPEAKER_HIGH_FILL, 14.0, 0xffffff))
-            .child(div().w(px(90.0)).child(crate::display::slider(share_slider_id(a, "share"), share_volume(a), 0, 200, 1, move |c, v| c.set_share_volume(a, v), cx)))
+            .child(div().w(px(90.0)).child(crate::display::slider(share_slider_id(a, "share"), share_volume(a), 0, 200, 1, move |c, v| c.turn_share(a, v), cx)))
     });
     div()
         .absolute()
@@ -799,7 +914,7 @@ fn share_tile_bar(
                 .text_size(px(t::TEXT_XS))
                 .font_weight(gpui::FontWeight::BOLD)
                 .cursor_pointer()
-                .child("Stop watching")
+                .child(tr("Stop watching"))
                 .stop_press().on_release(cx.listener(move |_, _, _, cx| {
                     cx.stop_propagation();
                     stop(cx);
@@ -842,12 +957,21 @@ fn focused_card(s: &ShareTile, w: f32, h: f32, cx: &mut Context<Client>) -> AnyE
 }
 
 #[allow(clippy::too_many_arguments)]
+fn person(view: &Shared, m: &gryt_session::state::MemberRow) -> crate::shared_browser::Person {
+    let picture = m.avatar.as_ref().and_then(|f| view.file_url(f, true)).and_then(|url| crate::images::cache().get(&url));
+    crate::shared_browser::Person { name: m.name.clone(), worn: m.worn.clone(), picture }
+}
+
 fn focused(view: &Shared, here: &[Tile], shares: &[ShareTile], f: Focus, padding: f32, controls: f32, cx: &mut Context<Client>) -> AnyElement {
     const STRIP_W: f32 = 140.0;
     const STRIP_H: f32 = STRIP_W * 9.0 / 16.0;
-    let Focus { id: focus_id, title, underlay, stop, audio } = f;
+    let Focus { id: focus_id, title, underlay, stop, audio, browser } = f;
     let shown_now = controls_shown();
     let on = view.voice_fullscreen;
+    let edge = if on { 0.0 } else if browser.is_some() { t::radius_lg() } else { t::radius_md() };
+    if browser.is_some() {
+        crate::browser_tile::drawn();
+    }
     let icon_button = |id: &str, icon: &'static str| {
         div().id(gpui::ElementId::Name(format!("focused-{id}").into())).role(gpui::Role::Button).flex().p(px(6.0)).rounded(px(t::radius_sm())).cursor_pointer().child(icons::icon(icon, 16.0, 0xffffff))
     };
@@ -857,14 +981,16 @@ fn focused(view: &Shared, here: &[Tile], shares: &[ShareTile], f: Focus, padding
         .relative()
         .flex_1()
         .min_h(px(0.0))
-        .rounded(px(if on { 0.0 } else { t::radius_md() }))
+        .rounded_b(px(edge))
+        .when(browser.is_none(), |d| d.rounded_t(px(edge)))
         .overflow_hidden()
         .bg(rgb(0x000000))
-        .cursor_pointer()
-        .on_release(cx.listener(|_, _, _, cx| {
-            *FOCUSED.lock().unwrap() = None;
-            cx.notify();
-        }))
+        .when(browser.is_none(), |d| {
+            d.cursor_pointer().on_release(cx.listener(|_, _, _, cx| {
+                *FOCUSED.lock().unwrap() = None;
+                cx.notify();
+            }))
+        })
         .on_mouse_move(cx.listener(|_, _: &gpui::MouseMoveEvent, _, cx| {
             let was = controls_shown();
             *LAST_MOVE.lock().unwrap() = Some(std::time::Instant::now());
@@ -896,8 +1022,13 @@ fn focused(view: &Shared, here: &[Tile], shares: &[ShareTile], f: Focus, padding
                 cx.notify();
             }
         }))
-        .children(underlay.map(|id| crate::video_presenter::video_tile(id, if on { 0.0 } else { t::radius_md() })))
-        .child(
+        .children(underlay.map(|id| crate::video_presenter::video_tile_in(id, if browser.is_some() { 0.0 } else { edge }, edge)))
+        .children(browser.zip(underlay).map(|((host, track), id)| {
+            let people = view.members.iter().filter(|m| view.browser.may_use(&m.id)).filter_map(|m| Some((crate::video_receive::sender_of(&m.id)?, person(view, m)))).collect();
+            crate::shared_browser::surface(crate::shared_browser::Page { host, track, underlay: id }, people, (view.http_base(), view.token.clone()), cx)
+        }))
+        .children(browser.and_then(|(host, track)| crate::shared_browser::over_page(host, track, edge, cx)))
+        .when(browser.is_none(), |d| d.child(
             div()
                 .absolute()
                 .top(px(10.0))
@@ -932,16 +1063,16 @@ fn focused(view: &Shared, here: &[Tile], shares: &[ShareTile], f: Focus, padding
                         .flex()
                         .items_center()
                         .gap_1()
-                        .child(icon_button("mute", if at > 0 { icons::SPEAKER_HIGH_FILL } else { icons::SPEAKER_SLASH_FILL }).aria_label(if at > 0 { "Mute stream" } else { "Unmute stream" }).stop_press().on_release(
+                        .child(icon_button("mute", if at > 0 { icons::SPEAKER_HIGH_FILL } else { icons::SPEAKER_SLASH_FILL }).aria_label(if at > 0 { tr("Mute stream") } else { tr("Unmute stream") }).stop_press().on_release(
                             cx.listener(move |this, _, _, cx| {
                                 cx.stop_propagation();
-                                this.set_share_volume(a, if at > 0 { 0 } else { 100 });
+                                this.turn_share(a, if at > 0 { 0 } else { 100 });
                                 cx.notify();
                             }),
                         ))
-                        .child(div().w(px(80.0)).child(crate::display::slider(share_slider_id(a, "focused"), at, 0, 200, 1, move |c, v| c.set_share_volume(a, v), cx)))
+                        .child(div().w(px(80.0)).child(crate::display::slider(share_slider_id(a, "focused"), at, 0, 200, 1, move |c, v| c.turn_share(a, v), cx)))
                 }))
-                .children(stop.map(|(user, track)| icon_button("stop-watching", icons::EYE_SLASH_FILL).aria_label("Stop watching").stop_press().on_release(cx.listener(move |_, _, _, cx| {
+                .children(stop.map(|(user, track)| icon_button("stop-watching", icons::EYE_SLASH_FILL).aria_label(tr("Stop watching")).stop_press().on_release(cx.listener(move |_, _, _, cx| {
                     cx.stop_propagation();
                     *FOCUSED.lock().unwrap() = None;
                     crate::share_ui::set_watched(&user, track, false);
@@ -949,14 +1080,14 @@ fn focused(view: &Shared, here: &[Tile], shares: &[ShareTile], f: Focus, padding
                 }))))
                 .children(underlay.map(|_| {
                     let (item, title) = (focus_id.clone(), title.clone());
-                    icon_button("popout", icons::ARROW_SQUARE_OUT_FILL).aria_label("Pop out video").stop_press().on_release(cx.listener(move |_, _, _, cx| {
+                    icon_button("popout", icons::ARROW_SQUARE_OUT_FILL).aria_label(tr("Pop out video")).stop_press().on_release(cx.listener(move |_, _, _, cx| {
                         cx.stop_propagation();
                         *FOCUSED.lock().unwrap() = None;
                         crate::video_popout::open(item.clone(), title.clone(), cx);
                     }))
                 }))
                 .child(
-                    icon_button("fullscreen", if on { icons::CORNERS_IN_FILL } else { icons::CORNERS_OUT_FILL }).aria_label(if on { "Exit fullscreen" } else { "Fullscreen" }).stop_press().on_release(
+                    icon_button("fullscreen", if on { icons::CORNERS_IN_FILL } else { icons::CORNERS_OUT_FILL }).aria_label(if on { tr("Exit fullscreen") } else { tr("Fullscreen") }).stop_press().on_release(
                         cx.listener(move |this, _, window, cx| {
                             cx.stop_propagation();
                             this.set_voice_fullscreen(!on, window, cx);
@@ -964,12 +1095,13 @@ fn focused(view: &Shared, here: &[Tile], shares: &[ShareTile], f: Focus, padding
                         }),
                     ),
                 )
-                .child(icon_button("minimize", icons::ARROW_LINE_LEFT_FILL).aria_label("Minimize").stop_press().on_release(cx.listener(|_, _, _, cx| {
+                .child(icon_button("minimize", icons::ARROW_LINE_LEFT_FILL).aria_label(tr("Minimize")).stop_press().on_release(cx.listener(|_, _, _, cx| {
                     cx.stop_propagation();
                     *FOCUSED.lock().unwrap() = None;
                     cx.notify();
                 }))),
-        );
+        ));
+    let strip_shown = here.iter().any(|m| m.camera.is_some()) || shares.iter().any(|s| !s.browser);
     let strip = div()
         .id("focused-strip")
         .flex()
@@ -979,17 +1111,42 @@ fn focused(view: &Shared, here: &[Tile], shares: &[ShareTile], f: Focus, padding
         .px(px(3.0))
         .pb(px(3.0))
         .overflow_x_scroll()
-        .children(here.iter().map(|m| {
+        // The browser takes that room: who's in the call is in the channel list, so only pictures are worth a tile.
+        .children(here.iter().filter(|m| browser.is_none() || m.camera.is_some()).map(|m| {
             if camera_focus_id(&m.id) != focus_id {
                 return tile(view, m, STRIP_W, STRIP_H, None, cx);
             }
             let second = Tile { camera: m.camera.and_then(crate::video_presenter::second_view), ..m.clone() };
             tile(view, &second, STRIP_W, STRIP_H, None, cx)
         }))
-        .children(shares.iter().map(|s| match (s.id == focus_id, share_underlay(s).and_then(crate::video_presenter::second_view)) {
+        .children(shares.iter().filter(|s| !s.browser).map(|s| match (s.id == focus_id, share_underlay(s).and_then(crate::video_presenter::second_view)) {
             (true, None) => focused_card(s, STRIP_W, STRIP_H, cx),
             (focused, _) => share_tile_view(s, STRIP_W, STRIP_H, focused, cx),
         }));
+    if let Some((host, track)) = browser {
+        let b = &view.browser;
+        let look = crate::shared_browser::Look {
+            me: view.members.iter().find(|m| m.id == view.me).map_or_else(|| crate::shared_browser::Person { name: tr("You").into(), worn: None, picture: None }, |m| person(view, m)),
+            here: people_of(view, b.here.iter().filter(|p| !b.listening.contains(p))),
+            listening: people_of(view, b.listening.iter()),
+            people: here.iter().filter_map(|p| Some((crate::video_receive::sender_of(&p.id)?, person(view, view.members.iter().find(|m| m.id == p.id)?)))).collect(),
+            role: crate::shared_browser::Role { private: b.owner.is_some(), mine: b.owner.as_deref() == Some(view.me.as_str()), everyone: b.everyone, may_close: b.may_use(&view.me), others: browser_others(view, here) },
+            fullscreen: on,
+        };
+        let (bar, panel) = crate::shared_browser::bar(host, track, b, look, cx);
+        let card = div().flex().flex_col().flex_1().min_h(px(0.0)).rounded(px(edge)).overflow_hidden().bg(rgb(t::NEUTRAL_1)).text_color(rgb(t::TEXT)).child(bar).child(main);
+        return div()
+            .relative()
+            .flex()
+            .flex_col()
+            .flex_1()
+            .min_h(px(0.0))
+            .when(!on, |d| d.pt(px(padding)).px(px(padding)).pb(px(controls)))
+            .child(card)
+            .children((!on && strip_shown).then_some(strip))
+            .children(panel)
+            .into_any_element();
+    }
     div()
         .flex()
         .flex_col()
@@ -1017,12 +1174,16 @@ fn grid(
     let (usable_w, area_h, padding, controls) =
         voice_layout::grid_area(if popout { width } else { width - 24.0 }, box_h, popout);
     let large = crate::tile_picker::layout() == TileLayout::Large;
-    let capacity = voice_layout::grid_capacity(usable_w, area_h, here.len(), large);
-    let slots = voice_layout::plan_slots(here.len(), capacity, in_popout());
-
-    if let Some(f) = focused_item(view, here, shares) {
+    let focus = focused_item(view, here, shares);
+    let people = here;
+    let browser = shares.iter().any(|s| s.browser) && focus.as_ref().is_none_or(|f| f.id != BROWSER_ITEM);
+    let here: &[Tile] = &people.iter().cloned().chain(browser.then(browser_person)).collect::<Vec<_>>();
+    let shares: &[ShareTile] = &shares.iter().filter(|s| !s.browser).cloned().collect::<Vec<_>>();
+    if let Some(f) = focus {
         return focused(view, here, shares, f, padding, controls, cx);
     }
+    let capacity = voice_layout::grid_capacity(usable_w, area_h, here.len(), large);
+    let slots = voice_layout::plan_slots(here.len(), capacity, in_popout());
     if crate::tile_picker::layout() == TileLayout::Bento {
         return bento(view, here, shares, &slots, usable_w, area_h, padding, controls, cx);
     }
@@ -1030,7 +1191,7 @@ fn grid(
         return share_grid(view, here, shares, usable_w, area_h, padding, controls, large, cx);
     }
 
-    if slots.laid_out == 2 && here.len() == 2 && shares.is_empty() && crate::tile_picker::two() == TwoPerson::Hero {
+    if slots.laid_out == 2 && here.len() == 2 && !browser && shares.is_empty() && crate::tile_picker::two() == TwoPerson::Hero {
         return hero_pip(view, here, usable_w, area_h, padding, controls, cx);
     }
 
@@ -1392,7 +1553,13 @@ fn tile(
     radius: Option<f32>,
     cx: &mut Context<Client>,
 ) -> AnyElement {
-    let speaking = m.level > 0.25;
+    if m.id == BROWSER_ITEM {
+        if !crate::browser_tile::inside(&view.browser) {
+            return browser_door(view, w, h, cx);
+        }
+        return crate::browser_tile::tile(&view.browser, w, h, radius.unwrap_or_else(|| voice_layout::tile_radius(h)), cx);
+    }
+    let speaking = crate::member_card::speaking(&m.id, m.level);
     let avatar = voice_layout::avatar_size_for_height(h);
     let still = crate::owls::designed_for(&m.name, m.worn.as_deref()).or_else(|| view.avatar_url(&m.id).and_then(|url| images::cache().get(&url)));
     let talking = view.members.iter().find(|r| r.id == m.id).and_then(|r| crate::member_card::talking_face(view, r, still.clone(), speaking));
@@ -1492,7 +1659,7 @@ fn tile(
         .cursor_grab()
         .when(!in_popout(), |d| {
             let (id, name) = (m.id.clone(), m.name.clone());
-            let title = if m.id == view.me { "Your Camera".to_string() } else { format!("{}'s Camera", m.name) };
+            let title = if m.id == view.me { tr("Your Camera").to_string() } else { format!("{}'s Camera", m.name) };
             let popout = m.camera.map(|_| (camera_focus_id(&m.id), title));
             d.on_mouse_down(MouseButton::Right, cx.listener(move |this, e: &gpui::MouseDownEvent, _, cx| {
                 crate::user_menu::open_from_tile(this, e.position, &id, &name, popout.clone());
@@ -1553,7 +1720,18 @@ fn overflow(hidden: usize, w: f32, h: f32) -> AnyElement {
         .into_any_element()
 }
 
-const CORNER_FULLSCREEN_MIN: f32 = 424.0;
+// Widths from bar_button (44), call_devices::split (74) and the three 32 px corner buttons.
+fn corner_fits(view: &Shared, width: f32) -> bool {
+    #[cfg(any(windows, target_os = "macos", target_os = "linux"))]
+    let camera = view.may_here("share_video") || crate::camera::running();
+    #[cfg(not(any(windows, target_os = "macos", target_os = "linux")))]
+    let camera = false;
+    let sharing = crate::share_ui::screen_state().is_some();
+    let splits = 2 + camera as usize;
+    let singles = 1 + (view.may_here("share_screen") || sharing) as usize + (cfg!(windows) && sharing) as usize + crate::shared_browser::shows_call_button(view) as usize;
+    let controls = splits as f32 * 74.0 + singles as f32 * 44.0 + (splits + singles - 1) as f32 * 6.0 + if t::cupertino() { 12.0 } else { 0.0 };
+    width + 24.0 >= 24.0 + controls + 12.0 + 3.0 * 32.0 + 2.0 * 8.0 + 24.0
+}
 
 fn fullscreen_button(on: bool, cx: &mut Context<Client>) -> AnyElement {
     let toggle = cx.listener(move |this, _, window, cx| {
@@ -1577,7 +1755,7 @@ fn fullscreen_button(on: bool, cx: &mut Context<Client>) -> AnyElement {
             .into_any_element()
     } else {
         ui::icon_button("voice-fullscreen", ui::Tone::Neutral, ui::Size::XSmall)
-            .aria_label("Fullscreen voice view")
+            .aria_label(tr("Fullscreen voice view"))
             .child(icons::icon(icons::CORNERS_OUT_FILL, 18.0, t::TEXT))
             .on_release(toggle)
             .into_any_element()
@@ -1595,20 +1773,23 @@ fn bar(view: &Shared, corner: bool, shown: f32, cx: &mut Context<Client>) -> Any
         .is_some_and(|id| crate::dm_feeds::store().all().iter().any(|e| e.conversation.conversation_id == id));
     let fullscreen = view.voice_fullscreen;
     let full = view.voice_stop == gryt_core::voice_grip::Stop::Full;
-    let toggle = (FOCUSED.lock().unwrap().is_some() && !fullscreen && (full || !view.voice_full())).then(|| chat_toggle(full, cx));
+    // The browser has these on its own bar.
+    let browser = browser_is_big();
+    let toggle = (FOCUSED.lock().unwrap().is_some() && !browser && !fullscreen && (full || !view.voice_full())).then(|| chat_toggle(full, cx));
+    let fits = corner;
     let corner = corner && !fullscreen;
-    let right = if corner {
+    let right = if corner && !browser {
         let pop = ui::icon_button("voice-popout", ui::Tone::Neutral, ui::Size::XSmall)
-            .aria_label("Pop the call out into its own window")
-            .tooltip(ui::tip("Pop out".to_string()))
+            .aria_label(tr("Pop the call out into its own window"))
+            .tooltip(ui::tip(tr("Pop out").to_string()))
             .child(icons::icon(icons::ARROW_SQUARE_OUT_FILL, 18.0, t::TEXT))
             .on_release(cx.listener(|this, _, _, cx| {
                 crate::call_popout::open(this, cx);
                 cx.notify();
             }));
-        Some(div().absolute().right(px(24.0)).bottom(px(20.0)).flex().gap_2().children(toggle).child(pop).child(fullscreen_button(false, cx)))
+        Some(div().flex().gap_2().children(toggle).child(pop).child(fullscreen_button(false, cx)))
     } else {
-        toggle.map(|t| div().absolute().right(px(24.0)).bottom(px(20.0)).child(t))
+        toggle.map(|t| div().child(t))
     };
     div()
         .absolute()
@@ -1617,10 +1798,10 @@ fn bar(view: &Shared, corner: bool, shown: f32, cx: &mut Context<Client>) -> Any
         .right(px(-12.0))
         .flex()
         .items_end()
-        .justify_center()
-        .gap_3()
         .py_3()
         .opacity(shown)
+        // Two equal halves keep the controls centred until the corner buttons need the room.
+        .child(div().flex_1().min_w(px(0.0)).pl(px(24.0)))
         .child(
             div()
                 .flex()
@@ -1676,6 +1857,8 @@ fn bar(view: &Shared, corner: bool, shown: f32, cx: &mut Context<Client>) -> Any
                 })
                 .children(crate::share_ui::button(view.may_here("share_screen"), cx))
                 .children(crate::share_ui::audio_button(cx))
+                // A narrow call has no room for a sixth button, so there it sits in the header.
+                .children(fits.then(|| crate::shared_browser::call_button(view, false, cx)).flatten())
                 .child(bar_button(
                     "call-leave",
                     if in_a_call { icons::PHONE_DISCONNECT_FILL } else { icons::SIGN_OUT_FILL },
@@ -1688,17 +1871,35 @@ fn bar(view: &Shared, corner: bool, shown: f32, cx: &mut Context<Client>) -> Any
                     }),
                 )),
         )
-        .children(fullscreen.then(|| fullscreen_button(true, cx)))
-        .children(right)
+        .children(fullscreen.then(|| div().flex_none().ml_3().child(fullscreen_button(true, cx))))
+        .child(div().flex_1().flex().justify_end().pl_3().pr(px(24.0)).pb(px(8.0)).children(right))
         .into_any_element()
 }
 
 static BEFORE_FULL: std::sync::Mutex<Option<gryt_core::voice_grip::Stop>> = std::sync::Mutex::new(None);
 
+// Someone in the browser gets the whole middle, and their chat back when they step out.
+pub fn make_room(st: &mut Shared, inside: bool) {
+    use gryt_core::voice_grip::Stop;
+    static WAS_IN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+    if WAS_IN.swap(inside, std::sync::atomic::Ordering::Relaxed) == inside {
+        return;
+    }
+    let mut before = BEFORE_FULL.lock().unwrap();
+    if inside && st.voice_stop != Stop::Full {
+        *before = Some(std::mem::replace(&mut st.voice_stop, Stop::Full));
+    } else if !inside
+        && st.voice_stop == Stop::Full
+        && let Some(stop) = before.take()
+    {
+        st.voice_stop = stop;
+    }
+}
+
 // While a stream is focused, hides the chat by giving the call the whole middle, and puts it back.
 fn chat_toggle(hidden: bool, cx: &mut Context<Client>) -> AnyElement {
     use gryt_core::voice_grip::{Stop, PRESET_1};
-    let label = if hidden { "Show chat" } else { "Hide chat" };
+    let label = if hidden { tr("Show chat") } else { tr("Hide chat") };
     ui::icon_button("voice-chat-toggle", ui::Tone::Neutral, ui::Size::XSmall)
         .aria_label(label)
         .tooltip(ui::tip(label.to_string()))
@@ -1727,8 +1928,8 @@ pub fn bar_button_pub(
 
 fn server_block_tip(id: &str) -> Option<&'static str> {
     match id {
-        "call-mute" => Some("Server muted by admin"),
-        "call-deafen" => Some("Server deafened by admin"),
+        "call-mute" => Some(tr("Server muted by admin")),
+        "call-deafen" => Some(tr("Server deafened by admin")),
         _ => None,
     }
 }
@@ -1854,5 +2055,22 @@ mod tests {
         assert!(!st.restore_hidden_for_chat());
         assert_eq!(st.voice_stop, Stop::Hidden);
         assert!(!st.hidden_for_chat);
+    }
+
+    #[test]
+    fn a_hidden_call_comes_back_at_the_width_it_had() {
+        use gryt_core::voice_grip::{Stop, PRESET_1};
+        let mut st = crate::Shared { voice_stop: Stop::Full, ..Default::default() };
+        st.reopen_call();
+        assert_eq!(st.voice_stop, Stop::At(PRESET_1), "nothing kept yet");
+        st.voice_stop = Stop::Full;
+        st.hide_call();
+        assert_eq!(st.voice_stop, Stop::Hidden);
+        st.reopen_call();
+        assert_eq!(st.voice_stop, Stop::Full);
+        st.voice_stop = Stop::At(0);
+        st.hide_call();
+        st.reopen_call();
+        assert_eq!(st.voice_stop, Stop::Full, "a drag down to zero doesn't count as a width");
     }
 }

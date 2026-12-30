@@ -1,3 +1,4 @@
+use crate::lang::tr;
 use std::collections::{BTreeMap, BTreeSet};
 
 use serde::Deserialize;
@@ -50,14 +51,14 @@ impl Conversation {
 pub fn conversation_title(c: &Conversation) -> String {
     let other = c.other.as_ref().or(c.members.first()).map(|o| o.nickname.as_str()).filter(|n| !n.is_empty());
     if !c.is_group() {
-        return other.unwrap_or("Someone").to_string();
+        return other.unwrap_or(tr("Someone")).to_string();
     }
     if let Some(name) = c.name.as_deref().map(str::trim).filter(|n| !n.is_empty()) {
         return name.to_string();
     }
     let names: Vec<&str> = c.members.iter().map(|m| m.nickname.as_str()).filter(|n| !n.is_empty()).collect();
     match names.len() {
-        0 => "Group".into(),
+        0 => tr("Group").into(),
         1 | 2 => crate::lang::list(&names),
         n => format!("{} and {} more", names[..2].join(", "), n - 2),
     }

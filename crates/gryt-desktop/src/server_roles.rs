@@ -1,3 +1,4 @@
+use gryt_core::lang::tr;
 use std::rc::Rc;
 
 use gpui::{div, prelude::*, px, AnyElement, Context, Entity, MouseButton};
@@ -14,14 +15,19 @@ impl Client {
     pub fn member_role(&self, add: bool, server_user_id: &str, role: &str) {
         let mut st = self.shared.lock().expect("ui state");
         let refused = if st.failed {
-            Some(sr::NOT_CONNECTED)
+            Some(tr(sr::NOT_CONNECTED))
         } else if st.token.is_empty() {
-            Some(sr::JOIN_FIRST)
+            Some(tr(sr::JOIN_FIRST))
         } else {
             None
         };
         if let Some(why) = refused {
             return toasts::push(&mut st, toasts::line("member-role", why, toasts::Tone::Bad, crate::now_ms()));
+        }
+        if add && role == sr::OWNER_ROLE {
+            let name = st.members.iter().find(|m| m.id == server_user_id).map_or_else(|| server_user_id.to_string(), |m| m.name.clone());
+            st.server_confirm = Some(crate::server_confirm::Pending::MakeOwner { id: server_user_id.to_string(), name });
+            return;
         }
         let _ = self.commands.send(gryt_core::session::Command::MemberRole {
             add,
@@ -71,7 +77,7 @@ pub fn tab(view: &Shared, find: &Entity<Composer>, cx: &mut Context<Client>) -> 
                 .text_size(px(t::TEXT_SM))
                 .line_height(px(t::TEXT_SM * 1.5))
                 .text_color(rgb(t::MUTED))
-                .child(sr::HEADING),
+                .child(tr(sr::HEADING)),
         )
         .child(
             div()
@@ -103,7 +109,7 @@ pub fn tab(view: &Shared, find: &Entity<Composer>, cx: &mut Context<Client>) -> 
                 .child(
                     ui::button("roles-refresh", ui::Tone::Neutral, ui::Size::Small)
                         .flex_none()
-                        .child(crate::ui::lift(sr::REFRESH))
+                        .child(crate::ui::lift(tr(sr::REFRESH)))
                         .on_release(
                             cx.listener(|this, _, _, cx| {
                                 this.refresh_roles();
@@ -120,7 +126,7 @@ pub fn tab(view: &Shared, find: &Entity<Composer>, cx: &mut Context<Client>) -> 
                     .text_size(px(t::TEXT_SM))
                     .text_color(rgb(t::MUTED))
                     .child(if query.trim().is_empty() {
-                        sr::NO_MEMBERS.to_string()
+                        tr(sr::NO_MEMBERS).to_string()
                     } else {
                         sr::no_match(&query)
                     }),
@@ -154,11 +160,11 @@ fn row(
         .get(&m.id)
         .cloned()
         .unwrap_or_else(|| if m.role.is_empty() { Vec::new() } else { vec![m.role.clone()] });
-    let is_owner = held.iter().any(|r| r == sr::OWNER_ROLE);
+    let main_owner = view.chooses_owners() && m.id != view.me;
     let outranked = sr::outranked(roles, my_role, &held);
     let (may_kick, may_ban) = (may_kick && outranked, may_ban && outranked);
     let can_act = may_kick || may_ban || may_replace;
-    let offered = sr::available(roles, &held);
+    let offered = sr::available(roles, &held, main_owner);
     let name_of = |id: &str| {
         roles
             .iter()
@@ -184,6 +190,8 @@ fn row(
             div()
                 .flex()
                 .flex_col()
+                .min_w(px(0.0))
+                .max_w_full()
                 .gap_1()
                 .child(
                     div()
@@ -225,14 +233,14 @@ fn row(
                     div()
                         .text_size(px(t::TEXT_SM))
                         .text_color(rgb(t::MUTED))
-                        .child(sr::NO_ROLE)
+                        .child(tr(sr::NO_ROLE))
                 }))
                 .children(
                     held.iter()
-                        .map(|r| role_chip(&m.id, r, &name_of(r), cx))
+                        .map(|r| role_chip(&m.id, r, &name_of(r), main_owner, cx))
                         .collect::<Vec<_>>(),
                 )
-                .children(sr::shows_picker(&held, &offered).then(|| {
+                .children(sr::shows_picker(&held, &offered, main_owner).then(|| {
                     let options = offered
                         .iter()
                         .map(|r| {
@@ -242,10 +250,9 @@ fn row(
                         })
                         .collect();
                     // Full width, as Gryt's is: the group takes its one-line width, then wraps to a column.
-                    div().w_full().child(crate::select::select_small(give_id(&m.id), sr::GIVE_A_ROLE, options, cx))
+                    div().w_full().child(crate::select::select_small(give_id(&m.id), tr(sr::GIVE_A_ROLE), options, cx))
                 }))
                 .children(can_act.then(|| {
-                    let _ = is_owner;
                     let open = view.roles_menu.as_deref() == Some(m.id.as_str());
                     let toggle_id = m.id.clone();
                     let item = |ix: usize, icon: &'static str, label: &'static str, danger: bool, ban: bool| {
@@ -278,8 +285,8 @@ fn row(
                                 cx.notify();
                             }))
                     };
-                    let kick = may_kick.then(|| item(0, icons::BOOT_FILL, "Kick from server", false, false));
-                    let ban = may_ban.then(|| item(1, icons::PROHIBIT_FILL, "Ban from server", true, true));
+                    let kick = may_kick.then(|| item(0, icons::BOOT_FILL, tr("Kick from server"), false, false));
+                    let ban = may_ban.then(|| item(1, icons::PROHIBIT_FILL, tr("Ban from server"), true, true));
                     let replace = may_replace.then(|| {
                         let (id, name) = (m.id.clone(), m.name.clone());
                         div()
@@ -294,7 +301,7 @@ fn row(
                             .cursor_pointer()
                             .hover(|d| d.bg(rgb(t::SURFACE_RAISED)))
                             .child(icons::icon(icons::ARROWS_LEFT_RIGHT_FILL, 16.0, t::TEXT))
-                            .child(gryt_core::user_replace::MENU_ITEM)
+                            .child(tr(gryt_core::user_replace::MENU_ITEM))
                             .on_pick(cx.listener(move |this, _, _, cx| {
                                 this.open_replace_dialog(&id, &name);
                                 cx.notify();
@@ -351,12 +358,12 @@ fn joined_with(view: &Shared, member: &str, cx: &mut Context<Client>) -> Option<
             .items_center()
             .gap(px(6.0))
             .text_size(px(t::TEXT_XS))
-            .child(div().text_color(rgb(t::MUTED)).child("Joined with"))
+            .child(div().text_color(rgb(t::MUTED)).child(tr("Joined with")))
             .child(label)
             .children(state.reason.map(|r| div().text_color(rgb(t::MUTED)).child(format!("\u{b7} {r}"))))
             .children((!state.dead).then(|| {
                 ui::button(gpui::SharedString::from(format!("revoke-{member}")), ui::Tone::Danger, ui::Size::XSmall)
-                    .child("Revoke")
+                    .child(tr("Revoke"))
                     .on_release(
                         cx.listener(move |this, _, _, cx| {
                             this.revoke_invite(&code);
@@ -376,8 +383,8 @@ fn give_id(member: &str) -> &'static str {
         .or_insert_with(|| Box::leak(format!("roles-give-{member}").into_boxed_str()))
 }
 
-fn role_chip(member: &str, role: &str, label: &str, cx: &mut Context<Client>) -> AnyElement {
-    let owner = !sr::can_remove(role, false);
+fn role_chip(member: &str, role: &str, label: &str, main_owner: bool, cx: &mut Context<Client>) -> AnyElement {
+    let (owner, removable) = (role == sr::OWNER_ROLE, sr::can_remove(role, main_owner));
     let (member, role) = (member.to_string(), role.to_string());
     div()
         .flex()
@@ -395,7 +402,7 @@ fn role_chip(member: &str, role: &str, label: &str, cx: &mut Context<Client>) ->
         .font_weight(gpui::FontWeight::MEDIUM)
         .text_color(rgb(if owner { t::ACCENT_11 } else { t::TEXT }))
         .child(label.to_string())
-        .children((!owner).then(|| {
+        .children(removable.then(|| {
             div()
                 .id(gpui::SharedString::from(format!("roles-take-{member}-{role}")))
                 .cursor_pointer()

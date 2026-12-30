@@ -1,3 +1,4 @@
+use gryt_core::lang::tr;
 use gpui::{div, prelude::*, px, AnyElement, Context, MouseButton};
 use crate::ui::Release;
 
@@ -42,8 +43,8 @@ pub fn menu(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
                 cx.notify();
             }))
     };
-    let attach = item("plus-attach", icons::FILE_PLUS_FILL, "Attach files", |this, _, cx| this.choose_attachments(this.composer.clone(), cx), cx);
-    let poll = item("plus-poll", icons::CHART_BAR_FILL, "Poll", |this, window, cx| this.open_poll(window, cx), cx);
+    let attach = item("plus-attach", icons::FILE_PLUS_FILL, tr("Attach files"), |this, _, cx| this.choose_attachments(this.composer.clone(), cx), cx);
+    let poll = item("plus-poll", icons::CHART_BAR_FILL, tr("Poll"), |this, window, cx| this.open_poll(window, cx), cx);
     crate::confirm_dialog::escape_closes(cx, |c, _, _| c.shared.lock().expect("ui state").plus_menu = false);
     let dismiss = |this: &mut Client, e: &gpui::MouseDownEvent, _: &mut gpui::Window, cx: &mut Context<Client>| {
         // The plus button toggles the menu itself; shutting it here too would reopen it.

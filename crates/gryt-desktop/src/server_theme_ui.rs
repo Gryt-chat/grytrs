@@ -1,3 +1,5 @@
+use gryt_core::lang::tr;
+use gryt_core::trf;
 use std::collections::{BTreeMap, HashSet};
 use std::sync::Mutex;
 
@@ -190,13 +192,13 @@ pub fn prompt(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
         .flex_wrap()
         .justify_end()
         .gap_3()
-        .child(pick(0, st::NEVER, ui::Tone::Neutral, Box::new(|_| set_follow(Follow::Never)), cx))
-        .child(pick(1, st::NOT_THIS, ui::Tone::Neutral, Box::new(|h| set_choice(h, Some(Choice::Mine))), cx))
-        .child(pick(2, st::YES, ui::Tone::Primary, Box::new(|h| set_choice(h, Some(Choice::Use))), cx));
+        .child(pick(0, tr(st::NEVER), ui::Tone::Neutral, Box::new(|_| set_follow(Follow::Never)), cx))
+        .child(pick(1, tr(st::NOT_THIS), ui::Tone::Neutral, Box::new(|h| set_choice(h, Some(Choice::Mine))), cx))
+        .child(pick(2, tr(st::YES), ui::Tone::Primary, Box::new(|h| set_choice(h, Some(Choice::Use))), cx));
     let body = crate::confirm_dialog::popup(560.0, st::ask(&name).into())
-        .child(div().flex().gap_3().child(tile(&own, st::YOURS, 254.0, light)).child(pictured(view, name.clone(), 254.0, light).unwrap_or_else(|| tile(&st::over(&own, &server), name, 254.0, light))))
+        .child(div().flex().gap_3().child(tile(&own, tr(st::YOURS), 254.0, light)).child(pictured(view, name.clone(), 254.0, light).unwrap_or_else(|| tile(&st::over(&own, &server), name, 254.0, light))))
         .child(buttons)
-        .child(div().text_size(px(t::TEXT_XS)).line_height(px(16.0)).text_color(rgb(t::MUTED)).child(st::LATER));
+        .child(div().text_size(px(t::TEXT_XS)).line_height(px(16.0)).text_color(rgb(t::MUTED)).child(tr(st::LATER)));
     let h = host.clone();
     crate::confirm_dialog::escape_closes(cx, move |_, _, cx| {
         put_off(&h);
@@ -273,10 +275,10 @@ pub fn settings(cx: &mut Context<Client>) -> AnyElement {
         .flex()
         .flex_col()
         .gap_2()
-        .child(div().text_size(px(t::TEXT_SM)).line_height(px(20.0)).font_family(t::font_body_medium()).font_weight(gpui::FontWeight::MEDIUM).child(st::GROUP))
+        .child(div().text_size(px(t::TEXT_SM)).line_height(px(20.0)).font_family(t::font_body_medium()).font_weight(gpui::FontWeight::MEDIUM).child(tr(st::GROUP)))
         .child(div().flex().flex_col().gap_2().children(radios))
         .when(!rows.is_empty(), |d| {
-            d.child(div().pt_2().text_size(px(t::TEXT_SM)).line_height(px(20.0)).font_family(t::font_body_medium()).font_weight(gpui::FontWeight::MEDIUM).child(st::LISTED))
+            d.child(div().pt_2().text_size(px(t::TEXT_SM)).line_height(px(20.0)).font_family(t::font_body_medium()).font_weight(gpui::FontWeight::MEDIUM).child(tr(st::LISTED)))
                 .child(div().rounded(px(t::radius_surface())).border_1().border_color(rgb(t::BORDER)).bg(rgb(t::SURFACE)).when(off, |d| d.opacity(0.5)).children(rows))
         })
         .into_any_element()
@@ -296,14 +298,14 @@ fn named(theme: &GrytTheme, name: &str) -> GrytTheme {
 pub fn overview(view: &Shared, can_edit: bool, cx: &mut Context<Client>) -> AnyElement {
     let server = view.server_theme.as_deref().and_then(parse);
     let own = crate::appearance::own_theme();
-    let mut section = crate::server_overview::section(st::OVERVIEW);
+    let mut section = crate::server_overview::section(tr(st::OVERVIEW));
     if let Some(server) = &server {
         let worn = st::over(&own, server);
         let name = server.name.clone().unwrap_or_else(|| name_of(view));
         let show = |label: String, light: bool| pictured(view, label.clone(), 200.0, light).unwrap_or_else(|| tile(&worn, label, 200.0, light));
-        section = section.child(div().flex().gap_3().child(show(format!("{name}, dark"), false)).child(show(format!("{name}, light"), true)));
+        section = section.child(div().flex().gap_3().child(show(trf!("{name}, dark", name), false)).child(show(trf!("{name}, light", name), true)));
     }
-    let choose = ui::button("server-theme-choose", ui::Tone::Neutral, ui::Size::Small).child(st::CHOOSE);
+    let choose = ui::button("server-theme-choose", ui::Tone::Neutral, ui::Size::Small).child(tr(st::CHOOSE));
     let mut buttons = div().flex().flex_wrap().gap_2().child(if can_edit {
         choose.on_release(cx.listener(|_, _, _, cx| {
             *CHOOSER.lock().expect("server theme chooser") = Some(Chooser { light: !crate::appearance::is_dark(), picked: None });
@@ -314,13 +316,13 @@ pub fn overview(view: &Shared, can_edit: bool, cx: &mut Context<Client>) -> AnyE
     });
     if can_edit {
         let (from, name) = (view.server_theme.as_deref().and_then(chat), name_of(view));
-        buttons = buttons.child(ui::button("server-theme-make", ui::Tone::Neutral, ui::Size::Small).child(crate::dm_theme_custom::TITLE).on_release(cx.listener(move |_, _, _, cx| {
+        buttons = buttons.child(ui::button("server-theme-make", ui::Tone::Neutral, ui::Size::Small).child(tr(crate::dm_theme_custom::TITLE)).on_release(cx.listener(move |_, _, _, cx| {
             crate::dm_theme_custom::open(from.as_ref(), name.clone(), crate::dm_theme_custom::Pane::Pictures, true);
             cx.refresh_windows();
         })));
     }
     if server.is_some() && can_edit {
-        buttons = buttons.child(ui::button("server-theme-remove", ui::Tone::Danger, ui::Size::Small).child(st::REMOVE).on_release(cx.listener(|this, _, _, cx| {
+        buttons = buttons.child(ui::button("server-theme-remove", ui::Tone::Danger, ui::Size::Small).child(tr(st::REMOVE)).on_release(cx.listener(|this, _, _, cx| {
             let mut patch = Map::new();
             patch.insert("theme".into(), Value::Null);
             this.save_overview(patch);
@@ -329,7 +331,7 @@ pub fn overview(view: &Shared, can_edit: bool, cx: &mut Context<Client>) -> AnyE
     }
     section
         .child(buttons)
-        .child(div().text_size(px(t::TEXT_XS)).line_height(px(16.0)).text_color(rgb(t::MUTED)).child(st::MEMBERS_PICK))
+        .child(div().text_size(px(t::TEXT_XS)).line_height(px(16.0)).text_color(rgb(t::MUTED)).child(tr(st::MEMBERS_PICK)))
         .into_any_element()
 }
 
@@ -372,14 +374,14 @@ pub fn chooser(cx: &mut Context<Client>) -> Option<AnyElement> {
             g = g.child(card(i, theme, cx));
             i += 1;
         }
-        list = list.child(kicker(st::YOUR_THEMES)).child(g);
+        list = list.child(kicker(tr(st::YOUR_THEMES))).child(g);
     }
     let mut g = grid();
     for theme in gryt {
         g = g.child(card(i, theme, cx));
         i += 1;
     }
-    list = list.child(kicker(st::GRYT_THEMES)).child(g);
+    list = list.child(kicker(tr(st::GRYT_THEMES))).child(g);
     let mode = |id: usize, label: &'static str, want: bool, cx: &mut Context<Client>| {
         let tone = if light == want { ui::Tone::Primary } else { ui::Tone::Neutral };
         ui::button(("server-theme-mode", id), tone, ui::Size::Small).child(label).on_release(cx.listener(move |_, _, _, cx| {
@@ -389,7 +391,7 @@ pub fn chooser(cx: &mut Context<Client>) -> Option<AnyElement> {
             cx.refresh_windows();
         }))
     };
-    let apply = ui::button(("server-theme-chooser", 1usize), ui::Tone::Primary, ui::Size::Small).child(st::APPLY);
+    let apply = ui::button(("server-theme-chooser", 1usize), ui::Tone::Primary, ui::Size::Small).child(tr(st::APPLY));
     let apply = match picked {
         Some(theme) => apply.on_release(cx.listener(move |this, _, _, cx| {
             let mut patch = Map::new();
@@ -400,10 +402,10 @@ pub fn chooser(cx: &mut Context<Client>) -> Option<AnyElement> {
         })),
         None => ui::off(apply),
     };
-    let body = crate::confirm_dialog::popup(600.0, st::CHOOSE.into())
-        .child(div().flex().gap_1().child(mode(0, "Dark", false, cx)).child(mode(1, "Light", true, cx)))
+    let body = crate::confirm_dialog::popup(600.0, tr(st::CHOOSE).into())
+        .child(div().flex().gap_1().child(mode(0, tr("Dark"), false, cx)).child(mode(1, tr("Light"), true, cx)))
         .child(list)
-        .child(div().flex().justify_end().gap_3().child(ui::button(("server-theme-chooser", 0usize), ui::Tone::Neutral, ui::Size::Small).child("Cancel").on_release(cx.listener(|_, _, _, cx| {
+        .child(div().flex().justify_end().gap_3().child(ui::button(("server-theme-chooser", 0usize), ui::Tone::Neutral, ui::Size::Small).child(tr("Cancel")).on_release(cx.listener(|_, _, _, cx| {
             *CHOOSER.lock().expect("server theme chooser") = None;
             cx.refresh_windows();
         }))).child(apply));

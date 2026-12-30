@@ -20,8 +20,8 @@ pub fn describe_pin(first_seen_at: f64, now: f64, local_offset_ms: i64) -> Strin
 
 pub fn describe_change(changed_identity: bool, changed_key: bool) -> &'static str {
     match (changed_identity, changed_key) {
-        (true, true) => "Both their identity key and their message key are different from the ones seen before.",
-        (true, false) => "A different identity key is vouching for their message key than the one seen before.",
-        _ => "Their message key is different from the one seen before, though the same identity key vouches for it.",
+        (true, true) => tr("Both their identity key and their message key are different from the ones seen before."),
+        (true, false) => tr("A different identity key is vouching for their message key than the one seen before."),
+        _ => tr("Their message key is different from the one seen before, though the same identity key vouches for it."),
     }
 }

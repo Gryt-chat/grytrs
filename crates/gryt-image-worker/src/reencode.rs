@@ -14,6 +14,7 @@ pub enum Use {
     Avatar,
     Emoji,
     Preview,
+    Background,
 }
 
 struct Profile {
@@ -26,7 +27,7 @@ struct Profile {
 }
 
 impl Use {
-    pub const ALL: [Use; 5] = [Use::Upload, Use::Banner, Use::Avatar, Use::Emoji, Use::Preview];
+    pub const ALL: [Use; 6] = [Use::Upload, Use::Banner, Use::Avatar, Use::Emoji, Use::Preview, Use::Background];
 
     pub fn name(self) -> &'static str {
         match self {
@@ -35,6 +36,7 @@ impl Use {
             Use::Avatar => "avatar",
             Use::Emoji => "emoji",
             Use::Preview => "preview",
+            Use::Background => "background",
         }
     }
 
@@ -49,12 +51,13 @@ impl Use {
             Use::Avatar => Profile { prefix: "avatars", cover: true, width: 256, height: 256, animated_max: 256, thumb: Some((128, Some(128))) },
             Use::Emoji => Profile { prefix: "emojis", cover: false, width: 512, height: 128, animated_max: 512, thumb: None },
             Use::Preview => Profile { prefix: "link-previews", cover: false, width: 1280, height: 720, animated_max: 0, thumb: None },
+            Use::Background => Profile { prefix: "backgrounds", cover: false, width: 2560, height: 1440, animated_max: 0, thumb: None },
         }
     }
 }
 
 pub fn use_of_key(key: &str) -> Option<Use> {
-    [("quarantine/banners/", Use::Banner), ("quarantine/avatars/", Use::Avatar), ("quarantine/emojis/", Use::Emoji), ("quarantine/uploads/", Use::Upload), ("quarantine/link-previews/", Use::Preview)]
+    [("quarantine/banners/", Use::Banner), ("quarantine/avatars/", Use::Avatar), ("quarantine/emojis/", Use::Emoji), ("quarantine/uploads/", Use::Upload), ("quarantine/link-previews/", Use::Preview), ("quarantine/backgrounds/", Use::Background)]
         .into_iter()
         .find(|(p, _)| key.starts_with(p))
         .map(|(_, u)| u)
@@ -94,7 +97,7 @@ pub fn animated(mut frames: Vec<(RgbaImage, u32)>, u: Use) -> Result<Reencoded, 
 fn finish(body: Vec<u8>, picture: RgbaImage, animated: bool, u: Use) -> Result<Reencoded, String> {
     let (width, height) = picture.dimensions();
     let colour = colour::dominant(&picture);
-    let palette = (u == Use::Preview).then(|| colour::palette(&picture));
+    let palette = matches!(u, Use::Preview | Use::Background).then(|| colour::palette(&picture));
     let thumb = u.profile().thumb;
     Ok(Reencoded {
         body,
@@ -165,6 +168,7 @@ mod tests {
         assert_eq!(use_of_key("quarantine/avatars/x"), Some(Use::Avatar));
         assert_eq!(use_of_key("uploads/x"), None);
         assert_eq!(use_of_key("quarantine/link-previews/x"), Some(Use::Preview));
+        assert_eq!(use_of_key("quarantine/backgrounds/x"), Some(Use::Background));
         assert_eq!(output_keys(Use::Emoji, "f", "webp", "avif"), ("emojis/f.webp".into(), "thumbnails/f.avif".into()));
     }
 

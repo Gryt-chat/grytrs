@@ -1,3 +1,5 @@
+use crate::lang::{Msg, msg, tr};
+use crate::trf;
 use crate::friend_list::State;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -46,49 +48,49 @@ pub fn steps(state: State, name: &str) -> Vec<Step> {
     match state {
         State::None => vec![Step {
             action: "request",
-            label: "Add friend",
+            label: tr("Add friend"),
             icon: Icon::Add,
             tone: Tone::Ghost,
-            hint: format!("Add {name} as a friend"),
+            hint: trf!("Add {name} as a friend", name),
             confirm: None,
         }],
         State::Outgoing => vec![Step {
             action: "cancel",
-            label: "Requested",
+            label: tr("Requested"),
             icon: Icon::Clock,
             tone: Tone::Ghost,
-            hint: format!("Waiting for {name} to accept. Click to cancel."),
+            hint: trf!("Waiting for {name} to accept. Click to cancel.", name),
             confirm: Some(Confirm {
-                title: "Cancel friend request?".into(),
-                description: format!("Cancel your friend request to {name}?"),
-                confirm_label: "Cancel request".into(),
-                cancel_label: "Keep waiting".into(),
+                title: tr("Cancel friend request?").into(),
+                description: trf!("Cancel your friend request to {name}?", name),
+                confirm_label: tr("Cancel request").into(),
+                cancel_label: tr("Keep waiting").into(),
             }),
         }],
         State::Incoming => vec![
             Step {
                 action: "accept",
-                label: "Accept",
+                label: tr("Accept"),
                 icon: Icon::Check,
                 tone: Tone::Primary,
-                hint: format!("Accept {name}\u{2019}s friend request"),
+                hint: trf!("Accept {name}\u{2019}s friend request", name),
                 confirm: None,
             },
             Step {
                 action: "decline",
-                label: "Decline",
+                label: tr("Decline"),
                 icon: Icon::Close,
                 tone: Tone::Ghost,
-                hint: format!("Decline {name}\u{2019}s friend request"),
+                hint: trf!("Decline {name}\u{2019}s friend request", name),
                 confirm: None,
             },
         ],
         State::Unconfirmed => vec![Step {
             action: "confirm",
-            label: "Confirm friend",
+            label: tr("Confirm friend"),
             icon: Icon::Confirm,
             tone: Tone::Ghost,
-            hint: format!("{name} already has you as a friend on another device"),
+            hint: trf!("{name} already has you as a friend on another device", name),
             confirm: None,
         }],
         State::Friend => Vec::new(),
@@ -104,36 +106,36 @@ pub fn caption(steps: &[Step], compact: bool) -> Option<&str> {
 
 pub fn request_title(nickname: Option<&str>) -> String {
     match nickname.map(str::trim).filter(|n| !n.is_empty()) {
-        Some(name) => format!("{name} wants to be friends"),
-        None => "Friend request".into(),
+        Some(name) => trf!("{name} wants to be friends", name),
+        None => tr("Friend request").into(),
     }
 }
 
 pub fn request_server_line(server_name: &str) -> String {
-    format!("On {server_name}")
+    trf!("On {server_name}", server_name)
 }
 
-pub const ALREADY_ANSWERED: &str = "You\u{2019}ve already answered this one.";
-pub const ACCEPT: &str = "Accept";
-pub const DECLINE: &str = "Decline";
+pub const ALREADY_ANSWERED: Msg = msg("You\u{2019}ve already answered this one.");
+pub const ACCEPT: Msg = msg("Accept");
+pub const DECLINE: Msg = msg("Decline");
 
 pub fn can_answer(state: Option<State>) -> bool {
     matches!(state, Some(State::Incoming) | None)
 }
 
-pub const SOMEBODY: &str = "Somebody";
+pub const SOMEBODY: Msg = msg("Somebody");
 pub const TOAST_MS: i64 = 30_000;
 pub const SETTLE_MS: i64 = 8_000;
 pub const FRIEND_NOW_MS: i64 = 3_000;
-pub const WANTS: &str = "wants to be friends";
-pub const FRIEND_NOW: &str = "is your friend now";
-pub const ACCEPTING: &str = "Accepting";
-pub const TRY_AGAIN: &str = "Try again";
-pub const NO_ANSWER: &str = "Couldn\u{2019}t reach the server. Try again.";
-pub const STILL_WAITING: &str = "Still waiting for the server to answer.";
+pub const WANTS: Msg = msg("wants to be friends");
+pub const FRIEND_NOW: Msg = msg("is your friend now");
+pub const ACCEPTING: Msg = msg("Accepting");
+pub const TRY_AGAIN: Msg = msg("Try again");
+pub const NO_ANSWER: Msg = msg("Couldn\u{2019}t reach the server. Try again.");
+pub const STILL_WAITING: Msg = msg("Still waiting for the server to answer.");
 
 pub fn offline(server_name: &str, action: &str) -> String {
-    format!("{server_name} is offline, so you can't {action} this right now.")
+    trf!("{server_name} is offline, so you can't {action} this right now.", server_name, action)
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -150,11 +152,11 @@ impl Ask {
 
     pub fn label(&self, waiting: bool) -> &'static str {
         if self.busy(waiting) {
-            ACCEPTING
+            tr(ACCEPTING)
         } else if self.failed {
-            TRY_AGAIN
+            tr(TRY_AGAIN)
         } else {
-            ACCEPT
+            tr(ACCEPT)
         }
     }
 
@@ -180,10 +182,10 @@ mod tests {
     #[test]
     fn accepting_waits_for_the_server_then_closes() {
         let mut ask = Ask::default();
-        assert_eq!(ask.label(true), ACCEPT);
+        assert_eq!(ask.label(true), tr(ACCEPT));
         ask.accept(1_000);
         assert!(ask.step(true, 8_999));
-        assert_eq!(ask.label(true), ACCEPTING);
+        assert_eq!(ask.label(true), tr(ACCEPTING));
         assert!(ask.step(false, 9_000));
         assert!(ask.friend_since.is_some());
         assert!(!ask.step(false, 12_000));
@@ -194,9 +196,9 @@ mod tests {
         let mut ask = Ask::default();
         ask.accept(0);
         ask.step(true, SETTLE_MS);
-        assert_eq!((ask.failed, ask.label(true), ask.busy(true)), (true, TRY_AGAIN, false));
+        assert_eq!((ask.failed, ask.label(true), ask.busy(true)), (true, tr(TRY_AGAIN), false));
         ask.accept(SETTLE_MS + 1);
-        assert_eq!(ask.label(true), ACCEPTING);
+        assert_eq!(ask.label(true), tr(ACCEPTING));
     }
 
     #[test]

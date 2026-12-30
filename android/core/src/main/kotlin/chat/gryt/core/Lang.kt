@@ -9,21 +9,28 @@ object Lang {
     @Volatile private var lines: Map<String, List<String>> = emptyMap()
     @Volatile var code = "en"
         private set
+    // "now" while the chosen language is on its way, "failed" when it didn't come.
+    var getting: String? = null
+        private set
     var languages = listOf(Language("en", "English"))
         private set
 
     // "system" or a code, from the next tr on. Whatever is on screen has to be drawn again.
     // Java's own dates and numbers follow the default locale, so that changes too, with the phone's region.
-    fun set(choice: String, system: List<Locale>, unfinished: Boolean = false) {
-        val ask = JSONObject(mapOf("choice" to choice, "system" to system.map { it.toLanguageTag() }, "unfinished" to unfinished))
-        val answer = GrytNative.lang(ask.toString().toByteArray())?.let { JSONObject(String(it)) } ?: return
+    // dir is theme_store's. True when the texts are other ones than before.
+    fun set(choice: String, system: List<Locale>, dir: String, unfinished: Boolean = false): Boolean {
+        val ask = JSONObject(mapOf("choice" to choice, "system" to system.map { it.toLanguageTag() }, "unfinished" to unfinished, "dir" to dir))
+        val answer = GrytNative.lang(ask.toString().toByteArray())?.let { JSONObject(String(it)) } ?: return false
+        val before = lines
         val strings = answer.getJSONObject("lines")
         lines = strings.keys().asSequence().associateWith { key -> strings.getJSONArray(key).let { a -> List(a.length()) { a.getString(it) } } }
         code = answer.getString("code")
+        getting = if (answer.isNull("getting")) null else answer.getString("getting")
         languages = answer.getJSONArray("languages").let { a -> List(a.length()) { a.getJSONObject(it).run { Language(getString("code"), getString("name")) } } }
         val spoken = Locale.forLanguageTag(code.removeSuffix("-XA"))
         val phone = system.firstOrNull() ?: spoken
         Locale.setDefault(if (phone.language == spoken.language) phone else Locale.Builder().setLocale(spoken).apply { if (spoken.country.isEmpty()) setRegion(phone.country) }.build())
+        return lines != before
     }
 
     internal fun forms(context: String, english: String): List<String>? = lines[if (context.isEmpty()) english else "$context\u0004$english"]

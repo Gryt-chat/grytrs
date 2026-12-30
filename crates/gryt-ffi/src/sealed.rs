@@ -1,11 +1,12 @@
+use gryt_core::lang::tr;
 use std::collections::HashMap;
 use std::path::Path;
 use std::sync::{Arc, Mutex};
 
 use gryt_core::files::Access;
-use gryt_core::protocol::Attachment;
 use gryt_core::sealed_attachment::{self, SealedAttachmentKey};
-use serde_json::{json, Map, Value};
+pub use gryt_session::inbox::{dm_file as row, dm_keys};
+use serde_json::{json, Value};
 
 use crate::{push, Events};
 
@@ -63,14 +64,6 @@ pub fn key(files: &Files, id: &str) -> Option<SealedAttachmentKey> {
     files.lock().expect("sealed files").keys.get(id).map(|(_, key)| key.clone())
 }
 
-pub fn dm_keys(attachments: Option<&Map<String, Value>>) -> Vec<(String, SealedAttachmentKey)> {
-    attachments.into_iter().flatten().filter_map(|(id, k)| Some((id.clone(), serde_json::from_value(k.clone()).ok()?))).collect()
-}
-
-pub fn row(id: &str, k: &SealedAttachmentKey) -> Attachment {
-    Attachment { file_id: id.into(), mime: k.mime.clone(), size: k.size, original_name: k.name.clone(), width: k.width, height: k.height, voice: k.voice.clone(), open_sealed: true, ..Default::default() }
-}
-
 // Opened into the app's own folder and kept there, so each file downloads once a session.
 pub fn open(files: &Files, events: &Events, command: &Value) -> Option<Value> {
     let (Some(id), Some(dir)) = (command["id"].as_str(), command["dir"].as_str()) else {
@@ -79,7 +72,7 @@ pub fn open(files: &Files, events: &Events, command: &Value) -> Option<Value> {
     let failed = |message: &str| Some(json!({ "type": "file_opened", "id": id, "error": message }));
     let held = files.lock().expect("sealed files");
     let Some((conversation_id, key)) = held.keys.get(id).cloned() else { return failed("not a sealed file") };
-    let Some((host, secure, access)) = held.access.clone() else { return failed("Wait until you're connected.") };
+    let Some((host, secure, access)) = held.access.clone() else { return failed(tr("Wait until you're connected.")) };
     drop(held);
     let name = key.name.as_deref().and_then(|n| Path::new(n).file_name()).map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| "file".into());
     let path = Path::new(dir).join(id).join(name);
@@ -113,7 +106,7 @@ mod tests {
     fn a_dm_key_is_kept_and_an_unknown_file_or_missing_access_is_refused() {
         let files = Files::default();
         let (_, key) = sealed_attachment::seal(b"hi", "c", Some("../hei.txt"), Some("text/plain"), None);
-        let map: Map<String, Value> = [("f1".to_string(), serde_json::to_value(&key).unwrap()), ("junk".to_string(), json!(1))].into_iter().collect();
+        let map: serde_json::Map<String, Value> = [("f1".to_string(), serde_json::to_value(&key).unwrap()), ("junk".to_string(), json!(1))].into_iter().collect();
         let keys = dm_keys(Some(&map));
         assert_eq!(keys.len(), 1);
         keep(&files, "c", keys);

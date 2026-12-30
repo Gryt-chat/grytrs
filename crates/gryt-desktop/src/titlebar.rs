@@ -113,7 +113,7 @@ fn strip(window: &Window, over: bool) -> AnyElement {
                     .left_0()
                     .right_0()
                     .flex()
-                    .justify_center()
+                    .map(|d| if gryt_core::narrow_layout::is_tiny_window(f32::from(window.viewport_size().width) as i64, true) { d.pl(px(if cfg!(target_os = "macos") { 80.0 } else { 16.0 })) } else { d.justify_center() })
                     .font_family(t::font_mono_semibold())
                     .text_size(px(12.0))
                     .text_color(rgb(t::MUTED))

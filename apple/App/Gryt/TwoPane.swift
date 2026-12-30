@@ -1,3 +1,4 @@
+import Gryt
 import SwiftUI
 
 enum TwoPane {
@@ -80,7 +81,7 @@ private struct ChannelPane: View {
                 if let channel = text.first(where: { $0.id == (shell.openChannel ?? shell.lastChannel) }) ?? text.first {
                     ChannelScreen(server: server, connection: connection, channel: channel).environment(\.emojiServer, connection).id("\(server.host) \(channel.id)")
                 } else if connection.status == .ready {
-                    Text("No channels to read here yet.").font(Theme.font(15)).foregroundStyle(Theme.muted).multilineTextAlignment(.center)
+                    Text(tr("No channels to read here yet.")).font(Theme.font(15)).foregroundStyle(Theme.muted).multilineTextAlignment(.center)
                 }
             }
         }
@@ -132,6 +133,6 @@ struct ServerRail: View {
             IconView(.plus, size: 20).frame(width: icon, height: icon).background(Theme.surface, in: Circle())
         }
         .buttonStyle(PressScale())
-        .accessibilityLabel("Add a server")
+        .accessibilityLabel(tr("Add a server"))
     }
 }

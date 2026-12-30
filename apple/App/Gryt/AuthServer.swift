@@ -1,3 +1,4 @@
+import Gryt
 import SwiftUI
 
 enum AuthServer {
@@ -25,28 +26,28 @@ struct AuthServerScreen: View {
     var body: some View {
         let halfSet = AuthServer.clean(issuer).isEmpty != AuthServer.clean(identity).isEmpty
         VStack(spacing: 0) {
-            YouHeader(title: "Auth server") {
+            YouHeader(title: tr("Auth server")) {
                 focus = nil
                 if !commit() { dismiss() }
             }
             ScrollView {
                 VStack(alignment: .leading, spacing: 20) {
-                    Text("Where Gryt accounts on this phone come from. Leave both empty to use Gryt’s own. Changes save when you leave a field, and signing out is part of it — a session from one server means nothing to another.")
+                    Text(tr("Where Gryt accounts on this phone come from. Leave both empty to use Gryt’s own. Changes save when you leave a field, and signing out is part of it — a session from one server means nothing to another."))
                         .font(Theme.font(15)).foregroundStyle(Theme.muted).lineSpacing(4).fixedSize(horizontal: false, vertical: true)
-                    field("Auth server", "A Keycloak realm. This is the URL that appears in a token's issuer.", AuthServer.defaultIssuer, $issuer, 0)
-                    field("Identity service", "Signs the certificate that proves your account to a Gryt server. A separate host from the auth server, so it has to be set too.", AuthServer.defaultIdentity, $identity, 1)
+                    field(tr("Auth server"), tr("A Keycloak realm. This is the URL that appears in a token's issuer."), AuthServer.defaultIssuer, $issuer, 0)
+                    field(tr("Identity service"), tr("Signs the certificate that proves your account to a Gryt server. A separate host from the auth server, so it has to be set too."), AuthServer.defaultIdentity, $identity, 1)
                     if halfSet {
-                        callout(.shieldWarningFill, Theme.warning, "Set both, or neither — nothing is saved until you do. A token from one server posted to the other's identity service is refused with an error that does not say why.")
+                        callout(.shieldWarningFill, Theme.warning, tr("Set both, or neither — nothing is saved until you do. A token from one server posted to the other's identity service is refused with an error that does not say why."))
                     }
                     if saved {
-                        callout(.checkCircleFill, Theme.success, "Saved, and signed out. Sign in again from the You tab.")
+                        callout(.checkCircleFill, Theme.success, tr("Saved, and signed out. Sign in again from the You tab."))
                     }
                     VStack(alignment: .leading, spacing: 8) {
-                        Text("PRESETS").font(Theme.font(13, 600)).foregroundStyle(Theme.muted)
-                        GrytButton(title: "Local development", tone: .neutral, wide: true) { apply(AuthServer.local.issuer, AuthServer.local.identity) }
-                        Text("Keycloak and the identity service that ops/start_dev.sh brings up. localhost is this Mac from a simulator; on a real phone, use the computer's address on your network.")
+                        Text(tr("PRESETS")).font(Theme.font(13, 600)).foregroundStyle(Theme.muted)
+                        GrytButton(title: tr("Local development"), tone: .neutral, wide: true) { apply(AuthServer.local.issuer, AuthServer.local.identity) }
+                        Text(tr("Keycloak and the identity service that ops/start_dev.sh brings up. localhost is this Mac from a simulator; on a real phone, use the computer's address on your network."))
                             .font(Theme.font(13)).foregroundStyle(Theme.muted).lineSpacing(3).fixedSize(horizontal: false, vertical: true)
-                        GrytButton(title: "Use Gryt’s own", tone: .neutral, wide: true) { apply("", "") }
+                        GrytButton(title: tr("Use Gryt’s own"), tone: .neutral, wide: true) { apply("", "") }
                     }
                 }
                 .padding(16)
@@ -58,11 +59,11 @@ struct AuthServerScreen: View {
         .toolbar(.hidden, for: .navigationBar)
         .onAppear { (issuer, identity) = (shell.authIssuer, shell.authIdentity) }
         .onChange(of: focus) { old, _ in if old != nil { commit() } }
-        .alert("Change the auth server?", isPresented: Binding(get: { pending != nil }, set: { if !$0 { pending = nil } }), presenting: pending) { next in
-            Button("Change and sign out", role: .destructive) { save(next[0], next[1]) }
-            Button("Cancel", role: .cancel) { (issuer, identity) = (shell.authIssuer, shell.authIdentity) }
+        .alert(tr("Change the auth server?"), isPresented: Binding(get: { pending != nil }, set: { if !$0 { pending = nil } }), presenting: pending) { next in
+            Button(tr("Change and sign out"), role: .destructive) { save(next[0], next[1]) }
+            Button(tr("Cancel"), role: .cancel) { (issuer, identity) = (shell.authIssuer, shell.authIdentity) }
         } message: { _ in
-            Text("You will be signed out of your Gryt account. Your servers and your twenty-four words stay exactly as they are.")
+            Text(tr("You will be signed out of your Gryt account. Your servers and your twenty-four words stay exactly as they are."))
         }
     }
 
@@ -79,7 +80,7 @@ struct AuthServerScreen: View {
         focus = nil
         if (next, nextIdentity) == (shell.authIssuer, shell.authIdentity) {
             (issuer, identity) = (next, nextIdentity)
-            return shell.show(next.isEmpty ? "Already using Gryt’s own" : "Already using these")
+            return shell.show(next.isEmpty ? tr("Already using Gryt’s own") : tr("Already using these"))
         }
         (issuer, identity) = (next, nextIdentity)
         commit()

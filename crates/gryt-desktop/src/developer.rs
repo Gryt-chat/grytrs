@@ -354,7 +354,7 @@ pub fn page(cx: &mut Context<Client>) -> AnyElement {
         .child(
             muted(ds::QUERY_LEAD)
                 .child(div().font_family(t::font_mono()).child(ds::QUERY_FAKE))
-                .child(div().flex().flex_wrap().child(div().font_family(t::font_mono()).child("?fakedms")).child(ds::QUERY_DMS_TAIL)),
+                .child(div().flex().flex_wrap().child(div().font_family(t::font_mono()).child("?fakedms")).child(div().max_w_full().child(ds::QUERY_DMS_TAIL))),
         )
         .into_any_element()
 }

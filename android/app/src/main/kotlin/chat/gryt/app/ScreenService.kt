@@ -16,6 +16,7 @@ import android.os.Handler
 import android.os.Looper
 import android.view.Surface
 import chat.gryt.core.GrytSession
+import chat.gryt.core.tr
 import kotlin.math.min
 
 internal fun screenSize(width: Int, height: Int): Pair<Int, Int> {
@@ -35,7 +36,7 @@ class ScreenService : Service() {
         private var current: Request? = null
 
         fun start(context: Context, owner: ServerConnection, session: GrytSession, consent: Intent, failed: (String) -> Unit) {
-            if (current != null) return failed("A screen share is already active.")
+            if (current != null) return failed(tr("A screen share is already active."))
             val request = Request(owner, session, failed)
             current = request
             owner.sharing = true
@@ -43,7 +44,7 @@ class ScreenService : Service() {
                 context.startForegroundService(Intent(context, ScreenService::class.java).putExtra("request", request.id).putExtra("consent", consent))
             } catch (_: Exception) {
                 stop(owner)
-                failed("Couldn't start screen sharing.")
+                failed(tr("Couldn't start screen sharing."))
             }
         }
 
@@ -86,12 +87,12 @@ class ScreenService : Service() {
         try {
             val channel = "screen-share"
             getSystemService(NotificationManager::class.java).createNotificationChannel(
-                NotificationChannel(channel, "Screen sharing", NotificationManager.IMPORTANCE_LOW)
+                NotificationChannel(channel, tr("Screen sharing"), NotificationManager.IMPORTANCE_LOW)
             )
             val end = PendingIntent.getService(this, 0, Intent(this, ScreenService::class.java).setAction("stop"), PendingIntent.FLAG_IMMUTABLE)
             startForeground(4812, Notification.Builder(this, channel).setSmallIcon(R.drawable.ic_call)
-                .setContentTitle("Gryt is sharing your screen").setOngoing(true)
-                .addAction(Notification.Action.Builder(null, "Stop sharing", end).build()).build())
+                .setContentTitle(tr("Gryt is sharing your screen")).setOngoing(true)
+                .addAction(Notification.Action.Builder(null, tr("Stop sharing"), end).build()).build())
             val consent = requireNotNull(intent.getParcelableExtra<Intent>("consent"))
             val capture = requireNotNull(getSystemService(MediaProjectionManager::class.java).getMediaProjection(Activity.RESULT_OK, consent))
             projection = capture
@@ -164,7 +165,7 @@ class ScreenService : Service() {
     private fun fail(request: Request) {
         if (current !== request) return
         stop(request.owner)
-        request.failed("Couldn't share the screen. Check your call and screen capture permissions.")
+        request.failed(tr("Couldn't share the screen. Check your call and screen capture permissions."))
     }
 
     private fun release() {

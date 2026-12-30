@@ -1,3 +1,4 @@
+use crate::lang::{Msg, msg, tr};
 use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
@@ -84,8 +85,8 @@ pub fn forget_scope(pins: &mut Pins, scope: &str) {
 }
 
 pub const KEY_CONFLICT: &str = "Another member here has proved this key as theirs.";
-pub const SAME_TIME: &str = "Another member here proved this same key at the same time, so it's used for neither.";
-pub const SEEN_FIRST: &str = "Another member here proved this key first, so it stays theirs.";
+pub const SAME_TIME: Msg = msg("Another member here proved this same key at the same time, so it's used for neither.");
+pub const SEEN_FIRST: Msg = msg("Another member here proved this key first, so it stays theirs.");
 
 #[derive(Clone, Copy)]
 pub enum Field {
@@ -117,7 +118,7 @@ pub fn proven_for_another(pins: &Pins, scope: &str, member: &str, field: Field, 
 
 fn legacy_refusal(pins: &Pins, scope: &str, member: &str, field: Field, presented: &str) -> Option<String> {
     if get(pins, scope, member).is_some_and(|p| field.held(p).1) {
-        return Some("This member proved this key before, and this binding doesn't.".into());
+        return Some(tr("This member proved this key before, and this binding doesn't.").into());
     }
     proven_for_another(pins, scope, member, field, presented).map(|_| KEY_CONFLICT.into())
 }

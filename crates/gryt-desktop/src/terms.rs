@@ -1,3 +1,4 @@
+use gryt_core::lang::tr;
 use crate::{theme as t, ui, Client, Shared};
 use gpui::{div, prelude::*, px, AnyElement, Context};
 use crate::ui::Release;
@@ -57,9 +58,9 @@ pub fn prompt(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
         .max_w_full()
         .p(px(20.0))
         .rounded(px(t::radius_surface()))
-        .map(crate::ui::glass)
+        .map(crate::ui::dialog)
         .text_color(rgb(t::TEXT))
-        .child(div().text_size(px(t::TEXT_LG)).font_family(t::font_body_semibold()).font_weight(gpui::FontWeight::SEMIBOLD).child(tm::TITLE))
+        .child(div().text_size(px(t::TEXT_LG)).font_family(t::font_body_semibold()).font_weight(gpui::FontWeight::SEMIBOLD).child(tr(tm::TITLE)))
         .child(
             div()
                 .text_size(px(t::TEXT_SM))
@@ -70,12 +71,12 @@ pub fn prompt(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
                         .flex()
                         .flex_wrap()
                         .child(before)
-                        .child(link("terms-link", tm::TERMS_LINK, tm::TERMS_URL, cx))
+                        .child(link("terms-link", tr(tm::TERMS_LINK), tm::TERMS_URL, cx))
                         .child(between)
-                        .child(link("guidelines-link", tm::GUIDELINES_LINK, tm::GUIDELINES_URL, cx))
+                        .child(link("guidelines-link", tr(tm::GUIDELINES_LINK), tm::GUIDELINES_URL, cx))
                         .child(after),
                 )
-                .child(div().mt_2().child(tm::ABUSE)),
+                .child(div().mt_2().child(tr(tm::ABUSE))),
         )
         .child(
             div()
@@ -83,13 +84,13 @@ pub fn prompt(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
                 .flex_wrap()
                 .justify_end()
                 .gap_3()
-                .child(ui::button("terms-no", ui::Tone::Neutral, ui::Size::Small).child(tm::NOT_NOW).on_release(
+                .child(ui::button("terms-no", ui::Tone::Neutral, ui::Size::Small).child(tr(tm::NOT_NOW)).on_release(
                     cx.listener(|this, _, _, cx| {
                         this.shared.lock().expect("ui state").terms_queued = None;
                         cx.notify();
                     }),
                 ))
-                .child(ui::button("terms-yes", ui::Tone::Primary, ui::Size::Small).child(tm::AGREE).on_release(
+                .child(ui::button("terms-yes", ui::Tone::Primary, ui::Size::Small).child(tr(tm::AGREE)).on_release(
                     cx.listener(|this, _, window, cx| {
                         this.agree_to_terms(window, cx);
                         cx.notify();

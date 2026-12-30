@@ -655,7 +655,7 @@ fn failed_picture(id: impl Into<gpui::ElementId>, url: &str, (w, h): (f32, f32),
     div()
         .id(id)
         .role(gpui::Role::Button)
-        .aria_label("Image didn\u{2019}t load. Try again")
+        .aria_label(tr("Image didn\u{2019}t load. Try again"))
         .flex()
         .flex_none()
         .flex_col()
@@ -671,8 +671,8 @@ fn failed_picture(id: impl Into<gpui::ElementId>, url: &str, (w, h): (f32, f32),
         .cursor_pointer()
         .hover(|d| d.bg(rgb(t::NEUTRAL_3)))
         .child(icons::icon(icons::IMAGE_FILL, 20.0, t::NEUTRAL_9))
-        .child(div().text_size(px(t::TEXT_XS)).text_color(rgb(t::MUTED)).child("Image didn\u{2019}t load"))
-        .child(div().text_size(px(t::TEXT_XS)).text_color(rgb(t::ACCENT_11)).child("Try again"))
+        .child(div().text_size(px(t::TEXT_XS)).text_color(rgb(t::MUTED)).child(tr("Image didn\u{2019}t load")))
+        .child(div().text_size(px(t::TEXT_XS)).text_color(rgb(t::ACCENT_11)).child(tr("Try again")))
         .on_release(cx.listener(move |_, _, _, cx| {
             images::cache().retry(&url);
             cx.notify();
@@ -705,7 +705,7 @@ fn grid_tile(
     let menu_message = message.to_string();
     let ready = !file.processing;
     if let Some(url) = url.as_deref().filter(|u| ready && more == 0 && images::cache().gave_up(u)) {
-        return failed_picture(("tile", (ix * 16 + a) as u64), url, (SQUARE, SQUARE), menu_message, menu_file, cx);
+        return failed_picture(("tile", (ix * 16 + a) as u64), url, (square(), square()), menu_message, menu_file, cx);
     }
     div()
         .id(("tile", (ix * 16 + a) as u64))
@@ -714,7 +714,7 @@ fn grid_tile(
         .flex_none()
         .items_center()
         .justify_center()
-        .size(px(SQUARE))
+        .size(px(square()))
         .overflow_hidden()
         .rounded(px(t::radius_md()))
         .bg(rgb(t::NEUTRAL_3))
@@ -842,8 +842,21 @@ pub fn large(view: &Shared) -> bool {
     view.window_width() >= 1500
 }
 
+// A card's width, or what's left beside the faces in a chat too narrow for it.
+pub(crate) fn room(wide: f32) -> f32 {
+    column().map_or(wide, |b| wide.min((f32::from(b.size.width) - 112.0).max(160.0)))
+}
+
+fn column() -> Option<gpui::Bounds<gpui::Pixels>> {
+    crate::probe::bounds(if crate::text_select::current_panel() == crate::text_select::Panel::Thread { "thread-slot" } else { MESSAGES_PROBE })
+}
+
 fn image_cap(view: &Shared) -> f32 {
-    if large(view) { 620.0 } else { 480.0 }
+    room(if large(view) { 620.0 } else { 480.0 })
+}
+
+fn square() -> f32 {
+    ((room(2.0 * SQUARE + GRID_GAP) - GRID_GAP) / 2.0).floor()
 }
 
 fn single_image(
@@ -859,7 +872,7 @@ fn single_image(
     let url = view.file_url(&file.file_id, false);
     let picture = url.as_deref().filter(|_| !file.processing).and_then(|url| images::cache().get(url));
     let Some(image) = picture else {
-        let (w, h) = size.unwrap_or((320.0, 240.0));
+        let (w, h) = size.unwrap_or_else(|| (room(320.0), room(320.0) * 0.75));
         if let Some(url) = url.as_deref().filter(|u| !file.processing && images::cache().gave_up(u)) {
             return failed_picture(("single-failed", ix as u64), url, (w.max(120.0), h.max(96.0)), message.to_string(), file.file_id.clone(), cx);
         }
@@ -879,6 +892,8 @@ fn single_image(
     div()
         .id(("single", ix as u64))
         .relative()
+        // No wider than the picture, or a click beside it opens it too.
+        .max_w(px(size.map_or(cap, |(w, _)| w)))
         .cursor_pointer()
         .child(crate::probe::probe(format!("thumb:{}", file.file_id)))
         .children(images::revealing(url.as_deref(), Some(image), &file.palette, size.map(|(w, h)| (w as u32, h as u32)), |i| match size {
@@ -954,12 +969,14 @@ pub(crate) fn attachment_elements(
         _ => {
             let shown = pictures.len().min(SHOWN);
             let hidden = pictures.len() - shown;
+            // As wide as the squares in a line, so they end where the message does.
+            let across = (room(f32::MAX) / (square() + GRID_GAP)).floor().max(2.0) * (square() + GRID_GAP) - GRID_GAP;
             out.push(
                 div()
                     .flex()
                     .flex_wrap()
                     .gap(px(GRID_GAP))
-                    .max_w(px(shown as f32 * SQUARE + (shown as f32 - 1.0) * GRID_GAP))
+                    .max_w(px(shown as f32 * (square() + GRID_GAP) - GRID_GAP).min(px(across)))
                     .children(pictures.iter().take(shown).enumerate().map(|(a, f)| {
                         let more = if a + 1 == shown { hidden } else { 0 };
                         grid_tile(ix, a, f, more, &gallery, message, view, cx)
@@ -994,9 +1011,9 @@ fn deleted(f: &gryt_core::protocol::Attachment) -> AnyElement {
             .flex_col()
             .justify_center()
             .gap(px(6.0))
-            .size(px(SQUARE))
+            .size(px(square()))
             .child(icons::icon(icons::IMAGE_FILL, 20.0, t::NEUTRAL_9))
-            .child(div().text_size(px(t::TEXT_XS)).text_color(rgb(t::MUTED)).child("Image deleted"))
+            .child(div().text_size(px(t::TEXT_XS)).text_color(rgb(t::MUTED)).child(tr("Image deleted")))
             .into_any_element();
     }
     shell
@@ -1012,7 +1029,7 @@ fn deleted(f: &gryt_core::protocol::Attachment) -> AnyElement {
                 .text_size(px(13.0))
                 .text_color(rgb(t::MUTED))
                 .children(name.map(|n| div().truncate().line_through().child(n.to_string())))
-                .child(if name.is_some() { "\u{a0}\u{b7} Deleted" } else { "File deleted" }),
+                .child(if name.is_some() { tr("\u{a0}\u{b7} Deleted") } else { tr("File deleted") }),
         )
         .into_any_element()
 }
@@ -1041,7 +1058,7 @@ fn reply_preview(
     max: usize,
 ) -> String {
     let Some(q) = quoted else {
-        return "Original message".to_string();
+        return tr("Original message").to_string();
     };
     let name = |id: &str, host: Option<&str>| {
         host.is_none()
@@ -1063,7 +1080,7 @@ fn reply_preview(
         .filter_map(|f| f.original_name.clone())
         .collect();
     if names.is_empty() {
-        "Attachment".to_string()
+        tr("Attachment").to_string()
     } else {
         names.join(", ")
     }
@@ -1130,6 +1147,23 @@ fn action(
         .into_any_element()
 }
 
+fn round(id: &'static str, label: &'static str, glyph: &'static str, colour: u32, on_click: impl Fn(&mut Client, &mut Window, &mut Context<Client>) + 'static, cx: &mut Context<Client>) -> AnyElement {
+    round_face(crate::fade::fill(div().id(id).role(gpui::Role::Button).aria_label(label), rgb(t::NEUTRAL_4), rgb(t::NEUTRAL_6)))
+        .size(px(40.0))
+        .justify_center()
+        .cursor_pointer()
+        .child(icons::icon(glyph, 18.0, colour))
+        .on_release(cx.listener(move |this, _, window, cx| {
+            on_click(this, window, cx);
+            cx.notify();
+        }))
+        .into_any_element()
+}
+
+fn round_face<E: gpui::Styled>(e: E) -> E {
+    e.flex().flex_none().items_center().rounded_full()
+}
+
 fn thread_button(m: &Message, view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
     let count = view.thread_summaries.reply_count(&m.message_id).filter(|&n| n > 0)?;
     let id = m.message_id.clone();
@@ -1168,7 +1202,7 @@ fn failed_line(m: &Message) -> gpui::Div {
         .mt(px(2.0))
         .text_size(px(t::TEXT_XS))
         .text_color(rgb(t::DANGER_12))
-        .child(m.failure.clone().unwrap_or_else(|| gryt_core::chat_view::FAILED_LINE.into()))
+        .child(m.failure.clone().unwrap_or_else(|| tr(gryt_core::chat_view::FAILED_LINE).into()))
 }
 
 fn reaction_pills(m: &Message, view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
@@ -1337,7 +1371,7 @@ impl gpui::Render for ReactionCard {
                             .child(crate::ui::avatar_for(name, worn.as_deref(), picture.clone(), 20.0).flex_none().text_size(px(9.0)))
                             .child(div().min_w(px(0.0)).overflow_hidden().text_ellipsis().whitespace_nowrap().text_size(px(t::TEXT_SM)).text_color(rgb(t::TEXT)).child(name.clone()))
                     }))
-                    .when(more > 0, |d| d.child(div().text_size(px(t::TEXT_XS)).text_color(rgb(t::MUTED)).child(format!("and {more} more")))),
+                    .when(more > 0, |d| d.child(div().text_size(px(t::TEXT_XS)).text_color(rgb(t::MUTED)).child(trf!("and {more} more", more)))),
             )
     }
 }
@@ -1362,7 +1396,8 @@ fn reaction_face_on(src: &str, size: f32, base: &str, cx: &mut gpui::App) -> Opt
 }
 
 pub(crate) fn loading_emoji(size: f32) -> AnyElement {
-    div().flex_none().size(px(size)).into_any_element()
+    // A wash, not a solid neutral: themes recolour NEUTRAL_4, and the picker filled with brown dots.
+    div().flex_none().size(px(size)).rounded_full().bg(rgba(t::NEUTRAL_A4)).into_any_element()
 }
 
 pub(crate) fn missing_emoji(name: &str, size: f32, cx: &mut gpui::App) -> AnyElement {
@@ -1473,8 +1508,14 @@ pub fn picker_triggers(id: &str) -> Vec<String> {
     ["react-add:", "msg-bar:", "react-add:thread-", "msg-bar:thread-"].iter().map(|at| format!("{at}{id}")).collect()
 }
 
+pub fn picker_sheet(view: &Shared, search: &gpui::Entity<crate::composer::Composer>, scroll: &gpui::ScrollHandle, cx: &mut Context<Client>) -> Option<AnyElement> {
+    let id = view.picking_for.clone().filter(|_| view.tiny())?;
+    crate::confirm_dialog::escape_closes(cx, |c, _, _| c.shared.lock().expect("ui state").picking_for = None);
+    Some(crate::ui::scrim("emoji-sheet").child(picker(&id, view, search, scroll, cx)).into_any_element())
+}
+
 pub fn picker_overlay(view: &Shared, search: &gpui::Entity<crate::composer::Composer>, scroll: &gpui::ScrollHandle, cx: &mut Context<Client>) -> Option<AnyElement> {
-    let id = view.picking_for.clone()?;
+    let id = view.picking_for.clone().filter(|_| !view.tiny())?;
     if id == CARD_EMOJI {
         let anchor = crate::probe::bounds(CARD_EMOJI)?;
         return Some(
@@ -1565,11 +1606,13 @@ fn picker(
         all
     };
     let count: usize = sections.iter().map(|s| s.2.len()).sum();
+    // As many as fit beside the rail.
+    let per_row = if view.tiny() { ((view.window_width() as f32 - 68.0) / 44.0).clamp(4.0, 8.0) as usize } else { 8 };
     let mut starts = Vec::with_capacity(sections.len());
     let mut at = 0;
     for s in &sections {
         starts.push(at);
-        at += 1 + s.2.len().div_ceil(8);
+        at += 1 + s.2.len().div_ceil(per_row);
     }
     let grid_top = scroll.bounds().top();
     let active = starts
@@ -1593,7 +1636,7 @@ fn picker(
         .h(px(520.0))
         .overflow_hidden()
         .rounded(px(t::radius_popup()))
-        .map(crate::ui::glass)
+        .map(crate::ui::dialog)
         .text_color(rgb(t::TEXT))
         .child(
             div()
@@ -1679,7 +1722,7 @@ fn picker(
                                         .child(crate::ui::lift(label.to_uppercase()))
                                         .into_any_element(),
                                 );
-                                for chunk in items.chunks(8) {
+                                for chunk in items.chunks(per_row) {
                                     let (first, cells, id, client) = (cell, chunk.to_vec(), id.clone(), cx.entity().downgrade());
                                     cell += chunk.len();
                                     let row = crate::lazy::lazy(gpui::size(px(352.0), px(44.0)), move |_, cx| {
@@ -1821,7 +1864,7 @@ pub(crate) fn poll_card(
                 .mt(px(-6.0))
                 .text_size(px(13.0))
                 .text_color(rgb(t::NEUTRAL_11))
-                .child(if poll.multi { "Pick one or more" } else { "Pick one" }),
+                .child(if poll.multi { tr("Pick one or more") } else { tr("Pick one") }),
         );
     }
 
@@ -1943,7 +1986,7 @@ pub(crate) fn poll_card(
         if poll.voter_count == 1 { "" } else { "s" }
     );
     let mut line = if ended {
-        format!("Final results \u{b7} {votes}")
+        trf!("Final results \u{b7} {votes}", votes)
     } else {
         match polls::ends_in_text(poll.ends_at.as_deref(), now) {
             Some(ends) => format!("{votes} \u{b7} {ends}"),
@@ -1951,7 +1994,7 @@ pub(crate) fn poll_card(
         }
     };
     if poll.anonymous {
-        line.push_str(" \u{b7} anonymous");
+        line.push_str(tr(" \u{b7} anonymous"));
     }
 
     let mut foot = div()
@@ -1971,7 +2014,7 @@ pub(crate) fn poll_card(
                 .text_color(rgb(t::ACCENT_11))
                 .cursor_pointer()
                 .hover(|d| d.underline())
-                .child("Take back vote")
+                .child(tr("Take back vote"))
                 .on_release(
                     cx.listener(move |this, _, _, cx| {
                         this.vote(&conversation, &message, Vec::new());
@@ -2303,14 +2346,18 @@ fn embed(
     if crate::webview::not_found(&key) {
         return None;
     }
+    let mut width = crate::embeds::max_width(large(view));
     let card = match provider {
         Some(provider) if live && !own && !crate::embeds::asked(view, url, &provider) => crate::embeds::consent(n, url, &provider, large(view), cx),
-        Some(provider) if player => crate::embeds::player(n, &key, url, &provider, own, tail, view, cx),
+        Some(provider) if player => {
+            width = crate::embeds::player_width(&key, url, large(view)).map_or(width, |w| w.min(width));
+            crate::embeds::player(n, &key, url, &provider, own, tail, view, cx)
+        }
         _ if kind != Embed::Image => link_card(ix, n, url, own, tail, view, cx)?,
         Some(provider) if !own && !crate::embeds::asked(view, url, &provider) => crate::embeds::consent(n, url, &provider, large(view), cx),
         _ => crate::embeds::image(n, url, large(view), cx),
     };
-    Some(div().relative().max_w(px(crate::embeds::max_width(large(view)))).group(crate::embeds::EMBED_GROUP).child(card).child(crate::embeds::dismiss(n, &m.message_id, url, cx)).into_any_element())
+    Some(div().relative().max_w(px(width)).group(crate::embeds::EMBED_GROUP).child(card).child(crate::embeds::dismiss(n, &m.message_id, url, cx)).into_any_element())
 }
 
 fn link_card(
@@ -2573,7 +2620,7 @@ fn card_skeleton(url: &str, view: &Shared) -> AnyElement {
 
 const MENU_ITEM_ICON: f32 = 14.0;
 
-fn menu_item(
+pub(crate) fn menu_item(
     id: &'static str,
     glyph: &'static str,
     label: String,
@@ -2606,7 +2653,7 @@ fn menu_item(
         .into_any_element()
 }
 
-fn menu_rule() -> AnyElement {
+pub(crate) fn menu_rule() -> AnyElement {
     div()
         .my_1()
         .h(px(1.0))
@@ -2624,12 +2671,12 @@ fn file_items(view: &Shared, file: &str, picture: bool, cx: &mut Context<Client>
         items.push(menu_item(
             "menu-copy-image",
             icons::IMAGE_FILL,
-            "Copy Image".into(),
+            tr("Copy Image").into(),
             t::TEXT,
             move |this, _, cx| {
                 let why = match images::cache().get(&from) {
-                    None => "The image hasn\u{2019}t loaded yet.",
-                    Some(image) if crate::picture_copy::copy(&image, cx).is_none() => "Couldn\u{2019}t copy the image.",
+                    None => tr("The image hasn\u{2019}t loaded yet."),
+                    Some(image) if crate::picture_copy::copy(&image, cx).is_none() => tr("Couldn\u{2019}t copy the image."),
                     Some(_) => return,
                 };
                 crate::toasts::push(&mut this.shared.lock().expect("ui state"), crate::toasts::line("copy-image", why, crate::toasts::Tone::Bad, crate::now_ms()));
@@ -2638,19 +2685,19 @@ fn file_items(view: &Shared, file: &str, picture: bool, cx: &mut Context<Client>
         ));
     }
     let (save, name) = (file.to_string(), crate::sealed_files::name_of(view, file));
-    items.push(menu_item("menu-save", icons::DOWNLOAD_SIMPLE_FILL, "Save As".into(), t::TEXT, move |this, _, cx| crate::sealed_files::save_as(this, &save, &name, cx), cx));
+    items.push(menu_item("menu-save", icons::DOWNLOAD_SIMPLE_FILL, tr("Save As").into(), t::TEXT, move |this, _, cx| crate::sealed_files::save_as(this, &save, &name, cx), cx));
     if !local && !url.starts_with(crate::sealed_files::PREFIX) {
         let copy = url.clone();
         items.push(menu_item(
             "menu-copy-link",
             icons::COPY_FILL,
-            "Copy Link".into(),
+            tr("Copy Link").into(),
             t::TEXT,
             move |_, _, cx| cx.write_to_clipboard(gpui::ClipboardItem::new_string(copy.clone())),
             cx,
         ));
         items.push(menu_rule());
-        items.push(menu_item("menu-open", icons::ARROW_SQUARE_OUT_FILL, "Open in Browser".into(), t::TEXT, move |_, _, cx| cx.open_url(&url), cx));
+        items.push(menu_item("menu-open", icons::ARROW_SQUARE_OUT_FILL, tr("Open in Browser").into(), t::TEXT, move |_, _, cx| cx.open_url(&url), cx));
     }
     items
 }
@@ -2661,7 +2708,7 @@ fn report_item(view: &Shared, m: &crate::Message, cx: &mut Context<Client>) -> O
     // The server has no copy of an MLS row, so it takes the reporter's, and only when server:info says so.
     let reportable = !mls_row || (view.mls_reports && !mine && !m.waiting && !m.failed);
     let id = m.message_id.clone();
-    (reportable && view.may_here("report_messages")).then(|| menu_item("menu-report", icons::FLAG_FILL, "Report".into(), t::TEXT, move |this, _, _| this.report_message(&id), cx))
+    (reportable && view.may_here("report_messages")).then(|| menu_item("menu-report", icons::FLAG_FILL, tr("Report").into(), t::TEXT, move |this, _, _| this.report_message(&id), cx))
 }
 
 pub fn lightbox_menu(view: &Shared, file: &str, picture: bool, at: gpui::Point<gpui::Pixels>, cx: &mut Context<Client>) -> AnyElement {
@@ -2717,7 +2764,7 @@ pub fn context_menu(view: &Shared, search: &gpui::Entity<crate::composer::Compos
 
     if menu.go_to {
         let go = id.clone();
-        items.push(menu_item("menu-go-to", icons::ARROW_RIGHT_BOLD, gryt_core::storage::GO_TO.into(), t::TEXT, move |this, _, _| this.jump_to_message(&go), cx));
+        items.push(menu_item("menu-go-to", icons::ARROW_RIGHT_BOLD, tr(gryt_core::storage::GO_TO).into(), t::TEXT, move |this, _, _| this.jump_to_message(&go), cx));
         items.push(menu_rule());
     }
     if let Some(file) = menu.file.as_deref() {
@@ -2732,7 +2779,7 @@ pub fn context_menu(view: &Shared, search: &gpui::Entity<crate::composer::Compos
         items.push(menu_item(
             "menu-copy-selection",
             icons::COPY_FILL,
-            "Copy".into(),
+            tr("Copy").into(),
             t::TEXT,
             move |_, _, cx| cx.write_to_clipboard(gpui::ClipboardItem::new_string(selected.clone())),
             cx,
@@ -2742,7 +2789,7 @@ pub fn context_menu(view: &Shared, search: &gpui::Entity<crate::composer::Compos
         items.push(menu_item(
             "menu-copy",
             icons::COPY_FILL,
-            "Copy Message".into(),
+            tr("Copy Message").into(),
             t::TEXT,
             move |_, _, cx| cx.write_to_clipboard(gpui::ClipboardItem::new_string(body.clone())),
             cx,
@@ -2752,7 +2799,7 @@ pub fn context_menu(view: &Shared, search: &gpui::Entity<crate::composer::Compos
     items.push(menu_item(
         "menu-reply",
         icons::ARROW_BEND_UP_LEFT_FILL,
-        "Reply".into(),
+        tr("Reply").into(),
         t::TEXT,
         move |this, window, cx| this.reply_from(chain, &reply_id, window, cx),
         cx,
@@ -2772,7 +2819,7 @@ pub fn context_menu(view: &Shared, search: &gpui::Entity<crate::composer::Compos
         items.push(menu_item(
             "menu-pin",
             if pinned { icons::PUSH_PIN_SLASH_FILL } else { icons::PUSH_PIN_FILL },
-            if pinned { "Unpin Message".into() } else { "Pin Message".into() },
+            if pinned { tr("Unpin Message").into() } else { tr("Pin Message").into() },
             t::TEXT,
             move |this, _, _| this.pin(&pin_id, !pinned),
             cx,
@@ -2782,7 +2829,7 @@ pub fn context_menu(view: &Shared, search: &gpui::Entity<crate::composer::Compos
         items.push(menu_item(
             "menu-edit",
             icons::PENCIL_SIMPLE_FILL,
-            "Edit Message".into(),
+            tr("Edit Message").into(),
             t::TEXT,
             move |this, window, cx| this.start_edit(&edit_id, window, cx),
             cx,
@@ -2793,7 +2840,7 @@ pub fn context_menu(view: &Shared, search: &gpui::Entity<crate::composer::Compos
         items.push(menu_item(
             "menu-delete",
             icons::TRASH_SIMPLE_FILL,
-            "Delete Message".into(),
+            tr("Delete Message").into(),
             t::DANGER_11,
             move |this, _, _| this.request_delete(&delete_id),
             cx,
@@ -2937,9 +2984,9 @@ fn fold_toggle(ix: usize, hidden: usize, open: bool, cx: &mut Context<Client>) -
         .font_weight(gpui::FontWeight::MEDIUM)
         .text_color(rgb(t::NEUTRAL_11))
         .map(|d| if open {
-            d.child("Show less")
+            d.child(tr("Show less"))
         } else {
-            d.child("Show")
+            d.child(tr("Show"))
                 .child(div().text_color(rgb(t::NEUTRAL_12)).child(hidden.to_string()))
                 .child(if hidden == 1 { "more line" } else { "more lines" })
         })
@@ -2960,7 +3007,7 @@ fn fold_toggle(ix: usize, hidden: usize, open: bool, cx: &mut Context<Client>) -
 pub fn name_tag(tag: &str, em: f32) -> AnyElement {
     div()
         .id("name-tag")
-        .tooltip(crate::ui::tip(gryt_core::name_tags::TAG_TIP))
+        .tooltip(crate::ui::tip(tr(gryt_core::name_tags::TAG_TIP)))
         .flex_none()
         .font_family(t::font_ui_mono())
         .text_size(px(em * 0.85))
@@ -2976,8 +3023,8 @@ pub fn bot_tag(id: impl Into<gpui::ElementId>, ink: gpui::Rgba, small: bool) -> 
     let (y, x) = if small { (0.13, 0.3) } else { (0.16, 0.36) };
     div()
         .id(id)
-        .aria_label("This account is a bot")
-        .tooltip(crate::ui::tip("A bot. Its permissions were granted by a server admin."))
+        .aria_label(tr("This account is a bot"))
+        .tooltip(crate::ui::tip(tr("A bot. Its permissions were granted by a server admin.")))
         .flex()
         .flex_none()
         .items_center()
@@ -2992,7 +3039,7 @@ pub fn bot_tag(id: impl Into<gpui::ElementId>, ink: gpui::Rgba, small: bool) -> 
         .font_family(t::font_body_bold())
         .font_weight(gpui::FontWeight::BOLD)
         .text_color(ink)
-        .child("BOT")
+        .child(tr("BOT"))
         .into_any_element()
 }
 
@@ -3009,7 +3056,7 @@ fn webhook_tag() -> AnyElement {
         .font_family(t::font_body_semibold())
         .font_weight(gpui::FontWeight::SEMIBOLD)
         .text_color(rgb(t::ON_ACCENT))
-        .child("BOT")
+        .child(tr("BOT"))
         .into_any_element()
 }
 
@@ -3018,7 +3065,7 @@ fn loading_older_line() -> AnyElement {
         .flex()
         .justify_center()
         .py_2()
-        .child(div().text_size(px(t::TEXT_XS)).text_color(rgb(t::MUTED)).child("Loading older messages..."))
+        .child(div().text_size(px(t::TEXT_XS)).text_color(rgb(t::MUTED)).child(tr("Loading older messages...")))
         .into_any_element()
 }
 
@@ -3052,7 +3099,7 @@ pub fn row(
     if !after_marker {
         return row;
     }
-    div().flex().flex_col().w_full().child(labelled_divider("New", t::DANGER_8, t::DANGER)).child(row).into_any_element()
+    div().flex().flex_col().w_full().child(labelled_divider(tr("New"), t::DANGER_8, t::DANGER)).child(row).into_any_element()
 }
 
 pub fn row_of(
@@ -3091,9 +3138,9 @@ pub fn row_of(
         (Some(at), Some(before), Some(this)) => before < at && this >= at,
         _ => false,
     };
-    let encrypted = encrypted_here.then(|| note_divider(icons::SHIELD_CHECK_FILL, gryt_core::chat_view::ENCRYPTED_FROM));
+    let encrypted = encrypted_here.then(|| note_divider(icons::SHIELD_CHECK_FILL, tr(gryt_core::chat_view::ENCRYPTED_FROM)));
     let discord_ends = prev.is_some_and(|p| p.imported_from.is_some()) && m.imported_from.is_none();
-    let ends = discord_ends.then(|| note_divider(icons::ARCHIVE_FILL, gryt_core::chat_view::DISCORD_ENDS));
+    let ends = discord_ends.then(|| note_divider(icons::ARCHIVE_FILL, tr(gryt_core::chat_view::DISCORD_ENDS)));
     let row = row_inner(messages, ix, m, view, actions, cx);
     match (divider, encrypted, ends) {
         (None, None, None) => row,
@@ -3104,8 +3151,8 @@ pub fn row_of(
 fn unencrypted_dot(ix: usize, align_right: bool) -> AnyElement {
     div()
         .id(("not-encrypted", ix as u64))
-        .aria_label("Not encrypted")
-        .tooltip(crate::ui::tip(gryt_core::chat_view::NOT_ENCRYPTED_TIP))
+        .aria_label(tr("Not encrypted"))
+        .tooltip(crate::ui::tip(tr(gryt_core::chat_view::NOT_ENCRYPTED_TIP)))
         .absolute()
         .top_0()
         .bottom_0()
@@ -3279,9 +3326,14 @@ pub(super) enum BarAt {
 fn hover_bar(ix: usize, id: &str, held: bool, toolbar: gpui::Div, at: BarAt) -> AnyElement {
     let shown = bar_shown(id, held);
     let id = row_key(id);
-    let width = |name: String| crate::probe::bounds(&name).map(|b| f32::from(b.size.width));
-    let bar = width(format!("msg-bar:{id}")).unwrap_or(330.0);
-    let from_left = matches!(at, BarAt::Left) && width(format!("msg-box:{id}")).is_none_or(|w| w < bar);
+    let bar = crate::probe::bounds(&format!("msg-bar:{id}")).map_or(330.0, |b| f32::from(b.size.width));
+    let over = crate::probe::bounds(&format!("msg-box:{id}"));
+    let from_left = matches!(at, BarAt::Left) && over.is_none_or(|b| f32::from(b.size.width) < bar);
+    // In a narrow chat it's moved back in from the edge it would run past.
+    let past = over.zip(column()).map_or(0.0, |(b, c)| {
+        let past = if from_left { f32::from(b.left() - c.right()) + bar } else { f32::from(c.left() - b.right()) + bar };
+        (past + 8.0).max(0.0)
+    });
     let bar_id = id.clone();
     div()
         .id(("msg-bar", ix))
@@ -3290,8 +3342,8 @@ fn hover_bar(ix: usize, id: &str, held: bool, toolbar: gpui::Div, at: BarAt) -> 
         .absolute()
         .map(|d| match at {
             BarAt::Over => d.top(px(-22.0 - 4.0 * shown)).right(px(12.0)),
-            _ if from_left => d.bottom(gpui::relative(1.0)).pb(px(4.0 * shown)).left_0(),
-            _ => d.bottom(gpui::relative(1.0)).pb(px(4.0 * shown)).right_0(),
+            _ if from_left => d.bottom(gpui::relative(1.0)).pb(px(4.0 * shown)).left(px(-past)),
+            _ => d.bottom(gpui::relative(1.0)).pb(px(4.0 * shown)).right(px(-past)),
         })
         .opacity(shown.clamp(0.0, 1.0))
         .when(shown <= 0.0, |d| d.invisible())
@@ -3316,7 +3368,7 @@ fn origin_tags(ix: usize, m: &Message) -> Vec<AnyElement> {
     let discord = m.imported_from.is_some().then(|| {
         div()
             .id(("discord-tag", ix))
-            .tooltip(crate::ui::tip(gryt_core::chat_view::DISCORD_TAG_TIP))
+            .tooltip(crate::ui::tip(tr(gryt_core::chat_view::DISCORD_TAG_TIP)))
             .px(px(6.0))
             .rounded_full()
             .border_1()
@@ -3331,10 +3383,10 @@ fn origin_tags(ix: usize, m: &Message) -> Vec<AnyElement> {
     let shared = m.shared_by.as_ref().map(|by| {
         div()
             .id(("shared-by", ix))
-            .tooltip(crate::ui::tip(format!("From {by}\u{2019}s copy of this conversation")))
+            .tooltip(crate::ui::tip(trf!("From {by}\u{2019}s copy of this conversation", by)))
             .text_size(px(10.0))
             .text_color(rgb(t::NEUTRAL_8))
-            .child(format!("shared by {by}"))
+            .child(trf!("shared by {by}", by))
             .into_any_element()
     });
     discord.into_iter().chain(shared).collect()
@@ -3511,7 +3563,7 @@ fn row_inner(
         ))
         .child({
             let on = id_reply.clone();
-            bar_button("reply", cx).aria_label("Reply")
+            bar_button("reply", cx).aria_label(tr("Reply"))
                 .child(icons::icon(
                     icons::ARROW_BEND_UP_LEFT_BOLD,
                     20.0,
@@ -3540,7 +3592,7 @@ fn row_inner(
     }
     let on = m.message_id.clone();
     toolbar = toolbar.child(
-        bar_button("more", cx).aria_label("More")
+        bar_button("more", cx).aria_label(tr("More"))
             .child(icons::icon(icons::DOTS_THREE_BOLD, 20.0, t::NEUTRAL_11))
             .on_mouse_down(
                 MouseButton::Left,
@@ -3650,7 +3702,7 @@ fn row_inner(
                     .text_size(px(10.0))
                     .text_color(rgb(t::NEUTRAL_9))
                     .child(icons::icon(icons::PUSH_PIN_FILL, 10.0, t::NEUTRAL_9))
-                    .child(crate::ui::lift("pinned")),
+                    .child(crate::ui::lift(tr("pinned"))),
             )
         })
         .when(edited && !first_in_group, |d| d.child(div().flex().child(edited_note(ix, &m))))
@@ -3675,7 +3727,7 @@ fn row_inner(
                 .children(attachment_elements(ix, &m, view, cx))
         }))
         .children(m.failed.then(|| failed_line(&m)))
-        .children(m.waiting.then(|| div().mt(px(2.0)).text_size(px(t::TEXT_XS)).text_color(rgb(t::NEUTRAL_9)).child(gryt_core::chat_view::WAITING_LINE)))
+        .children(m.waiting.then(|| div().mt(px(2.0)).text_size(px(t::TEXT_XS)).text_color(rgb(t::NEUTRAL_9)).child(tr(gryt_core::chat_view::WAITING_LINE))))
         .children(poll_card(ix, &m, poll_first, view, cx))
         .children(webhook_cards(ix, &m, actions, view, cx))
         .children(link_cards(ix, &m, mine, draws_text, false, view, cx).map(|cards| div().flex().flex_col().gap_1().py(px(2.0)).children(cards)))
@@ -3683,6 +3735,7 @@ fn row_inner(
         .children(thread_button(&m, view, cx))
         // Last, so it paints over link cards and banners in the body.
         .child(hover_bar(ix, &probe_id, held, toolbar, if wide { BarAt::Over } else { BarAt::Right }));
+    let hover_id = row_key(&probe_id);
     let content = div()
         .flex()
         .flex_col()
@@ -3697,6 +3750,8 @@ fn row_inner(
                 .when(align_right, |d| d.items_end())
                 .max_w_full()
                 .when(wide, |d| d.w_full())
+                .id(("msg-hover", ix))
+                .on_hover(move |on: &bool, _, _| crate::chat_motion::set_hovered(&hover_id, 1, *on))
                 .child(crate::fade::over(inner, rgb(t::NEUTRAL_4), None).lit(crate::chat_motion::on_bar(&row_key(&probe_id)))),
         );
 
@@ -3772,12 +3827,10 @@ fn row_inner(
     let hovered = div().flex().flex_col().w_full().children(reply).children(cozy_row).children(compact_row).children(mini_row);
 
     let menu_for = m.message_id.clone();
-    let hover_id = row_key(&m.message_id);
     div()
         .id(ix)
         .role(gpui::Role::ListItem)
         .group(group)
-        .on_hover(move |on: &bool, _, _| crate::chat_motion::set_hovered(&hover_id, 1, *on))
         .relative()
         .child(crate::probe::probe(format!("msg-row:{probe_id}")))
         .flex()
@@ -3851,7 +3904,7 @@ fn jump_to_present(new_below: u64, window: bool, cx: &mut Context<Client>) -> Op
                                     .child(format!("{n} new"))
                             }))
                             .children((new_below > 0).then(|| div().text_color(rgb(t::NEUTRAL_9)).child("\u{b7}")))
-                            .child(div().child("Jump to present"))
+                            .child(div().child(tr("Jump to present")))
                             .child(icons::icon(icons::ARROW_DOWN_BOLD, 12.0, t::NEUTRAL_12)),
                     )
                     .on_release(
@@ -3878,19 +3931,19 @@ fn welcome(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
     let copy = dm.as_ref().and(view.dm_open.as_ref()).and_then(|id| Some((id.clone(), *view.dm_copy.get(id)?)));
     let (title, line, history) = match &dm {
         Some(peer) if copy.is_some() => (
-            format!("You and {peer}."),
-            if matches!(copy, Some((_, crate::mls_desktop::Copy::Asking))) { gryt_core::chat_view::DM_COPY_ASKING } else { gryt_core::chat_view::DM_COPY_MISSING }.to_string(),
+            trf!("You and {peer}.", peer),
+            if matches!(copy, Some((_, crate::mls_desktop::Copy::Asking))) { tr(gryt_core::chat_view::DM_COPY_ASKING) } else { tr(gryt_core::chat_view::DM_COPY_MISSING) }.to_string(),
             gryt_core::chat_view::dm_history_line(&view.server),
         ),
         Some(peer) => (
-            format!("You and {peer}."),
-            if view.dm_group && view.dm_seal != gryt_core::dm_privacy::Decision::Seal { gryt_core::chat_view::DM_EMPTY_CLEAR_LINE } else { gryt_core::chat_view::DM_EMPTY_LINE }.to_string(),
+            trf!("You and {peer}.", peer),
+            if view.dm_group && view.dm_seal != gryt_core::dm_privacy::Decision::Seal { tr(gryt_core::chat_view::DM_EMPTY_CLEAR_LINE) } else { tr(gryt_core::chat_view::DM_EMPTY_LINE) }.to_string(),
             gryt_core::chat_view::dm_history_line(&view.server),
         ),
         None => (
             format!("{}{name} is open.", if voice { "" } else { "#" }),
-            "There\u{2019}s nothing to catch up on. Start wherever you like.".to_string(),
-            "The first message begins the history.".to_string(),
+            tr("There\u{2019}s nothing to catch up on. Start wherever you like.").to_string(),
+            tr("The first message begins the history.").to_string(),
         ),
     };
     div()
@@ -3952,7 +4005,7 @@ fn welcome(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
                                 .child(div().min_w(px(0.0)).child(line)),
                         )
                         .children(copy.filter(|(_, c)| *c == crate::mls_desktop::Copy::Missing).map(|(conversation_id, _)| {
-                            div().mt_4().flex().child(crate::ui::button("dm-copy-again", crate::ui::Tone::Primary, crate::ui::Size::Small).child("Try again").on_release(cx.listener(move |this, _, _, cx| {
+                            div().mt_4().flex().child(crate::ui::button("dm-copy-again", crate::ui::Tone::Primary, crate::ui::Size::Small).child(tr("Try again")).on_release(cx.listener(move |this, _, _, cx| {
                                 let mut st = this.shared.lock().expect("ui state");
                                 st.dm_copy.insert(conversation_id.clone(), crate::mls_desktop::Copy::Asking);
                                 if let Some(mls) = &st.mls {
@@ -3985,25 +4038,6 @@ pub(crate) fn open_dm_title(view: &Shared) -> Option<String> {
     Some(held.iter().find(|c| c.conversation_id == id).map(gryt_core::dm::conversation_title).unwrap_or_else(|| "Direct message".into()))
 }
 
-fn server_chip(name: &str) -> AnyElement {
-    div()
-        .flex()
-        .items_center()
-        .gap_1()
-        .min_w(px(14.0 + 16.0 + 2.0))
-        .overflow_hidden()
-        .px_2()
-        .py(px(2.0))
-        .rounded_full()
-        .border_1()
-        .border_color(rgb(t::BORDER))
-        .bg(rgb(t::SURFACE_RAISED))
-        .text_color(rgb(t::MUTED))
-        .child(gpui::img(crate::owls::for_server(name)).flex_none().size(px(14.0)).rounded(px(4.0)))
-        .child(div().min_w(px(0.0)).overflow_hidden().text_ellipsis().whitespace_nowrap().child(name.to_string()))
-        .into_any_element()
-}
-
 pub(crate) fn dm_peer(view: &Shared) -> Option<String> {
     let id = view.dm_open.as_deref()?;
     let c = crate::dm_feeds::store().for_host(&view.host).into_iter().find(|c| c.conversation_id == id)?;
@@ -4013,8 +4047,8 @@ pub(crate) fn dm_peer(view: &Shared) -> Option<String> {
 fn dm_header_parts(view: &Shared, cx: &mut Context<Client>) -> Option<(AnyElement, AnyElement)> {
     let id = view.dm_open.as_deref().filter(|_| view.panel == Panel::Messages && view.mls.is_some())?;
     let c = crate::dm_feeds::store().for_host(&view.host).into_iter().find(|c| c.conversation_id == id)?;
-    // Mini mode takes the phone app's header: a 38 px face and the server as plain text.
-    let side = if view.tiny() { 38.0 } else { 36.0 };
+    // The phone app's header: the name with the server under it, and round buttons.
+    let side = 36.0;
     let face = if c.is_group() {
         crate::group_face::face(view, &c, side)
     } else {
@@ -4031,38 +4065,28 @@ fn dm_header_parts(view: &Shared, cx: &mut Context<Client>) -> Option<(AnyElemen
             .into_any_element()
     };
     let server = if view.server.is_empty() { view.host.clone() } else { view.server.clone() };
-    let lead = if c.is_group() { format!("{} people \u{b7}", c.members.len() + 1) } else { "on".to_string() };
-    let peer = (!c.is_group()).then(|| c.other.clone().unwrap_or_default());
-    let compared = peer.as_ref().and_then(|p| crate::compare_codes::code(view, &p.server_user_id)).and_then(|(_, at)| at).is_some();
     let clear = c.is_group() && view.dm_seal != gryt_core::dm_privacy::Decision::Seal;
-    let ink = if clear { t::DANGER_11 } else if compared { t::SUCCESS_9 } else { t::NEUTRAL_10 };
-    let encrypted = div()
-        .id("dm-header-encrypted")
-        .flex()
-        .items_center()
-        .gap_1()
-        .text_color(rgb(ink))
-        .child(icons::icon(if clear { icons::SHIELD_SLASH_FILL } else { icons::SHIELD_CHECK_FILL }, 11.0, ink))
-        .child(if clear { "Not encrypted" } else if compared { "Encrypted, codes compared" } else { "Encrypted" });
-    let encrypted = match peer {
-        Some(p) => encrypted.role(gpui::Role::Button).cursor_pointer().underline().on_release(cx.listener(move |this, _, _, cx| {
-            crate::compare_codes::open(this, &p.server_user_id, &p.nickname);
-            cx.notify();
-        })).into_any_element(),
-        None if clear => crate::not_encrypted::badge(encrypted, view, &c, &server, cx),
-        None => encrypted.into_any_element(),
-    };
+    let warning = clear.then(|| {
+        let badge = div()
+            .id("dm-header-encrypted")
+            .flex()
+            .items_center()
+            .gap_1()
+            .text_color(rgb(t::DANGER_11))
+            .child(icons::icon(icons::SHIELD_SLASH_FILL, 11.0, t::DANGER_11))
+            .child(tr("Not encrypted"));
+        div().flex().flex_none().items_center().gap(px(6.0)).child("\u{b7}").child(crate::not_encrypted::badge(badge, view, &c, &server, cx))
+    });
     let subtitle = div()
         .flex()
         .min_w(px(0.0))
         .items_center()
         .gap(px(6.0))
-        .text_size(px(t::TEXT_XS))
-        .text_color(rgb(t::NEUTRAL_10))
-        .child(lead)
-        .child(if view.tiny() { div().min_w(px(0.0)).overflow_hidden().text_ellipsis().whitespace_nowrap().child(server.clone()).into_any_element() } else { server_chip(&server) })
-        .child("\u{b7}")
-        .child(encrypted)
+        .text_size(px(13.0))
+        .line_height(px(17.0))
+        .text_color(rgb(t::NEUTRAL_11))
+        .child(div().min_w(px(0.0)).overflow_hidden().text_ellipsis().whitespace_nowrap().child(server.clone()))
+        .children(warning)
         .into_any_element();
     Some((face, subtitle))
 }
@@ -4106,7 +4130,7 @@ fn call_action(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
     if view.outgoing_call.as_ref().is_some_and(|r| r.conversation_id == id) {
         return Some(
             crate::ui::button("dm-call-cancel", crate::ui::Tone::Primary, crate::ui::Size::Small)
-                .child(crate::ui::lift("Cancel"))
+                .child(crate::ui::lift(tr("Cancel")))
                 .on_release(cx.listener(move |this, _, _, cx| {
                     this.stop_call(&id);
                     cx.notify();
@@ -4114,7 +4138,7 @@ fn call_action(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
                 .into_any_element(),
         );
     }
-    Some(action("dm-call", "Call", icons::PHONE_FILL, t::NEUTRAL_11, move |this, _, _| this.start_call(&id), cx))
+    Some(round("dm-call", tr("Call"), icons::PHONE_FILL, t::TEXT, move |this, _, _| this.start_call(&id), cx))
 }
 
 fn header(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
@@ -4133,35 +4157,22 @@ fn header(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
             .unwrap_or_else(|| "Pick a channel".to_string())
     });
     let description = channel.map(|c| c.description.clone()).unwrap_or_default();
+    // At a phone's width a channel's header is the phone's too: the server's picture, the name and what it's for.
+    let parts = match channel.filter(|_| view.tiny()) {
+        Some(_) => {
+            let about = div().min_w(px(0.0)).overflow_hidden().text_ellipsis().whitespace_nowrap().text_size(px(12.5)).line_height(px(16.0)).text_color(rgb(t::NEUTRAL_11)).child(crate::emoji::shortcodes(description.trim()).into_owned());
+            Some((crate::phone_size::channel_face(view), if description.trim().is_empty() { div().into_any_element() } else { about.into_any_element() }))
+        }
+        None => dm_parts,
+    };
+    let of_channel = channel.is_some();
     let lead = div()
         .flex()
         .min_w(px(0.0))
         .items_center()
         .gap_2()
-        .children(tiny_dm.then(|| {
-            div()
-                .id("tiny-back")
-                .role(gpui::Role::Button)
-                .aria_label("Back to messages")
-                .tooltip(crate::ui::tip("Back to messages"))
-                .flex()
-                .flex_none()
-                .size(px(40.0))
-                .items_center()
-                .justify_center()
-                .rounded_full()
-                .border_1()
-                .border_color(rgb(t::BORDER))
-                .bg(rgb(t::SURFACE_RAISED))
-                .hover(|d| d.bg(rgb(t::NEUTRAL_4)))
-                .cursor_pointer()
-                .child(icons::icon(icons::CARET_LEFT_BOLD, 20.0, t::TEXT))
-                .on_click(cx.listener(|this, _, _, cx| {
-                    this.back_to_tiny_list();
-                    cx.notify();
-                }))
-        }))
-        .children(dm_parts.is_none().then(|| {
+        .children(crate::phone_size::back(view, cx))
+        .children(parts.is_none().then(|| {
             div()
                 .flex_none()
                 .text_size(px(16.0))
@@ -4172,20 +4183,39 @@ fn header(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
                     None => icons::icon(icons::CHAT_TEARDROP_TEXT_FILL, 18.0, t::NEUTRAL_11),
                 })
         }))
-        .child(match dm_parts {
+        .child(match parts {
             Some((face, subtitle)) => div()
+                .id("dm-info-toggle")
+                .role(gpui::Role::Button)
+                .aria_label(tr("Conversation info"))
                 .flex()
                 .min_w(px(0.0))
                 .items_center()
-                .gap_2()
+                .gap(px(10.0))
+                .cursor_pointer()
+                .on_release(cx.listener(move |this, _, _, cx| {
+                    let mut st = this.shared.lock().expect("ui state");
+                    if of_channel { st.channel_sheet = Some(crate::channel_sheet::Page::About) } else { crate::dm_info::toggle(&mut st) }
+                    drop(st);
+                    cx.notify();
+                }))
                 .child(face)
                 .child(
                     div()
                         .flex()
                         .flex_col()
                         .min_w(px(0.0))
-                        .gap(px(2.0))
-                        .child(div().min_w(px(0.0)).overflow_hidden().text_ellipsis().whitespace_nowrap().text_size(px(17.0)).font_family(t::font_body_bold()).font_weight(gpui::FontWeight::BOLD).text_color(rgb(t::NEUTRAL_12)).child(title.clone()))
+                        .child(
+                            div()
+                                .flex()
+                                .items_center()
+                                .gap(px(6.0))
+                                .child(div().min_w(px(0.0)).overflow_hidden().text_ellipsis().whitespace_nowrap().text_size(px(17.0)).line_height(px(22.0)).font_family(t::font_body_bold()).font_weight(gpui::FontWeight::BOLD).text_color(rgb(t::NEUTRAL_12)).child(match channel {
+                                    Some(c) => channel_name(&c.name, &view.http_base(), true),
+                                    None => title.clone().into_any_element(),
+                                }))
+                                .child(icons::icon(icons::CARET_RIGHT_BOLD, 12.0, t::NEUTRAL_11)),
+                        )
                         .child(subtitle),
                 )
                 .into_any_element(),
@@ -4208,7 +4238,7 @@ fn header(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
                 })
                 .into_any_element(),
         })
-        .children(crate::create_channel::beside_the_name(&description));
+        .children((!view.tiny()).then(|| crate::create_channel::beside_the_name(&description)).flatten());
     let buttons = div()
         .flex()
         .flex_none()
@@ -4216,51 +4246,38 @@ fn header(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
         .gap_1()
         // Cupertino: trailing toolbar items share one glass capsule, as in Apple's Mac toolbars.
         .when(t::cupertino(), |d| d.px_1().py(px(3.0)).rounded_full().map(crate::ui::bar_glass))
+        .when(dm_open, |d| d.gap_2())
         .children(call_action(view, cx))
-        .children((!view.tiny()).then(|| action(
-            "search-panel",
-            "Search",
-            icons::MAGNIFYING_GLASS_BOLD,
-            if view.panel == Panel::Search || view.dm_search { t::ACCENT_11 } else { t::NEUTRAL_11 },
-            |this, _, _| {
+        .children((!view.tiny()).then(|| {
+            let colour = if view.panel == Panel::Search || view.dm_search { t::ACCENT_11 } else if dm_open { t::TEXT } else { t::NEUTRAL_11 };
+            let press = |this: &mut Client, _: &mut Window, _: &mut Context<Client>| {
                 if this.shared.lock().expect("ui state").panel == Panel::Messages {
                     crate::search_panel::toggle_dm(this);
                 } else {
                     this.open_panel(Panel::Search);
                 }
-            },
-            cx,
-        )))
-        .children((dm_open && !view.tiny()).then(|| {
-            let on = crate::dm_info::shown(view);
-            action(
-                "dm-info-toggle",
-                "Conversation info",
-                icons::SIDEBAR_SIMPLE_FILL_MIRRORED,
-                if on { t::ACCENT_11 } else { t::NEUTRAL_11 },
-                |this, _, _| crate::dm_info::toggle(&mut this.shared.lock().expect("ui state")),
-                cx,
-            )
+            };
+            if dm_open { round("search-panel", tr("Search"), icons::MAGNIFYING_GLASS_BOLD, colour, press, cx) } else { action("search-panel", tr("Search"), icons::MAGNIFYING_GLASS_BOLD, colour, press, cx) }
         }))
         .children((!dm_open).then(|| {
             div()
                 .relative()
                 .child(action(
                     "pins-panel",
-                    "Pinned messages",
+                    tr("Pinned messages"),
                     icons::PINNED_MESSAGES,
                     t::NEUTRAL_11,
                     |this, _, _| crate::panels::toggle_pins(this),
                     cx,
                 ))
-                .when(view.panel == Panel::Pins, |d| d.child(gpui::deferred(crate::panels::pins_popover(view, cx)).with_priority(1)))
+                .when(view.panel == Panel::Pins && !view.tiny(), |d| d.child(gpui::deferred(crate::panels::pins_popover(view, cx)).with_priority(1)))
         }))
         .children((channel.is_some() && !view.tiny()).then(|| {
             div()
                 .relative()
                 .child(action(
                     "chat-more",
-                    "More",
+                    tr("More"),
                     icons::DOTS_THREE_BOLD,
                     t::NEUTRAL_11,
                     |this, _, _| {
@@ -4281,9 +4298,8 @@ fn header(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
             .min_w(px(0.0))
             .items_center()
             .gap_2()
-            .mb_4()
-            .pb_3()
-            .when(!t::cupertino(), |d| d.border_b_1().border_color(rgb(t::NEUTRAL_6)))
+            .map(|d| if dm_open { d.pb_2() } else { d.mb_4().pb_3() })
+            .when(!t::cupertino() && !dm_open, |d| d.border_b_1().border_color(rgb(t::NEUTRAL_6)))
             .child(lead.when(crate::ui::over_picture(), |d| d.px_3().py(px(5.0)).rounded_full().map(crate::ui::bar_glass)))
             .child(div().flex_1().min_w(px(0.0)).self_stretch().when(crate::titlebar::flush(), window_drag))
             .child(buttons)
@@ -4314,9 +4330,9 @@ fn more_menu(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
             fold.save();
         }, cx)
     };
-    let mut items = vec![side_item("more-channels", icons::SIDEBAR_SIMPLE_FILL, Side::Left, view.left_fold.pinned, "Hide channels", "Keep channels open", cx)];
+    let mut items = vec![side_item("more-channels", icons::SIDEBAR_SIMPLE_FILL, Side::Left, view.left_fold.pinned, tr("Hide channels"), tr("Keep channels open"), cx)];
     if view.can("view_members") {
-        items.push(side_item("more-members", icons::SIDEBAR_SIMPLE_FILL_MIRRORED, Side::Right, view.right_fold.pinned, "Hide members", "Keep members open", cx));
+        items.push(side_item("more-members", icons::SIDEBAR_SIMPLE_FILL_MIRRORED, Side::Right, view.right_fold.pinned, tr("Hide members"), tr("Keep members open"), cx));
     }
     items.push(crate::sidebar_menu::rule());
     if let Some(open) = view.open.clone() {
@@ -4343,7 +4359,7 @@ fn more_menu(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
 }
 
 // As the web rows' `background 0.1s ease` when the picked row moves.
-fn picked_bg(key: &str, on: bool) -> gpui::Rgba {
+pub(crate) fn picked_bg(key: &str, on: bool) -> gpui::Rgba {
     let a = crate::call_motion::glide(key, if on { 1.0 } else { 0.0 }, 100.0, crate::now_ms(), |p| t::cubic_bezier(0.25, 0.1, 0.25, 1.0, p));
     gpui::Rgba { a, ..rgb(t::NEUTRAL_4) }
 }
@@ -4363,7 +4379,7 @@ thread_local! {
 const SUGGEST_TAU_MS: f32 = 99.5;
 
 // The highlight only moves on arrow keys, so following it never pulls the list from under the mouse.
-fn suggest_scroll(key: &'static str, item: Option<usize>) -> gpui::ScrollHandle {
+pub(crate) fn suggest_scroll(key: &'static str, item: Option<usize>) -> gpui::ScrollHandle {
     SUGGEST.with(|s| {
         let mut s = s.borrow_mut();
         let st = s.entry(key).or_default();
@@ -4398,7 +4414,7 @@ fn suggest_scroll(key: &'static str, item: Option<usize>) -> gpui::ScrollHandle 
 }
 
 // Rows sit 4px inside the frame, so their radius is the frame's less 4 to stay concentric.
-fn suggest_frame(bar: &'static str, scroll: &gpui::ScrollHandle, list: gpui::Stateful<gpui::Div>) -> AnyElement {
+pub(crate) fn suggest_frame(bar: &'static str, scroll: &gpui::ScrollHandle, list: gpui::Stateful<gpui::Div>) -> AnyElement {
     div()
         .absolute()
         .bottom_full()
@@ -4435,7 +4451,7 @@ pub(crate) fn mention_suggestions(
     }
     let scroll = suggest_scroll("mention-autocomplete", Some(at + usize::from(query.is_empty())));
     let composer = composer.clone();
-    let title = if sigil == '#' { "Channels" } else { "Members" };
+    let title = if sigil == '#' { tr("Channels") } else { tr("Members") };
 
     Some(suggest_frame(
         "mention-autocomplete-bar",
@@ -4602,7 +4618,7 @@ pub(crate) fn emoji_suggestions(
                             .bg(rgb(t::NEUTRAL_3))
                             .text_size(px(10.0))
                             .text_color(rgb(t::NEUTRAL_9))
-                            .child("custom"),
+                            .child(tr("custom")),
                     )
                     .on_pick(
                         cx.listener(move |_, _, window, cx| {
@@ -4664,9 +4680,9 @@ pub fn composing_banner(view: &Shared, panel: bool, cx: &mut Context<Client>) ->
     };
     let (lead, who, tail) = if !panel && view.editing.is_some() {
         (
-            "Editing message",
+            tr("Editing message"),
             None,
-            Some("press Escape to cancel".to_string()),
+            Some(tr("press Escape to cancel").to_string()),
         )
     } else if let Some(m) = answered {
         let channels: Vec<(String, String)> = view
@@ -4675,7 +4691,7 @@ pub fn composing_banner(view: &Shared, panel: bool, cx: &mut Context<Client>) ->
             .map(|c| (c.id.clone(), c.name.clone()))
             .collect();
         (
-            "Replying to",
+            tr("Replying to"),
             Some(m.who().to_string()),
             Some(reply_preview(Some(m), &channels, 80)),
         )
@@ -4980,23 +4996,26 @@ fn typing_row(view: &Shared, key: &'static str, now: Option<Typers>, ghost: &'st
         .pb(px(4.0))
         .child(crate::probe::probe(key))
         .children(first)
-        .child(crate::dm_pattern::pill_on(div()).text_size(px(13.0)).text_color(rgb(t::NEUTRAL_11)).child(label));
+        // Messages pass behind it, so without a theme's pill it has one of the chat's own colour.
+        .child(match crate::dm_pattern::pill() { Some(_) => crate::dm_pattern::pill_on(div()), None => div().px(px(10.0)).py(px(2.0)).rounded_full().bg(gpui::Hsla::from(rgb(t::NEUTRAL_3)).opacity(0.94)) }.text_size(px(13.0)).text_color(rgb(t::NEUTRAL_11)).child(label));
     Some(div().flex_none().overflow_hidden().h(px(full * v.clamp(0.0, 1.0))).opacity(v.clamp(0.0, 1.0)).child(line).into_any_element())
 }
 
 #[allow(clippy::too_many_arguments)]
+const CARD_PAD: f32 = 12.0;
+
 pub(crate) fn card(flush: bool) -> gpui::Stateful<gpui::Div> {
     div()
         .id("conversation")
         .role(gpui::Role::Main)
-        .aria_label("Conversation")
+        .aria_label(tr("Conversation"))
         .relative()
         .flex()
         .flex_col()
         .flex_1()
         .min_w(px(0.0))
         .h_full()
-        .p_3()
+        .p(px(CARD_PAD))
         .when(!flush, |d| d.rounded(px(t::radius_lg())))
         .map(|d| if crate::ui::over_picture() { d } else if t::cupertino() { d.bg(imessage::transcript()) } else { d.bg(rgb(t::NEUTRAL_3)) })
 }
@@ -5030,8 +5049,8 @@ fn local_history_line(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElem
             }
         })
     };
-    let retry = crate::ui::button("history-retry", crate::ui::Tone::Neutral, crate::ui::Size::XSmall).child("Try again").on_release(job(|| crate::mls_desktop::Job::RetryArchive));
-    let clear = crate::ui::button("history-clear", crate::ui::Tone::Danger, crate::ui::Size::XSmall).child(mn::CLEAR_LOCAL_HISTORY).on_release(
+    let retry = crate::ui::button("history-retry", crate::ui::Tone::Neutral, crate::ui::Size::XSmall).child(tr("Try again")).on_release(job(|| crate::mls_desktop::Job::RetryArchive));
+    let clear = crate::ui::button("history-clear", crate::ui::Tone::Danger, crate::ui::Size::XSmall).child(tr(mn::CLEAR_LOCAL_HISTORY)).on_release(
         cx.listener(|this, _, _, cx| {
             this.shared.lock().expect("ui state").clear_history_confirm = true;
             cx.notify();
@@ -5053,7 +5072,7 @@ fn local_history_line(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElem
                     .items_start()
                     .gap(px(6.0))
                     .child(div().flex_none().mt(px(1.0)).child(icons::icon(icons::WARNING_FILL, 13.0, t::WARNING_11)))
-                    .child(format!("{} Until then, you can't send messages here. Nothing has been deleted.", mn::LOCAL_HISTORY_PROBLEM)),
+                    .child(format!("{} Until then, you can't send messages here. Nothing has been deleted.", tr(mn::LOCAL_HISTORY_PROBLEM))),
             )
             .child(div().flex().flex_wrap().gap_2().child(retry).child(clear))
             .into_any_element(),
@@ -5073,7 +5092,7 @@ pub fn delete_confirm(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElem
         this.shared.lock().expect("ui state").delete_confirm = None;
         cx.notify();
     });
-    let mut c = crate::confirm_dialog::Confirm::new("delete-message-confirm", cv::DELETE_TITLE, "Delete", Box::new(on_confirm), Box::new(on_cancel));
+    let mut c = crate::confirm_dialog::Confirm::new("delete-message-confirm", tr(cv::DELETE_TITLE), tr("Delete"), Box::new(on_confirm), Box::new(on_cancel));
     c.description = Some(div().child(cv::delete_description(replies)).into_any_element());
     Some(crate::confirm_dialog::confirm(c))
 }
@@ -5100,8 +5119,8 @@ pub fn clear_history_confirm(view: &Shared, cx: &mut Context<Client>) -> Option<
         this.shared.lock().expect("ui state").clear_history_confirm = false;
         cx.notify();
     });
-    let mut c = crate::confirm_dialog::Confirm::new("clear-history-confirm", mn::CLEAR_CONFIRM_TITLE, "Clear local history", Box::new(on_confirm), Box::new(on_cancel));
-    c.description = Some(div().child(mn::CLEAR_CONFIRM_TEXT).into_any_element());
+    let mut c = crate::confirm_dialog::Confirm::new("clear-history-confirm", tr(mn::CLEAR_CONFIRM_TITLE), tr("Clear local history"), Box::new(on_confirm), Box::new(on_cancel));
+    c.description = Some(div().child(tr(mn::CLEAR_CONFIRM_TEXT)).into_any_element());
     Some(crate::confirm_dialog::confirm(c))
 }
 
@@ -5166,7 +5185,7 @@ pub fn set_thread_placeholder(view: &Shared, composer: &gpui::Entity<crate::comp
     let answers = channel.map(|c| &c.answers);
     let may_post = gryt_core::permissions::can_in(answers, |p| view.can(p), "send_messages");
     let may_send = may_post && view.text_mutes.mute_for(&view.host, crate::now_ms() as f64).is_none();
-    let text = if may_post { gryt_core::chat_view::THREAD_PLACEHOLDER } else { gryt_core::chat_view::READ_ONLY_LINE };
+    let text = if may_post { tr(gryt_core::chat_view::THREAD_PLACEHOLDER) } else { tr(gryt_core::chat_view::READ_ONLY_LINE) };
     let current = composer.read(cx);
     if current.placeholder() != text || current.disabled() == may_send {
         composer.update(cx, |c, cx| {
@@ -5261,21 +5280,22 @@ pub fn pane(
     }
     set_placeholder(view, channel, composer, cx);
     crate::poster::track(view, Some(&list), empty);
-    let floating = (t::cupertino() || crate::dm_pattern::over_art()) && !hidden && !empty;
+    let floating = !hidden && !empty;
+    // Over a picture the messages pass behind the header too. A poster fills the header itself, so it keeps its own row.
+    let under_header = crate::dm_pattern::over_art() && !hidden && !t::cupertino() && !channel.is_some_and(crate::poster::has_strip);
     let mut jump = jump_to_present(new_below, view.present.is_some() || far, cx);
+    let lines: Vec<AnyElement> = [composing_banner(view, false, cx), mute_line(view), local_history_line(view, cx), mls_notice_line(view, cx).filter(|_| !view.dm_archive_failed), crate::storage_full::banner(view, cx)].into_iter().flatten().collect();
+    let lock = crate::readme::lock(view, cx);
+    let tall = !lines.is_empty() || lock.is_some();
     let mut dock = Some(
         div()
             .flex()
             .flex_col()
             .gap_1()
             .pt_3()
-            .children(composing_banner(view, false, cx))
-            .children(mute_line(view))
-            .children(local_history_line(view, cx))
-            .children(mls_notice_line(view, cx).filter(|_| !view.dm_archive_failed))
-            .children(crate::storage_full::banner(view, cx))
+            .children(lines)
             .children(typing_line(view))
-            .map(|d| match crate::readme::lock(view, cx) {
+            .map(|d| match lock {
                 Some(lock) => d.child(lock),
                 None => d.child(
                 div()
@@ -5289,18 +5309,13 @@ pub fn pane(
                 ),
             }),
     );
+    // The header's Encrypted badge already covers a fully encrypted DM.
+    let one_way = open_dm_title(view).is_some() && gryt_core::dm_privacy::shape(view.dm_seal, view.dm_peer_in_clear.as_deref()) == gryt_core::dm_privacy::Shape::OneWay;
+    let header = div().flex_none().relative().child(header(view, cx)).children(crate::server_notice::panel(view, cx)).children(one_way.then(|| div().px_1().child(crate::dm_privacy::notice(view))));
+    let (above, over) = if under_header { (None, Some(header)) } else { (Some(header), None) };
     card(view.tiny())
-        .children(crate::dm_pattern::behind_card(view.tiny()))
-        .child(
-            crate::dm_pattern::header_slab(view.tiny())
-                .child(header(view, cx))
-                .children(crate::server_notice::panel(view, cx))
-                .children(
-                    // The header's Encrypted badge already covers a fully encrypted DM.
-                    (open_dm_title(view).is_some() && gryt_core::dm_privacy::shape(view.dm_seal, view.dm_peer_in_clear.as_deref()) == gryt_core::dm_privacy::Shape::OneWay)
-                        .then(|| div().px_1().child(crate::dm_privacy::notice(view))),
-                ),
-        )
+        .children(crate::dm_pattern::behind_card(view.tiny(), HEADER_HEIGHT.load(std::sync::atomic::Ordering::Relaxed) as f32))
+        .children(above)
         .child(if hidden {
             div()
                 .flex()
@@ -5314,7 +5329,7 @@ pub fn pane(
                         .text_center()
                         .text_size(px(t::TEXT_SM))
                         .text_color(rgb(t::MUTED))
-                        .child(gryt_core::chat_view::VOICE_TEXT_NOTICE),
+                        .child(tr(gryt_core::chat_view::VOICE_TEXT_NOTICE)),
                 )
                 .into_any_element()
         } else if empty {
@@ -5356,6 +5371,7 @@ pub fn pane(
                 .flex_col()
                 .flex_1()
                 .min_h(px(0.0))
+                .when(under_header, |d| d.mt(px(-CARD_PAD)))
                 .when(frozen.is_some(), |d| d.overflow_hidden())
                 .child(crate::probe::probe(MESSAGES_PROBE))
                 .children(crate::dm_pattern::behind_messages())
@@ -5376,17 +5392,23 @@ pub fn pane(
                     .flex_1()
                     .when_some(frozen, |l, w| l.w(px(w)).flex_shrink_0())
                     .pr(px(room))
-                    .when(floating, |l| l.pb(px(dock_room()))),
+                    .when(floating, |l| l.pb(px(dock_room())))
+                    .when(under_header, |l| l.pt(px(4.0 + HEADER_HEIGHT.load(std::sync::atomic::Ordering::Relaxed) as f32))),
                 )
                 .children(bar)
-                .children(floating.then(|| floating_dock(jump.take(), dock.take())).flatten())
+                .children(floating.then(|| floating_dock(jump.take(), dock.take(), view.tiny(), tall)).flatten())
                 .into_any_element()
         })
         .children(jump)
         .children(dock)
+        .children(over.map(|h| {
+            let bar = div().absolute().top_0().left_0().right_0().occlude().child(crate::dm_pattern::header_bar(view.tiny()));
+            bar.child(h.px(px(CARD_PAD)).pt(px(CARD_PAD))).child(measured(&HEADER_HEIGHT))
+        }))
         .into_any_element()
 }
 
+static HEADER_HEIGHT: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(60);
 static DOCK_HEIGHT: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
 
 const BAR_INSET: f32 = 3.0;
@@ -5417,20 +5439,24 @@ fn dock_room() -> f32 {
     }
 }
 
-// Cupertino: the composer floats on glass over the transcript, like Music's player bar.
-fn floating_dock(jump: Option<AnyElement>, dock: Option<gpui::Div>) -> Option<AnyElement> {
-    let dock = dock?;
-    let measure = gpui::canvas(
-        |b, window, _| {
+fn measured(into: &'static std::sync::atomic::AtomicU32) -> impl IntoElement {
+    gpui::canvas(
+        move |b, window, _| {
             let h = f32::from(b.size.height).round() as u32;
-            if DOCK_HEIGHT.swap(h, std::sync::atomic::Ordering::Relaxed) != h {
+            if into.swap(h, std::sync::atomic::Ordering::Relaxed) != h {
                 window.refresh();
             }
         },
         |_, _, _, _| {},
     )
     .absolute()
-    .inset_0();
+    .inset_0()
+}
+
+// The messages pass behind the message box, down to its middle. Cupertino's floats on glass, like Music's player bar.
+fn floating_dock(jump: Option<AnyElement>, dock: Option<gpui::Div>, flush: bool, tall: bool) -> Option<AnyElement> {
+    let dock = dock?;
+    let measure = measured(&DOCK_HEIGHT);
     Some(
         div()
             .absolute()
@@ -5440,7 +5466,7 @@ fn floating_dock(jump: Option<AnyElement>, dock: Option<gpui::Div>) -> Option<An
             .flex()
             .flex_col()
             .children(jump)
-            .child(if t::cupertino() { crate::ui::bar_glass(dock.relative().p(px(6.0)).rounded(px(22.0))).child(measure) } else { dock.relative().child(measure) })
+            .child(if t::cupertino() { crate::ui::bar_glass(dock.relative().p(px(6.0)).rounded(px(22.0))).child(measure) } else { div().relative().child(crate::dm_pattern::dock_ground(flush, tall)).child(dock.relative().child(measure)) })
             .into_any_element(),
     )
 }

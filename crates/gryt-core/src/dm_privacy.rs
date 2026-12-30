@@ -1,8 +1,10 @@
+use crate::lang::{Msg, msg, tr};
+
 pub const SECURITY_DOC_PLAINTEXT: &str =
     "https://docs.gryt.chat/docs/about/security#direct-messages-are-not-private-from-the-server";
 pub const SECURITY_DOC_SEALED: &str = "https://docs.gryt.chat/docs/about/security";
 
-pub const READ_MORE: &str = "Read more";
+pub const READ_MORE: Msg = msg("Read more");
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum Decision {
@@ -27,12 +29,12 @@ pub fn plaintext_reason(decision: Decision, blocked_by: &[Blocked]) -> Option<&'
         return None;
     }
     for (kind, line) in [
-        (Blocked::OwnKey, "This device has no DM key yet."),
-        (Blocked::Claimed, "Somebody here has a key another member had first."),
-        (Blocked::Conflict, "Two members here have the same key, so neither can be used."),
-        (Blocked::Changed, "Somebody here changed their key."),
-        (Blocked::Unusable, "Somebody here has a key this app can\u{2019}t use."),
-        (Blocked::NoKey, "Somebody here hasn\u{2019}t set up a key yet."),
+        (Blocked::OwnKey, tr("This device has no DM key yet.")),
+        (Blocked::Claimed, tr("Somebody here has a key another member had first.")),
+        (Blocked::Conflict, tr("Two members here have the same key, so neither can be used.")),
+        (Blocked::Changed, tr("Somebody here changed their key.")),
+        (Blocked::Unusable, tr("Somebody here has a key this app can\u{2019}t use.")),
+        (Blocked::NoKey, tr("Somebody here hasn\u{2019}t set up a key yet.")),
     ] {
         if blocked_by.contains(&kind) {
             return Some(line);
@@ -64,10 +66,10 @@ pub fn notice(shape: Shape, peer_in_clear: Option<&str>, reason: Option<&str>) -
             peer_in_clear.unwrap_or_default()
         ),
         Shape::Sealed => {
-            "This conversation is encrypted. Whoever runs this server can\u{2019}t read it.".into()
+            tr("This conversation is encrypted. Whoever runs this server can\u{2019}t read it.").into()
         }
         Shape::Plaintext => {
-            let base = "This conversation isn\u{2019}t encrypted. Whoever runs this server can read it.";
+            let base = tr("This conversation isn\u{2019}t encrypted. Whoever runs this server can read it.");
             match reason {
                 Some(r) => format!("{base} {r}"),
                 None => base.into(),

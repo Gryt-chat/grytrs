@@ -1,3 +1,4 @@
+use gryt_core::lang::tr;
 use std::cell::RefCell;
 use std::sync::{Arc, Mutex};
 
@@ -31,8 +32,8 @@ fn call(method: &'static str, path: &str, label: Option<&str>) -> Result<Vec<u8>
     let url = pk::url(&crate::account::issuer(), path);
     let body = label.map(|l| gryt_core::http::Body { content_type: "text/plain", bytes: l.as_bytes() });
     let r = crate::account::block_on(async {
-        let Some(token) = crate::account::fresh_access_token().await else { return Err(pk::NOT_SIGNED_IN.to_string()) };
-        gryt_core::http::send_with_headers(method, &url, 256 * 1024, Some(&token), body.as_ref(), &[("Accept", "application/json")]).await.map_err(|e| e.0)
+        let Some(token) = crate::account::fresh_access_token().await else { return Err(tr(pk::NOT_SIGNED_IN).to_string()) };
+        gryt_core::http::send_with_headers(method, &url, 256 * 1024, Some(&token), body.as_ref(), &[(tr("Accept"), "application/json")]).await.map_err(|e| e.0)
     })?;
     if !(200..300).contains(&r.status) {
         return Err(pk::failed(method, path, r.status));
@@ -59,7 +60,7 @@ pub fn load() {
 }
 
 pub fn added(shared: &Arc<Mutex<Shared>>) {
-    say(shared, pk::ADDED.into(), Tone::Good);
+    say(shared, tr(pk::ADDED).into(), Tone::Good);
     load();
 }
 
@@ -74,7 +75,7 @@ fn remove(shared: Arc<Mutex<Shared>>, id: String) {
     std::thread::spawn(move || match call("DELETE", &pk::credential_path(&id), None) {
         Ok(_) => {
             edit_list(|l| l.retain(|k| k.id != id));
-            say(&shared, pk::REMOVED.into(), Tone::Good);
+            say(&shared, tr(pk::REMOVED).into(), Tone::Good);
         }
         Err(e) => say(&shared, e, Tone::Bad),
     });
@@ -87,7 +88,7 @@ fn rename(shared: Arc<Mutex<Shared>>, key: Passkey, typed: &str) {
     std::thread::spawn(move || match call("PUT", &pk::label_path(&key.id), Some(&label)) {
         Ok(_) => {
             edit_list(|l| l.iter_mut().filter(|k| k.id == key.id).for_each(|k| k.label = label.clone()));
-            say(&shared, pk::RENAMED.into(), Tone::Good);
+            say(&shared, tr(pk::RENAMED).into(), Tone::Good);
         }
         Err(e) => say(&shared, e, Tone::Bad),
     });
@@ -136,7 +137,7 @@ fn row(c: &Client, key: &Passkey, editing: bool, ix: usize, cx: &mut Context<Cli
             .child(div().flex_1().min_w(px(0.0)).children(field))
             .child(
                 ui::icon_button(("passkey-save", ix), ui::Tone::Ghost, ui::Size::XSmall)
-                    .aria_label("Save")
+                    .aria_label(tr("Save"))
                     .child(icons::icon(icons::CHECK_BOLD, 14.0, t::MUTED))
                     .on_release(move |_, _, app| {
                         let text = typed.as_ref().map(|f| f.read(app).text().to_string()).unwrap_or_default();
@@ -145,7 +146,7 @@ fn row(c: &Client, key: &Passkey, editing: bool, ix: usize, cx: &mut Context<Cli
             )
             .child(
                 ui::icon_button(("passkey-cancel", ix), ui::Tone::Ghost, ui::Size::XSmall)
-                    .aria_label("Cancel")
+                    .aria_label(tr("Cancel"))
                     .child(icons::icon(icons::X_BOLD, 14.0, t::MUTED))
                     .on_release(|_, _, _| {
                         STATE.lock().unwrap().editing = None;
@@ -162,7 +163,7 @@ fn row(c: &Client, key: &Passkey, editing: bool, ix: usize, cx: &mut Context<Cli
             .child(div().min_w(px(0.0)).overflow_hidden().text_ellipsis().whitespace_nowrap().text_size(px(t::TEXT_SM)).font_family(t::font_body_medium()).font_weight(gpui::FontWeight::MEDIUM).child(key.name().to_string()))
             .child(
                 ui::icon_button(("passkey-rename", ix), ui::Tone::Ghost, ui::Size::XSmall)
-                    .aria_label(pk::RENAME)
+                    .aria_label(tr(pk::RENAME))
                     .child(icons::icon(icons::PENCIL_SIMPLE_FILL, 12.0, t::MUTED))
                     .on_release(cx.listener(move |this, _, window, cx| {
                         start_editing(this, &edit, window, cx);
@@ -182,7 +183,7 @@ fn row(c: &Client, key: &Passkey, editing: bool, ix: usize, cx: &mut Context<Cli
         .child(div().flex().flex_col().gap_1().flex_1().min_w(px(0.0)).child(name).child(div().text_size(px(t::TEXT_XS)).child(key.added())))
         .child(
             ui::icon_button(("passkey-remove", ix), ui::Tone::Ghost, ui::Size::XSmall)
-                .aria_label(pk::REMOVE_TIP)
+                .aria_label(tr(pk::REMOVE_TIP))
                 .child(icons::icon(icons::TRASH_SIMPLE_FILL, 16.0, t::MUTED))
                 .on_release(move |_, _, _| {
                     STATE.lock().unwrap().removing = Some(id.clone());
@@ -212,8 +213,8 @@ pub fn section(c: &Client, cx: &mut Context<Client>) -> Option<AnyElement> {
                 .flex()
                 .flex_col()
                 .gap_1()
-                .child(div().text_size(px(t::TEXT_SM)).font_family(t::font_body_medium()).font_weight(gpui::FontWeight::MEDIUM).child(pk::TITLE))
-                .child(div().text_size(px(t::TEXT_XS)).child(pk::TEXT)),
+                .child(div().text_size(px(t::TEXT_SM)).font_family(t::font_body_medium()).font_weight(gpui::FontWeight::MEDIUM).child(tr(pk::TITLE)))
+                .child(div().text_size(px(t::TEXT_XS)).child(tr(pk::TEXT))),
         )
         .child(div().flex_none().px_3().py_1().rounded(px(t::radius_control())).border_1().border_color(rgb(t::BORDER)).bg(rgb(t::SURFACE_RAISED)).text_size(px(t::TEXT_XS)).font_family(t::font_body_medium()).font_weight(gpui::FontWeight::MEDIUM).child(count.to_string()));
     let body: AnyElement = match list {
@@ -225,7 +226,7 @@ pub fn section(c: &Client, cx: &mut Context<Client>) -> Option<AnyElement> {
             .gap_2()
             .py_4()
             .child(div().text_size(px(t::TEXT_SM)).child(e))
-            .child(ui::button("passkeys-retry", ui::Tone::Neutral, ui::Size::XSmall).child(pk::RETRY).on_release(|_, _, _| load()))
+            .child(ui::button("passkeys-retry", ui::Tone::Neutral, ui::Size::XSmall).child(tr(pk::RETRY)).on_release(|_, _, _| load()))
             .into_any_element(),
         Some(Ok(keys)) if keys.is_empty() => div()
             .flex()
@@ -238,7 +239,7 @@ pub fn section(c: &Client, cx: &mut Context<Client>) -> Option<AnyElement> {
             .border_dashed()
             .border_color(rgb(t::NEUTRAL_8))
             .child(icons::icon(icons::FINGERPRINT_FILL, 32.0, t::NEUTRAL_8))
-            .child(div().text_size(px(t::TEXT_SM)).child(pk::EMPTY))
+            .child(div().text_size(px(t::TEXT_SM)).child(tr(pk::EMPTY)))
             .into_any_element(),
         Some(Ok(keys)) => div()
             .flex()
@@ -251,7 +252,7 @@ pub fn section(c: &Client, cx: &mut Context<Client>) -> Option<AnyElement> {
         .self_start()
         .gap(px(6.0))
         .child(icons::icon(icons::PLUS_BOLD, 16.0, t::ON_ACCENT))
-        .child(if crate::account::busy() { pk::ADDING } else { pk::ADD })
+        .child(if crate::account::busy() { pk::ADDING } else { tr(pk::ADD) })
         .on_release(cx.listener(|this, _, _, cx| {
             crate::account::start(this.shared.clone(), crate::account::Flow::Action(pk::ADD_ACTION), cx);
             cx.notify();
@@ -271,7 +272,7 @@ pub fn confirm(c: &Client, cx: &mut Context<Client>) -> Option<AnyElement> {
         STATE.lock().unwrap().removing = None;
         cx.notify();
     });
-    let mut d = crate::confirm_dialog::Confirm::new("passkey-remove-confirm", pk::REMOVE_TITLE, pk::REMOVE, Box::new(on_confirm), Box::new(on_cancel));
-    d.description = Some(div().child(pk::REMOVE_TEXT).into_any_element());
+    let mut d = crate::confirm_dialog::Confirm::new("passkey-remove-confirm", tr(pk::REMOVE_TITLE), tr(pk::REMOVE), Box::new(on_confirm), Box::new(on_cancel));
+    d.description = Some(div().child(tr(pk::REMOVE_TEXT)).into_any_element());
     Some(crate::confirm_dialog::confirm(d))
 }

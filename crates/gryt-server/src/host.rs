@@ -599,8 +599,8 @@ fn update_ports(id: &str, server: i64, sfu: i64, media: i64) -> Result<(), Strin
         return Err("Stop the server before changing its ports".into());
     }
     match ec::update_ports(&root(), id, server, sfu, media)? {
-        Some(c) => adopt(id, Some(c)).map(|_| ()).ok_or_else(|| hosted_servers::PORTS_GONE.into()),
-        None => Err(hosted_servers::PORTS_GONE.into()),
+        Some(c) => adopt(id, Some(c)).map(|_| ()).ok_or_else(|| gryt_core::lang::tr(hosted_servers::PORTS_GONE).into()),
+        None => Err(gryt_core::lang::tr(hosted_servers::PORTS_GONE).into()),
     }
 }
 

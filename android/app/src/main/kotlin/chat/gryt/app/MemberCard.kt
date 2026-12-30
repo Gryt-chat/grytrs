@@ -64,6 +64,8 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.min
 import androidx.compose.ui.unit.sp
+import chat.gryt.core.msg
+import chat.gryt.core.tr
 import org.json.JSONObject
 import kotlin.math.abs
 import kotlin.math.cos
@@ -71,7 +73,7 @@ import kotlin.math.pow
 import kotlin.math.roundToInt
 import kotlin.math.sin
 
-private val STATUS = mapOf("in_voice" to "In Voice", "online" to "Online", "afk" to "AFK", "offline" to "Offline")
+private val STATUS = mapOf("in_voice" to msg("In Voice"), "online" to msg("Online"), "afk" to msg("AFK"), "offline" to msg("Offline"))
 
 data class CardFill(val from: String, val to: String, val angle: Double)
 
@@ -128,14 +130,14 @@ data class CardOpen(val host: String, val member: Member, val more: (() -> Unit)
 
 private fun fill(o: JSONObject?) = o?.let { CardFill(it.getString("from"), it.getString("to"), it.optDouble("angle", 180.0)) }
 
-private fun png(b64: String?) = b64?.let { Base64.decode(it, Base64.DEFAULT) }?.let { BitmapFactory.decodeByteArray(it, 0, it.size)?.asImageBitmap() }
+fun pngOf(b64: String?) = b64?.let { Base64.decode(it, Base64.DEFAULT) }?.let { BitmapFactory.decodeByteArray(it, 0, it.size)?.asImageBitmap() }
 
 fun memberCardArt(e: JSONObject): MemberCardArt {
     val look = e.optJSONObject("look") ?: JSONObject()
     return MemberCardArt(
         look.optBoolean("full"), fill(look.optJSONObject("card")), look.text("text"), look.text("muted"),
         look.optJSONObject("banner")?.text("from"), look.optString("fade"), look.text("accent"),
-        e.optDouble("banner_height", 96.0).toFloat(), png(e.text("banner_png")), png(e.text("pattern_png")), png(e.text("card_pattern_png")),
+        e.optDouble("banner_height", 96.0).toFloat(), pngOf(e.text("banner_png")), pngOf(e.text("pattern_png")), pngOf(e.text("card_pattern_png")),
         e.text("bio"), e.text("pronouns"), e.text("status_line"),
         look.optJSONObject("band")?.text("colour"), look.optJSONObject("band")?.text("ink"), look.text("pip"),
         look.optJSONObject("button")?.text("bg"), look.optJSONObject("button")?.text("fg"), cardGame(e.optJSONObject("game")),
@@ -144,7 +146,7 @@ fun memberCardArt(e: JSONObject): MemberCardArt {
 }
 
 // #rrggbb or #rrggbbaa, as core writes them; Android's parser reads the alpha first.
-private fun cardColor(hex: String?): Color? {
+fun cardColor(hex: String?): Color? {
     val h = hex?.removePrefix("#") ?: return null
     val v = h.toLongOrNull(16)?.takeIf { h.length == 6 || h.length == 8 } ?: return null
     return if (h.length == 6) Color(0xFF000000 or v) else Color(((v and 0xff) shl 24) or (v shr 8))
@@ -170,12 +172,15 @@ private fun Modifier.gradient(f: CardFill) = drawBehind {
 
 // Somebody's member card, drawn from the look Rust core works out. Port of mobile src/card/MemberCard.tsx.
 @Composable
-fun MemberCard(shell: Shell, member: Member, connection: ServerConnection, width: Dp, buttons: List<Pair<String, () -> Unit>> = emptyList()) {
+fun MemberCard(shell: Shell, member: Member, connection: ServerConnection, width: Dp, buttons: List<Pair<String, () -> Unit>> = emptyList(), draft: String? = null) {
     val c = colors
+    // The card being edited, drawn again each time the draft moves on.
+    val id = if (draft == null) member.id else "draft"
     val density = LocalDensity.current
     val dark = c.bg.luminance() < 0.5f
     var cardHeight by remember { mutableFloatStateOf(0f) }
-    val art = connection.cards[member.id]
+    val art = connection.cards[id]
+    val hasBanner = if (draft == null) member.banner != null else art?.bannerLink != null || art?.videoLink != null
     val full = art?.full == true
     val text = cardColor(art?.text) ?: c.text
     val muted = cardColor(art?.muted) ?: c.muted
@@ -183,14 +188,14 @@ fun MemberCard(shell: Shell, member: Member, connection: ServerConnection, width
     val statusInk = if (full) text else if (member.presence == "offline") muted else ring
     val heading = art?.accent?.let { cardColor(it) }?.let { blend(text, it, 0.75f) } ?: text
     val bannerHeight = (art?.bannerHeight ?: 96f).dp
-    val banner = shell.image(art?.bannerLink ?: member.banner)
+    val banner = shell.image(art?.bannerLink ?: member.banner.takeIf { draft == null })
     val surface = c.surface
     val game = art?.game?.takeIf { member.presence != "offline" }
     val under = game?.let { cardColor(art.band) } ?: c.surface
     val overInk = game?.let { cardColor(art.bandInk) }
-    LaunchedEffect(member.id, dark, width, cardHeight) {
+    LaunchedEffect(id, draft, dark, width, cardHeight) {
         connection.askAside(JSONObject(buildMap {
-            put("type", "member_card"); put("member_id", member.id); put("width", width.value.toDouble()); put("scale", density.density.toDouble())
+            put("type", "member_card"); put("member_id", id); put("width", width.value.toDouble()); put("scale", density.density.toDouble())
             put("light", !dark); put("surface", hexOf(surface))
             if (cardHeight > 0) put("card_height", cardHeight.toDouble())
         }))
@@ -208,9 +213,9 @@ fun MemberCard(shell: Shell, member: Member, connection: ServerConnection, width
             if (drawn != null) Image(drawn, null, Modifier.matchParentSize(), contentScale = ContentScale.FillBounds)
             else if (art == null) Box(Modifier.matchParentSize().background(c.surfaceRaised))
             banner?.let { Image(it, null, Modifier.matchParentSize(), contentScale = ContentScale.Crop) }
-            member.bannerVideo?.let { (art?.videoLink ?: it).let { url -> key(url) { BannerVideo(url, Modifier.matchParentSize()) } } }
+            (if (draft == null) member.bannerVideo else art?.videoLink)?.let { (art?.videoLink ?: it).let { url -> key(url) { BannerVideo(url, Modifier.matchParentSize()) } } }
             val card = art?.card
-            if (member.banner != null && full && card != null && art.fade != "none") {
+            if (hasBanner && full && card != null && art.fade != "none") {
                 val under = blend(cardColor(card.from) ?: c.surface, cardColor(card.to) ?: c.surface, if (cardHeight > 0) (bannerHeight.value / cardHeight).coerceAtMost(1f) else 0.4f)
                 Box(Modifier.matchParentSize().background(Brush.verticalGradient(if (art.fade == "full") 0f to under.copy(alpha = 0f) else 0.45f to under.copy(alpha = 0f), 1f to under)))
             }
@@ -230,7 +235,7 @@ fun MemberCard(shell: Shell, member: Member, connection: ServerConnection, width
                     )
                     Txt(
                         buildAnnotatedString {
-                            append(STATUS[member.presence] ?: "Online")
+                            append(tr(STATUS[member.presence] ?: "Online"))
                             member.voiceChannel?.takeIf { member.presence == "in_voice" }?.let { withStyle(SpanStyle(color = muted)) { append(" · $it") } }
                         },
                         overInk ?: statusInk, 12.5.sp,
@@ -243,7 +248,7 @@ fun MemberCard(shell: Shell, member: Member, connection: ServerConnection, width
             GameBand(shell, game, cardColor(art.pip) ?: text, cardColor(art.buttonBg) ?: c.surfaceRaised, cardColor(art.buttonFg) ?: c.text, heading, text, muted, line)
         } else art?.statusLine?.let {
             Column(Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Txt("Status", heading, 12.sp, weight = FontWeight.W700)
+                Txt(tr("Status"), heading, 12.sp, weight = FontWeight.W700)
                 Txt(it, text, 17.sp, weight = FontWeight.W700)
             }
         }
@@ -271,12 +276,12 @@ fun MemberCard(shell: Shell, member: Member, connection: ServerConnection, width
 fun MemberCardSheet(shell: Shell, open: CardOpen, connection: ServerConnection) {
     val close = { shell.card = null }
     val member = connection.member(open.member.id) ?: open.member
-    val more = open.more?.let { m -> "More" to { close(); m() } }
+    val more = open.more?.let { m -> tr("More") to { close(); m() } }
     val withThem = shell.openDm?.let { t -> connection.conversations.firstOrNull { it.id == t.id && it.kind != "group" } }?.other?.id == member.id
     val buttons = when {
         member.id == connection.me -> emptyList()
         withThem -> listOfNotNull(more)
-        else -> listOfNotNull("Message" to { close(); shell.membersOpen = false; connection.startDm(member.id) }, more)
+        else -> listOfNotNull(tr("Message") to { close(); shell.membersOpen = false; connection.startDm(member.id) }, more)
     }
     BottomSheet(close) {
         BoxWithConstraints(Modifier.fillMaxWidth().padding(bottom = 16.dp), contentAlignment = Alignment.Center) { MemberCard(shell, member, connection, min(maxWidth - 32.dp, 380.dp), buttons) }

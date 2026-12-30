@@ -214,11 +214,16 @@ impl Conn {
         }
     }
 
+    #[track_caller]
     pub fn emit(&self, event: &str, data: Value) {
         self.emit_args(event, vec![data]);
     }
 
-    pub fn emit_args(&self, event: &str, args: Vec<Value>) {
+    #[track_caller]
+    pub fn emit_args(&self, event: &str, mut args: Vec<Value>) {
+        if event.ends_with(":error") {
+            say_where(event, &mut args, std::panic::Location::caller());
+        }
         let mut frame = vec![Value::from(event)];
         frame.extend(args);
         for f in encode(2, None, Value::Array(frame)) {
@@ -235,6 +240,19 @@ impl Conn {
     pub fn disconnect(&self) {
         self.push(Some(Frame::Text("41".into())));
         self.push(None);
+    }
+}
+
+// Tells the app's log and ours which line refused it. The first argument is left as it is, for older clients.
+fn say_where(event: &str, args: &mut Vec<Value>, from: &std::panic::Location) {
+    let at = format!("{}:{}", from.file().rsplit(['/', '\\']).next().unwrap_or_default(), from.line());
+    if args.first().is_some_and(|a| a["error"] != "rate_limited") {
+        eprintln!("refused  {event} {} at {at}", gryt_core::server_error::brief(&args[0]));
+    }
+    match args.get_mut(1) {
+        Some(Value::Object(about)) => drop(about.insert("at".into(), at.into())),
+        Some(_) => {}
+        None => args.push(json!({ "at": at })),
     }
 }
 

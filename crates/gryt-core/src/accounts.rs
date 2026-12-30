@@ -3,6 +3,9 @@ use std::path::Path;
 
 use serde_json::{json, Value};
 
+use crate::lang::tr;
+use crate::trf;
+
 // The account that was here before there were several. It stays where it always was, so nothing moves.
 pub const FIRST: &str = "";
 
@@ -13,6 +16,13 @@ pub struct Entry {
     pub mail: Option<String>,
     // It was signed in and no longer is, unlike one that never had a sign-in.
     pub signed_out: bool,
+}
+
+// What the texts call the device.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Place {
+    Pc,
+    Phone,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -33,23 +43,25 @@ pub fn new_id() -> String {
 
 impl Entry {
     pub fn shown_name(&self) -> &str {
-        if self.name.is_empty() { "Account" } else { &self.name }
+        if self.name.is_empty() { tr("Account") } else { &self.name }
     }
 
-    // `place` is "this PC" or "this phone".
-    pub fn under(&self, place: &str) -> String {
+    pub fn under(&self, place: Place) -> String {
         match &self.mail {
             Some(mail) => mail.clone(),
-            None if self.signed_out => "Signed out".into(),
-            None => format!("Only on {place}"),
+            None if self.signed_out => tr("Signed out").into(),
+            None if place == Place::Pc => tr("Only on this PC").into(),
+            None => tr("Only on this phone").into(),
         }
     }
 
-    pub fn before_removing(&self, place: &str) -> String {
-        if self.mail.is_some() || self.signed_out {
-            format!("Its servers and messages go from {place}. To read its private messages again you need another device with this account, or its 24 words.")
-        } else {
-            format!("{} is only on {place}. Without its 24 words, nobody can get it back.", self.shown_name())
+    pub fn before_removing(&self, place: Place) -> String {
+        let name = self.shown_name();
+        match (self.mail.is_some() || self.signed_out, place) {
+            (true, Place::Pc) => tr("Its servers and messages go from this PC. To read its private messages again you need another device with this account, or its 24 words.").into(),
+            (true, Place::Phone) => tr("Its servers and messages go from this phone. To read its private messages again you need another device with this account, or its 24 words.").into(),
+            (false, Place::Pc) => trf!("{name} is only on this PC. Without its 24 words, nobody can get it back.", name),
+            (false, Place::Phone) => trf!("{name} is only on this phone. Without its 24 words, nobody can get it back.", name),
         }
     }
 }
@@ -121,7 +133,7 @@ impl List {
 
     // Off the list at once, and in `removing` until its files and key are gone. Gives the account in use afterwards.
     pub fn remove(&mut self, id: &str) -> Result<String, String> {
-        let next = self.entries.iter().find(|e| e.id != id).ok_or("This is your only account here.")?.id.clone();
+        let next = self.entries.iter().find(|e| e.id != id).ok_or(tr("This is your only account here."))?.id.clone();
         self.entries.retain(|e| e.id != id);
         self.removing.push(id.to_string());
         if self.active == id {
@@ -170,8 +182,8 @@ mod tests {
     fn a_name_is_kept_and_a_lost_sign_in_shows() {
         let mut list = two();
         list.note(B, "Moss", None);
-        assert_eq!(list.entries[1].under("this PC"), "Signed out");
+        assert_eq!(list.entries[1].under(Place::Pc), "Signed out");
         list.note(FIRST, "Wren", None);
-        assert_eq!((list.entries[0].shown_name(), list.entries[0].under("this phone")), ("Wren", "Only on this phone".into()));
+        assert_eq!((list.entries[0].shown_name(), list.entries[0].under(Place::Phone)), ("Wren", "Only on this phone".into()));
     }
 }

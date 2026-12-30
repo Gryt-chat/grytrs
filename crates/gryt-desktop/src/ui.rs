@@ -682,10 +682,6 @@ pub fn edge_padded(at: gpui::Point<gpui::Pixels>, anchor: gpui::Anchor, popup: i
     gpui::anchored().position(at + gpui::point(x, y)).anchor(anchor).snap_to_window().child(div().p(pad).child(popup))
 }
 
-pub fn backdrop_fill(fill: u32) -> Unsettle {
-    Unsettle(div().absolute().inset_0().bg(rgba(fill)).into_any_element())
-}
-
 pub struct Settle {
     v: f32,
     inner: Div,
@@ -1203,6 +1199,19 @@ pub fn pane<E: gpui::Styled>(e: E, fill: u32) -> E {
     e.backdrop_glass(g)
 }
 
+// A pane's glass over anything that scrolls behind it; where nothing can blur, it's nearly solid.
+pub fn frosted<E: gpui::Styled>(e: E, fill: u32, strength: f32) -> E {
+    if !cfg!(any(windows, target_os = "macos")) {
+        return e.bg(gpui::Hsla::from(rgb(fill)).opacity(0.94));
+    }
+    let mut g = gpui::BackdropGlass { blur: 48.0, ..t::dialog_glass() }.tinted(rgb(fill).into(), strength);
+    g.thickness = 0.0;
+    g.bezel_width = 0.0;
+    g.specular_opacity = 0.0;
+    g.shadow_opacity = 0.0;
+    e.backdrop_glass(g)
+}
+
 pub fn bubble_glass(fill: gpui::Rgba, strength: f32) -> gpui::BackdropGlass {
     let mut g = t::dialog_glass().tinted(fill.into(), strength);
     // No rim: the tail is painted beside the bubble, and a rim would draw a line where they meet.
@@ -1252,6 +1261,15 @@ pub fn sheet<E: gpui::Styled>(e: E) -> E {
         return glass(e);
     }
     e.backdrop_glass(sheet_glass())
+}
+
+// What a dialog is made of. In a phone-sized window it's a sheet at the bottom.
+pub fn dialog<E: gpui::Styled + ParentElement>(e: E) -> E {
+    crate::phone_sheet::shape(glass(e))
+}
+
+pub fn sheet_dialog<E: gpui::Styled + ParentElement>(e: E) -> E {
+    crate::phone_sheet::shape(sheet(e))
 }
 
 // The colour a sheet reads as, for solid strips pinned on top of it.
@@ -1469,13 +1487,22 @@ pub fn stack_seen(id: &'static str, open: bool) {
     })
 }
 
-pub fn scrims_begin() {
+pub fn scrims_begin(phone: bool) {
+    crate::phone_sheet::set(phone);
     SCRIMS.with(|s| s.borrow_mut().clear());
     LAYERS.with(|l| l.borrow_mut().clear());
 }
 
 pub fn scrims_drawn() -> usize {
     SCRIMS.with(|s| s.borrow().len())
+}
+
+pub fn popup_of(id: &'static str) -> Option<gpui::Bounds<gpui::Pixels>> {
+    POPUPS.with(|p| p.borrow().get(id).copied())
+}
+
+pub fn on_top(id: &'static str) -> bool {
+    SCRIMS.with(|s| s.borrow().last() == Some(&id))
 }
 
 // Blocks clicks to what's behind, and a press outside the dialog closes it the way Escape does.
@@ -1498,6 +1525,8 @@ pub fn scrim_layer(id: &'static str) -> Stateful<Div> {
         s.len() > 1
     });
     let level = SCRIMS.with(|s| s.borrow().len()) - 1;
+    let phone = crate::phone_sheet::on();
+    let (low, shade) = if phone { crate::phone_sheet::lowered(id) } else { (0.0, 1.0) };
     // A press in the dialog leaves a field, as one outside it does, and Tab can tell what is inside.
     div()
         .when_some(DIALOG_FOCUS.with(|p| p.borrow().get(level).cloned()), |d, f| d.track_focus(&f))
@@ -1511,9 +1540,8 @@ pub fn scrim_layer(id: &'static str) -> Stateful<Div> {
         .absolute()
         .inset_0()
         .flex()
-        .items_center()
-        .justify_center()
-        .when(!nested, |d| d.child(Unsettle(div().absolute().inset_0().bg(gpui::Rgba { r: 0.0, g: 0.0, b: 0.0, a: t::backdrop_opacity() }).backdrop_blur(px(t::backdrop_blur())).into_any_element())))
+        .map(|d| if phone { d.top(px(low)).bottom(px(-low)).flex_col().justify_end().child(crate::phone_sheet::pull(id)) } else { d.items_center().justify_center() })
+        .when(!nested, |d| d.child(Unsettle(div().absolute().inset_0().top(px(-low)).bottom(px(low)).bg(gpui::Rgba { r: 0.0, g: 0.0, b: 0.0, a: t::backdrop_opacity() * shade }).backdrop_blur(px(t::backdrop_blur() * shade)).into_any_element())))
 }
 
 thread_local!(static DIALOG_FOCUS: std::cell::RefCell<Vec<gpui::FocusHandle>> = const { std::cell::RefCell::new(Vec::new()) });

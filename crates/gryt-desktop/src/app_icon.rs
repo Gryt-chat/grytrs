@@ -1,3 +1,4 @@
+use gryt_core::lang::tr;
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
@@ -271,7 +272,7 @@ pub fn section(cx: &mut Context<Client>) -> Option<AnyElement> {
     }
     let current = chosen();
     let tab = TAB.lock().expect("app icon tab").clone().unwrap_or_else(|| tab_of(&current));
-    let tabs = std::iter::once(("gryt", "Gryt")).chain(art::STYLES).chain(std::iter::once(("yours", "Yours")));
+    let tabs = std::iter::once(("gryt", "Gryt")).chain(art::STYLES).chain(std::iter::once(("yours", tr("Yours"))));
     let chips = ui::toggle_group().children(tabs.map(|(key, label)| {
         ui::toggle(gpui::SharedString::from(format!("app-icon-tab-{key}")), label, tab == key, false).on_release(move |_, window, _| {
             *TAB.lock().expect("app icon tab") = Some(key.to_string());
@@ -280,7 +281,7 @@ pub fn section(cx: &mut Context<Client>) -> Option<AnyElement> {
     }));
     let mut tiles: Vec<AnyElement> = match tab.as_str() {
         "gryt" => vec![icon_tile("default".into(), None, "Gryt".into(), current == "default", cx)],
-        "yours" => customs().into_iter().map(|(id, s)| icon_tile(id.clone(), Some(s), "Yours".into(), current == id, cx)).collect(),
+        "yours" => customs().into_iter().map(|(id, s)| icon_tile(id.clone(), Some(s), tr("Yours").into(), current == id, cx)).collect(),
         style => presets::presets()
             .iter()
             .map(|p| {
@@ -302,7 +303,7 @@ pub fn section(cx: &mut Context<Client>) -> Option<AnyElement> {
                 .border_color(rgb(t::BORDER))
                 .cursor_pointer()
                 .hover(|d| d.bg(rgb(t::SURFACE_HOVER)))
-                .tooltip(ui::tip("Make your own"))
+                .tooltip(ui::tip(tr("Make your own")))
                 .child(crate::icons::icon(crate::icons::PLUS, 20.0, t::MUTED))
                 .on_release(|_, window, _| {
                     crate::icon_builder::open(None, spec_of(&chosen()).unwrap_or_else(gryt_spec));
@@ -314,15 +315,15 @@ pub fn section(cx: &mut Context<Client>) -> Option<AnyElement> {
     // Gryt and Yours hold far fewer tiles than a style, so empty slots keep the page from jumping on a tab switch.
     let slots = presets::presets().len();
     tiles.extend((tiles.len()..slots).map(|_| div().flex_none().size(px(TILE + 12.0)).into_any_element()));
-    let where_shown = if cfg!(target_os = "macos") { "Shown in the Dock." } else { "Shown on the taskbar and the window." };
-    let customise = ui::button("app-icon-customise", ui::Tone::Neutral, ui::Size::Small).child("Customise").on_release(|_, window, _| {
+    let where_shown = if cfg!(target_os = "macos") { tr("Shown in the Dock.") } else { tr("Shown on the taskbar and the window.") };
+    let customise = ui::button("app-icon-customise", ui::Tone::Neutral, ui::Size::Small).child(tr("Customise")).on_release(|_, window, _| {
         let id = chosen();
         let editing = id.starts_with("custom:").then(|| id.clone());
         crate::icon_builder::open(editing, spec_of(&id).unwrap_or_else(gryt_spec));
         window.refresh();
     });
     Some(
-        crate::user_settings::anchored("App icon", div().flex().flex_col().gap_3())
+        crate::user_settings::anchored(tr("App icon"), div().flex().flex_col().gap_3())
             .child(
                 div()
                     .flex()
@@ -333,7 +334,7 @@ pub fn section(cx: &mut Context<Client>) -> Option<AnyElement> {
                             .flex()
                             .flex_col()
                             .gap_0p5()
-                            .child(div().text_size(px(t::TEXT_SM)).line_height(px(20.0)).font_family(t::font_body_medium()).font_weight(gpui::FontWeight::MEDIUM).child("App icon"))
+                            .child(div().text_size(px(t::TEXT_SM)).line_height(px(20.0)).font_family(t::font_body_medium()).font_weight(gpui::FontWeight::MEDIUM).child(tr("App icon")))
                             .child(div().text_size(px(t::TEXT_XS)).line_height(px(16.0)).text_color(rgb(t::MUTED)).child(where_shown)),
                     )
                     .child(customise),

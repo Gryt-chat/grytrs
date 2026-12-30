@@ -1,3 +1,4 @@
+use gryt_core::lang::tr;
 use std::collections::BTreeMap;
 use std::sync::{Condvar, Mutex, Once};
 use std::time::Duration;
@@ -147,7 +148,7 @@ fn view(theme: &DmTheme, url: FileUrl) -> Value {
         let veil = theme.modes.as_ref().map(|m| if dark { m.dark.veil } else { m.light.veil });
         side(&theme.id, &dt::look(theme, mode), theme.pattern.as_ref(), &dt::tokens(theme, mode), mode, picture, veil)
     };
-    json!({ "id": theme.id, "name": dt::preset(&theme.id).map_or("Custom", |p| p.name.as_str()), "light": of(Mode::Light), "dark": of(Mode::Dark) })
+    json!({ "id": theme.id, "name": dt::preset(&theme.id).map_or(tr("Custom"), |p| p.name.as_str()), "light": of(Mode::Light), "dark": of(Mode::Dark) })
 }
 
 // The app's own theme when it's a painted one, for every chat without a theme of its own.
@@ -187,7 +188,7 @@ fn looks(command: &Value, pick: usize) -> Option<[dt::ModeLook; 2]> {
 pub fn make(command: &Value) -> Value {
     let pick = command["pick"].as_u64().unwrap_or(0) as usize;
     let (Some(pair), Some(light), Some(first)) = (looks(command, pick), command["light_path"].as_str(), seen(command, "light")) else {
-        return json!({ "type": "theme_made", "error": "That picture couldn\u{2019}t be read." });
+        return json!({ "type": "theme_made", "error": tr("That picture couldn\u{2019}t be read.") });
     };
     let leads: Vec<Value> = (0..first.hues.len()).filter_map(|i| looks(command, i)).map(|[day, night]| json!([day.sent.last(), night.sent.last()])).collect();
     let dark = command["dark_path"].as_str().unwrap_or(light);
@@ -215,9 +216,9 @@ pub fn wear(upload_to: &crate::picture::Upload, commands: &UnboundedSender<Comma
     let (Some(id), Some(pair), Some(light), Some(dark)) =
         (command["conversation_id"].as_str().map(String::from), looks(command, command["pick"].as_u64().unwrap_or(0) as usize), command["light_path"].as_str().map(String::from), command["dark_path"].as_str().map(String::from))
     else {
-        return Some(done(Some("Add a picture first")));
+        return Some(done(Some(tr("Add a picture first"))));
     };
-    let Some((base, token)) = upload_to.lock().expect("upload").clone() else { return Some(done(Some("Wait until you're connected to change the theme."))) };
+    let Some((base, token)) = upload_to.lock().expect("upload").clone() else { return Some(done(Some(tr("Wait until you're connected to change the theme.")))) };
     let (commands, host, events, mut event) = (commands.clone(), host.to_string(), events.clone(), done(None));
     turn::spawn(move || {
         let sent = crate::attach::pictures(&base, &token, [&light, &dark]).and_then(|[light, dark]| {

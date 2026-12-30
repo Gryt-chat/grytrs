@@ -1,6 +1,8 @@
+use std::collections::BTreeSet;
 use std::sync::{Mutex, OnceLock};
 
 use gpui::{div, prelude::*, px, AnyElement, Context, MouseButton};
+use gryt_core::lang::tr;
 use gryt_core::dm_rows::{Pin, Pins, PINS_KEY};
 use gryt_core::notification_prefs as np;
 
@@ -33,22 +35,48 @@ pub fn change_pins(f: impl FnOnce(&mut Pins)) {
     crate::local_store::set_item(PINS_KEY, pins.to_json());
 }
 
+const UNREAD_KEY: &str = "gryt.unreadDms";
+
+// The ones marked unread by hand, on this device only.
+fn unread() -> &'static Mutex<BTreeSet<String>> {
+    static UNREAD: OnceLock<Mutex<BTreeSet<String>>> = OnceLock::new();
+    UNREAD.get_or_init(|| Mutex::new(crate::local_store::get_item(UNREAD_KEY).and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default()))
+}
+
+pub fn marked_unread(host: &str, id: &str) -> bool {
+    let unread = unread().lock().unwrap();
+    !unread.is_empty() && unread.contains(&format!("{host}/{id}"))
+}
+
+pub fn set_unread(host: &str, id: &str, on: bool) {
+    let mut unread = unread().lock().unwrap();
+    let key = format!("{host}/{id}");
+    if if on { unread.insert(key) } else { unread.remove(&key) } {
+        crate::local_store::set_item(UNREAD_KEY, serde_json::to_string(&*unread).unwrap_or_default());
+    }
+}
+
 pub fn menu(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
     let open = view.dm_menu.clone()?;
     let close: fn(&Client) = Client::close_dm_menu;
     let pinned = pins().is_pinned(&open.pin);
-    let waiting = if open.host == view.host { view.unread.get(&open.conversation_id).copied().unwrap_or(0) } else { 0 };
+    let waiting = crate::dm_list::unread(&open.host, &open.conversation_id) > 0;
 
     let mut items: Vec<AnyElement> = vec![group_label(&open.title)];
     let pin = open.pin.clone();
-    items.push(item_in("dm-menu-pin", None, if pinned { "Unpin" } else { "Pin to the top" }.into(), t::TEXT, true, close, move |_, _, _| change_pins(|p| p.set(&pin, !pinned)), cx));
-    let id = open.conversation_id.clone();
-    items.push(item_in("dm-menu-read", None, "Mark as read".into(), t::TEXT, waiting > 0, close, move |this, _, _| this.mark_read(&gryt_core::mark_read::Scope::Conversation { id: id.clone() }), cx));
+    items.push(item_in("dm-menu-pin", None, if pinned { tr("Unpin") } else { tr("Pin to the top") }.into(), t::TEXT, true, close, move |_, _, _| change_pins(|p| p.set(&pin, !pinned)), cx));
+    let (host, id) = (open.host.clone(), open.conversation_id.clone());
+    items.push(item_in("dm-menu-read", None, if waiting { tr("Mark as read") } else { tr("Mark as unread") }.into(), t::TEXT, true, close, move |this, _, _| {
+        set_unread(&host, &id, !waiting);
+        if waiting {
+            this.mark_read_on(&host, &gryt_core::mark_read::Scope::Conversation { id: id.clone() });
+        }
+    }, cx));
     items.push(level_menu(view, open.host.clone(), np::Scope::Channel(open.conversation_id.clone()), None, cx));
     items.push(rule());
     let id = open.conversation_id.clone();
-    items.push(item_in("dm-menu-hide", None, "Hide this conversation".into(), t::TEXT, true, close, move |this, _, _| this.hide_dm(&id), cx));
-    items.push(div().px_3().pb_1().text_size(px(t::TEXT_XS)).text_color(rgb(t::MUTED)).child("Only on this device. Comes back when either of you writes.").into_any_element());
+    items.push(item_in("dm-menu-hide", None, tr("Hide this conversation").into(), t::TEXT, true, close, move |this, _, _| this.hide_dm(&id), cx));
+    items.push(div().px_3().pb_1().text_size(px(t::TEXT_XS)).text_color(rgb(t::MUTED)).child(tr("Only on this device. Comes back when either of you writes.")).into_any_element());
 
     crate::confirm_dialog::escape_closes(cx, |c, _, _| c.close_dm_menu());
     let dismiss = |this: &mut Client, _: &gpui::MouseDownEvent, _: &mut gpui::Window, cx: &mut Context<Client>| {

@@ -414,7 +414,8 @@ emulator when it's given one of each.
   voice engine linked into the library (`gryt-voice-engine`, built from `GRYT_VOICE_SRC`; without it `voice_join` answers
   with an error). `voice_started`, `voice_failed`, `voice_dropped` and `voice_left` say where the call is, and
   `voice_report` comes 20 times a second with the mic's level and each person's level, buffer, round trip and concealed frames by user id.
-  `voice_mute` takes `muted`, `deafened` and `talking` (push to talk), `voice_gains` a volume per user id, and
+  `voice_mute` takes `muted`, `deafened` and `talking` (push to talk), `user_volumes` keeps how loud one
+  person is for you (`server_user_id`, `percent` from 0 to 200, null for 100) and answers with everybody's, and
   `voice_leave` hangs up. A call the server didn't end or refuse comes back on its own, as `@gryt/voice` does. When the
   connection to the server is up again, a live SFU link is only announced again (`voice_resumed`); otherwise the seat is asked
   for again. When the SFU drops it, up to five tries 1.5 s doubling to 10 s apart, none while the server is unreachable,
@@ -479,7 +480,7 @@ emulator when it's given one of each.
   reason; both say so after 8 seconds with nothing found. A server already added stays tappable and says it is in the list. The React Native app uses `NWBrowser` and `NsdManager` for the same job, which need no entitlement.
 - A `sidebar` event follows every change to the channel list: the rows in drawn order with their `depth`, each
   channel's `unread`, `mentions` and who's in it in `voice` (core's `voice_seats`, which the desktop's sidebar uses), and
-  each folder's rollup, plus the server's `unread`, `mentions`, `online` and `in_voice` for the rail and the header. A
+  each folder's rollup, `up` and `down` where somebody who manages channels can move it (`sidebar_move` with its `id` and `up`), plus the server's `unread`, `mentions`, `online` and `in_voice` for the rail and the header. A
   shut folder is the app's to hide. `join` marks the channel read the way the desktop does
   (`ServerState::mark_opened_read`).
 - Server settings and moderation (step 17). After `ready`, and whenever the server's info changes, `rights` carries your
@@ -510,7 +511,10 @@ emulator when it's given one of each.
   `./gradlew :core:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.grytHost=10.0.2.2:<port>`
   runs the same join as `abi.c` on the emulator, against a gryt-server started with
   `GRYT_IDENTITY_TIERS=local`. `DeviceStorage` keeps the values as files in the app's files folder and the seed in
-  `no_backup`, sealed with an AES-GCM key from the Android Keystore.
+  `no_backup`, sealed with an AES-GCM key from the Android Keystore. Block Store holds a second copy, the one the React
+  Native app keeps (`chat.gryt.identity.seed` as hex), for a new or restored phone; without Play Services there's no
+  copy. An unreadable copy is an error, never a new seed. DM state, the sign-in and the push ids are in `no_backup`
+  too. The rest is backed up only when Google's backup is end-to-end encrypted, or straight to another phone.
 - `apple/App` is the iOS app (step 12): a SwiftUI target over the Swift package with the four tabs, the server
   switcher and first run. After `apple/build-xcframework.sh`, `xcodebuild -project apple/App/Gryt.xcodeproj -scheme GrytApp
   -destination 'platform=iOS Simulator,id=<udid>' build`. The first connect makes the seed and keeps it in the Keychain;
@@ -678,7 +682,11 @@ emulator when it's given one of each.
   `gryt-session` keeps the seed, the server pins and the MLS state there. `tests/abi.c` runs the join on a store in C
   memory, checks the pin was saved and joins again with it, and checks a connect without a secret
   makes the seed once. Swift's `DeviceStorage` keeps the values as files under Application Support and the seed in
-  the Keychain (this device only, after first unlock).
+  the Keychain twice: a device-only copy it reads first, and one that iCloud Keychain carries to a new or restored
+  iPhone (`chat.gryt.identity`/`seed` as hex, the item the React Native app uses). An unreadable copy is an error, never
+  a new seed. iCloud backup gets the server pins and settings. DM state, the sign-in and the push ids stay on the phone.
+  When the backed-up seed can’t be read, `get_seed` returns `GRYT_SEED_UNREACHABLE`, the session sends `backup_unreachable` and
+  both apps show a screen for it. `seed_restore` and `seed_new` are the only ways past it.
 
 ## Questions for Sivert
 

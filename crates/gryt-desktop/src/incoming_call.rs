@@ -1,3 +1,4 @@
+use gryt_core::lang::tr;
 use gpui::{div, img, prelude::*, px, AnyElement, Context};
 use crate::ui::Release;
 use crate::theme::{rgb};
@@ -110,7 +111,7 @@ pub fn card(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
                             .justify_center()
                             .gap_2()
                             .child(icons::icon(icons::PHONE_FILL, 14.0, t::ON_ACCENT))
-                            .child(crate::ui::lift("Answer"))
+                            .child(crate::ui::lift(tr("Answer")))
                             .on_release(
                                 cx.listener(|this, _, _, cx| {
                                     this.answer_call();
@@ -124,7 +125,7 @@ pub fn card(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
                             .justify_center()
                             .gap_2()
                             .child(icons::icon(icons::PHONE_X_FILL, 14.0, t::MUTED))
-                            .child(crate::ui::lift("Decline"))
+                            .child(crate::ui::lift(tr("Decline")))
                             .on_release(
                                 cx.listener(|this, _, _, cx| {
                                     this.decline_call();

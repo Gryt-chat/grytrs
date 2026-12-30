@@ -30,4 +30,24 @@ class DeviceStorageKeysTest {
         assertNull(legacyFile(dir, "$hashed.bak".toByteArray()))
         base.deleteRecursively()
     }
+
+    @Test
+    fun onlyPinsAndSettingsStayWhereBackupsLook() {
+        val base = Files.createTempDirectory("keys").toFile()
+        val dir = File(base, "files")
+        val kept = File(base, "no_backup")
+        File(dir, "mls").mkdirs()
+        val pins = fileName("server-pins".toByteArray())
+        val account = fileName("account".toByteArray())
+        for (name in listOf(pins, "$pins.bak", "profile", account, "mls/a.state", "push")) File(dir, name).writeText(name)
+        kept.mkdirs()
+        File(kept, account).writeText("newer")
+
+        keepOutOfBackup(dir, kept)
+        assertEquals(setOf(pins, "$pins.bak", "profile"), dir.walk().filter { it.isFile }.map { it.name }.toSet())
+        assertEquals("newer", File(kept, account).readText())
+        assertEquals("push", File(kept, "push").readText())
+        assertEquals("mls/a.state", File(kept, "mls/a.state").readText())
+        base.deleteRecursively()
+    }
 }

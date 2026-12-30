@@ -1,3 +1,4 @@
+use gryt_core::lang::tr;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
 
@@ -57,8 +58,8 @@ pub fn dialog(c: &Client, cx: &mut Context<Client>) -> Option<AnyElement> {
         .font_family(t::font_mono())
         .text_size(px(16.0))
         .text_center()
-        .child(if has { hk::format_combo(&captured) } else { ptt::MODAL_WAITING.to_string() });
-    let confirm_button = ui::button("ptt-confirm", ui::Tone::Primary, ui::Size::Small).child(ptt::CONFIRM);
+        .child(if has { hk::format_combo(&captured) } else { tr(ptt::MODAL_WAITING).to_string() });
+    let confirm_button = ui::button("ptt-confirm", ui::Tone::Primary, ui::Size::Small).child(tr(ptt::CONFIRM));
     let confirm_button = if has {
         confirm_button.on_release(cx.listener(|_, _, _, cx| {
             confirm(cx);
@@ -75,10 +76,10 @@ pub fn dialog(c: &Client, cx: &mut Context<Client>) -> Option<AnyElement> {
         .max_w_full()
         .p_4()
         .rounded(px(t::radius_popup()))
-        .map(crate::ui::glass)
+        .map(crate::ui::dialog)
         .text_color(rgb(t::TEXT))
-        .child(div().text_size(px(18.0)).font_family(t::font_body_semibold()).font_weight(gpui::FontWeight::BOLD).child(ptt::MODAL_TITLE))
-        .child(div().text_size(px(t::TEXT_SM)).text_color(rgb(t::MUTED)).child(ui::lift(ptt::MODAL_TEXT)))
+        .child(div().text_size(px(18.0)).font_family(t::font_body_semibold()).font_weight(gpui::FontWeight::BOLD).child(tr(ptt::MODAL_TITLE)))
+        .child(div().text_size(px(t::TEXT_SM)).text_color(rgb(t::MUTED)).child(ui::lift(tr(ptt::MODAL_TEXT))))
         .child(
             div()
                 .flex()
@@ -87,7 +88,7 @@ pub fn dialog(c: &Client, cx: &mut Context<Client>) -> Option<AnyElement> {
                 .gap_4()
                 .py_4()
                 .child(chip)
-                .children(has.then(|| div().text_size(px(t::TEXT_XS)).text_color(rgb(t::MUTED)).child(ptt::MODAL_CHANGE))),
+                .children(has.then(|| div().text_size(px(t::TEXT_XS)).text_color(rgb(t::MUTED)).child(tr(ptt::MODAL_CHANGE)))),
         )
         .child(
             div()
@@ -95,7 +96,7 @@ pub fn dialog(c: &Client, cx: &mut Context<Client>) -> Option<AnyElement> {
                 .flex_wrap()
                 .gap_3()
                 .justify_end()
-                .child(ui::button("ptt-cancel", ui::Tone::Neutral, ui::Size::Small).child(ptt::CANCEL).on_release(
+                .child(ui::button("ptt-cancel", ui::Tone::Neutral, ui::Size::Small).child(tr(ptt::CANCEL)).on_release(
                     cx.listener(|this, _, _, cx| {
                         cancel(this);
                         cx.notify();
@@ -104,11 +105,8 @@ pub fn dialog(c: &Client, cx: &mut Context<Client>) -> Option<AnyElement> {
                 .child(confirm_button),
         );
     Some(
-        crate::ui::backdrop("ptt-backdrop")
-            .flex()
-            .items_center()
-            .justify_center()
-            .child(crate::ui::backdrop_fill(0x06070ab8))
+        crate::ui::scrim_layer("ptt-backdrop")
+            .occlude()
             .on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, cx| {
                 cancel(this);
                 cx.notify();
