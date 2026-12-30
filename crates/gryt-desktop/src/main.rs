@@ -13748,6 +13748,7 @@ impl Render for Client {
             .children(lightbox::render(&view, window, cx))
             .children(debug_overlay::mic(&view, self))
             .children(debug_overlay::video(&view))
+            .children(debug_overlay::browser(&view))
             .children(toasts::stack(&view, cx))
             .children(log_console::panel(&self.console_field, window, cx))
             .children(incoming_call::card(&view, cx))

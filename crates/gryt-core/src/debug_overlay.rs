@@ -47,6 +47,21 @@ pub fn latency_mode_label(esports: bool, push_to_talk: bool) -> &'static str {
 pub const SHOW_VIDEO_OVERLAY: &str = "Show video debug overlay";
 pub const SHOW_VIDEO_OVERLAY_TEXT: &str = "A floating overlay with the live video codec, resolution and bitrate.";
 pub const VIDEO_TITLE: &str = "Video Debug";
+pub const SHOW_BROWSER_OVERLAY: &str = "Show shared browser debug overlay";
+pub const SHOW_BROWSER_OVERLAY_TEXT: &str = "A floating overlay with what the server draws and sends, and what arrives here.";
+pub const BROWSER_TITLE: &str = "Browser Debug";
+
+// Where the picture is held up, from the server's figures and what arrives here. In the order the picture takes.
+pub fn browser_holdup(drawn: u32, sent: u32, encode_ms: f64, most: u32, shown: Option<f64>) -> &'static str {
+    let short = |has: f64, of: f64| of >= 5.0 && has < of * 0.85;
+    match () {
+        _ if short(f64::from(sent), f64::from(drawn.min(most))) && encode_ms * f64::from(drawn) > 800.0 => "the server's encoder can't keep up",
+        _ if short(f64::from(sent), f64::from(drawn)) && drawn > most => "fewer pictures on purpose, for the bitrate or the quality setting",
+        _ if short(f64::from(sent), f64::from(drawn)) => "the server drops pictures before sending",
+        _ if shown.is_some_and(|s| short(s, f64::from(sent))) => "pictures are lost or late on the way here",
+        _ => "nothing, every picture the page draws gets here",
+    }
+}
 
 pub fn video_status(connected: bool, has_video: bool) -> &'static str {
     match (connected, has_video) {
@@ -118,6 +133,15 @@ pub fn status(active: bool, label: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_holdup_is_named_where_it_starts() {
+        assert!(browser_holdup(60, 30, 28.0, 60, Some(30.0)).contains("encoder"));
+        assert!(browser_holdup(60, 27, 6.0, 27, Some(27.0)).contains("on purpose"));
+        assert!(browser_holdup(60, 30, 6.0, 60, Some(30.0)).contains("drops"));
+        assert!(browser_holdup(60, 60, 6.0, 60, Some(31.0)).contains("on the way"));
+        assert!(browser_holdup(24, 24, 6.0, 60, Some(24.0)).contains("nothing"));
+    }
 
     #[test]
     fn the_latency_rating_steps_at_30_80_and_150() {

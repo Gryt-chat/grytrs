@@ -10,6 +10,7 @@ use crate::{float_window as fw, icons, theme as t, Client, Shared};
 pub static SHOW_ADVANCED: AtomicBool = AtomicBool::new(false);
 pub static SHOW_MIC: AtomicBool = AtomicBool::new(false);
 pub static SHOW_VIDEO: AtomicBool = AtomicBool::new(false);
+pub static SHOW_BROWSER: AtomicBool = AtomicBool::new(false);
 pub static SHOW_PEER_LATENCY: AtomicBool = AtomicBool::new(true);
 
 pub fn advanced_page(c: &Client, cx: &mut Context<Client>) -> AnyElement {
@@ -39,7 +40,8 @@ pub fn advanced_page(c: &Client, cx: &mut Context<Client>) -> AnyElement {
             .child(div().text_color(rgb(t::MUTED)).font_family(t::font_body_bold()).font_weight(gpui::FontWeight::BOLD).child(dbg::DIAGNOSTICS))
             .child(crate::user_settings::toggle("show-peer-latency", dbg::SHOW_PEER_LATENCY, dbg::SHOW_PEER_LATENCY_TEXT, SHOW_PEER_LATENCY.load(Ordering::Relaxed), |_, on| crate::prefs::set(&SHOW_PEER_LATENCY, on), cx))
             .child(crate::user_settings::toggle("show-mic-overlay", dbg::SHOW_MIC_OVERLAY, dbg::SHOW_MIC_OVERLAY_TEXT, SHOW_MIC.load(Ordering::Relaxed), |_, on| crate::prefs::set(&SHOW_MIC, on), cx))
-            .child(crate::user_settings::toggle("show-video-overlay", dbg::SHOW_VIDEO_OVERLAY, dbg::SHOW_VIDEO_OVERLAY_TEXT, SHOW_VIDEO.load(Ordering::Relaxed), |_, on| crate::prefs::set(&SHOW_VIDEO, on), cx));
+            .child(crate::user_settings::toggle("show-video-overlay", dbg::SHOW_VIDEO_OVERLAY, dbg::SHOW_VIDEO_OVERLAY_TEXT, SHOW_VIDEO.load(Ordering::Relaxed), |_, on| crate::prefs::set(&SHOW_VIDEO, on), cx))
+            .child(crate::user_settings::toggle("show-browser-overlay", dbg::SHOW_BROWSER_OVERLAY, dbg::SHOW_BROWSER_OVERLAY_TEXT, SHOW_BROWSER.load(Ordering::Relaxed), |_, on| crate::prefs::set(&SHOW_BROWSER, on), cx));
     }
     page.into_any_element()
 }
@@ -169,6 +171,57 @@ pub fn video(view: &Shared) -> Option<AnyElement> {
         ));
     }
     Some(float("video", 680.0, panel))
+}
+
+pub fn browser(view: &Shared) -> Option<AnyElement> {
+    use gryt_core::channel_browser::TRACK;
+    if !SHOW_BROWSER.load(Ordering::Relaxed) {
+        fw::forget("browser");
+        return None;
+    }
+    let host = crate::video_receive::sender_of(&view.browser.host);
+    let figures = host.and_then(crate::shared_browser::figures);
+    #[cfg(any(windows, target_os = "macos"))]
+    let here = host.and_then(|h| crate::video_receive::stats_of(crate::video_receive::underlay_of(h, TRACK)));
+    #[cfg(any(windows, target_os = "macos"))]
+    let shown = here.as_ref().map(|s| f64::from(s.fps));
+    #[cfg(not(any(windows, target_os = "macos")))]
+    let shown = None;
+    let mut panel = frame(icons::GLOBE_BOLD, dbg::BROWSER_TITLE, figures.is_some(), if figures.is_some() { "Open".into() } else { "Not in a browser".into() });
+    if let Some(([drawn, sent, late, kbps, want, encode, ready, w, h, fps, gpu], failed, last)) = figures {
+        let ms = |tenths: u32| format!("{:.1} ms", f64::from(tenths) / 10.0);
+        panel = panel
+            .child(section("Held up by:", vec![line(dbg::browser_holdup(drawn, sent, f64::from(encode) / 10.0, fps, shown))]))
+            .child(section(
+                "On the server:",
+                vec![
+                    line(format!("Page: {w}x{h}, drawn {drawn} times a second")),
+                    line(format!("Sent: {sent} a second, at most {fps}")),
+                    line(format!("Skipped: {late} a second")),
+                    line(format!("Bitrate: {kbps} of {want} kbps")),
+                    line(format!("Encode: {} a picture, on the {}", ms(encode), if gpu == 1 { "GPU" } else { "CPU" })),
+                    line(format!("Drawn to sent: {}", ms(ready))),
+                    line(if failed == 0 { "Failed requests: none".to_string() } else { format!("Failed requests: {failed}, last {last}") }),
+                ],
+            ));
+    }
+    #[cfg(any(windows, target_os = "macos"))]
+    if let Some(s) = here {
+        panel = panel.child(section(
+            "Here:",
+            vec![
+                line(format!("Resolution: {}x{}", s.width, s.height)),
+                line(format!("Shown: {:.0} a second", s.fps)),
+                line(format!("Bitrate: {:.0} kbps", s.kbps)),
+                line(format!("Behind the server: {}", or_dash(s.shown_ms.map(f64::from), " ms", 0))),
+                line(format!("Longest gap: {:.0} ms", s.max_shown_gap_ms)),
+                line(format!("Freezes: {}, hitches: {}", s.freezes, s.hitches)),
+                line(format!("Decode: {:.1} ms a picture", s.decode_ms)),
+                line(if crate::video_receive::THROUGH_WEB.load(Ordering::Relaxed) { "Path: WebSocket through the web server" } else { "Path: UDP to the SFU" }),
+            ],
+        ));
+    }
+    Some(float("browser", 1020.0, panel))
 }
 
 pub fn mic(view: &Shared, c: &Client) -> Option<AnyElement> {
