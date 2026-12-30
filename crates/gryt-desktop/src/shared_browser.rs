@@ -1065,16 +1065,19 @@ pub fn watch_changed(user: &str, on: bool) {
     }
 }
 
+pub fn shows_call_button(view: &crate::Shared) -> bool {
+    let b = &view.browser;
+    let open = view.in_voice.as_deref().is_some_and(|v| b.is_open_in(v));
+    if open { b.may_join(&view.me) } else { b.available && ["open_private_browser", "open_public_browser"].iter().any(|p| view.may_in_call(p)) }
+}
+
 pub fn call_button(view: &crate::Shared, small: bool, cx: &mut Context<Client>) -> Option<AnyElement> {
     use gryt_core::call_controls::State;
+    if !shows_call_button(view) {
+        return None;
+    }
     let b = view.browser.clone();
     let open = view.in_voice.as_deref().is_some_and(|v| b.is_open_in(v));
-    if !open && !(b.available && ["open_private_browser", "open_public_browser"].iter().any(|p| view.may_in_call(p))) {
-        return None;
-    }
-    if open && !b.may_join(&view.me) {
-        return None;
-    }
     let inside = open && b.live && crate::browser_tile::inside(&b);
     let big = crate::voice_view::browser_is_big();
     let label = match (open, inside) {
