@@ -22,6 +22,9 @@ pub enum Incoming {
 
 const KEEP_ALIVE: Duration = Duration::from_secs(2);
 const UDP_WAIT: Duration = Duration::from_secs(3);
+const SILENT: Duration = Duration::from_millis(3000);
+const SEARCH: Duration = Duration::from_secs(10);
+const ASK_AGAIN: Duration = Duration::from_millis(250);
 const WS_QUEUE: usize = 1024;
 pub const MAX_SPREAD: Duration = Duration::from_millis(50);
 // Well under the viewer's RESEND_AFTER: a small frame spread over a whole 30 fps interval reads as loss.
@@ -46,6 +49,86 @@ impl Pacer {
     }
 }
 
+// Which of the server's addresses is in use, and when it was last heard.
+#[derive(Debug)]
+struct At {
+    to: SocketAddr,
+    all: Vec<SocketAddr>,
+    heard: Instant,
+}
+
+impl At {
+    // The server answers every keep-alive, so silence past one means this way is gone and they're all asked again.
+    fn asks(&self, now: Instant) -> Vec<SocketAddr> {
+        if now.duration_since(self.heard) > SILENT { self.all.clone() } else { vec![self.to] }
+    }
+
+    // Quickly at first, then as rarely as always: everyone in a call searches at once when a server goes down.
+    fn every(&self, now: Instant) -> Duration {
+        if (SILENT..SEARCH).contains(&now.duration_since(self.heard)) { ASK_AGAIN } else { KEEP_ALIVE }
+    }
+
+    // Another address only takes over from one that has gone quiet, so two good ones don't swap places.
+    fn heard_from(&mut self, from: SocketAddr, now: Instant) {
+        if from != self.to && now.duration_since(self.heard) > SILENT {
+            eprintln!("video    {} went quiet, moved to {from}", self.to);
+            self.to = from;
+        }
+        if from == self.to {
+            self.heard = now;
+        }
+    }
+}
+
+// The addresses in an offer, before one of them is picked. Someone at home with the server may only reach its second.
+struct Way {
+    socket: UdpSocket,
+    addrs: Vec<SocketAddr>,
+    session: Session,
+}
+
+impl Way {
+    async fn find(offer: &AudioUdp) -> io::Result<Way> {
+        let session = Session::new(offer.session, &offer.key).ok_or_else(|| io::Error::other("the video offer's key is unusable"))?;
+        let addrs = resolve(&offer.addrs).await.ok_or_else(|| io::Error::other("the video offer has no address that resolves"))?;
+        Ok(Way { socket: UdpSocket::from_std(bind_with_room(farthest(&addrs))?)?, addrs, session })
+    }
+
+    // Asks them all at once and takes the first that answers with the right key.
+    async fn answered(&mut self, wait: Duration) -> Option<SocketAddr> {
+        let hello = video_wire::keyframe_request(0, 0);
+        let until = Instant::now() + wait;
+        let mut buf = vec![0u8; 2048];
+        while Instant::now() < until {
+            for a in &self.addrs {
+                let sealed = self.session.seal(&hello[..HEADER], &hello[HEADER..])?;
+                let _ = self.socket.send_to(&sealed, *a).await;
+            }
+            let round = tokio::time::sleep(Duration::from_millis(250));
+            tokio::pin!(round);
+            loop {
+                tokio::select! {
+                    () = &mut round => break,
+                    got = self.socket.recv_from(&mut buf) => if let Ok((n, from)) = got
+                        && self.addrs.contains(&from)
+                        && self.session.open(&buf[..n], SENDER_BYTES + HEADER).is_some()
+                    {
+                        return Some(from);
+                    }
+                }
+            }
+        }
+        None
+    }
+
+    async fn open(self, to: SocketAddr) -> io::Result<VideoLink> {
+        let route = Arc::new(std::net::UdpSocket::bind(local_for(to))?);
+        let link = VideoLink::new(Pipe::Udp { socket: Arc::new(self.socket), at: Arc::new(Mutex::new(At { to, all: self.addrs, heard: Instant::now() })), route, session: Arc::new(Mutex::new(self.session)) });
+        link.keep_alive().await?;
+        Ok(link)
+    }
+}
+
 #[derive(Clone)]
 pub struct VideoLink {
     pipe: Pipe,
@@ -56,39 +139,30 @@ pub struct VideoLink {
 
 #[derive(Clone)]
 enum Pipe {
-    Udp { socket: Arc<UdpSocket>, to: SocketAddr, route: Arc<std::net::UdpSocket>, session: Arc<Mutex<Session>> },
+    Udp { socket: Arc<UdpSocket>, at: Arc<Mutex<At>>, route: Arc<std::net::UdpSocket>, session: Arc<Mutex<Session>> },
     Ws { out: mpsc::Sender<Vec<u8>>, incoming: Arc<tokio::sync::Mutex<mpsc::Receiver<Vec<u8>>>> },
 }
 
 impl VideoLink {
     pub async fn connect(offer: &VideoOffer) -> io::Result<VideoLink> {
-        let udp = match &offer.udp {
-            Some(u) => Some(Self::open(u).await),
+        let mut way = match &offer.udp {
+            Some(u) => Some(Way::find(u).await),
             None => None,
         };
-        let Some(url) = &offer.ws_url else { return udp.unwrap_or_else(|| Err(io::Error::other("the video offer has no way in"))) };
-        if let Some(Ok(link)) = udp {
-            let until = Instant::now() + UDP_WAIT;
-            while Instant::now() < until {
-                if link.heard(Duration::from_millis(250)).await {
-                    return Ok(link);
-                }
-                let _ = link.hello().await;
+        let answered = match &mut way {
+            Some(Ok(w)) => w.answered(UDP_WAIT).await,
+            _ => None,
+        };
+        match (way, answered, &offer.ws_url) {
+            (Some(Ok(w)), Some(to), _) => w.open(to).await,
+            (_, None, Some(url)) => Self::websocket(url).await,
+            (Some(w), _, _) => {
+                let w = w?;
+                let first = w.addrs[0];
+                w.open(first).await
             }
+            _ => Err(io::Error::other("the video offer has no way in")),
         }
-        Self::websocket(url).await
-    }
-
-    pub async fn open(offer: &AudioUdp) -> io::Result<VideoLink> {
-        let to = offer.addrs.first().ok_or_else(|| io::Error::other("the video offer has no address"))?;
-        let session = Session::new(offer.session, &offer.key).ok_or_else(|| io::Error::other("the video offer's key is unusable"))?;
-        let to = tokio::net::lookup_host(to).await?.next().ok_or_else(|| io::Error::other("the video address doesn't resolve"))?;
-        let socket = UdpSocket::from_std(bind_with_room(to)?)?;
-        let route = Arc::new(std::net::UdpSocket::bind(local_for(to))?);
-        let pipe = Pipe::Udp { socket: Arc::new(socket), to, route, session: Arc::new(Mutex::new(session)) };
-        let link = VideoLink::new(pipe);
-        link.keep_alive().await?;
-        Ok(link)
     }
 
     fn new(pipe: Pipe) -> VideoLink {
@@ -135,32 +209,25 @@ impl VideoLink {
         Ok(link)
     }
 
-    async fn heard(&self, wait: Duration) -> bool {
-        let Pipe::Udp { socket, to, session, .. } = &self.pipe else { return true };
-        let mut buf = vec![0u8; 2048];
-        let opened = async {
-            loop {
-                let Ok((n, from)) = socket.recv_from(&mut buf).await else { return false };
-                if from == *to && session.lock().expect("video seal").open(&buf[..n], SENDER_BYTES + HEADER).is_some() {
-                    return true;
-                }
-            }
-        };
-        tokio::time::timeout(wait, opened).await.unwrap_or(false)
-    }
-
     pub fn is_websocket(&self) -> bool {
         matches!(self.pipe, Pipe::Ws { .. })
     }
 
     pub async fn keep_alive(&self) -> io::Result<()> {
         let here = match &self.pipe {
-            Pipe::Udp { route, to, .. } => route.connect(*to).and_then(|()| route.local_addr()).ok().map(|a| a.ip()),
+            Pipe::Udp { route, at, .. } => {
+                let to = at.lock().expect("video address").to;
+                route.connect(to).and_then(|()| route.local_addr()).ok().map(|a| a.ip())
+            }
             Pipe::Ws { .. } => None,
+        };
+        let every = match &self.pipe {
+            Pipe::Udp { at, .. } => at.lock().expect("video address").every(Instant::now()),
+            _ => KEEP_ALIVE,
         };
         let due = {
             let mut k = self.kept.lock().expect("keep-alive");
-            let due = here != k.1 || k.0.is_none_or(|t| t.elapsed() >= KEEP_ALIVE);
+            let due = here != k.1 || k.0.is_none_or(|t| t.elapsed() >= every);
             if due {
                 *k = (Some(Instant::now()), here);
             }
@@ -170,7 +237,14 @@ impl VideoLink {
     }
 
     pub async fn hello(&self) -> io::Result<()> {
-        self.request(&video_wire::keyframe_request(0, 0)).await
+        let hello = video_wire::keyframe_request(0, 0);
+        let Pipe::Udp { socket, at, session, .. } = &self.pipe else { return self.request(&hello).await };
+        let asks = at.lock().expect("video address").asks(Instant::now());
+        for to in asks {
+            let sealed = session.lock().expect("video seal").seal(&hello[..HEADER], &hello[HEADER..]);
+            let _ = socket.send_to(&sealed.ok_or_else(|| io::Error::other("the session's counter ran out"))?, to).await;
+        }
+        Ok(())
     }
 
     pub async fn send_frame(&self, head: Header, data: &[u8]) -> io::Result<usize> {
@@ -194,8 +268,8 @@ impl VideoLink {
     }
 
     pub async fn recv(&self) -> io::Result<Incoming> {
-        let (socket, to, session) = match &self.pipe {
-            Pipe::Udp { socket, to, session, .. } => (socket, *to, session),
+        let (socket, at, session) = match &self.pipe {
+            Pipe::Udp { socket, at, session, .. } => (socket, at, session),
             Pipe::Ws { incoming, .. } => {
                 let mut incoming = incoming.lock().await;
                 loop {
@@ -213,10 +287,13 @@ impl VideoLink {
                 Err(e) if e.kind() == io::ErrorKind::ConnectionReset => continue,
                 got => got?,
             };
-            if from != to {
+            if !at.lock().expect("video address").all.contains(&from) {
                 continue;
             }
             let opened = session.lock().expect("video seal").open(&buf[..n], SENDER_BYTES + HEADER);
+            if opened.is_some() {
+                at.lock().expect("video address").heard_from(from, Instant::now());
+            }
             if let Some(incoming) = opened.and_then(|(clear, secret)| sort(clear, secret)) {
                 return Ok(incoming);
             }
@@ -227,10 +304,11 @@ impl VideoLink {
 impl Pipe {
     async fn send(&self, clear: &[u8], secret: &[u8]) -> io::Result<()> {
         match self {
-            Pipe::Udp { socket, to, session, .. } => {
+            Pipe::Udp { socket, at, session, .. } => {
+                let to = at.lock().expect("video address").to;
                 let sealed = session.lock().expect("video seal").seal(clear, secret);
                 let sealed = sealed.ok_or_else(|| io::Error::other("the session's counter ran out"))?;
-                socket.send_to(&sealed, *to).await.map(|_| ())
+                socket.send_to(&sealed, to).await.map(|_| ())
             }
             Pipe::Ws { out, .. } => out.send([clear, secret].concat()).await.map_err(|_| io::Error::other("/video-ws closed")),
         }
@@ -285,7 +363,9 @@ mod tests {
         let sfu = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
         sfu.set_read_timeout(Some(Duration::from_millis(200))).unwrap();
         let offer = AudioUdp { addrs: vec![sfu.local_addr().unwrap().to_string()], session: 9, key: "A".repeat(43) + "=", ws: false, ws_url: None };
-        let link = VideoLink::open(&offer).await.unwrap();
+        let way = Way::find(&offer).await.unwrap();
+        let to = way.addrs[0];
+        let link = way.open(to).await.unwrap();
         link.keep_alive().await.unwrap();
         let mut buf = [0u8; 2048];
         assert!(sfu.recv(&mut buf).is_ok());
@@ -328,6 +408,47 @@ mod tests {
         let udp = AudioUdp { addrs: vec![addr.to_string()], session: 9, key: "A".repeat(43) + "=", ws: false, ws_url: None };
         let link = VideoLink::connect(&VideoOffer { udp: Some(udp), ws_url: Some("ws://127.0.0.1:9/video-ws".into()) }).await.unwrap();
         assert!(!link.is_websocket());
+    }
+
+    #[tokio::test]
+    async fn a_second_address_is_used_when_the_first_never_answers() {
+        let blackhole = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
+        let sfu = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
+        let addrs = vec![blackhole.local_addr().unwrap().to_string(), sfu.local_addr().unwrap().to_string()];
+        let there = sfu.local_addr().unwrap();
+        std::thread::spawn(move || {
+            let mut buf = [0u8; 2048];
+            let (_, from) = sfu.recv_from(&mut buf).unwrap();
+            sfu.send_to(&crate::video_seal::seal_from_sfu(&("A".repeat(43) + "="), 9, 1, &[0; SENDER_BYTES + HEADER]), from).unwrap();
+        });
+        let udp = AudioUdp { addrs, session: 9, key: "A".repeat(43) + "=", ws: false, ws_url: None };
+        let link = VideoLink::connect(&VideoOffer { udp: Some(udp), ws_url: Some("ws://127.0.0.1:9/video-ws".into()) }).await.unwrap();
+        let Pipe::Udp { at, .. } = &link.pipe else { panic!("not direct") };
+        assert_eq!(at.lock().unwrap().to, there);
+    }
+
+    #[tokio::test]
+    async fn a_way_that_goes_quiet_is_left_for_one_that_answers() {
+        let (dead, sfu) = (std::net::UdpSocket::bind("127.0.0.1:0").unwrap(), std::net::UdpSocket::bind("127.0.0.1:0").unwrap());
+        let (first, second) = (dead.local_addr().unwrap(), sfu.local_addr().unwrap());
+        let udp = AudioUdp { addrs: vec![first.to_string(), second.to_string()], session: 9, key: "A".repeat(43) + "=", ws: false, ws_url: None };
+        let link = Way::find(&udp).await.unwrap().open(first).await.unwrap();
+        let Pipe::Udp { at, .. } = &link.pipe else { panic!("not direct") };
+        sfu.set_read_timeout(Some(Duration::from_millis(100))).unwrap();
+        assert!(sfu.recv(&mut [0u8; 2048]).is_err(), "asked while the first still counts as there");
+        at.lock().unwrap().heard = Instant::now() - SILENT * 2;
+        link.kept.lock().unwrap().0 = Some(Instant::now() - ASK_AGAIN);
+        link.keep_alive().await.unwrap();
+        let mut buf = [0u8; 2048];
+        let (_, from) = sfu.recv_from(&mut buf).unwrap();
+        sfu.send_to(&crate::video_seal::seal_from_sfu(&("A".repeat(43) + "="), 9, 1, &[0; SENDER_BYTES + HEADER]), from).unwrap();
+        let _ = tokio::time::timeout(Duration::from_millis(200), link.recv()).await;
+        assert_eq!(at.lock().unwrap().to, second);
+        let now = Instant::now();
+        let after = |s: u64| at.lock().unwrap().every(now + Duration::from_secs(s));
+        assert_eq!((after(1), after(5), after(60)), (KEEP_ALIVE, ASK_AGAIN, KEEP_ALIVE));
+        at.lock().unwrap().heard_from(first, Instant::now());
+        assert_eq!(at.lock().unwrap().to, second, "a good way isn't left for another");
     }
 
     #[tokio::test]
@@ -379,6 +500,22 @@ mod tests {
 }
 
 const SOCKET_BUFFER: usize = 8 << 20;
+
+// Every address in an offer that one socket can reach.
+pub(crate) async fn resolve(offered: &[String]) -> Option<Vec<SocketAddr>> {
+    let mut addrs: Vec<SocketAddr> = Vec::new();
+    for a in offered {
+        addrs.extend(tokio::net::lookup_host(a).await.into_iter().flatten().next());
+    }
+    let first = *addrs.first()?;
+    addrs.retain(|a| a.is_ipv4() == first.is_ipv4());
+    Some(addrs)
+}
+
+// The one to pick a local address for: bound to loopback, a socket reaches nothing else.
+pub(crate) fn farthest(addrs: &[SocketAddr]) -> SocketAddr {
+    *addrs.iter().find(|a| !a.ip().is_loopback()).unwrap_or(&addrs[0])
+}
 
 pub(crate) fn local_for(to: SocketAddr) -> SocketAddr {
     use std::net::{Ipv4Addr, Ipv6Addr};
