@@ -142,14 +142,19 @@ impl gpui::Element for Dropdown {
 }
 
 pub fn select(id: &'static str, current: impl Into<String>, options: Vec<(String, bool, Pick)>, cx: &mut Context<Client>) -> AnyElement {
-    sized(id, current, options, false, cx)
+    sized(id, current, options, None, false, cx)
+}
+
+// With something else to do under a line at the end of the list.
+pub fn select_or(id: &'static str, current: impl Into<String>, options: Vec<(String, bool, Pick)>, last: (String, &'static str, Pick), cx: &mut Context<Client>) -> AnyElement {
+    sized(id, current, options, Some(last), false, cx)
 }
 
 pub fn select_small(id: &'static str, current: impl Into<String>, options: Vec<(String, bool, Pick)>, cx: &mut Context<Client>) -> AnyElement {
-    sized(id, current, options, true, cx)
+    sized(id, current, options, None, true, cx)
 }
 
-fn sized(id: &'static str, current: impl Into<String>, options: Vec<(String, bool, Pick)>, small: bool, cx: &mut Context<Client>) -> AnyElement {
+fn sized(id: &'static str, current: impl Into<String>, options: Vec<(String, bool, Pick)>, last: Option<(String, &'static str, Pick)>, small: bool, cx: &mut Context<Client>) -> AnyElement {
     let open = *OPEN.lock().expect("select") == Some(id);
     let trigger = div()
         .id(id)
@@ -178,7 +183,7 @@ fn sized(id: &'static str, current: impl Into<String>, options: Vec<(String, boo
             drop(held);
             cx.notify();
         }));
-    let rows = options.len();
+    let rows = options.len() + usize::from(last.is_some());
     let list = open.then(|| {
         div()
             .flex()
@@ -203,6 +208,29 @@ fn sized(id: &'static str, current: impl Into<String>, options: Vec<(String, boo
                         pick(this);
                         cx.notify();
                     }))
+            }))
+            .children(last.map(|(label, icon, pick)| {
+                div().mt_1().pt_1().border_t_1().border_color(rgb(t::BORDER)).child(
+                    div()
+                        .id((id, rows))
+                        .flex()
+                        .items_center()
+                        .gap_2()
+                        .px_3()
+                        .py_2()
+                        .rounded(px(t::radius_sm()))
+                        .cursor_pointer()
+                        .hover(|d| d.bg(rgb(t::SURFACE_RAISED)))
+                        .text_size(px(t::TEXT_SM))
+                        .line_height(px(20.0))
+                        .child(icons::icon(icon, 14.0, t::MUTED))
+                        .child(label)
+                        .on_pick(cx.listener(move |this, _, _, cx| {
+                            close();
+                            pick(this);
+                            cx.notify();
+                        })),
+                )
             }))
     });
     div().relative().child(trigger).children(list.map(|l| gpui::deferred(dropdown(id, rows, None, l)).with_priority(2))).into_any_element()

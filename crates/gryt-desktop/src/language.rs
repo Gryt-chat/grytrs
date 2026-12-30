@@ -23,7 +23,7 @@ pub fn sync(cx: &mut gpui::App) {
     }
 }
 
-fn choice() -> String {
+pub fn choice() -> String {
     crate::user_store_file::read().get("language", lang::SYSTEM.into()).as_str().unwrap_or(lang::SYSTEM).to_string()
 }
 
@@ -62,6 +62,10 @@ fn system() -> Vec<String> {
     list.split(':').map(str::to_string).chain(first).filter(|l| !l.is_empty()).collect()
 }
 
+pub fn spoken() -> &'static str {
+    lang::spoken(&system())
+}
+
 // The one in use goes back to English, even when the system would pick it again.
 pub fn remove(code: &str) {
     if lang::code() == code || choice() == code {
@@ -87,12 +91,12 @@ pub fn section(cx: &mut Context<Client>) -> Option<AnyElement> {
     names.extend(lang::here(UNFINISHED));
     names.extend(offers.iter().filter(|o| o.language.code == chosen && o.state != State::Here).map(|o| (o.language.code.as_str(), o.language.name.as_str())));
     let current = names.iter().find(|(code, _)| *code == chosen).unwrap_or(&names[0]).1;
-    let mut options: Vec<(String, bool, crate::select::Pick)> = names.iter().map(|&(code, name)| {
+    let options: Vec<(String, bool, crate::select::Pick)> = names.iter().map(|&(code, name)| {
         let pick: crate::select::Pick = std::rc::Rc::new(move |_: &mut Client| set(code));
         (name.to_string(), code == chosen, pick)
     }).collect();
-    options.push((tr("Add a language\u{2026}").to_string(), false, std::rc::Rc::new(|_: &mut Client| crate::language_add::open())));
-    let select = crate::select::select("language", current, options, cx);
+    let add: crate::select::Pick = std::rc::Rc::new(|_: &mut Client| crate::language_add::open());
+    let select = crate::select::select_or("language", current, options, (tr("Add a language\u{2026}").to_string(), crate::icons::PLUS_BOLD, add), cx);
     // For somebody who can't read the language they're looking to change.
     let globe = crate::icons::icon(crate::icons::GLOBE_FILL, 20.0, t::MUTED);
     let row = div().flex().items_center().gap_2().max_w(px(320.0)).child(globe).child(div().flex_1().min_w(px(0.0)).child(select));
