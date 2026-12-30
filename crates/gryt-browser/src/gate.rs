@@ -10,7 +10,6 @@ const CONNECT_WITHIN: Duration = Duration::from_secs(10);
 const REFUSED: &[u8] = b"HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
 const FAILED: &[u8] = b"HTTP/1.1 502 Bad Gateway\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
 
-// Everything the browser loads goes through here, so nobody in the call can reach this machine or its network from a page.
 // Names are looked up here too: a name that moves to a private address between two lookups still ends up refused.
 pub async fn run(listener: TcpListener, allowed: Arc<Vec<String>>) {
     loop {

@@ -134,6 +134,18 @@ fn start_gate(allowed: Vec<String>) -> Result<u16, String> {
     Ok(port)
 }
 
+fn same(a: &HostRoom, b: &HostRoom) -> bool {
+    (&a.channel, &a.profile) == (&b.channel, &b.profile)
+}
+
+// The page takes a few seconds to close. Until then it's still the last owner's, so the next room's people get no say in it.
+fn rights(shown: Option<&HostRoom>, next: Option<&HostRoom>) -> Rights {
+    match next {
+        Some(n) if shown.is_none_or(|s| same(s, n)) => Rights { owner: n.owner.clone(), everyone: n.everyone },
+        _ => Rights::default(),
+    }
+}
+
 fn packet_head(seq: u16) -> Header {
     Header { keyframe: true, track: TRACK | AUDIO_TRACK, codec: Codec::Opus as u8, frame: seq, piece: 0, pieces: 1, layer: 0, timestamp: now_us() }
 }
@@ -232,10 +244,7 @@ fn host(s: &Setup) -> Result<(), String> {
             }
             match event {
                 Event::BrowserRoom(next) => {
-                    if let Some(n) = &next {
-                        hub.set_rights(Rights { owner: n.owner.clone(), everyone: n.everyone });
-                    }
-                    let same = |a: &HostRoom, b: &HostRoom| (&a.channel, &a.profile) == (&b.channel, &b.profile);
+                    hub.set_rights(rights(room.as_ref(), next.as_ref()));
                     match (&room, next) {
                         (Some(old), Some(new)) if same(old, &new) => {}
                         (None, None) => {}
@@ -288,6 +297,17 @@ mod tests {
         assert_eq!(dir(None), Some("/d/public".into()));
         assert_eq!(dir(Some(&"a1".repeat(32))), Some(Path::new("/d/people").join("a1".repeat(32))));
         assert_eq!((dir(Some("../public")), dir(Some("")), dir(Some(&"/".repeat(64)))), (None, None, None));
+    }
+
+    #[test]
+    fn a_page_that_is_closing_obeys_nobody() {
+        let mia = HostRoom { channel: "voice".into(), profile: Some("a1".repeat(32)), owner: Some("mia".into()), everyone: false };
+        let public = HostRoom { channel: "voice".into(), profile: None, owner: None, everyone: true };
+        let nobody = Rights { owner: None, everyone: false };
+        assert_eq!((rights(Some(&mia), Some(&public)), rights(Some(&mia), None), rights(Some(&public), Some(&mia))), (nobody.clone(), nobody.clone(), nobody));
+        assert_eq!(rights(None, Some(&public)), Rights { owner: None, everyone: true });
+        let shared = HostRoom { everyone: true, ..mia.clone() };
+        assert_eq!(rights(Some(&mia), Some(&shared)), Rights { owner: Some("mia".into()), everyone: true });
     }
 
     #[test]
