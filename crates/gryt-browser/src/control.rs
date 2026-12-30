@@ -1,6 +1,7 @@
 use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU32, Ordering::Relaxed};
 use std::time::Duration;
 
+use gryt_core::shared_input::Quality;
 use gryt_core::video_wire::Demand;
 
 pub struct Control {
@@ -69,9 +70,27 @@ impl Control {
 // Text has to stay readable, so a slow connection gets fewer pictures before it gets blurrier ones.
 pub const LEAST_BITRATE: f64 = 1_500_000.0;
 
-pub fn paced(kbps: u32, fps: u32, height: u32) -> u32 {
-    let sharp = u64::from(height) * u64::from(height) * 16 / 9 / 7_000;
-    (u64::from(kbps) / sharp.max(1)).clamp(8, 240).min(u64::from(fps)) as u32
+// What someone picked in the menu, for as long as this browser is open.
+static QUALITY: AtomicU8 = AtomicU8::new(0);
+
+pub fn set_quality(q: Quality) {
+    QUALITY.store(q as u8, Relaxed);
+}
+
+pub fn quality() -> Quality {
+    Quality::from_byte(QUALITY.load(Relaxed)).unwrap_or_default()
+}
+
+const SHARP_FPS: u32 = 12;
+
+pub fn paced(kbps: u32, fps: u32, pixels: u32, quality: Quality) -> u32 {
+    let sharp = u64::from(pixels) / 7_000;
+    let kept = (u64::from(kbps) / sharp.max(1)).clamp(8, 240).min(u64::from(fps)) as u32;
+    match quality {
+        Quality::Auto => kept,
+        Quality::Sharp => kept.min(SHARP_FPS),
+        Quality::Smooth => fps,
+    }
 }
 
 // A VA-API encoder keeps the rate it was opened with, so a new rate costs a new encoder and a keyframe.
@@ -92,8 +111,9 @@ mod tests {
 
     #[test]
     fn a_slow_connection_loses_pictures_before_sharpness() {
-        assert_eq!((paced(40_000, 30, 1080), paced(10_000, 30, 1080), paced(4_000, 30, 1080), paced(1_500, 30, 1080)), (30, 30, 13, 8));
-        assert_eq!((paced(4_000, 30, 720), paced(40_000, 120, 1440)), (30, 76));
+        assert_eq!((paced(40_000, 30, 2_073_600, Quality::Auto), paced(10_000, 30, 2_073_600, Quality::Auto), paced(4_000, 30, 2_073_600, Quality::Auto), paced(1_500, 30, 2_073_600, Quality::Auto)), (30, 30, 13, 8));
+        assert_eq!((paced(4_000, 30, 921_600, Quality::Auto), paced(40_000, 120, 3_686_400, Quality::Auto)), (30, 76));
+        assert_eq!((paced(40_000, 30, 900_000, Quality::Sharp), paced(1_500, 30, 900_000, Quality::Smooth)), (12, 30));
     }
 
     fn demand(loss: u8, delay: u8, rate: u32) -> Demand {

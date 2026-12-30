@@ -192,7 +192,12 @@ fn open_browser(s: &Setup, room: &HostRoom, hub: Arc<Hub>, out: UnboundedSender<
     let sound = sound.inspect_err(|e| eprintln!("browser  no sound: {e}")).ok();
     let visited = std::fs::read_to_string(profile.join(VISITED)).unwrap_or_default().lines().map(String::from).collect();
     let (first, front) = page::saved_tabs(&std::fs::read_to_string(profile.join(TABS)).unwrap_or_default(), "about:blank");
-    let mut run = Run { hub, out, first, front, saved: String::new(), size, inbox: profile.join(INBOX), profile, sound, looks, recorded: HashSet::new(), visited };
+    let resize = Box::new(|size| {
+        if let Some(s) = SCREEN.lock().unwrap().as_ref() {
+            s.resize(size);
+        }
+    });
+    let mut run = Run { hub, out, first, front, saved: String::new(), size, inbox: profile.join(INBOX), profile, sound, looks, recorded: HashSet::new(), visited, resize };
     std::thread::Builder::new()
         .name("browser-drive".into())
         .spawn(move || {

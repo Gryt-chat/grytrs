@@ -81,8 +81,28 @@ pub enum Action {
     CloseTab(u32),
     ShowTab(u32),
     ClearData,
+    // How big the page's picture is on this person's screen.
+    Window { width: u16, height: u16 },
+    Quality(Quality),
     Choose { id: u32, multiple: bool },
     Part { what: Blob, last: bool, bytes: Vec<u8> },
+}
+
+// Sharp sends fewer pictures so each one is better. Smooth never drops any.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Quality {
+    #[default]
+    Auto,
+    Sharp,
+    Smooth,
+}
+
+impl Quality {
+    pub const ALL: [Quality; 3] = [Quality::Auto, Quality::Sharp, Quality::Smooth];
+
+    pub fn from_byte(b: u8) -> Option<Quality> {
+        Quality::ALL.get(b as usize).copied()
+    }
 }
 
 impl Button {
@@ -117,6 +137,8 @@ impl Action {
             Action::CloseTab(id) => [&[14], &id.to_be_bytes()[..]].concat(),
             Action::ShowTab(id) => [&[15], &id.to_be_bytes()[..]].concat(),
             Action::ClearData => vec![16],
+            Action::Window { width, height } => [&[17], &width.to_be_bytes()[..], &height.to_be_bytes()].concat(),
+            Action::Quality(q) => vec![18, *q as u8],
             Action::Choose { id, multiple } => [&[11, *multiple as u8], &id.to_be_bytes()[..]].concat(),
             Action::Part { what, last, bytes } => [&[12, *what as u8, *last as u8], &bytes[..]].concat(),
         }
@@ -141,6 +163,8 @@ impl Action {
             [14, a, b, c, d] => Action::CloseTab(u32::from_be_bytes([a, b, c, d])),
             [15, a, b, c, d] => Action::ShowTab(u32::from_be_bytes([a, b, c, d])),
             [16] => Action::ClearData,
+            [17, a, b, c, d] => Action::Window { width: u16::from_be_bytes([a, b]), height: u16::from_be_bytes([c, d]) },
+            [18, q] => Action::Quality(Quality::from_byte(q)?),
             [10, cut] => Action::Copy { cut: cut != 0 },
             [11, multiple, a, b, c, d] => Action::Choose { id: u32::from_be_bytes([a, b, c, d]), multiple: multiple != 0 },
             [12, what, last, ref bytes @ ..] => Action::Part { what: *[Blob::Copied, Blob::Pasted, Blob::Files, Blob::Note].get(what as usize)?, last: last != 0, bytes: bytes.to_vec() },
@@ -354,7 +378,7 @@ impl Turn {
                 had
             }
             Action::Goto(_) | Action::Back | Action::Forward | Action::Reload | Action::Copy { .. } | Action::NewTab | Action::CloseTab(_) | Action::ShowTab(_) | Action::ClearData => !typing_by_other,
-            Action::Part { .. } => true,
+            Action::Part { .. } | Action::Window { .. } | Action::Quality(_) => true,
             Action::Choose { .. } => false,
         }
     }
