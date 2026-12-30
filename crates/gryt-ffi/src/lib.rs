@@ -1339,8 +1339,7 @@ fn apply(st: &mut ServerState, host: &str, secure: bool, s: &Session, event: Eve
         }
         Event::Bots { bots, policy } => {
             st.apply_bots(bots, policy);
-            let bots: Vec<Value> = st.bots.iter().flatten().map(|b| json!({ "id": b.registration_id, "nickname": b.nickname, "status": b.status })).collect();
-            Some(json!({ "type": "bots", "bots": bots }))
+            Some(moderation_pages::bots(st, None))
         }
         Event::BotRegistered { nickname, claim_token } => {
             st.apply_bot_registered(nickname.clone(), claim_token.clone());

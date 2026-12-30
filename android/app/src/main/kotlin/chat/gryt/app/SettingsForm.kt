@@ -22,7 +22,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import org.json.JSONObject
 
-val SETTINGS_ICONS = mapOf("profile" to Icon.PencilSimpleFill, "uploads" to Icon.UploadSimpleFill, "chat" to Icon.ChatTeardropTextFill, "joining" to Icon.DoorOpenFill, "reports" to Icon.ShieldWarningFill, "waiting" to Icon.UserPlusFill, "audit" to Icon.ListChecksFill)
+val SETTINGS_ICONS = mapOf("profile" to Icon.PencilSimpleFill, "uploads" to Icon.UploadSimpleFill, "chat" to Icon.ChatTeardropTextFill, "joining" to Icon.DoorOpenFill, "reports" to Icon.ShieldWarningFill, "waiting" to Icon.UserPlusFill, "audit" to Icon.ListChecksFill, "bots" to Icon.RobotFill)
 
 // Runs when a field that was being typed in is left.
 fun Modifier.leaving(done: () -> Unit) = composed {
@@ -57,7 +57,7 @@ fun SettingsFormScreen(shell: Shell, connection: ServerConnection, value: String
 @Composable
 private fun SettingsSwitch(connection: ServerConnection, p: JSONObject, set: (Boolean) -> Unit) {
     var changed by remember(p.getBoolean("on"), connection.refusals) { mutableStateOf<Boolean?>(null) }
-    AdminToggle(p.getString("label"), changed ?: p.getBoolean("on")) { changed = it; set(it) }
+    AdminToggle(p.getString("label"), changed ?: p.getBoolean("on"), p.text("text")) { changed = it; set(it) }
 }
 
 @Composable
@@ -88,6 +88,7 @@ private fun Card(shell: Shell, connection: ServerConnection, card: JSONObject) {
                 line.text("note")?.let { Txt(it, c.muted, 12.sp, lineHeight = 17.sp) }
             }
         }
+        card.optJSONArray("switches")?.objects()?.forEach { key(it.getString("key")) { Part(shell, connection, it, "") } }
         val files = card.optJSONArray("files")?.objects()?.map(::messageFile).orEmpty()
         if (files.isNotEmpty()) Attachments(shell, files)
         val actions = card.getJSONArray("actions").objects()
@@ -108,7 +109,7 @@ private fun Part(shell: Shell, connection: ServerConnection, p: JSONObject, titl
     val label = p.optString("label")
     val save = { v: Any -> connection.ask(JSONObject(mapOf("type" to "server_setting", "key" to p.getString("key"), "value" to v))) }
     when (p.getString("kind")) {
-        "switch" -> SettingsSwitch(connection, p) { save(it) }
+        "switch" -> SettingsSwitch(connection, p) { on -> p.optJSONObject("command")?.let { connection.ask(JSONObject(it.toString()).put("on", "$on")) } ?: save(on) }
         "pick" -> Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
             val options = p.getJSONArray("options").objects()
             if (label != title) Txt(label, colors.text, 13.sp, weight = FontWeight.W600)

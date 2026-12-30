@@ -1223,6 +1223,23 @@ impl ServerState {
         self.bots_busy = false;
     }
 
+    pub fn tick_bot(&mut self, registration_id: &str, permission: &str) {
+        let held = self.bot_ticked.entry(registration_id.to_string()).or_default();
+        if !held.remove(permission) {
+            held.insert(permission.to_string());
+        }
+    }
+
+    // A bot asking for more keeps what it has, and gets the ticked part of the rest.
+    pub fn answer_bot(&self, registration_id: &str, approved: bool) -> Option<Command> {
+        use gryt_core::bots::{approve_more, approve_pending, Status};
+        let bot = self.bots.as_ref()?.iter().find(|b| b.registration_id == registration_id)?;
+        let chosen = self.bot_ticked.get(registration_id).cloned().unwrap_or_default();
+        let more = Status::parse(&bot.status) == Status::Approved && !bot.more.is_empty();
+        let permissions = if more { approve_more(&bot.granted, &bot.more, &chosen) } else { approve_pending(&chosen) };
+        Some(Command::DecideBot { bot_id: bot.bot_id.clone(), approved, permissions, rank: more.then_some(bot.rank) })
+    }
+
     pub fn apply_bot_registered(&mut self, nickname: String, claim_token: String) {
         self.bot_token = Some((nickname, claim_token));
     }

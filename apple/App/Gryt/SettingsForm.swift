@@ -7,7 +7,7 @@ struct SettingsFormScreen: View {
     let value: String
     @State private var asking: SettingsForm.Card.Action?
 
-    static let icons: [String: Icon] = ["profile": .pencilSimpleFill, "uploads": .uploadSimpleFill, "chat": .chatTeardropTextFill, "joining": .doorOpenFill, "reports": .shieldWarningFill, "waiting": .userPlusFill, "audit": .listChecksFill]
+    static let icons: [String: Icon] = ["profile": .pencilSimpleFill, "uploads": .uploadSimpleFill, "chat": .chatTeardropTextFill, "joining": .doorOpenFill, "reports": .shieldWarningFill, "waiting": .userPlusFill, "audit": .listChecksFill, "bots": .robotFill]
 
     var body: some View {
         let loads = connection.rights?.forms.first { $0.value == value }
@@ -38,6 +38,12 @@ struct SettingsFormScreen: View {
         } message: { Text($0.confirm?.text ?? "") }
     }
 
+    private func toggle(_ p: SettingsForm.Part) -> some View {
+        SettingsSwitch(part: p, again: connection.refusals) { on in
+            if let command = p.command { connection.ask(.answer(command.merging(["on": "\(on)"]) { $1 })) } else { connection.ask(.serverSwitch(key: p.key ?? "", on: on)) }
+        }
+    }
+
     private func card(_ card: SettingsForm.Card) -> some View {
         AdminCard {
             VStack(alignment: .leading, spacing: 4) {
@@ -51,6 +57,7 @@ struct SettingsFormScreen: View {
                     if let note = line.note { Text(note).font(Theme.font(12)).foregroundStyle(Theme.muted) }
                 }
             }
+            ForEach(card.switches ?? [], id: \.key) { toggle($0) }
             if let files = card.files, !files.isEmpty { Attachments(files: files) }
             if !card.actions.isEmpty {
                 HStack(spacing: 8) {
@@ -68,7 +75,7 @@ struct SettingsFormScreen: View {
         let key = p.key ?? "", label = p.label ?? ""
         switch p.kind {
         case "switch":
-            SettingsSwitch(part: p, again: connection.refusals) { connection.ask(.serverSwitch(key: key, on: $0)) }
+            toggle(p)
         case "pick":
             VStack(alignment: .leading, spacing: 6) {
                 if label != title { Text(label).font(Theme.font(13, 600)).foregroundStyle(Theme.text) }
@@ -94,7 +101,10 @@ struct SettingsSwitch: View {
 
     var body: some View {
         Toggle(isOn: Binding(get: { changed ?? part.on ?? false }, set: { changed = $0; set($0) })) {
-            Text(part.label ?? "").font(Theme.font(14, 600)).foregroundStyle(Theme.text)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(part.label ?? "").font(Theme.font(14, 600)).foregroundStyle(Theme.text)
+                if let text = part.text { Text(text).font(Theme.font(12)).foregroundStyle(Theme.muted) }
+            }
         }
         .tint(Theme.accent)
         .onChange(of: part.on) { changed = nil }
