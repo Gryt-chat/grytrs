@@ -339,7 +339,7 @@ fn pattern_pane(c: &Custom, cx: &mut Context<Client>) -> Vec<AnyElement> {
                 .child(gpui::StyledText::new(format!("{}{name}", tr(ce::SELECTED))).with_highlights(vec![(tr(ce::SELECTED).len()..tr(ce::SELECTED).len() + name.len(), gpui::HighlightStyle { color: Some(rgb(t::TEXT).into()), font_weight: Some(gpui::FontWeight::BOLD), ..Default::default() })])),
         );
     for group in ce::PATTERN_GROUPS {
-        let items: Vec<_> = all.iter().filter(|p| p.2 == group).collect();
+        let items: Vec<_> = all.iter().filter(|p| group == p.2).collect();
         if items.is_empty() {
             continue;
         }

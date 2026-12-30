@@ -1,4 +1,4 @@
-use gryt_core::lang::tr;
+use gryt_core::lang::{Msg, tr};
 use gryt_core::trf;
 use gryt_core::dm_theme_art::{app_theme, APP_PREFIX};
 use gryt_core::theme::create::{create_gryt_theme, with_readable_text, Appearance, TOKENS};
@@ -36,7 +36,7 @@ pub fn presets(store: Option<&dyn Storage>) -> Value {
         .into_iter()
         .map(|(name, note, list)| {
             let themes: Vec<Value> = list.iter().map(|p| json!({ "id": format!("preset:{}", p.id), "name": p.name, "note": p.note, "source": p.source, "accent": p.theme.hue.get("accent") })).collect();
-            json!({ "name": name, "note": note, "themes": themes })
+            json!({ "name": tr(name), "note": tr(note), "themes": themes })
         })
         .collect();
     let yours: Vec<Value> = saved(store)
@@ -112,12 +112,12 @@ fn appearance(command: &Value) -> Appearance {
 }
 
 fn editor_view(id: Option<&str>, name: &str, theme: &GrytTheme, a: Appearance) -> Value {
-    let label = |table: &[(&str, &str)], key: &str| table.iter().find(|(k, _)| *k == key).map_or(key.to_string(), |(_, l)| l.to_string());
+    let label = |table: &[(&str, Msg)], key: &str| table.iter().find(|(k, _)| *k == key).map_or(key.to_string(), |(_, l)| tr(*l).to_string());
     let neutrals = if a == Appearance::Light { &theme.light } else { &theme.dark };
     let neutral = |title: &str, keys: &[&str]| json!({ "title": title, "rows": keys.iter().map(|k| json!({ "kind": "neutral", "key": k, "label": label(&NEUTRAL_LABELS, k), "value": neutrals.get(*k) })).collect::<Vec<_>>() });
     let hues = theme_hues(theme, a);
     let mut groups = vec![neutral(tr("Surfaces"), &SURFACE_KEYS), neutral(tr("Text"), &TEXT_KEYS)];
-    groups.extend(HUE_GROUPS.iter().map(|(title, keys, _)| json!({ "title": title, "rows": keys.iter().map(|k| json!({ "kind": "hue", "key": k, "label": label(&HUE_LABELS, k), "value": hues.get(*k) })).collect::<Vec<_>>() })));
+    groups.extend(HUE_GROUPS.iter().map(|(title, keys, _)| json!({ "title": tr(*title), "rows": keys.iter().map(|k| json!({ "kind": "hue", "key": k, "label": label(&HUE_LABELS, k), "value": hues.get(*k) })).collect::<Vec<_>>() })));
     json!({ "type": "theme_editor", "id": id, "name": name, "appearance": if a == Appearance::Light { "light" } else { "dark" }, "groups": groups })
 }
 

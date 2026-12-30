@@ -1,4 +1,4 @@
-use gryt_core::lang::tr;
+use gryt_core::lang::{msg, tr};
 use gryt_core::trf;
 use std::sync::Mutex;
 
@@ -138,7 +138,7 @@ pub fn page(cx: &mut Context<Client>) -> AnyElement {
     };
     crate::user_settings::container()
         .child(div().w_full().h(px(1.0)).bg(rgb(t::BORDER)))
-        .child(crate::user_settings::plain_heading(tr("Updates")))
+        .child(crate::user_settings::plain_heading(msg("Updates")))
         .child(
             div()
                 .flex()

@@ -44,10 +44,10 @@ pub const RADIUS_MAX: [(&str, f64); 5] = [("sm", 24.0), ("md", 32.0), ("lg", 48.
 pub const PILL: f64 = 999.0;
 pub const SURFACE_KEYS: [&str; 5] = ["bg", "surface", "surfaceRaised", "surfaceHover", "border"];
 pub const TEXT_KEYS: [&str; 2] = ["text", "muted"];
-pub const HUE_GROUPS: [(&str, &[&str], &[&str]); 3] = [
-    ("Accent", &["accent", "accentLight", "onAccent"], &["accent"]),
-    ("Secondary", &["secondary", "secondaryLight", "onSecondary"], &["secondary"]),
-    ("Status", &["success", "danger", "dangerLight", "onDanger", "warning"], &["success", "danger", "warning"]),
+pub const HUE_GROUPS: [(Msg, &[&str], &[&str]); 3] = [
+    (msg("Accent"), &["accent", "accentLight", "onAccent"], &["accent"]),
+    (msg("Secondary"), &["secondary", "secondaryLight", "onSecondary"], &["secondary"]),
+    (msg("Status"), &["success", "danger", "dangerLight", "onDanger", "warning"], &["success", "danger", "warning"]),
 ];
 pub const AUTO_LABEL_KEYS: [&str; 3] = ["onAccent", "onSecondary", "onDanger"];
 

@@ -51,12 +51,12 @@ pub static LABELS: &[(&str, Msg, Msg)] = &[
     ("replace_identity", msg("Replace an identity"), msg("Hand an existing membership to a different account. The most dangerous thing here.")),
 ];
 
-pub static GROUPS: &[(&str, &str, &[&str])] = &[
-    ("Text", "Reading is a permission of its own — a role without it is here and cannot see the place.", &["read_messages", "send_messages", "edit_own_messages", "delete_own_messages", "attach_files", "add_reactions", "use_external_emojis", "send_direct_messages", "create_groups", "report_messages", "use_link_previews", "mention_everyone"]),
-    ("Voice", "Joining and speaking are separate, so a role can listen without being heard.", &["join_voice", "speak", "share_video", "share_screen", "open_private_browser", "open_public_browser", "join_browser", "start_calls"]),
-    ("Themselves and each other", "What somebody may change about their own presence, and who they can see.", &["change_nickname", "set_activity", "change_avatar", "upload_avatar_image", "upload_banner_image", "view_members", "create_invite"]),
-    ("Moderation", "Acting on other people. All of these still refuse against an equal or higher role.", &["manage_messages", "kick_members", "ban_members", "view_bans", "mute_members", "deafen_members", "disconnect_members", "view_reports", "manage_reports", "manage_join_requests", "manage_invites"]),
-    ("Administration", "Changing the server itself.", &["manage_channels", "manage_sidebar", "manage_emojis", "manage_webhooks", "view_audit_log", "view_server_status", "view_diagnostics", "manage_roles", "manage_bots", "manage_server", "replace_identity"]),
+pub static GROUPS: &[(Msg, Msg, &[&str])] = &[
+    (msg("Text"), msg("Reading is a permission of its own — a role without it is here and cannot see the place."), &["read_messages", "send_messages", "edit_own_messages", "delete_own_messages", "attach_files", "add_reactions", "use_external_emojis", "send_direct_messages", "create_groups", "report_messages", "use_link_previews", "mention_everyone"]),
+    (msg("Voice"), msg("Joining and speaking are separate, so a role can listen without being heard."), &["join_voice", "speak", "share_video", "share_screen", "open_private_browser", "open_public_browser", "join_browser", "start_calls"]),
+    (msg("Themselves and each other"), msg("What somebody may change about their own presence, and who they can see."), &["change_nickname", "set_activity", "change_avatar", "upload_avatar_image", "upload_banner_image", "view_members", "create_invite"]),
+    (msg("Moderation"), msg("Acting on other people. All of these still refuse against an equal or higher role."), &["manage_messages", "kick_members", "ban_members", "view_bans", "mute_members", "deafen_members", "disconnect_members", "view_reports", "manage_reports", "manage_join_requests", "manage_invites"]),
+    (msg("Administration"), msg("Changing the server itself."), &["manage_channels", "manage_sidebar", "manage_emojis", "manage_webhooks", "view_audit_log", "view_server_status", "view_diagnostics", "manage_roles", "manage_bots", "manage_server", "replace_identity"]),
 ];
 
 pub fn label_for(id: &str) -> &str {

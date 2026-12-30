@@ -1,4 +1,4 @@
-use gryt_core::lang::tr;
+use gryt_core::lang::{Msg, tr};
 use gryt_core::server_overview as so;
 use gryt_core::session::Command;
 use gryt_session::state::{Overview, ServerState};
@@ -28,13 +28,13 @@ pub fn choose(kind: &str, key: &str, label: &str, value: &str, options: impl Int
     part
 }
 
-pub fn segment(key: &str, label: &str, value: &str, options: &[(&str, &str)]) -> Value {
-    choose("segment", key, label, value, options.iter().map(|(l, v)| (v.to_string(), l.to_string())))
+pub fn segment(key: &str, label: &str, value: &str, options: &[(Msg, &str)]) -> Value {
+    choose("segment", key, label, value, options.iter().map(|(l, v)| (v.to_string(), tr(*l).to_string())))
 }
 
 // `none` names the choice of no colour, where there is one.
 pub fn colour(key: &str, label: &str, value: Option<&str>, none: Option<&str>) -> Value {
-    let mut part = choose("colour", key, label, value.unwrap_or_default(), gryt_core::role_order::PRESETS.map(|(name, hex)| (hex.into(), name.into())));
+    let mut part = choose("colour", key, label, value.unwrap_or_default(), gryt_core::role_order::PRESETS.map(|(name, hex)| (hex.into(), tr(name).into())));
     part["none"] = json!(none);
     part
 }

@@ -343,7 +343,7 @@ pub fn page(cx: &mut Context<Client>) -> AnyElement {
     };
     crate::user_settings::container()
         .child(
-            div().flex().justify_between().items_center().child(crate::user_settings::heading(tr(TITLE))).child(
+            div().flex().justify_between().items_center().child(crate::user_settings::heading(TITLE)).child(
                 ui::button("addons-folder", ui::Tone::Neutral, ui::Size::Small).child(icons::icon(icons::FOLDER_FILL, 16.0, t::TEXT)).child(tr(OPEN_FOLDER)).on_release(|_, _, cx| {
                     if let Some(dir) = folder() {
                         let _ = std::fs::create_dir_all(&dir);

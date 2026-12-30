@@ -1,4 +1,4 @@
-use gryt_core::lang::tr;
+use gryt_core::lang::{msg, tr};
 use std::rc::Rc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -103,7 +103,7 @@ fn detection(has_picture: bool, cx: &mut Context<Client>) -> Option<AnyElement> 
     let shown = crate::face_debug::shown();
     let toggle = crate::user_settings::toggle(
         "camera-face-debug",
-        tr("Show detection"),
+        msg("Show detection"),
         tr("Shows the frame face detection looks at, each face it finds and where it aims the crop. It runs while this is open even when centering is off."),
         shown,
         |_, on| crate::user_store_file::set("faceDebugShown", json!(on)),
@@ -193,7 +193,7 @@ pub fn page(cx: &mut Context<Client>) -> AnyElement {
         .flex_col()
         .gap_8()
         .pb_4()
-        .child(crate::user_settings::plain_heading(tr("Camera")))
+        .child(crate::user_settings::plain_heading(msg("Camera")))
         .child(block(tr("Preview"), preview.into_any_element()))
         .child(div().h(px(1.0)).w_full().bg(rgb(t::BORDER)))
         .child(block(tr("Camera Device"), crate::select::select("camera-device", device_label, device_options, cx)))
@@ -201,7 +201,7 @@ pub fn page(cx: &mut Context<Client>) -> AnyElement {
         .child(block(tr("Frame Rate"), crate::select::select("camera-fps-setting", format!("{fps} FPS"), rate_options, cx)))
         .child(crate::user_settings::toggle(
             "camera-flip",
-            tr("Flip camera"),
+            msg("Flip camera"),
             tr("Flips the video everyone else sees. This changes the stream itself, not just your preview."),
             crate::user_store_file::read().get("cameraFlipped", json!(false)).as_bool().unwrap_or(false),
             |_, on| {
@@ -212,7 +212,7 @@ pub fn page(cx: &mut Context<Client>) -> AnyElement {
         ))
         .children(cfg!(any(target_os = "macos", windows, target_os = "linux")).then(|| crate::user_settings::toggle(
             "camera-face",
-            tr("Keep my face centered"),
+            msg("Keep my face centered"),
             tr("Cameras get cropped to fit a tile, so a face off to one side gets cut off. This checks where yours is every few seconds and moves everyone else's crop when you've moved. Detection runs on this machine; only two numbers are sent, never video."),
             crate::face::enabled(),
             |_, on| crate::user_store_file::set("faceFramingEnabled", json!(on)),
@@ -222,7 +222,7 @@ pub fn page(cx: &mut Context<Client>) -> AnyElement {
         .children(detection(has_picture, cx))
         .child(crate::user_settings::toggle(
             "camera-mirror-preview",
-            tr("Mirror preview"),
+            msg("Mirror preview"),
             tr("Mirrors your own preview. Nobody else sees any difference."),
             crate::user_store_file::read().get("cameraMirrored", json!(true)).as_bool().unwrap_or(true),
             |_, on| crate::user_store_file::set("cameraMirrored", json!(on)),

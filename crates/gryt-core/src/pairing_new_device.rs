@@ -1,5 +1,4 @@
 use crate::lang::Msg;
-use crate::lang::tr;
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 use tokio::sync::{mpsc, oneshot, watch};
@@ -151,7 +150,7 @@ async fn sign_in(o: &mut Options, cur: &mut Current, account: &Account, from: &s
     let challenge = b64(&Sha256::digest(verifier.as_bytes()));
     let nonce = session.keycloak_nonce.clone();
     let (status, auth) = post_form(&endpoint(&account.issuer, "auth/device"), &[
-        ("client_id", &account.client_id), ("scope", tr(OIDC_SCOPE)), ("code_challenge", &challenge), ("code_challenge_method", "S256"), ("nonce", &nonce),
+        ("client_id", &account.client_id), ("scope", OIDC_SCOPE), ("code_challenge", &challenge), ("code_challenge_method", "S256"), ("nonce", &nonce),
     ]).await.map_err(|_| ended("sign_in_failed"))?;
     let text = |k: &str| auth.get(k).and_then(Value::as_str).unwrap_or_default().to_string();
     let secs = |k: &str| auth.get(k).and_then(Value::as_f64).filter(|v| *v > 0.0);

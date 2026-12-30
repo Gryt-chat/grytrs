@@ -440,7 +440,7 @@ pub fn page(c: &Client, cx: &mut Context<Client>) -> AnyElement {
     refill(c, &tab, cx);
     let copied = crate::now_ms() < *COPIED_UNTIL.lock().expect("copied");
     container()
-        .child(crate::user_settings::heading(tr(ps::TITLE)))
+        .child(crate::user_settings::heading(ps::TITLE))
         .children((!c.servers.is_empty()).then(|| tabs(c, &tab, cx)))
         .child(div().relative().child(editor(c, &tab, cx)).child(crate::tour::anchor("profile-editor")))
         .children(copy_outward(c, &tab, cx))

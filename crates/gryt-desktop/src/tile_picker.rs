@@ -166,7 +166,7 @@ fn two_picker(cx: &mut Context<Client>) -> AnyElement {
         .gap_3()
         .children(TWO_OPTIONS.iter().map(|(two, label, hint)| {
             let two = *two;
-            choice(label, self::two() == two, two_swatch(two, large), label, hint).on_release(
+            choice(label.english(), self::two() == two, two_swatch(two, large), tr(*label), tr(*hint)).on_release(
                 cx.listener(move |_, _, _, cx| {
                     set_two(two);
                     cx.notify();
@@ -184,7 +184,7 @@ fn picker(current: TileLayout, cx: &mut Context<Client>) -> AnyElement {
         .children(OPTIONS.iter().map(|(layout, label, hint)| {
             let layout = *layout;
             let swatch = if layout == TileLayout::Bento { bento_swatch() } else { grid_swatch(layout == TileLayout::Large) };
-            choice(label, current == layout, swatch, label, hint).on_release(
+            choice(label.english(), current == layout, swatch, tr(*label), tr(*hint)).on_release(
                 cx.listener(move |_, _, _, cx| {
                     set_layout(layout);
                     cx.notify();
@@ -208,10 +208,10 @@ pub fn page(c: &Client, group: impl Fn(&'static str, &'static str) -> gpui::Div,
         .flex_col()
         .gap_8()
         .pb_4()
-        .child(crate::user_settings::plain_heading(tr("Voice")))
+        .child(crate::user_settings::plain_heading(msg("Voice")))
         .child(crate::user_settings::toggle_with(
             "esports-mode",
-            tr("eSports mode"),
+            msg("eSports mode"),
             tr("Lowest possible latency. Disables all audio processing, enables push-to-talk, caps bitrate at 128kbps (studio quality), and optimizes Opus packetization (10ms frames)."),
             esports,
             esports.then_some(tr("Active \u{2014} noise suppression off, noise gate bypassed, PTT enabled, 128kbps cap, ptime=10ms")),
@@ -225,14 +225,14 @@ pub fn page(c: &Client, group: impl Fn(&'static str, &'static str) -> gpui::Div,
         .child({
             use gryt_core::voice_afk as afk;
             let (min, max) = afk::RANGE;
-            crate::user_settings::group(afk::title(c.afk_minutes), tr(afk::TEXT)).child(crate::display::slider("afk-timeout", c.afk_minutes, min, max, 1, |c, v| {
+            crate::user_settings::group_with(msg("AFK timeout"), afk::title(c.afk_minutes), tr(afk::TEXT)).child(crate::display::slider("afk-timeout", c.afk_minutes, min, max, 1, |c, v| {
                 c.afk_minutes = v;
                 crate::user_store_file::set("afkTimeoutMinutes", serde_json::json!(v));
             }, cx))
         })
         .child(crate::user_settings::toggle_with(
             "away-deafen",
-            tr("Deafen when away"),
+            msg("Deafen when away"),
             tr("In voice, you're deafened when your computer locks or sleeps, or after 30 minutes with no input and nothing said. It's undone when you're back."),
             c.away_deafen,
             None,

@@ -373,8 +373,8 @@ pub fn dialog(c: &Client, window: &mut gpui::Window, cx: &mut Context<Client>) -
         .map(crate::ui::dialog)
         .text_color(rgb(t::TEXT))
         .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-        .child(div().text_size(px(t::TEXT_LG)).child(shape.title))
-        .child(div().text_size(px(t::TEXT_XS)).text_color(rgb(t::MUTED)).child(format!("{} {}", shape.hint, pc::best_size(shape))))
+        .child(div().text_size(px(t::TEXT_LG)).child(tr(shape.title)))
+        .child(div().text_size(px(t::TEXT_XS)).text_color(rgb(t::MUTED)).child(format!("{} {}", tr(shape.hint), pc::best_size(shape))))
         .child(div().flex().flex_wrap().items_start().when(side.is_none(), |d| d.justify_center()).gap_4().child(frame).children(side))
         .child(
             div()

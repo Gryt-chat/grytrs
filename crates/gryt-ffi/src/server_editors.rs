@@ -120,7 +120,7 @@ fn role_page(st: &ServerState, value: &str, d: &Definition) -> Value {
     }
     if owner {
         sections.push(bare(vec![note(tr("Owners can do everything, and that can\u{2019}t be changed."))]));
-        sections.push(section(tr(ro::ONLY_OWNERS), ro::owner_only(st.is_main_owner.is_some()).iter().map(|l| note(l)).collect()));
+        sections.push(section(tr(ro::ONLY_OWNERS), ro::owner_only(st.is_main_owner.is_some()).iter().map(|l| note(tr(*l))).collect()));
         return root(value, label, sections, Value::Null);
     }
     let groups = rg::group_permissions(&st.role_catalogue)
@@ -448,7 +448,7 @@ fn invite_page(st: &ServerState, root_url: &str) -> Result<Value, &'static str> 
     // A scene or a colour takes the place of their picture on the server, so those come back when it's gone.
     let mut sections = Vec::new();
     if !own {
-        let options = scenes::SCENES.iter().map(|s| json!({ "value": s.name, "label": s.label, "picture": scene_url(st, s.name) })).collect();
+        let options = scenes::SCENES.iter().map(|s| json!({ "value": s.name, "label": tr(s.label), "picture": scene_url(st, s.name) })).collect();
         let mut grid = tiles("scene", tr("Drawn"), scene(o), 3, options);
         grid["command"] = edit("server:invite-background", "scene");
         let mut tint = colour("colour", "", o.invite_colour.clone().flatten().as_deref(), Some(tr(so::BANNER_COLOUR)));

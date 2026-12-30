@@ -1,4 +1,4 @@
-use gryt_core::lang::tr;
+use gryt_core::lang::{Msg, tr};
 use gryt_core::trf;
 use gryt_core::notification_prefs::{level_words, menu_choices, parse_stored, stored_json, Level, Placement, Prefs, Scope};
 use gryt_core::protocol::Message;
@@ -10,7 +10,7 @@ use serde_json::{json, Map, Value};
 
 const KEY: &str = "notificationPrefs";
 const DM_TEXT: &str = "notify.dmText";
-const SOUNDS: [(&str, &str, &[(&str, &str)]); 2] = [("message_sound", "notify.messageSound", &MESSAGE_SOUNDS), ("ringtone", "notify.ringtone", &RINGTONES)];
+const SOUNDS: [(&str, &str, &[(&str, Msg)]); 2] = [("message_sound", "notify.messageSound", &MESSAGE_SOUNDS), ("ringtone", "notify.ringtone", &RINGTONES)];
 
 pub struct Push {
     pub off: bool,
@@ -40,7 +40,7 @@ pub fn view(store: Option<&dyn Storage>) -> Value {
     let mut out = json!({ "type": "notify_prefs", "global": p.global.as_str(), "servers": servers, "conversations": conversations, "dm_text": dm_text(store) });
     for (which, _, presets) in SOUNDS {
         out[which] = json!(sound(store, which));
-        out[format!("{which}s")] = presets.iter().map(|(id, label)| json!({ "id": id, "label": label })).collect();
+        out[format!("{which}s")] = presets.iter().map(|(id, label)| json!({ "id": id, "label": tr(*label) })).collect();
     }
     out
 }

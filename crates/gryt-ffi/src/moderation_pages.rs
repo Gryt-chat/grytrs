@@ -13,7 +13,7 @@ use crate::settings_form::{note, section};
 const PAGES: [(&str, Msg, Msg); 9] = [
     ("roles", msg("Roles"), msg("Who may do what")),
     ("emoji", msg("Emoji"), msg("This server\u{2019}s own emoji")),
-    ("reports", rp::TITLE.english(), msg("Messages and people somebody reported")),
+    ("reports", rp::TITLE, msg("Messages and people somebody reported")),
     ("waiting", msg("Waiting"), msg("People asking to be let in")),
     ("audit", msg("Audit log"), msg("What moderators and admins have done")),
     ("bots", msg("Bots"), msg("Which bots are here, and what they may do")),
@@ -32,7 +32,7 @@ pub fn rows(st: &ServerState) -> Vec<Value> {
         "folders" => crate::sidebar::can_move(st) && !st.sidebar.is_empty(),
         value => open.contains(&value),
     };
-    PAGES.iter().filter(|(value, ..)| shown(value)).map(|(value, label, hint)| json!({ "value": value, "label": label, "hint": hint, "sections": [] })).collect()
+    PAGES.iter().filter(|(value, ..)| shown(value)).map(|(value, label, hint)| json!({ "value": value, "label": tr(*label), "hint": tr(*hint), "sections": [] })).collect()
 }
 
 pub fn load(value: &str) -> Option<Command> {
@@ -48,7 +48,7 @@ pub fn load(value: &str) -> Option<Command> {
 
 pub fn page(value: &str, sections: Vec<Value>, toast: Option<String>) -> Value {
     let (value, label, hint) = PAGES.iter().find(|(v, ..)| *v == value).expect("a page of ours");
-    json!({ "type": "settings_page", "toast": toast, "page": { "value": value, "label": label, "hint": hint, "sections": sections } })
+    json!({ "type": "settings_page", "toast": toast, "page": { "value": value, "label": tr(*label), "hint": tr(*hint), "sections": sections } })
 }
 
 pub fn cards(title: &str, cards: Vec<Value>) -> Value {

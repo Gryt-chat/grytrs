@@ -6,11 +6,11 @@ pub use crate::settings_index_data::INDEX;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Entry {
     pub id: &'static str,
-    pub title: &'static str,
-    pub description: &'static str,
+    pub title: Msg,
+    pub description: Msg,
     pub destination: &'static str,
     pub page: Option<&'static str>,
-    pub section: &'static str,
+    pub section: Msg,
     pub panel: bool,
     pub advanced: bool,
     pub keywords: &'static [&'static str],
@@ -19,35 +19,35 @@ pub struct Entry {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Page {
     pub value: &'static str,
-    pub label: &'static str,
+    pub label: Msg,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Destination {
     pub value: &'static str,
-    pub label: &'static str,
-    pub section: Option<&'static str>,
+    pub label: Msg,
+    pub section: Option<Msg>,
     pub pages: &'static [Page],
     pub pin_bottom: bool,
 }
 
-const fn p(value: &'static str, label: &'static str) -> Page {
+const fn p(value: &'static str, label: Msg) -> Page {
     Page { value, label }
 }
 
 pub const DESTINATIONS: [Destination; 12] = [
-    Destination { value: "profile", label: "Profile", section: Some("You"), pages: &[p("profile", "Profile"), p("card", "Edit my card")], pin_bottom: false },
-    Destination { value: "devices", label: "Your devices", section: Some("You"), pages: &[p("devices", "Your devices")], pin_bottom: false },
-    Destination { value: "account", label: "Account & security", section: Some("You"), pages: &[p("account", "Account"), p("security", "Security"), p("privacy", "Privacy")], pin_bottom: false },
-    Destination { value: "chat-notifications", label: "Chat & notifications", section: Some("App"), pages: &[p("chat", "Chat"), p("notifications", "Notifications")], pin_bottom: false },
-    Destination { value: "sound-video", label: "Voice & video", section: Some("App"), pages: &[p("audio", "Audio"), p("voice", "Voice"), p("camera", "Camera"), p("screen", "Screen share")], pin_bottom: false },
-    Destination { value: "appearance", label: "Appearance", section: Some("App"), pages: &[p("theme", "Theme"), p("display", "Display"), p("messages", "Messages")], pin_bottom: false },
-    Destination { value: "behaviour", label: "General", section: Some("App"), pages: &[p("desktop", "Desktop"), p("hotkeys", "Hotkeys"), p("advanced", "Advanced")], pin_bottom: false },
-    Destination { value: "developer", label: "Developer", section: Some("App"), pages: &[], pin_bottom: false },
-    Destination { value: "extensions", label: "Addons", section: Some("App"), pages: &[], pin_bottom: false },
-    Destination { value: "about", label: "About", section: Some("App"), pages: &[p("about", "About"), p("updates", "Updates")], pin_bottom: false },
-    Destination { value: "servers", label: "Your servers", section: Some("Servers"), pages: &[p("my-servers", "My servers"), p("adding-servers", "Adding servers"), p("identities", "Server identities")], pin_bottom: false },
-    Destination { value: "support", label: "Support Gryt", section: None, pages: &[], pin_bottom: true },
+    Destination { value: "profile", label: msg("Profile"), section: Some(msg("You")), pages: &[p("profile", msg("Profile")), p("card", msg("Edit my card"))], pin_bottom: false },
+    Destination { value: "devices", label: msg("Your devices"), section: Some(msg("You")), pages: &[p("devices", msg("Your devices"))], pin_bottom: false },
+    Destination { value: "account", label: msg("Account & security"), section: Some(msg("You")), pages: &[p("account", msg("Account")), p("security", msg("Security")), p("privacy", msg("Privacy"))], pin_bottom: false },
+    Destination { value: "chat-notifications", label: msg("Chat & notifications"), section: Some(msg("App")), pages: &[p("chat", msg("Chat")), p("notifications", msg("Notifications"))], pin_bottom: false },
+    Destination { value: "sound-video", label: msg("Voice & video"), section: Some(msg("App")), pages: &[p("audio", msg("Audio")), p("voice", msg("Voice")), p("camera", msg("Camera")), p("screen", msg("Screen share"))], pin_bottom: false },
+    Destination { value: "appearance", label: msg("Appearance"), section: Some(msg("App")), pages: &[p("theme", msg("Theme")), p("display", msg("Display")), p("messages", msg("Messages"))], pin_bottom: false },
+    Destination { value: "behaviour", label: msg("General"), section: Some(msg("App")), pages: &[p("desktop", msg("Desktop")), p("hotkeys", msg("Hotkeys")), p("advanced", msg("Advanced"))], pin_bottom: false },
+    Destination { value: "developer", label: msg("Developer"), section: Some(msg("App")), pages: &[], pin_bottom: false },
+    Destination { value: "extensions", label: msg("Addons"), section: Some(msg("App")), pages: &[], pin_bottom: false },
+    Destination { value: "about", label: msg("About"), section: Some(msg("App")), pages: &[p("about", msg("About")), p("updates", msg("Updates"))], pin_bottom: false },
+    Destination { value: "servers", label: msg("Your servers"), section: Some(msg("Servers")), pages: &[p("my-servers", msg("My servers")), p("adding-servers", msg("Adding servers")), p("identities", msg("Server identities"))], pin_bottom: false },
+    Destination { value: "support", label: msg("Support Gryt"), section: None, pages: &[], pin_bottom: true },
 ];
 
 pub const DEFAULT_DESTINATION: &str = "profile";
@@ -64,7 +64,7 @@ pub const SIGN_IN_KEEPS: Msg = msg("Signing in keeps the servers you have alread
 pub const SIGN_IN: Msg = msg("Sign in with Gryt");
 pub const SIGN_IN_PHONE: Msg = msg("Sign in with your phone");
 pub const SCAN_TEXT: Msg = msg("Point your phone\u{2019}s camera at the code. Gryt opens there, and your account, servers and messages come over to this computer.");
-pub const SCAN_NO_CAMERA: (Msg, Msg) = (msg("No camera? Type"), msg("in Link a device."));
+pub const SCAN_NO_CAMERA: Msg = msg("No camera? Type {code} in Link a device.");
 pub const SCAN_FAILED: Msg = msg("Couldn\u{2019}t get a code to sign in with your phone.");
 pub const SCAN_LABEL: Msg = msg("Code to scan with your phone");
 pub const DESKTOP_TITLE: Msg = msg("Desktop");
@@ -126,7 +126,7 @@ pub fn anchor_id(title: &str) -> String {
 }
 
 fn words(text: &str) -> Vec<String> {
-    text.to_lowercase().split(|c: char| !(c.is_ascii_lowercase() || c.is_ascii_digit())).filter(|w| !w.is_empty()).map(str::to_string).collect()
+    text.to_lowercase().split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty()).map(str::to_string).collect()
 }
 
 fn within(a: &str, b: &str, max: usize) -> bool {
@@ -160,15 +160,16 @@ pub(crate) fn fuzzy(term: &str, text: &str) -> bool {
 
 fn term_score(term: &str, e: &Entry) -> u32 {
     let keywords = e.keywords.join(" ").to_lowercase();
-    let title = e.title.to_lowercase();
-    let section = e.section.to_lowercase();
+    let both = |m: Msg| if tr(m) == m.english() { tr(m).to_lowercase() } else { format!("{}\n{}", m.english(), tr(m)).to_lowercase() };
+    let title = both(e.title);
+    let section = both(e.section);
     if title.contains(term) {
         8
     } else if keywords.contains(term) {
         6
     } else if section.contains(term) {
         4
-    } else if e.description.to_lowercase().contains(term) {
+    } else if both(e.description).contains(term) {
         2
     } else if fuzzy(term, &title) {
         5
@@ -213,7 +214,7 @@ pub fn picker_value(active: &str, page: Option<&str>) -> String {
 
 pub fn picker_label(active: &str, page: Option<&str>) -> &'static str {
     let Some(d) = DESTINATIONS.iter().find(|d| d.value == active) else { return "" };
-    page.and_then(|p| d.pages.iter().find(|x| x.value == p)).map(|p| p.label).unwrap_or(d.label)
+    page.and_then(|p| d.pages.iter().find(|x| x.value == p)).map_or(tr(d.label), |p| tr(p.label))
 }
 
 pub const DEVICES_TITLE: Msg = msg("Your devices");
@@ -458,7 +459,7 @@ mod tests {
     fn anchors_match_the_index() {
         assert_eq!(anchor_id("Push to talk key: F1"), "push-to-talk-key");
         for e in INDEX.iter().filter(|e| !e.panel) {
-            assert_eq!(anchor_id(e.title), e.id, "{}", e.title);
+            assert_eq!(anchor_id(e.title.english()), e.id);
         }
     }
 }

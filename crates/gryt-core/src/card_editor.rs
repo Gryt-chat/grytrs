@@ -277,7 +277,7 @@ mod tests {
         assert_eq!(pattern("nope").0, "none");
         assert!(is_tunable("dots") && is_tunable("waves-1") && is_tunable("my-owl"));
         assert!(!is_tunable("gradient") && !is_tunable("none"));
-        assert!(all.iter().all(|p| PATTERN_GROUPS.iter().any(|g| p.2 == tr(*g))));
+        assert!(all.iter().all(|p| PATTERN_GROUPS.iter().any(|g| *g == p.2)));
     }
 
     #[test]

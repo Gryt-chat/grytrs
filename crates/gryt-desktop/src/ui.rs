@@ -294,6 +294,14 @@ pub fn icon_button(id: impl Into<gpui::ElementId>, tone: Tone, size: Size) -> cr
     .press(ICON_SCALES)
 }
 
+pub fn bold_in((text, mut bold): (String, Vec<std::ops::Range<usize>>), colour: u32) -> gpui::StyledText {
+    bold.sort_by_key(|r| r.start);
+    let style = gpui::HighlightStyle { color: Some(rgb(colour).into()), font_weight: Some(gpui::FontWeight::BOLD), ..Default::default() };
+    gpui::StyledText::new(text)
+        .with_highlights(bold.iter().map(|r| (r.clone(), style)).collect::<Vec<_>>())
+        .with_font_family_overrides(bold.into_iter().map(|r| (r, gpui::SharedString::from(t::font_body_bold()))).collect::<Vec<_>>())
+}
+
 pub fn with_bold(before: &str, bold: &str, after: &str, bold_colour: u32) -> gpui::StyledText {
     let text = format!("{before}{bold}{after}");
     let range = before.len()..before.len() + bold.len();

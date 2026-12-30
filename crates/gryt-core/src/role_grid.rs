@@ -58,8 +58,8 @@ pub fn group_permissions(available: &[String]) -> Vec<Group> {
     let mut groups: Vec<Group> = GROUPS
         .iter()
         .map(|(title, description, ids)| Group {
-            title: (*title).to_string(),
-            description: (*description).to_string(),
+            title: tr(*title).to_string(),
+            description: tr(*description).to_string(),
             permissions: ids
                 .iter()
                 .filter(|id| available.iter().any(|a| a == *id))

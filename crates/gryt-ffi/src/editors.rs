@@ -172,7 +172,7 @@ fn poster(l: &Look, takes_icon: bool) -> Vec<Value> {
     }
     let (media, gradient) = (text("image").is_some(), text("fill") == Some("gradient"));
     let fill = if media || l.picture { "media" } else if gradient { "gradient" } else { "solid" };
-    let fills: &[(&str, &str)] = if takes_icon { &[(tr("Solid"), "solid"), (tr("Gradient"), "gradient"), (tr("Picture"), "media")] } else { &cp::FILLS[..2] };
+    let fills: &[(Msg, &str)] = if takes_icon { &[(msg("Solid"), "solid"), (msg("Gradient"), "gradient"), (msg("Picture"), "media")] } else { &cp::FILLS[..2] };
     let mut back = vec![segment("fill", "", fill, fills)];
     if fill == "media" {
         back.push(json!({ "kind": "button", "label": if media { tr("Choose another file") } else { tr("Choose a picture or video") }, "command": { "type": "edit", "page": format!("look:{}", l.channel), "key": "media", "pick": "media" } }));

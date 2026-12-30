@@ -1,5 +1,6 @@
 use std::collections::HashMap;
 use std::fmt::Display;
+use std::ops::Range;
 use std::sync::{Mutex, RwLock};
 
 pub mod dates;
@@ -88,12 +89,22 @@ pub fn code() -> &'static str {
 }
 
 pub fn fill(text: &str, gaps: &[(&str, &dyn Display)]) -> String {
+    spans(text, gaps).0
+}
+
+// Also says where each value landed, for one that's drawn bold or as a link.
+pub fn spans(text: &str, gaps: &[(&str, &dyn Display)]) -> (String, Vec<Range<usize>>) {
     let mut out = String::with_capacity(text.len() + 16);
+    let mut at = vec![0..0; gaps.len()];
     let mut rest = text;
     while let Some((before, name, after)) = next_gap(rest) {
         out.push_str(before);
-        match gaps.iter().find(|g| g.0 == name) {
-            Some((_, value)) => out.push_str(&value.to_string()),
+        match gaps.iter().position(|g| g.0 == name) {
+            Some(i) => {
+                let from = out.len();
+                out.push_str(&gaps[i].1.to_string());
+                at[i] = from..out.len();
+            }
             None => {
                 debug_assert!(false, "nothing for {{{name}}} in {text:?}");
                 out.push_str(&rest[before.len()..rest.len() - after.len()]);
@@ -101,7 +112,7 @@ pub fn fill(text: &str, gaps: &[(&str, &dyn Display)]) -> String {
         }
         rest = after;
     }
-    out + rest
+    (out + rest, at)
 }
 
 fn next_gap(text: &str) -> Option<(&str, &str, &str)> {

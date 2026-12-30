@@ -122,7 +122,7 @@ pub const OPEN: Msg = msg("Open");
 pub const AUTO_START: Msg = msg("Start automatically with app");
 pub const SERVER_LOGS: Msg = msg("Server logs");
 
-pub const LOG_SOURCES: [(&str, &str); 4] = [("all", "All"), ("server", "Server"), ("sfu", "SFU"), ("worker", "Worker")];
+pub const LOG_SOURCES: [(&str, Msg); 4] = [("all", msg("All")), ("server", msg("Server")), ("sfu", msg("SFU")), ("worker", msg("Worker"))];
 pub const LOG_LEVELS: [(&str, Msg); 4] = [("debug", msg("Debug")), ("info", msg("Info")), ("warn", msg("Warnings")), ("error", msg("Errors"))];
 pub const CLEAR: Msg = msg("Clear");
 pub const LOGS_EMPTY: Msg = msg("Nothing yet. Start the server and its output shows up here.");

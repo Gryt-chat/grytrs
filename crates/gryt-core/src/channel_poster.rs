@@ -181,7 +181,7 @@ pub fn swatch_patterns() -> Vec<(&'static str, Vec<&'static str>)> {
     let all = patterns();
     PATTERN_GROUPS
         .iter()
-        .map(|g| (tr(*g), all.iter().filter(|p| p.2 == tr(*g) && matches!(p.3, PatternKind::Svg | PatternKind::Tile)).map(|p| p.0).collect::<Vec<_>>()))
+        .map(|g| (tr(*g), all.iter().filter(|p| *g == p.2 && matches!(p.3, PatternKind::Svg | PatternKind::Tile)).map(|p| p.0).collect::<Vec<_>>()))
         .filter(|(_, ids)| !ids.is_empty())
         .collect()
 }

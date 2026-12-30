@@ -464,8 +464,8 @@ pub fn page(view: &Shared, icon_search: &gpui::Entity<crate::composer::Composer>
         }
     }
 
-    let chosen = |list: &[(&str, &str)], v: &str| list.iter().find(|(_, w)| *w == v).map_or(String::new(), |(l, _)| (*l).to_string());
-    let options = |list: &[(&str, &str)]| list.iter().map(|(l, v)| ((*l).to_string(), Some((*v).to_string()))).collect::<Vec<_>>();
+    let chosen = |list: &[(Msg, &str)], v: &str| list.iter().find(|(_, w)| *w == v).map_or(String::new(), |(l, _)| tr(*l).to_string());
+    let options = |list: &[(Msg, &str)]| list.iter().map(|(l, v)| (tr(*l).to_string(), Some((*v).to_string()))).collect::<Vec<_>>();
     let column: gpui::Length = if two { px(224.0).into() } else { gpui::relative(1.0).into() };
     let mut controls = div().flex().flex_col().gap_4().w(column).flex_none();
     controls = controls.children(shows_poster.then(|| field(

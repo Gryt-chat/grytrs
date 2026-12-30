@@ -264,7 +264,7 @@ fn update_steps(hosted_here: bool) -> gpui::Div {
     let routes = wn::ROUTES.iter().map(|(name, lead, cmd, after)| {
         let mut li = div().child(div().text_size(px(13.44)).font_family(t::font_body_semibold()).font_weight(gpui::FontWeight::SEMIBOLD).child(name.to_string()));
         if let Some(lead) = lead {
-            li = li.child(small(lead));
+            li = li.child(small(tr(*lead)));
         }
         if !cmd.is_empty() {
             li = li.child(command(cmd));

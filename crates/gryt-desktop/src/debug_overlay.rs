@@ -1,3 +1,4 @@
+use gryt_core::lang::msg;
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -25,7 +26,7 @@ pub fn advanced_page(c: &Client, cx: &mut Context<Client>) -> AnyElement {
         let (min, max, step) = dbg::VOICE_QUALITY_RANGE;
         page = page
             .child(div().h(px(1.0)).w_full().bg(rgb(t::BORDER)))
-            .child(crate::user_settings::group(dbg::voice_quality_title(kbps), dbg::VOICE_QUALITY_TEXT).child(crate::display::slider(
+            .child(crate::user_settings::group_with(msg("Voice quality"), dbg::voice_quality_title(kbps), dbg::VOICE_QUALITY_TEXT).child(crate::display::slider(
                 "voice-quality",
                 kbps,
                 min,

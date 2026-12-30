@@ -1,4 +1,4 @@
-use gryt_core::lang::tr;
+use gryt_core::lang::Msg;
 use gryt_core::sound::{gain_to_slider, preset_id_of, resolve_sound, slider_to_gain, slider_to_output_gain, Sound, MESSAGE_SOUNDS, RINGTONES};
 use serde_json::Value;
 
@@ -13,12 +13,12 @@ fn same(got: f64, want: &Value) -> bool {
 fn sounds_match_gryt() {
     let f: Value = serde_json::from_str(include_str!("sound_fixtures.json")).unwrap();
     let pairs = |v: &Value| -> Vec<(String, String)> { serde_json::from_value(v.clone()).unwrap() };
-    let ours = |l: &[(&str, &str)]| -> Vec<(String, String)> { l.iter().map(|(a, b)| (a.to_string(), b.to_string())).collect() };
-    assert_eq!(ours(&tr(MESSAGE_SOUNDS)), pairs(&f["labels"]["message"]));
+    let ours = |l: &[(&str, Msg)]| -> Vec<(String, String)> { l.iter().map(|(a, b)| (a.to_string(), b.english().to_string())).collect() };
+    assert_eq!(ours(&MESSAGE_SOUNDS), pairs(&f["labels"]["message"]));
     assert_eq!(ours(&RINGTONES), pairs(&f["labels"]["ring"]));
 
     for r in f["resolves"].as_array().unwrap() {
-        let list: &[(&str, &str)] = if r["which"] == "message" { &tr(MESSAGE_SOUNDS) } else { &RINGTONES };
+        let list: &[(&str, Msg)] = if r["which"] == "message" { &MESSAGE_SOUNDS } else { &RINGTONES };
         let value = r["value"].as_str();
         assert_eq!(preset_id_of(value), r["presetId"].as_str(), "presetIdOf {value:?}");
         let want = match r["out"].get("preset").and_then(Value::as_str) {

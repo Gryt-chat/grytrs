@@ -187,7 +187,7 @@ pub fn page(c: &Client, cx: &mut Context<Client>) -> AnyElement {
     if crate::server_program::there() || crate::server_program::percent().is_some() {
         list = list.child(program_section(cx));
     }
-    crate::user_settings::container().child(crate::user_settings::heading(tr(gryt_core::user_settings::MY_SERVERS_TITLE))).child(list).into_any_element()
+    crate::user_settings::container().child(crate::user_settings::heading(gryt_core::user_settings::MY_SERVERS_TITLE)).child(list).into_any_element()
 }
 
 // One program runs them all, so this is said once and not on every card.
@@ -550,7 +550,7 @@ fn ports_accordion(s: &State, fields: &Fields, locked: bool, cx: &mut Context<Cl
         let save_fields = fields.clone();
         let mut row = div().flex().gap_2().items_end();
         for (label, f) in h::PORT_FIELDS.iter().zip(&fields.ports) {
-            row = row.child(labelled(label, f));
+            row = row.child(labelled(tr(*label), f));
         }
         div()
             .flex()
@@ -636,7 +636,7 @@ fn logs(id: &str, cx: &mut Context<Client>) -> AnyElement {
     let mut sources = ui::tab_list();
     for (key, label) in h::LOG_SOURCES {
         let id2 = id.to_string();
-        sources = sources.child(ui::tab(gpui::SharedString::from(format!("log-source-{key}-{id}")), label, source_of(key) == source).on_release(cx.listener(move |_, _, _, cx| {
+        sources = sources.child(ui::tab(gpui::SharedString::from(format!("log-source-{key}-{id}")), tr(label), source_of(key) == source).on_release(cx.listener(move |_, _, _, cx| {
             pane(&id2, |p| p.source = source_of(key));
             cx.notify();
         })));

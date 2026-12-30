@@ -423,7 +423,7 @@ fn menu(view: &Shared, channel: &crate::ChannelRow, book: &Book, page: Option<&P
                 let on = book.on(Some(p), key);
                 let differs = p.own.get(key).is_some_and(|v| *v != book.on(None, key));
                 let (id, page, own) = (id.clone(), p.id.clone(), p.own.clone());
-                items.push(switch_row(format!("readme-own-{key}").into(), label.into(), differs.then_some(tr("Only on this page")), on, move |this, on| {
+                items.push(switch_row(format!("readme-own-{key}").into(), tr(label).into(), differs.then_some(tr("Only on this page")), on, move |this, on| {
                     let mut own = own.clone();
                     own.insert(key.into(), on);
                     this.set_readme(&id, json!({ "own": { page.clone(): own } }));
@@ -517,7 +517,7 @@ fn banner_tools(view: &Shared, channel: &crate::ChannelRow, book: &Book, page: O
                 .border_2()
                 .border_color(if picked == Some(s.name) { rgb(t::TEXT) } else { gpui::transparent_black().into() })
                 .cursor_pointer()
-                .tooltip(ui::tip(s.label))
+                .tooltip(ui::tip(tr(s.label)))
                 .children(pictures::drawn(s.name, tint, 124).map(|p| gpui::img(p).size_full().rounded(px(t::radius_sm() - 2.0)).object_fit(gpui::ObjectFit::Cover)))
                 .on_release(cx.listener(move |this, _, _, cx| {
                     set(this, json!({ "scene": s.name }));
