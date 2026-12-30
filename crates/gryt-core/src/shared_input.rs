@@ -421,7 +421,7 @@ pub fn address(typed: &str) -> Option<String> {
             b => query.push_str(&format!("%{b:02X}")),
         }
     }
-    Some(format!("https://duckduckgo.com/?q={query}"))
+    Some(format!("https://www.google.com/search?q={query}"))
 }
 
 #[cfg(test)]
@@ -575,7 +575,7 @@ mod tests {
         assert_eq!(address(" HTTP://a.no ").as_deref(), Some("HTTP://a.no"));
         assert_eq!(address("file:///etc/passwd"), None);
         assert_eq!(address("javascript://x"), None);
-        assert_eq!(address("cute owls").as_deref(), Some("https://duckduckgo.com/?q=cute+owls"));
+        assert_eq!(address("cute owls").as_deref(), Some("https://www.google.com/search?q=cute+owls"));
         assert_eq!(address("  "), None);
     }
 }

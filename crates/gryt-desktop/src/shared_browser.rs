@@ -1623,6 +1623,30 @@ fn address(url: &str, big: bool, field: &gpui::Entity<crate::composer::Composer>
         .into_any_element()
 }
 
+const CITY: [&[u8]; 10] = [
+    include_bytes!("../assets/gryt-city/coffee-in-the-rain.webp"),
+    include_bytes!("../assets/gryt-city/dawn-market.webp"),
+    include_bytes!("../assets/gryt-city/downhill-delivery.webp"),
+    include_bytes!("../assets/gryt-city/duck-crossing.webp"),
+    include_bytes!("../assets/gryt-city/gryt-city.webp"),
+    include_bytes!("../assets/gryt-city/gryt-on-air.webp"),
+    include_bytes!("../assets/gryt-city/night-tram.webp"),
+    include_bytes!("../assets/gryt-city/rooftop-band.webp"),
+    include_bytes!("../assets/gryt-city/slow-snail.webp"),
+    include_bytes!("../assets/gryt-city/the-endless-scarf.webp"),
+];
+
+// A picture from Gryt City. Each new tab gets the next one, and it stays while the tab does.
+fn city(tab: u32) -> std::sync::Arc<gpui::Image> {
+    static NOW: Mutex<Option<(usize, std::sync::Arc<gpui::Image>)>> = Mutex::new(None);
+    let at = tab as usize % CITY.len();
+    let mut now = NOW.lock().unwrap();
+    match now.as_ref().filter(|(i, _)| *i == at) {
+        Some((_, picture)) => picture.clone(),
+        None => now.insert((at, std::sync::Arc::new(gpui::Image::from_bytes(gpui::ImageFormat::Webp, CITY[at].to_vec())))).1.clone(),
+    }
+}
+
 // Covers the empty page. The address stands where people look, with the places this browser has been.
 pub fn empty_tab(host: u32, track: u8, edge: f32, cx: &mut Context<Client>) -> Option<AnyElement> {
     use crate::theme as t;
@@ -1632,6 +1656,7 @@ pub fn empty_tab(host: u32, track: u8, edge: f32, cx: &mut Context<Client>) -> O
         return None;
     }
     let visited = room(|r| r.visited.clone());
+    let beside = focus(cx);
     let place = |(i, v): (usize, Visited)| {
         div()
             .id(("browser-visited", i as u64))
@@ -1666,9 +1691,12 @@ pub fn empty_tab(host: u32, track: u8, edge: f32, cx: &mut Context<Client>) -> O
             .bg(t::rgb(t::NEUTRAL_2))
             .cursor_default()
             .occlude()
-            .child(div().text_size(px(22.0)).font_family(t::font_body_bold()).font_weight(gpui::FontWeight::BOLD).child("Where to?"))
-            .child(div().flex().w_full().max_w(px(520.0)).child(address("", true, &field, cx)))
-            .child(div().flex().gap(px(10.0)).h(px(92.0)).children(visited.into_iter().enumerate().map(place)))
+            // A click beside the field leaves it.
+            .on_mouse_down(gpui::MouseButton::Left, move |_, window, cx| window.focus(&beside, cx))
+            .child(gpui::img(city(page.at)).absolute().inset_0().size_full().rounded_b(px(edge)).object_fit(gpui::ObjectFit::Cover).opacity(0.25))
+            .child(div().relative().text_size(px(22.0)).font_family(t::font_body_bold()).font_weight(gpui::FontWeight::BOLD).child("Where to?"))
+            .child(div().id("browser-search").relative().flex().w_full().max_w(px(520.0)).on_mouse_down(gpui::MouseButton::Left, |_, _, cx| cx.stop_propagation()).child(address("", true, &field, cx)))
+            .child(div().relative().flex().gap(px(10.0)).h(px(92.0)).children(visited.into_iter().enumerate().map(place)))
             .into_any_element(),
     )
 }
