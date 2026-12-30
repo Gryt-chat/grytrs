@@ -53,7 +53,7 @@ pub const STOP: Msg = msg("Stop watching");
 const SOUND: &str = "browserSound";
 static LEVEL: Mutex<Option<Level>> = Mutex::new(None);
 
-// How loud this person has the browser, in every call. Halfway is as loud as the page is made for.
+// How loud this person has the browser, in every call. All the way up is as loud as the page itself.
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct Level {
     percent: u32,
@@ -85,10 +85,9 @@ fn set_level(c: &mut Client, b: &ChannelBrowser, to: Level) {
     apply(c, b);
 }
 
-// A share's own scale goes to 200, so it can be made louder than it came.
 fn apply(c: &mut Client, b: &ChannelBrowser) {
-    if let Some(a) = audio(b).filter(|a| voice_view::share_volume(*a) != level().heard() * 2) {
-        c.set_share_volume(a, level().heard() * 2);
+    if let Some(a) = audio(b).filter(|a| voice_view::share_volume(*a) != level().heard()) {
+        c.set_share_volume(a, level().heard());
     }
 }
 
