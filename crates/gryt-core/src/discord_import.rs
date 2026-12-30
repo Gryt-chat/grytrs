@@ -237,7 +237,7 @@ pub fn start_label(expired: bool) -> &'static str {
 }
 
 pub fn done_side(theirs: Option<u64>) -> &'static str {
-    if theirs.is_none() { "your side" } else { "both sides" }
+    if theirs.is_none() { tr("your side") } else { tr("both sides") }
 }
 
 pub fn done_counts(mine: u64, theirs: Option<u64>, peer: &str) -> String {
@@ -256,10 +256,11 @@ pub fn done_span(files: u64, first_at: i64, last_at: i64, dates: &dyn Dates) -> 
 }
 
 pub fn stopped_text(name: &str, done: u64, total: u64) -> String {
-    format!(
-        "{} of {} messages from {name} are in. Drop the same package again to carry on. Anything already here is skipped, and files that finished downloading aren\u{2019}t fetched twice.",
-        fmt_count(done),
-        fmt_count(total)
+    trf!(
+        "{done} of {total} messages from {name} are in. Drop the same package again to carry on. Anything already here is skipped, and files that finished downloading aren\u{2019}t fetched twice.",
+        done = fmt_count(done),
+        total = fmt_count(total),
+        name
     )
 }
 
@@ -348,14 +349,14 @@ pub fn need_mb(left_out: &[LeftOut]) -> u64 {
 
 pub fn too_big_hint(can_change_limit: bool, need: u64) -> String {
     if can_change_limit {
-        format!(
-            "Raise this server\u{2019}s upload limit to at least {} MB in Server settings, then try again.",
-            fmt_count(need)
+        trf!(
+            "Raise this server\u{2019}s upload limit to at least {mb} MB in Server settings, then try again.",
+            mb = fmt_count(need)
         )
     } else {
-        format!(
-            "Ask whoever runs this server to raise the upload limit to at least {} MB, then try again.",
-            fmt_count(need)
+        trf!(
+            "Ask whoever runs this server to raise the upload limit to at least {mb} MB, then try again.",
+            mb = fmt_count(need)
         )
     }
 }

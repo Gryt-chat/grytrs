@@ -41,7 +41,7 @@ pub fn delete_title(channel: bool) -> &'static str {
 }
 
 pub fn delete_channel_text(name: &str) -> String {
-    let name = if name.is_empty() { "this channel" } else { name };
+    let name = if name.is_empty() { tr("this channel") } else { name };
     trf!("This will permanently delete the channel \"{name}\" and all associated data. This action cannot be undone.", name)
 }
 

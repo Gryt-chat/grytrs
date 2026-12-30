@@ -111,14 +111,6 @@ pub fn options(templates: &[(String, Option<String>)]) -> Vec<(String, String)> 
     out
 }
 
-fn listed(names: &[String]) -> String {
-    match names.len() {
-        0 => String::new(),
-        1 => names[0].clone(),
-        n => format!("{} and {}", names[..n - 1].join(", "), names[n - 1]),
-    }
-}
-
 fn hidden_and_others(rules: &[Rule], role_names: &[(String, String)]) -> (Vec<String>, usize) {
     let name_of = |id: &str| -> String {
         role_names
@@ -144,7 +136,7 @@ pub fn describe_rules(rules: &[Rule], role_names: &[(String, String)]) -> String
     if hidden.is_empty() {
         return trn!(others, "{count} change to what roles can do here.", "{count} changes to what roles can do here.");
     }
-    let roles = listed(&hidden);
+    let roles = crate::lang::list(&hidden);
     if others == 0 {
         return trf!("{roles} will not see this channel at all.", roles);
     }
@@ -159,7 +151,7 @@ pub fn describe_folder_rules(rules: &[Rule], role_names: &[(String, String)]) ->
     if hidden.is_empty() {
         return trn!(others, "{count} change to what roles can do in this folder's channels.", "{count} changes to what roles can do in this folder's channels.");
     }
-    let roles = listed(&hidden);
+    let roles = crate::lang::list(&hidden);
     if others == 0 {
         return trf!("{roles} won't see this folder or anything in it.", roles);
     }

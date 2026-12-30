@@ -165,7 +165,7 @@ pub fn pictures(base: &str, token: &str, paths: [&str; 2]) -> Result<[String; 2]
 }
 
 fn enqueue(commands: &UnboundedSender<Command>, command: Command, files: &[Staged]) -> Result<(), String> {
-    commands.send(command).map_err(|_| "Disconnected before the message could be queued. Try again.".to_string())?;
+    commands.send(command).map_err(|_| tr("Disconnected before the message could be queued. Try again.").to_string())?;
     for file in files {
         let _ = std::fs::remove_file(&file.path);
     }

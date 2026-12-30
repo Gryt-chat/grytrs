@@ -239,7 +239,7 @@ fn font_field(c: &Client, role: &'static str, label: &'static str, hint: &'stati
     let mut options: Vec<(String, bool, crate::select::Pick)> = FONT_CHOICES
         .iter()
         .map(|choice| {
-            let label = if choice.remote { trf!("{font} \u{b7} fetched", font = choice.label) } else { choice.label.to_string() };
+            let label = if choice.remote { trf!("{font} \u{b7} fetched", font = tr(choice.label)) } else { tr(choice.label).to_string() };
             let stack = choice.stack.to_string();
             (label, listed.is_some_and(|l| l.label == choice.label), std::rc::Rc::new(move |_: &mut Client| set_font(role, stack.clone())) as crate::select::Pick)
         })
@@ -253,7 +253,7 @@ fn font_field(c: &Client, role: &'static str, label: &'static str, hint: &'stati
             }
         }),
     ));
-    let current = listed.map_or(tr(ed::SOMETHING_ELSE).to_string(), |l| if l.remote { trf!("{font} \u{b7} fetched", font = l.label) } else { l.label.to_string() });
+    let current = listed.map_or(tr(ed::SOMETHING_ELSE).to_string(), |l| if l.remote { trf!("{font} \u{b7} fetched", font = tr(l.label)) } else { tr(l.label).to_string() });
     let id: &'static str = Box::leak(format!("theme-font-{role}").into_boxed_str());
     let family = FIELDS.iter().position(|k| *k == format!("font:{role}")).map(|i| c.theme_fields[i].clone());
     let blocked = listed.is_some_and(|l| l.remote) && !crate::appearance::GOOGLE_FONTS.load(std::sync::atomic::Ordering::Relaxed);

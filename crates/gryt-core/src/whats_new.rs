@@ -324,10 +324,10 @@ pub const NOT_YET: Msg = msg("Not on this server yet");
 pub const HOW_TO_UPDATE: Msg = msg("How to update");
 pub const HOSTED_HERE: Msg = msg("This app hosts the server, so there\u{2019}s nothing to do. It updates by itself.");
 pub const DEPENDS: Msg = msg("It depends on how the server is run.");
-pub const ROUTES: &[(&str, Option<Msg>, &str, Option<&str>)] = &[
-    ("Gryt CLI", None, "gryt pull <server>", Some("gryt list")),
-    ("Docker Compose", Some(msg("In the folder with the compose file:")), "docker compose pull\ndocker compose up -d", None),
-    ("Gryt desktop app", Some(msg("Nothing to do. It updates by itself.")), "", None),
+pub const ROUTES: &[(Msg, Option<Msg>, &str, Option<&str>)] = &[
+    (msg("Gryt CLI"), None, "gryt pull <server>", Some("gryt list")),
+    (msg("Docker Compose"), Some(msg("In the folder with the compose file:")), "docker compose pull\ndocker compose up -d", None),
+    (msg("Gryt desktop app"), Some(msg("Nothing to do. It updates by itself.")), "", None),
 ];
 pub const SHOWS_THE_NAME: Msg = msg("{command} shows the name.");
 pub const UPDATED: Msg = msg("Gryt updated");

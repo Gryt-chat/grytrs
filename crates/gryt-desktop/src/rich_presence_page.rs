@@ -199,7 +199,7 @@ fn detection(cx: &mut Context<Client>) -> AnyElement {
                     .bg(rgb(t::NEUTRAL_4))
                     .child(icon)
                     .child(div().flex_1().min_w_0().truncate().text_size(px(t::TEXT_SM)).line_height(px(20.0)).child(label))
-                    .child(muted(if shown { copy::SHOWN } else { copy::NEVER_SHOWN }))
+                    .child(muted(tr(if shown { copy::SHOWN } else { copy::NEVER_SHOWN })))
                     .child(small_button(("rp-answer", i), if shown { tr(copy::DONT_SHOW) } else { tr(copy::SHOW) }, ui::Tone::Neutral, cx, move |_, _| game_detect::answer(&a, Some(if shown { "hide" } else { "show" }))))
                     .child(small_button(("rp-forget", i), tr(copy::REMOVE), ui::Tone::Neutral, cx, move |_, _| game_detect::answer(&b, None)))
             }))

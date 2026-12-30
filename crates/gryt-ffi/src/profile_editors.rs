@@ -220,7 +220,7 @@ fn adjust_page(d: &CardDraft) -> Value {
 }
 
 fn number(value: &str, (min, max): (i64, i64)) -> Result<i64, &'static str> {
-    value.parse::<i64>().map(|v| v.clamp(min, max)).map_err(|_| "That isn\u{2019}t a number.")
+    value.parse::<i64>().map(|v| v.clamp(min, max)).map_err(|_| tr("That isn\u{2019}t a number."))
 }
 
 fn change_card(d: &mut CardDraft, key: &str, value: &str, random: &mut dyn FnMut() -> f64) -> Result<(), &'static str> {

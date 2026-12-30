@@ -142,12 +142,12 @@ pub fn short_id(bot_id: Option<&str>) -> Option<String> {
 }
 
 pub fn settled_when(knocked: &str, status: Status, decided: Option<&str>) -> String {
-    let mut out = format!("knocked {knocked}");
-    if let Some(decided) = decided.filter(|d| !d.is_empty()) {
-        let word = if status == Status::Approved { "allowed" } else { "turned away" };
-        out.push_str(&format!(" \u{b7} {word} {decided}"));
+    let asked = trf!("knocked {when}", when = knocked);
+    match decided.filter(|d| !d.is_empty()) {
+        Some(when) if status == Status::Approved => format!("{asked} \u{b7} {}", trf!("allowed {when}", when)),
+        Some(when) => format!("{asked} \u{b7} {}", trf!("turned away {when}", when)),
+        None => asked,
     }
-    out
 }
 
 pub fn granted_line(granted: &[String]) -> String {

@@ -173,7 +173,7 @@ fn install(turn_on: bool, cx: &mut Context<Client>) {
     // The background executor's threads have too small a stack for a download.
     std::thread::spawn(move || drop(tx.send(fetch())));
     cx.spawn(async move |this, cx| {
-        let done = rx.await.unwrap_or_else(|_| Err("the download stopped".into()));
+        let done = rx.await.unwrap_or_else(|_| Err(tr("the download stopped").into()));
         set(if done.is_ok() { State::Ready } else { State::Failed });
         if let Err(e) = done {
             return eprintln!("voice    noise suppression: {e}");

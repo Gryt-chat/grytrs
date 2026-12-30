@@ -317,7 +317,7 @@ pub fn plaintext_description(st: &Shared, held: &Held) -> String {
     let lines: Vec<String> = blocked
         .iter()
         .map(|(id, reason)| {
-            let who = st.members.iter().find(|m| &m.id == id).map(|m| m.name.clone()).unwrap_or_else(|| "Somebody in this conversation".into());
+            let who = st.members.iter().find(|m| &m.id == id).map(|m| m.name.clone()).unwrap_or_else(|| tr("Somebody in this conversation").into());
             match reason {
                 sm::Blocked::Changed => trf!("{who} changed their key", who),
                 sm::Blocked::Unusable if st.key_states.get(id).is_some_and(|k| k.key_conflict()) => trf!("{who}'s key is already another member's here", who),

@@ -554,7 +554,7 @@ fn server_picture(link: &crate::Link, events: &crate::Events, command: &Value) -
             }
             "remove" => rt.block_on(send("DELETE", &at(&which), 64 * 1024, token, None)),
             _ => {
-                let bytes = std::fs::read(&path).map_err(|_| "That file couldn\u{2019}t be read.")?;
+                let bytes = std::fs::read(&path).map_err(|_| tr("That file couldn\u{2019}t be read."))?;
                 let _ = std::fs::remove_file(&path);
                 let mime = so::icon_mime(&name).ok_or(tr(so::PICTURE_FORMAT))?;
                 let edge = boundary();

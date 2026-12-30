@@ -211,9 +211,9 @@ fn as_uploadable(bytes: Vec<u8>) -> Result<Vec<u8>, String> {
     if matches!(mime_of(&bytes), Some("image/gif" | "image/webp")) {
         return Ok(bytes);
     }
-    let picture = crate::images::decode(&bytes).ok_or_else(|| "it isn't a picture".to_string())?;
+    let picture = crate::images::decode(&bytes).ok_or_else(|| tr("it isn't a picture").to_string())?;
     let mut out = std::io::Cursor::new(Vec::new());
-    picture.write_to(&mut out, image::ImageFormat::Png).map_err(|_| "could not re-encode that avatar".to_string())?;
+    picture.write_to(&mut out, image::ImageFormat::Png).map_err(|_| tr("could not re-encode that avatar").to_string())?;
     Ok(out.into_inner())
 }
 
@@ -240,7 +240,7 @@ fn start(c: &Client, all: Vec<Target>, worn: Option<String>, video: bool, fetch:
     UPLOADING.store(true, Ordering::Relaxed);
     crate::wake();
     std::thread::spawn(move || {
-        let fetched = fetch().and_then(|b| mime_of(&b).or_else(|| ps::video_mime(&b)).map(|m| (b, m)).ok_or_else(|| "it isn't a picture".to_string()));
+        let fetched = fetch().and_then(|b| mime_of(&b).or_else(|| ps::video_mime(&b)).map(|m| (b, m)).ok_or_else(|| tr("it isn't a picture").to_string()));
         let (bytes, mime) = match fetched {
             Ok(got) => got,
             Err(why) => {

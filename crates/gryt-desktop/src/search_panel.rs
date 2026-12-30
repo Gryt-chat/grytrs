@@ -104,7 +104,7 @@ pub fn toggle_dm(this: &Client) {
     st.dm_search = !st.dm_search;
     if st.dm_search {
         let title = st.dm_open.as_ref().and_then(|id| crate::dm_feeds::store().for_host(&st.host).into_iter().find(|c| &c.conversation_id == id).map(|c| gryt_core::dm::conversation_title(&c)));
-        let start_in = st.dm_open.clone().map(|id| Chip { key: "in", value: id, label: title.unwrap_or_else(|| "this chat".into()) });
+        let start_in = st.dm_open.clone().map(|id| Chip { key: "in", value: id, label: title.unwrap_or_else(|| tr("this chat").into()) });
         st.search = State { filters: start_in.into_iter().collect(), ..Default::default() };
         st.search_answers = Default::default();
     }
@@ -461,7 +461,7 @@ fn card(view: &Shared, hit: &SearchHit, i: usize, cx: &mut Context<Client>) -> A
         None => ui::avatar_frame(32.0).text_size(px(t::TEXT_XS)).child(ui::owl_fill_for(&who, view.worn_of(&hit.sender_server_id))).into_any_element(),
     };
     let title = match &hit.file {
-        Some(f) => f.name.clone().filter(|n| !n.is_empty()).unwrap_or_else(|| "Unnamed file".into()),
+        Some(f) => f.name.clone().filter(|n| !n.is_empty()).unwrap_or_else(|| tr("Unnamed file").into()),
         None => who.clone(),
     };
     let body = match &hit.file {

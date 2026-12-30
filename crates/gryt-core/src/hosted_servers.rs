@@ -77,7 +77,7 @@ pub const SIGN_IN: Msg = msg("Start at sign-in");
 pub const REMOVE_PROGRAM: Msg = msg("Remove server program");
 
 pub fn version_line(version: Option<&str>) -> String {
-    version.map_or_else(|| "Not on this computer".into(), |v| trf!("Version {version}", version = v))
+    version.map_or_else(|| tr("Not on this computer").into(), |v| trf!("Version {version}", version = v))
 }
 
 pub fn update_line(version: &str) -> String {
@@ -143,8 +143,8 @@ pub fn delete_title(name: &str) -> String {
 pub const DELETE_DESCRIPTION: Msg = msg("This deletes the server and everything on it \u{2014} its messages, its members, its uploads and its identity key. There is no other copy.");
 pub const DELETE_REJOIN: Msg = msg("Anybody who joined cannot rejoin a replacement, even with the same name and port.");
 pub const ADDRESSES_TITLE: Msg = msg("Advertised addresses");
-pub const NO_EXTERNAL_ADDRESS: &str = "no external address";
-pub const ADDRESSES_AUTO: &str = ". Gryt adds usable addresses from this machine automatically.";
+pub const ADVERTISES: Msg = msg("Voice currently advertises {addresses}. Gryt adds usable addresses from this machine automatically.");
+pub const ADVERTISES_NONE: Msg = msg("Voice currently advertises no external address. Gryt adds usable addresses from this machine automatically.");
 pub const ADDRESSES_NOTE: Msg = msg("If people can chat but nobody can hear anyone, this is the first thing to check: voice connects directly to these addresses, so an address that is wrong, or a UDP port that is not forwarded, breaks audio and nothing else. It can only be tested from outside your network.");
 pub const ADDRESSES_LABEL: Msg = msg("Public IPs or hostnames");
 pub const ADDRESSES_PLACEHOLDER: &str = "203.0.113.10, voice.example.com";

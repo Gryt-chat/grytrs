@@ -171,7 +171,7 @@ fn save_with_banner(c: &mut Client, card: CardProfile, banner: Option<PendingBan
         let _ = done.send(errors);
     });
     cx.spawn(async move |this, cx| {
-        let errors = upload.await.unwrap_or_else(|_| vec!["The upload stopped".into()]);
+        let errors = upload.await.unwrap_or_else(|_| vec![tr("The upload stopped").into()]);
         let _ = this.update(cx, |this, cx| {
             this.card_edit.busy = false;
             let uploading = banner.is_some();

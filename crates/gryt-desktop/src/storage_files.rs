@@ -394,7 +394,7 @@ impl Client {
         st.storage_ui.view.menu = None;
         drop(st);
         let target = self.target.clone();
-        let field = cx.new(move |cx| Composer::field(cx, target, tr(sg::SEARCH)));
+        let field = cx.new(move |cx| Composer::field(cx, target, sg::SEARCH.english()));
         SEARCH.with(|s| *s.borrow_mut() = Some(field));
     }
 

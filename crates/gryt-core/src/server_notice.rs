@@ -68,7 +68,7 @@ pub fn server_label(name: &str, host: &str) -> String {
     } else if !host.is_empty() {
         host.to_string()
     } else {
-        "this server".to_string()
+        tr("this server").to_string()
     }
 }
 

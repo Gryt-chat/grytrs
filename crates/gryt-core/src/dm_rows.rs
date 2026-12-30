@@ -146,7 +146,7 @@ pub fn preview_line(
 
 pub fn no_preview_line(entry: &Entry) -> String {
     if entry.conversation.is_group() {
-        format!("{} people", entry.conversation.members.len() + 1)
+        crate::voice_call::people_line(entry.conversation.members.len() + 1)
     } else {
         String::new()
     }

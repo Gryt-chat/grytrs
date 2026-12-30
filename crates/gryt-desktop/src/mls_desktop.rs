@@ -409,7 +409,7 @@ fn notify_dm(shared: &Arc<Mutex<Shared>>, conversation_id: &str, sender: &str, t
     crate::sounds::message_arrived();
     let name = st.members.iter().find(|m| m.id == sender).map(|m| m.name.clone()).filter(|n| !n.is_empty());
     crate::os_notify::arrived(crate::os_notify::Note {
-        title: name.clone().unwrap_or_else(|| "New message".into()),
+        title: name.clone().unwrap_or_else(|| tr("New message").into()),
         body: gryt_core::notification_prefs::notification_body(&gryt_core::mentions::plain_text(text, &|_, _| None), files),
         to: None,
         face: gryt_core::owl_avatar::face(st.avatar_url(sender), name.as_deref().unwrap_or_default(), st.worn_of(sender)),
@@ -1103,7 +1103,7 @@ pub fn start(seed: [u8; 32], wire: Wire, shared: Arc<Mutex<Shared>>, session: Un
                             s.show(&conversation_id);
                             Ok(())
                         }
-                        Err(e) => Err(gryt_core::mls_notice::send_failure(e.code).replace(" It's back in the message box. Press Send to try again.", "")),
+                        Err(e) => Err(gryt_core::mls_notice::import_failure(e.code)),
                     };
                     let _ = done.send(sent);
                 }

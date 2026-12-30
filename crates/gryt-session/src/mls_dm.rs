@@ -528,7 +528,7 @@ pub async fn run(host: String, seed: [u8; 32], device_name: String, wire: Wire, 
                             out(DmEvent::Imported { conversation_id });
                             Ok(())
                         }
-                        Err(e) => Err(gryt_core::mls_notice::send_failure(e.code).replace(" It's back in the message box. Press Send to try again.", "")),
+                        Err(e) => Err(gryt_core::mls_notice::import_failure(e.code)),
                     };
                     let _ = done.send(sent);
                 }

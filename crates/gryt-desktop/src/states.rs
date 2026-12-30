@@ -187,7 +187,7 @@ pub fn pane(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
     let text = if error == "rate_limited" {
         tr("You're being rate limited. Please wait a moment and try again.").to_string()
     } else {
-        message.unwrap_or_else(|| "An error occurred while loading server details.".into())
+        message.unwrap_or_else(|| tr("An error occurred while loading server details.").into())
     };
     let mut body_card = card()
         .child(well(

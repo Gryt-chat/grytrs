@@ -202,7 +202,7 @@ pub struct TwitchCard {
 
 impl TwitchCard {
     pub fn watching(&self) -> Option<String> {
-        self.viewers.as_ref().map(|v| format!("{v} watching"))
+        self.viewers.as_ref().map(|v| trf!("{viewers} watching", viewers = v))
     }
 
     pub fn meta(&self, playing: bool) -> Option<String> {

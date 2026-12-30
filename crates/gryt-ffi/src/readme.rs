@@ -417,7 +417,7 @@ pub fn add_file(state: &Arc<Mutex<ServerState>>, commands: &Commands, upload: &U
     std::thread::spawn(move || {
         let size = file["path"].as_str().and_then(|p| std::fs::metadata(p).ok()).map(|m| m.len());
         let access = upload.lock().expect("upload").clone();
-        let sent = access.ok_or_else(|| "Wait until you\u{2019}re connected to add a file.".to_string()).and_then(|(base, token)| crate::attach::one(&base, &token, &file));
+        let sent = access.ok_or_else(|| tr("Wait until you\u{2019}re connected to add a file.").to_string()).and_then(|(base, token)| crate::attach::one(&base, &token, &file));
         let mut st = state.lock().expect("state");
         let shared = st.readme.edit.as_ref().is_some_and(|e| together(&st, e));
         let Some(edit) = st.readme.edit.as_mut().filter(|e| e.page_id == page_id) else { return };

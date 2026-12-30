@@ -58,7 +58,7 @@ pub enum BanLength {
 
 pub fn ban_length(expires_at: Option<&str>) -> BanLength {
     match expires_at {
-        Some(when) if !when.is_empty() => BanLength::Until(format!("until {when}")),
+        Some(when) if !when.is_empty() => BanLength::Until(trf!("until {when}", when)),
         _ => BanLength::Permanent,
     }
 }
@@ -182,7 +182,7 @@ mod tests {
     fn the_footer_names_who_did_it() {
         assert_eq!(by_line("9 Nov 2026", "Sivert"), "9 Nov 2026 \u{b7} by Sivert");
         assert_eq!(
-            by_line("9 Nov 2026", crate::actor::THE_SERVER),
+            by_line("9 Nov 2026", crate::actor::THE_SERVER.english()),
             "9 Nov 2026 \u{b7} by the server"
         );
     }

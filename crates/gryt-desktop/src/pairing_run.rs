@@ -23,12 +23,12 @@ static APPROVING: Mutex<Option<Running>> = Mutex::new(None);
 
 pub fn this_device() -> gryt_core::pairing_new_device::DeviceInfo {
     let (name, platform) = match std::env::consts::OS {
-        "macos" => (tr("Mac"), "macOS"),
-        "windows" => (tr("Windows PC"), tr("Windows")),
-        "linux" => (tr("Linux PC"), tr("Linux")),
-        _ => (tr("Computer"), "an unknown system"),
+        "macos" => ("Mac", "macOS"),
+        "windows" => ("Windows PC", "Windows"),
+        "linux" => ("Linux PC", "Linux"),
+        _ => ("Computer", "an unknown system"),
     };
-    gryt_core::pairing_new_device::DeviceInfo { name: name.into(), app: tr("Gryt desktop").into(), platform: platform.into() }
+    gryt_core::pairing_new_device::DeviceInfo { name: name.into(), app: "Gryt desktop".into(), platform: platform.into() }
 }
 
 pub fn relay_origin() -> String {

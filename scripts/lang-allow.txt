@@ -74,6 +74,37 @@ crates/gryt-desktop/src/video_send.rs
 crates/gryt-desktop/src/video_bench_mac.rs
 crates/gryt-desktop/src/login_item.rs
 
+# Drawing, codecs, system calls and debug commands
+crates/gryt-core/src/card_colour.rs
+crates/gryt-core/src/card_vars.rs
+crates/gryt-core/src/hotkey_match.rs
+crates/gryt-core/src/owl_data.rs
+crates/gryt-core/src/qr.rs
+crates/gryt-core/src/planets.rs
+crates/gryt-core/src/theme/oklch.rs
+crates/gryt-core/src/tile_tint.rs
+crates/gryt-core/src/update_check.rs
+crates/gryt-core/src/call_timeline.rs
+crates/gryt-core/src/now_playing.rs
+crates/gryt-core/src/device_name.rs
+crates/gryt-desktop/src/amf.rs
+crates/gryt-desktop/src/mf_player.rs
+crates/gryt-desktop/src/tray_linux.rs
+crates/gryt-desktop/src/webview.rs
+crates/gryt-desktop/src/sounds_windows.rs
+crates/gryt-desktop/src/global_hotkeys.rs
+crates/gryt-desktop/src/global_hotkeys_linux.rs
+crates/gryt-desktop/src/video_presenter_linux.rs
+crates/gryt-desktop/src/video_presenter_mac.rs
+crates/gryt-desktop/src/video_send_linux.rs
+crates/gryt-desktop/src/video_send_mac.rs
+crates/gryt-desktop/src/video_send_off.rs
+crates/gryt-desktop/src/x11_share_linux.rs
+crates/gryt-desktop/src/os_online.rs
+crates/gryt-desktop/src/native_crash.rs
+crates/gryt-desktop/src/face_win.rs
+crates/gryt-session/src/dns_sd.rs
+
 # Code, file formats and what only a developer reads in the log
 "  appearance: \"light\","
 "  color: {"
@@ -152,8 +183,122 @@ crates/gryt-desktop/src/login_item.rs
 "ui-sans-serif, system-ui, sans-serif"
 "unknown argument {flag}"
 "unknown command {other}"
+"A binding's {what} is empty or too long."
+"{open}<defs><linearGradient id='gryt-fade' x1='0' y1='0' x2='0' y2='1'>{stops}</linearGradient><mask id='gryt-fade-mask'><rect width='100%' height='100%' fill='url(#gryt-fade)'/></mask></defs><g mask='url(#gryt-fade-mask)'>{svg}</g></svg>"
+"fill='{}' fill-opacity='{}'"
+"fill='{}' fill-opacity='{a}' stroke='none'"
+"fill='none' stroke='{}' stroke-opacity='{a}' stroke-width='{}'{round}"
+"linear-gradient(135deg, {owl} 10%, color-mix(in oklch, {accent} 60%, {surface}))"
+"linear-gradient(180deg, {owl} 0%, color-mix(in oklch, {owl} 45%, {surface}) 72%, {surface} 100%)"
+"Invalid payload"
+"Identity verification failed"
+"Message is empty"
+"User not found"
+"You must be connected"
+"A file from Discord {what}"
+"{n} files from Discord {what}"
+"couldn’t be downloaded."
+"was too big for this server."
+"were too big for this server."
+"A DM key binding is issued by {ISSUER}."
+"A DM public key is 32 bytes, and this one is {}."
+"config.env vanished"
+"Gryt thought I was playing {game} ({app_id}), but it's actually: "
+"Key{}"
+"Digit{c}"
+"viewBox=\"-1200 0 4000 1000\""
+"width=\"{width}\" height=\"{}\" viewBox=\"0 0 1600 1000\""
+" fill-rule=\"evenodd\" clip-rule=\"evenodd\""
+" stroke=\"{}\" stroke-width=\"{}\""
+"gryt themes index v1\n"
+"number {} is older than {}"
+"openid profile email offline_access"
+"Member {} is in the recipient list twice."
+"DataError: Invalid keyData"
+"DataError: JWK \"crv\" does not match the requested algorithm"
+", {} rotations behind"
+"[ServerAuth] Refusing {host}: {}"
+" and identifier \"{i}\""
+"=anchor apple generic and certificate leaf[subject.OU] = \"{TEAM}\"{identifier} and certificate 1[field.1.2.840.113635.100.6.2.6] exists and certificate leaf[field.1.2.840.113635.100.6.1.13] exists"
+", from the server's {:?}"
+"[Desktop Entry]\nType=Application\nName=Gryt server\nExec={} host {}\nTerminal=false\nNoDisplay=true\n"
+"\"{}\" host \"{}\""
+"\"Atkinson Hyperlegible Next\", ui-sans-serif, system-ui, sans-serif"
+"\"Atkinson Hyperlegible Mono\", ui-monospace, Menlo, Consolas, monospace"
+"\"Inter\", ui-sans-serif, system-ui, sans-serif"
+"\"Geist\", ui-sans-serif, system-ui, sans-serif"
+"IBM Plex Sans"
+"\"IBM Plex Sans\", ui-sans-serif, system-ui, sans-serif"
+"\"Archivo\", ui-sans-serif, system-ui, sans-serif"
+"\"Fraunces\", ui-serif, Georgia, serif"
+"Source Serif 4"
+"\"Source Serif 4\", ui-serif, Georgia, serif"
+"JetBrains Mono"
+"\"JetBrains Mono\", ui-monospace, Menlo, Consolas, monospace"
+"IBM Plex Mono"
+"\"IBM Plex Mono\", ui-monospace, Menlo, Consolas, monospace"
+"Atkinson Hyperlegible Next"
+"Segoe UI"
+"  radius: {{ {} }}"
+"import {{ createGrytTheme, GrytProvider }} from \"@gryt/ui\";\n\n// One call per appearance. The scales are regenerated from these anchors, so\n// every component moves with them — not just the tokens named here.\nconst dark = createGrytTheme({dark});\n\nconst light = createGrytTheme({light});\n\nexport function App({{ appearance }}: {{ appearance: \"dark\" | \"light\" }}) {{\n  return (\n    <GrytProvider theme={{appearance === \"light\" ? light : dark}}>\n      {{/* your app */}}\n    </GrytProvider>\n  );\n}}"
+"gryt pull <server>"
+"docker compose pull\ndocker compose up -d"
+"Synthetic camera"
+"You{}"
+"{:?} wire {:?} pills {pills:?} caret {} query {:?} hits {}"
+" disabled {} terms {} emoji {}"
+"{} GrytRS {} panicked on thread {thread} at {at}"
+"{} GrytRS {} restarted from the tray"
+"Failed to fetch emote file ({})"
+"Failed to fetch emote file: {e}"
+"Staging failed: {e}"
+"URL Protocol"
+"Pixel 8"
+"Oslo, Norway"
+"Couldn't reach the linking service."
+"abandon ability able about above absent absorb abstract absurd abuse access accident account accuse achieve acid acoustic acquire across act action actor actress actual"
+"Disconnected: you connected from another device."
+"engine idle, no route"
+"spectrum 256 0.8"
+"spectrum 128 0.3"
+"Keeps joining voice just to blast music, then leaves."
+"Jonas (left)"
+"DMed me after I muted them. Didn't stop when I asked."
+"FREE NITRO at gryt-giveaway.example, first 50 only"
+"you'll regret muting me"
+"Staff only"
+"Read only"
+"Event planning"
+"Greets people when they first turn up."
+"Posting invite links in every channel."
+"denoise 1 {}"
+"voice on {}"
+"no APPDATA"
+"Windows PC"
+"Linux PC"
+"Gryt desktop"
+" · {ms} ms"
+"{} items match {item}"
+"{} isn't the keyring's copy"
+"{why}; the keyring's wins and the file is left alone"
+"{item} was in the keyring and is gone"
+"{item} is already saved"
+"Fake window"
+"share include {}"
+"Gryt tray"
+"{} on={} enabled={}"
+"a reason of 1 to {} characters"
+"the storage key {key:?} has a NUL byte"
+"unknown command {}"
+"no {which} by that name"
+"couldn't listen on port {}: {e}"
+"out of voice: {reason}"
+"voice seat in {}"
 "word word word …"
 "{gradient}<mask id='fm'><rect width='100%' height='100%' fill='url(#fg)'/></mask>"
 "{kind} is missing a device_id or conversation_id"
 "{label} is its own row in PORT.md, not ported yet."
 "{} is its own row."
+"Metadata"
+"Accept"
+"Playing"

@@ -306,7 +306,7 @@ pub fn bold_in((text, mut bold): (String, Vec<std::ops::Range<usize>>), colour: 
 pub fn line_with((text, at): (String, Vec<std::ops::Range<usize>>), parts: impl IntoIterator<Item = gpui::AnyElement>) -> gpui::Div {
     let mut parts: Vec<_> = at.into_iter().zip(parts).collect();
     parts.sort_by_key(|p| p.0.start);
-    let words = |s: &str| (!s.is_empty()).then(|| s.to_string());
+    let words = |s: &str| s.split_inclusive(' ').map(String::from).collect::<Vec<_>>();
     let mut line = div().flex().flex_wrap();
     let mut from = 0;
     for (r, part) in parts {

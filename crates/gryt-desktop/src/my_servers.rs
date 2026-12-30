@@ -475,18 +475,10 @@ fn addresses_section(s: &State, fields: &Fields, locked: bool, cx: &mut Context<
         fields.addresses.update(cx, |f, cx| f.set_text_quietly(custom.join(", "), cx));
     }
     fields.addresses.update(cx, |f, _| f.set_disabled(locked));
-    let mut current = div().flex().flex_wrap().items_center().gap_x(px(4.0)).text_size(px(t::TEXT_XS)).child(tr("Voice currently advertises"));
-    if s.config.advertised_addresses.is_empty() {
-        current = current.child(format!("{}.", h::NO_EXTERNAL_ADDRESS));
-    }
     let last = s.config.advertised_addresses.len().saturating_sub(1);
-    for (i, a) in s.config.advertised_addresses.iter().enumerate() {
-        let end = if i == last { "." } else { "," };
-        current = current.child(div().flex().child(code(a.clone())).child(end));
-    }
-    for word in h::ADDRESSES_AUTO.trim_start_matches(". ").split(' ') {
-        current = current.child(word);
-    }
+    let addresses = div().flex().flex_wrap().gap_x(px(4.0)).children(s.config.advertised_addresses.iter().enumerate().map(|(i, a)| div().flex().child(code(a.clone())).when(i != last, |d| d.child(","))));
+    let line = gryt_core::spans!(if s.config.advertised_addresses.is_empty() { h::ADVERTISES_NONE } else { h::ADVERTISES }, addresses = "");
+    let current = ui::line_with(line, [addresses.into_any_element()]).items_center().text_size(px(t::TEXT_XS));
     let failed = pane(&id, |p| p.addresses_failed);
     let field = fields.addresses.clone();
     let save_id = id.clone();

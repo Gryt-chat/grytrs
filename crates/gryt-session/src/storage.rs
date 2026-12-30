@@ -1,4 +1,4 @@
-use gryt_core::lang::{Msg, msg};
+use gryt_core::lang::{Msg, msg, tr};
 use gryt_core::trf;
 use std::collections::BTreeMap;
 use std::sync::{Mutex, MutexGuard};
@@ -116,7 +116,7 @@ pub fn save_pin_changes(store: &dyn Storage, before: &Pins, after: &Pins) -> Res
 
 pub fn load_peer_pins(store: &dyn Storage) -> Result<PeerPins, String> {
     match store.get(PEER_PINS_KEY)? {
-        Some(bytes) => serde_json::from_slice(&bytes).map_err(|_| "Could not read saved peer pins.".to_string()),
+        Some(bytes) => serde_json::from_slice(&bytes).map_err(|_| tr("Could not read saved peer pins.").to_string()),
         None => Ok(PeerPins::default()),
     }
 }

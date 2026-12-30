@@ -261,7 +261,7 @@ fn command(text: &str) -> gpui::Div {
 fn update_steps(hosted_here: bool) -> gpui::Div {
     let small = |s: &str| div().mt_1().text_size(px(13.44)).line_height(px(13.44 * 1.5)).text_color(rgb(t::MUTED)).child(s.to_string());
     let routes = wn::ROUTES.iter().map(|(name, lead, cmd, after)| {
-        let mut li = div().child(div().text_size(px(13.44)).font_family(t::font_body_semibold()).font_weight(gpui::FontWeight::SEMIBOLD).child(name.to_string()));
+        let mut li = div().child(div().text_size(px(13.44)).font_family(t::font_body_semibold()).font_weight(gpui::FontWeight::SEMIBOLD).child(tr(*name)));
         if let Some(lead) = lead {
             li = li.child(small(tr(*lead)));
         }

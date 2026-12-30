@@ -1,3 +1,4 @@
+use gryt_core::lang::tr;
 use gryt_core::trf;
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
@@ -73,7 +74,7 @@ fn fetch(url: &str, token: &str) -> Result<image::RgbaImage, String> {
     if !(200..300).contains(&r.status) {
         return Err(trf!("the server answered {status}", status = r.status));
     }
-    crate::images::decode(&r.body).map(|p| p.into_rgba8()).ok_or_else(|| "not a picture this app reads".to_string())
+    crate::images::decode(&r.body).map(|p| p.into_rgba8()).ok_or_else(|| tr("not a picture this app reads").to_string())
 }
 
 pub fn held(key: &str) -> Option<Arc<image::RgbaImage>> {

@@ -93,7 +93,7 @@ fn microphone(name: &str) -> Result<Retained<AnyObject>, String> {
             }
         }
         let system: Option<Retained<AnyObject>> = msg_send![devices, defaultDeviceWithMediaType: AVMediaTypeAudio];
-        system.ok_or_else(|| "no microphone".into())
+        system.ok_or_else(|| tr("no microphone").into())
     }
 }
 

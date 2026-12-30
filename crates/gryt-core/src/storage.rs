@@ -300,7 +300,7 @@ pub fn out_of_space(server: &str) -> String {
 
 pub fn full_line(used: u64, limit: u64) -> String {
     let gb = |b: u64| (b as f64 / (1u64 << 30) as f64).round() as u64;
-    format!("{} / {} GB", gb(used.min(limit)), gb(limit))
+    trf!("{used} / {limit} GB", used = gb(used.min(limit)), limit = gb(limit))
 }
 
 pub fn upgrade_url(host: &str) -> String {

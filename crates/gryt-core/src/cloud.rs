@@ -90,7 +90,7 @@ pub fn cycle_label(cycle: &str) -> &'static str {
 }
 
 pub fn plan_chip(u: &Usage) -> String {
-    format!("{} plan", u.plan.name)
+    trf!("{plan} plan", plan = u.plan.name)
 }
 
 pub fn manage_url(u: &Usage) -> String {

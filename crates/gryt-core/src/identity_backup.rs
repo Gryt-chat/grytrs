@@ -177,7 +177,7 @@ pub fn unlock(raw: &str, passphrase: &str) -> Result<String, String> {
     if b["type"] != LOCKED_BACKUP_TYPE {
         return Err(tr("That file isn't a locked Gryt identity backup.").into());
     }
-    let damaged = || "Wrong password, or the backup file is damaged.".to_string();
+    let damaged = || tr("Wrong password, or the backup file is damaged.").to_string();
     let field = |name: &str| b[name].as_str().and_then(base64url_decode).ok_or_else(damaged);
     let (salt, iv, data) = (field("salt")?, field("iv")?, field("data")?);
     let iterations = match &b["iterations"] {
