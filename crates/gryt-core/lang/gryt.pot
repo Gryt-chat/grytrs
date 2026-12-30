@@ -840,6 +840,7 @@ msgstr ""
 #: crates/gryt-desktop/src/chat.rs
 #: crates/gryt-desktop/src/emoji_list.rs
 #: crates/gryt-desktop/src/icon_builder.rs
+#: crates/gryt-desktop/src/language_add.rs
 #: crates/gryt-desktop/src/readme.rs
 #: crates/gryt-desktop/src/sidebar_menu.rs
 #: crates/gryt-ffi/src/editors.rs
@@ -1659,6 +1660,7 @@ msgstr ""
 #: crates/gryt-core/src/whats_new.rs
 #: crates/gryt-desktop/src/bug_report.rs
 #: crates/gryt-desktop/src/emote_import.rs
+#: crates/gryt-desktop/src/language_add.rs
 #: crates/gryt-desktop/src/share_ui.rs
 msgid "Done"
 msgstr ""
@@ -3412,6 +3414,7 @@ msgstr ""
 #: crates/gryt-desktop/src/chat.rs
 #: crates/gryt-desktop/src/cloud_away.rs
 #: crates/gryt-desktop/src/discord_import.rs
+#: crates/gryt-desktop/src/language_add.rs
 #: crates/gryt-desktop/src/media_player.rs
 #: crates/gryt-desktop/src/noise_model.rs
 #: crates/gryt-desktop/src/pairing.rs
@@ -6540,6 +6543,7 @@ msgstr ""
 #: android/app/src/main/kotlin/chat/gryt/app/You.kt
 #: apple/App/Gryt/You.swift
 #: crates/gryt-desktop/src/language.rs
+#: crates/gryt-desktop/src/language_add.rs
 #: crates/gryt-desktop/src/noise_model.rs
 msgid "Couldn't download it. Check your connection and try again."
 msgstr ""
@@ -12744,6 +12748,11 @@ msgid "Wednesday"
 msgstr ""
 
 #. Everywhere
+#: crates/gryt-core/src/lang/download.rs
+msgid "{size} MB"
+msgstr ""
+
+#. Everywhere
 #: crates/gryt-core/src/links.rs
 msgid "App {id}"
 msgstr ""
@@ -15558,6 +15567,7 @@ msgstr ""
 
 #. Everywhere, Desktop
 #: crates/gryt-core/src/plan_mode.rs
+#: crates/gryt-desktop/src/language_add.rs
 #: crates/gryt-desktop/src/media_player.rs
 msgid "Download"
 msgstr ""
@@ -23836,6 +23846,41 @@ msgstr ""
 #. Desktop
 #: crates/gryt-desktop/src/incoming_call.rs
 msgid "{name}’s key changed. On the call, compare codes before you trust it’s them."
+msgstr ""
+
+#. Desktop
+#: crates/gryt-desktop/src/language.rs
+msgid "Add a language…"
+msgstr ""
+
+#. Desktop
+#: crates/gryt-desktop/src/language_add.rs
+msgid "Add a language"
+msgstr ""
+
+#. Desktop
+#: crates/gryt-desktop/src/language_add.rs
+msgid "Delete {language}"
+msgstr ""
+
+#. Desktop
+#: crates/gryt-desktop/src/language_add.rs
+msgid "Download {language}"
+msgstr ""
+
+#. Desktop
+#: crates/gryt-desktop/src/language_add.rs
+msgid "Help translate Gryt"
+msgstr ""
+
+#. Desktop
+#: crates/gryt-desktop/src/language_add.rs
+msgid "Nobody has translated Gryt into that language yet."
+msgstr ""
+
+#. Desktop
+#: crates/gryt-desktop/src/language_add.rs
+msgid "Search languages"
 msgstr ""
 
 #. Desktop
