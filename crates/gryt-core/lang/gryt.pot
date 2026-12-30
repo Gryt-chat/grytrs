@@ -1299,6 +1299,31 @@ msgid "You: "
 msgstr ""
 
 #. Desktop
+#: crates/gryt-desktop/src/shared_browser.rs
+msgid "Can't join browsers"
+msgstr ""
+
+#. Desktop
+#: crates/gryt-desktop/src/shared_browser.rs
+msgid "Everyone here"
+msgstr ""
+
+#. Desktop
+#: crates/gryt-desktop/src/shared_browser.rs
+msgid "Who can use it"
+msgstr ""
+
+#. Desktop
+#: crates/gryt-desktop/src/shared_browser.rs
+msgid "You can't join browsers here."
+msgstr ""
+
+#. Desktop
+#: crates/gryt-desktop/src/shared_browser.rs
+msgid "You're the only one in the call."
+msgstr ""
+
+#. Desktop
 #: crates/gryt-desktop/src/voice_recorder.rs
 msgid "Couldn’t record from your microphone."
 msgstr ""

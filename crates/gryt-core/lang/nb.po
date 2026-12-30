@@ -1300,6 +1300,31 @@ msgid "You: "
 msgstr "Du: "
 
 #. Desktop
+#: crates/gryt-desktop/src/shared_browser.rs
+msgid "Can't join browsers"
+msgstr "Kan ikke bli med i nettlesere"
+
+#. Desktop
+#: crates/gryt-desktop/src/shared_browser.rs
+msgid "Everyone here"
+msgstr "Alle her"
+
+#. Desktop
+#: crates/gryt-desktop/src/shared_browser.rs
+msgid "Who can use it"
+msgstr "Hvem kan bruke den"
+
+#. Desktop
+#: crates/gryt-desktop/src/shared_browser.rs
+msgid "You can't join browsers here."
+msgstr "Du kan ikke bli med i nettlesere her."
+
+#. Desktop
+#: crates/gryt-desktop/src/shared_browser.rs
+msgid "You're the only one in the call."
+msgstr "Du er den eneste i samtalen."
+
+#. Desktop
 #: crates/gryt-desktop/src/voice_recorder.rs
 msgid "Couldn’t record from your microphone."
 msgstr "Kunne ikke spille inn fra mikrofonen din."
