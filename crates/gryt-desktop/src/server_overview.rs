@@ -24,6 +24,7 @@ pub struct Fields {
     pub webhook_name: Entity<Composer>,
     pub roles_query: Entity<Composer>,
     pub grid_query: Entity<Composer>,
+    pub browser_address: Entity<Composer>,
     pub bot_name: Entity<Composer>,
     pub tpl_name: Entity<Composer>,
     pub invite_max: Entity<Composer>,
