@@ -19,6 +19,9 @@ pub struct Language {
     pub name: String,
     #[serde(default)]
     pub english: String,
+    // "Hei!", the way the language says it.
+    #[serde(default)]
+    pub hello: String,
     sha256: String,
     size: usize,
 }
@@ -27,7 +30,7 @@ impl Language {
     fn sound(&self) -> bool {
         let code = (2..=16).contains(&self.code.len()) && self.code.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-');
         let name = |n: &str| n.chars().count() <= 40 && !n.chars().any(char::is_control);
-        code && !self.name.is_empty() && name(&self.name) && name(&self.english) && packs::is_sha(&self.sha256) && (1..=LANGUAGE_MAX).contains(&self.size)
+        code && !self.name.is_empty() && name(&self.name) && name(&self.english) && name(&self.hello) && self.hello.chars().count() <= 12 && packs::is_sha(&self.sha256) && (1..=LANGUAGE_MAX).contains(&self.size)
     }
 
     fn matches(&self, bytes: &[u8]) -> bool {
@@ -145,9 +148,12 @@ pub(super) fn is_here(code: &str) -> bool {
     HERE.lock().expect("languages").contains_key(code)
 }
 
-// "0.5 MB", with the marks the language uses.
+// "540 KB" or "1.2 MB", with the marks the language uses.
 pub fn size_text(language: &Language) -> String {
-    crate::trf!("{size} MB", size = super::decimal(format!("{:.1}", (language.size as f64 / 1_000_000.0).max(0.1))))
+    match language.size {
+        ..1_000_000 => crate::trf!("{size} KB", size = language.size.div_ceil(1000)),
+        size => crate::trf!("{size} MB", size = super::decimal(format!("{:.1}", size as f64 / 1_000_000.0))),
+    }
 }
 
 // By its own name, its English one or its code.
