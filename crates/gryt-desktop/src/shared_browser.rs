@@ -879,8 +879,7 @@ pub fn call_button(view: &crate::Shared, small: bool, cx: &mut Context<Client>) 
         (true, false) => "Join the browser",
         (true, true) => "Leave the browser",
     };
-    let click = cx.listener(move |this: &mut Client, _, _, cx| {
-        let commands = this.call_server().1;
+    let click = cx.listener(move |_: &mut Client, _, _, cx| {
         match (open, inside) {
             (_, true) => watch(&b, false),
             (true, _) => join(&b),
@@ -924,7 +923,7 @@ pub fn door(b: &ChannelBrowser, owner: Option<&str>, people: Vec<Person>, can_jo
         .when(!people.is_empty(), |d| d.child(faces(&people, 24.0, t::SURFACE_RAISED)))
         .child(div().max_w_full().px_2().truncate().text_size(px(t::TEXT_XS)).text_color(t::rgb(t::MUTED)).child(if b.live { who } else { "Starting\u{2026}".into() }))
         .when(can_join && b.live, |d| {
-            d.child(ui::button("browser-join", ui::Tone::Primary, ui::Size::Small).child("Join").on_release(cx.listener(move |this, _, _, cx| {
+            d.child(ui::button("browser-join", ui::Tone::Primary, ui::Size::Small).child("Join").on_release(cx.listener(move |_, _, _, cx| {
                 join(&b);
                 cx.notify();
             })))

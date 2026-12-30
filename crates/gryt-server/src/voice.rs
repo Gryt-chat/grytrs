@@ -280,6 +280,17 @@ pub(crate) fn stream_set(state: &State, conn: &Conn, p: &Value) {
     crate::members::announce(state);
 }
 
+// SFU_WS_HOST may name the SFU's port for servers, where nobody can join a call. 9092 and 5005 are its defaults.
+fn browser_urls(inside: &str, public: &[String]) -> Vec<String> {
+    let first = match inside.trim_end_matches('/').strip_suffix(":9092") {
+        Some(host) => format!("{host}:5005"),
+        None => inside.to_string(),
+    };
+    let mut all = vec![first];
+    all.extend(public.iter().filter(|p| **p != all[0] && *p != inside).cloned().collect::<Vec<_>>());
+    all
+}
+
 fn public_urls(state: &State) -> (Value, Value) {
     (state.cfg.sfu_hosts.first().cloned().into(), json!(state.cfg.sfu_hosts))
 }
@@ -411,7 +422,8 @@ pub(crate) fn room_request(state: &State, conn: &Conn, p: &Value) {
         });
         let (mut url, mut urls) = public_urls(state);
         if browser && let Some(inside) = &state.cfg.sfu_ws_host {
-            (url, urls) = (json!(inside), json!([inside]));
+            let all = browser_urls(inside, &state.cfg.sfu_hosts);
+            (url, urls) = (json!(all[0]), json!(all));
         }
         conn.emit("voice:room:granted", json!({ "room_id": unique, "join_token": token, "sfu_url": url, "sfu_urls": urls, "timestamp": crate::time::now_ms() }));
         Ok(None)
@@ -1090,6 +1102,14 @@ pub(crate) fn leave_channel(state: &State, socket_id: &str, forget: bool) {
 
 #[cfg(test)]
 mod room_kind_tests {
+    #[test]
+    fn the_browser_joins_calls_where_the_sfu_takes_people() {
+        let public = ["wss://sfu.example".to_string()];
+        assert_eq!(super::browser_urls("ws://sfu:9092", &public), ["ws://sfu:5005", "wss://sfu.example"]);
+        assert_eq!(super::browser_urls("ws://sfu:5005", &public), ["ws://sfu:5005", "wss://sfu.example"]);
+        assert_eq!(super::browser_urls("ws://sfu:9092", &["ws://sfu:9092".into()]), ["ws://sfu:5005"]);
+    }
+
     #[test]
     fn only_voice_channels_and_the_configured_one_take_a_call() {
         let db = rusqlite::Connection::open_in_memory().unwrap();
