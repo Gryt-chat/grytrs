@@ -121,6 +121,7 @@ public enum Command: Encodable, Sendable {
     case dmDevices
     case dmDeviceRemove(deviceId: String)
     case dmAsk(conversationId: String, action: String, peer: String)
+    case dmCodes(peer: String, name: String? = nil, match: String? = nil)
     case approveDeny(askId: String)
     case linkStart(relay: String, name: String, app: String, platform: String, hosts: [String] = [], anyway: Bool = false)
     case linkCommitted(ok: Bool)
@@ -174,7 +175,7 @@ public enum Command: Encodable, Sendable {
     case memberCard(memberId: String, width: Double, cardHeight: Double?, scale: Double, light: Bool, surface: String)
 
     private enum Key: String, CodingKey {
-        case dir, saving, previews, from, older, through, pictures, accept, up, rules
+        case dir, saving, previews, from, older, through, pictures, accept, match, up, rules
         case replyTo = "reply_to"
         case threadId = "thread_id"
         case rootMessageId = "root_message_id"
@@ -673,6 +674,11 @@ public enum Command: Encodable, Sendable {
             try c.encode(conversationId, forKey: .conversationId)
             try c.encode(action, forKey: .action)
             try c.encode(peer, forKey: .peer)
+        case let .dmCodes(peer, name, match):
+            try c.encode("dm_codes", forKey: .type)
+            try c.encode(peer, forKey: .peer)
+            try c.encodeIfPresent(name, forKey: .name)
+            try c.encodeIfPresent(match, forKey: .match)
         case let .approveDeny(askId):
             try c.encode("approve_deny", forKey: .type)
             try c.encode(askId, forKey: .askId)
@@ -1127,6 +1133,13 @@ public struct PairingDevice: Decodable, Sendable, Equatable {
     public let name: String
     public let app: String
     public let platform: String
+}
+
+public struct DmCodes: Decodable, Sendable, Equatable {
+    public let peer: String
+    public let code: String?
+    public let comparedAt: Double?
+    public let note: String?
 }
 
 public struct NoticeAction: Decodable, Sendable, Equatable {
@@ -2120,6 +2133,7 @@ public enum Event: Decodable, Sendable, Equatable {
     case dmDevicesChanged
     case dmNotice(conversationId: String, peer: String, text: String?, actions: [NoticeAction])
     case dmTold(String)
+    case dmCodes(DmCodes)
     case approveAsk(ApproveAsk)
     case link(Pairing)
     case linkCommitting
@@ -2385,6 +2399,7 @@ public enum Event: Decodable, Sendable, Equatable {
         case "dm_devices_changed": self = .dmDevicesChanged
         case "dm_notice":
             self = .dmNotice(conversationId: try c.decode(String.self, forKey: .conversationId), peer: try c.decode(String.self, forKey: .peer), text: try c.decodeIfPresent(String.self, forKey: .text), actions: try c.decode([NoticeAction].self, forKey: .actions))
+        case "dm_codes": self = .dmCodes(try DmCodes(from: decoder))
         case "dm_told": self = .dmTold(try c.decode(String.self, forKey: .text))
         case "approve_ask": self = .approveAsk(try ApproveAsk(from: decoder))
         case "link": self = .link(try Pairing(from: decoder))

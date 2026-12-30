@@ -262,6 +262,7 @@ private fun Screens(shell: Shell) {
             if (shell.dmInfoOpen) DmThemed(shell) { DmInfoSheet(shell, dm.first, dm.second, { shell.dmInfoOpen = false }) { shell.jumpTo = it } }
             if (shell.dmDraft?.trying == false) DmThemed(shell) { DmThemeSheet(shell) }
             if (shell.discordOpen) DiscordImportSheet(dm.first, dm.second) { shell.discordOpen = false; dm.first.discordStop() }
+            if (shell.comparing) CompareSheet(shell, dm.first, dm.second) { shell.comparing = false }
             dm.first.picking?.let { EmojiPicker(shell, dm.first, it) }
         } else if (connection != null && channel != null) {
             if (shell.pinsOpen) PinsSheet(connection, channel.id, { shell.pinsOpen = false }) { connection.jumpTo(channel.id, it) { id -> shell.jumpTo = id } }
