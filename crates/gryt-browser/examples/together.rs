@@ -16,7 +16,7 @@ use tokio::sync::mpsc::{UnboundedSender, unbounded_channel};
 
 const PAGE: &str = r#"<!doctype html><meta charset=utf-8><body style="margin:0;height:100vh;background:#223"><div id=b style="width:200px;height:200px;background:#e64"></div><script>
 const n=+(document.cookie.match(/n=(\d+)/)?.[1]??0)+1;document.cookie='n='+n+';max-age=99999';let c=0,k=0,u=0;
-const say=()=>document.title='visits='+n+' clicks='+c+' k='+k+'/'+u;say();onkeydown=()=>{k++;say()};onkeyup=()=>{u++;say()};
+const say=()=>document.title=(innerHeight===outerHeight?'':'BAR ')+'visits='+n+' clicks='+c+' k='+k+'/'+u;say();onkeydown=()=>{k++;say()};onkeyup=()=>{u++;say()};
 fetch('http://site.test:8098/',{mode:'no-cors'}).catch(()=>{});new Image().src='http://site.test:8098/i.png';
 let x=0;(function step(){x=(x+7)%900;b.style.transform=`translateX(${x}px)`;requestAnimationFrame(step)})();
 onmousedown=()=>{c++;say();if(c==1){const a=new AudioContext,o=a.createOscillator();o.connect(a.destination);o.start()}}</script>"#;
@@ -344,6 +344,7 @@ fn main() {
     (leo.click(), leo.act(Action::NewTab), leo.act(Action::ClearData));
     still(&mia, "visits=1 clicks=0", "Leo's clicks do nothing");
     check(mia.see(|s| s.page["tabs"].as_array().map(Vec::len)) == Some(1), "Leo opened no tab");
+    check(!mia.see(|s| title(&s.page)).contains("BAR"), "the page fills the whole picture");
     mia.click();
     mia.title("visits=1 clicks=1");
 

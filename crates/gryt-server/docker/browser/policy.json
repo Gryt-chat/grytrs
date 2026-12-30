@@ -5,6 +5,7 @@
   "PasswordManagerEnabled": false,
   "BrowserSignin": 0,
   "ExtensionInstallBlocklist": ["*"],
+  "ExtensionInstallAllowlist": ["mbbklkngbikglajkgkmccfapbeoajgdo"],
   "PrintingEnabled": false,
   "DefaultGeolocationSetting": 2,
   "DefaultNotificationsSetting": 2,

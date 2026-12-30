@@ -1,4 +1,5 @@
 use std::collections::HashMap;
+use std::path::Path;
 use std::sync::mpsc::{Sender, channel};
 use std::time::Duration;
 
@@ -12,26 +13,19 @@ const READY_ID: u64 = 10;
 // Now and then Chromium never loads the page. Waiting longer doesn't help, but another page does.
 const TRIES: [Duration; 3] = [Duration::from_secs(3), Duration::from_secs(5), Duration::from_secs(8)];
 
-// Each tab's sound is taken inside the browser and mixed here.
+// Each tab's sound is taken inside the browser and mixed here. An extension takes it, because Chromium puts a bar over every page for a site that does.
 const LISTEN: &str = r#"(() => {
   const context = new AudioContext({ sampleRate: 48000, latencyHint: 'interactive', sinkId: { type: 'none' } });
   const mix = context.createMediaStreamDestination();
-  window.grytAdd = async () => {
-    const stream = await navigator.mediaDevices.getDisplayMedia({
-      video: true,
-      audio: { suppressLocalAudioPlayback: true, echoCancellation: false, noiseSuppression: false, autoGainControl: false, latency: 0.01 },
-      systemAudio: 'exclude',
-    });
-    const track = stream.getAudioTracks()[0];
-    if (!track?.getSettings().suppressLocalAudioPlayback) {
-      stream.getTracks().forEach((t) => t.stop());
-      throw new Error('the browser cannot hand over its sound');
-    }
-    stream.getVideoTracks().forEach((t) => t.stop());
+  window.grytAdd = async (target) => {
+    const tab = (await chrome.debugger.getTargets()).find((t) => t.id === target)?.tabId;
+    if (!tab) throw new Error('the tab is gone');
+    const chromeMediaSourceId = await chrome.tabCapture.getMediaStreamId({ targetTabId: tab });
+    const stream = await navigator.mediaDevices.getUserMedia({ audio: { mandatory: { chromeMediaSource: 'tab', chromeMediaSourceId } } });
     await context.resume();
-    const source = context.createMediaStreamSource(new MediaStream([track]));
+    const source = context.createMediaStreamSource(stream);
     source.connect(mix);
-    track.onended = () => source.disconnect();
+    stream.getAudioTracks()[0].onended = () => source.disconnect();
   };
   const encoder = new AudioEncoder({
     output: (packet) => {
@@ -57,22 +51,24 @@ const LISTEN: &str = r#"(() => {
   })().catch((e) => grytSound('! ' + e));
 })()"#;
 
-pub type Added = tokio::sync::oneshot::Sender<Result<(), String>>;
-
-pub fn new_title() -> String {
-    format!("gryt-{}", gryt_core::bug_report::random_uuid())
+pub struct Added {
+    pub target: String,
+    pub done: tokio::sync::oneshot::Sender<Result<(), String>>,
 }
 
-pub fn start_page(title: &str) -> String {
-    format!("data:text/html,<title>{title}</title>")
+// Follows from the key in its manifest. The policy file in the image lets in this one and no other.
+pub const EXTENSION: &str = "mbbklkngbikglajkgkmccfapbeoajgdo";
+
+pub fn page() -> String {
+    format!("chrome-extension://{EXTENSION}/sound.html")
 }
 
-pub fn pick_tab(title: &str) -> String {
-    format!("--auto-select-tab-capture-source-by-title={title}")
+pub fn install(dir: &Path) -> Result<Vec<String>, String> {
+    let put = |name: &str, text: &str| std::fs::write(dir.join(name), text);
+    std::fs::create_dir_all(dir).and_then(|()| put("manifest.json", include_str!("extension/manifest.json"))).and_then(|()| put("sound.html", "<!doctype html><title>Sound</title>")).map_err(|e| format!("the browser's sound: {e}"))?;
+    let dir = dir.display();
+    Ok(vec![format!("--load-extension={dir}"), format!("--disable-extensions-except={dir}"), format!("--allowlisted-extension-id={EXTENSION}")])
 }
-
-// Capturing a tab needs a page on a secure origin. This one is made up and answered from here, so nothing is ever asked for it.
-pub const PAGE: &str = "https://sound.gryt.invalid/";
 
 pub fn start(browser: String, mut packet: impl FnMut(u16, Vec<u8>) + Send + 'static) -> Result<UnboundedSender<Added>, String> {
     let (ready_in, ready) = channel();
@@ -137,17 +133,11 @@ async fn until(ws: &mut Socket, wanted: impl Fn(&Value) -> bool) -> Result<Value
 }
 
 async fn open_page(ws: &mut Socket, made: &mut Option<Value>) -> Result<String, String> {
-    tell(ws, 1, None, "Target.createTarget", json!({ "url": "about:blank", "background": true })).await?;
+    tell(ws, 1, None, "Target.createTarget", json!({ "url": page(), "background": true })).await?;
     let target = until(ws, |v| v["id"] == 1).await?["result"]["targetId"].clone();
     *made = Some(target.clone());
     tell(ws, 2, None, "Target.attachToTarget", json!({ "targetId": target, "flatten": true })).await?;
     let session = until(ws, |v| v["id"] == 2).await?["result"]["sessionId"].as_str().ok_or("the sound page can't be reached")?.to_string();
-    for (id, method, params) in [(3, "Page.enable", json!({})), (4, "Fetch.enable", json!({ "patterns": [{ "urlPattern": format!("{PAGE}*") }] })), (5, "Page.navigate", json!({ "url": PAGE }))] {
-        tell(ws, id, Some(&session), method, params).await?;
-    }
-    let paused = until(ws, |v| v["method"] == "Fetch.requestPaused").await?["params"]["requestId"].clone();
-    tell(ws, 6, Some(&session), "Fetch.fulfillRequest", json!({ "requestId": paused, "responseCode": 200, "responseHeaders": [{ "name": "Content-Type", "value": "text/html" }], "body": "PHRpdGxlPlNvdW5kPC90aXRsZT4=" })).await?;
-    until(ws, |v| v["method"] == "Page.loadEventFired").await?;
     Ok(session)
 }
 
@@ -190,13 +180,13 @@ async fn listen(socket: &str, ready: &Sender<Result<(), String>>, mut adds: Unbo
     let (mut ws, session) = begun.ok_or("the browser never handed over its sound")?;
     println!("browser  sound goes to the call only");
     let _ = ready.send(Ok(()));
-    let (mut seq, mut id, mut waiting) = (0u16, READY_ID, HashMap::<u64, Added>::new());
+    let (mut seq, mut id, mut waiting) = (0u16, READY_ID, HashMap::new());
     loop {
         let m = tokio::select! {
             Some(added) = adds.recv() => {
                 id += 1;
-                waiting.insert(id, added);
-                tell(&mut ws, id, Some(&session), "Runtime.evaluate", evaluate("grytAdd()")).await?;
+                waiting.insert(id, added.done);
+                tell(&mut ws, id, Some(&session), "Runtime.evaluate", evaluate(&format!("grytAdd({})", json!(added.target)))).await?;
                 continue;
             }
             m = ws.next() => m,
@@ -241,9 +231,13 @@ mod tests {
     }
 
     #[test]
-    fn the_picked_title_is_the_start_pages_own() {
-        let (a, b) = (new_title(), new_title());
-        assert_ne!(a, b);
-        assert!(start_page(&a).contains(&format!("<title>{a}</title>")) && pick_tab(&a).ends_with(&a));
+    fn the_id_follows_from_the_key_and_the_image_allows_it() {
+        use sha2::Digest;
+        let manifest: Value = serde_json::from_str(include_str!("extension/manifest.json")).unwrap();
+        let key = base64::engine::general_purpose::STANDARD.decode(manifest["key"].as_str().unwrap()).unwrap();
+        let id: String = sha2::Sha256::digest(key).iter().take(16).flat_map(|b| [b >> 4, b & 15]).map(|n| (b'a' + n) as char).collect();
+        assert_eq!(id, EXTENSION);
+        let policy: Value = serde_json::from_str(include_str!("../../gryt-server/docker/browser/policy.json")).unwrap();
+        assert_eq!(policy["ExtensionInstallAllowlist"], json!([EXTENSION]));
     }
 }
