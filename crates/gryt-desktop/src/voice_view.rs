@@ -1028,7 +1028,7 @@ fn focused(view: &Shared, here: &[Tile], shares: &[ShareTile], f: Focus, padding
             let people = view.members.iter().filter(|m| view.browser.may_use(&m.id)).filter_map(|m| Some((crate::video_receive::sender_of(&m.id)?, person(view, m)))).collect();
             crate::shared_browser::surface(crate::shared_browser::Page { host, track, underlay: id }, people, (view.http_base(), view.token.clone()), cx)
         }))
-        .children(browser.and_then(|(host, track)| crate::shared_browser::empty_tab(host, track, edge, cx)))
+        .children(browser.and_then(|(host, track)| crate::shared_browser::over_page(host, track, edge, cx)))
         .when(browser.is_none(), |d| d.child(
             div()
                 .absolute()

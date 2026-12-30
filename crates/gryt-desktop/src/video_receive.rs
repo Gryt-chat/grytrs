@@ -21,9 +21,29 @@ enum Out {
     Frame(Header, Vec<u8>),
     Request(Vec<u8>),
     Forget(u32),
+    Ways,
 }
 
 static OUTBOX: Mutex<Option<tokio::sync::mpsc::UnboundedSender<Out>>> = Mutex::new(None);
+
+pub static THROUGH_WEB: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+// Writes the addresses for pictures to the log. False with no call to ask about.
+pub fn log_ways() -> bool {
+    OUTBOX.lock().unwrap().as_ref().is_some_and(|tx| tx.send(Out::Ways).is_ok())
+}
+
+async fn write_ways(link: VideoLink, offered: Vec<String>) {
+    let _ = link.ask_all().await;
+    tokio::time::sleep(Duration::from_secs(1)).await;
+    let Some(ways) = link.ways() else {
+        return eprintln!("connection  pictures: through the web server, because none of these answered: {}", offered.join(", "));
+    };
+    for (addr, took, used) in ways {
+        let took = took.map_or("no answer".to_string(), |t| format!("{:.1} ms", t.as_secs_f64() * 1000.0));
+        eprintln!("connection  pictures: {addr}  {took}{}", if used { "  in use" } else { "" });
+    }
+}
 
 pub const OWN_SENDER: u32 = 0;
 
@@ -241,6 +261,7 @@ pub async fn run(offer: VideoOffer) {
         Ok(l) => l,
         Err(e) => return eprintln!("video    {e}"),
     };
+    THROUGH_WEB.store(link.is_websocket(), std::sync::atomic::Ordering::Relaxed);
     match (&offer.udp, link.is_websocket()) {
         (Some(u), false) => eprintln!("video    session {} to {}", u.session, u.addrs.join(", ")),
         _ => eprintln!("video    over /video-ws"),
@@ -326,6 +347,10 @@ pub async fn run(offer: VideoOffer) {
                 }
                 Out::Request(req) => {
                     let _ = link.request(&req).await;
+                }
+                Out::Ways => {
+                    let offered = offer.udp.as_ref().map(|u| u.addrs.clone()).unwrap_or_default();
+                    tokio::spawn(write_ways(link.clone(), offered));
                 }
                 Out::Forget(sender) => {
                     asm.forget(sender);

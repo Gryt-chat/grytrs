@@ -14,7 +14,8 @@ static FRESH: AtomicBool = AtomicBool::new(false);
 // What was typed when the arrows last moved, and the row they moved to.
 static AT: Mutex<(String, usize)> = Mutex::new((String::new(), usize::MAX));
 
-const COMMANDS: [(&str, &str); 4] = [
+const COMMANDS: [(&str, &str); 5] = [
+    ("connection", "Show the addresses this call uses and how fast they answer"),
     ("mobile", "Make the window phone-sized"),
     ("desktop", "Make the window its normal size"),
     ("copy", "Copy the log"),
@@ -81,10 +82,41 @@ pub fn run(line: &str, window: &mut gpui::Window, cx: &mut gpui::App) {
         "" => {}
         "mobile" => to(MOBILE, window),
         "desktop" => to(DESKTOP, window),
+        "connection" => connection(),
         "copy" => cx.write_to_clipboard(ClipboardItem::new_string(newest_first().join("\n"))),
         "help" => COMMANDS.iter().rev().for_each(|(name, what)| eprintln!("console  {name}: {what}")),
         other => eprintln!("console  unknown command: {other}. Try help."),
     }
+}
+
+// The addresses offered for voices, and the one that answered. Past the end is the web route, below zero is none yet.
+static VOICES: Mutex<(Vec<String>, i32)> = Mutex::new((Vec::new(), -1));
+
+pub fn voices_offered(addrs: &[String]) {
+    *VOICES.lock().expect("console") = (addrs.to_vec(), -1);
+}
+
+pub fn voices_on(route: i32) {
+    VOICES.lock().expect("console").1 = route;
+}
+
+fn voice_lines(addrs: &[String], route: i32, ping: Option<f64>) -> Vec<String> {
+    let mut lines: Vec<String> = addrs.iter().enumerate().map(|(i, a)| format!("voices: {a}{}", if i as i32 == route { "  in use" } else { "" })).collect();
+    match route {
+        r if r < 0 => lines.push("voices: nothing has answered yet".into()),
+        r if r as usize >= addrs.len() => lines.push("voices: through the web server, because none of these answered".into()),
+        _ => {}
+    }
+    lines.extend(ping.map(|p| format!("voices: {p:.1} ms to the others in the call and back")));
+    lines
+}
+
+fn connection() {
+    if !crate::video_receive::log_ways() {
+        return eprintln!("connection  You're not in a call.");
+    }
+    let (addrs, route) = VOICES.lock().expect("console").clone();
+    voice_lines(&addrs, route, crate::call_stats::rtt()).iter().for_each(|l| eprintln!("connection  {l}"));
 }
 
 fn newest_first() -> Vec<String> {
@@ -235,5 +267,12 @@ mod tests {
         step("d", 1);
         assert_eq!(picked("d", rows), Some(0));
         assert_eq!(picked("c", 1), Some(0));
+    }
+
+    #[test]
+    fn the_address_for_voices_is_marked() {
+        let addrs = ["a:1".to_string(), "b:1".to_string()];
+        assert_eq!(voice_lines(&addrs, 1, None), ["voices: a:1", "voices: b:1  in use"]);
+        assert!(voice_lines(&addrs, 2, None)[2].contains("web server") && voice_lines(&addrs, -1, None)[2].contains("yet"));
     }
 }
