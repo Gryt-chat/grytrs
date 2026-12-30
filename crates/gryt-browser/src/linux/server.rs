@@ -33,6 +33,7 @@ pub struct Shared {
     fresh: Condvar,
     back: Mutex<Vec<u64>>,
     pub wake: Wake,
+    pub resized: Mutex<Option<(u32, u32)>>,
     pub closing: AtomicBool,
     pub drawn: AtomicU64,
     pub skipped: AtomicU64,
@@ -41,7 +42,7 @@ pub struct Shared {
 
 impl Shared {
     pub fn new() -> std::io::Result<Shared> {
-        Ok(Shared { shelf: Mutex::default(), fresh: Condvar::new(), back: Mutex::default(), wake: Wake::new()?, closing: AtomicBool::new(false), drawn: AtomicU64::new(0), skipped: AtomicU64::new(0), turn: Mutex::new(()) })
+        Ok(Shared { shelf: Mutex::default(), fresh: Condvar::new(), back: Mutex::default(), wake: Wake::new()?, resized: Mutex::default(), closing: AtomicBool::new(false), drawn: AtomicU64::new(0), skipped: AtomicU64::new(0), turn: Mutex::new(()) })
     }
 
     fn put(&self, d: Drawn) -> Option<u64> {
@@ -154,7 +155,7 @@ pub fn listen(at: &Path, output: Output, shared: Arc<Shared>) -> std::io::Result
     std::thread::Builder::new().name("browser-screen".into()).spawn(move || serve(listener, output, &shared)).map(drop)
 }
 
-fn serve(listener: UnixListener, output: Output, shared: &Shared) {
+fn serve(listener: UnixListener, mut output: Output, shared: &Shared) {
     let keys = Arc::new(AtomicU64::new(1));
     let interval = Duration::from_secs(1) / output.fps.max(1);
     let mut clients: Vec<Client> = vec![];
@@ -167,6 +168,10 @@ fn serve(listener: UnixListener, output: Output, shared: &Shared) {
         // SAFETY: the list and the timeout outlive the call.
         unsafe { libc::ppoll(polled.as_mut_ptr(), polled.len() as _, timeout.as_ref().map_or(std::ptr::null(), |t| t), std::ptr::null()) };
         shared.wake.clear();
+        if let Some((width, height)) = shared.resized.lock().unwrap().take() {
+            output = Output { width, height, ..output };
+            clients.iter_mut().for_each(|c| c.screen.resize(output));
+        }
         for key in std::mem::take(&mut *shared.back.lock().unwrap()) {
             clients.iter_mut().for_each(|c| c.screen.release(key));
         }
