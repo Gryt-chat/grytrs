@@ -1744,7 +1744,6 @@ fn city(tab: u32) -> (String, std::sync::Arc<gpui::Image>, Vec<gryt_core::links:
     (format!("gryt-city/{at}"), picture, points)
 }
 
-// Covers the empty page, laid out like the new tab page people know: the logo, the search field, and where this browser has been.
 // What lies over the page: the new tab page, or a curtain that lifts from the page of another tab.
 pub fn over_page(host: u32, track: u8, edge: f32, cx: &mut Context<Client>) -> Option<AnyElement> {
     use crate::theme as t;
