@@ -1,14 +1,16 @@
-pub const BODY: &str = "Gryt spotted it. People on your servers see it on your card while it\u{2019}s on.";
-pub const WRONG: &str = "Wrong game?";
-pub const NOT_THIS: &str = "Not this one";
-pub const SHOW: &str = "Show it";
+use crate::lang::{Msg, msg, tr};
+use crate::trf;
+pub const BODY: Msg = msg("Gryt spotted it. People on your servers see it on your card while it\u{2019}s on.");
+pub const WRONG: Msg = msg("Wrong game?");
+pub const NOT_THIS: Msg = msg("Not this one");
+pub const SHOW: Msg = msg("Show it");
 
 pub fn name(name: Option<&str>) -> &str {
-    name.unwrap_or("A game")
+    name.unwrap_or(tr("A game"))
 }
 
 pub fn title(game: &str) -> String {
-    format!("Show {game} on your card?")
+    trf!("Show {game} on your card?", game)
 }
 
 pub fn wrong_draft(game: &str, app_id: &str) -> String {

@@ -1,3 +1,4 @@
+use crate::trf;
 pub const RADIUS_AT: f32 = 32.0;
 
 pub fn radius(radius_md: f32, size: f32) -> f32 {
@@ -47,7 +48,7 @@ pub fn faces<T: Clone>(members: &[T], self_: Option<&T>) -> Vec<T> {
 }
 
 pub fn label(nicknames: &[String]) -> String {
-    format!("Group: {}", nicknames.join(", "))
+    trf!("Group: {names}", names = nicknames.join(", "))
 }
 
 #[cfg(test)]

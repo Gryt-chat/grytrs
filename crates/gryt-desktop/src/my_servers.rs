@@ -187,7 +187,7 @@ pub fn page(c: &Client, cx: &mut Context<Client>) -> AnyElement {
     if crate::server_program::there() || crate::server_program::percent().is_some() {
         list = list.child(program_section(cx));
     }
-    crate::user_settings::container().child(crate::user_settings::heading(tr(gryt_core::user_settings::MY_SERVERS_TITLE))).child(list).into_any_element()
+    crate::user_settings::container().child(crate::user_settings::heading(gryt_core::user_settings::MY_SERVERS_TITLE)).child(list).into_any_element()
 }
 
 // One program runs them all, so this is said once and not on every card.
@@ -475,18 +475,10 @@ fn addresses_section(s: &State, fields: &Fields, locked: bool, cx: &mut Context<
         fields.addresses.update(cx, |f, cx| f.set_text_quietly(custom.join(", "), cx));
     }
     fields.addresses.update(cx, |f, _| f.set_disabled(locked));
-    let mut current = div().flex().flex_wrap().items_center().gap_x(px(4.0)).text_size(px(t::TEXT_XS)).child(tr("Voice currently advertises"));
-    if s.config.advertised_addresses.is_empty() {
-        current = current.child(format!("{}.", h::NO_EXTERNAL_ADDRESS));
-    }
     let last = s.config.advertised_addresses.len().saturating_sub(1);
-    for (i, a) in s.config.advertised_addresses.iter().enumerate() {
-        let end = if i == last { "." } else { "," };
-        current = current.child(div().flex().child(code(a.clone())).child(end));
-    }
-    for word in h::ADDRESSES_AUTO.trim_start_matches(". ").split(' ') {
-        current = current.child(word);
-    }
+    let addresses = div().flex().flex_wrap().gap_x(px(4.0)).children(s.config.advertised_addresses.iter().enumerate().map(|(i, a)| div().flex().child(code(a.clone())).when(i != last, |d| d.child(","))));
+    let line = gryt_core::spans!(if s.config.advertised_addresses.is_empty() { h::ADVERTISES_NONE } else { h::ADVERTISES }, addresses = "");
+    let current = ui::line_with(line, [addresses.into_any_element()]).items_center().text_size(px(t::TEXT_XS));
     let failed = pane(&id, |p| p.addresses_failed);
     let field = fields.addresses.clone();
     let save_id = id.clone();
@@ -550,7 +542,7 @@ fn ports_accordion(s: &State, fields: &Fields, locked: bool, cx: &mut Context<Cl
         let save_fields = fields.clone();
         let mut row = div().flex().gap_2().items_end();
         for (label, f) in h::PORT_FIELDS.iter().zip(&fields.ports) {
-            row = row.child(labelled(label, f));
+            row = row.child(labelled(tr(*label), f));
         }
         div()
             .flex()
@@ -587,12 +579,11 @@ pub fn delete_dialog(c: &Client, cx: &mut Context<Client>) -> Option<AnyElement>
     let name = state.config.server_name.clone();
     let field = phrase_field(c, cx);
     let typed = field.read(cx).text().to_string();
-    let [before, bold, after] = gryt_core::server_confirm::phrase_label(&name);
     let labelled_field = div()
         .flex()
         .flex_col()
         .gap_1()
-        .child(div().text_size(px(t::TEXT_XS)).child(ui::with_bold(&before, &bold, &after, t::TEXT)))
+        .child(div().text_size(px(t::TEXT_XS)).child(ui::bold_in(gryt_core::server_confirm::phrase_label(&name), t::TEXT)))
         .child(div().w_full().overflow_hidden().rounded(px(t::radius_field())).child(field))
         .into_any_element();
     let ok = gryt_core::confirm_phrase::phrase_matches(&typed, Some(&name));
@@ -636,7 +627,7 @@ fn logs(id: &str, cx: &mut Context<Client>) -> AnyElement {
     let mut sources = ui::tab_list();
     for (key, label) in h::LOG_SOURCES {
         let id2 = id.to_string();
-        sources = sources.child(ui::tab(gpui::SharedString::from(format!("log-source-{key}-{id}")), label, source_of(key) == source).on_release(cx.listener(move |_, _, _, cx| {
+        sources = sources.child(ui::tab(gpui::SharedString::from(format!("log-source-{key}-{id}")), tr(label), source_of(key) == source).on_release(cx.listener(move |_, _, _, cx| {
             pane(&id2, |p| p.source = source_of(key));
             cx.notify();
         })));
@@ -644,7 +635,7 @@ fn logs(id: &str, cx: &mut Context<Client>) -> AnyElement {
     let mut levels = ui::tab_list();
     for (key, label) in h::LOG_LEVELS {
         let id2 = id.to_string();
-        levels = levels.child(ui::tab(gpui::SharedString::from(format!("log-level-{key}-{id}")), label, level_of(key) == level).on_release(cx.listener(move |_, _, _, cx| {
+        levels = levels.child(ui::tab(gpui::SharedString::from(format!("log-level-{key}-{id}")), tr(label), level_of(key) == level).on_release(cx.listener(move |_, _, _, cx| {
             pane(&id2, |p| p.level = level_of(key));
             cx.notify();
         })));

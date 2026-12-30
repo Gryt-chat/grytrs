@@ -1,3 +1,4 @@
+use crate::trf;
 use crate::lang::{Msg, msg, tr};
 
 pub const LEVELS_TITLE: Msg = msg("Audio Levels");
@@ -46,11 +47,11 @@ pub fn gate_label(g: Gate) -> &'static str {
 }
 
 pub fn readout(raw: f32, processed: f32) -> String {
-    format!("Raw Input: {}% | Processed: {}%", raw.round() as i64, processed.round() as i64)
+    trf!("Raw Input: {raw}% | Processed: {processed}%", raw = raw.round() as i64, processed = processed.round() as i64)
 }
 
 pub fn status(playback: bool) -> String {
-    format!("Status: Active{}", if playback { tr(" | Playback on") } else { "" })
+    if playback { tr("Status: Active | Playback on") } else { tr("Status: Active") }.into()
 }
 
 #[cfg(test)]

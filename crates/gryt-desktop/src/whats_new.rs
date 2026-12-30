@@ -183,8 +183,7 @@ fn line_with_post(id: &str, line: &str, post: Option<&str>) -> AnyElement {
 }
 
 fn thanks(sponsor: Option<&str>) -> Option<gpui::Div> {
-    let (text, name) = wn::thanks(sponsor.filter(|s| !s.trim().is_empty())?.trim());
-    let line = crate::ui::with_bold(&text[..name.start], &text[name.clone()], &text[name.end..], t::TEXT);
+    let line = crate::ui::bold_in(wn::thanks(sponsor.filter(|s| !s.trim().is_empty())?.trim()), t::TEXT);
     Some(div().mt(px(10.0)).text_size(px(14.4)).line_height(px(14.4 * 1.52)).text_color(rgb(t::TEXT)).child(line))
 }
 
@@ -262,22 +261,19 @@ fn command(text: &str) -> gpui::Div {
 fn update_steps(hosted_here: bool) -> gpui::Div {
     let small = |s: &str| div().mt_1().text_size(px(13.44)).line_height(px(13.44 * 1.5)).text_color(rgb(t::MUTED)).child(s.to_string());
     let routes = wn::ROUTES.iter().map(|(name, lead, cmd, after)| {
-        let mut li = div().child(div().text_size(px(13.44)).font_family(t::font_body_semibold()).font_weight(gpui::FontWeight::SEMIBOLD).child(name.to_string()));
+        let mut li = div().child(div().text_size(px(13.44)).font_family(t::font_body_semibold()).font_weight(gpui::FontWeight::SEMIBOLD).child(tr(*name)));
         if let Some(lead) = lead {
-            li = li.child(small(lead));
+            li = li.child(small(tr(*lead)));
         }
         if !cmd.is_empty() {
             li = li.child(command(cmd));
         }
         if let Some(code) = after {
             li = li.child(
-                div()
+                crate::ui::line_with(gryt_core::spans!(wn::SHOWS_THE_NAME, command = code), [div().font_family(t::font_mono()).text_size(px(12.8)).child(code.to_string()).into_any_element()])
                     .mt_1()
-                    .flex()
                     .text_size(px(13.44))
-                    .text_color(rgb(t::MUTED))
-                    .child(div().font_family(t::font_mono()).text_size(px(12.8)).child(code.to_string()))
-                    .child(tr(wn::SHOWS_THE_NAME)),
+                    .text_color(rgb(t::MUTED)),
             );
         }
         li

@@ -153,7 +153,7 @@ impl Client {
                 st.discord_link_open = false;
                 (db::linked_toast(v["discordName"].as_str()), toasts::Tone::Good)
             } else {
-                (v["message"].as_str().unwrap_or(tr(db::CODE_REFUSED)).to_string(), toasts::Tone::Bad)
+                (v["message"].as_str().map_or_else(|| tr(db::CODE_REFUSED).into(), gryt_core::lang::server), toasts::Tone::Bad)
             };
             toasts::push(&mut st, toasts::line("discord-link", text, tone, crate::now_ms()));
         });

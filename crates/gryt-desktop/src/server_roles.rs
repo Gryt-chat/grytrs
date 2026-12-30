@@ -1,3 +1,4 @@
+use gryt_core::trf;
 use gryt_core::lang::tr;
 use std::rc::Rc;
 
@@ -216,7 +217,7 @@ fn row(
                         .text_size(px(t::TEXT_XS))
                         .text_color(rgb(t::MUTED))
                         .child(match m.joined_ms {
-                            Some(ms) => format!("ID: {} \u{b7} Joined {}", m.id, gryt_core::storage::short_day(ms)),
+                            Some(ms) => trf!("ID: {id} \u{b7} Joined {date}", id = m.id, date = gryt_core::storage::short_day(ms)),
                             None => format!("ID: {}", m.id),
                         }),
                 )

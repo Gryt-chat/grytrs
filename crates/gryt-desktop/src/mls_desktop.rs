@@ -363,8 +363,8 @@ impl Store {
             let text = if voice { tr(gryt_core::voice_note::LINE) } else { &last.text };
             let mut line = gryt_core::dm_rows::one_to_one_preview(&last.sender_id, text, has_files, Some(&st.me));
             if let Some(by) = last.shared_by.as_ref().filter(|by| **by != last.sender_id && !line.is_empty()) {
-                let by = Some(name(by)).filter(|n| !n.is_empty()).unwrap_or_else(|| "them".into());
-                line = trf!("{line} (shared by {by})", line, by);
+                let by = Some(name(by)).filter(|n| !n.is_empty()).unwrap_or_else(|| tr("them").into());
+                line = format!("{line} ({})", trf!("shared by {name}", name = by));
             }
             crate::dm_feeds::store().set_preview(gryt_core::dm_rows::preview_key(&st.host, conversation_id), line);
         }
@@ -394,7 +394,7 @@ fn notify_dm(shared: &Arc<Mutex<Shared>>, conversation_id: &str, sender: &str, t
     crate::sounds::message_arrived();
     let name = st.members.iter().find(|m| m.id == sender).map(|m| m.name.clone()).filter(|n| !n.is_empty());
     crate::os_notify::arrived(crate::os_notify::Note {
-        title: name.clone().unwrap_or_else(|| "New message".into()),
+        title: name.clone().unwrap_or_else(|| tr("New message").into()),
         body: gryt_core::notification_prefs::notification_body(&gryt_core::mentions::plain_text(text, &|_, _| None), files),
         to: None,
         face: gryt_core::owl_avatar::face(st.avatar_url(sender), name.as_deref().unwrap_or_default(), st.worn_of(sender)),
@@ -803,7 +803,7 @@ pub fn start(seed: [u8; 32], wire: Wire, shared: Arc<Mutex<Shared>>, session: Un
                                 store = Some(s);
                             }
                             Err(e) => {
-                                status(&shared, trf!("Encrypted messages: {e}", e));
+                                status(&shared, trf!("Encrypted messages: {why}", why = e));
                                 shared.lock().expect("ui state").dm_archive_failed = true;
                                 unopened = Some((scope.clone(), me.clone()));
                                 crate::wake();
@@ -818,7 +818,7 @@ pub fn start(seed: [u8; 32], wire: Wire, shared: Arc<Mutex<Shared>>, session: Un
                     if let Ok(identity) = crate::seed_store::identity_for(&seed, &scope) {
                         let mut ids = own_ids();
                         match member_keys::id_to_sign(&mut ids, &scope, &identity.public_jwk().thumbprint(), &me) {
-                            Err(e) => status(&shared, trf!("Encrypted messages: {e}", e)),
+                            Err(e) => status(&shared, trf!("Encrypted messages: {why}", why = e)),
                             Ok(member) => {
                                 save_own_ids(&ids);
                                 let now = now_ms() / 1000;
@@ -1088,7 +1088,7 @@ pub fn start(seed: [u8; 32], wire: Wire, shared: Arc<Mutex<Shared>>, session: Un
                             s.show(&conversation_id);
                             Ok(())
                         }
-                        Err(e) => Err(gryt_core::mls_notice::send_failure(e.code).replace(" It's back in the message box. Press Send to try again.", "")),
+                        Err(e) => Err(gryt_core::mls_notice::import_failure(e.code)),
                     };
                     let _ = done.send(sent);
                 }
@@ -1203,7 +1203,7 @@ pub fn start(seed: [u8; 32], wire: Wire, shared: Arc<Mutex<Shared>>, session: Un
                     crate::history_asks::remember(&host, &conversation_id, &peer, now_ms());
                     let (text, tone) = match wire.call("dm:history:ask", json!({ "conversationId": conversation_id }), vec![]).await {
                         Ok(_) => (gryt_core::mls_notice::asked_text(&name), crate::toasts::Tone::Good),
-                        Err(e) => (format!("Couldn't ask: {}", e.message), crate::toasts::Tone::Bad),
+                        Err(e) => (trf!("Couldn't ask: {why}", why = e.message), crate::toasts::Tone::Bad),
                     };
                     send_toast(&shared, Some((&text, tone)));
                 }
@@ -1305,7 +1305,7 @@ pub fn start(seed: [u8; 32], wire: Wire, shared: Arc<Mutex<Shared>>, session: Un
                 }
                 Job::RequestAdd { conversation_id } => {
                     if let Some(d) = driver.as_mut() && let Err(e) = d.request_add(&conversation_id).await {
-                        send_toast(&shared, Some((&format!("Couldn't ask to be added: {}", e.message), crate::toasts::Tone::Bad)));
+                        send_toast(&shared, Some((&trf!("Couldn't ask to be added: {why}", why = e.message), crate::toasts::Tone::Bad)));
                     }
                 }
                 Job::Discard { conversation_id, id } => {
