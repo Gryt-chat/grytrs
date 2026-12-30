@@ -14,7 +14,9 @@ use tokio::sync::mpsc::unbounded_channel;
 
 fn log(s: String) {
     use std::io::Write;
-    let _ = std::fs::OpenOptions::new().create(true).append(true).open(std::env::temp_dir().join("stage.log")).and_then(|mut f| writeln!(f, "{s}"));
+    eprintln!("stage  {s}");
+    let path = std::env::var_os("GRYT_BROWSER_LOG").map_or_else(|| std::env::temp_dir().join("stage.log"), Into::into);
+    let _ = std::fs::OpenOptions::new().create(true).append(true).open(path).and_then(|mut f| writeln!(f, "{s}"));
 }
 
 type T = (u32, String, String, Vec<u8>, bool, u32);
@@ -68,7 +70,10 @@ async fn in_call(grant: gryt_core::protocol::VoiceGrant, say: tokio::sync::mpsc:
     tokio::spawn(gryt_core::silent_call::hold(udp, move || told.take().into_iter().for_each(|t| t.send(()).unwrap_or(()))));
     let _ = say.send(Command::VoiceJoined(true));
     let _ = tokio::time::timeout(Duration::from_secs(2), proven).await;
-    let video = VideoLink::connect(link.video.as_ref().ok_or("no video")?).await.map_err(|e| e.to_string())?;
+    let offer = link.video.as_ref().ok_or("no video")?;
+    log(format!("video addresses {:?}", offer.udp.as_ref().map(|u| u.addrs.clone())));
+    let video = VideoLink::connect(offer).await.map_err(|e| e.to_string())?;
+    log(format!("video connected, websocket {}, {} frames to send", video.is_websocket(), page.len()));
     if host {
         let _ = say.send(Command::ScreenState { shares: vec![(format!("{}{TRACK}", gryt_core::screen_items::BROWSER_STREAM), "Shared browser".into())] });
     }
@@ -80,6 +85,7 @@ async fn in_call(grant: gryt_core::protocol::VoiceGrant, say: tokio::sync::mpsc:
             tokio::select! {
                 _ = tick.tick() => {
                     n += 1;
+                    if n == 1 || n % 50 == 0 { log(format!("tick {n}")); }
                     if n % 3 == 0 { let _ = video.keep_alive().await; }
                     if host {
                         let head = Header { keyframe: true, track: TRACK, codec: Codec::H264 as u8, frame: n as u16, piece: 0, pieces: 1, layer: 0, timestamp: n * 100_000 };
