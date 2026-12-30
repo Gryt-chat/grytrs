@@ -11,6 +11,8 @@ on:
           - server
           - sfu
           - image-worker
+          - reports
+          - push
       channel:
         description: "Release channel"
         required: true
@@ -98,7 +100,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        image: ${{ fromJSON(github.event_name == 'workflow_dispatch' && format('["{0}"]', inputs.image) || '["server", "image-worker", "sfu"]') }}
+        image: ${{ fromJSON(github.event_name == 'workflow_dispatch' && format('["{0}"]', inputs.image) || '["server", "image-worker", "sfu", "reports", "push"]') }}
         arch: [amd64, arm64]
         include:
           - arch: amd64
