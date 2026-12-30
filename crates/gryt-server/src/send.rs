@@ -258,26 +258,34 @@ pub(crate) fn mention_rights(db: &Connection, conversation_id: &str, sid: &str, 
     Ok(crate::mentions::Rights { everyone, roles, channels })
 }
 
+// Not a closure, so the log gets the line that refused it.
+struct Refuse<'a> {
+    conn: &'a Conn,
+    nonce: Option<&'a str>,
+}
+
+impl Refuse<'_> {
+    #[track_caller]
+    fn because(&self, e: Value) {
+        match self.nonce {
+            Some(n) => self.conn.emit_args("chat:error", vec![e, json!({ "nonce": n })]),
+            None => self.conn.emit("chat:error", e),
+        }
+    }
+}
+
 pub(crate) fn send(state: &State, conn: &Conn, payload: &Value) {
     let nonce = nonce_of(payload);
-    // A macro and not a closure, so the log names the line that refused it.
-    macro_rules! refuse {
-        ($e:expr) => {
-            match &nonce {
-                Some(n) => conn.emit_args("chat:error", vec![$e, json!({ "nonce": n })]),
-                None => conn.emit("chat:error", $e),
-            }
-        };
-    }
+    let refuse = Refuse { conn, nonce: nonce.as_deref() };
     if !payload.is_object() || !payload["conversationId"].is_string() || !payload["accessToken"].is_string() {
-        return refuse!("Invalid payload".into());
+        return refuse.because("Invalid payload".into());
     }
-    let Some(db) = &state.db else { return refuse!("Failed to send message".into()) };
+    let Some(db) = &state.db else { return refuse.because("Failed to send message".into()) };
     let (timed_out, promoted) = (std::cell::Cell::new(false), std::cell::Cell::new(false));
     let result = send_with(state, conn, &db.lock().unwrap(), payload, nonce.as_deref(), &refuse, &timed_out, &promoted);
     if let Err(e) = result {
         eprintln!("chat:send failed: {e}");
-        refuse!("Message not persisted (temporary storage issue)".into());
+        refuse.because("Message not persisted (temporary storage issue)".into());
     }
     if timed_out.get() {
         crate::members::announce(state);
@@ -291,7 +299,7 @@ pub(crate) fn nonce_of(payload: &Value) -> Option<String> {
     payload.get("nonce").and_then(Value::as_str).filter(|n| !n.is_empty() && crate::js::len(n) <= NONCE_MAX_LEN).map(String::from)
 }
 
-fn send_with(state: &State, conn: &Conn, db: &Connection, payload: &Value, nonce: Option<&str>, refuse: &dyn Fn(Value), timed_out: &std::cell::Cell<bool>, promoted: &std::cell::Cell<bool>) -> rusqlite::Result<()> {
+fn send_with(state: &State, conn: &Conn, db: &Connection, payload: &Value, nonce: Option<&str>, refuse: &Refuse, timed_out: &std::cell::Cell<bool>, promoted: &std::cell::Cell<bool>) -> rusqlite::Result<()> {
     let now = crate::time::now_ms();
     let Some(auth) = require_auth(db, state, conn, payload, now)? else { return Ok(()) };
     let (sid, gryt) = (auth.server_user_id.as_str(), auth.gryt_user_id.as_str());
@@ -305,13 +313,13 @@ fn send_with(state: &State, conn: &Conn, db: &Connection, payload: &Value, nonce
             Some(u) => format!("You are muted on this server until {u}."),
             None => "You are muted on this server.".into(),
         };
-        refuse(json!({ "error": "muted", "expiresAt": until, "message": message }));
+        refuse.because(json!({ "error": "muted", "expiresAt": until, "message": message }));
         return Ok(());
     }
     let is_dm = match crate::chat::conversation_access(db, conversation_id, sid)? {
         Ok(kind) => kind == "dm",
         Err(refusal) => {
-            refuse(refusal);
+            refuse.because(refusal);
             return Ok(());
         }
     };
@@ -330,51 +338,51 @@ fn send_with(state: &State, conn: &Conn, db: &Connection, payload: &Value, nonce
         return Ok(());
     }
     if !is_dm && crate::readme::is_book(db, conversation_id)? {
-        refuse(json!({ "error": "readme_channel", "message": "This channel holds pages. You can't write in it." }));
+        refuse.because(json!({ "error": "readme_channel", "message": "This channel holds pages. You can't write in it." }));
         return Ok(());
     }
     if let Some(refusal) = crate::readme::refusal(db, &permissions::effective_standing(db, sid, Some(gryt))) {
-        refuse(refusal);
+        refuse.because(refusal);
         return Ok(());
     }
     if !permissions::may_in_channel(db, conversation_id, Some(sid), "send_messages", Some(gryt)) {
         let message = if is_dm { "You don't have permission to send messages on this server." } else { "This channel is read-only for your role." };
-        refuse(json!({ "error": "forbidden", "message": message, "permission": "send_messages" }));
+        refuse.because(json!({ "error": "forbidden", "message": message, "permission": "send_messages" }));
         return Ok(());
     }
     let automated = !is_dm && crate::db::channels::list_channels(db)?.iter().any(|c| c.channel_id == conversation_id && c.automated);
     if automated && !gryt.starts_with(crate::auth::identity::BOT_SUB_PREFIX) {
-        refuse(json!({ "error": "automated_channel", "message": "This is an automated channel — only bots and the system can post here." }));
+        refuse.because(json!({ "error": "automated_channel", "message": "This is an automated channel — only bots and the system can post here." }));
         return Ok(());
     }
     let (mut thread_id, mut thread_root) = (None, None);
     if let Some(t) = payload.get("threadId").and_then(Value::as_str).filter(|t| !t.is_empty()) {
         if is_dm {
-            refuse(json!({ "error": "threads_not_allowed", "message": "Threads are not available in direct messages." }));
+            refuse.because(json!({ "error": "threads_not_allowed", "message": "Threads are not available in direct messages." }));
             return Ok(());
         }
         let Some(thread) = msgs::thread(db, t)?.filter(|th| th.conversation_id == conversation_id) else {
-            refuse(json!({ "error": "thread_not_found", "message": "That thread no longer exists." }));
+            refuse.because(json!({ "error": "thread_not_found", "message": "That thread no longer exists." }));
             return Ok(());
         };
         if thread.locked || thread.status == "closed" {
-            refuse(json!({ "error": "thread_closed", "message": "This thread is closed to new replies." }));
+            refuse.because(json!({ "error": "thread_closed", "message": "This thread is closed to new replies." }));
             return Ok(());
         }
         thread_root = Some(thread.root_message_id);
         thread_id = Some(thread.thread_id);
     }
     if members::user_by_server_id(db, sid)?.is_none_or(|u| u.gryt_user_id != gryt) {
-        refuse("Identity verification failed".into());
+        refuse.because("Identity verification failed".into());
         return Ok(());
     }
     if let Some(text_on) = voice_text(db, conversation_id)? {
         if !text_on {
-            refuse("Text chat is disabled in this voice channel".into());
+            refuse.because("Text chat is disabled in this voice channel".into());
             return Ok(());
         }
         if !in_call(&state.clients.lock().unwrap(), sid, conversation_id) {
-            refuse("You must be connected to this voice channel to send messages".into());
+            refuse.because("You must be connected to this voice channel to send messages".into());
             return Ok(());
         }
     }
@@ -385,14 +393,14 @@ fn send_with(state: &State, conn: &Conn, db: &Connection, payload: &Value, nonce
     let attachments = payload.get("attachments").and_then(Value::as_array);
     let mut poll = match payload.get("poll").filter(|p| !p.is_null()).map(|p| crate::polls::parse(p, now)) {
         Some(Err(code)) => {
-            refuse(json!({ "error": code, "message": crate::polls::refusal(code) }));
+            refuse.because(json!({ "error": code, "message": crate::polls::refusal(code) }));
             return Ok(());
         }
         Some(Ok(p)) => Some(p),
         None => None,
     };
     if poll.is_some() && (!text.is_empty() || sealed.is_some() || is_dm || thread_id.is_some()) {
-        refuse(json!({ "error": "poll_not_allowed_here", "message": "Polls go in a channel, on their own." }));
+        refuse.because(json!({ "error": "poll_not_allowed_here", "message": "Polls go in a channel, on their own." }));
         return Ok(());
     }
     if let Some(p) = &mut poll
@@ -401,39 +409,39 @@ fn send_with(state: &State, conn: &Conn, db: &Connection, payload: &Value, nonce
         let known: Vec<String> = crate::db::roles::list_role_definitions(db)?.into_iter().map(|r| r.role_id).collect();
         let kept: Vec<Value> = roles.into_iter().filter(|r| r.as_str().is_some_and(|r| known.iter().any(|k| k == r))).collect();
         if kept.is_empty() {
-            refuse(json!({ "error": "poll_roles", "message": crate::polls::refusal("poll_roles") }));
+            refuse.because(json!({ "error": "poll_roles", "message": crate::polls::refusal("poll_roles") }));
             return Ok(());
         }
         p["allowed_roles"] = Value::Array(kept);
     }
     if text.is_empty() && sealed.is_none() && poll.is_none() && attachments.is_none_or(|a| a.is_empty()) {
-        refuse("Message is empty".into());
+        refuse.because("Message is empty".into());
         return Ok(());
     }
     if sealed.is_some() && !text.is_empty() {
-        refuse("A message is sealed or it is not.".into());
+        refuse.because("A message is sealed or it is not.".into());
         return Ok(());
     }
     if sealed.is_some_and(|s| crate::js::len(s) > SEALED_MAX_LEN) {
-        refuse("That message is too large to send encrypted.".into());
+        refuse.because("That message is too large to send encrypted.".into());
         return Ok(());
     }
     if crate::js::len(text) > MESSAGE_MAX_LEN {
-        refuse(json!({ "error": "message_too_long", "message": "Messages are limited to 4,000 characters." }));
+        refuse.because(json!({ "error": "message_too_long", "message": "Messages are limited to 4,000 characters." }));
         return Ok(());
     }
     let files: Vec<Value> = attachments.cloned().unwrap_or_default();
     if files.len() > MAX_ATTACHMENTS {
-        refuse(json!({ "error": "too_many_attachments", "message": format!("A message can carry at most {MAX_ATTACHMENTS} files.") }));
+        refuse.because(json!({ "error": "too_many_attachments", "message": format!("A message can carry at most {MAX_ATTACHMENTS} files.") }));
         return Ok(());
     }
     if !files.is_empty() && !permissions::may_in_channel(db, conversation_id, Some(sid), "attach_files", Some(gryt)) {
-        refuse(json!({ "error": "forbidden", "message": "You do not have permission to attach files here.", "permission": "attach_files" }));
+        refuse.because(json!({ "error": "forbidden", "message": "You do not have permission to attach files here.", "permission": "attach_files" }));
         return Ok(());
     }
     let cfg = members::server_config(db).ok().flatten();
     if sealed.is_some() && !is_dm {
-        refuse(json!({ "error": "sealed_not_allowed", "message": "Only direct messages can be encrypted." }));
+        refuse.because(json!({ "error": "sealed_not_allowed", "message": "Only direct messages can be encrypted." }));
         return Ok(());
     }
     let dm_members = if is_dm { crate::dm::member_ids(db, conversation_id)? } else { Vec::new() };
@@ -442,22 +450,22 @@ fn send_with(state: &State, conn: &Conn, db: &Connection, payload: &Value, nonce
         gate = match dm_gate(db, cfg.as_ref(), conversation_id, &dm_members, sid, gryt)? {
             Ok(gate) => gate,
             Err(why) => {
-                refuse(why);
+                refuse.because(why);
                 return Ok(());
             }
         };
         let asks = crate::message_requests::takes_requests(state, conn);
         if let Some(refusal) = gate.refusal(asks).or_else(|| crate::message_requests::too_much(gate, crate::js::len(text), sealed.map_or(0, str::len), files.len())) {
-            refuse(refusal);
+            refuse.because(refusal);
             return Ok(());
         }
     }
     if let Some(why) = file_refusal(db, cfg.as_ref(), sid, gryt, &files)? {
-        refuse(why);
+        refuse.because(why);
         return Ok(());
     }
     let Some(user) = members::user_by_server_id(db, sid)? else {
-        refuse("User not found. Please rejoin.".into());
+        refuse.because("User not found. Please rejoin.".into());
         return Ok(());
     };
     let reply_to = payload.get("replyToMessageId").and_then(Value::as_str).filter(|r| crate::js::len(r) <= MAX_REPLY_ID);
@@ -472,11 +480,11 @@ fn send_with(state: &State, conn: &Conn, db: &Connection, payload: &Value, nonce
     if mode != ProfanityMode::Off && !stored.is_empty() {
         match crate::profanity::process(&stored, mode, style) {
             Outcome::Reject => {
-                refuse("Message blocked: contains profanity.".into());
+                refuse.because("Message blocked: contains profanity.".into());
                 return Ok(());
             }
             Outcome::Pass { text: t, .. } if poll.is_some() && t != stored => {
-                refuse("Poll blocked: contains profanity.".into());
+                refuse.because("Poll blocked: contains profanity.".into());
                 return Ok(());
             }
             Outcome::Pass { text: t, matches } => {
@@ -505,7 +513,7 @@ fn send_with(state: &State, conn: &Conn, db: &Connection, payload: &Value, nonce
     };
     if let Some(until) = dropped_as_spam(state, db, cfg.as_ref(), &user, gryt, &spam_send, is_dm, now)? {
         let iso = crate::time::iso(until);
-        refuse(json!({ "error": "muted", "expiresAt": iso, "message": format!("The spam filter muted you on this server until {iso}."), "reason": "spam" }));
+        refuse.because(json!({ "error": "muted", "expiresAt": iso, "message": format!("The spam filter muted you on this server until {iso}."), "reason": "spam" }));
         timed_out.set(true);
         return Ok(());
     }
