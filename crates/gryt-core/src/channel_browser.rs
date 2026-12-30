@@ -65,6 +65,11 @@ impl DataKey {
         crate::identity::b64url(&self.0)
     }
 
+    // Tells one key's file from another's, and gives nothing of the key away.
+    pub fn id(&self) -> String {
+        crate::seed::hkdf_sha256(&self.0, b"gryt-browser-v1", b"file", 8).iter().map(|b| format!("{b:02x}")).collect()
+    }
+
     pub fn bytes(&self) -> &[u8] {
         &self.0
     }
@@ -133,6 +138,7 @@ mod tests {
         let again = Identity::from_secret(&mia.secret_bytes(), crate::identity::SELF_ISSUER).unwrap();
         let key = DataKey::of(&mia);
         assert!(key == DataKey::of(&again) && key != DataKey::of(&Identity::generate()) && key.bytes() != mia.secret_bytes());
+        assert!(key.id() == DataKey::of(&again).id() && key.id().len() == 16 && !key.bytes().iter().map(|b| format!("{b:02x}")).collect::<String>().contains(&key.id()));
         assert_eq!(DataKey::parse(&key.text().into()), Some(key.clone()));
         assert_eq!((DataKey::parse(&"c2hvcnQ".into()), DataKey::parse(&Value::Null)), (None, None));
         let room = HostRoom::parse(&serde_json::json!({ "channelId": "v", "key": key.text() })).unwrap();

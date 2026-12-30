@@ -7,6 +7,8 @@ use std::time::{Duration, Instant};
 
 use base64::Engine as _;
 use gryt_core::channel_browser::{HostRoom, TRACK};
+#[cfg(test)]
+use gryt_core::channel_browser::DataKey;
 use gryt_core::identity::{Identity, SELF_ISSUER};
 use gryt_core::session::{Command, Event, Session};
 use gryt_core::video_wire::{AUDIO_TRACK, Codec, Header, MAX_PIECE};
@@ -68,7 +70,8 @@ fn vault_of(data: &Path, room: &HostRoom) -> Result<Option<Vault>, &'static str>
         return Err("the server named no profile");
     }
     let key = room.key.clone().ok_or("the server sent no key for a private browser")?;
-    Ok(Some(Vault { file: data.join("people").join(p), name: p.clone(), key }))
+    // Someone with two devices that were never linked has two keys, and each keeps a browser of its own.
+    Ok(Some(Vault { file: data.join("people").join(format!("{p}-{}", key.id())), name: p.clone(), key }))
 }
 
 // Docker gives a container 64 MB unless it's told otherwise, which a browser fills in no time.
@@ -323,7 +326,7 @@ mod tests {
         let room = |p: Option<&str>| HostRoom { profile: p.map(String::from), key: Some([7; 32].into()), ..Default::default() };
         let file = |p: Option<&str>| vault_of(Path::new("/d"), &room(p)).ok().map(|v| v.map(|v| v.file));
         assert_eq!(file(None), Some(None));
-        assert_eq!(file(Some(&"a1".repeat(32))), Some(Some(Path::new("/d/people").join("a1".repeat(32)))));
+        assert_eq!(file(Some(&"a1".repeat(32))), Some(Some(Path::new("/d/people").join(format!("{}-{}", "a1".repeat(32), DataKey::from([7; 32]).id())))));
         assert_eq!((file(Some("../public")), file(Some("")), file(Some(&"/".repeat(64)))), (None, None, None));
         assert!(vault_of(Path::new("/d"), &HostRoom { key: None, ..room(Some(&"a1".repeat(32))) }).is_err());
     }
