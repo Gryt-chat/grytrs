@@ -292,6 +292,12 @@ fn main() {
     check(mia.see(|s| s.browser.live && !s.browser.everyone), "it is still Mia's");
     mia.close();
 
+    leo.send(Command::OpenBrowser { private: true });
+    leo.wait("a refusal to open one", 5, |s| s.refused.take().is_some());
+    mia.send(Command::SaveRole(json!({ "roleId": "opener", "name": "Opener", "rank": 30, "permissions": ["open_private_browser", "open_public_browser"] })));
+    mia.send(Command::MemberRole { add: true, server_user_id: leo.see(|s| s.me.clone()).unwrap_or_default(), role: "opener".into() });
+    std::thread::sleep(Duration::from_secs(1));
+
     println!("someone else's private browser");
     leo.open(true);
     leo.goto();
