@@ -1625,12 +1625,12 @@ pub extern "C" fn gryt_lang(request_json: *const c_char) -> *mut c_char {
         if let Some(events) = LANG_EVENTS.lock().expect("language events").as_ref() {
             push(events, match change {
                 lang::download::Change::Text => json!({ "type": "language" }),
-                lang::download::Change::Offers => json!({ "type": "languages", "offers": lang_offers() }),
+                lang::download::Change::Offers => json!({ "type": "languages", "offers": lang_offers(), "settling": lang::download::settling() }),
             });
         }
     });
     let languages: Vec<Value> = lang::here(unfinished).iter().map(|(code, name)| json!({ "code": code, "name": name })).collect();
-    let answer = json!({ "code": code, "languages": languages, "offers": lang_offers(), "lines": lang::lines() });
+    let answer = json!({ "code": code, "spoken": lang::spoken(&system), "settling": lang::download::settling(), "languages": languages, "offers": lang_offers(), "lines": lang::lines() });
     CString::new(answer.to_string()).map_or(std::ptr::null_mut(), CString::into_raw)
 }
 
