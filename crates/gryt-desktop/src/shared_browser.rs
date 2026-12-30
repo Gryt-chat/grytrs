@@ -678,7 +678,7 @@ fn focus(cx: &mut gpui::App) -> gpui::FocusHandle {
 pub fn surface(page: Page, people: HashMap<u32, Person>, site: (String, String), cx: &mut Context<Client>) -> AnyElement {
     let Page { host, track, underlay } = page;
     run_todo(page, &site, cx);
-    let (this, pasting) = (cx.weak_entity(), site.clone());
+    let (this, pasting, drawn_from) = (cx.weak_entity(), site.clone(), site.clone());
     let over = page_of(host).over;
     let over = crate::video_receive::sender_of(&ME.lock().unwrap()).is_some_and(|me| me == over.0).then_some((over.1, over.2));
     let handle = focus(cx);
@@ -753,7 +753,8 @@ pub fn surface(page: Page, people: HashMap<u32, Person>, site: (String, String),
         d = d.on_mouse_down(b, press.clone()).on_mouse_up(b, lift).on_mouse_up_out(b, lift);
     }
     let link = over.filter(|o| !o.1.is_empty()).map(|o| crate::browser_page_menu::link(o.1));
-    d.child(cursors(host, underlay, people)).children(link).children(crate::browser_page_menu::menu(page, site, cx)).into_any_element()
+    let drawn = crate::drawn_page::live(host, &drawn_from).map(|p| crate::drawn_page::view(p, drawn_from, move |b| picture_in(b, picture_of(underlay))));
+    d.children(drawn).child(cursors(host, underlay, people)).children(link).children(crate::browser_page_menu::menu(page, site, cx)).into_any_element()
 }
 
 #[derive(Clone)]

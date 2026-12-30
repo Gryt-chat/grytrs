@@ -26,6 +26,7 @@ mod addons;
 mod guest_claim;
 mod mls_desktop;
 mod sealed_files;
+mod drawn_page;
 mod embedded_server;
 mod server_program;
 mod create_server;
