@@ -30,6 +30,8 @@ struct Open {
     opened: i64,
     opener: String,
     here: BTreeSet<String>,
+    // Those of them who hear it without taking its picture.
+    listening: BTreeSet<String>,
     empty: Option<Instant>,
     owner: Option<Owner>,
     // Who the owner has let use a private browser: everyone in the channel, or these.
@@ -90,6 +92,7 @@ impl Inner {
     fn settle(&mut self, people: &HashSet<String>, linger: Duration, now: Instant) -> Option<Duration> {
         let open = self.open.as_mut()?;
         open.here.retain(|p| people.contains(p));
+        open.listening.retain(|p| people.contains(p));
         open.let_in.retain(|p| people.contains(p));
         if open.wanted(people) {
             open.empty = None;
@@ -206,9 +209,10 @@ pub(crate) fn settle(state: &State) {
     let owner_id = inner.open.as_ref().and_then(|o| o.owner.as_ref()).map(|o| &o.sid);
     let live = host.as_ref().is_some_and(|(_, c)| channel.is_some() && channel_of(c) == channel.as_deref() && c.voice.screen_share_enabled);
     let here: Vec<&String> = inner.open.iter().flat_map(|o| &o.here).collect();
+    let listening: Vec<&String> = inner.open.iter().flat_map(|o| &o.listening).collect();
     let kept_out: BTreeSet<&String> = if channel.is_some() { people.difference(&joiners).collect() } else { BTreeSet::new() };
     let away = json!({ "available": host.is_some() }).to_string();
-    let shown = json!({ "available": host.is_some(), "channelId": channel, "openedAt": inner.open.as_ref().map(|o| o.opened), "hostId": host.as_ref().map(|(_, c)| &c.server_user_id), "live": live, "here": here, "ownerId": owner_id, "users": users, "keptOut": kept_out, "everyone": everyone }).to_string();
+    let shown = json!({ "available": host.is_some(), "channelId": channel, "openedAt": inner.open.as_ref().map(|o| o.opened), "hostId": host.as_ref().map(|(_, c)| &c.server_user_id), "live": live, "here": here, "listening": listening, "ownerId": owner_id, "users": users, "keptOut": kept_out, "everyone": everyone }).to_string();
     let mut out = vec![];
     {
         let db = state.db.as_ref().map(|d| d.lock().unwrap());
@@ -287,7 +291,7 @@ pub(crate) fn open(state: &State, conn: &Conn, p: &Value) {
                 }
                 o.here.insert(sid);
             }
-            _ => inner.open = Some(Open { channel, opened: crate::time::now_ms(), opener: sid.clone(), here: BTreeSet::from([sid]), empty: None, owner, everyone: false, let_in: BTreeSet::new() }),
+            _ => inner.open = Some(Open { channel, opened: crate::time::now_ms(), opener: sid.clone(), here: BTreeSet::from([sid]), listening: BTreeSet::new(), empty: None, owner, everyone: false, let_in: BTreeSet::new() }),
         }
     }
     settle(state);
@@ -352,8 +356,10 @@ pub(crate) fn here(state: &State, conn: &Conn, p: &Value) {
     let joins = inner.joiners.contains(&sid);
     if let Some(o) = inner.open.as_mut().filter(|o| o.channel == channel) {
         if p["in"] == true && joins {
+            if p["listening"] == true { o.listening.insert(sid.clone()) } else { o.listening.remove(&sid) };
             o.here.insert(sid);
         } else {
+            o.listening.remove(&sid);
             o.here.remove(&sid);
         }
     }
@@ -368,7 +374,7 @@ mod tests {
     const LINGER: Duration = Duration::from_secs(300);
 
     fn opened() -> Inner {
-        Inner { open: Some(Open { channel: "voice".into(), opened: 1, opener: "mia".into(), here: BTreeSet::from(["mia".into(), "leo".into()]), empty: None, owner: None, everyone: false, let_in: BTreeSet::new() }), ..Default::default() }
+        Inner { open: Some(Open { channel: "voice".into(), opened: 1, opener: "mia".into(), here: BTreeSet::from(["mia".into(), "leo".into()]), listening: BTreeSet::from(["leo".into()]), empty: None, owner: None, everyone: false, let_in: BTreeSet::new() }), ..Default::default() }
     }
 
     fn private() -> Inner {
@@ -418,6 +424,7 @@ mod tests {
         b.open.as_mut().unwrap().let_in("leo", true, &all);
         b.settle(&group(&["mia"]), LINGER, t);
         b.settle(&all, LINGER, t);
+        assert!(b.open.as_ref().unwrap().listening.is_empty());
         assert_eq!(users(b.open.as_ref().unwrap(), &all), ["mia"]);
     }
 

@@ -25,6 +25,8 @@ pub struct ChannelBrowser {
     pub host: String,
     pub live: bool,
     pub here: Vec<String>,
+    // Those of them who hear it without taking its picture.
+    pub listening: Vec<String>,
     pub owner: Option<String>,
     // Who may use the page right now, its owner among them.
     pub users: Vec<String>,
@@ -108,6 +110,7 @@ impl ChannelBrowser {
             host: text("hostId").unwrap_or_default(),
             live: v["live"] == true,
             here: list(&v["here"]),
+            listening: list(&v["listening"]),
             owner: text("ownerId"),
             users: list(&v["users"]),
             kept_out: list(&v["keptOut"]),
@@ -147,9 +150,9 @@ mod tests {
 
     #[test]
     fn a_state_reads_back_and_an_empty_one_is_closed() {
-        let b = ChannelBrowser::parse(&serde_json::json!({ "available": true, "channelId": "v", "hostId": "h", "live": true, "here": ["mia"], "ownerId": "mia", "users": ["mia", "kim"], "keptOut": ["tor"], "everyone": false }));
+        let b = ChannelBrowser::parse(&serde_json::json!({ "available": true, "channelId": "v", "hostId": "h", "live": true, "here": ["mia", "kim"], "listening": ["kim"], "ownerId": "mia", "users": ["mia", "kim"], "keptOut": ["tor"], "everyone": false }));
         assert!(b.may_use("mia") && b.may_use("kim") && !b.may_use("leo") && b.may_join("leo") && !b.may_join("tor"));
-        assert!(b.available && b.live && b.is_open_in("v") && b.host == "h" && b.here == ["mia"]);
+        assert!(b.available && b.live && b.is_open_in("v") && b.host == "h" && b.here == ["mia", "kim"] && b.listening == ["kim"]);
         assert_eq!(ChannelBrowser::parse(&serde_json::json!({ "channelId": null })), ChannelBrowser::default());
     }
 }
