@@ -1,4 +1,4 @@
-use crate::lang::tr;
+use crate::lang::{Msg, msg, tr};
 use super::document::{default_fonts, Palette};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -6,33 +6,33 @@ pub struct FontChoice {
     pub label: &'static str,
     pub stack: &'static str,
     pub remote: bool,
-    pub note: &'static str,
+    pub note: Msg,
 }
 
-const fn choice(label: &'static str, stack: &'static str, remote: bool, note: &'static str) -> FontChoice {
+const fn choice(label: &'static str, stack: &'static str, remote: bool, note: Msg) -> FontChoice {
     FontChoice { label, stack, remote, note }
 }
 
 pub const FONT_CHOICES: [FontChoice; 13] = [
-    choice("Atkinson Hyperlegible", "\"Atkinson Hyperlegible Next\", ui-sans-serif, system-ui, sans-serif", false, "What Gryt ships. Drawn so letterforms cannot be confused."),
-    choice("System", "ui-sans-serif, system-ui, sans-serif", false, "Whatever this machine uses. Nothing to load."),
-    choice("System serif", "ui-serif, Georgia, serif", false, "The machine's serif. Nothing to load."),
-    choice("Atkinson Hyperlegible Mono", "\"Atkinson Hyperlegible Mono\", ui-monospace, Menlo, Consolas, monospace", false, "The monospace Gryt ships."),
-    choice("System mono", "ui-monospace, Menlo, Consolas, monospace", false, "The machine's monospace. Nothing to load."),
-    choice("Inter", "\"Inter\", ui-sans-serif, system-ui, sans-serif", true, "The default interface grotesque. Neutral to a fault."),
-    choice("Geist", "\"Geist\", ui-sans-serif, system-ui, sans-serif", true, "Vercel's. What shadcn/ui is set in."),
-    choice("IBM Plex Sans", "\"IBM Plex Sans\", ui-sans-serif, system-ui, sans-serif", true, "Technical and a little cold, with a real mono to match."),
-    choice("Archivo", "\"Archivo\", ui-sans-serif, system-ui, sans-serif", true, "Grotesque with weight. Good for headings that carry."),
-    choice("Fraunces", "\"Fraunces\", ui-serif, Georgia, serif", true, "A serif with opinions. Headings rather than body."),
-    choice("Source Serif 4", "\"Source Serif 4\", ui-serif, Georgia, serif", true, "A serif you can read a paragraph in."),
-    choice("JetBrains Mono", "\"JetBrains Mono\", ui-monospace, Menlo, Consolas, monospace", true, "Monospace with a tall x-height. Made for code."),
-    choice("IBM Plex Mono", "\"IBM Plex Mono\", ui-monospace, Menlo, Consolas, monospace", true, "The mono beside IBM Plex Sans."),
+    choice("Atkinson Hyperlegible", "\"Atkinson Hyperlegible Next\", ui-sans-serif, system-ui, sans-serif", false, msg("What Gryt ships. Drawn so letterforms cannot be confused.")),
+    choice("System", "ui-sans-serif, system-ui, sans-serif", false, msg("Whatever this machine uses. Nothing to load.")),
+    choice("System serif", "ui-serif, Georgia, serif", false, msg("The machine's serif. Nothing to load.")),
+    choice("Atkinson Hyperlegible Mono", "\"Atkinson Hyperlegible Mono\", ui-monospace, Menlo, Consolas, monospace", false, msg("The monospace Gryt ships.")),
+    choice("System mono", "ui-monospace, Menlo, Consolas, monospace", false, msg("The machine's monospace. Nothing to load.")),
+    choice("Inter", "\"Inter\", ui-sans-serif, system-ui, sans-serif", true, msg("The default interface grotesque. Neutral to a fault.")),
+    choice("Geist", "\"Geist\", ui-sans-serif, system-ui, sans-serif", true, msg("Vercel's. What shadcn/ui is set in.")),
+    choice("IBM Plex Sans", "\"IBM Plex Sans\", ui-sans-serif, system-ui, sans-serif", true, msg("Technical and a little cold, with a real mono to match.")),
+    choice("Archivo", "\"Archivo\", ui-sans-serif, system-ui, sans-serif", true, msg("Grotesque with weight. Good for headings that carry.")),
+    choice("Fraunces", "\"Fraunces\", ui-serif, Georgia, serif", true, msg("A serif with opinions. Headings rather than body.")),
+    choice("Source Serif 4", "\"Source Serif 4\", ui-serif, Georgia, serif", true, msg("A serif you can read a paragraph in.")),
+    choice("JetBrains Mono", "\"JetBrains Mono\", ui-monospace, Menlo, Consolas, monospace", true, msg("Monospace with a tall x-height. Made for code.")),
+    choice("IBM Plex Mono", "\"IBM Plex Mono\", ui-monospace, Menlo, Consolas, monospace", true, msg("The mono beside IBM Plex Sans.")),
 ];
 
-pub const FONT_ROLES: [(&str, &str, &str); 3] = [
-    ("body", "Body", "Messages, labels, everything you read."),
-    ("display", "Headings", "Headings and titles. Defaults to the body face."),
-    ("mono", "Code and numbers", "Code, hex values, timestamps, fingerprints."),
+pub const FONT_ROLES: [(&str, Msg, Msg); 3] = [
+    ("body", msg("Body"), msg("Messages, labels, everything you read.")),
+    ("display", msg("Headings"), msg("Headings and titles. Defaults to the body face.")),
+    ("mono", msg("Code and numbers"), msg("Code, hex values, timestamps, fingerprints.")),
 ];
 
 pub fn font_for(fonts: Option<&Palette>, role: &str) -> String {

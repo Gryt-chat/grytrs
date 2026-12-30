@@ -150,7 +150,7 @@ fn choose(spec: &'static Spec, label: &'static str, volume: u32, cx: &mut Contex
         let _ = this.update(cx, |_, cx| {
             let size = std::fs::metadata(&path).map(|m| m.len()).unwrap_or(0);
             if size > MAX_FILE_BYTES {
-                notice(tr("File Too Large"), format!("Please choose a file smaller than 1MB. Your file: {:.2}MB", size as f64 / 1024.0 / 1024.0));
+                notice(tr("File Too Large"), trf!("Please choose a file smaller than 1MB. Your file: {size}MB", size = format!("{:.2}", size as f64 / 1024.0 / 1024.0)));
                 return;
             }
             let Ok(bytes) = std::fs::read(&path) else {

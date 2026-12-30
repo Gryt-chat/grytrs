@@ -1099,7 +1099,7 @@ impl Composer {
             }
             let name = path.file_name().unwrap_or_default().to_string_lossy().to_string();
             if let Some(limit) = limit.filter(|l| meta.len() as f64 > *l) {
-                self.toast(format!("File \"{name}\" is too large. Max file size is {:.0} MB.", limit / (1024.0 * 1024.0)));
+                self.toast(trf!("File \"{file}\" is too large. Max file size is {max} MB.", file = name, max = format!("{:.0}", limit / (1024.0 * 1024.0))));
                 continue;
             }
             let mime = gryt_core::attach_files::mime_for(&name);

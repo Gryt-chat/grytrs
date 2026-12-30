@@ -1,3 +1,4 @@
+use crate::trn;
 use crate::lang::tr;
 use crate::trf;
 use std::collections::BTreeMap;
@@ -558,20 +559,19 @@ pub fn log_line(host: &str, decision: &Decision) -> Option<String> {
 }
 
 pub fn describe_gap(ms: f64) -> String {
-    let unit = |n: f64, word: &str| format!("{} {word}{}", js::number_to_string(n), if n == 1.0 { "" } else { "s" });
     let seconds = js::round(ms / 1000.0);
     if seconds < 90.0 {
-        return unit(seconds, "second");
+        return trn!(seconds, "{count} second", "{count} seconds");
     }
     let minutes = js::round(seconds / 60.0);
     if minutes < 90.0 {
-        return unit(minutes, "minute");
+        return trn!(minutes, "{count} minute", "{count} minutes");
     }
     let hours = js::round(minutes / 60.0);
     if hours < 48.0 {
-        return unit(hours, "hour");
+        return trn!(hours, "{count} hour", "{count} hours");
     }
-    unit(js::round(hours / 24.0), "day")
+    trn!(js::round(hours / 24.0), "{count} day", "{count} days")
 }
 
 pub fn help_url(failure: &Failure) -> Option<&'static str> {
@@ -589,11 +589,8 @@ pub fn refusal_message(failure: &Failure, pins: &Pins) -> String {
         },
         Failure::NonceMismatch => tr("This server's identity proof answered a different request. Try again.").into(),
         Failure::Expired { skew_ms: None } => tr("This server's identity proof had expired, which usually means its clock is wrong.").into(),
-        Failure::Expired { skew_ms: Some(skew) } => format!(
-            "This server's clock is about {} {} yours, so its identity proof looked expired. If it is your server, turn on time sync.",
-            describe_gap(skew.abs()),
-            if *skew > 0.0 { "behind" } else { "ahead of" }
-        ),
+        Failure::Expired { skew_ms: Some(skew) } if *skew > 0.0 => trf!("This server's clock is about {time} behind yours, so its identity proof looked expired. If it is your server, turn on time sync.", time = describe_gap(*skew)),
+        Failure::Expired { skew_ms: Some(skew) } => trf!("This server's clock is about {time} ahead of yours, so its identity proof looked expired. If it is your server, turn on time sync.", time = describe_gap(skew.abs())),
         Failure::Malformed(_) | Failure::BadSignature(_) => tr("This server's identity proof could not be checked.").into(),
     }
 }

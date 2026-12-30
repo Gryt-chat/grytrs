@@ -1,3 +1,4 @@
+use gryt_core::trn;
 use gryt_core::lang::tr;
 use crate::{icons, theme as t, ui, Client, Shared};
 use gpui::{div, prelude::*, px, AnyElement, Context};
@@ -120,7 +121,7 @@ pub fn rail_button(open: bool, hosts: &[String], cx: &mut Context<Client>) -> An
         .relative()
         .child(
             ui::icon_button("discovery", ui::Tone::Neutral, ui::Size::XSmall)
-                .aria_label(if count > 0 { format!("Servers on your network, {count} new") } else { tr("Servers on your network").into() })
+                .aria_label(if count > 0 { trn!(count, "Servers on your network, {count} new", "Servers on your network, {count} new") } else { tr("Servers on your network").into() })
                 .child(icons::icon(icons::BROADCAST_FILL, 16.0, t::MUTED))
                 .on_hover(|over, _, _| crate::rail_hover::point(crate::rail_hover::Target::Tip(tr("Servers on your network")), *over))
                 .on_release(cx.listener(|this, _, _, cx| {

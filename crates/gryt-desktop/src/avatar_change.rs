@@ -1,3 +1,4 @@
+use gryt_core::trf;
 use gryt_core::lang::tr;
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -198,7 +199,7 @@ fn get(url: &str, token: &str) -> Result<Vec<u8>, String> {
     let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().map_err(|e| e.to_string())?;
     let r = rt.block_on(gryt_core::http::send("GET", url, ps::MAX_AVATAR_FILE as usize, (!token.is_empty()).then_some(token), None)).map_err(|e| e.to_string())?;
     if !(200..300).contains(&r.status) {
-        return Err(format!("the server answered {}", r.status));
+        return Err(trf!("the server answered {status}", status = r.status));
     }
     Ok(r.body)
 }
@@ -315,7 +316,7 @@ fn delete(rt: &tokio::runtime::Runtime, base: &str, token: &str) -> Result<(), S
     let url = format!("{base}/api/uploads/avatar");
     match rt.block_on(gryt_core::http::send("DELETE", &url, 64 * 1024, (!token.is_empty()).then_some(token), None)) {
         Ok(r) if (200..300).contains(&r.status) => Ok(()),
-        Ok(r) => Err(format!("kept it: {}", ps::upload_error(&r.body, r.status))),
+        Ok(r) => Err(trf!("kept it: {why}", why = ps::upload_error(&r.body, r.status))),
         Err(e) => Err(e.to_string()),
     }
 }

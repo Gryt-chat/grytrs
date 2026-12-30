@@ -1,3 +1,4 @@
+use gryt_core::trf;
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
@@ -70,7 +71,7 @@ fn fetch(url: &str, token: &str) -> Result<image::RgbaImage, String> {
     let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().map_err(|e| e.to_string())?;
     let r = rt.block_on(gryt_core::http::send("GET", url, 16 * 1024 * 1024, (!token.is_empty()).then_some(token), None)).map_err(|e| e.to_string())?;
     if !(200..300).contains(&r.status) {
-        return Err(format!("the server answered {}", r.status));
+        return Err(trf!("the server answered {status}", status = r.status));
     }
     crate::images::decode(&r.body).map(|p| p.into_rgba8()).ok_or_else(|| "not a picture this app reads".to_string())
 }

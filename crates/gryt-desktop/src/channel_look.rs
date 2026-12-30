@@ -56,7 +56,7 @@ fn icon_picker(view: &Shared, channel: Option<&ChannelRow>, search: &gpui::Entit
     let button = div()
         .id("look-icon")
         .role(gpui::Role::Button)
-        .aria_label(format!("Icon: {}", icon_label(view.edit_icon)))
+        .aria_label(trf!("Icon: {icon}", icon = icon_label(view.edit_icon)))
         .aria_expanded(open)
         .flex()
         .w_full()

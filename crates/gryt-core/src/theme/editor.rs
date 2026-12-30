@@ -1,3 +1,4 @@
+use crate::trn;
 use crate::trf;
 use crate::lang::{Msg, msg, tr};
 use super::create::{create_gryt_theme, Appearance};
@@ -92,7 +93,7 @@ pub const MOTION_PREVIEW: Msg = msg("Preview");
 pub const CUSTOM_START: [f64; 4] = [0.22, 1.0, 0.36, 1.0];
 
 pub fn speed_value(scale: f64) -> String {
-    if scale == 0.0 { "off".into() } else { format!("{scale:.2}\u{d7} \u{b7} {}ms", (500.0 * scale).round()) }
+    if scale == 0.0 { tr("off").into() } else { format!("{scale:.2}\u{d7} \u{b7} {}", trf!("{ms}ms", ms = (500.0 * scale).round())) }
 }
 
 pub fn bezier_text(b: [f64; 4]) -> String {
@@ -117,7 +118,7 @@ pub const FETCH_BLOCKED: Msg = msg("This one is fetched from Google, which is of
 
 pub fn contrast_count(checks: &[ContrastCheck]) -> (String, bool) {
     let failing = checks.iter().filter(|c| !c.advisory && c.level == Level::Fail).count();
-    if failing > 0 { (format!("{failing} of {}", checks.len()), true) } else { (format!("{} checks pass", checks.len()), false) }
+    if failing > 0 { (trf!("{failing} of {total}", failing, total = checks.len()), true) } else { (trn!(checks.len(), "{count} check passes", "{count} checks pass"), false) }
 }
 
 pub fn shown_level(c: &ContrastCheck) -> Level {
@@ -132,11 +133,13 @@ pub fn family_stack(role: &str, family: &str) -> Option<String> {
 pub const OPEN_EDITOR_TEXT: Msg = msg("The editor floats over Gryt and follows every change as you make it. Drag it out of the way to see what a colour does to the part underneath.");
 
 pub fn editing_line(a: Appearance, split: bool) -> String {
-    format!(
-        "Editing the {} half. The neutrals below belong to it{}",
-        half(a),
-        if split { tr(" and so do the hues.") } else { tr("; the hues are shared, because step 9 is the same colour in both.") }
-    )
+    tr(match (a, split) {
+        (Appearance::Light, true) => msg("Editing the light half. The neutrals below belong to it and so do the hues."),
+        (Appearance::Dark, true) => msg("Editing the dark half. The neutrals below belong to it and so do the hues."),
+        (Appearance::Light, false) => msg("Editing the light half. The neutrals below belong to it; the hues are shared, because step 9 is the same colour in both."),
+        (Appearance::Dark, false) => msg("Editing the dark half. The neutrals below belong to it; the hues are shared, because step 9 is the same colour in both."),
+    })
+    .into()
 }
 
 pub fn radius_position(key: &str, value: f64) -> f64 {
@@ -152,7 +155,7 @@ pub fn warnings(checks: &[ContrastCheck]) -> BTreeMap<String, String> {
     let mut out = BTreeMap::new();
     for c in checks.iter().filter(|c| !c.advisory && c.level == Level::Fail) {
         for p in &c.paths {
-            out.entry(p.clone()).or_insert_with(|| format!("{}: {:.1}, needs {}", c.label, c.ratio, crate::js::number_to_string(c.min)));
+            out.entry(p.clone()).or_insert_with(|| trf!("{check}: {ratio}, needs {min}", check = c.label, ratio = format!("{:.1}", c.ratio), min = crate::js::number_to_string(c.min)));
         }
     }
     out
@@ -220,10 +223,10 @@ pub fn contrast_checks(draft: &GrytTheme, theme: &BTreeMap<String, String>, a: A
     let hues = theme_hues(draft, a);
     let p = |list: &[String]| list.to_vec();
     let mut checks = vec![
-        check("text-page", "Text on the page", text, page, 4.5, p(&[format!("{ap}.text"), format!("{ap}.bg")]), false),
-        check("text-surface", "Text on a surface", text, surface, 4.5, p(&[format!("{ap}.text"), format!("{ap}.surface")]), false),
-        check("muted-page", "Muted text on the page", muted, page, 4.5, p(&[format!("{ap}.muted"), format!("{ap}.bg")]), false),
-        check("muted-surface", "Muted text on a surface", muted, surface, 4.5, p(&[format!("{ap}.muted"), format!("{ap}.surface")]), false),
+        check("text-page", tr("Text on the page"), text, page, 4.5, p(&[format!("{ap}.text"), format!("{ap}.bg")]), false),
+        check("text-surface", tr("Text on a surface"), text, surface, 4.5, p(&[format!("{ap}.text"), format!("{ap}.surface")]), false),
+        check("muted-page", tr("Muted text on the page"), muted, page, 4.5, p(&[format!("{ap}.muted"), format!("{ap}.bg")]), false),
+        check("muted-surface", tr("Muted text on a surface"), muted, surface, 4.5, p(&[format!("{ap}.muted"), format!("{ap}.surface")]), false),
     ];
     for (family, label) in HUES {
         let steps = scale_from(theme, family);
@@ -246,7 +249,7 @@ pub fn contrast_checks(draft: &GrytTheme, theme: &BTreeMap<String, String>, a: A
         let fg = hues.get(on).map_or("undefined", String::as_str);
         checks.push(check(&format!("{on}-fill"), label, fg, fill, 4.5, vec![format!("{h}.{on}"), format!("{h}.{family}")], false));
     }
-    checks.push(check("border-page", "Border against the page", border, page, 1.15, vec![format!("{ap}.border"), format!("{ap}.bg")], true));
+    checks.push(check("border-page", tr("Border against the page"), border, page, 1.15, vec![format!("{ap}.border"), format!("{ap}.bg")], true));
     checks
 }
 

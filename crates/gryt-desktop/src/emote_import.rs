@@ -1,3 +1,4 @@
+use gryt_core::trn;
 use gryt_core::lang::tr;
 use gryt_core::trf;
 use gpui::{div, prelude::*, px, AnimationExt, AnyElement, Context};
@@ -126,7 +127,7 @@ pub fn resolve(st: &mut Shared, at: usize, status: Status) {
     if !st.importing {
         let n = IMPORTED.swap(0, std::sync::atomic::Ordering::Relaxed);
         if n > 0 && !st.import_open {
-            crate::toasts::push(st, crate::toasts::line("emote-batch", format!("Imported {n} emoji(s)!"), crate::toasts::Tone::Good, crate::now_ms()));
+            crate::toasts::push(st, crate::toasts::line("emote-batch", trn!(n, "Imported {count} emoji!", "Imported {count} emojis!"), crate::toasts::Tone::Good, crate::now_ms()));
         }
     }
 }
@@ -939,7 +940,7 @@ pub fn take_one(
             (r.body, mime)
         }
         Ok(r) => {
-            fail(shared, at, format!("Failed to fetch emote file ({})", r.status));
+            fail(shared, at, trf!("Failed to fetch emote file ({status})", status = r.status));
             return false;
         }
         Err(e) => {

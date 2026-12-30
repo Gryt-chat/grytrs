@@ -295,8 +295,8 @@ pub fn edit(
                 let chosen = BITRATES
                     .iter()
                     .find(|(_, v)| *v == view.edit_bitrate)
-                    .map(|(text, _)| (*text).to_string())
-                    .unwrap_or_else(|| "Default".to_string());
+                    .map(|(text, _)| tr(*text).to_string())
+                    .unwrap_or_else(|| tr("Default").to_string());
                 body.push(block(
                     tr("Max Bitrate"),
                     false,
@@ -306,7 +306,7 @@ pub fn edit(
                         BITRATES
                             .iter()
                             .map(|(text, v)| {
-                                ((*text).to_string(), v.map(|n| n.to_string()))
+                                (tr(*text).to_string(), v.map(|n| n.to_string()))
                             })
                             .collect(),
                         view.edit_menu == Some(Menu::Bitrate),
@@ -637,8 +637,8 @@ mod tests {
 
     #[test]
     fn default_is_the_first_bitrate_and_means_none() {
-        assert_eq!(BITRATES[0], ("Default", None));
+        assert_eq!(BITRATES[0], (msg("Default"), None));
         assert_eq!(BITRATES.len(), 7);
-        assert_eq!(BITRATES[4], ("128 kbps", Some(128_000)));
+        assert_eq!(BITRATES[4], (msg("128 kbps"), Some(128_000)));
     }
 }

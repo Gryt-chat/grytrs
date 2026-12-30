@@ -1,4 +1,5 @@
 // A server's theme: a name and colours. Fonts, corners, motion, glass, sizes and the look stay the member's.
+use crate::trf;
 use crate::lang::{Msg, msg};
 use std::collections::BTreeMap;
 
@@ -7,7 +8,6 @@ use crate::theme::document::{gryt_theme, GrytTheme, HUE_KEYS};
 use crate::theme::share::{import_theme, theme_json};
 
 pub const MAX_LEN: usize = 8192;
-pub const ASK: &str = "Use {name}\u{2019}s theme?";
 pub const YOURS: Msg = msg("Yours");
 pub const NEVER: Msg = msg("Never");
 pub const NOT_THIS: Msg = msg("Not this server");
@@ -120,7 +120,7 @@ pub fn over(own: &GrytTheme, server: &GrytTheme) -> GrytTheme {
 }
 
 pub fn ask(server_name: &str) -> String {
-    ASK.replace("{name}", server_name)
+    trf!("Use {server}\u{2019}s theme?", server = server_name)
 }
 
 // The chat theme that came with the colours, if the server has one. Apps from before it show the colours alone.

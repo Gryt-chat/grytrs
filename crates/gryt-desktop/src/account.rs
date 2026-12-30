@@ -258,7 +258,7 @@ fn certify(tokens: &Tokens, seed: &[u8; 32]) -> Result<(String, Certificate), St
         return Err(tr(APPROVAL).into());
     }
     if !(200..300).contains(&r.status) {
-        return Err(format!("The identity service said no ({}).{}", r.status, reason(&answer)));
+        return Err(trf!("The identity service said no ({status}).", status = r.status) + &reason(&answer));
     }
     let certificate = Certificate::from_response(&answer)?;
     if certificate.sub != sub {
@@ -336,7 +336,7 @@ fn exchange(query: &str, state: &str, redirect: &str, verifier: &str, old_refres
     let code = oidc::callback_code(query, state)?;
     let (status, body) = post_form(&oidc::token_url(&issuer()), &oidc::code_body(&code, redirect, verifier))?;
     if !(200..300).contains(&status) {
-        return Err(format!("Signing in failed ({status}).{}", reason(&body)));
+        return Err(trf!("Signing in failed ({status}).", status) + &reason(&body));
     }
     oidc::tokens_from(&body, crate::now_ms(), old_refresh)
 }
@@ -404,7 +404,7 @@ fn add_account(tokens: Tokens) -> Result<bool, String> {
     let mail = oidc::claims(&tokens.id_token).and_then(|c| c["email"].as_str().map(str::to_string));
     if let Some(known) = crate::accounts::all().into_iter().find(|e| e.mail.is_some() && e.mail == mail) {
         log_out(&tokens.refresh_token);
-        return Err(format!("{} is already here.", known.name));
+        return Err(trf!("{name} is already here.", name = known.name));
     }
     let (id, name) = crate::accounts::make()?;
     let waiting = serde_json::json!({ "tokens": tokens, "resetAt": null }).to_string();

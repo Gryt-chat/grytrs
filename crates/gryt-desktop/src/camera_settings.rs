@@ -1,4 +1,6 @@
 use gryt_core::lang::{msg, tr};
+#[cfg(windows)]
+use gryt_core::trf;
 use std::rc::Rc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -84,10 +86,10 @@ fn tuning(cx: &mut Context<Client>) -> Option<AnyElement> {
             .flex()
             .flex_col()
             .gap_3()
-            .child(tune(format!("Strength: {:.0}%", now.strength * 100.0), slider("face-strength", now.strength * 100.0, 0, 100, 5, "faceStrength", false, cx)))
-            .child(tune(format!("Deadzone: {:.1}% of the frame", now.deadzone * 100.0), slider("face-deadzone", now.deadzone * 1000.0, 0, 100, 5, "faceDeadzone", false, cx)))
-            .child(tune(format!("Speed: {:.0}", now.speed), slider("face-glide-speed", now.speed, 20, 400, 10, "faceGlideSpeed", true, cx)))
-            .child(tune(format!("Damping: {:.0}%{}", now.damping * 100.0, if now.damping < 1.0 { tr(", overshoots a little") } else { "" }), slider("face-glide-damping", now.damping * 100.0, 30, 200, 5, "faceGlideDamping", true, cx)))
+            .child(tune(trf!("Strength: {percent}%", percent = format!("{:.0}", now.strength * 100.0)), slider("face-strength", now.strength * 100.0, 0, 100, 5, "faceStrength", false, cx)))
+            .child(tune(trf!("Deadzone: {percent}% of the frame", percent = format!("{:.1}", now.deadzone * 100.0)), slider("face-deadzone", now.deadzone * 1000.0, 0, 100, 5, "faceDeadzone", false, cx)))
+            .child(tune(trf!("Speed: {speed}", speed = format!("{:.0}", now.speed)), slider("face-glide-speed", now.speed, 20, 400, 10, "faceGlideSpeed", true, cx)))
+            .child(tune(if now.damping < 1.0 { trf!("Damping: {percent}%, overshoots a little", percent = format!("{:.0}", now.damping * 100.0)) } else { trf!("Damping: {percent}%", percent = format!("{:.0}", now.damping * 100.0)) }, slider("face-glide-damping", now.damping * 100.0, 30, 200, 5, "faceGlideDamping", true, cx)))
             .child(div().text_size(px(t::TEXT_XS)).text_color(rgb(t::MUTED)).child(tr("Strength is how far toward your face the crop moves. Deadzone is how far you can move before it follows. Speed and damping set how crops glide on your screen, for everyone's camera.")))
             .into_any_element(),
     )

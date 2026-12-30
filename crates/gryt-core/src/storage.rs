@@ -1,3 +1,4 @@
+use crate::trn;
 use crate::lang::{Msg, msg, tr};
 use crate::trf;
 use serde::Deserialize;
@@ -100,7 +101,7 @@ pub const GONE_FOR_EVERYONE: Msg = msg("Deleted files are gone for everyone.");
 pub const STILL_COUNTING: Msg = msg("Still counting the files. Try again in a second.");
 pub const NONE_MATCH: Msg = msg("No files match these filters. Try a shorter time or a smaller size.");
 
-pub const AGES: &[(&str, u64)] = &[("Any age", 0), ("1 month", 30), ("6 months", 182), ("1 year", 365)];
+pub const AGES: &[(Msg, u64)] = &[(msg("Any age"), 0), (msg("1 month"), 30), (msg("6 months"), 182), (msg("1 year"), 365)];
 pub const SIZES: &[(Msg, u64)] = &[(msg("Any size"), 0), (msg("10 MB"), 10 << 20), (msg("50 MB"), 50 << 20), (msg("200 MB"), 200 << 20)];
 pub const DEFAULT_AGE: u64 = 182;
 pub const DEFAULT_SIZE: u64 = 50 << 20;
@@ -149,21 +150,17 @@ pub struct Purged {
     pub bytes: u64,
 }
 
-fn files(n: u64) -> &'static str {
-    if n == 1 { "file" } else { "files" }
-}
-
 pub fn delete_label(count: Option<u64>) -> String {
-    count.map_or_else(|| "Delete".into(), |n| format!("Delete {n} {}", files(n)))
+    count.map_or_else(|| tr(DELETE).into(), |n| trn!(n, "Delete {count} file", "Delete {count} files"))
 }
 
 pub fn after_line(used: u64, freed: u64) -> String {
     let size = crate::discord_import::format_file_size;
-    format!("{} used now, {} after.", size(used), size(used.saturating_sub(freed)))
+    trf!("{used} used now, {after} after.", used = size(used), after = size(used.saturating_sub(freed)))
 }
 
 pub fn purged_toast(p: &Purged) -> String {
-    format!("Deleted {} files, {} freed", p.count, crate::discord_import::format_file_size(p.bytes))
+    trn!(p.count, "Deleted {count} file, {size} freed", "Deleted {count} files, {size} freed", size = crate::discord_import::format_file_size(p.bytes))
 }
 
 pub const FILES: Msg = msg("Files");
@@ -179,7 +176,7 @@ pub const GO_TO: Msg = msg("Go to message");
 pub const DELETE: Msg = msg("Delete");
 pub const PAGE: u64 = 50;
 pub const DELETE_CHUNK: usize = 500;
-pub const KINDS: &[(&str, Option<&str>)] = &[("All types", None), ("Videos", Some("video")), ("Images", Some("image")), ("Other files", Some("other"))];
+pub const KINDS: &[(Msg, Option<&str>)] = &[(msg("All types"), None), (msg("Videos"), Some("video")), (msg("Images"), Some("image")), (msg("Other files"), Some("other"))];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Sort {
@@ -252,39 +249,39 @@ pub fn short_day(ms: i64) -> String {
 
 pub fn files_line(label: Option<&str>, page: &FilesPage) -> String {
     let prefix = label.map(|l| format!("{l} \u{b7} ")).unwrap_or_default();
-    format!("{prefix}{} files \u{b7} {}", page.total, crate::discord_import::format_file_size(page.total_bytes))
+    format!("{prefix}{} \u{b7} {}", trn!(page.total, "{count} file", "{count} files"), crate::discord_import::format_file_size(page.total_bytes))
 }
 
 pub fn selected_line(n: usize, bytes: u64) -> String {
-    format!("{n} selected \u{b7} {}", crate::discord_import::format_file_size(bytes))
+    trn!(n, "{count} selected \u{b7} {size}", "{count} selected \u{b7} {size}", size = crate::discord_import::format_file_size(bytes))
 }
 
 pub fn delete_many(n: usize) -> String {
-    format!("Delete {n} {}", files(n as u64))
+    trn!(n, "Delete {count} file", "Delete {count} files")
 }
 
 pub fn confirm_one_title(f: &File) -> String {
-    format!("Delete {}?", f.original_name.as_deref().unwrap_or("this file"))
+    f.original_name.as_deref().map_or_else(|| tr("Delete this file?").into(), |name| trf!("Delete {name}?", name))
 }
 
 pub fn confirm_one(f: &File) -> String {
-    format!(
-        "{}, posted by {}. It's gone for everyone, and the message shows it as deleted.",
-        crate::discord_import::format_file_size(f.size),
-        f.uploader_nickname.as_deref().unwrap_or("someone")
+    trf!(
+        "{size}, posted by {name}. It's gone for everyone, and the message shows it as deleted.",
+        size = crate::discord_import::format_file_size(f.size),
+        name = f.uploader_nickname.as_deref().unwrap_or(tr("someone"))
     )
 }
 
 pub fn confirm_many_title(n: usize) -> String {
-    format!("Delete {n} files?")
+    trn!(n, "Delete {count} file?", "Delete {count} files?")
 }
 
 pub fn confirm_many(bytes: u64) -> String {
-    format!("{}. They're gone for everyone, and their messages show them as deleted.", crate::discord_import::format_file_size(bytes))
+    trf!("{size}. They're gone for everyone, and their messages show them as deleted.", size = crate::discord_import::format_file_size(bytes))
 }
 
 pub fn deleted_toast(d: &Deleted) -> String {
-    format!("Deleted {} {}, {} freed", d.deleted, files(d.deleted), crate::discord_import::format_file_size(d.bytes))
+    trn!(d.deleted, "Deleted {count} file, {size} freed", "Deleted {count} files, {size} freed", size = crate::discord_import::format_file_size(d.bytes))
 }
 
 pub const CLOUD_CONSOLE: &str = crate::cloud::CONSOLE;

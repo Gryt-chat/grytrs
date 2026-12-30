@@ -878,7 +878,7 @@ fn single_image(
         }
         return div()
             .id(("single-waiting", ix as u64))
-            .when(file.processing, |d| d.role(gpui::Role::Image).aria_label(format!("{} is still being processed", file.name())))
+            .when(file.processing, |d| d.role(gpui::Role::Image).aria_label(trf!("{file} is still being processed", file = file.name())))
             .relative()
             .flex_none()
             .w(px(w))
@@ -940,7 +940,7 @@ pub(crate) fn attachment_elements(
                 .bg(rgb(t::NEUTRAL_3))
                 .text_size(px(t::TEXT_XS))
                 .text_color(rgb(t::MUTED))
-                .child(format!("{} is still being processed", f.name()))
+                .child(trf!("{file} is still being processed", file = f.name()))
                 .into_any_element(),
         );
     }
@@ -953,7 +953,7 @@ pub(crate) fn attachment_elements(
                 .bg(rgb(t::NEUTRAL_3))
                 .text_size(px(t::TEXT_XS))
                 .text_color(rgb(t::DANGER_11))
-                .child(format!("{} could not be processed", f.name()))
+                .child(trf!("{file} could not be processed", file = f.name()))
                 .into_any_element(),
         );
     }
@@ -2032,7 +2032,7 @@ pub(crate) fn poll_card(
                 div()
                     .text_size(px(13.0))
                     .text_color(rgb(t::NEUTRAL_11))
-                    .child(format!("Only {} can answer", polls::list_of(roles)))
+                    .child(trf!("Only {roles} can answer", roles = polls::list_of(roles)))
             }),
     ));
 
@@ -3068,7 +3068,7 @@ fn loading_older_line() -> AnyElement {
 fn edited_note(ix: usize, m: &Message) -> AnyElement {
     div()
         .id(("edited", ix))
-        .when_some(m.edited_at_ms(), |d, ms| d.tooltip(crate::ui::tip(format!("Edited {}", crate::locale_stamp(ms)))))
+        .when_some(m.edited_at_ms(), |d, ms| d.tooltip(crate::ui::tip(trf!("Edited {when}", when = crate::locale_stamp(ms)))))
         .text_size(px(10.0))
         .line_height(gpui::relative(1.5))
         .text_color(rgb(t::NEUTRAL_8))
@@ -3937,7 +3937,7 @@ fn welcome(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
             gryt_core::chat_view::dm_history_line(&view.server),
         ),
         None => (
-            format!("{}{name} is open.", if voice { "" } else { "#" }),
+            trf!("{channel} is open.", channel = format!("{}{name}", if voice { "" } else { "#" })),
             tr("There\u{2019}s nothing to catch up on. Start wherever you like.").to_string(),
             tr("The first message begins the history.").to_string(),
         ),
@@ -4112,7 +4112,7 @@ fn call_action(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
                 .font_weight(gpui::FontWeight::SEMIBOLD)
                 .text_color(rgb(t::SUCCESS_11))
                 .child(icons::icon(icons::PHONE_FILL, 14.0, t::SUCCESS_11))
-                .child(format!("In the call \u{b7} {}", gryt_core::call_clock::call_clock(seconds)))
+                .child(trf!("In the call \u{b7} {time}", time = gryt_core::call_clock::call_clock(seconds)))
                 .on_release(cx.listener(|this, _, _, cx| {
                     this.show_call();
                     cx.notify();
@@ -5068,7 +5068,7 @@ fn local_history_line(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElem
                     .items_start()
                     .gap(px(6.0))
                     .child(div().flex_none().mt(px(1.0)).child(icons::icon(icons::WARNING_FILL, 13.0, t::WARNING_11)))
-                    .child(format!("{} Until then, you can't send messages here. Nothing has been deleted.", tr(mn::LOCAL_HISTORY_PROBLEM))),
+                    .child(tr("Gryt couldn't open your local history on this device. Until then, you can't send messages here. Nothing has been deleted.")),
             )
             .child(div().flex().flex_wrap().gap_2().child(retry).child(clear))
             .into_any_element(),

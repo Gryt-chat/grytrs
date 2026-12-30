@@ -281,7 +281,7 @@ fn edit_sealed(shared: &Arc<Mutex<Shared>>, commands: UnboundedSender<Command>, 
                 Some(id) => crate::sealed_files::key(id, &conversation_id).map(|k| (id.clone(), serde_json::to_value(k).expect("a key serializes"))),
                 None => new.next().and_then(|id| Some((id.clone(), new_keys.get(id)?.clone()))),
             };
-            let Some((id, key)) = entry else { return crate::attach_upload::restore(&shared, draft, format!("Not edited: {} couldn't be kept.", f.name)) };
+            let Some((id, key)) = entry else { return crate::attach_upload::restore(&shared, draft, trf!("Not edited: {file} couldn't be kept.", file = f.name)) };
             ids.push(id.clone());
             keyed.insert(id, key);
         }
