@@ -1405,10 +1405,15 @@ fn cursor_panel(me: &Person, cx: &mut Context<Client>) -> AnyElement {
         .into_any_element()
 }
 
-fn close_panel(private: bool, cx: &mut Context<Client>) -> AnyElement {
+fn shut_panel() {
+    *PANEL.lock().unwrap() = None;
+}
+
+// Asks before closing it for everyone, from its own menu and from the channel list.
+pub fn close_panel(private: bool, shut: fn(), cx: &mut Context<Client>) -> AnyElement {
     use crate::ui;
-    let close = |_: &mut Client, cx: &mut Context<Client>| {
-        *PANEL.lock().unwrap() = None;
+    let close = move |_: &mut Client, cx: &mut Context<Client>| {
+        shut();
         cx.notify();
     };
     ui::popover("browser-close")
@@ -1559,7 +1564,7 @@ fn menu(host: u32, track: u8, b: &ChannelBrowser, role: &Role, cx: &mut Context<
     }
     if let Some(v) = crate::browser_tile::volume("browser-menu", b, cx) {
         rows.push(title("Sound"));
-        rows.push(div().flex().items_center().gap_2().pr(px(14.0)).children(crate::browser_tile::mute_button("browser-menu-mute", b, cx)).child(div().flex_1().child(v)).into_any_element());
+        rows.push(div().flex().items_center().gap_2().pr(px(14.0)).children(crate::browser_tile::mute_button("browser-menu-mute", b, cx)).child(v).into_any_element());
         rows.push(line());
     }
     if role.mine {
@@ -1583,7 +1588,7 @@ fn menu(host: u32, track: u8, b: &ChannelBrowser, role: &Role, cx: &mut Context<
         leave(&left);
         cx.notify();
     })).into_any_element());
-    if role.mine || !role.private && role.may_close {
+    if role.may_close_all() {
         rows.push(item("browser-close-all", icons::X_BOLD, "Close it for everyone", true).on_click(cx.listener(goes(Panel::Close))).into_any_element());
     }
     ui::popover("browser-menu")
@@ -1616,6 +1621,16 @@ pub struct Role {
     pub everyone: bool,
     pub may_close: bool,
     pub others: Vec<Other>,
+}
+
+impl Role {
+    fn may_close_all(&self) -> bool {
+        self.mine || !self.private && self.may_close
+    }
+}
+
+pub fn may_close(b: &ChannelBrowser, me: &str) -> bool {
+    b.owner.as_deref().map_or(b.may_use(me), |o| o == me)
 }
 
 // The site stands out and the rest of the address steps back.
@@ -1853,10 +1868,16 @@ pub fn bar(host: u32, track: u8, b: &ChannelBrowser, look: Look, cx: &mut Contex
     let panel = shown.map(|p| match p {
         Panel::Cursor => cursor_panel(&look.me, cx),
         Panel::Clear => clear_panel(host, track, cx),
-        Panel::Close => close_panel(look.role.private, cx),
+        Panel::Close => close_panel(look.role.private, shut_panel, cx),
         Panel::Menu => menu(host, track, b, &look.role, cx),
     });
     let full = look.fullscreen;
+    // The slider is always there to be found. A narrow bar has room for the button, and the menu has the rest.
+    let wide = AREA.lock().unwrap().is_none_or(|a| f32::from(a.size.width) >= 760.0);
+    let sound = crate::browser_tile::mute_button("browser-bar-mute", b, cx).map(|mute| {
+        let slider = wide.then(|| crate::browser_tile::volume("browser-bar", b, cx)).flatten();
+        div().flex().flex_none().items_center().gap(px(2.0)).when(wide, |d| d.w(px(190.0)).mr(px(6.0))).child(mute).children(slider)
+    });
     let tools = div()
         .flex()
         .flex_none()
@@ -1869,6 +1890,7 @@ pub fn bar(host: u32, track: u8, b: &ChannelBrowser, look: Look, cx: &mut Contex
         .child(button("browser-forward", icons::CARET_RIGHT_BOLD, "Forward", Action::Forward))
         .child(button("browser-reload", icons::ARROWS_CLOCKWISE_BOLD, "Reload", Action::Reload))
         .child(div().flex().flex_1().min_w(px(0.0)).mx(px(6.0)).child(if page.is_empty_tab() { address_stand_in(field, cx) } else { address(&page.url, false, field, cx) }))
+        .children(sound)
         .child(watchers(&look.here, &look.listening))
         .child(round_button("browser-menu-open", icons::DOTS_THREE_BOLD, "More").when(shown.is_some(), |d| d.bg(t::rgb(t::NEUTRAL_6))).on_click(cx.listener(move |_, _, _, cx| {
             *PANEL.lock().unwrap() = shown.is_none().then_some(Panel::Menu);
