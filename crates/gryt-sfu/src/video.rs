@@ -51,6 +51,11 @@ const KEYFRAME_GAP: Duration = Duration::from_millis(300);
 const KEEP: usize = 4096;
 const DEMAND_GAP: Duration = Duration::from_millis(100);
 pub(crate) const AUDIO_TRACK: u8 = 0x80;
+
+pub(crate) fn is_picture(b: &[u8]) -> bool {
+    matches!(b, [2, _, track, ..] if track & AUDIO_TRACK == 0)
+}
+
 pub(crate) const RESEND_CREDIT_MAX: usize = 1 << 20;
 pub(crate) const CONTROL_RATE: f64 = 500.0;
 pub(crate) const CONTROL_BURST: f64 = 50.0;
