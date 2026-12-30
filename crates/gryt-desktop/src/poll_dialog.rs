@@ -113,6 +113,7 @@ fn toggle(
             div()
                 .flex()
                 .flex_col()
+                .min_w_0()
                 .child(div().child(title))
                 .child(hint(sub.to_string(), false)),
         )
