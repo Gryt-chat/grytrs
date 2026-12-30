@@ -42,7 +42,7 @@ struct ThemeEditorScreen: View {
         .toolbar(.hidden, for: .navigationBar)
         .onAppear { shell.openThemeEditor(appearance) }
         .sheet(item: $field) { row in
-            ColourSheet(row: row, appearance: appearance)
+            ColourSheet(label: row.label, value: row.value) { shell.editColour(row, $0, appearance: appearance) }
         }
     }
 }
@@ -79,16 +79,16 @@ private struct Swatch: View {
     }
 }
 
-private struct ColourSheet: View {
-    @Environment(Shell.self) private var shell
-    let row: ThemeEditor.Row
-    let appearance: String
+struct ColourSheet: View {
+    let label: String
+    let value: String?
+    let set: (String) -> Void
     @State private var hsv = HSV(h: 0, s: 0, v: 0)
     @State private var text = ""
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
-            Text(row.label).font(Theme.font(19, 700)).foregroundStyle(Theme.text)
+            Text(label).font(Theme.font(19, 700)).foregroundStyle(Theme.text)
             SvSquare(hsv: $hsv, moved: { text = hsv.hex }, done: commit)
             HueStrip(hsv: $hsv, moved: { text = hsv.hex }, done: commit)
             HStack(spacing: 12) {
@@ -113,12 +113,12 @@ private struct ColourSheet: View {
         .padding(20).padding(.top, 8)
         .sheetLook([.medium])
         .onAppear {
-            hsv = HSV(hex: row.value ?? "") ?? hsv
+            hsv = HSV(hex: value ?? "") ?? hsv
             text = hsv.hex
         }
     }
 
-    private func commit() { shell.editColour(row, hsv.hex, appearance: appearance) }
+    private func commit() { set(hsv.hex) }
 }
 
 private struct SvSquare: View {

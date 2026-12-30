@@ -33,6 +33,7 @@ mod history;
 mod dm;
 mod dm_theme;
 mod editor;
+mod editors;
 mod feedback;
 mod identity;
 mod inbox;
@@ -394,6 +395,7 @@ impl GrytSession {
             (Some("file_link"), Some(l)) => text("url").map(|url| json!({ "type": "file_link", "url": url, "fresh": sealed::relink(&l.files, &url) })),
             (Some("member_card"), Some(l)) => Some(card::answer(&l.state, &l.files, &l.emojis, &self.events, &command)),
             (Some("channel_poster"), Some(l)) => channels::poster(&l.state.lock().expect("state"), &text("server").unwrap_or_default(), &|id, thumb| sealed::link(&l.files, id, thumb), &command),
+            (Some("settings_page" | "edit"), Some(l)) if ["value", "page"].iter().any(|k| text(k).is_some_and(|v| editors::holds(&v))) => editors::run(l, &self.events, &command),
             (Some("settings_page"), Some(l)) if text("value").is_some_and(|v| v.starts_with("channel:")) => channels::settings(&l.state.lock().expect("state"), &text("value").unwrap_or_default()),
             (Some("channel_set"), Some(l)) => Some(channels::set(&l.state.lock().expect("state"), &l.commands, &command).unwrap_or_else(|message| json!({ "type": "refused", "message": message, "fatal": false }))),
             (Some(kind), Some(l)) if channels::COMMANDS.contains(&kind) => {

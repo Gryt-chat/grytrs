@@ -20,6 +20,28 @@ pub fn pick(key: &str, label: &str, value: &str, options: impl IntoIterator<Item
     json!({ "kind": "pick", "key": key, "label": label, "value": value, "options": options })
 }
 
+// The same choice, drawn as a row of buttons, as chips that scroll, or as pictures.
+pub fn choose(kind: &str, key: &str, label: &str, value: &str, options: impl IntoIterator<Item = (String, String)>) -> Value {
+    let mut part = pick(key, label, value, options);
+    part["kind"] = json!(kind);
+    part
+}
+
+pub fn segment(key: &str, label: &str, value: &str, options: &[(&str, &str)]) -> Value {
+    choose("segment", key, label, value, options.iter().map(|(l, v)| (v.to_string(), l.to_string())))
+}
+
+// `none` names the choice of no colour, where there is one.
+pub fn colour(key: &str, label: &str, value: Option<&str>, none: Option<&str>) -> Value {
+    let mut part = choose("colour", key, label, value.unwrap_or_default(), gryt_core::role_order::PRESETS.map(|(name, hex)| (hex.into(), name.into())));
+    part["none"] = json!(none);
+    part
+}
+
+pub fn range(key: &str, label: &str, value: i64, (min, max, step): (i64, i64, i64), unit: &str) -> Value {
+    json!({ "kind": "range", "key": key, "label": label, "value": value.to_string(), "min": min, "max": max, "step": step, "unit": unit })
+}
+
 pub fn section(title: &str, parts: Vec<Value>) -> Value {
     json!({ "title": title, "parts": parts })
 }

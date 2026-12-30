@@ -25,7 +25,8 @@ fn view(hooks: &[wh::Webhook], channels: &[(String, String)], base: &str, link: 
             let mut channel = pick(&format!("channel-{}", h.webhook_id), wh::CHANNEL, &h.channel_id, channels.iter().cloned());
             channel["command"] = own("webhook_channel", h);
             let copy = act("Copy URL", false, json!({ "type": "copy", "text": wh::url(h, base), "toast": wh::COPIED }), None);
-            let picture = act("Change picture", false, own("webhook_picture", h), None);
+            let mut picture = act("Change picture", false, own("webhook_picture", h), None);
+            picture["command"]["pick"] = json!("image");
             let face = json!({ "url": h.avatar_file_id.as_deref().map(|id| link(id, true)), "letter": wh::fallback_letter(&h.display_name) });
             let confirm = (format!("Delete {}?", h.display_name), "Whatever posts with its URL stops working.".to_string(), "Delete");
             json!({ "id": h.webhook_id, "title": h.display_name, "face": face, "chips": [], "lines": [], "parts": [name, channel], "actions": [copy, picture, act("Delete", true, own("webhook_delete", h), Some(confirm))] })
