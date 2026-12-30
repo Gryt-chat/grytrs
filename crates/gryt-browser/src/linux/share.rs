@@ -11,7 +11,7 @@ use super::server::{Drawn, Shared};
 use super::{gpu, h264};
 use crate::Stats;
 use crate::compositor::{Memory, Picture};
-use crate::control::{Control, LEAST_BITRATE, paced, quality, worth_reopening};
+use crate::control::{Control, Figures, LEAST_BITRATE, paced, quality, set_figures, worth_reopening};
 use crate::nv12;
 
 const STILL_FOR: Duration = Duration::from_millis(100);
@@ -53,13 +53,16 @@ impl Share {
     }
 
     pub fn stats(&self) -> Stats {
-        let (c, s) = (&self.counters, &self.shared);
-        Stats { drawn: s.drawn.load(Relaxed), skipped: s.skipped.load(Relaxed), sent: c.sent.load(Relaxed), bytes: c.bytes.load(Relaxed), encode_us: c.encode_us.load(Relaxed), drawn_to_sent_us: c.drawn_to_sent_us.load(Relaxed) }
+        stats(&self.counters, &self.shared)
     }
 
     pub fn running(&self) -> bool {
         self.thread.as_ref().is_some_and(|t| !t.is_finished())
     }
+}
+
+fn stats(c: &Counters, s: &Shared) -> Stats {
+    Stats { drawn: s.drawn.load(Relaxed), skipped: s.skipped.load(Relaxed), sent: c.sent.load(Relaxed), bytes: c.bytes.load(Relaxed), encode_us: c.encode_us.load(Relaxed), drawn_to_sent_us: c.drawn_to_sent_us.load(Relaxed) }
 }
 
 impl Drop for Share {
@@ -89,12 +92,17 @@ struct Sender<C, O> {
     own: SenderDelay,
     pace: u32,
     pixels: u32,
+    shape: (u32, u32),
 }
 
 impl<C: Fn() -> u32, O: FnMut(Header, Vec<u8>)> Sender<C, O> {
     fn new(job: Job, counters: Arc<Counters>, clock: C, out: O) -> Self {
         let threads = std::thread::available_parallelism().map_or(1, usize::from).div_ceil(2).min(4);
-        Sender { kbps: job.kbps, own: SenderDelay::default(), pace: job.fps, pixels: job.size.0 * job.size.1, job, counters, clock, out, encoder: None, opened: Instant::now(), frame: 0, threads }
+        Sender { kbps: job.kbps, own: SenderDelay::default(), pace: job.fps, pixels: job.size.0 * job.size.1, shape: job.size, job, counters, clock, out, encoder: None, opened: Instant::now(), frame: 0, threads }
+    }
+
+    fn stats(&self) -> Stats {
+        stats(&self.counters, &self.job.shared)
     }
 
     fn run(mut self) {
@@ -106,6 +114,7 @@ impl<C: Fn() -> u32, O: FnMut(Header, Vec<u8>)> Sender<C, O> {
         let mut rate = RateControl::new(top, LEAST_BITRATE.min(top), top);
         let mut auto = AutoSize::new(self.job.size.1, top);
         let mut sent_at = Instant::now();
+        let (mut told, mut before) = (Instant::now(), self.stats());
         let (epoch, mut read, mut drawn_at, mut want, mut paused, mut failures, mut still) = (Instant::now(), Instant::now(), Instant::now(), self.kbps, false, 0, 0);
         while !self.job.control.stopped() && !shared.closing.load(Relaxed) {
             let due = Duration::from_secs(1) / self.pace.max(1);
@@ -114,6 +123,12 @@ impl<C: Fn() -> u32, O: FnMut(Header, Vec<u8>)> Sender<C, O> {
                 continue;
             }
             let drawn = shared.take(Duration::from_millis(20));
+            if told.elapsed() >= Duration::from_secs(1) {
+                let now = self.stats();
+                let (width, height) = self.shape;
+                set_figures(Figures { want, width, height, fps: self.pace, gpu: matches!(self.encoder, Some(Encoder::Gpu(_))), ..Figures::of(&before, &now, told.elapsed().as_secs_f64()) });
+                (told, before) = (Instant::now(), now);
+            }
             let control = self.job.control.clone();
             if read.elapsed() >= STATS_EVERY || control.heard() {
                 read = Instant::now();
@@ -177,6 +192,7 @@ impl<C: Fn() -> u32, O: FnMut(Header, Vec<u8>)> Sender<C, O> {
     fn one(&mut self, drawn: Option<&Drawn>, want: u32, height: u32, stamp: u32) -> Result<(), String> {
         if let Some(d) = drawn {
             self.pixels = d.picture.width * d.picture.height;
+            self.shape = (d.picture.width, d.picture.height);
             match &*d.picture.memory {
                 Memory::Dmabuf { .. } => self.on_gpu(&d.picture, want, height)?,
                 Memory::Shared(fd) => self.on_cpu(&d.picture, fd, want)?,

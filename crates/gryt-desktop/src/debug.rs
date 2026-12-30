@@ -810,6 +810,7 @@ fn handle(line: &str, shared: &Arc<Mutex<Shared>>, tx: &UnboundedSender<Request>
             let on = on_off(Some(rest), true);
             crate::prefs::set(&crate::debug_overlay::SHOW_MIC, on);
             crate::prefs::set(&crate::debug_overlay::SHOW_ADVANCED, on);
+            crate::prefs::set(&crate::debug_overlay::SHOW_BROWSER, on);
             crate::wake();
             json!({"ok": true, "mic": on}).to_string()
         }
