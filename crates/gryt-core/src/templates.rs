@@ -1,3 +1,4 @@
+use crate::trn;
 use crate::lang::{Msg, msg, tr};
 use serde::Deserialize;
 
@@ -44,8 +45,7 @@ pub fn reconcile(selected: Option<&str>, templates: &[Template]) -> Reconcile {
 pub fn usage_line(channel_count: i64) -> String {
     match channel_count {
         0 => tr("Not used by any channel yet").to_string(),
-        1 => tr("Used by 1 channel").to_string(),
-        n => format!("Used by {n} channels"),
+        n => trn!(n, "Used by {count} channel", "Used by {count} channels"),
     }
 }
 
@@ -53,9 +53,10 @@ pub fn save_warning(is_new: bool, channel_count: i64) -> Option<String> {
     if is_new || channel_count <= 0 {
         return None;
     }
-    Some(format!(
-        "Saving changes {channel_count} channel{}. Anyone who loses access to one will be removed from its voice room.",
-        if channel_count == 1 { "" } else { "s" }
+    Some(trn!(
+        channel_count,
+        "Saving changes {count} channel. Anyone who loses access to one will be removed from its voice room.",
+        "Saving changes {count} channels. Anyone who loses access to one will be removed from its voice room."
     ))
 }
 

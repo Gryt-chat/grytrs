@@ -21,8 +21,8 @@ pub const MIN_CHAT_WIDTH: i64 = 320;
 const MIN_CHAT_BESIDE_PRESET: i64 = 360;
 const SNAP_PX: i64 = 8;
 const PRESET_GAP: i64 = 64;
-// Past Preset 3 the chat would be narrower than this, so it fades behind the call rather than squeezing.
-pub const CHAT_FADES_UNDER: i64 = crate::narrow_layout::MIN_CHAT_BESIDE_CALL;
+// The chat's width once the member list has folded to faces. Preset 3 sits there, and past it the chat fades behind the call.
+pub const CHAT_FADES_UNDER: i64 = crate::narrow_layout::MIN_CHAT_BESIDE_CALL + crate::narrow_layout::MEMBER_FOLD;
 
 pub fn presets(room: i64) -> Option<(i64, i64)> {
     if room - PRESET_1 - 16 < MIN_CHAT_BESIDE_PRESET {
@@ -147,7 +147,7 @@ pub fn step(marks: &[Mark], stop: Stop, by: i64, room: i64) -> Option<Stop> {
 mod tests {
     use super::*;
 
-    const WIDE: i64 = 1200;
+    const WIDE: i64 = 1500;
 
     #[test]
     fn the_shown_width_carries_the_gutter_and_leaves_the_chat_its_floor() {
@@ -174,7 +174,7 @@ mod tests {
             marks.iter().map(|m| m.label).collect::<Vec<_>>(),
             vec!["Hidden", "Preset 1", "Preset 2", "Preset 3", "Full"]
         );
-        assert_eq!(marks.iter().map(|m| m.x).collect::<Vec<_>>(), vec![0, 448, 600, 744, WIDE]);
+        assert_eq!(marks.iter().map(|m| m.x).collect::<Vec<_>>(), vec![0, 448, 750, 884, WIDE]);
     }
 
     #[test]
@@ -197,8 +197,8 @@ mod tests {
     #[test]
     fn a_dragged_width_steps_from_the_mark_it_looks_like() {
         let marks = stop_marks(WIDE);
-        assert_eq!(step(&marks, Stop::At(700), 1, WIDE), Some(Stop::Full));
-        assert_eq!(step(&marks, Stop::At(700), -1, WIDE), Some(Stop::Preset2));
+        assert_eq!(step(&marks, Stop::At(870), 1, WIDE), Some(Stop::Full));
+        assert_eq!(step(&marks, Stop::At(870), -1, WIDE), Some(Stop::Preset2));
     }
 
     #[test]
@@ -209,13 +209,14 @@ mod tests {
 
     #[test]
     fn preset_two_is_the_middle() {
-        assert_eq!(presets(WIDE), Some((448, 600)));
+        assert_eq!(presets(WIDE), Some((448, 750)));
         assert_eq!(presets(2000), Some((448, 1000)));
     }
 
     #[test]
     fn preset_three_leaves_the_chat_whole_and_needs_room_past_preset_two() {
-        assert_eq!(preset3(WIDE), Some(744));
+        assert_eq!(preset3(WIDE), Some(884));
+        assert_eq!(preset3(1200), None);
         assert_eq!(preset3(900), None);
         assert_eq!(preset3(500), None);
     }
@@ -253,7 +254,7 @@ mod tests {
     fn a_dragged_width_goes_to_the_next_stop_up() {
         assert_eq!(next_stop(Stop::At(400), WIDE), Stop::At(448));
         assert_eq!(next_stop(Stop::At(500), WIDE), Stop::Preset2);
-        assert_eq!(next_stop(Stop::At(650), WIDE), Stop::Preset3);
+        assert_eq!(next_stop(Stop::At(800), WIDE), Stop::Preset3);
         assert_eq!(next_stop(Stop::At(900), WIDE), Stop::Full);
     }
 
@@ -262,8 +263,8 @@ mod tests {
         assert_eq!(dragged_stop(20, WIDE), Stop::Hidden);
         assert_eq!(dragged_stop(440, WIDE), Stop::At(448));
         assert_eq!(dragged_stop(620, WIDE), Stop::Preset2);
-        assert_eq!(dragged_stop(760, WIDE), Stop::Preset3);
-        assert_eq!(dragged_stop(1150, WIDE), Stop::Full);
+        assert_eq!(dragged_stop(870, WIDE), Stop::Preset3);
+        assert_eq!(dragged_stop(1300, WIDE), Stop::Full);
     }
 
     #[test]
@@ -277,8 +278,8 @@ mod tests {
     fn hidden_and_full_have_no_width_of_their_own() {
         assert_eq!(stop_width(Stop::Hidden, WIDE), None);
         assert_eq!(stop_width(Stop::Full, WIDE), None);
-        assert_eq!(stop_width(Stop::Preset2, WIDE), Some(600));
-        assert_eq!(stop_width(Stop::Preset3, WIDE), Some(744));
+        assert_eq!(stop_width(Stop::Preset2, WIDE), Some(750));
+        assert_eq!(stop_width(Stop::Preset3, WIDE), Some(884));
         assert_eq!(stop_width(Stop::Preset3, 900), Some(512));
         assert_eq!(stop_width(Stop::Preset2, 600), Some(PRESET_1));
     }

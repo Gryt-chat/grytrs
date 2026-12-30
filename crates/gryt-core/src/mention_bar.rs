@@ -1,4 +1,5 @@
-use crate::lang::{Msg, msg};
+use crate::trn;
+use crate::lang::{Msg, msg, tr};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Kind {
@@ -135,14 +136,14 @@ impl MassAsk {
     }
 
     pub fn title(&self) -> String {
-        format!("Notify up to {} people?", self.reach())
+        trn!(self.reach(), "Notify up to {count} person?", "Notify up to {count} people?")
     }
 
     pub fn description(&self) -> String {
         if self.here {
-            "@here pings everyone who's online and can read this channel. Each of them gets a notification.".into()
+            tr("@here pings everyone who's online and can read this channel. Each of them gets a notification.").into()
         } else {
-            format!("@everyone pings everyone who can read this channel, and {} of them are online right now. Each of them gets a notification.", self.online)
+            trn!(self.online, "@everyone pings everyone who can read this channel, and {count} of them is online right now. Each of them gets a notification.", "@everyone pings everyone who can read this channel, and {count} of them are online right now. Each of them gets a notification.")
         }
     }
 }

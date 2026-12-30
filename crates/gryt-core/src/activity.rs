@@ -1,3 +1,4 @@
+use crate::trf;
 use crate::lang::tr;
 use serde::Deserialize;
 
@@ -64,15 +65,15 @@ pub fn elapsed(started_at: Option<i64>, now_ms: i64) -> Option<String> {
 pub fn party_text(party: Option<&Party>) -> Option<String> {
     let party = party?;
     Some(match party.max {
-        Some(max) => format!("{} of {max}", party.size),
-        None => format!("{} in party", party.size),
+        Some(max) => trf!("{size} of {max}", size = party.size, max),
+        None => trf!("{size} in party", size = party.size),
     })
 }
 
 pub fn band_party_text(party: &Party) -> String {
     match party.max {
-        Some(max) => format!("{} of {max} in party", party.size),
-        None => format!("{} in party", party.size),
+        Some(max) => trf!("{size} of {max} in party", size = party.size, max),
+        None => trf!("{size} in party", size = party.size),
     }
 }
 

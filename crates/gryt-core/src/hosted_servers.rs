@@ -1,3 +1,4 @@
+use crate::trn;
 use crate::lang::{Msg, msg, tr};
 use crate::trf;
 use crate::invites::normalize_host;
@@ -28,16 +29,16 @@ pub const CREATE_TITLE: Msg = msg("Create a server");
 pub const CREATE_DESCRIPTION: Msg = msg("Run it yourself, or let us run it for you.");
 pub const HOST_TITLE: Msg = msg("Create your server");
 pub const HOST_DESCRIPTION: Msg = msg("It runs on this machine, and your friends connect to you.");
-pub const DOOR_JOIN: (&str, &str) = ("Join", "You have an invite");
-pub const DOOR_CREATE: (&str, &str) = ("Create", "Start your own");
+pub const DOOR_JOIN: (Msg, Msg) = (msg("Join"), msg("You have an invite"));
+pub const DOOR_CREATE: (Msg, Msg) = (msg("Create"), msg("Start your own"));
 pub const COMMUNITY_CHIP: Msg = msg("Come say hi in our community server \u{1f44b}");
-pub const ON_THIS_COMPUTER: (&str, &str) = ("On this computer", "Free. Online while this computer is on.");
-pub const GRYT_CLOUD: (&str, &str) = ("Gryt Cloud", "Coming soon. Always online.");
+pub const ON_THIS_COMPUTER: (Msg, Msg) = (msg("On this computer"), msg("Free. Online while this computer is on."));
+pub const GRYT_CLOUD: (Msg, Msg) = (msg("Gryt Cloud"), msg("Coming soon. Always online."));
 pub const CLOUD_URL: &str = "https://gryt.chat/cloud";
 pub const MANAGE_IN_SETTINGS: Msg = msg("Manage in settings");
 
 pub fn already_running(n: usize) -> String {
-    if n == 1 { tr("Already running one.").into() } else { format!("Already running {n}.") }
+    trn!(n, "Already running one.", "Already running {count}.")
 }
 
 pub const DEFAULT_NAME: Msg = msg("My Server");
@@ -76,7 +77,7 @@ pub const SIGN_IN: Msg = msg("Start at sign-in");
 pub const REMOVE_PROGRAM: Msg = msg("Remove server program");
 
 pub fn version_line(version: Option<&str>) -> String {
-    version.map_or_else(|| "Not on this computer".into(), |v| trf!("Version {v}", v))
+    version.map_or_else(|| tr("Not on this computer").into(), |v| trf!("Version {version}", version = v))
 }
 
 pub fn update_line(version: &str) -> String {
@@ -86,17 +87,16 @@ pub fn update_line(version: &str) -> String {
 pub fn waits_line(in_calls: u64) -> String {
     match in_calls {
         0 => tr("The update finishes in a moment.").into(),
-        1 => tr("The update waits for the call to end. One person drops for a moment if you update now.").into(),
-        n => format!("The update waits for the call to end. {n} people drop for a moment if you update now."),
+        n => trn!(n, "The update waits for the call to end. One person drops for a moment if you update now.", "The update waits for the call to end. {count} people drop for a moment if you update now."),
     }
 }
 
 pub fn removed(data: &str) -> String {
-    trf!("Server program removed. Your servers are still in {data}", data)
+    trf!("Server program removed. Your servers are still in {folder}", folder = data)
 }
 
 pub fn not_removed(dir: &str) -> String {
-    trf!("Couldn't remove everything in {dir}", dir)
+    trf!("Couldn't remove everything in {folder}", folder = dir)
 }
 
 pub const DISMISS: Msg = msg("Dismiss");
@@ -122,8 +122,8 @@ pub const OPEN: Msg = msg("Open");
 pub const AUTO_START: Msg = msg("Start automatically with app");
 pub const SERVER_LOGS: Msg = msg("Server logs");
 
-pub const LOG_SOURCES: [(&str, &str); 4] = [("all", "All"), ("server", "Server"), ("sfu", "SFU"), ("worker", "Worker")];
-pub const LOG_LEVELS: [(&str, &str); 4] = [("debug", "Debug"), ("info", "Info"), ("warn", "Warnings"), ("error", "Errors")];
+pub const LOG_SOURCES: [(&str, Msg); 4] = [("all", msg("All")), ("server", msg("Server")), ("sfu", msg("SFU")), ("worker", msg("Worker"))];
+pub const LOG_LEVELS: [(&str, Msg); 4] = [("debug", msg("Debug")), ("info", msg("Info")), ("warn", msg("Warnings")), ("error", msg("Errors"))];
 pub const CLEAR: Msg = msg("Clear");
 pub const LOGS_EMPTY: Msg = msg("Nothing yet. Start the server and its output shows up here.");
 pub const LOGS_FILTERED: Msg = msg("Nothing at this level from this source.");
@@ -143,8 +143,8 @@ pub fn delete_title(name: &str) -> String {
 pub const DELETE_DESCRIPTION: Msg = msg("This deletes the server and everything on it \u{2014} its messages, its members, its uploads and its identity key. There is no other copy.");
 pub const DELETE_REJOIN: Msg = msg("Anybody who joined cannot rejoin a replacement, even with the same name and port.");
 pub const ADDRESSES_TITLE: Msg = msg("Advertised addresses");
-pub const NO_EXTERNAL_ADDRESS: &str = "no external address";
-pub const ADDRESSES_AUTO: &str = ". Gryt adds usable addresses from this machine automatically.";
+pub const ADVERTISES: Msg = msg("Voice currently advertises {addresses}. Gryt adds usable addresses from this machine automatically.");
+pub const ADVERTISES_NONE: Msg = msg("Voice currently advertises no external address. Gryt adds usable addresses from this machine automatically.");
 pub const ADDRESSES_NOTE: Msg = msg("If people can chat but nobody can hear anyone, this is the first thing to check: voice connects directly to these addresses, so an address that is wrong, or a UDP port that is not forwarded, breaks audio and nothing else. It can only be tested from outside your network.");
 pub const ADDRESSES_LABEL: Msg = msg("Public IPs or hostnames");
 pub const ADDRESSES_PLACEHOLDER: &str = "203.0.113.10, voice.example.com";
@@ -153,7 +153,7 @@ pub const ADDRESSES_STOP_FIRST: Msg = msg("Stop the server before changing these
 pub const ADDRESSES_FAILED: Msg = msg("Use IPv4 addresses or fully qualified hostnames without ports. Not 0.0.0.0 or 127.0.0.1 \u{2014} those mean \"this machine\" to whoever reads them, so a client sent one looks for the server on its own computer.");
 pub const PORTS_TITLE: Msg = msg("Open these ports");
 pub const PORTS_NOTE: Msg = msg("Open these on this machine, and forward them on your router as well if anyone is joining from outside your network. The UDP one is the one people miss: it is a different protocol from the other two, and everything except voice works without it.");
-pub const PORT_FIELDS: [&str; 3] = ["TCP, the server", "TCP, voice signalling", "UDP, voice and video"];
+pub const PORT_FIELDS: [Msg; 3] = [msg("TCP, the server"), msg("TCP, voice signalling"), msg("UDP, voice and video")];
 pub const PORTS_STOP_FIRST: Msg = msg("Stop the server before changing its ports.");
 pub const PORTS_SAVED: Msg = msg("Saved. Remember to forward the new port, if you had forwarded the old one.");
 pub const PORTS_SHARED: Msg = msg("Voice signalling is shared by every server this app hosts, so changing those two changes them for all of them.");

@@ -54,7 +54,7 @@ pub fn response_error(status: u16, raw: &str) -> String {
     let data: Value = serde_json::from_str(raw).unwrap_or(Value::Null);
     ["message", "error"]
         .iter()
-        .find_map(|k| data.get(k).and_then(Value::as_str).filter(|v| !v.trim().is_empty()).map(str::to_string))
+        .find_map(|k| data.get(k).and_then(Value::as_str).filter(|v| !v.trim().is_empty()).map(crate::lang::server))
         .unwrap_or_else(|| if raw.trim().is_empty() { format!("HTTP {status}") } else { raw.trim().to_string() })
 }
 

@@ -1,18 +1,19 @@
+use crate::lang::{Msg, msg};
 use super::document::{theme_from_json, GrytTheme};
 use serde_json::Value;
 use std::sync::OnceLock;
 
-pub const COLLECTIONS: [(&str, &str); 10] = [
-    ("Gryt", "What the library ships, and the ones that show its range."),
-    ("Owl", "The six palettes the owl avatars are drawn from."),
-    ("Midnight", "For dark rooms and OLED panels."),
-    ("Winter", "Cold light, long nights."),
-    ("Spring", "New growth and wet weather."),
-    ("Summer", "Heat, water and late light."),
-    ("Autumn", "The turn, from gold to grey."),
-    ("Nature", "Places rather than seasons."),
-    ("Pastel", "Low chroma throughout. Soft in both halves."),
-    ("Brands", "Palettes people already use elsewhere, ported."),
+pub const COLLECTIONS: [(Msg, Msg); 10] = [
+    (msg("Gryt"), msg("What the library ships, and the ones that show its range.")),
+    (msg("Owl"), msg("The six palettes the owl avatars are drawn from.")),
+    (msg("Midnight"), msg("For dark rooms and OLED panels.")),
+    (msg("Winter"), msg("Cold light, long nights.")),
+    (msg("Spring"), msg("New growth and wet weather.")),
+    (msg("Summer"), msg("Heat, water and late light.")),
+    (msg("Autumn"), msg("The turn, from gold to grey.")),
+    (msg("Nature"), msg("Places rather than seasons.")),
+    (msg("Pastel"), msg("Low chroma throughout. Soft in both halves.")),
+    (msg("Brands"), msg("Palettes people already use elsewhere, ported.")),
 ];
 
 #[derive(Debug, Clone, PartialEq)]
@@ -49,6 +50,6 @@ pub fn preset(id: &str) -> Option<&'static Preset> {
     presets().iter().find(|p| p.id == id)
 }
 
-pub fn by_collection() -> Vec<(&'static str, &'static str, Vec<&'static Preset>)> {
-    COLLECTIONS.iter().map(|(c, note)| (*c, *note, presets().iter().filter(|p| p.collection == *c).collect())).collect()
+pub fn by_collection() -> Vec<(Msg, Msg, Vec<&'static Preset>)> {
+    COLLECTIONS.iter().map(|(c, note)| (*c, *note, presets().iter().filter(|p| *c == p.collection.as_str()).collect())).collect()
 }

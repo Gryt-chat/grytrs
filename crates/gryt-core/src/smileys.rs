@@ -8,17 +8,17 @@ pub const ENABLE_ALL: Msg = msg("Enable All");
 pub const DISABLE_ALL: Msg = msg("Disable All");
 pub const FOOT: Msg = msg("Click a chip to toggle that conversion on or off. Disabled smileys stay as typed text.");
 
-pub const CATEGORIES: &[(&str, &[&str])] = &[
-    ("Happy", &["slightly_smiling_face", "smile", "grin", "blush", "smirk", "laughing", "joy", "sweat_smile", "wink"]),
-    ("Love", &["kissing_heart", "heart", "broken_heart"]),
-    ("Tongue", &["stuck_out_tongue", "stuck_out_tongue_winking_eye", "stuck_out_tongue_closed_eyes"]),
-    ("Cool / Halo", &["sunglasses", "innocent"]),
-    ("Sad", &["disappointed", "pensive", "cry", "sob", "anguished", "weary"]),
-    ("Angry / Evil", &["angry", "rage", "smiling_imp", "imp"]),
-    ("Surprised", &["open_mouth", "astonished", "scream"]),
-    ("Confused / Neutral", &["confused", "neutral_face", "expressionless", "persevere", "flushed", "dizzy_face", "star_struck"]),
-    ("Sealed / Tired", &["zipper_mouth_face", "no_mouth", "sleeping", "tired_face", "skull"]),
-    ("Other", &["smiley_cat", "raised_hands", "wave"]),
+pub const CATEGORIES: &[(Msg, &[&str])] = &[
+    (msg("Happy"), &["slightly_smiling_face", "smile", "grin", "blush", "smirk", "laughing", "joy", "sweat_smile", "wink"]),
+    (msg("Love"), &["kissing_heart", "heart", "broken_heart"]),
+    (msg("Tongue"), &["stuck_out_tongue", "stuck_out_tongue_winking_eye", "stuck_out_tongue_closed_eyes"]),
+    (msg("Cool / Halo"), &["sunglasses", "innocent"]),
+    (msg("Sad"), &["disappointed", "pensive", "cry", "sob", "anguished", "weary"]),
+    (msg("Angry / Evil"), &["angry", "rage", "smiling_imp", "imp"]),
+    (msg("Surprised"), &["open_mouth", "astonished", "scream"]),
+    (msg("Confused / Neutral"), &["confused", "neutral_face", "expressionless", "persevere", "flushed", "dizzy_face", "star_struck"]),
+    (msg("Sealed / Tired"), &["zipper_mouth_face", "no_mouth", "sleeping", "tired_face", "skull"]),
+    (msg("Other"), &["smiley_cat", "raised_hands", "wave"]),
 ];
 
 pub fn entries() -> Vec<(&'static str, Vec<&'static str>)> {

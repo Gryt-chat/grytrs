@@ -1,3 +1,4 @@
+use gryt_core::lang::{Msg, msg, tr};
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::sync::Mutex;
@@ -6,9 +7,9 @@ use gpui::{div, prelude::*, px, AnyElement, Context};
 
 use crate::{select, theme as t, ui, Client};
 
-pub const OPENING: [&str; 5] = ["Grow", "Rise", "Slide out of +", "Pop", "None"];
-pub const CLOSING: [&str; 4] = ["Shrink", "Drop", "Fade, then close", "None"];
-pub const PAGE: [&str; 3] = ["Fade", "Zoom in", "None"];
+pub const OPENING: [Msg; 5] = [msg("Grow"), msg("Rise"), msg("Slide out of +"), msg("Pop"), msg("None")];
+pub const CLOSING: [Msg; 4] = [msg("Shrink"), msg("Drop"), msg("Fade, then close"), msg("None")];
+pub const PAGE: [Msg; 3] = [msg("Fade"), msg("Zoom in"), msg("None")];
 const SAVED: &str = "browserMotion";
 const EASE: (f32, f32, f32, f32) = (0.2, 0.8, 0.2, 1.0);
 const PAGE_MS: f32 = 220.0;
@@ -187,9 +188,9 @@ pub fn page(host: u32, tab: u32) -> (f32, f32) {
 
 pub fn panel(shut: fn(), cx: &mut Context<Client>) -> AnyElement {
     let m = motion();
-    let pick = |id: &'static str, label: &'static str, all: &'static [&'static str], at: usize, set: fn(&mut Motion, usize), cx: &mut Context<Client>| {
-        let options = all.iter().enumerate().map(|(i, name)| (name.to_string(), i == at, std::rc::Rc::new(move |_: &mut Client| change(|m| set(m, i))) as select::Pick)).collect();
-        div().mt_4().flex().items_center().justify_between().text_size(px(t::TEXT_SM)).child(label).child(div().w(px(170.0)).child(select::select_small(id, all[at], options, cx)))
+    let pick = |id: &'static str, label: &'static str, all: &'static [Msg], at: usize, set: fn(&mut Motion, usize), cx: &mut Context<Client>| {
+        let options = all.iter().enumerate().map(|(i, name)| (tr(*name).to_string(), i == at, std::rc::Rc::new(move |_: &mut Client| change(|m| set(m, i))) as select::Pick)).collect();
+        div().mt_4().flex().items_center().justify_between().text_size(px(t::TEXT_SM)).child(label).child(div().w(px(170.0)).child(select::select_small(id, tr(all[at]), options, cx)))
     };
     ui::popover("browser-motion")
         .w(px(320.0))
@@ -200,13 +201,13 @@ pub fn panel(shut: fn(), cx: &mut Context<Client>) -> AnyElement {
                 cx.notify();
             }
         }))
-        .child(ui::popover_title("Animations"))
+        .child(ui::popover_title(tr("Animations")))
         .when(!m.reduced, |d| {
-            d.child(pick("browser-motion-opening", "Opening a tab", &OPENING, m.opening, |m, i| m.opening = i, cx))
-                .child(pick("browser-motion-closing", "Closing a tab", &CLOSING, m.closing, |m, i| m.closing = i, cx))
-                .child(pick("browser-motion-page", "The page", &PAGE, m.page, |m, i| m.page = i, cx))
+            d.child(pick("browser-motion-opening", tr("Opening a tab"), &OPENING, m.opening, |m, i| m.opening = i, cx))
+                .child(pick("browser-motion-closing", tr("Closing a tab"), &CLOSING, m.closing, |m, i| m.closing = i, cx))
+                .child(pick("browser-motion-page", tr("The page"), &PAGE, m.page, |m, i| m.page = i, cx))
         })
-        .child(div().mt_4().flex().items_center().justify_between().text_size(px(t::TEXT_SM)).child("Reduced motion").child(ui::switch("browser-motion-reduced", m.reduced).on_click(cx.listener(|_, _, _, cx| {
+        .child(div().mt_4().flex().items_center().justify_between().text_size(px(t::TEXT_SM)).child(tr("Reduced motion")).child(ui::switch("browser-motion-reduced", m.reduced).on_click(cx.listener(|_, _, _, cx| {
             change(|m| m.reduced = !m.reduced);
             cx.notify();
         }))))

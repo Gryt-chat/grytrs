@@ -1,3 +1,4 @@
+use gryt_core::trf;
 use gryt_core::lang::tr;
 use gpui::{div, prelude::*, px, AnyElement, Context, Entity, MouseButton};
 use crate::ui::Release;
@@ -165,7 +166,7 @@ fn toolbar(
                 )
                 .child(div().whitespace_nowrap().child(tr(rg::ONLY_WHERE)))
                 .child(crate::select::select_small("grid-left", name(&left), side(true, &left), cx))
-                .child(div().whitespace_nowrap().child(rg::DIFFERS_FROM))
+                .child(div().whitespace_nowrap().child(tr(rg::DIFFERS_FROM)))
                 .child(crate::select::select_small("grid-right", name(&right), side(false, &right), cx)),
         );
     }
@@ -376,15 +377,15 @@ fn ladder(groups: &[rg::Group], roles: &[rg::GridRole], cx: &mut Context<Client>
                             .font_weight(gpui::FontWeight::BOLD)
                             .child(step.role.name.clone()),
                     )
-                    .child(muted(&format!("rank {}", step.role.rank), t::TEXT_XS))
+                    .child(muted(&trf!("rank {rank}", rank = step.role.rank), t::TEXT_XS))
                     .child(div().ml_auto().child(muted(&rg::permission_count(step.role.permissions.len()), t::TEXT_XS))),
             )
             .child(match rg::rung_line(&step) {
-                Some((before, name, after)) => div()
+                Some(line) => div()
                     .w_full()
                     .text_size(px(t::TEXT_XS))
                     .text_color(rgb(t::MUTED))
-                    .child(ui::with_bold(before, &name, after, t::TEXT))
+                    .child(ui::bold_in(line, t::TEXT))
                     .into_any_element(),
                 None => muted(tr(rg::FLOOR), t::TEXT_XS),
             });
@@ -433,7 +434,7 @@ fn ladder(groups: &[rg::Group], roles: &[rg::GridRole], cx: &mut Context<Client>
                     .w_full()
                     .text_size(px(t::TEXT_XS))
                     .text_color(rgb(t::MUTED))
-                    .child(ui::with_bold(tr(rg::TAKES_AWAY), &names.join(", "), "", t::TEXT)),
+                    .child(ui::bold_in(gryt_core::spans!(rg::TAKES_AWAY, permissions = names.join(", ")), t::TEXT)),
             );
         }
         col = col.child(rung);

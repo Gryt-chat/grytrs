@@ -153,7 +153,7 @@ pub fn why(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
                     .font_weight(gpui::FontWeight::SEMIBOLD)
                     .when(i > 0, |d| d.border_t_1().border_color(rgb(t::NEUTRAL_4)))
                     .child(tile(glyph, 36.0, 18.0, t::NEUTRAL_4, t::TEXT))
-                    .child(*text)
+                    .child(tr(*text))
             })),
         )
         .child(

@@ -17,7 +17,7 @@ fn description(i: usize) -> &'static str {
     match i {
         3 => tr(gryt_core::push_to_talk::ROW_TITLE),
         4 => tr(gryt_core::push_to_talk::MUTE_ROW_TITLE),
-        _ => gryt_core::hotkeys::ACTIONS[i].1,
+        _ => tr(gryt_core::hotkeys::ACTIONS[i].1),
     }
 }
 

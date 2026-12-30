@@ -1,3 +1,4 @@
+use crate::trn;
 use crate::lang::{Msg, msg, tr};
 use crate::trf;
 use serde_json::Value;
@@ -64,7 +65,7 @@ pub fn missing_halves<'a>(plugins: &'a [Announced], installed: &[&str]) -> Vec<&
 }
 
 pub fn title(host: &str) -> String {
-    format!("What {} runs", if host.is_empty() { "this server" } else { host })
+    if host.is_empty() { tr("What this server runs").into() } else { trf!("What {server} runs", server = host) }
 }
 
 pub const INTRO: Msg =
@@ -72,16 +73,12 @@ pub const INTRO: Msg =
 pub const NOTHING_NAMED: Msg = msg("This server has not named any plugins.");
 pub const MISSING_BODY: Msg =
     msg("Everything here works without them. You will just not see whatever they add.");
-pub const NOT_INSTALLED: Msg = msg(" \u{b7} not installed here");
+pub const NOT_INSTALLED: Msg = msg("not installed here");
 pub const ASKED_NOTHING: Msg = msg("Asked for nothing, so it only sees what the server tells it.");
 pub const NO_ADDRESS: Msg = msg("Whoever runs the server knows where this came from.");
 
 pub fn missing_heading(n: usize) -> String {
-    if n == 1 {
-        tr("One of these has a part you do not have").into()
-    } else {
-        format!("{n} of these have parts you do not have")
-    }
+    trn!(n, "One of these has a part you do not have", "{count} of these have parts you do not have")
 }
 
 pub fn link_label(missing: bool) -> &'static str {

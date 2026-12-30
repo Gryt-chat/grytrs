@@ -1,3 +1,5 @@
+use gryt_core::lang::{Msg, msg, tr};
+use gryt_core::trf;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
@@ -8,12 +10,12 @@ use crate::ui::Release;
 use crate::theme::{rgb, rgba};
 use crate::{icons, theme as t, ui, Client};
 
-const IN_FILE: &str = "Your keys are saved in a private file on this computer, not in the system keyring.";
-const LEFT_OVER: &str = "An older copy of your keys is still in a file on this computer. The keyring's copy is the one in use.";
-const UNREADABLE: &str = "Couldn't open the system keyring, so your identity can't be read.";
+const IN_FILE: Msg = msg("Your keys are saved in a private file on this computer, not in the system keyring.");
+const LEFT_OVER: Msg = msg("An older copy of your keys is still in a file on this computer. The keyring's copy is the one in use.");
+const UNREADABLE: Msg = msg("Couldn't open the system keyring, so your identity can't be read.");
 
 static KEYRING: Mutex<Option<Result<Arc<oo7::Keyring>, String>>> = Mutex::new(None);
-static TROUBLE: Mutex<Vec<(String, PathBuf, &'static str)>> = Mutex::new(Vec::new());
+static TROUBLE: Mutex<Vec<(String, PathBuf, Msg)>> = Mutex::new(Vec::new());
 
 enum Fail {
     NoKeyring(String),
@@ -48,7 +50,7 @@ fn keyring() -> Result<Arc<oo7::Keyring>, Fail> {
             keyring.unlock().await?;
             Ok(keyring)
         });
-        opened.map(Arc::new).map_err(|e| if no_keyring(&e) { format!("no keyring: {e}") } else { e.to_string() })
+        opened.map(Arc::new).map_err(|e| if no_keyring(&e) { trf!("no keyring: {why}", why = e) } else { e.to_string() })
     });
     opened.clone().map_err(|e| if e.starts_with("no keyring") { Fail::NoKeyring(e) } else { Fail::Other(e) })
 }
@@ -78,7 +80,7 @@ fn set(item: &str, value: &[u8]) -> Result<(), Fail> {
     block(keyring.create_item(&format!("GrytRS {item}"), &[("service", service.as_str()), ("account", item)], oo7::Secret::blob(value), true))?;
     match get(item)? {
         Some(back) if back == value => Ok(()),
-        _ => Err(Fail::Other("what came back isn't what was saved".into())),
+        _ => Err(Fail::Other(tr("what came back isn't what was saved").into())),
     }
 }
 
@@ -102,7 +104,7 @@ fn mark(file: &Path) -> Result<(), String> {
     std::fs::File::create(marker(file)).map(drop).map_err(|e| e.to_string())
 }
 
-fn trouble(item: &str, file: &Path, why: &str, says: &'static str) {
+fn trouble(item: &str, file: &Path, why: &str, says: Msg) {
     let entry = (item.to_string(), file.to_path_buf(), says);
     let mut all = TROUBLE.lock().expect("keyring trouble");
     if !all.contains(&entry) {
@@ -247,8 +249,8 @@ pub fn strip(cx: &mut Context<Client>) -> Option<AnyElement> {
             .border_b_1()
             .border_color(tint(0x33))
             .child(icons::icon(icons::WARNING_FILL, 14.0, t::WARNING_11))
-            .child(div().text_size(px(t::TEXT_XS)).text_color(rgb(t::WARNING_11)).child(says))
-            .child(ui::button("keyring-retry", ui::Tone::Ghost, ui::Size::XSmall).child("Try again").on_release(
+            .child(div().text_size(px(t::TEXT_XS)).text_color(rgb(t::WARNING_11)).child(tr(says)))
+            .child(ui::button("keyring-retry", ui::Tone::Ghost, ui::Size::XSmall).child(tr("Try again")).on_release(
                 cx.listener(|_, _, _, cx| {
                     std::thread::spawn(retry);
                     cx.notify();

@@ -1,5 +1,4 @@
 use crate::lang::tr;
-use crate::trf;
 use curve25519_dalek::edwards::EdwardsPoint;
 use curve25519_dalek::montgomery::MontgomeryPoint;
 use curve25519_dalek::scalar::Scalar;
@@ -28,7 +27,7 @@ const P_MINUS_ONE: [u8; 32] = {
 fn prefixed(out: &mut Vec<u8>, value: &str, width: usize, what: &str) -> Result<(), String> {
     let len = value.len();
     if len == 0 || len >= 1 << (8 * width) {
-        return Err(trf!("A binding's {what} is empty or too long.", what));
+        return Err(format!("A binding's {what} is empty or too long."));
     }
     out.extend_from_slice(&(len as u16).to_be_bytes()[2 - width..]);
     out.extend_from_slice(value.as_bytes());
