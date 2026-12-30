@@ -1065,6 +1065,19 @@ pub(crate) fn moving_face(view: &Shared, row: &crate::Row, still: Option<std::sy
     )
 }
 
+thread_local!(static TALK: std::cell::RefCell<std::collections::HashMap<String, gryt_core::speaking::Talk>> = std::cell::RefCell::new(std::collections::HashMap::new()));
+
+pub(crate) fn speaking(id: &str, level: f32) -> bool {
+    TALK.with_borrow_mut(|all| {
+        let talk = all.entry(id.to_string()).or_default();
+        let on = talk.step(level, crate::now_ms());
+        if let Some(end) = talk.ends_at() {
+            crate::ANIMATE_UNTIL.fetch_max(end + 16, std::sync::atomic::Ordering::Relaxed);
+        }
+        on
+    })
+}
+
 thread_local!(static SPOKE: std::cell::RefCell<std::collections::HashMap<String, i64>> = std::cell::RefCell::new(std::collections::HashMap::new()));
 
 // Keeps playing a moment past the last word, so a face doesn't restart at every pause.
