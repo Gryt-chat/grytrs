@@ -1911,6 +1911,7 @@ impl Client {
                     "card dark" => self.card_edit.stage = Some(false),
                     "mode system" | "mode light" | "mode dark" => appearance::set_mode(&rest.trim()[5..]),
                     "language add" => language_add::open(),
+                    "language open" => select::open("language"),
                     other if other.starts_with("language remove ") => language::remove(&other[16..]),
                     other if other.starts_with("language ") => language::set(&other[9..]),
                     "theme gryt" => theme_library::use_theme(None),
@@ -13731,7 +13732,7 @@ impl Render for Client {
                 "profile_discard" => profile::discard_confirm(self, cx),
                 "theme_library_delete_dialog" => pop("theme_library_delete_dialog", &view, |_view| theme_library::delete_dialog(cx)),
                 "language_add_dialog" => {
-                language_add::clear_search(self, window, cx);
+                language_add::ready(self, window, cx);
                 pop("language_add_dialog", &view, |_view| language_add::dialog(self, cx))
             },
                 "theme_import_dialog" => pop("theme_import_dialog", &view, |_view| theme_import::dialog(self, cx)),
@@ -15558,7 +15559,11 @@ fn main() {
                     f.height = Some(24.0);
                     f
                 });
-                let language_search = cx.new(|cx| composer::Composer::settings_search(cx, target.clone(), language_add::SEARCH.english()));
+                let language_search = cx.new(|cx| {
+                    let mut f = composer::Composer::settings_search(cx, target.clone(), language_add::SEARCH.english());
+                    f.on_enter = Some(std::rc::Rc::new(|typed: &str| language_add::pick_first(typed)));
+                    f
+                });
                 let settings_search = cx.new(|cx| {
                     let mut f = composer::Composer::settings_search(cx, target.clone(), gryt_core::user_settings::SEARCH_PLACEHOLDER.english());
                     let post = debug_tx.clone();
