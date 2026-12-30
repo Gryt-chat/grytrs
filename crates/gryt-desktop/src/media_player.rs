@@ -224,7 +224,7 @@ fn looping_with(url: &str, poster: Option<std::sync::Arc<gpui::Image>>, mask: Op
             Some((aspect, fade)) => masked(raw.0, raw.1, &raw.2, aspect, fade),
             None => (raw.0, raw.1, raw.2.clone()),
         };
-        let image = std::sync::Arc::new(gpui::RenderImage::new(vec![image::Frame::new(image::RgbaImage::from_raw(w, h, bgra)?)]));
+        let image = std::sync::Arc::new(gpui::RenderImage::new(vec![image::Frame::new(image::RgbaImage::from_raw(w, h, bgra)?)]).halved_when_drawn());
         if m.cuts.len() >= 4 {
             RETIRED.with_borrow_mut(|r| r.push(m.cuts.remove(0).1));
         }
@@ -292,7 +292,7 @@ fn look(id: &str) -> Seen {
                 m.seen = FRAME.load(Ordering::Relaxed);
                 if let Some(pixels) = m.player.as_ref().and_then(Player::frame_bgra)
                     .and_then(|(w, h, bytes)| image::RgbaImage::from_raw(w, h, bytes)) {
-                    let image = std::sync::Arc::new(gpui::RenderImage::new(vec![image::Frame::new(pixels)]));
+                    let image = std::sync::Arc::new(gpui::RenderImage::new(vec![image::Frame::new(pixels)]).halved_when_drawn());
                     RETIRED.with_borrow_mut(|r| r.extend(m.still.replace(image)));
                 }
                 m.still.clone()
