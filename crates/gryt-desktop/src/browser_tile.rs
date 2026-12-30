@@ -1,4 +1,3 @@
-use gryt_core::lang::tr;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 
@@ -89,7 +88,7 @@ fn apply(c: &mut Client, b: &ChannelBrowser) {
 pub fn mute_button(id: &'static str, b: &ChannelBrowser, cx: &mut Context<Client>) -> Option<AnyElement> {
     audio(b)?;
     let (muted, b) = (level().muted, b.clone());
-    let label = if muted { tr("Unmute the browser") } else { tr("Mute the browser") };
+    let label = if muted { "Unmute the browser" } else { "Mute the browser" };
     Some(
         sb::round_button(id, if muted { icons::SPEAKER_SLASH_FILL } else { icons::SPEAKER_HIGH_FILL }, label)
             .stop_press()
@@ -134,7 +133,7 @@ pub fn tile(b: &ChannelBrowser, w: f32, h: f32, radius: f32, cx: &mut Context<Cl
         .stop_press()
         .children(volume("browser-tile", b, cx).map(|v| div().flex().w(px(138.0)).pl(px(8.0)).child(v)))
         .children(mute_button("browser-tile-mute", b, cx))
-        .child(sb::round_button("browser-tile-leave", icons::X_BOLD, tr("Leave the browser")).stop_press().on_release(cx.listener(move |_, _, _, cx| {
+        .child(sb::round_button("browser-tile-leave", icons::X_BOLD, "Leave the browser").stop_press().on_release(cx.listener(move |_, _, _, cx| {
             cx.stop_propagation();
             sb::leave(&leave);
             cx.notify();
@@ -185,7 +184,7 @@ fn row_sound(b: &ChannelBrowser, muted: bool, cx: &mut Context<Client>) -> AnyEl
         return glyph.into_any_element();
     }
     let b = b.clone();
-    let label = if muted { tr("Unmute the browser") } else { tr("Mute the browser") };
+    let label = if muted { "Unmute the browser" } else { "Mute the browser" };
     div()
         .id("browser-row-sound")
         .role(gpui::Role::Button)
@@ -229,7 +228,7 @@ fn row_menu(view: &Shared, b: &ChannelBrowser, channel: &str, inside: bool, cx: 
     let (channel, open) = (channel.to_string(), b.clone());
     if inside {
         let go = channel.clone();
-        rows.push(menu_item("browser-row-show", icons::GLOBE_BOLD, tr("Show the browser").into(), t::TEXT, move |this, _, _| {
+        rows.push(menu_item("browser-row-show", icons::GLOBE_BOLD, "Show the browser".into(), t::TEXT, move |this, _, _| {
             shut();
             this.open_channel(&go);
             show(&mut this.shared.lock().expect("ui state"));
@@ -238,19 +237,19 @@ fn row_menu(view: &Shared, b: &ChannelBrowser, channel: &str, inside: bool, cx: 
             rows.push(div().flex().items_center().gap_1().h(px(40.0)).pr(px(8.0)).children(mute_button("browser-row-mute", b, cx)).child(v).into_any_element());
         }
         rows.push(menu_rule());
-        rows.push(menu_item("browser-row-leave", icons::DOOR_OPEN_BOLD, tr("Leave the browser").into(), t::TEXT, move |this, _, _| {
+        rows.push(menu_item("browser-row-leave", icons::DOOR_OPEN_BOLD, "Leave the browser".into(), t::TEXT, move |this, _, _| {
             shut();
             minimise(&mut this.shared.lock().expect("ui state"));
             sb::leave(&open);
         }, cx));
     } else {
-        rows.push(menu_item("browser-row-join", icons::GLOBE_BOLD, tr("Join the browser").into(), t::TEXT, move |_, _, _| {
+        rows.push(menu_item("browser-row-join", icons::GLOBE_BOLD, "Join the browser".into(), t::TEXT, move |_, _, _| {
             shut();
             sb::join(&open);
         }, cx));
     }
     if sb::may_close(b, &view.me) {
-        rows.push(menu_item("browser-row-close", icons::X_BOLD, tr("Close it for everyone").into(), t::DANGER_11, move |_, _, _| {
+        rows.push(menu_item("browser-row-close", icons::X_BOLD, "Close it for everyone".into(), t::DANGER_11, move |_, _, _| {
             *ROW_MENU.lock().unwrap() = Some((at, true));
         }, cx));
     }
@@ -271,7 +270,7 @@ pub fn row(view: &Shared, channel: &str, cx: &mut Context<Client>) -> Option<Any
     let page = inside.then(|| sb::page_in(&b));
     let muted = inside && level().muted;
     let playing = page.as_ref().is_some_and(|p| p.playing);
-    let (icon, title) = page.map_or((0, tr("Shared browser").to_string()), |p| (p.icon, p.title));
+    let (icon, title) = page.map_or((0, "Shared browser".to_string()), |p| (p.icon, p.title));
     let channel = channel.to_string();
     let in_call = view.in_voice.as_deref() == Some(channel.as_str());
     let menu = row_menu(view, &b, &channel, inside, cx);
