@@ -608,6 +608,27 @@ mod tests {
         assert!(none(&|v| v["withdrawn"] = json!([sha256(&webp(1))])));
     }
 
+    #[tokio::test]
+    async fn a_language_is_listed_when_its_sound_and_kept_when_its_the_right_file() {
+        let po = b"msgid \"Search\"\nmsgstr \"Suchen\"\n".to_vec();
+        let entry = |code: &str, name: &str, at: &str| json!({ "code": code, "name": name, "sha256": sha256(&po), "size": po.len(), "at": at });
+        let good = format!("lang-1/{}.po", sha256(&po));
+        let listed = |l: Value| opened(|v| v["languages"] = json!([l])).unwrap().languages;
+        assert!(opened(|_| ()).unwrap().languages.is_empty());
+        for bad in [entry("../x", "Deutsch", &good), entry("de", "", &good), entry("de", "Deutsch", "https://elsewhere.example/a.po"), entry("de", "Deutsch", "lang-1/other.po")] {
+            assert!(listed(bad).is_empty());
+        }
+        assert!(opened(|v| (v["languages"], v["withdrawn"]) = (json!([entry("de", "Deutsch", &good)]), json!([sha256(&po)]))).unwrap().languages.is_empty());
+        let german = listed(entry("de", "Deutsch", &good)).remove(0);
+        let dir = dir("language");
+        let (at, _) = serve(|_| ("200 OK".into(), b"msgid \"Search\"\nmsgstr \"Finden\"\n".to_vec())).await;
+        assert!(german.fetch_from(&format!("http://{at}"), &dir).await.is_err() && !dir.join("de.po").exists());
+        let (at, asked) = serve({ let po = po.clone(); move |_| ("200 OK".into(), po.clone()) }).await;
+        german.fetch_from(&format!("http://{at}"), &dir).await.unwrap();
+        assert_eq!((std::fs::read(dir.join("de.po")).unwrap(), asked.lock().unwrap()[0].as_str()), (po, format!("/{good}").as_str()));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     #[test]
     fn only_the_exact_picture_is_accepted() {
         let (good, f) = (webp(1), file(&webp(1)));
