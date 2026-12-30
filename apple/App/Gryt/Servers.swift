@@ -1091,6 +1091,8 @@ final class Shell {
     var language: String { didSet { UserDefaults.standard.set(language, forKey: "gryt.language"); speak() } }
     private(set) var languageOffers: [LanguageOffer] = []
     var addingLanguage = false
+    // The first launch only, while the phone's own language is on its way.
+    var awaitingLanguage = false
     private(set) var languageCame = 0
     let micCheck = MicCheck()
     var messageLayout: String { didSet { UserDefaults.standard.set(messageLayout, forKey: "gryt.messageLayout") } }
@@ -1289,6 +1291,7 @@ final class Shell {
         case nil: break
         }
         speak()
+        awaitingLanguage = !welcomeSeen && Lang.settling
         NotificationCenter.default.addObserver(forName: NSLocale.currentLocaleDidChangeNotification, object: nil, queue: .main) { [weak self] _ in MainActor.assumeIsolated { self?.speak() } }
         if activeHost == nil || !servers.contains(where: { $0.host == activeHost }) { activeHost = servers.first?.host }
         servers.forEach { connect($0) }
@@ -1312,6 +1315,7 @@ final class Shell {
         #endif
         if changed { languageCame += 1 }
         languageOffers = Lang.offers
+        if !Lang.settling { awaitingLanguage = false }
     }
 
     // The one in use goes back to English, even when the phone's own language would pick it again.
@@ -1333,6 +1337,8 @@ final class Shell {
         try? session.send(.notifyPrefs)
         askInbox()
         try? session.send(.themeStore(dir: AppGroup.themes.path, previews: Bundle.main.path(forResource: "thumbs", ofType: nil)))
+        // It may have come before there was anybody to tell.
+        if awaitingLanguage { speak() }
         try? session.send(.theme(id: themeId))
         try? session.send(.themePresets)
     }
@@ -1340,7 +1346,9 @@ final class Shell {
     private func applyYou(_ event: Event) {
         switch event {
         case .language: speak()
-        case let .languages(offers): languageOffers = offers
+        case let .languages(offers, settling):
+            languageOffers = offers
+            if !settling { awaitingLanguage = false }
         case let .profile(name): named(name)
         case let .reportForm(form): reportForm = form
         case let .reportSent(error): reportResult = ReportResult(error: error)
