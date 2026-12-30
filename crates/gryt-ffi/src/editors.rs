@@ -14,6 +14,13 @@ use crate::settings_form::{choose, colour, note, range, section, segment, typed}
 const GONE: &str = "That channel isn\u{2019}t there any more.";
 const NOT_YOURS: &str = "You need Manage channels for that.";
 const ICONS: usize = 60;
+// Shown before anything is searched for; the whole library starts with nine aeroplanes.
+const SUGGESTED: [&str; 47] = [
+    "chat-teardrop-text", "speaker-high", "game-controller", "hammer", "megaphone", "music-notes", "camera", "bug", "code", "book-open", "coffee", "fire",
+    "flag", "heart", "lightbulb", "moon", "star", "wrench", "trophy", "paw-print", "plant", "rocket", "film-slate", "globe",
+    "gift", "headphones", "question", "calendar", "chart-bar", "chats-teardrop", "newspaper", "palette", "pizza", "robot", "sword", "puzzle-piece",
+    "tree", "airplane", "bicycle", "cat", "dog", "bird", "ghost", "crown", "lock", "microphone", "tent",
+];
 const NO_PATTERN: &str = "none";
 const TAG_EMOJI: [&str; 5] = ["\u{1f527}", "\u{1f4f7}", "\u{1f41b}", "\u{1f4a1}", "\u{2764}\u{fe0f}"];
 
@@ -130,10 +137,12 @@ fn icons(l: &Look, c: &ChannelRow) -> Value {
         words
     };
     let tile = |value: &str, name: &str, label: String| json!({ "value": value, "label": label, "glyph": card_icons::path(name) });
-    let default = l.search.trim().is_empty().then(|| tile("", kind(c).icon(), "Default".into()));
-    let found: Vec<Value> = default.into_iter().chain(card_icons::search(&l.search, ICONS).into_iter().map(|n| tile(n, n, label(n)))).collect();
-    let mut grid = if found.is_empty() { note("No icon matches that.") } else { tiles("icon", "Icon", l.icon.unwrap_or_default(), 6, found) };
-    grid["plain"] = json!(true);
+    let looking = !l.search.trim().is_empty();
+    let own = l.icon.filter(|i| !SUGGESTED.contains(i));
+    let names: Vec<&str> = if looking { card_icons::search(&l.search, ICONS) } else { own.into_iter().chain(SUGGESTED).collect() };
+    let default = (!looking).then(|| tile("", kind(c).icon(), "Default".into()));
+    let found: Vec<Value> = default.into_iter().chain(names.into_iter().map(|n| tile(n, n, label(n)))).collect();
+    let grid = if found.is_empty() { note("No icon matches that.") } else { tiles("icon", "Icon", l.icon.unwrap_or_default(), 6, found) };
     section("Icon", vec![live(typed("text", "search", "", &l.search, "Search icons, like robot or megaphone"), 40), grid])
 }
 
@@ -400,6 +409,11 @@ mod tests {
         let page = with_media(&st, &mut d, "c1", "f1", false).unwrap();
         assert!(page.send.is_some() && part(&page.page, "shade").is_some() && part(&page.page, "pattern").is_none());
         assert!(act_on(&st, &mut d, "look:other", "icon", "robot").is_err());
+    }
+
+    #[test]
+    fn every_suggested_icon_is_in_the_library() {
+        assert_eq!(SUGGESTED.iter().filter(|n| card_icons::known(n).is_none()).count(), 0);
     }
 
     #[test]

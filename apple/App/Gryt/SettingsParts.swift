@@ -71,8 +71,7 @@ struct SettingsTiles: View {
     }
 
     private func box(on: Bool, @ViewBuilder _ inside: () -> some View) -> some View {
-        inside().frame(maxWidth: .infinity).aspectRatio(1, contentMode: .fit)
-            .background(on ? Theme.accent : Theme.surfaceRaised, in: RoundedRectangle(cornerRadius: Theme.radiusMd))
+        RoundedRectangle(cornerRadius: Theme.radiusMd).fill(on ? Theme.accent : Theme.surfaceRaised).aspectRatio(1, contentMode: .fit).overlay { inside() }
     }
 
     private func tile(_ o: SettingsForm.Option) -> some View {
