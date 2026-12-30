@@ -43,6 +43,8 @@ pub fn set(upload: &Upload, commands: &UnboundedSender<Command>, events: &Events
         let _ = std::fs::remove_file(&path);
         match done {
             Ok(()) => {
+                // A designed owl is shown before a picture, so it has to go.
+                let _ = commands.send(Command::AvatarWorn(None));
                 let _ = commands.send(Command::AvatarUpdated);
                 push(&events, json!({ "type": "picture_saved" }));
             }
@@ -62,7 +64,7 @@ pub fn fetch(events: &Events, command: &Value) -> Option<Value> {
         });
         return None;
     }
-    if let Some(url) = command["url"].as_str().filter(|u| u.starts_with("gryt-owl:") || u.starts_with("gryt-scene:")) {
+    if let Some(url) = command["url"].as_str().filter(|u| ["gryt-owl:", "gryt-scene:", crate::editors::SWATCH_URL].iter().any(|s| u.starts_with(s))) {
         let (url, events) = (url.to_string(), events.clone());
         std::thread::spawn(move || {
             let out = crate::art::owl_png(&url).map_or_else(|| json!({ "type": "image", "url": url, "error": "no such owl" }), |data| json!({ "type": "image", "url": url, "data": data }));

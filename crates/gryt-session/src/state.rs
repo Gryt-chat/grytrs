@@ -334,7 +334,7 @@ pub struct PageEdit {
     pub others: std::collections::BTreeMap<String, String>,
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Default)]
 pub struct MemberRow {
     pub id: String,
     pub name: String,

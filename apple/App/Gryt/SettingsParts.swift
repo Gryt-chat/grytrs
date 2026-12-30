@@ -49,6 +49,28 @@ struct SettingsChips: View {
     }
 }
 
+// The names of what's further down, to go straight there.
+struct SettingsJump: View {
+    let titles: [String]
+    let go: (String) -> Void
+
+    var body: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 6) {
+                // Not the title alone: that's the id of what it scrolls to.
+                ForEach(titles.map { (id: "go-\($0)", title: $0) }, id: \.id) { _, title in
+                    Button { go(title) } label: {
+                        Text(title).font(Theme.font(14, 600)).foregroundStyle(Theme.muted).padding(.horizontal, 16).frame(minHeight: 40).background(Theme.surface, in: Capsule())
+                    }
+                    .buttonStyle(PressScale())
+                }
+            }
+            .padding(.horizontal, 16)
+        }
+        .padding(.top, 12)
+    }
+}
+
 struct SettingsTiles: View {
     let connection: ServerConnection
     let part: SettingsForm.Part
@@ -83,7 +105,7 @@ struct SettingsTiles: View {
                 box(on: on) { EmojiGlyph(src: emoji, size: 22, picture: connection.emojiPicture(emoji)) }
             } else {
                 VStack(spacing: 4) {
-                    SettingsArt(png: o.png, picture: o.picture)
+                    SettingsArt(png: o.png, picture: o.picture, square: part.columns != 3)
                         .clipShape(RoundedRectangle(cornerRadius: Theme.radiusMd))
                         .overlay { if on { RoundedRectangle(cornerRadius: Theme.radiusMd + 3).strokeBorder(Theme.accent, lineWidth: 2).padding(-4) } }
                         .overlay(alignment: .topTrailing) { if on { Tick().offset(x: 6, y: -6) } }
@@ -96,9 +118,10 @@ struct SettingsTiles: View {
     }
 }
 
-private struct SettingsArt: View {
+struct SettingsArt: View {
     let png: String?
     let picture: String?
+    var square = false
     @State private var drawn: UIImage?
 
     var body: some View {
@@ -109,8 +132,16 @@ private struct SettingsArt: View {
                 ServerImage(url: url) { $0.resizable().scaledToFill() } waiting: { _ in Theme.surfaceRaised }
             }
         }
-        .aspectRatio(png == nil ? 1 : 110 / 68, contentMode: .fit)
+        .aspectRatio(square ? 1 : 110 / 68, contentMode: .fit)
         .task(id: png) { drawn = png.flatMap { Data(base64Encoded: $0) }.flatMap(UIImage.init(data:)) }
+    }
+}
+
+private struct SettingsPicture: View {
+    let url: String?
+
+    var body: some View {
+        if let url = url.flatMap(URL.init(string:)) { ServerImage(url: url) { $0.resizable().scaledToFill() } waiting: { _ in Theme.surfaceRaised } }
     }
 }
 
@@ -163,6 +194,31 @@ struct SettingsRange: View {
     }
 }
 
+// Folded, with how much of it is on, so a long page can be looked over first.
+struct SettingsGroup: View {
+    let part: SettingsForm.Part
+    let row: (SettingsForm.Part) -> AnyView
+    @State private var open = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Button { withAnimation(.easeOut(duration: 0.2)) { open.toggle() } } label: {
+                HStack {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(part.label ?? "").font(Theme.font(15, 600)).foregroundStyle(Theme.text)
+                        Text(part.text ?? "").font(Theme.font(12)).foregroundStyle(Theme.muted)
+                    }
+                    Spacer(minLength: 0)
+                    IconView(.caretRightBold, size: 14, color: Theme.muted).rotationEffect(.degrees(open ? 90 : 0))
+                }
+                .frame(minHeight: 44).contentShape(Rectangle())
+            }
+            .buttonStyle(RowPress()).accessibilityValue(open ? "Open" : "Closed")
+            if open { ForEach(part.parts ?? [], id: \.key) { row($0) } }
+        }
+    }
+}
+
 struct SettingsLink: View {
     let part: SettingsForm.Part
     let act: () -> Void
@@ -171,7 +227,7 @@ struct SettingsLink: View {
         Button(action: act) {
             HStack(spacing: 12) {
                 if let emoji = part.emoji { EmojiGlyph(src: emoji, size: 20) }
-                if let picture = part.picture { SettingsArt(png: nil, picture: picture).frame(width: 40, height: 40).clipShape(RoundedRectangle(cornerRadius: 10)) }
+                if part.picture != nil || part.png != nil { SettingsArt(png: part.png, picture: part.picture, square: true).frame(width: 40, height: 40).clipShape(RoundedRectangle(cornerRadius: 10)) }
                 VStack(alignment: .leading, spacing: 2) {
                     Text(part.label ?? "").font(Theme.font(15, 600)).foregroundStyle(Theme.text).lineLimit(1)
                     if let text = part.text { Text(text).font(Theme.font(12)).foregroundStyle(Theme.muted) }
@@ -210,6 +266,23 @@ struct SettingsPreview: View {
                 }
                 .modifier(AskPoster(channel: channel, server: server, connection: connection))
             }
+        case "server":
+            if let server = shell.server {
+                HStack(spacing: 12) {
+                    ServerIcon(server: server, size: 48)
+                    Text(server.name).font(Theme.font(20, 700)).lineLimit(1)
+                    Spacer(minLength: 0)
+                }
+                .foregroundStyle(Color(hexed: server.look?.ink) ?? (server.look?.banner == nil ? Theme.text : .white))
+                .padding(14).frame(height: 130, alignment: .bottom)
+                .background { ServerBanner(look: server.look) }.background(Theme.surface)
+                .clipShape(RoundedRectangle(cornerRadius: Theme.radiusLg))
+            }
+        case "card":
+            if let me = connection.members.first(where: { $0.id == preview.id }) { CardPreview(connection: connection, member: me, turn: preview.text ?? "") }
+        case "owl": SettingsArt(png: preview.png, picture: nil, square: true).frame(width: 180, height: 180).clipShape(Circle()).frame(maxWidth: .infinity)
+        case "wide": Color.clear.aspectRatio(16 / 9, contentMode: .fit).overlay { SettingsPicture(url: preview.picture) }.clipShape(RoundedRectangle(cornerRadius: Theme.radiusLg))
+        case "picture": SettingsArt(png: preview.png, picture: preview.picture, square: true).frame(width: 88, height: 88).clipShape(RoundedRectangle(cornerRadius: Theme.radiusLg))
         default: EmptyView()
         }
     }
@@ -219,5 +292,22 @@ struct SettingsPreview: View {
         guard let at = connection.channels.firstIndex(where: { $0.id == preview.id }) else { return [] }
         let from = max(0, min(at - 1, connection.channels.count - 3))
         return Array(connection.channels[from ..< min(from + 3, connection.channels.count)])
+    }
+}
+
+// Smaller than life, so there's room for what changes it.
+private struct CardPreview: View {
+    static let scale: CGFloat = 0.74
+    let connection: ServerConnection
+    let member: Member
+    let turn: String
+    @State private var height: CGFloat = 0
+
+    var body: some View {
+        MemberCard(member: member, connection: connection, width: 330, draft: turn)
+            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 }
+            .scaleEffect(Self.scale, anchor: .top)
+            .frame(height: height * Self.scale, alignment: .top)
+            .frame(maxWidth: .infinity)
     }
 }

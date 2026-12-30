@@ -74,8 +74,7 @@ data class InviteDraft(
 }
 
 enum class AdminPage(val tab: String, val icon: Icon, val hint: String) {
-    Emoji("emoji", Icon.FileFill, "Upload, rename and check the processing queue"),
-    Roles("roles", Icon.FileTextFill, "Role definitions and permission templates"),
+    Templates("roles", Icon.FileTextFill, "Sets of permissions that channels share"),
     Storage("hosting", Icon.FileFill, "Server storage usage by category and channel"),
     Invites("invites", Icon.LinkFill, "Codes that let people in"),
     Bans("moderation", Icon.FlagFill, "Who is banned, and unbanning"),
@@ -91,7 +90,7 @@ fun inviteListOf(e: JSONObject) = InviteList(
     e.getJSONArray("roles").objects().map { RoleName(it.getString("id"), it.getString("name")) },
 )
 
-fun pagesFor(tabs: List<SettingsTab>) = tabs.filter { it.value != "moderation" || "bans" in it.pages }.mapNotNull { tab -> AdminPage.entries.firstOrNull { it.tab == tab.value }?.let { (if (it == AdminPage.Bans) "Bans" else tab.label) to it } }
+fun pagesFor(tabs: List<SettingsTab>) = tabs.filter { it.value != "moderation" || "bans" in it.pages }.mapNotNull { tab -> AdminPage.entries.firstOrNull { it.tab == tab.value }?.let { (if (it == AdminPage.Bans) "Bans" else if (it == AdminPage.Templates) "Permission templates" else tab.label) to it } }
 
 @Composable
 fun ServerSettingsScreen(shell: Shell, server: JoinedServer, connection: ServerConnection) {
@@ -106,8 +105,7 @@ fun ServerSettingsScreen(shell: Shell, server: JoinedServer, connection: ServerC
 @Composable
 private fun AdminPageScreen(shell: Shell, connection: ServerConnection, page: AdminPage) {
     when (page) {
-        AdminPage.Emoji -> EmojiAdmin(shell, connection)
-        AdminPage.Roles -> DefinitionsScreen(shell, connection)
+        AdminPage.Templates -> TemplatesScreen(shell, connection)
         AdminPage.Storage -> StorageScreen(shell, connection)
         AdminPage.Invites -> InvitesScreen(shell, connection)
         AdminPage.Bans -> BansScreen(shell, connection)
@@ -115,10 +113,9 @@ private fun AdminPageScreen(shell: Shell, connection: ServerConnection, page: Ad
 }
 
 @Composable
-fun AdminPageFrame(title: String, back: () -> Unit, trailing: (@Composable () -> Unit)? = null, pinned: @Composable () -> Unit = {}, content: @Composable ColumnScope.() -> Unit) {
+fun AdminPageFrame(title: String, back: () -> Unit, trailing: (@Composable () -> Unit)? = null, content: @Composable ColumnScope.() -> Unit) {
     Column(Modifier.fillMaxSize().background(colors.bg).clickable(remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, null) {}.imePadding()) {
         YouHeader(title, trailing, back)
-        pinned()
         Column(Modifier.verticalScroll(rememberScrollState()).padding(space(4)), verticalArrangement = Arrangement.spacedBy(space(4))) {
             content()
             Spacer(Modifier.height(space(10)))
@@ -145,7 +142,7 @@ private fun Overview(shell: Shell, server: JoinedServer, connection: ServerConne
         connection.overview?.messageCount?.let { Stat("Messages", "%,d".format(it)) }
         Stat("Online", "${connection.members.count { it.presence != "offline" }}")
     }
-    val pages = pagesFor(connection.rights).filter { (it.second != AdminPage.Roles || connection.canManageRoles) && (it.second != AdminPage.Emoji || connection.canManageEmoji) }
+    val pages = pagesFor(connection.rights).filter { it.second != AdminPage.Templates || connection.canManageRoles }
     val forms = connection.overview?.pages.orEmpty() + connection.settingsForms.filter { it.getString("value") != "storage" }
     if (pages.isEmpty() && forms.isEmpty()) Txt("Your role does not include any of the permissions these settings need.", c.muted, 14.sp)
     forms.forEach { f ->
@@ -207,11 +204,11 @@ fun AdminCard(content: @Composable ColumnScope.() -> Unit) {
 }
 
 @Composable
-fun AdminField(label: String, value: String, placeholder: String = "", number: Boolean = false, lines: Boolean = false, done: (() -> Unit)? = null, onChange: (String) -> Unit) {
+fun AdminField(label: String, value: String, placeholder: String = "", number: Boolean = false, lines: Boolean = false, count: String = "", done: (() -> Unit)? = null, onChange: (String) -> Unit) {
     val c = colors
     val shape = RoundedCornerShape(Radius.md)
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        if (label.isNotEmpty()) Txt(label, c.text, 13.sp, weight = FontWeight.W600)
+        if (label.isNotEmpty()) SettingsLabel(label, count)
         BasicTextField(
             value,
             onChange,
@@ -376,181 +373,65 @@ private fun StorageScreen(shell: Shell, connection: ServerConnection) {
     }
 }
 
-private data class DefinitionDraft(val template: Boolean, val source: JSONObject)
-
 @Composable
-private fun DefinitionsScreen(shell: Shell, connection: ServerConnection) {
-    var draft by remember(connection) { mutableStateOf<DefinitionDraft?>(null) }
+private fun TemplatesScreen(shell: Shell, connection: ServerConnection) {
+    var draft by remember(connection) { mutableStateOf<JSONObject?>(null) }
     var refresh by remember(connection) { mutableStateOf(0) }
-    AdminPageFrame("Roles and templates", { shell.settingsPage = null }) {
-        if (!connection.canManageRoles) {
-            Hint("Manage roles permission required.")
-            return@AdminPageFrame
-        }
+    val roles = connection.roleDefinitions
+    val templates = connection.templateDefinitions
+    AdminPageFrame("Permission templates", { shell.settingsPage = null }, { GrytButton("New template", size = ButtonSize.Small) { draft = JSONObject().put("id", "__new__") } }) {
         LaunchedEffect(connection, refresh) {
             if (refresh > 0) kotlinx.coroutines.delay(450)
             connection.ask(JSONObject().put("type", "definitions"))
         }
-        val roles = connection.roleDefinitions
-        val templates = connection.templateDefinitions
-        GrytButton("Refresh", Tone.Neutral) { refresh++ }
-        for ((isTemplate, data) in listOf(false to roles, true to templates)) {
-            val key = if (isTemplate) "templates" else "roles"
-            Hint(if (isTemplate) "Permission templates" else "Roles")
-            if (data == null || roles == null) {
-                Hint("Loading…")
-                continue
-            }
-            GrytButton(if (isTemplate) "New template" else "New role") {
-                draft = DefinitionDraft(isTemplate, JSONObject().put("id", "__new__"))
-            }
-            for (item in data.getJSONArray(key).objects()) {
-                val label = item.text("name") ?: item.getString("id")
-                if (item.optBoolean("editable")) {
-                    val detail = if (isTemplate) "Channels using this template: " + item.optInt("channels") else "Rank " + item.optInt("rank")
-                    AdminRow(Icon.FileTextFill, label, detail) { draft = DefinitionDraft(isTemplate, item) }
-                } else Hint("$label (read only)")
-            }
+        if (templates == null || roles == null) Hint("Loading…")
+        templates?.getJSONArray("templates")?.objects()?.forEach { item ->
+            val label = item.text("name") ?: item.getString("id")
+            if (item.optBoolean("editable")) AdminRow(Icon.FileTextFill, label, "Channels using this template: " + item.optInt("channels")) { draft = item } else Hint("$label (read only)")
         }
     }
     SlidePage(draft, { it }, { draft = null }, shell.bare) { edit ->
-        AdminPageFrame("Roles and templates", { draft = null }) {
-            val roles = connection.roleDefinitions ?: return@AdminPageFrame
-            val data = if (edit.template) connection.templateDefinitions ?: return@AdminPageFrame else roles
-            DefinitionEditor(edit, roles, data) { command ->
+        AdminPageFrame("Permission templates", { draft = null }) {
+            if (roles == null || templates == null) return@AdminPageFrame
+            TemplateEditor(edit, roles, templates) { command ->
                 connection.ask(command)
-                shell.show("Edit sent. Check the refreshed list to confirm it was saved.")
                 draft = null
                 refresh++
             }
-            GrytButton("Cancel", Tone.Ghost) { draft = null }
         }
     }
 }
 
 @Composable
-private fun DefinitionEditor(edit: DefinitionDraft, roles: JSONObject, data: JSONObject, save: (JSONObject) -> Unit) {
-    val item = edit.source
-    val key = if (edit.template) "rules" else "permissions"
-    val original = item.optJSONArray(key) ?: org.json.JSONArray()
-    var name by remember(edit) { mutableStateOf(item.text("name").orEmpty()) }
-    var enabled by remember(edit) { mutableStateOf(item.strings("permissions")) }
-    var rules by remember(edit) { mutableStateOf(if (edit.template) original.objects() else emptyList()) }
+private fun TemplateEditor(item: JSONObject, roles: JSONObject, data: JSONObject, save: (JSONObject) -> Unit) {
+    val original = item.optJSONArray("rules") ?: org.json.JSONArray()
+    var name by remember(item) { mutableStateOf(item.text("name").orEmpty()) }
+    var rules by remember(item) { mutableStateOf(original.objects()) }
     val available = roles.getJSONArray("roles").objects().filter { it.optBoolean("editable") }
-    var role by remember(edit) { mutableStateOf(available.firstOrNull()?.getString("id")) }
-    AdminField(if (edit.template) "Template name" else "Role name", name) { name = if (edit.template) it else it.take(32) }
-    if (edit.template) {
-        val count = item.optInt("channels")
-        if (count > 0) Hint("Saving changes permissions for $count channels.")
-        Hint("Select a role, then tap a permission to cycle through inherit, deny and allow.")
-        for (r in available) {
-            val id = r.getString("id")
-            GrytButton(r.text("name") ?: id, if (role == id) Tone.Primary else Tone.Neutral, size = ButtonSize.Small) { role = id }
-        }
+    var role by remember(item) { mutableStateOf(available.firstOrNull()?.getString("id")) }
+    AdminField("Template name", name) { name = it }
+    val count = item.optInt("channels")
+    if (count > 0) Hint("Saving changes permissions for $count channels.")
+    Hint("Select a role, then tap a permission to cycle through inherit, deny and allow.")
+    for (r in available) {
+        val id = r.getString("id")
+        GrytButton(r.text("name") ?: id, if (role == id) Tone.Primary else Tone.Neutral, size = ButtonSize.Small) { role = id }
     }
     for (permission in data.strings("permissions")) {
-        val label = permission.replace('_', ' ')
-        if (!edit.template) {
-            AdminToggle(label, permission in enabled) { on -> enabled = if (on) enabled + permission else enabled - permission }
-        } else {
-            val selected = role ?: continue
-            val rule = rules.find { it.optString("roleId") == selected && it.optString("permission") == permission }
-            val effect = rule?.optString("effect") ?: "inherit"
-            AdminRow(Icon.FileTextFill, label, effect) {
-                val rest = rules.filterNot { it === rule }
-                rules = if (effect == "allow") rest else rest + JSONObject().put("roleId", selected)
-                    .put("permission", permission).put("effect", if (effect == "deny") "allow" else "deny")
-            }
+        val selected = role ?: continue
+        val rule = rules.find { it.optString("roleId") == selected && it.optString("permission") == permission }
+        val effect = rule?.optString("effect") ?: "inherit"
+        AdminRow(Icon.FileTextFill, permission.replace('_', ' '), effect) {
+            val rest = rules.filterNot { it === rule }
+            rules = if (effect == "allow") rest else rest + JSONObject().put("roleId", selected)
+                .put("permission", permission).put("effect", if (effect == "deny") "allow" else "deny")
         }
     }
     if (name.isNotBlank()) GrytButton("Save changes") {
-        val command = JSONObject().put("type", if (edit.template) "save_template" else "save_definition")
-            .put("id", item.getString("id")).put("original", original).put("originalName", item.text("name").orEmpty())
-            .put("name", name.trim()).put(key, if (edit.template) org.json.JSONArray(rules) else org.json.JSONArray(enabled))
-        save(command)
+        save(
+            JSONObject().put("type", "save_template").put("id", item.getString("id")).put("original", original)
+                .put("originalName", item.text("name").orEmpty()).put("name", name.trim()).put("rules", org.json.JSONArray(rules)),
+        )
     }
 }
 
-private fun emojiCommand(resolver: android.content.ContentResolver, uri: android.net.Uri, name: String): JSONObject {
-    val ext = when (resolver.getType(uri)) {
-        "image/png" -> "png"
-        "image/jpeg" -> "jpg"
-        "image/gif" -> "gif"
-        "image/webp" -> "webp"
-        "image/avif" -> "avif"
-        else -> error("Unsupported image")
-    }
-    val output = java.io.ByteArrayOutputStream()
-    requireNotNull(resolver.openInputStream(uri)).use { input ->
-        val chunk = ByteArray(16384)
-        while (true) {
-            val count = input.read(chunk)
-            if (count < 0) break
-            require(output.size() + count <= 5 * 1024 * 1024)
-            output.write(chunk, 0, count)
-        }
-    }
-    require(output.size() > 0)
-    return JSONObject().put("type", "emoji_stage").put("name", name.trim()).put("extension", ext)
-        .put("image", android.util.Base64.encodeToString(output.toByteArray(), android.util.Base64.NO_WRAP))
-}
-
-@Composable
-private fun EmojiAdmin(shell: Shell, connection: ServerConnection) {
-    AdminPageFrame("Server emoji", { shell.settingsPage = null }) {
-        if (!connection.canManageEmoji) {
-            Hint("Manage emoji permission required.")
-            return@AdminPageFrame
-        }
-        val resolver = androidx.compose.ui.platform.LocalContext.current.contentResolver
-        val scope = androidx.compose.runtime.rememberCoroutineScope()
-        var name by remember(connection) { mutableStateOf("") }
-        var pending by remember(connection) { mutableStateOf<String?>(null) }
-        val picker = androidx.activity.compose.rememberLauncherForActivityResult(
-            androidx.activity.result.contract.ActivityResultContracts.GetContent()
-        ) { uri ->
-            val requested = pending
-            pending = null
-            if (uri != null && requested != null) scope.launch {
-                try {
-                    val command = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { emojiCommand(resolver, uri, requested) }
-                    if (connection.canManageEmoji) connection.ask(command)
-                } catch (cancel: kotlinx.coroutines.CancellationException) {
-                    throw cancel
-                } catch (_: Exception) {
-                    shell.show("Choose a readable PNG, JPEG, GIF, WebP or AVIF up to 5 MiB.")
-                }
-            }
-        }
-        fun refresh() = connection.ask(JSONObject().put("type", "emoji_admin"))
-        LaunchedEffect(connection) { refresh() }
-        AdminField("New emoji name", name) { name = it.take(32) }
-        Hint("Use 2 to 32 letters, digits or underscores. Images are processed by the server.")
-        if (pending == null && name.matches(Regex("[A-Za-z0-9_]{2,32}")) && name !in connection.customEmojis) {
-            GrytButton("Choose image to upload") {
-                pending = name
-                try { picker.launch("image/*") } catch (_: Exception) {
-                    pending = null
-                    shell.show("No image picker available.")
-                }
-            }
-        }
-        GrytButton("Refresh list and queue", Tone.Neutral) { refresh() }
-        for (job in connection.emojiJobs) Hint(job.getString("name") + " - " + job.getString("status"))
-        var query by remember(connection) { mutableStateOf("") }
-        AdminField("Find emoji", query) { query = it }
-        val matches = connection.customEmojis.filterKeys { it.contains(query, ignoreCase = true) }
-        var limit by remember(connection, query) { mutableStateOf(20) }
-        for ((old, url) in matches.entries.take(limit)) {
-            var replacement by remember(old) { mutableStateOf(old) }
-            AdminCard {
-                EmojiGlyph(":$old:", 28, shell.image(url))
-                AdminField(":$old:", replacement) { replacement = it.take(32) }
-                if (replacement != old && replacement.isNotBlank()) GrytButton("Rename", Tone.Neutral) {
-                    connection.ask(JSONObject().put("type", "emoji_rename").put("from", old).put("name", replacement))
-                }
-            }
-        }
-        if (matches.size > limit) GrytButton("Show more", Tone.Neutral) { limit += 20 }
-    }
-}

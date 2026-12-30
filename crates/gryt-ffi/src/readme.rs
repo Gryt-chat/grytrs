@@ -49,7 +49,7 @@ pub fn changed(st: &ServerState, was: Option<Book>, commands: &Commands) {
 }
 
 // shortcut: a server with an icon and no colour of its own gets its planet's colour here and its icon's on the desktop. Decode the icon here if somebody minds.
-fn tint(st: &ServerState) -> u32 {
+pub fn tint(st: &ServerState) -> u32 {
     let picked = st.overview.banner_colour.as_deref().and_then(gryt_core::links::parse_hex);
     picked.or_else(|| gryt_core::picture_colour::of_svg(&gryt_core::planets::svg(&st.server))).unwrap_or(0x968ff8)
 }

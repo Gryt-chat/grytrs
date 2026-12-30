@@ -9,13 +9,13 @@ use gryt_session::state::{ChannelRow, ServerState};
 use serde_json::{json, Value};
 
 use crate::moderation_pages::act;
-use crate::settings_form::{choose, colour, note, range, section, segment, typed};
+use crate::settings_form::{colour, note, range, section, segment, typed};
 
 const GONE: &str = "That channel isn\u{2019}t there any more.";
 const NOT_YOURS: &str = "You need Manage channels for that.";
 const ICONS: usize = 60;
 // Shown before anything is searched for; the whole library starts with nine aeroplanes.
-const SUGGESTED: [&str; 47] = [
+pub const SUGGESTED: [&str; 47] = [
     "chat-teardrop-text", "speaker-high", "game-controller", "hammer", "megaphone", "music-notes", "camera", "bug", "code", "book-open", "coffee", "fire",
     "flag", "heart", "lightbulb", "moon", "star", "wrench", "trophy", "paw-print", "plant", "rocket", "film-slate", "globe",
     "gift", "headphones", "question", "calendar", "chart-bar", "chats-teardrop", "newspaper", "palette", "pizza", "robot", "sword", "puzzle-piece",
@@ -39,9 +39,8 @@ struct Look {
     poster: Option<Value>,
     colour: Option<String>,
     icon: Option<&'static str>,
-    // Only on screen: what's searched for, the patterns looked through, and a picture not chosen yet.
+    // Only on screen: what's searched for, and a picture not chosen yet.
     search: String,
-    family: String,
     picture: bool,
 }
 
@@ -83,7 +82,7 @@ pub fn event(value: &str, label: &str, page: Value) -> Value {
 }
 
 // Every part on a page changes that page, unless it says otherwise.
-fn own(value: &str, mut sections: Vec<Value>) -> Vec<Value> {
+pub fn own(value: &str, mut sections: Vec<Value>) -> Vec<Value> {
     for part in sections.iter_mut().flat_map(|s| s["parts"].as_array_mut()).flatten() {
         if part["key"].is_string() && part["command"].is_null() {
             part["command"] = json!({ "type": "edit", "page": value, "key": part["key"] });
@@ -92,42 +91,53 @@ fn own(value: &str, mut sections: Vec<Value>) -> Vec<Value> {
     sections
 }
 
-fn on(tab: &str, bare: bool, mut s: Value) -> Value {
+pub fn on(tab: &str, bare: bool, mut s: Value) -> Value {
     (s["tab"], s["bare"]) = (json!(tab), json!(bare));
     s
 }
 
-fn live(mut part: Value, limit: usize) -> Value {
+pub fn live(mut part: Value, limit: usize) -> Value {
     (part["live"], part["limit"]) = (json!(true), json!(limit));
     part
 }
 
-fn tiles(key: &str, label: &str, value: &str, columns: usize, options: Vec<Value>) -> Value {
+pub fn tiles(key: &str, label: &str, value: &str, columns: usize, options: Vec<Value>) -> Value {
     json!({ "kind": "tiles", "key": key, "label": label, "value": value, "columns": columns, "options": options })
 }
 
 fn fresh(c: &ChannelRow) -> Look {
     let poster = c.poster.as_ref().map(cp::to_value);
-    let pattern = c.poster.as_ref().map_or("", |p| p.style.pattern.as_str());
-    let family = cp::swatch_patterns().into_iter().find(|(_, ids)| ids.contains(&pattern)).map_or("Classic", |(f, _)| f);
-    Look { channel: c.id.clone(), poster, colour: c.colour.clone(), icon: c.icon, family: family.into(), ..Default::default() }
+    Look { channel: c.id.clone(), poster, colour: c.colour.clone(), icon: c.icon, ..Default::default() }
 }
 
-fn swatch(c1: &str, pattern: Option<&str>) -> Option<String> {
-    let style = json!({ "layout": "classic", "fill": "solid", "c1": c1, "pattern": pattern });
+// A pattern on a colour or a card, drawn when a phone asks for its address: there are over 300 of them.
+pub const SWATCH_URL: &str = "gryt-swatch:/";
+
+pub fn swatch_png(url: &str) -> Option<String> {
+    let mut parts = url.strip_prefix(SWATCH_URL)?.splitn(3, '/');
+    let (on, pattern, rest) = (parts.next()?, parts.next()?, parts.next()?);
+    if on == "card" {
+        return crate::profile_editors::swatch_png(pattern, rest);
+    }
+    let style = json!({ "layout": "classic", "fill": "solid", "c1": format!("#{rest}"), "pattern": Some(pattern).filter(|p| *p != NO_PATTERN) });
     let look = cp::look(&cp::parse(Some(&style))?, "swatch", false);
     let drawn = look.pattern.as_deref().and_then(gryt_core::card_pattern::svg_from_url);
     let fill = gryt_core::card_look::parse_gradient(Some(&look.fill))?;
     crate::art::png_sized(&gryt_core::card_look::fill_xml(&fill, drawn.as_deref(), 110.0, 68.0), 220, 136)
 }
 
-// None first in every family, so a pattern can be taken off from any of them.
-fn patterns(l: &Look, c1: &str, picked: &str) -> Value {
-    let all = cp::swatch_patterns();
-    let ids = all.iter().find(|(f, _)| *f == l.family).map(|(_, ids)| ids.clone()).unwrap_or_default();
-    let tile = |id: &str, label: &str, png: Option<String>| json!({ "value": id, "label": label, "png": png });
-    let options = std::iter::once(tile(NO_PATTERN, "None", swatch(c1, None))).chain(ids.into_iter().map(|id| tile(id, gryt_core::card_editor::pattern(id).1, swatch(c1, Some(id))))).collect();
-    section("Pattern", vec![choose("chips", "family", "", &l.family, all.iter().map(|(f, _)| (f.to_string(), f.to_string()))), tiles("pattern", "Pattern", picked, 3, options)])
+// One long list with a line and a name between the kinds, and None at the very top.
+pub fn catalogue(tab: &str, picked: &str, all: &[(&str, Vec<&str>)], url: impl Fn(&str) -> String) -> Vec<Value> {
+    all.iter()
+        .enumerate()
+        .map(|(i, (family, ids))| {
+            let none = (i == 0).then_some(NO_PATTERN);
+            let options = none.into_iter().chain(ids.iter().copied().filter(|id| *id != NO_PATTERN)).map(|id| json!({ "value": id, "label": if id == NO_PATTERN { "None" } else { gryt_core::card_editor::pattern(id).1 }, "picture": url(id) })).collect();
+            let mut s = on(tab, true, section(family, vec![tiles("pattern", family, picked, 3, options)]));
+            s["rule"] = json!(true);
+            s
+        })
+        .collect()
 }
 
 fn icons(l: &Look, c: &ChannelRow) -> Value {
@@ -176,7 +186,7 @@ fn poster(l: &Look, takes_icon: bool) -> Vec<Value> {
     }
     let mut out = vec![on("poster", false, section("", top)), on("poster", false, section("Background", back))];
     if fill != "media" {
-        out.push(on("poster", true, patterns(l, c1, text("pattern").unwrap_or(NO_PATTERN))));
+        out.extend(catalogue("poster", text("pattern").unwrap_or(NO_PATTERN), &cp::swatch_patterns(), |id| format!("{SWATCH_URL}poster/{id}/{}", c1.trim_start_matches('#'))));
     }
     out
 }
@@ -191,7 +201,9 @@ fn look_page(st: &ServerState, l: &Look) -> Result<Value, &'static str> {
     let mut tabs = vec![json!({ "value": "icon", "label": "Icon", "preview": { "kind": "channels", "id": c.id } })];
     if has_poster(c) {
         sections.extend(poster(l, c.takes_icon));
-        tabs.push(json!({ "value": "poster", "label": "Poster", "preview": { "kind": "poster", "id": c.id, "text": "No poster. The channel starts with its name." } }));
+        let jump: Vec<&Value> = sections.iter().filter(|s| s["rule"] == true).map(|s| &s["title"]).collect();
+        let jump = json!(jump);
+        tabs.push(json!({ "value": "poster", "label": "Poster", "preview": { "kind": "poster", "id": c.id, "text": "No poster. The channel starts with its name." }, "jump": jump }));
     }
     Ok(event(&value, &c.name, json!({ "tabs": tabs, "sections": own(&value, sections) })))
 }
@@ -201,7 +213,6 @@ fn change_look(l: &mut Look, key: &str, value: &str, on: bool) -> Result<(), &'s
     let number = || value.parse::<i64>().map_err(|_| "That isn\u{2019}t a number.");
     let patch = match key {
         "search" => return Ok(l.search = value.chars().take(40).collect()),
-        "family" => return Ok(l.family = value.into()),
         "colour" => return Ok(l.colour = hex()),
         "icon" => return Ok(l.icon = card_icons::known(value)),
         "layout" if value == "none" => return Ok(l.poster = None),
@@ -360,7 +371,7 @@ pub(super) fn run(link: &crate::Link, events: &crate::Events, command: &Value) -
     Some(answered(&link.commands, edit(&st, &mut d, command)).unwrap_or_else(refused))
 }
 
-fn answered<E>(commands: &tokio::sync::mpsc::UnboundedSender<Command>, a: Result<Answer, E>) -> Result<Value, E> {
+pub fn answered<E>(commands: &tokio::sync::mpsc::UnboundedSender<Command>, a: Result<Answer, E>) -> Result<Value, E> {
     a.map(|a| {
         if let Some(c) = a.send {
             let _ = commands.send(c);
@@ -405,7 +416,7 @@ mod tests {
         let (st, mut d) = (state("text", None), Drafts::default());
         open(&st, &mut d, "look:c1").unwrap();
         act_on(&st, &mut d, "look:c1", "layout", "classic").unwrap();
-        for (key, value) in [("search", "robot"), ("family", "Waves"), ("fill", "media")] {
+        for (key, value) in [("search", "robot"), ("fill", "media")] {
             assert!(act_on(&st, &mut d, "look:c1", key, value).unwrap().send.is_none(), "{key}");
         }
         let page = with_media(&st, &mut d, "c1", "f1", false).unwrap();
@@ -419,14 +430,19 @@ mod tests {
     }
 
     #[test]
-    fn a_family_of_patterns_starts_with_none() {
+    fn patterns_come_in_one_list_by_kind_and_draw_from_their_address() {
         let (st, mut d) = (state("text", None), Drafts::default());
         open(&st, &mut d, "look:c1").unwrap();
-        act_on(&st, &mut d, "look:c1", "layout", "classic").unwrap();
-        let page = act_on(&st, &mut d, "look:c1", "family", "Lines").unwrap().page;
-        let options = part(&page, "pattern").unwrap()["options"].as_array().unwrap().clone();
-        assert_eq!((options[0]["value"].as_str(), options.len()), (Some("none"), 26));
-        assert!(options.iter().all(|o| o["png"].is_string()));
+        let page = act_on(&st, &mut d, "look:c1", "layout", "classic").unwrap().page;
+        let kinds: Vec<&Value> = page["page"]["sections"].as_array().unwrap().iter().filter(|s| s["rule"] == true).collect();
+        assert_eq!(page["page"]["tabs"][1]["jump"].as_array().unwrap().len(), kinds.len());
+        let options = |s: &Value| s["parts"][0]["options"].as_array().unwrap().clone();
+        assert_eq!(options(kinds[0])[0]["value"], "none");
+        assert!(kinds[1..].iter().all(|s| options(s)[0]["value"] != "none"));
+        for url in [&options(kinds[0])[0]["picture"], &options(kinds[2])[0]["picture"]] {
+            assert!(swatch_png(url.as_str().unwrap()).is_some(), "{url}");
+        }
+        assert!(swatch_png("gryt-swatch:/poster/waves-1").is_none());
     }
 
     #[test]
