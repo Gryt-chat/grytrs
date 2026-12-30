@@ -220,7 +220,7 @@ pub fn register() -> Result<String, String> {
     let open = format!(r"{key}\shell\open\command");
     let steps: [Vec<&str>; 3] = [
         vec!["add", &key, "/ve", "/d", "URL:Gryt", "/f"],
-        vec!["add", &key, "/v", tr("URL Protocol"), "/d", "", "/f"],
+        vec!["add", &key, "/v", "URL Protocol", "/d", "", "/f"],
         vec!["add", &open, "/ve", "/d", &command, "/f"],
     ];
     for step in steps {
