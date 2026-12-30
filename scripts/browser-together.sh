@@ -6,7 +6,7 @@ bash crates/gryt-server/docker/browser/seccomp.sh
 docker network create try >/dev/null
 gateway=$(docker network inspect try --format '{{(index .IPAM.Config 0).Gateway}}')
 secret=$(openssl rand -hex 16)
-trap 'docker logs try-server 2>&1 | tail -n 80; docker logs try-sfu 2>&1 | tail -n 30; docker rm -f try-server try-sfu >/dev/null; docker volume rm try-data >/dev/null; docker network rm try >/dev/null' EXIT
+trap 'docker logs try-server 2>&1 | grep -v third_party/crashpad | tail -n 80; docker logs try-sfu 2>&1 | tail -n 30; docker rm -f try-server try-sfu >/dev/null; docker volume rm try-data >/dev/null; docker network rm try >/dev/null' EXIT
 docker run -d --name try-sfu --network try -p 5005:5005 -p 5006:5006/udp -p 4433:4433/udp \
   -e ICE_ADVERTISE_IP="$gateway" -e AUDIO_UDP_PORT=5006 -e VIDEO_TRANSPORT=true gryt-sfu:try
 docker run -d --name try-server --network try --init --shm-size 1g --memory "${MEMORY:-2g}" --memory-swap "${MEMORY:-2g}" --add-host site.test:"$gateway" -p 5000:5000 \
