@@ -111,18 +111,20 @@ fun Shell.open(item: InboxItem) {
             tellInbox("notices_read", "host" to item.host, "kind" to item.kind)
             tab = Tab.You
         }
-        item.kind == "channel" -> {
-            select(item.host)
-            channelId = id
-            spot = Spot(id, item.message, item.thread)
-            tab = Tab.Server
-        }
+        item.kind == "channel" -> openChannel(item.host, Spot(id, item.message, item.thread))
         else -> {
             jumpTo = item.message.takeIf { item.kind in listOf("dm", "group", "reaction") }
             tab = Tab.Messages
             openDm = DmTarget(item.host, id)
         }
     }
+}
+
+fun Shell.openChannel(host: String, at: Spot) {
+    select(host)
+    channelId = at.conversation
+    spot = at
+    tab = Tab.Server
 }
 
 @Composable

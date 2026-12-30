@@ -183,6 +183,8 @@ class ServerConnection(val server: JoinedServer, private val scope: CoroutineSco
     var threadMentions by mutableStateOf(emptyMap<String, Int>())
     var notifyMenu by mutableStateOf<JSONObject?>(null)
     var searchAnswer by mutableStateOf<JSONObject?>(null)
+    var searched = ""
+        private set
     val hasOlder = mutableStateMapOf<String, Boolean>()
     val detached = mutableStateMapOf<String, Boolean>()
     val newBelow = mutableStateMapOf<String, Int>()
@@ -750,6 +752,13 @@ class ServerConnection(val server: JoinedServer, private val scope: CoroutineSco
 
     fun findDms(query: String) {
         if (query.isEmpty()) dmHits = "" to emptyList() else session?.send(JSONObject(mapOf("type" to "dm_find", "query" to query)))
+    }
+
+    // Only the newest search is answered, so an answer always belongs to `searched`.
+    fun search(query: String, channel: String? = null) {
+        searchAnswer = null
+        searched = query
+        if (query.isNotEmpty()) session?.send(JSONObject(mapOf("type" to "search", "query" to query)).putOpt("conversation_id", channel))
     }
 
     fun askReachable() {

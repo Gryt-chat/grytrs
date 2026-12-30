@@ -106,7 +106,7 @@ struct ChannelSearch: View {
             try? await Task.sleep(for: .milliseconds(300))
             guard !Task.isCancelled else { return }
             asked = term
-            connection.ask(.search(query: term, conversationId: channel.id))
+            connection.search(term, in: channel.id)
         }
     }
 
