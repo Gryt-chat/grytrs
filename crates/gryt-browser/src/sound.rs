@@ -9,7 +9,8 @@ use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
 use tokio_tungstenite::tungstenite::Message;
 
 const READY_ID: u64 = 10;
-const READY_WITHIN: Duration = Duration::from_secs(15);
+// Now and then Chromium never loads the page. Waiting longer doesn't help, but another page does.
+const TRIES: [Duration; 3] = [Duration::from_secs(3), Duration::from_secs(5), Duration::from_secs(8)];
 
 // Each tab's sound is taken inside the browser and mixed here.
 const LISTEN: &str = r#"(() => {
@@ -86,7 +87,7 @@ pub fn start(browser: String, mut packet: impl FnMut(u16, Vec<u8>) + Send + 'sta
             }
         })
         .map_err(|e| e.to_string())?;
-    ready.recv_timeout(READY_WITHIN).unwrap_or_else(|_| Err("the browser never handed over its sound".into())).map(|()| add)
+    ready.recv_timeout(TRIES.iter().sum::<Duration>() + Duration::from_secs(1)).unwrap_or_else(|_| Err("the browser never handed over its sound".into())).map(|()| add)
 }
 
 #[derive(Debug, PartialEq)]
@@ -135,9 +136,10 @@ async fn until(ws: &mut Socket, wanted: impl Fn(&Value) -> bool) -> Result<Value
     }
 }
 
-async fn open_page(ws: &mut Socket) -> Result<String, String> {
+async fn open_page(ws: &mut Socket, made: &mut Option<Value>) -> Result<String, String> {
     tell(ws, 1, None, "Target.createTarget", json!({ "url": "about:blank", "background": true })).await?;
     let target = until(ws, |v| v["id"] == 1).await?["result"]["targetId"].clone();
+    *made = Some(target.clone());
     tell(ws, 2, None, "Target.attachToTarget", json!({ "targetId": target, "flatten": true })).await?;
     let session = until(ws, |v| v["id"] == 2).await?["result"]["sessionId"].as_str().ok_or("the sound page can't be reached")?.to_string();
     for (id, method, params) in [(3, "Page.enable", json!({})), (4, "Fetch.enable", json!({ "patterns": [{ "urlPattern": format!("{PAGE}*") }] })), (5, "Page.navigate", json!({ "url": PAGE }))] {
@@ -149,10 +151,17 @@ async fn open_page(ws: &mut Socket) -> Result<String, String> {
     Ok(session)
 }
 
-async fn listen(socket: &str, ready: &Sender<Result<(), String>>, mut adds: UnboundedReceiver<Added>, packet: &mut impl FnMut(u16, Vec<u8>)) -> Result<(), String> {
+fn evaluate(script: &str) -> Value {
+    json!({ "expression": script, "awaitPromise": true, "userGesture": true })
+}
+
+// A connection of its own for each try, so a late answer to the last one is never taken for this one's.
+async fn begin(socket: &str, made: &mut Option<Value>) -> Result<(Socket, String), String> {
     let (mut ws, _) = tokio_tungstenite::connect_async(socket).await.map_err(|e| e.to_string())?;
-    let session = open_page(&mut ws).await?;
-    let evaluate = |script: &str| json!({ "expression": script, "awaitPromise": true, "userGesture": true });
+    if let Some(stuck) = made.take() {
+        tell(&mut ws, 100, None, "Target.closeTarget", json!({ "targetId": stuck })).await?;
+    }
+    let session = open_page(&mut ws, made).await?;
     for (id, method, params) in [
         (7, "Emulation.setFocusEmulationEnabled", json!({ "enabled": true })),
         (8, "Runtime.enable", json!({})),
@@ -161,6 +170,26 @@ async fn listen(socket: &str, ready: &Sender<Result<(), String>>, mut adds: Unbo
     ] {
         tell(&mut ws, id, Some(&session), method, params).await?;
     }
+    match hear(&until(&mut ws, |v| v["id"] == READY_ID).await?) {
+        Some(Heard::Answer(_, r)) => r.map(|()| (ws, session)),
+        _ => Err("the sound page said nothing".into()),
+    }
+}
+
+async fn listen(socket: &str, ready: &Sender<Result<(), String>>, mut adds: UnboundedReceiver<Added>, packet: &mut impl FnMut(u16, Vec<u8>)) -> Result<(), String> {
+    let (mut made, mut begun) = (None, None);
+    for within in TRIES {
+        match tokio::time::timeout(within, begin(socket, &mut made)).await {
+            Ok(r) => {
+                begun = Some(r?);
+                break;
+            }
+            Err(_) => eprintln!("browser  the sound page didn't load in {} s, trying another", within.as_secs()),
+        }
+    }
+    let (mut ws, session) = begun.ok_or("the browser never handed over its sound")?;
+    println!("browser  sound goes to the call only");
+    let _ = ready.send(Ok(()));
     let (mut seq, mut id, mut waiting) = (0u16, READY_ID, HashMap::<u64, Added>::new());
     loop {
         let m = tokio::select! {
@@ -176,11 +205,6 @@ async fn listen(socket: &str, ready: &Sender<Result<(), String>>, mut adds: Unbo
         let Message::Text(t) = m else { continue };
         let Ok(v) = serde_json::from_str::<Value>(&t) else { continue };
         match hear(&v) {
-            Some(Heard::Answer(READY_ID, r)) => {
-                r?;
-                println!("browser  sound goes to the call only");
-                let _ = ready.send(Ok(()));
-            }
             Some(Heard::Answer(id, r)) => {
                 if let Some(w) = waiting.remove(&id) {
                     let _ = w.send(r);
