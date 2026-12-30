@@ -57,8 +57,12 @@ void gryt_session_set_video_callback(GrytSession *session, GrytVideoCallback cal
 int gryt_session_send_video(GrytSession *session, uint8_t track, int keyframe, const uint8_t *data, size_t len);
 
 /* The app's language, for tr and its friends. request_json is {"choice":"system" or a code,"system":["nb-NO",...],"unfinished":bool,"dir":theme_store's dir}
-   and the answer {"code","languages":[{"code","name"}],"getting":null|"now"|"failed","lines":{english:[forms]}}, freed with gryt_string_free. English has no lines.
-   Languages are downloads. A session told theme_store sends {"type":"language"} when one arrives or fails, and then you ask again.
+   and the answer {"code","languages":[{"code","name"}],"offers":[offer],"lines":{english:[forms]}}, freed with gryt_string_free. English has no lines.
+   Languages are downloads: languages has those that are here, offers every one there is, as {"code","name","english","size":"0.5 MB",
+   "state":"away"|"getting"|"failed"|"here","percent":n while getting}. Choosing one that's away downloads it.
+   {"get":code} or {"remove":code} instead of a choice does that and answers only {"offers"}.
+   A session told theme_store sends {"type":"language"} when the text changed, and then you ask again and draw everything again, and
+   {"type":"languages","offers":[offer]} when only the offers did.
    Text in events follows from the next one on. No session needed; any thread. */
 char *gryt_lang(const char *request_json);
 

@@ -163,14 +163,15 @@ private fun YouHome(shell: Shell) {
         YouGroup(tr("Appearance")) {
             for ((value, label, hint) in APPEARANCES) ChoiceRow(tr(label), tr(hint), shell.appearance == value) { shell.pickAppearance(value) }
         }
-        // One language and there's nothing to choose.
-        if (Lang.languages.size > 1) YouGroup(tr("Language")) {
-            val state = when (shell.languageGetting) {
-                "now" -> tr("Downloading…")
-                "failed" -> tr("Couldn't download it. Check your connection and try again.")
-                else -> null
+        if (shell.languageOffers.isNotEmpty()) YouGroup(tr("Language")) {
+            val coming = shell.languageOffers.firstOrNull { it.code == shell.language && it.state != "here" }
+            val here = Lang.languages.filter { it.code != coming?.code }
+            for ((code, name) in listOf(Language("system", tr("System"))) + here) ChoiceRow(name, null, shell.language == code) { shell.pickLanguage(code) }
+            coming?.let {
+                val hint = if (it.state == "getting") tr("Downloading…") else if (it.state == "failed") tr("Couldn't download it. Check your connection and try again.") else null
+                ChoiceRow(it.name, hint, true) { shell.pickLanguage(it.code) }
             }
-            for ((code, name) in listOf(Language("system", tr("System"))) + Lang.languages) ChoiceRow(name, state.takeIf { shell.language == code }, shell.language == code) { shell.pickLanguage(code) }
+            YouRow(tr("Add a language…"), icon = Icon.GlobeFill) { shell.addingLanguage = true }
         }
         if (GrytEmoji.supported) YouGroup(tr("Emoji style")) {
             ChoiceRow("Gryt", tr("The same on every computer and phone."), GrytEmoji.on, { EmojiChoicePreview(true) }) { shell.pickEmojiStyle(true) }

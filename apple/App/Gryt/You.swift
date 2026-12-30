@@ -255,20 +255,19 @@ private struct LinkRow: View {
 private struct LanguageChoice: View {
     @Environment(Shell.self) private var shell
 
-    private var state: String? {
-        switch shell.languageGetting {
-        case "now": tr("Downloading…")
-        case "failed": tr("Couldn't download it. Check your connection and try again.")
-        default: nil
-        }
-    }
-
     var body: some View {
-        if Lang.languages.count > 1 {
+        if !shell.languageOffers.isEmpty {
+            let coming = shell.languageOffers.first { $0.code == shell.language && $0.state != .here }
+            let here = Lang.languages.filter { $0.code != coming?.code }
             YouGroup(tr("Language")) {
-                ForEach([Language(code: "system", name: tr("System"))] + Lang.languages, id: \.code) { option in
-                    ChoiceRow(label: option.name, hint: shell.language == option.code ? state : nil, chosen: shell.language == option.code) { shell.language = option.code }
+                ForEach([Language(code: "system", name: tr("System"))] + here, id: \.code) { option in
+                    ChoiceRow(label: option.name, hint: nil, chosen: shell.language == option.code) { shell.language = option.code }
                 }
+                if let coming {
+                    let hint = coming.state == .getting ? tr("Downloading…") : coming.state == .failed ? tr("Couldn't download it. Check your connection and try again.") : nil
+                    ChoiceRow(label: coming.name, hint: hint, chosen: true) { shell.language = coming.code }
+                }
+                YouRow(.globeFill, tr("Add a language…")) { shell.addingLanguage = true }
             }
         }
     }

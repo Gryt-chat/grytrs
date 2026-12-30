@@ -11,6 +11,16 @@ public struct Language: Decodable, Sendable, Equatable {
     }
 }
 
+public struct LanguageOffer: Decodable, Sendable, Equatable {
+    public enum State: String, Decodable, Sendable { case away, getting, failed, here }
+    public let code: String
+    public let name: String
+    public let english: String
+    public let size: String
+    public let state: State
+    public let percent: Int?
+}
+
 // What the app and its extensions share.
 public enum AppGroup {
     private static var id: String? { Bundle.main.object(forInfoDictionaryKey: "GrytAppGroup") as? String }
@@ -26,9 +36,9 @@ public enum Lang {
         var code = "en"
         var languages: [Language] = []
         var lines: [String: [String]] = [:]
-        var getting: String?
+        var offers: [LanguageOffer] = []
         var locale = Locale.current
-        enum CodingKeys: CodingKey { case code, languages, lines, getting }
+        enum CodingKeys: CodingKey { case code, languages, offers, lines }
     }
 
     private static let current = OSAllocatedUnfairLock(initialState: Answer())
@@ -50,9 +60,15 @@ public enum Lang {
     }
 
     public static var code: String { current.withLock { $0.code } }
-    // "now" while the chosen language is on its way, "failed" when it didn't come.
-    public static var getting: String? { current.withLock { $0.getting } }
+    // The ones that are here.
     public static var languages: [Language] { current.withLock { $0.languages } }
+    public static var offers: [LanguageOffer] { current.withLock { $0.offers } }
+
+    // set tells what's left.
+    public static func remove(_ code: String) {
+        guard let json = try? JSONEncoder().encode(["remove": code, "dir": AppGroup.themes.path]), let raw = gryt_lang(String(decoding: json, as: UTF8.self)) else { return }
+        gryt_string_free(raw)
+    }
 
     // The language on screen with the phone's own region and 12 or 24 hours, for dates and numbers.
     public static var locale: Locale { current.withLock { $0.locale } }
