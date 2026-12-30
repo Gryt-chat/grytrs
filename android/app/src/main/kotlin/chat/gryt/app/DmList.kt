@@ -111,13 +111,11 @@ fun MessagesScreen(shell: Shell) {
     LaunchedEffect(shell.tab) { if (shell.tab != Tab.Messages) done() }
     BackHandler(searching && shell.tab == Tab.Messages && shell.openDm == null) { done() }
     Column(Modifier.fillMaxSize().background(c.bg).padding(WindowInsets.statusBars.asPaddingValues())) {
-        if (!searching) Box(Modifier.fillMaxWidth().padding(horizontal = space(4)).height(52.dp), contentAlignment = Alignment.Center) {
+        if (!searching) Box(Modifier.fillMaxWidth().padding(horizontal = space(4)).height(TAB_HEADER), contentAlignment = Alignment.Center) {
             Txt(shell.shownName ?: "Messages", c.text, 20.sp, Modifier.padding(horizontal = 56.dp).semantics { heading() }, weight = FontWeight.W700, oneLine = true)
-            Box(
-                Modifier.align(Alignment.CenterEnd).size(42.dp).clip(CircleShape).background(c.text.copy(alpha = 0.07f)).semantics { contentDescription = "New message" }
-                    .clickable(role = Role.Button) { if (shell.server == null) shell.show("Join a server first", "People you can write to are on your servers.") else shell.newMessageOpen = true },
-                contentAlignment = Alignment.Center,
-            ) { IconView(Icon.PlusBold, 20.dp, c.text) }
+            HeaderButton(Icon.PlusBold, "New message", Modifier.align(Alignment.CenterEnd)) {
+                if (shell.server == null) shell.show("Join a server first", "People you can write to are on your servers.") else shell.newMessageOpen = true
+            }
         }
         Row(
             Modifier.fillMaxWidth().padding(horizontal = space(4)).padding(top = if (searching) space(2) else 0.dp, bottom = space(1.5f)),

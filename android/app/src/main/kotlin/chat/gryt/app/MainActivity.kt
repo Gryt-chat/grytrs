@@ -405,6 +405,17 @@ fun Avatar(size: Dp, modifier: Modifier = Modifier, image: ImageBitmap? = null, 
     }
 }
 
+// The top of every tab, so nothing moves when you switch between them.
+val TAB_HEADER = 60.dp
+
+@Composable
+fun HeaderButton(icon: Icon, label: String, modifier: Modifier = Modifier, filled: Boolean = false, onClick: () -> Unit) = Box(
+    // Over a picture or a colour it's solid, or the icon would sink into it.
+    modifier.size(44.dp).clip(CircleShape).background(if (filled) colors.surface.copy(alpha = 0.85f) else colors.text.copy(alpha = 0.07f))
+        .semantics { contentDescription = label }.clickable(role = Role.Button, onClick = onClick),
+    contentAlignment = Alignment.Center,
+) { IconView(icon, 20.dp, colors.text) }
+
 enum class Tone { Primary, Neutral, Ghost, Danger }
 
 enum class ButtonSize(val minHeight: Dp, val paddingH: Dp, val font: Int) { Small(36.dp, 16.dp, 14), Medium(40.dp, 20.dp, 14), Large(48.dp, 24.dp, 16) }
