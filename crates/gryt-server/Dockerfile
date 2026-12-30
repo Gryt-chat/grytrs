@@ -1,5 +1,6 @@
 # The Rust server as a drop-in for the TS server's image: same port, user, /data, healthcheck and admin commands.
 # Built from the repository root: docker build -f crates/gryt-server/Dockerfile .
+# With --target with-browser it also has Chromium, for the shared browser.
 FROM alpine:3.24@sha256:294b683cb724975bec92580e1e685676bd4b50bda910ddb8c51d4cabeaec77e6 AS dav1d
 RUN apk add --no-cache build-base meson nasm pkgconf samurai
 WORKDIR /build
@@ -41,15 +42,9 @@ RUN sed -i 's|^members = .*|members = ["crates/gryt-core", "crates/gryt-browser"
 COPY crates/gryt-server/docker/browser/pwrite.c ./
 RUN cc -O2 -Wall -Werror -shared -fPIC -o /gryt-pwrite.so pwrite.c
 
-FROM alpine:3.24@sha256:294b683cb724975bec92580e1e685676bd4b50bda910ddb8c51d4cabeaec77e6
+FROM alpine:3.24@sha256:294b683cb724975bec92580e1e685676bd4b50bda910ddb8c51d4cabeaec77e6 AS plain
 # GNU tar, as in the TS image: the archive commands pass -C twice, and busybox tar honours only the last.
 RUN apk add --no-cache tar
-# What the shared browser runs, draws and encodes with. It stays off until GRYT_BROWSER=on.
-RUN apk add --no-cache chromium ffmpeg-libavcodec ffmpeg-libavfilter libgcc mesa-gbm mesa-egl mesa-gles mesa-va-gallium font-liberation font-noto font-noto-emoji \
- && if [ "$(uname -m)" = x86_64 ]; then apk add --no-cache intel-media-driver; fi
-COPY crates/gryt-server/docker/browser/policy.json /etc/chromium/policies/managed/gryt.json
-COPY crates/gryt-server/docker/browser/chromium.conf /etc/chromium/gryt.conf
-COPY --from=browser /gryt-pwrite.so /usr/local/lib/gryt-pwrite.so
 # uid 1001, as in the TS image, so a volume either one wrote stays readable by the other.
 RUN addgroup -g 1001 gryt && adduser -D -u 1001 -G gryt -h /app -s /sbin/nologin gryt \
  && mkdir -p /data && chown gryt:gryt /data
@@ -59,7 +54,6 @@ ARG VERSION=1.0.0
 ENV NODE_ENV=production SERVER_VERSION=${VERSION}
 
 COPY --from=server /gryt-server /usr/local/bin/gryt-server
-COPY --from=browser /gryt-browser /usr/local/bin/gryt-browser
 COPY crates/gryt-server/docker/node /usr/local/bin/node
 
 USER gryt
@@ -69,3 +63,17 @@ HEALTHCHECK --interval=30s --timeout=3s --start-period=5s --retries=3 \
   CMD wget -q -O /dev/null http://127.0.0.1:5000/health || exit 1
 
 CMD ["/usr/local/bin/gryt-server"]
+
+FROM plain AS with-browser
+USER root
+# What the shared browser runs, draws and encodes with. It stays off until GRYT_BROWSER=on.
+RUN apk add --no-cache chromium ffmpeg-libavcodec ffmpeg-libavfilter libgcc mesa-gbm mesa-egl mesa-gles mesa-va-gallium font-liberation font-noto font-noto-emoji \
+ && if [ "$(uname -m)" = x86_64 ]; then apk add --no-cache intel-media-driver; fi
+COPY crates/gryt-server/docker/browser/policy.json /etc/chromium/policies/managed/gryt.json
+COPY crates/gryt-server/docker/browser/chromium.conf /etc/chromium/gryt.conf
+COPY --from=browser /gryt-pwrite.so /usr/local/lib/gryt-pwrite.so
+COPY --from=browser /gryt-browser /usr/local/bin/gryt-browser
+USER gryt
+
+# Last, so a build that names no target is the one without the browser.
+FROM plain
