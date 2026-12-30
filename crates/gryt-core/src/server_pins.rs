@@ -421,17 +421,17 @@ pub fn jwk_thumbprint(jwk: &Value) -> Result<String, String> {
 fn verify(jwk: &Value, signing_input: &str, signature: &[u8]) -> Result<bool, Thrown> {
     use p256::ecdsa::signature::Verifier as _;
     if jwk.get("kty").and_then(Value::as_str) != Some("EC") {
-        return Err(Thrown(tr("DataError: Invalid keyData").into()));
+        return Err(Thrown("DataError: Invalid keyData".into()));
     }
     if jwk.get("crv").and_then(Value::as_str) != Some("P-256") {
-        return Err(Thrown(tr("DataError: JWK \"crv\" does not match the requested algorithm").into()));
+        return Err(Thrown("DataError: JWK \"crv\" does not match the requested algorithm".into()));
     }
     let coord = |k: &str| jwk.get(k).and_then(Value::as_str).and_then(base64url_decode).filter(|b| b.len() == 32);
     let (Some(x), Some(y)) = (coord("x"), coord("y")) else {
-        return Err(Thrown(tr("DataError: Invalid keyData").into()));
+        return Err(Thrown("DataError: Invalid keyData".into()));
     };
     let point = p256::EncodedPoint::from_affine_coordinates(x.as_slice().into(), y.as_slice().into(), false);
-    let key = p256::ecdsa::VerifyingKey::from_encoded_point(&point).map_err(|_| Thrown(tr("DataError: Invalid keyData").into()))?;
+    let key = p256::ecdsa::VerifyingKey::from_encoded_point(&point).map_err(|_| Thrown("DataError: Invalid keyData".into()))?;
     let Ok(sig) = p256::ecdsa::Signature::from_slice(signature) else { return Ok(false) };
     Ok(key.verify(signing_input.as_bytes(), &sig).is_ok())
 }

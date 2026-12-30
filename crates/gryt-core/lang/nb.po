@@ -2469,7 +2469,6 @@ msgstr "Borte"
 #: android/app/src/main/kotlin/chat/gryt/app/Friends.kt
 #: apple/App/Gryt/Friends.swift
 #: crates/gryt-core/src/friend_button.rs
-#: crates/gryt-desktop/src/account.rs
 #: crates/gryt-desktop/src/friends.rs
 #: crates/gryt-desktop/src/message_requests.rs
 #: crates/gryt-desktop/src/passkeys.rs
@@ -13365,16 +13364,6 @@ msgstr ""
 
 #. Everywhere
 #: crates/gryt-core/src/server_pins.rs
-msgid "DataError: Invalid keyData"
-msgstr ""
-
-#. Everywhere
-#: crates/gryt-core/src/server_pins.rs
-msgid "DataError: JWK \"crv\" does not match the requested algorithm"
-msgstr ""
-
-#. Everywhere
-#: crates/gryt-core/src/server_pins.rs
 msgid "Error: Not an EC public JWK"
 msgstr ""
 
@@ -17686,11 +17675,6 @@ msgid "Robot"
 msgstr ""
 
 #. Desktop
-#: crates/gryt-desktop/src/links.rs
-msgid "URL Protocol"
-msgstr ""
-
-#. Desktop
 #: crates/gryt-desktop/src/list_menu.rs
 msgid "Add channel"
 msgstr ""
@@ -18282,11 +18266,6 @@ msgstr ""
 #. Desktop
 #: crates/gryt-desktop/src/now_playing.rs
 msgid "Firefox"
-msgstr ""
-
-#. Desktop
-#: crates/gryt-desktop/src/now_playing.rs
-msgid "Metadata"
 msgstr ""
 
 #. Desktop

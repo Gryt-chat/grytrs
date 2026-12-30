@@ -108,7 +108,7 @@ pub fn restart_from_tray() {
     let Ok(exe) = std::env::current_exe() else { return };
     let mut args = launch_args();
     args.push("--crashed".into());
-    args.push(tr(gryt_core::bug_report::TRAY_RESTART_NOTE).into());
+    args.push(gryt_core::bug_report::TRAY_RESTART_NOTE.english().into());
     if std::process::Command::new(exe).args(args).env(RESTARTED, "1").spawn().is_ok() {
         leave(0);
     }
@@ -140,7 +140,7 @@ pub fn leave(code: i32) -> ! {
 pub fn ask(c: &crate::Client, window: &mut gpui::Window, cx: &mut gpui::Context<crate::Client>) {
     let Some(message) = MESSAGE.lock().expect("crash").take() else { return };
     eprintln!("crash    reopened after: {message}");
-    let restarted = message == tr(gryt_core::bug_report::TRAY_RESTART_NOTE);
+    let restarted = message == gryt_core::bug_report::TRAY_RESTART_NOTE.english();
     let died_with = DIED_WITH.lock().expect("crash").take();
     let logs = died_with.unwrap_or_else(|| log_path()
         .and_then(|path| std::fs::read_to_string(path).ok())
