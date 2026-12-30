@@ -548,7 +548,7 @@ pub fn copy(host: &str, hosted: Option<&AdvertisedServer>, code: &str) -> Copy {
             let toast = if shareable == host {
                 tr(COPIED).to_string()
             } else {
-                trf!("Copied for {server}", server = shareable)
+                trf!("Copied invite link for {server}", server = shareable)
             };
             Copy::Link { url: invite_link(&shareable, Some(code)), toast }
         }

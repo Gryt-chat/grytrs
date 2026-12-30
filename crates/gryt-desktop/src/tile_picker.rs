@@ -1,4 +1,4 @@
-use gryt_core::lang::{msg, tr};
+use gryt_core::lang::{Msg, msg, tr};
 use gpui::{div, prelude::*, px, AnyElement, Context};
 use crate::ui::Release;
 use crate::theme::{rgb, rgba};
@@ -58,10 +58,10 @@ pub fn load(store: &gryt_core::user_store::UserStore) {
     *CHOICE.lock().expect("tile layout") = (layout_from(store.get("voiceTileLayout", "bento".into()).as_str().unwrap_or("bento")), two);
 }
 
-const OPTIONS: &[(TileLayout, &str, &str)] = &[
-    (TileLayout::Bento, "Fill the view", "No empty space. Screens and cameras get the most room."),
-    (TileLayout::Meet, "Match Google Meet", "More columns, and tiles may go tall and narrow."),
-    (TileLayout::Large, "Biggest tiles", "Whichever arrangement makes the tiles largest."),
+const OPTIONS: &[(TileLayout, Msg, Msg)] = &[
+    (TileLayout::Bento, msg("Fill the view"), msg("No empty space. Screens and cameras get the most room.")),
+    (TileLayout::Meet, msg("Match Google Meet"), msg("More columns, and tiles may go tall and narrow.")),
+    (TileLayout::Large, msg("Biggest tiles"), msg("Whichever arrangement makes the tiles largest.")),
 ];
 
 fn frame() -> gpui::Div {
@@ -105,9 +105,9 @@ fn bento_swatch() -> gpui::Div {
     }))
 }
 
-const TWO_OPTIONS: &[(TwoPerson, &str, &str)] = &[
-    (TwoPerson::Hero, "One large, one small", "The other person fills the panel, you sit in the corner."),
-    (TwoPerson::Equal, "Same size", "Stacked in the sidebar, side by side once there is room."),
+const TWO_OPTIONS: &[(TwoPerson, Msg, Msg)] = &[
+    (TwoPerson::Hero, msg("One large, one small"), msg("The other person fills the panel, you sit in the corner.")),
+    (TwoPerson::Equal, msg("Same size"), msg("Stacked in the sidebar, side by side once there is room.")),
 ];
 
 fn two_swatch(two: TwoPerson, large: bool) -> gpui::Div {

@@ -376,7 +376,7 @@ fn pattern_pane(c: &Custom, cx: &mut Context<Client>) -> Vec<AnyElement> {
             let pad = 8 - cells.len();
             rows.push(div().flex().gap(px(6.0)).children(cells).children((0..pad).map(|_| div().flex_1())));
         }
-        picker = picker.child(div().flex().flex_col().gap(px(6.0)).child(div().text_size(px(t::TEXT_XS)).font_family(t::font_body_bold()).font_weight(gpui::FontWeight::BOLD).text_color(rgb(t::MUTED)).child(group)).children(rows));
+        picker = picker.child(div().flex().flex_col().gap(px(6.0)).child(div().text_size(px(t::TEXT_XS)).font_family(t::font_body_bold()).font_weight(gpui::FontWeight::BOLD).text_color(rgb(t::MUTED)).child(tr(group))).children(rows));
     }
     let boxed = ui::with_bar("dm-patterns", div().id("dm-patterns").max_h(px(300.0)).overflow_y_scroll().rounded(px(12.0)).border_1().border_color(rgb(t::BORDER)).p(px(10.0)).child(picker));
     let mut out = vec![section(tr(PATTERN)).child(boxed).into_any_element()];

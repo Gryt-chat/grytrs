@@ -81,7 +81,7 @@ pub const WHY_TITLE: Msg = msg("Your card was declined");
 pub const WHAT_HAPPENED: Msg = msg("What happened");
 pub const WHAT_NEXT: Msg = msg("What happens next");
 pub const CAUSES_TITLE: Msg = msg("Common causes");
-pub const CAUSES: [&str; 3] = ["The card has expired", "Your bank blocked an online payment", "Not enough money on the card"];
+pub const CAUSES: [Msg; 3] = [msg("The card has expired"), msg("Your bank blocked an online payment"), msg("Not enough money on the card")];
 
 pub fn what_happened(server: &str, amount: Option<f64>, failed_on: Option<i64>) -> String {
     match (amount.filter(|a| *a > 0.0), failed_on.filter(|f| *f > 0)) {

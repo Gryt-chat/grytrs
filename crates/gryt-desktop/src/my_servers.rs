@@ -644,7 +644,7 @@ fn logs(id: &str, cx: &mut Context<Client>) -> AnyElement {
     let mut levels = ui::tab_list();
     for (key, label) in h::LOG_LEVELS {
         let id2 = id.to_string();
-        levels = levels.child(ui::tab(gpui::SharedString::from(format!("log-level-{key}-{id}")), label, level_of(key) == level).on_release(cx.listener(move |_, _, _, cx| {
+        levels = levels.child(ui::tab(gpui::SharedString::from(format!("log-level-{key}-{id}")), tr(label), level_of(key) == level).on_release(cx.listener(move |_, _, _, cx| {
             pane(&id2, |p| p.level = level_of(key));
             cx.notify();
         })));

@@ -170,7 +170,7 @@ pub fn desktop_note(centered: bool) -> AnyElement {
         .text_size(px(t::TEXT_XS))
         .line_height(px(16.0))
         .text_color(rgb(t::NEUTRAL_11))
-        .child(before)
+        .child(tr(before))
         .child(
             div()
                 .id("welcome-download")

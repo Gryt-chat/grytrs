@@ -1,39 +1,40 @@
+use crate::trf;
 use crate::lang::{Msg, msg, tr};
 use super::create::{create_gryt_theme, Appearance};
 use super::document::{theme_hues, theme_to_options, GrytTheme, Palette};
 use super::oklch::{contrast, hex_to_oklch, oklch_to_hex, Oklch};
 use std::collections::{BTreeMap, BTreeSet};
 
-pub const HUE_LABELS: [(&str, &str); 11] = [
-    ("accent", "Accent"),
-    ("accentLight", "Accent, light"),
-    ("secondary", "Secondary"),
-    ("secondaryLight", "Secondary, light"),
-    ("success", "Success"),
-    ("danger", "Danger"),
-    ("dangerLight", "Danger, light"),
-    ("warning", "Warning"),
-    ("onAccent", "Text on accent"),
-    ("onSecondary", "Text on secondary"),
-    ("onDanger", "Text on danger"),
+pub const HUE_LABELS: [(&str, Msg); 11] = [
+    ("accent", msg("Accent")),
+    ("accentLight", msg("Accent, light")),
+    ("secondary", msg("Secondary")),
+    ("secondaryLight", msg("Secondary, light")),
+    ("success", msg("Success")),
+    ("danger", msg("Danger")),
+    ("dangerLight", msg("Danger, light")),
+    ("warning", msg("Warning")),
+    ("onAccent", msg("Text on accent")),
+    ("onSecondary", msg("Text on secondary")),
+    ("onDanger", msg("Text on danger")),
 ];
 
-pub const NEUTRAL_LABELS: [(&str, &str); 7] = [
-    ("bg", "Page"),
-    ("surface", "Surface"),
-    ("surfaceRaised", "Raised surface"),
-    ("surfaceHover", "Surface, hovered"),
-    ("border", "Border"),
-    ("muted", "Muted text"),
-    ("text", "Text"),
+pub const NEUTRAL_LABELS: [(&str, Msg); 7] = [
+    ("bg", msg("Page")),
+    ("surface", msg("Surface")),
+    ("surfaceRaised", msg("Raised surface")),
+    ("surfaceHover", msg("Surface, hovered")),
+    ("border", msg("Border")),
+    ("muted", msg("Muted text")),
+    ("text", msg("Text")),
 ];
 
-pub const RADIUS_LABELS: [(&str, &str, &str); 5] = [
-    ("sm", "Small", "Chips, swatches, small insets"),
-    ("md", "Medium", "Menu rows, list items"),
-    ("lg", "Large", "Cards and panels"),
-    ("xl", "Extra large", "Dialogs, composers, bubbles"),
-    ("full", "Full", "Buttons, fields, avatars"),
+pub const RADIUS_LABELS: [(&str, Msg, Msg); 5] = [
+    ("sm", msg("Small"), msg("Chips, swatches, small insets")),
+    ("md", msg("Medium"), msg("Menu rows, list items")),
+    ("lg", msg("Large"), msg("Cards and panels")),
+    ("xl", msg("Extra large"), msg("Dialogs, composers, bubbles")),
+    ("full", msg("Full"), msg("Buttons, fields, avatars")),
 ];
 
 pub const SCALE_FAMILIES: [&str; 6] = ["neutral", "accent", "secondary", "success", "danger", "warning"];
@@ -80,11 +81,11 @@ pub const DIALOG_RIM: Msg = msg("Rim light");
 pub const DIALOG_SPLIT: Msg = msg("Colour split");
 pub const DIALOG_NOTE: Msg = msg("The dialog itself. Linux draws a plain blur so far.");
 pub const LIQUID_GLASS: Msg = msg("Liquid glass");
-pub const CURVES: [(&str, &str); 4] = [
-    ("spring", "Spring \u{2014} overshoots and settles"),
-    ("smooth", "Smooth \u{2014} settles without passing"),
-    ("linear", "Linear \u{2014} no easing at all"),
-    ("custom", "Draw one\u{2026}"),
+pub const CURVES: [(&str, Msg); 4] = [
+    ("spring", msg("Spring \u{2014} overshoots and settles")),
+    ("smooth", msg("Smooth \u{2014} settles without passing")),
+    ("linear", msg("Linear \u{2014} no easing at all")),
+    ("custom", msg("Draw one\u{2026}")),
 ];
 pub const CURVE_NOTE: Msg = msg("The faint line is the shipped spring, to compare against. Anything drawn above the box overshoots \u{2014} fine on a button, and it throws a drawer outside its own edge, because one curve now does both jobs.");
 pub const MOTION_PREVIEW: Msg = msg("Preview");
@@ -209,7 +210,7 @@ fn check(id: &str, label: &str, fg: &str, bg: &str, min: f64, paths: Vec<String>
     ContrastCheck { id: id.into(), label: label.into(), foreground: fg.into(), background: bg.into(), ratio, min, level, advisory, paths }
 }
 
-const HUES: [(&str, &str); 5] = [("accent", "Accent"), ("secondary", "Secondary"), ("success", "Success"), ("danger", "Danger"), ("warning", "Warning")];
+const HUES: [(&str, Msg); 5] = [("accent", msg("Accent")), ("secondary", msg("Secondary")), ("success", msg("Success")), ("danger", msg("Danger")), ("warning", msg("Warning"))];
 
 pub fn contrast_checks(draft: &GrytTheme, theme: &BTreeMap<String, String>, a: Appearance) -> Vec<ContrastCheck> {
     let neutral = scale_from(theme, "neutral");
@@ -228,7 +229,7 @@ pub fn contrast_checks(draft: &GrytTheme, theme: &BTreeMap<String, String>, a: A
         let steps = scale_from(theme, family);
         checks.push(check(
             &format!("{family}-text"),
-            &format!("{label} text on the page"),
+            &trf!("{colour} text on the page", colour = tr(label)),
             &steps[10],
             page,
             4.5,

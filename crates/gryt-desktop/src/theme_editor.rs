@@ -466,7 +466,7 @@ fn motion_field(draft: &GrytTheme, window: &mut Window, cx: &mut Context<Client>
             (label.to_string(), value == current, std::rc::Rc::new(move |_: &mut Client| set_motion(Motion { curve, ..m })) as crate::select::Pick)
         })
         .collect();
-    let label = ed::CURVES.iter().find(|(v, _)| *v == current).map_or("", |(_, l)| *l);
+    let label = ed::CURVES.iter().find(|(v, _)| *v == current).map_or("", |(_, l)| tr(*l));
     let curve = div().min_w(px(0.0)).flex().flex_col().gap_1().child(small_label(tr(ed::CURVE))).child(crate::select::select("theme-motion-curve", label, options, cx)).into_any_element();
     let shown = match m.curve {
         Curve::Bezier(b) => div()
@@ -676,7 +676,7 @@ fn body(c: &Client, draft: &GrytTheme, auto_labels: bool, window: &mut Window, c
     let warnings = ed::warnings(&ed::contrast_checks(draft, &theme, a));
     let half = if light { "light" } else { "dark" };
     let slot = ed::hue_slot(draft, a);
-    let label = |key: &'static str| -> &'static str { ed::NEUTRAL_LABELS.iter().chain(ed::HUE_LABELS.iter()).find(|(k, _)| *k == key).map_or(key, |(_, l)| *l) };
+    let label = |key: &'static str| -> &'static str { ed::NEUTRAL_LABELS.iter().chain(ed::HUE_LABELS.iter()).find(|(k, _)| *k == key).map_or(key, |(_, l)| tr(*l)) };
     let neutral_field = |key: &'static str, cx: &mut Context<Client>| colour_field(c, key, label(key), &value_of(draft, a, key), warnings.get(&format!("{half}.{key}")), false, cx);
     let hue_field = |key: &'static str, cx: &mut Context<Client>| colour_field(c, key, label(key), &value_of(draft, a, key), warnings.get(&format!("{slot}.{key}")), auto_labels && ed::AUTO_LABEL_KEYS.contains(&key), cx);
 
@@ -763,13 +763,13 @@ fn body(c: &Client, draft: &GrytTheme, auto_labels: bool, window: &mut Window, c
                         .items_baseline()
                         .justify_between()
                         .gap_2()
-                        .child(div().text_size(px(t::TEXT_XS)).font_family(t::font_body_medium()).font_weight(gpui::FontWeight::MEDIUM).text_color(rgb(t::MUTED)).child(label))
+                        .child(div().text_size(px(t::TEXT_XS)).font_family(t::font_body_medium()).font_weight(gpui::FontWeight::MEDIUM).text_color(rgb(t::MUTED)).child(tr(label)))
                         .child(div().text_size(px(11.0)).font_family(t::font_mono()).text_color(rgb(t::MUTED)).child(if value >= ed::PILL { "pill".to_string() } else { format!("{}px", gryt_core::js::number_to_string(value)) })),
                 )
                 .child(crate::display::slider(id, ed::radius_position(key, value) as u32, 0, max, 1, move |_: &mut Client, v| commit(|d| {
                     d.radius.insert(key.into(), ed::radius_value(key, v as f64));
                 }), cx))
-                .child(div().pt_1().text_size(px(11.0)).text_color(rgb(t::MUTED)).child(hint))
+                .child(div().pt_1().text_size(px(11.0)).text_color(rgb(t::MUTED)).child(tr(hint)))
                 .into_any_element()
         })
         .collect();

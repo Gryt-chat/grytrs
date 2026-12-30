@@ -131,20 +131,20 @@ fn colours(d: &CardDraft, m: &MemberRow) -> Vec<Value> {
     if two {
         first.extend([colour("c2", tr("Second colour"), s.c2.as_deref(), None), range("angle", tr("Angle"), s.angle, (0, 360, 15), "\u{b0}")]);
     }
-    first.push(segment("fills", ce::FILLS.0, if s.colours_banner { "banner" } else { "card" }, &words(&ce::FILL_CHOICES)));
-    first.push(range("edge", ce::OUTLINE.0, s.edge.unwrap_or(EDGE.2), (EDGE.0, EDGE.1, 1), " px"));
+    first.push(segment("fills", tr(ce::FILLS.0), if s.colours_banner { "banner" } else { "card" }, &words(&ce::FILL_CHOICES)));
+    first.push(range("edge", tr(ce::OUTLINE.0), s.edge.unwrap_or(EDGE.2), (EDGE.0, EDGE.1, 1), " px"));
     let has = d.has_banner(m);
     let mut pick = edit("banner");
     pick["pick"] = json!("media");
     let mut banner = vec![json!({ "kind": "button", "label": if has { tr(ce::CHANGE_BANNER) } else { tr(ce::UPLOAD_BANNER) }, "command": pick })];
     if has {
-        banner.push(segment("fade", ce::FADE.0, ce::fade_value(s.fade), &words(&ce::FADES)));
+        banner.push(segment("fade", tr(ce::FADE.0), ce::fade_value(s.fade), &words(&ce::FADES)));
     }
     banner.push(segment("height", tr("Height"), if s.banner_short { "short" } else { "tall" }, &words(&ce::HEIGHTS)));
     if has {
         banner.push(json!({ "kind": "button", "label": tr(ce::REMOVE_BANNER), "danger": true, "command": edit("no_banner") }));
     }
-    vec![section(ce::CARD_COLOUR.0, first), section(tr(ce::BANNER), banner)]
+    vec![section(tr(ce::CARD_COLOUR.0), first), section(tr(ce::BANNER), banner)]
 }
 
 fn patterns(d: &CardDraft, m: &MemberRow) -> Vec<Value> {
@@ -156,10 +156,10 @@ fn patterns(d: &CardDraft, m: &MemberRow) -> Vec<Value> {
             chosen.push(json!({ "kind": "link", "label": name, "text": tr("Size, rotation and strength"), "picture": swatch(s, &s.pattern, m), "command": { "type": "sheet", "value": "card:adjust" } }));
         }
         if !s.colours_banner {
-            chosen.push(segment("covers", ce::PATTERN_COVERS.0, if s.cover_card { "card" } else { "banner" }, &words(&ce::COVERS)));
+            chosen.push(segment("covers", tr(ce::PATTERN_COVERS.0), if s.cover_card { "card" } else { "banner" }, &words(&ce::COVERS)));
         }
         if d.has_banner(m) {
-            chosen.push(segment("sits", ce::PATTERN_SITS.0, if s.p_layer_front { "front" } else { "behind" }, &[(tr("Behind the banner"), "behind"), (tr("In front"), "front")]));
+            chosen.push(segment("sits", tr(ce::PATTERN_SITS.0), if s.p_layer_front { "front" } else { "behind" }, &[(tr("Behind the banner"), "behind"), (tr("In front"), "front")]));
         }
     }
     let all = ce::patterns();
@@ -171,7 +171,7 @@ fn patterns(d: &CardDraft, m: &MemberRow) -> Vec<Value> {
 fn about(d: &CardDraft) -> Vec<Value> {
     let text = |v: &Option<String>| v.clone().unwrap_or_default();
     vec![section("", vec![
-        live(typed("text", "pronouns", ce::PRONOUNS.0, &text(&d.card.pronouns), ce::PRONOUNS.2), PRONOUNS_MAX),
+        live(typed("text", "pronouns", tr(ce::PRONOUNS.0), &text(&d.card.pronouns), ce::PRONOUNS.2), PRONOUNS_MAX),
         live(typed("text", "status", ce::STATUS.0, &text(&d.card.status_line), ce::STATUS.2), STATUS_LINE_MAX),
         live(typed("lines", "bio", tr("Bio"), &text(&d.card.bio), tr(ce::BIO_PLACEHOLDER)), BIO_MAX),
     ])]

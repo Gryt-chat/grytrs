@@ -110,12 +110,12 @@ impl Bridge {
     }
 }
 
-pub const STEPS: [&str; 5] = ["Your Discord app", "Invite the bot", "Pick what to link", "Copy history", "Live"];
+pub const STEPS: [Msg; 5] = [msg("Your Discord app"), msg("Invite the bot"), msg("Pick what to link"), msg("Copy history"), msg("Live")];
 
-pub const DIRECTIONS: [(&str, &str, &str); 3] = [
-    ("to_gryt", "Discord \u{2192} Gryt", "Copy it all here and keep new messages coming. Discord stays the main place."),
-    ("both", "Both ways", "Same channels and messages on both sides. Whatever happens on one shows up on the other."),
-    ("to_discord", "Gryt \u{2192} Discord", "Post what's said here into Discord, for people who haven't moved yet."),
+pub const DIRECTIONS: [(&str, Msg, Msg); 3] = [
+    ("to_gryt", msg("Discord \u{2192} Gryt"), msg("Copy it all here and keep new messages coming. Discord stays the main place.")),
+    ("both", msg("Both ways"), msg("Same channels and messages on both sides. Whatever happens on one shows up on the other.")),
+    ("to_discord", msg("Gryt \u{2192} Discord"), msg("Post what's said here into Discord, for people who haven't moved yet.")),
 ];
 
 pub fn direction_label(d: &str) -> &'static str {
@@ -126,23 +126,23 @@ pub fn direction_label(d: &str) -> &'static str {
     }
 }
 
-pub const SYNC_KINDS: [(&str, &str); 9] = [
-    ("messages", "Messages"),
-    ("edits", "Edits"),
-    ("deletes", "Deletes"),
-    ("replies", "Replies"),
-    ("reactions", "Reactions"),
-    ("emoji", "Custom emoji"),
-    ("pins", "Pins"),
-    ("threads", "Threads"),
-    ("files", "Files"),
+pub const SYNC_KINDS: [(&str, Msg); 9] = [
+    ("messages", msg("Messages")),
+    ("edits", msg("Edits")),
+    ("deletes", msg("Deletes")),
+    ("replies", msg("Replies")),
+    ("reactions", msg("Reactions")),
+    ("emoji", msg("Custom emoji")),
+    ("pins", msg("Pins")),
+    ("threads", msg("Threads")),
+    ("files", msg("Files")),
 ];
 
 pub const TITLE: &str = "Discord";
 pub const INTRO: Msg = msg("Link one Discord server to this one. Messages, replies, reactions, pins and threads show up on both sides, matched message for message.");
 pub const MAKE_APP: Msg = msg("Make a Discord app for this server");
 pub const PORTAL_URL: &str = "https://discord.com/developers/applications";
-pub const STEP_PORTAL: [&str; 3] = ["Open the ", "Discord Developer Portal", " and make a new application. Call it what the bot should be called."];
+pub const STEP_PORTAL: [Msg; 3] = [msg("Open the "), msg("Discord Developer Portal"), msg(" and make a new application. Call it what the bot should be called.")];
 pub const INTENTS: [&str; 5] = ["Under Bot, turn on ", "Message Content Intent", " and ", "Server Members Intent", "."];
 pub const STEP_COPY: Msg = msg("Copy the application ID and the bot token into the boxes below.");
 pub const APP_ID: Msg = msg("Application ID");

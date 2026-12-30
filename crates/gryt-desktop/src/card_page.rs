@@ -1060,7 +1060,7 @@ fn pattern_pane(c: &Client, card: &CardProfile, cx: &mut Context<Client>) -> Vec
                 .flex()
                 .flex_col()
                 .gap(px(6.0))
-                .child(div().text_size(px(t::TEXT_XS)).font_family(t::font_body_bold()).font_weight(gpui::FontWeight::BOLD).text_color(rgb(t::MUTED)).child(group))
+                .child(div().text_size(px(t::TEXT_XS)).font_family(t::font_body_bold()).font_weight(gpui::FontWeight::BOLD).text_color(rgb(t::MUTED)).child(tr(group)))
                 .child(div().flex().flex_wrap().gap(px(2.0)).children(tiles)),
         );
     }
@@ -1071,7 +1071,7 @@ fn pattern_pane(c: &Client, card: &CardProfile, cx: &mut Context<Client>) -> Vec
             let v = *v;
             (l.to_string(), v == on, pick(move |c: &mut Client| c.card_edit.draft.card_style.cover_card = v == "card"))
         }).collect();
-        let label = ce::COVERS.iter().find(|(v, _)| *v == on).map_or("", |(_, l)| *l);
+        let label = ce::COVERS.iter().find(|(v, _)| *v == on).map_or("", |(_, l)| tr(*l));
         out.push(group(ce::PATTERN_COVERS.0, ce::PATTERN_COVERS.1).child(select("card-covers", label, options, cx)).into_any_element());
     }
     let has_banner = my_row(c, &c.shared.lock().expect("ui state")).is_some_and(|r| r.banner.is_some());
@@ -1081,7 +1081,7 @@ fn pattern_pane(c: &Client, card: &CardProfile, cx: &mut Context<Client>) -> Vec
             let v = *v;
             (l.to_string(), v == on, pick(move |c: &mut Client| c.card_edit.draft.card_style.p_layer_front = v == "front"))
         }).collect();
-        let label = ce::SITS.iter().find(|(v, _)| *v == on).map_or("", |(_, l)| *l);
+        let label = ce::SITS.iter().find(|(v, _)| *v == on).map_or("", |(_, l)| tr(*l));
         out.push(group(ce::PATTERN_SITS.0, ce::PATTERN_SITS.1).child(select("card-sits", label, options, cx)).into_any_element());
     }
     if ce::is_tunable(&style.pattern) {

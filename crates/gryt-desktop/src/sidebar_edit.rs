@@ -449,7 +449,7 @@ fn levels(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
                         .font_family(t::font_body_bold())
                         .font_weight(gpui::FontWeight::BOLD)
                         .text_color(rgb(t::NEUTRAL_12))
-                        .child(*label)
+                        .child(tr(*label))
                         .on_release(
                             cx.listener(move |this, _, _, cx| {
                                 this.shared.lock().expect("ui state").edit_level = pick;

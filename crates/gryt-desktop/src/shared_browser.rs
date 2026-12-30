@@ -1081,15 +1081,15 @@ pub fn dialog(view: &crate::Shared, cx: &mut Context<Client>) -> Option<AnyEleme
     Some(ui::scrim("browser-choose-backdrop").child(card).into_any_element())
 }
 
-const PRIVATE: [&str; 3] = [
-    "Your own tabs and sign-ins, saved on this server and locked with your key. Whoever runs the server can still get to them while it's open.",
-    "Only you can use it until you let someone in.",
-    "People in the channel can join and watch.",
+const PRIVATE: [Msg; 3] = [
+    msg("Your own tabs and sign-ins, saved on this server and locked with your key. Whoever runs the server can still get to them while it's open."),
+    msg("Only you can use it until you let someone in."),
+    msg("People in the channel can join and watch."),
 ];
-const PUBLIC: [&str; 3] = [
-    "Starts empty. Everyone who joins can use it.",
-    "If someone signs in to a site, everyone in the browser can use that account until it closes.",
-    "Everything in it is deleted when everyone leaves.",
+const PUBLIC: [Msg; 3] = [
+    msg("Starts empty. Everyone who joins can use it."),
+    msg("If someone signs in to a site, everyone in the browser can use that account until it closes."),
+    msg("Everything in it is deleted when everyone leaves."),
 ];
 
 pub fn watch_changed(user: &str, on: bool) {
@@ -1173,7 +1173,7 @@ pub fn door(b: &ChannelBrowser, owner: Option<&str>, people: Vec<Person>, kept_o
         })
 }
 
-const PICTURES: [(&str, &str); 3] = [("Auto", "Sharp for reading, smooth when a video plays."), ("Sharp", "Every letter crisp. Fewer pictures a second."), ("Smooth", "Best for video and games.")];
+const PICTURES: [(Msg, Msg); 3] = [(msg("Auto"), msg("Sharp for reading, smooth when a video plays.")), (msg("Sharp"), msg("Every letter crisp. Fewer pictures a second.")), (msg("Smooth"), msg("Best for video and games."))];
 
 const MINIMISE: Msg = msg("Minimise and keep listening");
 
@@ -1516,7 +1516,7 @@ fn menu(host: u32, track: u8, b: &ChannelBrowser, role: &Role, cx: &mut Context<
                     div()
                         .id(("browser-quality", i as u64))
                         .role(gpui::Role::RadioButton)
-                        .aria_label(*label)
+                        .aria_label(tr(*label))
                         .flex()
                         .flex_1()
                         .h(px(34.0))
@@ -1527,7 +1527,7 @@ fn menu(host: u32, track: u8, b: &ChannelBrowser, role: &Role, cx: &mut Context<
                         .font_family(t::font_body_semibold())
                         .font_weight(gpui::FontWeight::SEMIBOLD)
                         .map(|d| if on { d.bg(t::rgb(t::NEUTRAL_6)) } else { d.text_color(t::rgb(t::MUTED)).hover(|s| s.bg(t::rgb(t::NEUTRAL_4))) })
-                        .child(*label)
+                        .child(tr(*label))
                         .on_click(cx.listener(move |_, _, _, cx| {
                             act(host, track, (0, 0), &Action::Quality(q));
                             room(|r| r.pages.get_mut(&host).map(|p| p.quality = Some(q)));

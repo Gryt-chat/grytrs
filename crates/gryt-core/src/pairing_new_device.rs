@@ -1,3 +1,4 @@
+use crate::lang::Msg;
 use crate::lang::tr;
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
@@ -22,7 +23,7 @@ pub struct DeviceInfo {
 pub enum State {
     Opening,
     Showing { qr: String, code: String, expires_at: String, renewed: Option<&'static str> },
-    Comparing { emoji: [(&'static str, &'static str); 4], deadline_ms: i64 },
+    Comparing { emoji: [(&'static str, Msg); 4], deadline_ms: i64 },
     SigningIn { username: String, from: String },
     Joining { servers: Vec<Server>, from: String },
     Linked { from: String },

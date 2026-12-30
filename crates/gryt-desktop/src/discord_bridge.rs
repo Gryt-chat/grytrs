@@ -79,7 +79,7 @@ fn step_bar(at: usize) -> AnyElement {
                         .text_color(rgb(ink))
                         .child(if i < at { "\u{2713}".to_string() } else { (i + 1).to_string() }),
                 )
-                .child(*label)
+                .child(tr(*label))
         }))
         .into_any_element()
 }
@@ -356,7 +356,7 @@ fn live(view: &Shared, b: &Bridge, cx: &mut Context<Client>) -> AnyElement {
             .cursor_pointer()
             .text_size(px(t::TEXT_SM))
             .child(crate::ui::radio(gpui::SharedString::from(format!("discord-direction-{value}-dot")), direction == value))
-            .child(label)
+            .child(tr(label))
             .on_release(cx.listener(move |this, _, _, cx| {
                 this.discord_settings(json!({ "direction": value }), cx);
                 cx.notify();
@@ -367,7 +367,7 @@ fn live(view: &Shared, b: &Bridge, cx: &mut Context<Client>) -> AnyElement {
         let off = off.clone();
         div()
             .w(px(180.0))
-            .child(switch_row(format!("discord-kind-{kind}"), !off.iter().any(|k| k == kind), label, None, move |this, on, cx| {
+            .child(switch_row(format!("discord-kind-{kind}"), !off.iter().any(|k| k == kind), tr(label), None, move |this, on, cx| {
                 this.discord_settings(json!({ "syncOff": db::toggle_off(&off, kind, on) }), cx);
             }, cx))
     }));
