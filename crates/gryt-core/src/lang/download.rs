@@ -23,15 +23,29 @@ pub struct Language {
     // "Hei!", the way the language says it.
     #[serde(default)]
     pub hello: String,
+    // How much of it is translated.
+    #[serde(default = "all")]
+    pub percent: u8,
+    // Both are left out while it still needs translators.
+    #[serde(default)]
     sha256: String,
+    #[serde(default)]
     size: usize,
+}
+
+fn all() -> u8 {
+    100
 }
 
 impl Language {
     fn sound(&self) -> bool {
         let code = (2..=16).contains(&self.code.len()) && self.code.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-');
         let name = |n: &str| n.chars().count() <= 40 && !n.chars().any(char::is_control);
-        code && !self.name.is_empty() && name(&self.name) && name(&self.english) && name(&self.hello) && self.hello.chars().count() <= 12 && packs::is_sha(&self.sha256) && (1..=LANGUAGE_MAX).contains(&self.size)
+        code && !self.name.is_empty() && name(&self.name) && name(&self.english) && name(&self.hello) && self.hello.chars().count() <= 12 && self.percent <= 100 && (self.wanted() || packs::is_sha(&self.sha256) && (1..=LANGUAGE_MAX).contains(&self.size))
+    }
+
+    fn wanted(&self) -> bool {
+        self.sha256.is_empty() && self.size == 0
     }
 
     fn matches(&self, bytes: &[u8]) -> bool {
@@ -54,6 +68,8 @@ fn read(list: &[u8]) -> Option<Vec<Language>> {
 }
 
 static LISTED: RwLock<&'static [Language]> = RwLock::new(&[]);
+// The ones that need translators. They're only shown, so nothing else has to know about them.
+static WANTED: RwLock<&'static [Language]> = RwLock::new(&[]);
 static LOOKED: Mutex<Option<SystemTime>> = Mutex::new(None);
 
 pub fn listed() -> &'static [Language] {
@@ -62,8 +78,13 @@ pub fn listed() -> &'static [Language] {
 
 // The old list stays in memory, since names all over the app point into it. It's small and rarely changes.
 fn take(list: Vec<Language>) {
+    let (wanted, list): (Vec<_>, Vec<_>) = list.into_iter().partition(Language::wanted);
     if list != listed() {
         *LISTED.write().expect("languages") = list.leak();
+    }
+    let mut shown = WANTED.write().expect("languages");
+    if wanted != *shown {
+        *shown = wanted.leak();
     }
 }
 
@@ -96,6 +117,8 @@ pub enum State {
     Getting(u8),
     Failed,
     Here,
+    // Not done enough to use yet.
+    Wanted,
 }
 
 pub struct Offer {
@@ -134,7 +157,9 @@ pub fn follow(choice: &str, system: &[String], unfinished: bool, changed: impl F
 }
 
 pub fn offers() -> Vec<Offer> {
-    listed().iter().map(|language| Offer { language, state: state(&language.code) }).collect()
+    let wanted = *WANTED.read().expect("languages");
+    let ready = listed().iter().map(|language| Offer { language, state: state(&language.code) });
+    ready.chain(wanted.iter().map(|language| Offer { language, state: State::Wanted })).collect()
 }
 
 pub fn state(code: &str) -> State {
@@ -323,6 +348,8 @@ mod tests {
         let found = read(list.to_string().as_bytes()).unwrap();
         assert_eq!((found.len(), found[0].name.as_str()), (1, "Deutsch"));
         assert!(read(b"<html>").is_none());
+        let half = read(json!([{ "code": "pt-BR", "name": "Portugu\u{ea}s", "percent": 10 }]).to_string().as_bytes()).unwrap();
+        assert!(half[0].wanted() && half[0].percent == 10 && !found[0].wanted() && found[0].percent == 100);
 
         let dir = std::env::temp_dir().join(format!("gryt-language-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);

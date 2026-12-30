@@ -24088,6 +24088,21 @@ msgid "{name}’s key changed. On the call, compare codes before you trust it’
 msgstr ""
 
 #. Desktop
+#: crates/gryt-desktop/src/language_add.rs
+msgid "Help translate Gryt into {language}"
+msgstr ""
+
+#. Desktop
+#: crates/gryt-desktop/src/language_add.rs
+msgid "Needs translators"
+msgstr ""
+
+#. Desktop
+#: crates/gryt-desktop/src/language_add.rs
+msgid "{language} · {percent}% translated"
+msgstr ""
+
+#. Desktop
 #: crates/gryt-desktop/src/latency_panel.rs
 msgid "Available out"
 msgstr ""

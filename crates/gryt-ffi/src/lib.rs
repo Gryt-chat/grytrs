@@ -1599,8 +1599,9 @@ fn lang_offers() -> Vec<Value> {
             State::Getting(percent) => ("getting", Some(percent)),
             State::Failed => ("failed", None),
             State::Here => ("here", None),
+            State::Wanted => ("wanted", None),
         };
-        json!({ "code": o.language.code, "name": o.language.name, "english": o.language.english, "hello": o.language.hello, "size": size_text(o.language), "state": state, "percent": percent })
+        json!({ "code": o.language.code, "name": o.language.name, "english": o.language.english, "hello": o.language.hello, "done": o.language.percent, "size": size_text(o.language), "state": state, "percent": percent })
     }).collect()
 }
 
