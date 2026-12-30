@@ -60,15 +60,6 @@ impl Screen {
 }
 
 #[cfg(test)]
-pub(crate) mod camera_synth {
-    pub fn draw(w: usize, h: usize, n: u64, _: bool, luma: &mut [u8], ls: usize, chroma: &mut [u8], cs: usize) {
-        for y in 0..h {
-            for x in 0..w {
-                luma[y * ls + x] = (16 + (x + y + n as usize * 2) % 200) as u8;
-            }
-        }
-        for y in 0..h / 2 {
-            chroma[y * cs..][..w].fill(128);
-        }
-    }
-}
+#[allow(dead_code)]
+#[path = "../../../gryt-desktop/src/camera_synth.rs"]
+pub(crate) mod camera_synth;
