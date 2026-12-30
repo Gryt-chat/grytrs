@@ -102,7 +102,7 @@ fn command(o: &Opening, size: (u32, u32), node: Option<&Path>, dir: &Path) -> Co
         c.arg("--enable-logging=stderr").stderr(Stdio::inherit());
     }
     c.envs(KEPT_ENV.iter().filter_map(|k| Some((*k, std::env::var_os(k)?))));
-    c.env("HOME", &o.profile).env("XDG_RUNTIME_DIR", dir).env("WAYLAND_DISPLAY", dir.join("wayland"));
+    c.env("HOME", &o.profile).env("TMPDIR", o.profile.join("tmp")).env("XDG_RUNTIME_DIR", dir).env("WAYLAND_DISPLAY", dir.join("wayland"));
     c.process_group(0);
     // SAFETY: prctl is async-signal-safe and touches nothing of ours.
     unsafe {
@@ -120,6 +120,7 @@ pub fn open(o: &Opening) -> Result<Screen, String> {
     let (size, fps) = if node.is_some() { ((o.size.0 & !1, o.size.1 & !1), o.fps.clamp(1, 240)) } else if o.capped { without_gpu(o.size, o.fps, cpus) } else { ((o.size.0 & !1, o.size.1 & !1), o.fps.clamp(1, 240)) };
     let say = |what: &str, e: std::io::Error| format!("{what}: {e}");
     std::fs::create_dir_all(&o.profile).map_err(|e| say("the browser's profile", e))?;
+    std::fs::create_dir_all(o.profile.join("tmp")).map_err(|e| say("the browser's profile", e))?;
     for name in STALE {
         let _ = std::fs::remove_file(o.profile.join(name));
     }

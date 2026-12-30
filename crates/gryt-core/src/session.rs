@@ -955,7 +955,10 @@ impl Session {
             }
             Command::ScreenState { shares } => self.emit("voice:screen:state", screen_state(&shares)),
             Command::CameraState(on) => self.emit("voice:camera:state", json!({ "enabled": on, "streamId": if on { "camera" } else { "" } })),
-            Command::OpenBrowser { private } => self.emit("browser:open", json!({ "private": private })),
+            Command::OpenBrowser { private } => {
+                let key = private.then(|| crate::channel_browser::DataKey::of(&self.identity).text());
+                self.emit("browser:open", json!({ "private": private, "key": key }))
+            }
             Command::ShareBrowser(everyone) => self.emit("browser:share", json!({ "everyone": everyone })),
             Command::LetIntoBrowser { user, on } => self.emit("browser:let", json!({ "userId": user, "on": on })),
             Command::CloseBrowser => self.emit("browser:close", json!({})),

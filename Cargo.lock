@@ -3178,6 +3178,7 @@ name = "gryt-browser"
 version = "0.1.0"
 dependencies = [
  "base64 0.22.1",
+ "flate2",
  "futures-util",
  "gryt-core",
  "libc",
