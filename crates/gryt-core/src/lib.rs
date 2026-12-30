@@ -34,6 +34,7 @@ pub mod deep_link;
 pub mod desktop_away;
 pub mod device_certificate;
 pub mod device_name;
+pub mod dial;
 pub mod dm_search;
 pub mod emoji_props;
 pub mod media_sniff;
