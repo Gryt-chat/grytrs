@@ -22,6 +22,7 @@ const HELLO_W: f32 = 72.0;
 
 static OPEN: AtomicBool = AtomicBool::new(false);
 static FRESH: AtomicBool = AtomicBool::new(false);
+thread_local!(static SCROLL: std::cell::RefCell<(gpui::ScrollHandle, String)> = Default::default());
 
 pub fn open() {
     OPEN.store(true, Ordering::Relaxed);
@@ -34,6 +35,7 @@ fn close() {
 
 pub fn ready(c: &Client, window: &mut Window, cx: &mut Context<Client>) {
     if FRESH.swap(false, Ordering::Relaxed) {
+        SCROLL.with_borrow(|(handle, _)| handle.set_offset(gpui::point(px(0.0), px(0.0))));
         c.language_search.update(cx, |f, cx| f.clear(window, cx));
         let field = c.language_search.read(cx).focus_handle.clone();
         window.on_next_frame(move |window, cx| window.focus(&field, cx));
@@ -44,18 +46,18 @@ pub fn ready(c: &Client, window: &mut Window, cx: &mut Context<Client>) {
 fn found(typed: &str) -> Vec<Offer> {
     let spoken = language::spoken();
     let mut offers: Vec<Offer> = download::offers().into_iter().filter(|o| download::found(o.language, typed)).collect();
-    offers.sort_by_key(|o| (o.language.code != spoken, o.language.english.to_lowercase()));
+    offers.sort_by_key(|o| (o.state == State::Wanted, o.language.code != spoken, o.language.english.to_lowercase()));
     offers
 }
 
 pub fn pick_first(typed: &str) {
-    if let Some(offer) = found(typed).first() {
+    if let Some(offer) = found(typed).iter().find(|o| o.state != State::Wanted) {
         language::set(&offer.language.code);
     }
 }
 
 // A chat bubble from the language itself. It's yours, and coloured like yours, once you use it.
-fn hello(text: &str, mine: bool) -> gpui::Div {
+fn hello(text: &str, mine: bool, quiet: bool) -> gpui::Div {
     let (tight, round) = (px(4.0), px(16.0));
     div()
         .flex()
@@ -65,7 +67,7 @@ fn hello(text: &str, mine: bool) -> gpui::Div {
         .w(px(HELLO_W))
         .h(px(36.0))
         .rounded(round)
-        .map(|d| if mine { d.rounded_br(tight).bg(rgb(t::ACCENT)).text_color(rgb(t::ON_ACCENT)) } else { d.rounded_bl(tight).bg(rgb(t::NEUTRAL_7)).text_color(rgb(t::TEXT)) })
+        .map(|d| if mine { d.rounded_br(tight).bg(rgb(t::ACCENT)).text_color(rgb(t::ON_ACCENT)) } else { d.rounded_bl(tight).bg(rgb(if quiet { t::NEUTRAL_5 } else { t::NEUTRAL_7 })).text_color(rgb(if quiet { t::MUTED } else { t::TEXT })) })
         .text_size(px(t::TEXT_SM))
         .line_height(px(20.0))
         .font_family(t::font_body_semibold())
@@ -88,27 +90,31 @@ fn row(offer: &Offer, chosen: &str, cx: &mut Context<Client>) -> AnyElement {
     let l = offer.language;
     let (code, name) = (l.code.as_str(), l.name.as_str());
     let used = gryt_core::lang::code() == code;
+    let wanted = offer.state == State::Wanted;
     let greeting = if l.hello.is_empty() { code } else { &l.hello };
     let small = |text: String, colour: u32| div().text_size(px(13.0)).line_height(px(20.0)).text_color(rgb(colour)).truncate().child(text);
     let under = match offer.state {
         State::Getting(percent) => bar(percent),
         State::Failed => small(tr("Couldn't download it. Try again.").into(), t::DANGER_11),
         _ if used => small(trf!("{language} \u{b7} In use", language = l.english), t::ACCENT_11),
+        _ if l.percent < 100 => small(trf!("{language} \u{b7} {percent}% translated", language = l.english, percent = l.percent), t::MUTED),
         _ => small(l.english.clone(), t::MUTED),
     };
     let amount = match offer.state {
         State::Getting(percent) => trf!("{percent}%", percent),
-        State::Here => String::new(),
+        State::Here | State::Wanted => String::new(),
         _ => download::size_text(l),
     };
     let glyph = match offer.state {
         State::Here => icons::icon(icons::CHECK_CIRCLE_FILL, 24.0, t::SUCCESS_11),
         State::Getting(_) => icons::icon(icons::ARROW_CIRCLE_DOWN_FILL, 24.0, t::ACCENT_11),
         State::Failed => icons::icon(icons::WARNING_CIRCLE_FILL, 24.0, t::DANGER_11),
+        State::Wanted => icons::icon(icons::ARROW_CIRCLE_UP_RIGHT_FILL, 24.0, t::MUTED),
         State::Away => icons::icon(icons::ARROW_CIRCLE_DOWN_FILL, 24.0, t::MUTED),
     };
     let says = match offer.state {
         State::Here => trf!("Use {language}", language = name),
+        State::Wanted => trf!("Help translate Gryt into {language}", language = l.english),
         _ => trf!("Download {language}, {size}", language = name, size = download::size_text(l)),
     };
     let remove = (offer.state == State::Here).then(|| {
@@ -136,7 +142,7 @@ fn row(offer: &Offer, chosen: &str, cx: &mut Context<Client>) -> AnyElement {
         .pr(px(6.0))
         .rounded(px(t::radius_md()))
         .cursor_pointer()
-        .child(hello(greeting, used || (chosen == code && matches!(offer.state, State::Getting(_)))))
+        .child(hello(greeting, used || (chosen == code && matches!(offer.state, State::Getting(_))), wanted))
         .child(
             div()
                 .flex()
@@ -159,9 +165,27 @@ fn row(offer: &Offer, chosen: &str, cx: &mut Context<Client>) -> AnyElement {
         );
     crate::fade::over(face, rgba(t::NEUTRAL_A3), None)
         .on_release(cx.listener(move |_, _, _, cx| {
+            if wanted {
+                return cx.open_url(GUIDE);
+            }
             language::set(code);
             cx.notify();
         }))
+        .into_any_element()
+}
+
+fn heading(after: bool) -> AnyElement {
+    div()
+        .flex_none()
+        .px_3()
+        .pb_1()
+        .pt(px(if after { 16.0 } else { 4.0 }))
+        .text_size(px(13.0))
+        .line_height(px(20.0))
+        .font_family(t::font_body_semibold())
+        .font_weight(FontWeight::SEMIBOLD)
+        .text_color(rgb(t::MUTED))
+        .child(tr("Needs translators"))
         .into_any_element()
 }
 
@@ -208,11 +232,26 @@ pub fn dialog(c: &Client, cx: &mut Context<Client>) -> Option<AnyElement> {
     }
     crate::confirm_dialog::escape_closes(cx, |_, _, _| close());
     let typed = c.language_search.read(cx).text().to_string();
+    // A new search starts at the top of its list.
+    let scroll = SCROLL.with_borrow_mut(|(handle, last)| {
+        if *last != typed {
+            handle.set_offset(gpui::point(px(0.0), px(0.0)));
+            last.clone_from(&typed);
+        }
+        handle.clone()
+    });
     let chosen = language::choice();
     let offers = found(&typed);
     // As tall as the whole list, so the window stays put while you search.
     let height = (download::offers().len() as f32 * (ROW + GAP)).clamp(ROW * 3.5, LIST);
-    let list = if offers.is_empty() { vec![nothing(height)] } else { offers.iter().map(|o| row(o, &chosen, cx)).collect() };
+    let list = if offers.is_empty() { vec![nothing(height)] } else {
+        let first = offers.iter().position(|o| o.state == State::Wanted);
+        let mut rows: Vec<AnyElement> = offers.iter().map(|o| row(o, &chosen, cx)).collect();
+        if let Some(first) = first {
+            rows.insert(first, heading(first > 0));
+        }
+        rows
+    };
     let popup = div()
         .id("language-add")
         .flex()
@@ -238,7 +277,7 @@ pub fn dialog(c: &Client, cx: &mut Context<Client>) -> Option<AnyElement> {
                 }))),
         )
         .child(div().px_5().pt_4().pb_3().child(c.language_search.clone()))
-        .child(ui::with_bar("language-add-list", div().id("language-add-list").flex().flex_col().gap(px(GAP)).pl_2().pr(px(14.0)).h(px(height)).overflow_y_scroll().children(list)))
+        .child(div().relative().flex().flex_col().min_h_0().child(div().id("language-add-list").flex().flex_col().gap(px(GAP)).pl_2().pr(px(14.0)).h(px(height)).overflow_y_scroll().children(list).track_scroll(&scroll)).children(ui::scrollbar_inset("language-add-list", &scroll, t::radius_surface())))
         .children((!offers.is_empty()).then(|| {
             div()
                 .flex()

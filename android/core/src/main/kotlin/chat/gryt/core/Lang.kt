@@ -6,11 +6,11 @@ import java.util.Locale
 
 data class Language(val code: String, val name: String)
 
-// state is away, getting, failed or here.
-data class LanguageOffer(val code: String, val name: String, val english: String, val hello: String, val size: String, val state: String, val percent: Int)
+// state is away, getting, failed, here or wanted, which needs translators before anybody can use it.
+data class LanguageOffer(val code: String, val name: String, val english: String, val hello: String, val done: Int, val size: String, val state: String, val percent: Int)
 
 fun languageOffers(list: JSONArray) = List(list.length()) {
-    list.getJSONObject(it).run { LanguageOffer(getString("code"), getString("name"), getString("english"), getString("hello"), getString("size"), getString("state"), optInt("percent")) }
+    list.getJSONObject(it).run { LanguageOffer(getString("code"), getString("name"), getString("english"), getString("hello"), getInt("done"), getString("size"), getString("state"), optInt("percent")) }
 }
 
 object Lang {

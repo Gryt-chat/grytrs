@@ -257,7 +257,7 @@ private struct LanguageChoice: View {
 
     var body: some View {
         if !shell.languageOffers.isEmpty {
-            let coming = shell.languageOffers.first { $0.code == shell.language && $0.state != .here }
+            let coming = shell.languageOffers.first { $0.code == shell.language && $0.state != .here && $0.state != .wanted }
             let here = Lang.languages.filter { $0.code != coming?.code }
             YouGroup(tr("Language")) {
                 ForEach([Language(code: "system", name: tr("System"))] + here, id: \.code) { option in
