@@ -133,10 +133,10 @@ impl Sfu {
         }).unwrap());
     }
 
-    pub fn hidden_peers(&self, room_id: &str, user_id: &str, hidden: &[String]) {
+    pub fn hidden_peers(&self, room_id: &str, user_id: &str, hidden: &[String]) -> bool {
         let mut data = self.with_password(json!({ "room_id": room_id, "user_id": user_id }));
         data["hidden"] = json!(hidden);
-        self.send("user_hidden_peers", data);
+        self.send("user_hidden_peers", data)
     }
 
     pub fn disconnect_user(&self, room_id: &str, user_id: &str) {

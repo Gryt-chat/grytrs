@@ -73,6 +73,9 @@ pub(crate) async fn post(state: Arc<State>, req: Request<Incoming>, host: String
         Ok(m) => m,
         Err(res) => return unread(req, res),
     };
+    if !state.browser.may_use(&from) {
+        return unread(req, error(StatusCode::FORBIDDEN, "forbidden", "You can't use the browser right now."));
+    }
     let Some(to) = to else { return unread(req, error(StatusCode::BAD_REQUEST, "invalid_request", "Who is the file for?")) };
     let form = match read_form(req, max).await {
         Ok(f) => f,

@@ -403,6 +403,12 @@ pub(crate) fn room_request(state: &State, conn: &Conn, p: &Value) {
         let caps: Vec<&str> = caps.iter().map(String::as_str).collect();
         let token = sfu.join_token(&unique, &sid, &caps);
         drop(db);
+        // Before the token goes out, so not a single picture gets through.
+        match browser {
+            true => crate::browser::settle(state),
+            false if kind == "channel" => crate::browser::keep_from(state, room, &sid, gryt),
+            false => {}
+        }
         resume_held_voice(state, conn, room);
         let db = state.db.as_ref().unwrap().lock().unwrap();
         let carried = client(state, conn);
@@ -1066,6 +1072,7 @@ pub(crate) fn on_sync(state: &State, rooms: &[Value]) {
 }
 
 pub(crate) fn push_all_capabilities(state: &State) {
+    crate::browser::settle(state);
     let Some(sfu) = state.sfu.get() else { return };
     for (user, t) in sfu.active_users() {
         push_capabilities(state, &t.room_id, &user, false);
