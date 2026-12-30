@@ -16,8 +16,9 @@ struct SettingsFormScreen: View {
     var body: some View {
         let loads = connection.rights?.forms.first { $0.value == value }
         let form = connection.settingsPages[value] ?? connection.overview?.pages.first { $0.value == value }
+        let channel = value.hasPrefix("channel:")
         VStack(spacing: 0) {
-            YouHeader(title: form?.label ?? loads?.label ?? "Server settings")
+            YouHeader(title: form?.label ?? loads?.label ?? (channel ? "" : "Server settings"))
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
                     if form == nil { ProgressView().tint(Theme.muted).frame(maxWidth: .infinity).padding(.top, 24) }
@@ -36,7 +37,8 @@ struct SettingsFormScreen: View {
         .background(Theme.bg.ignoresSafeArea())
         .toolbar(.hidden, for: .navigationBar)
         .onChange(of: connection.sidebar) { if value == "folders" { connection.ask(.settingsPage(value)) } }
-        .task { if loads != nil { connection.ask(.settingsPage(value)) } }
+        .onChange(of: connection.refusals) { if channel { connection.ask(.settingsPage(value)) } }
+        .task { if loads != nil || channel { connection.ask(.settingsPage(value)) } }
         .photosPicker(isPresented: $picking, selection: $photo, matching: .images, preferredItemEncoding: .compatible)
         .onChange(of: photo) { _, item in
             guard let item, let command = pictureFor else { return }

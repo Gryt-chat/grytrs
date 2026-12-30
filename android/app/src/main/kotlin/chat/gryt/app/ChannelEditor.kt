@@ -81,6 +81,10 @@ fun ChannelEditor(shell: Shell, connection: ServerConnection, editing: ChannelEd
             connection.kinds.firstOrNull { it.id == kind }?.let { Txt(it.hint, c.muted, 13.sp) }
             Label("Description")
             TopicField(about, "Description", single = true) { about = it }
+            if (channel != null) {
+                val voice = channel.look.type == "voice"
+                AdminRow(if (voice) Icon.SpeakerHighFill else Icon.BellFill, if (voice) "Voice and notifications" else "Notifications", "Saved as you change them") { shell.channelSettings = channel.id }
+            }
             GrytButton(if (channel == null) "Create channel" else "Save", modifier = Modifier.fillMaxWidth()) {
                 if (name.isBlank()) return@GrytButton shell.show("Give the channel a name.")
                 connection.ask(JSONObject().put("type", "channel_save").put("channel_id", channel?.id).put("name", name.trim()).put("kind", kind).put("description", about).put("folder", editing.folder))

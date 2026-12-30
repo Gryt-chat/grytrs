@@ -47,11 +47,12 @@ fun Modifier.leaving(done: () -> Unit) = composed {
 
 // One page of server settings, as the core describes it. Every change saves itself.
 @Composable
-fun SettingsFormScreen(shell: Shell, connection: ServerConnection, value: String) {
+fun SettingsFormScreen(shell: Shell, connection: ServerConnection, value: String, back: () -> Unit) {
+    val channel = value.startsWith("channel:")
     val loads = connection.settingsForms.firstOrNull { it.getString("value") == value }
     val form = connection.settingsPages[value] ?: connection.overview?.pages?.firstOrNull { it.getString("value") == value }
-    LaunchedEffect(value, connection.sidebar.takeIf { value == "folders" }) { if (loads != null) connection.ask(JSONObject(mapOf("type" to "settings_page", "value" to value))) }
-    AdminPageFrame((form ?: loads)?.getString("label") ?: "Server settings", { shell.settingsForm = null }) {
+    LaunchedEffect(value, connection.sidebar.takeIf { value == "folders" }, connection.refusals.takeIf { channel }) { if (loads != null || channel) connection.ask(JSONObject(mapOf("type" to "settings_page", "value" to value))) }
+    AdminPageFrame((form ?: loads)?.getString("label") ?: if (channel) "" else "Server settings", back) {
         if (form == null) Txt("Loading…", colors.muted, 14.sp)
         form?.getJSONArray("sections")?.objects()?.forEachIndexed { i, section ->
             key(i) {

@@ -99,7 +99,7 @@ fun ServerSettingsScreen(shell: Shell, server: JoinedServer, connection: ServerC
         LaunchedEffect(Unit) { connection.ask(JSONObject(mapOf("type" to "server_settings"))) }
         Overview(shell, server, connection)
     }
-    SlidePage(shell.settingsForm, { it }, { shell.settingsForm = null }, shell.bare) { SettingsFormScreen(shell, connection, it) }
+    SlidePage(shell.settingsForm, { it }, { shell.settingsForm = null }, shell.bare) { SettingsFormScreen(shell, connection, it) { shell.settingsForm = null } }
     SlidePage(shell.settingsPage, { it }, { shell.settingsPage = null }, shell.bare) { AdminPageScreen(shell, connection, it) }
 }
 
