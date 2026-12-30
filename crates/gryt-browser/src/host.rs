@@ -211,8 +211,17 @@ fn open_browser(s: &Setup, room: &HostRoom, hub: Arc<Hub>, out: UnboundedSender<
     Ok(())
 }
 
+// The server names its own way to the SFU first. The SFU's UDP port is the same there, and the addresses it hands out can lead out of the house and back.
+fn inside(grant: &gryt_core::protocol::VoiceGrant, udp: &mut gryt_core::sfu::AudioUdp) {
+    let first = grant.sfu_urls.first().unwrap_or(&grant.sfu_url);
+    let Some(host) = first.strip_prefix("ws://").and_then(|h| h.split('/').next()).map(|h| h.rsplit_once(':').filter(|(_, p)| p.parse::<u16>().is_ok()).map_or(h, |(h, _)| h)) else { return };
+    let near = udp.addrs.first().and_then(|a| a.rsplit_once(':')).map(|(_, port)| format!("{host}:{port}"));
+    udp.addrs.splice(0..0, near);
+}
+
 async fn stream(grant: gryt_core::protocol::VoiceGrant, s: Setup, hub: Arc<Hub>, out: (UnboundedSender<Out>, UnboundedReceiver<Out>), commands: UnboundedSender<Command>) -> Result<(), String> {
-    let (udp, link) = gryt_core::sfu::join(&grant).await.map_err(|e| format!("sfu: {e}"))?;
+    let (mut udp, link) = gryt_core::sfu::join(&grant).await.map_err(|e| format!("sfu: {e}"))?;
+    inside(&grant, &mut udp);
     let (proven_in, proven) = tokio::sync::oneshot::channel();
     let mut proven_in = Some(proven_in);
     tokio::spawn(async move {
@@ -227,7 +236,10 @@ async fn stream(grant: gryt_core::protocol::VoiceGrant, s: Setup, hub: Arc<Hub>,
     });
     let _ = commands.send(Command::VoiceJoined(true));
     let _ = tokio::time::timeout(Duration::from_secs(2), proven).await;
-    let offer = link.video.clone().ok_or("this server has no video")?;
+    let mut offer = link.video.clone().ok_or("this server has no video")?;
+    if let Some(udp) = &mut offer.udp {
+        inside(&grant, udp);
+    }
     let control = Arc::new(Control::default());
     let (frames, outgoing) = out;
     let share = SCREEN.lock().unwrap().as_ref().ok_or("the browser is gone")?.start(TRACK, s.kbps, control.clone(), now_us, move |head, data| drop(frames.send(Out::Frame(head, data))));
@@ -325,6 +337,19 @@ mod tests {
         assert_eq!(rights(None, Some(&public)), Rights { owner: None, users: public.users.clone() });
         let shared = HostRoom { users: public.users.clone(), ..mia.clone() };
         assert_eq!(rights(Some(&mia), Some(&shared)), Rights { owner: Some("mia".into()), users: public.users });
+    }
+
+    #[test]
+    fn it_reaches_the_sfu_the_way_the_server_does() {
+        let first = |urls: &[&str]| {
+            let grant = serde_json::from_value(serde_json::json!({ "room_id": "r", "join_token": "t", "sfu_url": urls[0], "sfu_urls": urls })).unwrap();
+            let mut udp = serde_json::from_value(serde_json::json!({ "addrs": ["203.0.113.5:10011"], "session": 1, "key": "k" })).unwrap();
+            inside(&grant, &mut udp);
+            udp.addrs[0].clone()
+        };
+        assert_eq!(first(&["ws://sfu-pp:5005", "wss://sfu.example"]), "sfu-pp:10011");
+        assert_eq!((first(&["ws://sfu"]), first(&["ws://[::1]:5005/x"])), ("sfu:10011".into(), "[::1]:10011".into()));
+        assert_eq!(first(&["wss://sfu.example"]), "203.0.113.5:10011");
     }
 
     #[test]
