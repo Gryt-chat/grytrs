@@ -12803,6 +12803,7 @@ impl Render for Client {
             first_run::launched(&mut self.shared.lock().expect("ui state"), now_ms());
             service_watch::start(self.shared.clone());
         });
+        first_run::tick(&mut self.shared.lock().expect("ui state"), now_ms());
         whats_new::at_launch(self);
         if self.call_server().0.lock().expect("ui state").in_voice.is_none() {
             let mut st = self.shared.lock().expect("ui state");

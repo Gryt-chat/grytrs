@@ -1,6 +1,7 @@
 // Languages from Gryt-chat/languages, which publishes them again each time a translation is merged.
 use std::collections::BTreeMap;
 use std::path::Path;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, RwLock};
 use std::time::{Duration, SystemTime};
 
@@ -110,6 +111,7 @@ struct Follow {
     changed: Arc<dyn Fn(Change) + Send + Sync>,
 }
 
+static ASKING: AtomicBool = AtomicBool::new(false);
 static FOLLOW: Mutex<Option<Follow>> = Mutex::new(None);
 // The hash of every language in the folder, by its code.
 static HERE: Mutex<BTreeMap<String, String>> = Mutex::new(BTreeMap::new());
@@ -185,7 +187,16 @@ pub fn look_soon(gap: Duration) {
         }
         *looked = Some(SystemTime::now());
     }
-    std::thread::spawn(move || match block_on(packs::download(&host(), LIST, LIST_MAX)).and_then(|b| Ok((read(&b).ok_or("not a list")?, b))) {
+    ASKING.store(true, Ordering::Relaxed);
+    std::thread::spawn(move || {
+        ask(dir);
+        ASKING.store(false, Ordering::Relaxed);
+        tell(Change::Offers);
+    });
+}
+
+fn ask(dir: &Path) {
+    match block_on(packs::download(&host(), LIST, LIST_MAX)).and_then(|b| Ok((read(&b).ok_or("not a list")?, b))) {
         Ok((list, body)) => {
             if let Err(e) = packs::save(dir, LIST, &body) {
                 eprintln!("languages: {e}");
@@ -197,7 +208,17 @@ pub fn look_soon(gap: Duration) {
             again();
         }
         Err(e) => eprintln!("languages: {e}"),
-    });
+    }
+}
+
+// The system's own language may still arrive, so a first launch can wait for it.
+pub fn settling() -> bool {
+    let Some(f) = FOLLOW.lock().expect("language").clone() else { return false };
+    if f.choice != super::SYSTEM || f.system.first().is_none_or(|l| l.to_lowercase().starts_with("en")) {
+        return false;
+    }
+    let code = super::resolve(&f.choice, &f.system, f.unfinished);
+    ASKING.load(Ordering::Relaxed) || matches!(state(code), State::Getting(_))
 }
 
 pub fn get(code: &str) {
