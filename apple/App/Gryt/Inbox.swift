@@ -99,7 +99,7 @@ struct InboxScreen: View {
                 Button(tr("Clear")) { try? shell.you?.send(.noticesClear) }.font(Theme.font(15, 600)).foregroundStyle(Theme.muted).buttonStyle(.plain)
             }
         }
-        .padding(.horizontal, 16).padding(.top, 8).padding(.bottom, 4)
+        .padding(.horizontal, 16).frame(height: TabHeader.height)
         .background {
             VStack(spacing: 0) {
                 Theme.bg

@@ -55,13 +55,10 @@ struct MessagesScreen: View {
                     EmojiText(shell.shownName ?? "Messages", size: 20).font(Theme.font(20, 700)).foregroundStyle(Theme.text).lineLimit(1).padding(.horizontal, 56).accessibilityAddTraits(.isHeader)
                     HStack {
                         Spacer()
-                        Button { shell.server == nil ? shell.show("Join a server first", "People you can write to are on your servers.") : (shell.newMessageOpen = true) } label: {
-                            IconView(.plusBold, size: 20).frame(width: 44, height: 44).glass(in: Circle())
-                        }
-                        .buttonStyle(PressScale()).accessibilityLabel("New message")
+                        HeaderButton(icon: .plusBold, label: "New message") { shell.server == nil ? shell.show("Join a server first", "People you can write to are on your servers.") : (shell.newMessageOpen = true) }
                     }
                 }
-                .padding(.horizontal, 16).frame(height: 52)
+                .padding(.horizontal, 16).frame(height: TabHeader.height)
             }
             HStack(spacing: 12) {
                 SearchPill(text: $query, label: "Search").focused($typing)
