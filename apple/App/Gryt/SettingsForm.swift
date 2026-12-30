@@ -5,7 +5,6 @@ import SwiftUI
 struct SettingsFormScreen: View {
     let connection: ServerConnection
     let value: String
-    @State private var changed: [String: Bool] = [:]
     @State private var asking: SettingsForm.Card.Action?
 
     static let icons: [String: Icon] = ["profile": .pencilSimpleFill, "uploads": .uploadSimpleFill, "chat": .chatTeardropTextFill, "joining": .doorOpenFill, "reports": .shieldWarningFill, "waiting": .userPlusFill, "audit": .listChecksFill]
@@ -37,8 +36,6 @@ struct SettingsFormScreen: View {
             Button(action.confirm?.label ?? action.label, role: .destructive) { connection.ask(.answer(action.command)) }
             Button("Cancel", role: .cancel) {}
         } message: { Text($0.confirm?.text ?? "") }
-        .onChange(of: connection.overview) { changed = [:] }
-        .onChange(of: connection.refusals) { changed = [:] }
     }
 
     private func card(_ card: SettingsForm.Card) -> some View {
@@ -71,10 +68,7 @@ struct SettingsFormScreen: View {
         let key = p.key ?? "", label = p.label ?? ""
         switch p.kind {
         case "switch":
-            Toggle(isOn: Binding(get: { changed[key] ?? p.on ?? false }, set: { changed[key] = $0; connection.ask(.serverSwitch(key: key, on: $0)) })) {
-                Text(label).font(Theme.font(14, 600)).foregroundStyle(Theme.text)
-            }
-            .tint(Theme.accent)
+            SettingsSwitch(part: p, again: connection.refusals) { connection.ask(.serverSwitch(key: key, on: $0)) }
         case "pick":
             VStack(alignment: .leading, spacing: 6) {
                 if label != title { Text(label).font(Theme.font(13, 600)).foregroundStyle(Theme.text) }
@@ -88,6 +82,23 @@ struct SettingsFormScreen: View {
         default:
             Text(p.text ?? "").font(Theme.font(12)).foregroundStyle(Theme.muted).fixedSize(horizontal: false, vertical: true)
         }
+    }
+}
+
+// Moves at once, and falls back to what the server says when it answers or refuses.
+struct SettingsSwitch: View {
+    let part: SettingsForm.Part
+    let again: Int
+    let set: (Bool) -> Void
+    @State private var changed: Bool?
+
+    var body: some View {
+        Toggle(isOn: Binding(get: { changed ?? part.on ?? false }, set: { changed = $0; set($0) })) {
+            Text(part.label ?? "").font(Theme.font(14, 600)).foregroundStyle(Theme.text)
+        }
+        .tint(Theme.accent)
+        .onChange(of: part.on) { changed = nil }
+        .onChange(of: again) { changed = nil }
     }
 }
 

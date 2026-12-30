@@ -450,7 +450,7 @@ fn menu(view: &Shared, channel: &crate::ChannelRow, book: &Book, page: Option<&P
             );
         }
         None => {
-            for (key, label) in [("front", "Front page"), ("cover", "Banner on the front page")].into_iter().chain(core::PAGE_SWITCHES.map(|(k, l)| (k, if k == "pic" { "Banner on pages" } else { l }))) {
+            for (key, label) in core::channel_switches() {
                 let on = book.on(None, key);
                 let (id, defaults) = (id.clone(), book.defaults.clone());
                 items.push(switch_row(format!("readme-all-{key}").into(), label.into(), None, on, move |this, on| {
