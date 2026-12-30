@@ -526,6 +526,36 @@ msgstr "{minutes} min"
 msgid "{seconds} sec"
 msgstr "{seconds} sek"
 
+#. Everywhere
+#: crates/gryt-core/src/channel_browser.rs
+msgid "Continue"
+msgstr "Fortsett"
+
+#. Everywhere
+#: crates/gryt-core/src/channel_browser.rs
+msgid "Don't sign in to private accounts here, and don't type in passwords, codes, or card or bank details."
+msgstr "Ikke logg inn på private kontoer her, og ikke skriv inn passord, koder, kortnumre eller bankopplysninger."
+
+#. Everywhere
+#: crates/gryt-core/src/channel_browser.rs
+msgid "Not now"
+msgstr "Ikke nå"
+
+#. Everywhere
+#: crates/gryt-core/src/channel_browser.rs
+msgid "Only use this with people you trust"
+msgstr "Bruk den bare med folk du stoler på"
+
+#. Everywhere
+#: crates/gryt-core/src/channel_browser.rs
+msgid "They can keep using an account you sign in to, even after you've been shut out."
+msgstr "De kan fortsette å bruke kontoer du logger inn på, også etter at du er stengt ute."
+
+#. Everywhere
+#: crates/gryt-core/src/channel_browser.rs
+msgid "Whoever runs this server can see what you type, and so can the person who opened a private browser."
+msgstr "Den som driver serveren, kan se det du skriver, og det kan også den som åpnet en privat nettleser."
+
 #. Everywhere, Desktop, Phones
 #: crates/gryt-core/src/chat_view.rs
 #: crates/gryt-desktop/src/chat.rs
@@ -1298,6 +1328,31 @@ msgstr "Søker …"
 #: crates/gryt-desktop/src/search_window.rs
 msgid "You: "
 msgstr "Du: "
+
+#. Desktop
+#: crates/gryt-desktop/src/shared_browser.rs
+msgid "Can't join browsers"
+msgstr "Kan ikke bli med i nettlesere"
+
+#. Desktop
+#: crates/gryt-desktop/src/shared_browser.rs
+msgid "Everyone here"
+msgstr "Alle her"
+
+#. Desktop
+#: crates/gryt-desktop/src/shared_browser.rs
+msgid "Who can use it"
+msgstr "Hvem kan bruke den"
+
+#. Desktop
+#: crates/gryt-desktop/src/shared_browser.rs
+msgid "You can't join browsers here."
+msgstr "Du kan ikke bli med i nettlesere her."
+
+#. Desktop
+#: crates/gryt-desktop/src/shared_browser.rs
+msgid "You're the only one in the call."
+msgstr "Du er den eneste i samtalen."
 
 #. Desktop
 #: crates/gryt-desktop/src/voice_recorder.rs
