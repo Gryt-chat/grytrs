@@ -19,8 +19,20 @@ const FADE_MS: f32 = 450.0;
 
 pub fn launched(st: &mut Shared, now: i64) {
     st.first_run.splash = Some((now, None));
-    st.first_run.settled = Some(now);
     st.first_run.welcome = crate::local_store::get_item(SEEN_KEY).as_deref() != Some("true");
+    st.first_run.settled = (!st.first_run.welcome).then_some(now);
+}
+
+// The first launch stays on the splash until it can greet you in your own language, or five seconds.
+pub fn tick(st: &mut Shared, now: i64) {
+    if !st.first_run.welcome {
+        return;
+    }
+    if let (Some((since, _)), None) = (st.first_run.splash, st.first_run.settled) {
+        if !gryt_core::lang::download::settling() || now - since >= fr::SLOW_AFTER_MS {
+            st.first_run.settled = Some(now);
+        }
+    }
 }
 
 pub fn complete_welcome(st: &mut Shared) {
@@ -73,6 +85,7 @@ pub fn splash(view: &Shared) -> Option<AnyElement> {
             .items_center()
             .justify_center()
             .bg(rgb(t::BG))
+            .when(view.first_run.settled.is_none(), |d| d.occlude())
             .child(
                 div()
                     .flex()
@@ -96,7 +109,7 @@ pub fn splash(view: &Shared) -> Option<AnyElement> {
                             .line_height(px(t::TEXT_SM * 1.5))
                             .text_color(rgb(t::MUTED))
                             .text_center()
-                            .child(fr::splash_line(reach, slow)),
+                            .children((!view.first_run.welcome).then(|| fr::splash_line(reach, slow))),
                     ),
             )
             .child(
