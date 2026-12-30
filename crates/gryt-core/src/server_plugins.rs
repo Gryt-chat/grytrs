@@ -73,7 +73,7 @@ pub const INTRO: Msg =
 pub const NOTHING_NAMED: Msg = msg("This server has not named any plugins.");
 pub const MISSING_BODY: Msg =
     msg("Everything here works without them. You will just not see whatever they add.");
-pub const NOT_INSTALLED: Msg = msg(" \u{b7} not installed here");
+pub const NOT_INSTALLED: Msg = msg("not installed here");
 pub const ASKED_NOTHING: Msg = msg("Asked for nothing, so it only sees what the server tells it.");
 pub const NO_ADDRESS: Msg = msg("Whoever runs the server knows where this came from.");
 

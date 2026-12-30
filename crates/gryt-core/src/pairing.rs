@@ -152,10 +152,11 @@ pub fn group_linked_device_notices(all: &[LinkedDeviceNotice]) -> Vec<LinkedDevi
 }
 
 pub fn linked_device_line(name: Option<&str>, when: Option<&str>) -> String {
-    let name = name.map(|n| format!(": {n}")).unwrap_or_default();
-    match when {
-        None => trf!("New device linked{name}. Not you? Remove it.", name),
-        Some(when) => trf!("New device linked{name}, {when}. Not you? Remove it.", name, when),
+    match (name, when) {
+        (None, None) => tr("New device linked. Not you? Remove it.").into(),
+        (Some(device), None) => trf!("New device linked: {device}. Not you? Remove it.", device),
+        (None, Some(when)) => trf!("New device linked, {when}. Not you? Remove it.", when),
+        (Some(device), Some(when)) => trf!("New device linked: {device}, {when}. Not you? Remove it.", device, when),
     }
 }
 
@@ -391,14 +392,13 @@ pub fn signing_in_as(username: &str) -> String {
 }
 
 pub fn joining(servers: usize) -> String {
-    let what = if servers == 1 { "server".to_string() } else { format!("{servers} servers") };
-    trf!("Joining your {what}\u{2026}", what)
+    trn!(servers, "Joining your server\u{2026}", "Joining your {count} servers\u{2026}")
 }
 
 pub fn linked_to(from: &str, still_adding: bool) -> String {
     let mut s = trf!("This device is linked to {from}.", from);
     if still_adding {
-        s.push_str(tr(" Your other device is adding it to your conversations. You can use Gryt while that finishes."));
+        s.push_str(&format!(" {}", tr("Your other device is adding it to your conversations. You can use Gryt while that finishes.")));
     }
     s
 }
@@ -415,16 +415,14 @@ pub const WAITING_NEW: Msg = msg("Waiting for the new device\u{2026}");
 pub const DENY: Msg = msg("Deny");
 pub const BROWSER: Msg = msg("Your sign-in server can\u{2019}t approve this from inside Gryt, so it opened in your browser. Choose Yes there, then come back here.");
 
-pub fn device_parts(name: &str, app: Option<&str>, platform: Option<&str>) -> (String, String) {
-    let name = if name.is_empty() { tr("A device").to_string() } else { name.to_string() };
-    let mut rest = String::new();
-    if let Some(app) = app.filter(|a| !a.is_empty()) {
-        rest.push_str(&format!(", {app}"));
+pub fn device_parts(name: &str, app: Option<&str>, platform: Option<&str>) -> (String, Vec<std::ops::Range<usize>>) {
+    let device = if name.is_empty() { tr("A device") } else { name };
+    match (app.filter(|a| !a.is_empty()), platform.filter(|p| !p.is_empty())) {
+        (Some(app), Some(platform)) => crate::spans!("{device}, {app} on {platform}", device, app, platform),
+        (Some(app), None) => crate::spans!("{device}, {app}", device, app),
+        (None, Some(platform)) => crate::spans!("{device} on {platform}", device, platform),
+        (None, None) => (device.to_string(), vec![0..device.len()]),
     }
-    if let Some(platform) = platform.filter(|p| !p.is_empty()) {
-        rest.push_str(&format!(" on {platform}"));
-    }
-    (name, rest)
 }
 
 pub fn near(location: Option<&str>, yours: Option<&str>) -> String {
@@ -514,7 +512,8 @@ mod dialog_tests {
 
     #[test]
     fn device_parts_and_near() {
-        assert_eq!(device_parts("", Some("Gryt"), Some("Android")), ("A device".into(), ", Gryt on Android".into()));
+        let (text, at) = device_parts("", Some("Gryt"), Some("Android"));
+        assert_eq!((text.as_str(), at[0].clone()), ("A device, Gryt on Android", 0..8));
         assert_eq!(near(None, Some("Oslo")), "Its location is unknown. You're near Oslo.");
         assert_eq!(joining(1), "Joining your server\u{2026}");
         assert_eq!(joining(3), "Joining your 3 servers\u{2026}");

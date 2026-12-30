@@ -153,7 +153,7 @@ mod tests {
     fn thanks_bolds_only_the_name() {
         let (text, name) = thanks("Mira");
         assert_eq!(text, "Thanks to Mira for sponsoring this release.");
-        assert_eq!(&text[name], "Mira");
+        assert_eq!(&text[name[0].clone()], "Mira");
     }
 
     #[test]
@@ -314,9 +314,8 @@ pub fn foot_link(several: bool, newest: &str, changelog_href: Option<&str>) -> (
 pub const READ_POST: Msg = msg("Read the post");
 
 // The thank-you line and the byte range of the sponsor's name, which is set bold.
-pub fn thanks(sponsor: &str) -> (String, std::ops::Range<usize>) {
-    let start = tr("Thanks to ").len();
-    (trf!("Thanks to {sponsor} for sponsoring this release.", sponsor), start..start + sponsor.len())
+pub fn thanks(sponsor: &str) -> (String, Vec<std::ops::Range<usize>>) {
+    crate::spans!("Thanks to {sponsor} for sponsoring this release.", sponsor)
 }
 pub const DONE: Msg = msg("Done");
 pub const SECURITY: Msg = msg("Security");
@@ -330,7 +329,7 @@ pub const ROUTES: &[(&str, Option<Msg>, &str, Option<&str>)] = &[
     ("Docker Compose", Some(msg("In the folder with the compose file:")), "docker compose pull\ndocker compose up -d", None),
     ("Gryt desktop app", Some(msg("Nothing to do. It updates by itself.")), "", None),
 ];
-pub const SHOWS_THE_NAME: Msg = msg(" shows the name.");
+pub const SHOWS_THE_NAME: Msg = msg("{command} shows the name.");
 pub const UPDATED: Msg = msg("Gryt updated");
 pub const NO_NOTES: Msg = msg("No notes for this version yet.");
 pub const NO_NOTES_YET: Msg = msg("There aren\u{2019}t any notes for these releases yet.");

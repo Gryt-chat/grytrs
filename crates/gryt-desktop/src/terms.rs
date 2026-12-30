@@ -49,19 +49,13 @@ fn link(id: &'static str, label: &'static str, url: &'static str, cx: &mut Conte
 
 pub fn prompt(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
     view.terms_queued.as_ref()?;
-    let (text, at) = gryt_core::spans!(tm::PLEASE_AGREE, terms = tr(tm::TERMS_LINK), guidelines = tr(tm::GUIDELINES_LINK));
-    let mut links = [
-        (at[0].clone(), link("terms-link", tr(tm::TERMS_LINK), tm::TERMS_URL, cx).into_any_element()),
-        (at[1].clone(), link("guidelines-link", tr(tm::GUIDELINES_LINK), tm::GUIDELINES_URL, cx).into_any_element()),
-    ];
-    links.sort_by_key(|l| l.0.start);
-    let mut line = div().flex().flex_wrap();
-    let mut from = 0;
-    for (r, link) in links {
-        line = line.child(text[from..r.start].to_string()).child(link);
-        from = r.end;
-    }
-    let line = line.child(text[from..].to_string());
+    let line = ui::line_with(
+        gryt_core::spans!(tm::PLEASE_AGREE, terms = tr(tm::TERMS_LINK), guidelines = tr(tm::GUIDELINES_LINK)),
+        [
+            link("terms-link", tr(tm::TERMS_LINK), tm::TERMS_URL, cx).into_any_element(),
+            link("guidelines-link", tr(tm::GUIDELINES_LINK), tm::GUIDELINES_URL, cx).into_any_element(),
+        ],
+    );
     let card = div()
         .flex()
         .flex_col()

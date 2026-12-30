@@ -1,3 +1,4 @@
+use gryt_core::trn;
 use gryt_core::lang::tr;
 use gryt_core::trf;
 use std::collections::{BTreeMap, HashMap, VecDeque};
@@ -180,7 +181,7 @@ impl Storage for HostStorage {
         let status = self.with(|c| Ok((c.get_seed)(c.ctx, &mut out)))?;
         if status == SEED_UNREACHABLE {
             push(&self.1, json!({ "type": "backup_unreachable" }));
-            return Err(BACKUP_UNREACHABLE.into());
+            return Err(tr(BACKUP_UNREACHABLE).into());
         }
         done("unlock your identity", status)?;
         out.0.map(|b| b.try_into().map_err(|_| "the saved identity isn't 32 bytes".to_string())).transpose()
@@ -1449,9 +1450,9 @@ fn trouble(kind: &str, message: String, st: &ServerState) -> Value {
 fn typing_json(st: &ServerState) -> Value {
     let label = |typers: &[(String, String)]| match typers {
         [] => None,
-        [(_, a)] => Some(trf!("{a} is typing…", a)),
-        [(_, a), (_, b)] => Some(trf!("{a} and {b} are typing…", a, b)),
-        [(_, a), (_, b), rest @ ..] => Some(format!("{a}, {b} and {} more are typing…", rest.len())),
+        [(_, a)] => Some(trf!("{name} is typing…", name = a)),
+        [(_, a), (_, b)] => Some(trf!("{names} are typing…", names = gryt_core::lang::list(&[a, b]))),
+        [(_, a), (_, b), rest @ ..] => Some(trn!(rest.len(), "{names} and {count} more are typing…", "{names} and {count} more are typing…", names = format!("{a}, {b}"))),
     };
     json!({ "type": "typing", "conversation_id": st.open, "label": label(&st.typing), "thread_id": st.thread_shown(), "thread_label": label(&st.thread_typing) })
 }
@@ -1820,7 +1821,7 @@ mod tests {
         let s = gryt_session_new(c"{}".as_ptr(), &storage);
         assert_eq!(gryt_session_send_json(s, c"{\"type\":\"connect\",\"host\":\"127.0.0.1:1\"}".as_ptr()), 0);
         assert_eq!(poll(s), Some(json!({ "type": "backup_unreachable" })));
-        assert_eq!(poll(s).unwrap()["message"], BACKUP_UNREACHABLE);
+        assert_eq!(poll(s).unwrap()["message"], tr(BACKUP_UNREACHABLE));
         gryt_session_free(s);
     }
 

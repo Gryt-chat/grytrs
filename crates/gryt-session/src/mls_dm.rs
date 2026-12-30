@@ -1,3 +1,5 @@
+use gryt_core::lang::tr;
+use gryt_core::trf;
 use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
@@ -195,7 +197,7 @@ fn tag(seed: &[u8; SEED_BYTES]) -> String {
 
 pub fn change_seed(store: &dyn Storage, seed: &[u8; SEED_BYTES], scopes: &[String]) -> Result<(), String> {
     let kept = match store.seed() {
-        Err(e) if e == BACKUP_UNREACHABLE => None,
+        Err(e) if e == tr(BACKUP_UNREACHABLE) => None,
         read => read?,
     };
     if kept.as_ref() == Some(seed) {
@@ -354,7 +356,7 @@ pub async fn run(host: String, seed: [u8; 32], device_name: String, wire: Wire, 
                         match open(&host, &seed, &device_name, &scope, &me, &wire, &store, inbox_tx.clone()).await {
                             Ok(r) => {
                                 if r.archive_damaged {
-                                    out(DmEvent::Error("The saved messages couldn't be opened, so new ones aren't saved.".into()));
+                                    out(DmEvent::Error(tr("The saved messages couldn't be opened, so new ones aren't saved.").into()));
                                 }
                                 if let Some(e) = &r.publish_refused {
                                     out(DmEvent::Error(e.clone()));
@@ -455,7 +457,7 @@ pub async fn run(host: String, seed: [u8; 32], device_name: String, wire: Wire, 
                 Some(Input::HistoryPut { records, done }) => {
                     let Some(r) = running.as_mut() else { let _ = done.send(Err("not_ready".into())); continue };
                     if r.archive_damaged {
-                        let _ = done.send(Err("This device's message archive isn't open.".into()));
+                        let _ = done.send(Err(tr("This device's message archive isn't open.").into()));
                         continue;
                     }
                     for rec in records.iter().filter(|rec| rec.scope == r.people.scope) {
@@ -515,9 +517,9 @@ pub async fn run(host: String, seed: [u8; 32], device_name: String, wire: Wire, 
                     r.sync_outbox(&*store, &seed);
                 }
                 Some(Input::Import { conversation_id, content, attachment_ids, done }) => {
-                    let Some(r) = running.as_mut().filter(|r| r.started) else { let _ = done.send(Err("Encrypted messages aren't ready on this server yet.".into())); continue };
+                    let Some(r) = running.as_mut().filter(|r| r.started) else { let _ = done.send(Err(tr("Encrypted messages aren't ready on this server yet.").into())); continue };
                     let peer = r.people.members.lock().unwrap().get(&conversation_id).and_then(|ms| ms.iter().find(|m| **m != r.people.me).cloned());
-                    let Some(peer) = peer else { let _ = done.send(Err("This conversation isn't ready to send to.".into())); continue };
+                    let Some(peer) = peer else { let _ = done.send(Err(tr("This conversation isn't ready to send to.").into())); continue };
                     let mut flight = Flight::for_content(&conversation_id, &peer, &content, None, &attachment_ids);
                     let sent = match r.driver.fly(&mut flight).await {
                         Ok(_) => {
@@ -574,13 +576,13 @@ pub async fn run(host: String, seed: [u8; 32], device_name: String, wire: Wire, 
                 }
                 Some(Input::RequestAdd { conversation_id }) => if let Some(r) = running.as_mut() {
                     if let Err(e) = r.driver.request_add(&conversation_id).await {
-                        out(DmEvent::Told(format!("Couldn't ask to be added: {}", e.message)));
+                        out(DmEvent::Told(trf!("Couldn't ask to be added: {why}", why = e.message)));
                     }
                 },
                 Some(Input::AskCopy { conversation_id, name }) => {
                     let text = match wire.call("dm:history:ask", json!({ "conversationId": conversation_id }), vec![]).await {
                         Ok(_) => gryt_core::mls_notice::asked_text(&name),
-                        Err(e) => format!("Couldn't ask: {}", e.message),
+                        Err(e) => trf!("Couldn't ask: {why}", why = e.message),
                     };
                     out(DmEvent::Told(text));
                 }
@@ -696,7 +698,7 @@ async fn push_register(store: &dyn Storage, p: &PushRequest, device: Option<(&st
     let relay = Relay { url: &p.relay_url, android: p.android, sandbox: p.sandbox };
     // trap: Session::emit fills in the real access token.
     let r = Registration { access_token: "", install_id: &install_id, muted: &p.muted, loud: &p.loud, everyone: p.everyone, dm_text: p.dm_text, device };
-    let payload = push_client::register(&mut state, &relay, &p.host, &p.token, now_ms(), &r, &mut rand_core::OsRng).await.ok_or("The push relay didn't give this phone a capability.")?;
+    let payload = push_client::register(&mut state, &relay, &p.host, &p.token, now_ms(), &r, &mut rand_core::OsRng).await.ok_or(tr("The push relay didn't give this phone a capability."))?;
     save_push(store, &state)?;
     Ok(payload)
 }
@@ -824,7 +826,7 @@ async fn push(r: &mut Running, p: Push, commands: &UnboundedSender<Command>) -> 
 }
 
 fn not_ready() -> (String, String) {
-    ("not_ready".into(), "Encrypted messages aren't set up on this server yet.".into())
+    ("not_ready".into(), tr("Encrypted messages aren't set up on this server yet.").into())
 }
 
 pub(crate) fn now_ms() -> i64 {

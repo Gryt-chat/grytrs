@@ -178,25 +178,16 @@ fn body(
         )
         .child({
             let url = br::issue_url(&report);
-            let (before, link, after) = br::SCREENSHOT;
-            div()
-                .flex()
-                .flex_wrap()
-                .text_size(px(t::TEXT_XS))
-                .text_color(rgb(t::MUTED))
-                .child(tr(before))
-                .child(
-                    div()
-                        .id("bug-report-issue")
-                        .cursor_pointer()
-                        .text_color(rgb(t::ACCENT_11))
-                        .underline()
-                        .text_decoration_color(gpui::Hsla::from(rgb(t::ACCENT_11)).opacity(0.42))
-                        .hover(|d| d.text_decoration_color(rgb(t::ACCENT_11)))
-                        .child(tr(link))
-                        .on_release(move |_, _, cx| cx.open_url(&url)),
-                )
-                .child(after)
+            let link = div()
+                .id("bug-report-issue")
+                .cursor_pointer()
+                .text_color(rgb(t::ACCENT_11))
+                .underline()
+                .text_decoration_color(gpui::Hsla::from(rgb(t::ACCENT_11)).opacity(0.42))
+                .hover(|d| d.text_decoration_color(rgb(t::ACCENT_11)))
+                .child(tr(br::OPEN_ISSUE))
+                .on_release(move |_, _, cx| cx.open_url(&url));
+            crate::ui::line_with(gryt_core::spans!(br::SCREENSHOT, issue = tr(br::OPEN_ISSUE)), [link.into_any_element()]).text_size(px(t::TEXT_XS)).text_color(rgb(t::MUTED))
         });
 
     popup

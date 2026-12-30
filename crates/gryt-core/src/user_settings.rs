@@ -357,7 +357,7 @@ pub const NO_BUNDLED_SERVER: Msg = msg("This build does not have a server bundle
 
 pub const ABOUT_TITLE: Msg = msg("About");
 pub const COPYRIGHT: Msg = msg("\u{a9} 2022\u{2013}2026 Sivert Gullberg Hansen");
-pub const LICENSED_UNDER: Msg = msg("Licensed under ");
+pub const LICENSED_UNDER: Msg = msg("Licensed under {license}");
 pub const LICENSE: &str = "PolyForm Noncommercial 1.0.0";
 pub const LICENSE_URL: &str = "https://github.com/Gryt-chat/grytrs/blob/main/LICENSE";
 pub const TERMS_OF_USE: Msg = msg("Terms of use");

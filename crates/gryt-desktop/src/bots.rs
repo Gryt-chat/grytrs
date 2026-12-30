@@ -1,3 +1,4 @@
+use gryt_core::trf;
 use gryt_core::lang::tr;
 use std::collections::BTreeSet;
 
@@ -125,7 +126,7 @@ fn token_card(nickname: &str, token: &str, cx: &mut Context<Client>) -> AnyEleme
                 .w_full()
                 .flex_col()
                 .gap_2()
-                .child(heading(&format!("{nickname}{}", tr(b::TOKEN_READY))))
+                .child(heading(&trf!(b::TOKEN_READY, name = nickname)))
                 .child(body(&b::token_body(), t::TEXT_XS, t::MUTED))
                 .child(
                     div()
@@ -206,7 +207,7 @@ fn more_card(view: &Shared, bot: &protocol::BotEntry, cx: &mut Context<Client>) 
                         .flex()
                         .flex_col()
                         .gap_1()
-                        .child(heading(&format!("{}{}", bot.nickname, b::WANTS_MORE)))
+                        .child(heading(&trf!(b::WANTS_MORE, name = bot.nickname)))
                         .children(bot.bot_id.clone().filter(|id| !id.is_empty()).map(|id| {
                             div()
                                 .w_full()

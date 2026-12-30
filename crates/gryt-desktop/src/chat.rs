@@ -1980,11 +1980,7 @@ pub(crate) fn poll_card(
             })),
     );
 
-    let votes = format!(
-        "{} vote{}",
-        poll.voter_count,
-        if poll.voter_count == 1 { "" } else { "s" }
-    );
+    let votes = trn!(poll.voter_count, "{count} vote", "{count} votes");
     let mut line = if ended {
         trf!("Final results \u{b7} {votes}", votes)
     } else {
@@ -1994,7 +1990,8 @@ pub(crate) fn poll_card(
         }
     };
     if poll.anonymous {
-        line.push_str(tr(" \u{b7} anonymous"));
+        line.push_str(" \u{b7} ");
+        line.push_str(tr("anonymous"));
     }
 
     let mut foot = div()

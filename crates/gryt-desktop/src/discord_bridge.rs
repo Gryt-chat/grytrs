@@ -167,7 +167,6 @@ pub fn tab(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
     let mut col = div().flex().flex_col().gap_5().child(header);
 
     if !b.configured {
-        let (portal, at) = gryt_core::spans!(db::STEP_PORTAL, portal = tr(db::PORTAL));
         let link = div()
             .id("discord-portal")
             .cursor_pointer()
@@ -182,7 +181,7 @@ pub fn tab(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
             .pl_5()
             .text_size(px(t::TEXT_SM))
             .text_color(rgb(t::MUTED))
-            .child(div().flex().flex_wrap().child("1. ").child(portal[..at[0].start].to_string()).child(link).child(portal[at[0].end..].to_string()))
+            .child(div().flex().child("1. ").child(ui::line_with(gryt_core::spans!(db::STEP_PORTAL, portal = tr(db::PORTAL)), [link.into_any_element()])))
             .child(div().flex().child("2. ").child(intents(db::INTENTS)))
             .child(div().child(format!("3. {}", tr(db::STEP_COPY))));
         return col

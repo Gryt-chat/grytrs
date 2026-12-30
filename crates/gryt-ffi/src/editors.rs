@@ -1,3 +1,4 @@
+use gryt_core::trf;
 use gryt_core::lang::{Msg, msg, tr};
 use std::sync::Mutex;
 
@@ -271,7 +272,7 @@ fn tag_page(d: &TagDraft) -> Value {
     let edit = |key: &str| json!({ "type": "edit", "page": value, "key": key });
     let mut foot = vec![act(if d.id.is_some() { tr("Save") } else { tr("Add tag") }, false, edit("save"), None)];
     if d.id.is_some() {
-        foot.push(act(tr("Delete tag"), true, edit("delete"), Some((format!("Delete {}?", d.tag.name), tr("Topics that have it lose it.").into(), tr("Delete")))));
+        foot.push(act(tr("Delete tag"), true, edit("delete"), Some((trf!("Delete {name}?", name = d.tag.name), tr("Topics that have it lose it.").into(), tr("Delete")))));
     }
     let mut body = section("", parts);
     body["bare"] = json!(true);

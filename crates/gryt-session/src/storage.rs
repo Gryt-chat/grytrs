@@ -1,3 +1,5 @@
+use gryt_core::lang::{Msg, msg};
+use gryt_core::trf;
 use std::collections::BTreeMap;
 use std::sync::{Mutex, MutexGuard};
 
@@ -14,7 +16,7 @@ pub const INSTALL_ID_KEY: &str = "push-install-id";
 pub const PROFILE_KEY: &str = "profile";
 pub const PEER_PINS_KEY: &str = "peer-pins";
 pub const IMPORTED_KEY: &str = "imported-identities";
-pub const BACKUP_UNREACHABLE: &str = "Gryt couldn\u{2019}t reach your backup.";
+pub const BACKUP_UNREACHABLE: Msg = msg("Gryt couldn\u{2019}t reach your backup.");
 const IMPORTED_LABEL: &str = "gryt-rs-imported-identities-v1";
 
 static SHARED_KEYS: Mutex<()> = Mutex::new(());
@@ -75,7 +77,7 @@ pub fn identity_for(store: &dyn Storage, seed: &[u8; SEED_BYTES], scope: &str) -
 fn read_pins(store: &dyn Storage) -> Result<Pins, String> {
     let key = PINS_KEY;
     match store.get(key)? {
-        Some(bytes) => serde_json::from_slice(&bytes).map_err(|_| format!("Could not read saved {key}.")),
+        Some(bytes) => serde_json::from_slice(&bytes).map_err(|_| trf!("Could not read saved {key}.", key)),
         None => Ok(Pins::default()),
     }
 }

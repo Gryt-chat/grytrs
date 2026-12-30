@@ -65,8 +65,8 @@ pub fn ban_title(name: &str) -> String {
     trf!("Ban {name}?", name)
 }
 
-pub fn phrase_label(name: &str) -> [String; 3] {
-    ["Type ".into(), name.into(), " to confirm".into()]
+pub fn phrase_label(name: &str) -> (String, Vec<std::ops::Range<usize>>) {
+    crate::spans!("Type {name} to confirm", name)
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

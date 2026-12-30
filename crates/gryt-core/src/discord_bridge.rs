@@ -323,8 +323,11 @@ pub fn match_options(d: &DiscordChannel, c: &Channels, picks: &std::collections:
         (tr("\u{2013} Skip, don't link it").to_string(), "skip".to_string()),
     ];
     for g in c.gryt.iter().filter(|g| g.kind == d.kind && taken.get(g.id.as_str()).is_none_or(|o| *o == d.id)) {
-        let hint = if d.suggested.as_deref() == Some(g.id.as_str()) { tr(" \u{b7} suggested") } else { "" };
-        out.push((format!("{} {}{hint}", sign(&g.kind), g.name), g.id.clone()));
+        let mut label = format!("{} {}", sign(&g.kind), g.name);
+        if d.suggested.as_deref() == Some(g.id.as_str()) {
+            label = format!("{label} \u{b7} {}", tr("suggested"));
+        }
+        out.push((label, g.id.clone()));
     }
     out
 }

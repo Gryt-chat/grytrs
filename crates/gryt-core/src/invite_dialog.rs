@@ -329,8 +329,8 @@ pub fn responded_with(status: u16) -> String {
     trf!("Server responded with {status}", status)
 }
 
-pub fn leave_title_verb(leaving: bool) -> &'static str {
-    if leaving { tr("Leave") } else { tr("Remove") }
+pub fn leave_title(server: &str, leaving: bool) -> (String, Vec<std::ops::Range<usize>>) {
+    if leaving { crate::spans!("Leave {server}", server) } else { crate::spans!("Remove {server}", server) }
 }
 
 pub fn leave_body(name: &str, leaving: bool) -> String {

@@ -72,7 +72,8 @@ pub const SUMMARY_ATTACHED: Msg = msg("What gets sent with this");
 pub const SUMMARY_JSON: Msg = msg("Read the exact data");
 pub const LOGS_LABEL: Msg = msg("Include the app\u{2019}s recent log. It makes a bug far easier to find, and it can contain personal information \u{2014} a failed connection records the address of the server, which for a self-hosted one is often a home address.");
 
-pub const SCREENSHOT: (Msg, Msg, &str) = (msg("Want to add a screenshot? "), msg("Open an issue on GitHub"), " instead.");
+pub const SCREENSHOT: Msg = msg("Want to add a screenshot? {issue} instead.");
+pub const OPEN_ISSUE: Msg = msg("Open an issue on GitHub");
 const NEW_ISSUE: &str = "https://github.com/Gryt-chat/gryt/issues/new";
 
 pub fn issue_url(r: &Report) -> String {

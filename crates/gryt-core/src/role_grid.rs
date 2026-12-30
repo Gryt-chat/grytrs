@@ -1,3 +1,4 @@
+use crate::trn;
 use crate::lang::{Msg, msg, tr};
 use crate::permission_labels::{describe, GROUPS};
 use crate::role_order::{ONLY_OWNERS, OWNER_ROLE, owner_only};
@@ -226,27 +227,23 @@ pub fn save_payload(role: &crate::invites::Definition, permissions: &[String]) -
     out
 }
 
-pub fn rung_line(step: &Step) -> Option<(&'static str, String, &'static str)> {
-    let below = step.below.clone()?;
-    Some((
-        tr("Everything "),
-        below,
-        if step.added.is_empty() { tr(" has \u{2014} and nothing more.") } else { tr(" has, and:") },
-    ))
+pub fn rung_line(step: &Step) -> Option<(String, Vec<std::ops::Range<usize>>)> {
+    let role = step.below.clone()?;
+    Some(if step.added.is_empty() { crate::spans!("Everything {role} has \u{2014} and nothing more.", role) } else { crate::spans!("Everything {role} has, and:", role) })
 }
 
 pub fn permission_count(n: usize) -> String {
-    format!("{n} {}", if n == 1 { "permission" } else { "permissions" })
+    trn!(n, "{count} permission", "{count} permissions")
 }
 
 pub const FILTER_PLACEHOLDER: Msg = msg("Filter permissions");
 pub const ONLY_WHERE: Msg = msg("Only where");
-pub const DIFFERS_FROM: &str = "differs from";
+pub const DIFFERS_FROM: Msg = msg("differs from");
 pub const SAME: Msg = msg("Those two roles have exactly the same permissions.");
 pub const NO_MATCH: Msg = msg("No permission matches that.");
 pub const PERMISSION_HEADER: Msg = msg("Permission");
 pub const FLOOR: Msg = msg("The floor. Somebody with no role at all.");
-pub const TAKES_AWAY: Msg = msg("Takes away: ");
+pub const TAKES_AWAY: Msg = msg("Takes away: {permissions}");
 pub const SECTION_TITLE: Msg = msg("What each role may do");
 pub const SECTION_NOTE: Msg = msg("Every role at once. A column is a role, a row is a permission, and rank orders the columns. On a narrow window this becomes one role at a time, each showing what it adds to the rank below it.");
 
@@ -396,9 +393,9 @@ mod tests {
         let steps = ladder(&roles, &strings(&["read_messages", "send_messages"]));
         assert_eq!(steps[1].removed, strings(&["send_messages"]));
         assert!(steps[1].added.is_empty());
-        let (_, name, tail) = rung_line(&steps[1]).unwrap();
-        assert_eq!(name, "MEMBER");
-        assert!(tail.contains("nothing more"));
+        let (line, at) = rung_line(&steps[1]).unwrap();
+        assert_eq!(&line[at[0].clone()], "MEMBER");
+        assert!(line.contains("nothing more"));
         assert_eq!(rung_line(&steps[0]), None);
     }
 

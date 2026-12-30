@@ -151,11 +151,10 @@ pub fn pane(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
             div()
                 .text_size(px(t::TEXT_SM))
                 .text_color(rgb(t::MUTED))
-                .flex()
-                .flex_wrap()
-                .child(div().max_w_full().child(tr("Upload custom emojis for this server. Members can use them with\u{a0}")))
-                .child(div().font_family(t::font_mono()).child(":name:"))
-                .child(tr("\u{a0}syntax.")),
+                .child(ui::line_with(
+                    gryt_core::spans!("Upload custom emojis for this server. Members can use them with\u{a0}{code}\u{a0}syntax.", code = ":name:"),
+                    [div().font_family(t::font_mono()).child(":name:").into_any_element()],
+                )),
         )
         .child(box_)
         .into_any_element()

@@ -336,7 +336,7 @@ fn pattern_pane(c: &Custom, cx: &mut Context<Client>) -> Vec<AnyElement> {
                 .border_color(rgb(t::BORDER))
                 .text_size(px(t::TEXT_XS))
                 .text_color(rgb(t::MUTED))
-                .child(gpui::StyledText::new(format!("{}{name}", tr(ce::SELECTED))).with_highlights(vec![(tr(ce::SELECTED).len()..tr(ce::SELECTED).len() + name.len(), gpui::HighlightStyle { color: Some(rgb(t::TEXT).into()), font_weight: Some(gpui::FontWeight::BOLD), ..Default::default() })])),
+                .child(crate::ui::bold_in(gryt_core::spans!(ce::SELECTED, name), t::TEXT)),
         );
     for group in ce::PATTERN_GROUPS {
         let items: Vec<_> = all.iter().filter(|p| group == p.2).collect();
