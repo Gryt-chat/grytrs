@@ -87,6 +87,8 @@ for (const f of ['requestFullscreen', 'webkitRequestFullscreen', 'webkitRequestF
 
 pub const ACTIVE: &str = "if (window !== top && !document.hasFocus()) return ''; let d = document, a = d.activeElement; for (;;) { if (a?.shadowRoot?.activeElement) { a = a.shadowRoot.activeElement; continue; } let i = null; try { i = a?.contentDocument; } catch {} if (!i?.activeElement) break; d = i; a = d.activeElement; } if (a?.tagName === 'IFRAME') return '';";
 
+const MAX_CLOSED: usize = 20;
+
 pub fn copy_script(cut: bool) -> String {
     let kind = if cut { "cut" } else { "copy" };
     format!("(() => {{ {ACTIVE} const t = new DataTransfer(); if (!(a || d.body).dispatchEvent(new ClipboardEvent('{kind}', {{ clipboardData: t, bubbles: true, cancelable: true, composed: true }}))) return t.getData('text/plain').slice(0, 100001); const s = a && a.selectionStart != null ? (a.type === 'password' ? '' : a.value.slice(a.selectionStart, a.selectionEnd)) : String(d.getSelection()); if ({cut} && s) d.execCommand('delete'); return s.slice(0, 100001); }})()")
@@ -241,7 +243,7 @@ impl Driver {
                             self.menu_for = Some((who, now));
                         }
                     }
-                    Action::Copy { .. } | Action::Open(_) | Action::NewTab | Action::CloseTab(_) | Action::ShowTab(_) | Action::MoveTab { .. } | Action::MuteTab { .. } | Action::ClearData | Action::Window { .. } | Action::Quality(_) => self.asked.push((who, action.clone())),
+                    Action::Copy { .. } | Action::Open(_) | Action::NewTab | Action::CloseTab(_) | Action::ShowTab(_) | Action::MoveTab { .. } | Action::MuteTab { .. } | Action::Tab { .. } | Action::ClearData | Action::Window { .. } | Action::Quality(_) => self.asked.push((who, action.clone())),
                     Action::Up { button, mods, .. } => self.quiet = (*button == Button::Middle || mods & 2 != 0).then_some(now),
                     Action::Part { what, last, bytes } => {
                         if let Some(whole) = self.joiner.take(who, *what, *last, bytes) {
@@ -338,6 +340,8 @@ pub struct Tabs {
     pub made: u32,
     // Who has the pointer, which of POINTERS it is, and the link it's on.
     pub over: (u32, u8, String),
+    // The addresses of closed tabs, the last one last.
+    pub closed: Vec<String>,
     pub figures: crate::control::Figures,
     // The last thing a page couldn't fetch, and how many so far.
     pub trouble: (u32, String),
@@ -363,6 +367,10 @@ impl Tabs {
     pub fn close(&mut self, session: &str) -> Option<u32> {
         let at = self.all.iter().position(|t| t.session == session)?;
         let gone = self.all.remove(at);
+        if si::address(&gone.url).is_some_and(|u| u == gone.url) {
+            self.closed.push(gone.url.clone());
+            self.closed.drain(..self.closed.len().saturating_sub(MAX_CLOSED));
+        }
         let next = self.all.get(at).or(self.all.last()).map(|t| t.id)?;
         (gone.id == self.shown).then_some(next)
     }
@@ -512,6 +520,19 @@ mod tests {
         assert_eq!(tabs.close("sb"), None);
         assert_eq!(tabs.close("sa"), Some(c));
         assert_eq!(tabs.close("sc"), None);
+    }
+
+    #[test]
+    fn closed_tabs_are_kept_in_order_without_the_empty_ones() {
+        let mut tabs = Tabs::default();
+        for (i, url) in ["https://a.no/", "about:blank", "https://b.no/"].iter().enumerate() {
+            tabs.open(&i.to_string(), &i.to_string(), true);
+            tabs.all[i].url = url.to_string();
+        }
+        for s in ["2", "1", "0"] {
+            tabs.close(s);
+        }
+        assert_eq!(tabs.closed, ["https://b.no/", "https://a.no/"]);
     }
 
     #[test]
