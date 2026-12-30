@@ -9,18 +9,18 @@ struct IdentityScreen: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            YouHeader(title: "Your identity")
+            YouHeader(title: tr("Your identity"))
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
-                    Text("Twenty-four words").font(Theme.font(17, 600)).foregroundStyle(Theme.text)
-                    Text("These words are your identity, not a password for it. Anyone who reads them is you on every server you've joined, and if you lose them you lose those memberships. The key is worked out from the words and isn't stored anywhere else.")
+                    Text(tr("Twenty-four words")).font(Theme.font(17, 600)).foregroundStyle(Theme.text)
+                    Text(tr("These words are your identity, not a password for it. Anyone who reads them is you on every server you've joined, and if you lose them you lose those memberships. The key is worked out from the words and isn't stored anywhere else."))
                         .font(Theme.font(15)).foregroundStyle(Theme.muted).fixedSize(horizontal: false, vertical: true)
                     words
                     if let words = shell.words {
-                        GrytButton(title: "Hide my words", tone: .neutral, wide: true) { shell.hideWords() }
-                        GrytButton(title: "Copy to clipboard", tone: .neutral, wide: true) { copy(words) }
+                        GrytButton(title: tr("Hide my words"), tone: .neutral, wide: true) { shell.hideWords() }
+                        GrytButton(title: tr("Copy to clipboard"), tone: .neutral, wide: true) { copy(words) }
                     } else {
-                        GrytButton(title: "Show my words", wide: true) { shell.revealWords() }
+                        GrytButton(title: tr("Show my words"), wide: true) { shell.revealWords() }
                     }
                     restore.padding(.top, 16)
                 }
@@ -63,25 +63,25 @@ struct IdentityScreen: View {
 
     private var restore: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text("Restore from words").font(Theme.font(17, 600)).foregroundStyle(Theme.text)
+            Text(tr("Restore from words")).font(Theme.font(17, 600)).foregroundStyle(Theme.text)
             HStack(alignment: .top, spacing: 8) {
                 IconView(.shieldWarningFill, size: 20, color: Theme.warning)
-                Text("This replaces the identity on this phone. Every server you joined with the current one stops recognising you. Those memberships aren't deleted, they just can't be reached from here.")
+                Text(tr("This replaces the identity on this phone. Every server you joined with the current one stops recognising you. Those memberships aren't deleted, they just can't be reached from here."))
                     .font(Theme.font(14)).foregroundStyle(Theme.text).fixedSize(horizontal: false, vertical: true)
             }
             if shell.scanning == "words" {
-                ScanBox(prompt: "Point the camera at the code in Settings on a device that has your key.")
+                ScanBox(prompt: tr("Point the camera at the code in Settings on a device that has your key."))
             } else {
-                GrytButton(title: "Scan a code instead", tone: .neutral, wide: true) { shell.startScan("words") }
+                GrytButton(title: tr("Scan a code instead"), tone: .neutral, wide: true) { shell.startScan("words") }
             }
             WordsEntry(entry: $entry)
-            GrytButton(title: "Restore", tone: .neutral, wide: true) { shell.restore(entry) }
+            GrytButton(title: tr("Restore"), tone: .neutral, wide: true) { shell.restore(entry) }
         }
     }
 
     private func copy(_ words: [String]) {
         UIPasteboard.general.setItems([[UTType.utf8PlainText.identifier: words.joined(separator: " ")]], options: [.localOnly: true, .expirationDate: Date.now.addingTimeInterval(60)])
-        shell.show("Copied", "It stays on this phone and clears from the clipboard in a minute.")
+        shell.show(tr("Copied"), tr("It stays on this phone and clears from the clipboard in a minute."))
     }
 }
 
@@ -90,7 +90,7 @@ private struct WordsEntry: View {
     @Binding var entry: String
 
     var body: some View {
-        TextField("Your twenty-four words, separated by spaces", text: $entry, axis: .vertical)
+        TextField(tr("Your twenty-four words, separated by spaces"), text: $entry, axis: .vertical)
             .font(Theme.font(15)).foregroundStyle(Theme.text)
             .textInputAutocapitalization(.never)
             .autocorrectionDisabled()
@@ -99,7 +99,7 @@ private struct WordsEntry: View {
             .background(Theme.surface, in: RoundedRectangle(cornerRadius: Theme.radiusMd))
             .overlay(RoundedRectangle(cornerRadius: Theme.radiusMd).strokeBorder(shell.restoreError == nil ? Theme.border : Theme.danger))
             .privacySensitive()
-            .accessibilityLabel("Your twenty-four words")
+            .accessibilityLabel(tr("Your twenty-four words"))
             .onChange(of: entry) { shell.restoreError = nil }
         if let error = shell.restoreError {
             Text(error).font(Theme.font(14)).foregroundStyle(Theme.danger)
@@ -115,25 +115,25 @@ struct BackupUnreachable: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
-            Text(restoring ? "Restore with 24 words" : "We couldn’t reach your backup").font(Theme.font(22, 700)).foregroundStyle(Theme.text).accessibilityAddTraits(.isHeader)
+            Text(restoring ? tr("Restore with 24 words") : tr("We couldn’t reach your backup")).font(Theme.font(22, 700)).foregroundStyle(Theme.text).accessibilityAddTraits(.isHeader)
             if restoring {
                 WordsEntry(entry: $entry)
-                GrytButton(title: "Restore", wide: true) { shell.restore(entry) }
-                GrytButton(title: "Back", tone: .ghost, wide: true) { (restoring, shell.restoreError) = (false, nil) }
+                GrytButton(title: tr("Restore"), wide: true) { shell.restore(entry) }
+                GrytButton(title: tr("Back"), tone: .ghost, wide: true) { (restoring, shell.restoreError) = (false, nil) }
             } else {
                 if let error = shell.restoreError { Text(error).font(Theme.font(14)).foregroundStyle(Theme.danger) }
-                GrytButton(title: "Try again", wide: true) { shell.retryBackup() }
-                GrytButton(title: "Restore with 24 words", tone: .neutral, wide: true) { (restoring, shell.restoreError) = (true, nil) }
-                GrytButton(title: "Start as someone new", tone: .ghost, wide: true) { confirming = true }
+                GrytButton(title: tr("Try again"), wide: true) { shell.retryBackup() }
+                GrytButton(title: tr("Restore with 24 words"), tone: .neutral, wide: true) { (restoring, shell.restoreError) = (true, nil) }
+                GrytButton(title: tr("Start as someone new"), tone: .ghost, wide: true) { confirming = true }
             }
         }
         .padding(20).frame(maxWidth: 480).frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(Theme.bg.ignoresSafeArea())
-        .alert("Start as someone new?", isPresented: $confirming) {
-            Button("Start as someone new", role: .destructive) { shell.startNew() }
-            Button("Cancel", role: .cancel) {}
+        .alert(tr("Start as someone new?"), isPresented: $confirming) {
+            Button(tr("Start as someone new"), role: .destructive) { shell.startNew() }
+            Button(tr("Cancel"), role: .cancel) {}
         } message: {
-            Text("Your servers and DMs will see a new person. You can only get back to who you were with your 24 words or your backup.")
+            Text(tr("Your servers and DMs will see a new person. You can only get back to who you were with your 24 words or your backup."))
         }
     }
 }
@@ -147,13 +147,13 @@ struct DevicesScreen: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            YouHeader(title: "Your devices")
+            YouHeader(title: tr("Your devices"))
             ScrollView {
                 VStack(alignment: .leading, spacing: 20) {
-                    Text("Each app or browser you use for encrypted DMs is a device. Every server has its own list.")
+                    Text(tr("Each app or browser you use for encrypted DMs is a device. Every server has its own list."))
                         .font(Theme.font(14)).foregroundStyle(Theme.muted).padding(.horizontal, 4)
                     if shell.servers.isEmpty {
-                        Text("No servers yet. Join one and it will show up here.").font(Theme.font(15)).foregroundStyle(Theme.muted)
+                        Text(tr("No servers yet. Join one and it will show up here.")).font(Theme.font(15)).foregroundStyle(Theme.muted)
                     }
                     ForEach(shell.servers) { server in
                         if let c = shell.connections[server.host] { ServerDevices(server: server, connection: c) }
@@ -176,22 +176,22 @@ private struct ServerDevices: View {
     var body: some View {
         YouGroup(server.name) {
             if !connection.online {
-                note("Connect to this server to see your devices there.")
+                note(tr("Connect to this server to see your devices there."))
             } else if !connection.mlsReady {
-                note("This server doesn't have encrypted DMs.")
+                note(tr("This server doesn't have encrypted DMs."))
             } else if let error = connection.ownDevicesError {
                 note(error)
             } else if let list = connection.ownDevices {
                 ForEach(list.filter(\.thisDevice) + list.filter { !$0.thisDevice }) { row($0) }
             } else {
-                note("Loading…")
+                note(tr("Loading…"))
             }
         }
         .task(id: connection.mlsReady) { if connection.mlsReady { connection.listDevices() } }
-        .alert("Remove this device?", isPresented: .init(get: { removing != nil }, set: { if !$0 { removing = nil } }), presenting: removing) { device in
-            Button("Remove", role: .destructive) { connection.removeDevice(device.deviceId) }
+        .alert(tr("Remove this device?"), isPresented: .init(get: { removing != nil }, set: { if !$0 { removing = nil } }), presenting: removing) { device in
+            Button(tr("Remove"), role: .destructive) { connection.removeDevice(device.deviceId) }
         } message: { device in
-            Text("\(device.name.map { "“\($0)”" } ?? "That device") won't get new encrypted DMs on \(server.name) anymore. The next time it connects, it deletes the encrypted DMs it has from there. To use it again, approve it like a new device.")
+            Text("\(device.name.map { "“\($0)”" } ?? tr("That device")) won't get new encrypted DMs on \(server.name) anymore. The next time it connects, it deletes the encrypted DMs it has from there. To use it again, approve it like a new device.")
         }
     }
 
@@ -202,13 +202,13 @@ private struct ServerDevices: View {
     private func row(_ device: OwnDevice) -> some View {
         HStack(spacing: 12) {
             VStack(alignment: .leading, spacing: 2) {
-                Text(device.name ?? "Another device").font(Theme.font(16, 500)).foregroundStyle(Theme.text)
-                if device.thisDevice { Text("This device").font(Theme.font(13)).foregroundStyle(Theme.accent) }
+                Text(device.name ?? tr("Another device")).font(Theme.font(16, 500)).foregroundStyle(Theme.text)
+                if device.thisDevice { Text(tr("This device")).font(Theme.font(13)).foregroundStyle(Theme.accent) }
             }
             Spacer(minLength: 0)
             if !device.thisDevice {
-                GrytButton(title: "Remove", tone: .ghost, size: .small) { removing = device }
-                    .accessibilityLabel("Remove \(device.name ?? "Another device")")
+                GrytButton(title: tr("Remove"), tone: .ghost, size: .small) { removing = device }
+                    .accessibilityLabel("Remove \(device.name ?? tr("Another device"))")
             }
         }
         .padding(.horizontal, 16).padding(.vertical, 12)
@@ -222,7 +222,7 @@ struct LinkScreen: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            YouHeader(title: role == .newDevice ? "Link this device" : "Link a device")
+            YouHeader(title: role == .newDevice ? tr("Link this device") : tr("Link a device"))
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) { content }
                     .padding(16)
@@ -243,16 +243,16 @@ struct LinkScreen: View {
 
     @ViewBuilder private var content: some View {
         let state = shell.linkRole == role ? shell.link : nil
-        let device = state?.device?.name ?? "The other device"
+        let device = state?.device?.name ?? tr("The other device")
         switch (role, state?.phase) {
         case (.approver, nil):
             if shell.scanning == "link" {
-                ScanBox(prompt: "Point the camera at the code on the new device.")
+                ScanBox(prompt: tr("Point the camera at the code on the new device."))
             } else {
-                GrytButton(title: "Scan the code", wide: true) { shell.startScan("link") }
+                GrytButton(title: tr("Scan the code"), wide: true) { shell.startScan("link") }
             }
-            line("Or type the code the new device shows. It's on the new device under Link this device.")
-            TextField("Code", text: $code)
+            line(tr("Or type the code the new device shows. It's on the new device under Link this device."))
+            TextField(tr("Code"), text: $code)
                 .font(Theme.font(22, 700)).foregroundStyle(Theme.text)
                 .textInputAutocapitalization(.characters)
                 .autocorrectionDisabled()
@@ -261,49 +261,49 @@ struct LinkScreen: View {
                 .overlay(RoundedRectangle(cornerRadius: Theme.radiusMd).strokeBorder(Theme.border))
                 .submitLabel(.go)
                 .onSubmit { shell.approveDevice(code: code) }
-                .accessibilityLabel("Code")
-            GrytButton(title: "Link", wide: true) { shell.approveDevice(code: code) }
+                .accessibilityLabel(tr("Code"))
+            GrytButton(title: tr("Link"), wide: true) { shell.approveDevice(code: code) }
         case (.newDevice, nil), (.newDevice, "opening"):
-            line("Asking for a code…")
+            line(tr("Asking for a code…"))
         case (.newDevice, "warn"):
             line(state?.text ?? "")
-            GrytButton(title: "Link anyway", wide: true) { shell.linkThisDevice(anyway: true) }
-            GrytButton(title: "Cancel", tone: .neutral, wide: true) { shell.youPath.removeLast() }
+            GrytButton(title: tr("Link anyway"), wide: true) { shell.linkThisDevice(anyway: true) }
+            GrytButton(title: tr("Cancel"), tone: .neutral, wide: true) { shell.youPath.removeLast() }
         case (.newDevice, "showing"):
             if let qr = shell.linkQr {
                 Image(uiImage: qr).interpolation(.none).resizable().frame(width: 220, height: 220).frame(maxWidth: .infinity)
-                    .accessibilityLabel("Linking code as a QR code")
+                    .accessibilityLabel(tr("Linking code as a QR code"))
             }
             Text(state?.code ?? "").font(Theme.font(32, 800)).tracking(4).foregroundStyle(Theme.text).frame(maxWidth: .infinity)
                 .accessibilityLabel("Linking code \(state?.code ?? "")")
                 .accessibilityIdentifier("link-code")
-            line("On a device that already has your Gryt, open You, then Link a device, and type this code.")
+            line(tr("On a device that already has your Gryt, open You, then Link a device, and type this code."))
         case (_, "comparing"), (_, "confirming"):
-            if role == .approver { line("\(device) wants to link. Check it shows these four, in this order.") } else { line("Check your other device shows these four, in this order. If it does, tap They match here and approve it there.") }
+            if role == .approver { line(trf("{device} wants to link. Check it shows these four, in this order.", ["device": device])) } else { line(tr("Check your other device shows these four, in this order. If it does, tap They match here and approve it there.")) }
             if role == .approver, let near = state?.near { line(near) }
             emoji(state?.emoji ?? [])
             if role == .approver {
-                GrytButton(title: "They match", wide: true) { shell.answerMatch(true) }
-                GrytButton(title: "They don't match", tone: .neutral, wide: true) { shell.answerMatch(false) }
+                GrytButton(title: tr("They match"), wide: true) { shell.answerMatch(true) }
+                GrytButton(title: tr("They don't match"), tone: .neutral, wide: true) { shell.answerMatch(false) }
             } else {
-                if shell.linkMatched { line("Waiting for your other device…") } else { GrytButton(title: "They match", wide: true) { shell.linkMatch() } }
-                GrytButton(title: "They don't match", tone: .neutral, wide: true) { shell.mismatch() }
+                if shell.linkMatched { line(tr("Waiting for your other device…")) } else { GrytButton(title: tr("They match"), wide: true) { shell.linkMatch() } }
+                GrytButton(title: tr("They don't match"), tone: .neutral, wide: true) { shell.mismatch() }
             }
         case (.approver, "claiming"), (.approver, "waiting"):
-            line("Waiting for the new device…")
+            line(tr("Waiting for the new device…"))
         case (_, "signing_in"), (.approver, "browser"), (.approver, "waiting_ready"), (.approver, "adding"), (.approver, "sending"), (.newDevice, "joining"), (.newDevice, "linked"), (_, "done"):
             let done = state?.phase == "done"
-            Text(role == .approver ? (done ? "\(device) is linked" : "Linking \(device)") : done ? "This phone is linked" : "Linking this phone")
+            Text(role == .approver ? (done ? trf("{device} is linked", ["device": device]) : trf("Linking {device}", ["device": device])) : done ? tr("This phone is linked") : tr("Linking this phone"))
                 .font(Theme.font(24, 700)).foregroundStyle(Theme.text).accessibilityAddTraits(.isHeader)
             if !done { LinkWarning() }
-            if state?.phase == "browser" { line("Your sign-in server can’t approve this from inside Gryt, so it opened in your browser. Choose Yes there, then come back here.") }
+            if state?.phase == "browser" { line(tr("Your sign-in server can’t approve this from inside Gryt, so it opened in your browser. Choose Yes there, then come back here.")) }
             LinkSteps(steps: shell.linkSteps)
-            if done { GrytButton(title: "Done", wide: true) { shell.youPath.removeLast() } }
+            if done { GrytButton(title: tr("Done"), wide: true) { shell.youPath.removeLast() } }
         case (_, "ended"):
-            line(state?.text ?? "Linking stopped before it finished.")
-            GrytButton(title: "Try again", wide: true) { role == .newDevice ? shell.linkThisDevice(anyway: true) : shell.cancelPairing() }
+            line(state?.text ?? tr("Linking stopped before it finished."))
+            GrytButton(title: tr("Try again"), wide: true) { role == .newDevice ? shell.linkThisDevice(anyway: true) : shell.cancelPairing() }
         default:
-            line("Linking…")
+            line(tr("Linking…"))
         }
     }
 
@@ -332,8 +332,8 @@ private struct LinkWarning: View {
         HStack(alignment: .top, spacing: 12) {
             IconView(.warningFill, size: 24, color: Theme.warning)
             VStack(alignment: .leading, spacing: 2) {
-                Text("Don’t close Gryt").font(Theme.font(17, 700)).foregroundStyle(Theme.text)
-                Text("Keep it open on both devices until every step is done.").font(Theme.font(15)).foregroundStyle(Theme.text).fixedSize(horizontal: false, vertical: true)
+                Text(tr("Don’t close Gryt")).font(Theme.font(17, 700)).foregroundStyle(Theme.text)
+                Text(tr("Keep it open on both devices until every step is done.")).font(Theme.font(15)).foregroundStyle(Theme.text).fixedSize(horizontal: false, vertical: true)
             }
             Spacer(minLength: 0)
         }
@@ -376,7 +376,7 @@ private struct LinkSteps: View {
                 }
                 .padding(.vertical, 11)
                 .accessibilityElement(children: .ignore)
-                .accessibilityLabel("\(step.title). \(["done": "Done", "now": "In progress", "next": "Coming up"][step.state.rawValue] ?? ""). \(step.detail ?? "")")
+                .accessibilityLabel("\(step.title). \(["done": tr("Done"), "now": tr("In progress"), "next": "Coming up"][step.state.rawValue] ?? ""). \(step.detail ?? "")")
             }
         }
         .padding(.horizontal, 14).padding(.vertical, 5)

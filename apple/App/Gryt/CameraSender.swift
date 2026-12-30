@@ -3,7 +3,7 @@ import Gryt
 
 // Your camera encoded to H.264 for the call, and shown on your own tile; the simulator has no camera, so it draws a moving test picture.
 nonisolated final class CameraSender: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate, @unchecked Sendable {
-    private let queue = DispatchQueue(label: "camera")
+    private let queue = DispatchQueue(label: tr("camera"))
     private var capture: AVCaptureSession?
     private let encoder: H264Sender
     private var stopped = false
@@ -19,12 +19,12 @@ nonisolated final class CameraSender: NSObject, AVCaptureVideoDataOutputSampleBu
         #else
         AVCaptureDevice.requestAccess(for: .video) { granted in
             guard granted else {
-                Task { @MainActor in failed("Gryt can't use the camera. Allow it in Settings.") }
+                Task { @MainActor in failed(tr("Gryt can't use the camera. Allow it in Settings.")) }
                 return
             }
             self.queue.async {
                 guard !self.stopped else { return }
-                if !self.open(front: front) { Task { @MainActor in failed("The camera didn't start.") } }
+                if !self.open(front: front) { Task { @MainActor in failed(tr("The camera didn't start.")) } }
             }
         }
         #endif

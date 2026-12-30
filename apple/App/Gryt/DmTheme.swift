@@ -229,15 +229,15 @@ struct DmThemeSheet: View {
         let picked = shell.dmDraft?.theme
         return ScrollView {
             LazyVStack(alignment: .leading, spacing: 10) {
-                Text("Theme").font(Theme.font(20, 700)).foregroundStyle(Theme.text)
-                if shell.dmThemes.isEmpty { grid { tile("Default", nil, on: picked == nil) { pick(nil) } } }
+                Text(tr("Theme")).font(Theme.font(20, 700)).foregroundStyle(Theme.text)
+                if shell.dmThemes.isEmpty { grid { tile(tr("Default"), nil, on: picked == nil) { pick(nil) } } }
                 ForEach(shell.dmThemes) { section in
                     if let over = section.over { Text(over).font(Theme.font(16, 700)).foregroundStyle(Theme.text).padding(.top, 12) }
                     Text(section.title).font(Theme.font(13, 700)).foregroundStyle(Theme.muted).padding(.top, 6)
                     if let note = section.note { Text(note).font(Theme.font(13)).foregroundStyle(Theme.muted).fixedSize(horizontal: false, vertical: true) }
                     grid {
                         if section.id == shell.dmThemes.first?.id {
-                            tile("Default", nil, on: picked == nil) { pick(nil) }
+                            tile(tr("Default"), nil, on: picked == nil) { pick(nil) }
                             if let picked, picked.name == "Custom" { tile(picked.name, picked.look(scheme), on: true) {} }
                             ThemeMakerTile()
                         }
@@ -314,7 +314,7 @@ struct ThemeTrial: ViewModifier {
             .overlay(alignment: .top) {
                 if on {
                     VStack(spacing: 2) {
-                        Text("Theme preview").font(Theme.font(13, 600)).foregroundStyle(Theme.unworn { Theme.muted })
+                        Text(tr("Theme preview")).font(Theme.font(13, 600)).foregroundStyle(Theme.unworn { Theme.muted })
                         Text(name).font(Theme.font(20, 700)).foregroundStyle(Theme.unworn { Theme.text })
                     }
                     .padding(.top, 12).accessibilityElement(children: .combine).accessibilityAddTraits(.isHeader)
@@ -331,9 +331,9 @@ struct DmThemeAsk: View {
 
     var body: some View {
         HStack(spacing: 8) {
-            Text("Use this theme?").font(Theme.font(16, 700)).foregroundStyle(Theme.text).frame(maxWidth: .infinity, alignment: .leading)
-            GrytButton(title: "No", tone: .neutral) { shell.settleDmTheme(false) }
-            GrytButton(title: "Yes") { shell.settleDmTheme(true) }
+            Text(tr("Use this theme?")).font(Theme.font(16, 700)).foregroundStyle(Theme.text).frame(maxWidth: .infinity, alignment: .leading)
+            GrytButton(title: tr("No"), tone: .neutral) { shell.settleDmTheme(false) }
+            GrytButton(title: tr("Yes")) { shell.settleDmTheme(true) }
         }
         .padding(.leading, 20).padding(8)
         .background(Theme.surface, in: Capsule()).overlay(Capsule().strokeBorder(Theme.border))

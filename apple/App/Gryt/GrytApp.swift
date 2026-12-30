@@ -52,10 +52,10 @@ struct ShellView: View {
                 (shell.tourAsks, shell.touring) = (true, due)
             }
             .alert("Notifications from \(shell.pushAsking?.name ?? "")?", isPresented: Binding(get: { shell.pushAsking != nil }, set: { _ in }), presenting: shell.pushAsking) { server in
-                Button("Not now", role: .cancel) { shell.answerPush(server.host, false) }
-                Button("Turn on") { shell.answerPush(server.host, true) }
+                Button(tr("Not now"), role: .cancel) { shell.answerPush(server.host, false) }
+                Button(tr("Turn on")) { shell.answerPush(server.host, true) }
             } message: { _ in
-                Text("Get the notifications you'd get with the app open, even when it's closed.")
+                Text(tr("Get the notifications you'd get with the app open, even when it's closed."))
             }
             .alert(shell.approveAsks.first?.ask.title ?? "", isPresented: Binding(get: { !shell.approveAsks.isEmpty }, set: { _ in }), presenting: shell.approveAsks.first?.ask) { ask in
                 Button(ask.approve) { shell.answerApprove(true) }
@@ -152,14 +152,14 @@ struct TabBar: View {
                     .frame(width: slot - 12, height: Self.height - 12)
                     .offset(x: 6 + index * slot)
                 HStack(spacing: 0) {
-                    slotButton(.server, "Server") { icon(.server, .houseLine, .houseLineFill) }
-                    slotButton(.messages, waiting > 0 ? "Messages, \(waiting) unread" : "Messages") {
+                    slotButton(.server, tr("Server")) { icon(.server, .houseLine, .houseLineFill) }
+                    slotButton(.messages, waiting > 0 ? trf("Messages, {waiting} unread", ["waiting": waiting]) : tr("Messages")) {
                         icon(.messages, .chatTeardropText, .chatTeardropTextFill).overlay(alignment: .topTrailing) { TabCount(count: waiting) }
                     }
-                    slotButton(.notices, shell.inbox.unseen > 0 ? "Notifications, \(shell.inbox.unseen) new" : "Notifications") {
+                    slotButton(.notices, shell.inbox.unseen > 0 ? trf("Notifications, {unseen} new", ["unseen": shell.inbox.unseen]) : tr("Notifications")) {
                         icon(.notices, .bell, .bellFill).overlay(alignment: .topTrailing) { TabCount(count: shell.inbox.unseen) }
                     }
-                    slotButton(.you, "You") {
+                    slotButton(.you, tr("You")) {
                         Avatar(size: 25.33, image: shell.owl, picture: shell.picture).overlay(Circle().strokeBorder(Theme.glassRing, lineWidth: 1.33))
                             .onChange(of: shell.shownName, initial: true) { shell.drawOwl() }
                     }

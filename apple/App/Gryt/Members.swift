@@ -11,7 +11,7 @@ struct MembersDrawer: View {
                     Theme.scrim.ignoresSafeArea()
                         .onTapGesture { shell.membersOpen = false }
                         .transition(.opacity)
-                        .accessibilityLabel("Close")
+                        .accessibilityLabel(tr("Close"))
                     MembersList(members: shell.connection?.members ?? [])
                         .frame(width: geo.size.width * min(0.84, 380 / geo.size.width))
                         .background(Theme.surface.ignoresSafeArea())
@@ -35,7 +35,7 @@ struct MembersList: View {
     var body: some View {
         VStack(spacing: 0) {
             HStack(spacing: 8) {
-                Text("Members").font(Theme.font(19, 700)).foregroundStyle(Theme.text)
+                Text(tr("Members")).font(Theme.font(19, 700)).foregroundStyle(Theme.text)
                 Spacer(minLength: 0)
                 Text("\(members.count)").font(Theme.font(13)).foregroundStyle(Theme.muted)
                 if !inline {
@@ -43,7 +43,7 @@ struct MembersList: View {
                         IconView(.xBold, size: 20, color: Theme.muted).frame(width: 40, height: 40)
                     }
                     .buttonStyle(.plain)
-                    .accessibilityLabel("Close")
+                    .accessibilityLabel(tr("Close"))
                 }
             }
             .padding(.horizontal, 16)
@@ -54,7 +54,7 @@ struct MembersList: View {
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 0) {
                     if members.isEmpty {
-                        Text("Waiting for the member list.")
+                        Text(tr("Waiting for the member list."))
                             .font(Theme.font(15)).foregroundStyle(Theme.muted)
                             .frame(maxWidth: .infinity).padding(32)
                     }
@@ -63,7 +63,7 @@ struct MembersList: View {
                             .contentShape(Rectangle())
                             .onTapGesture { if let host = shell.activeHost { shell.card = CardOpen(host: host, member: member) } }
                             .holds { held = member }
-                            .accessibilityAction(named: "Actions") { held = member }
+                            .accessibilityAction(named: tr("Actions")) { held = member }
                     }
                 }
                 .padding(.bottom, 24)

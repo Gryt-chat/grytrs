@@ -41,6 +41,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import chat.gryt.core.tr
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -114,7 +115,7 @@ fun ForumTopics(connection: ServerConnection, channel: Channel, modifier: Modifi
         }
         if (f.topics.isEmpty()) Column(Modifier.fillMaxWidth().padding(space(10)), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(space(2))) {
             IconView(Icon.ChatsTeardropFill, 28.dp, c.muted)
-            Txt(if (f.empty) "No topics yet. Start the first one." else "Nothing matches this filter.", c.muted, 14.sp, align = TextAlign.Center)
+            Txt(if (f.empty) tr("No topics yet. Start the first one.") else tr("Nothing matches this filter."), c.muted, 14.sp, align = TextAlign.Center)
         } else LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(horizontal = space(4), vertical = space(2.5f)), verticalArrangement = Arrangement.spacedBy(space(2.5f))) {
             val byId = channel.tags.associateBy { it.id }
             items(f.topics, key = { it.summary.threadId }) { TopicRow(it, byId, connection.threadUnread[it.summary.threadId] ?: 0, connection.threadMentions[it.summary.threadId] ?: 0) { connection.openThread(it.summary) } }
@@ -146,9 +147,9 @@ private fun TopicRow(topic: ForumTopic, tags: Map<String, ForumTag>, unread: Int
                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp),
             ) {
                 IconView(Icon.CheckBold, 12.dp, c.success)
-                Txt("Solved", c.success, 12.sp, weight = FontWeight.W700)
+                Txt(tr("Solved"), c.success, 12.sp, weight = FontWeight.W700)
             }
-            if (topic.summary.status == "closed") chip("Closed")
+            if (topic.summary.status == "closed") chip(tr("Closed"))
         }
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(space(2))) {
             Txt(listOfNotNull(topic.by, topic.time).joinToString(" · "), c.muted, 12.5.sp, Modifier.weight(1f), oneLine = true)
@@ -161,7 +162,7 @@ private fun TopicRow(topic: ForumTopic, tags: Map<String, ForumTag>, unread: Int
 @Composable
 fun NewTopicButton(onClick: () -> Unit) {
     val c = colors
-    GrytButton("New topic", size = ButtonSize.Small, icon = { IconView(Icon.PlusBold, 16.dp, c.onAccent) }, onClick = onClick)
+    GrytButton(tr("New topic"), size = ButtonSize.Small, icon = { IconView(Icon.PlusBold, 16.dp, c.onAccent) }, onClick = onClick)
 }
 
 // Nothing is cleared on Post: the sheet closes when the server takes the topic, so a refusal keeps what was typed.
@@ -177,19 +178,19 @@ fun NewTopicSheet(connection: ServerConnection, palette: List<ForumTag>) {
     BottomSheet(close) {
         Column(Modifier.padding(SheetPadding), verticalArrangement = Arrangement.spacedBy(space(3))) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Txt("New topic", c.text, 21.sp, Modifier.weight(1f), weight = FontWeight.W700)
-                Box(Modifier.size(34.dp).semantics { contentDescription = "Close" }.clickable(role = Role.Button, onClick = close), contentAlignment = Alignment.Center) {
+                Txt(tr("New topic"), c.text, 21.sp, Modifier.weight(1f), weight = FontWeight.W700)
+                Box(Modifier.size(34.dp).semantics { contentDescription = tr("Close") }.clickable(role = Role.Button, onClick = close), contentAlignment = Alignment.Center) {
                     IconView(Icon.XBold, 18.dp, c.muted)
                 }
             }
-            TopicField(title, "Title", single = true) { title = it.take(200) }
+            TopicField(title, tr("Title"), single = true) { title = it.take(200) }
             if (palette.isNotEmpty()) {
-                Txt("Tags", c.text, 14.sp, weight = FontWeight.W600)
+                Txt(tr("Tags"), c.text, 14.sp, weight = FontWeight.W600)
                 TagRow(palette, tags) { id -> tags = if (id in tags) tags - id else tags + id }
             }
-            TopicField(text, "What’s going on?", single = false) { text = it }
+            TopicField(text, tr("What’s going on?"), single = false) { text = it }
             if (posted) f?.error?.let { Txt(it, c.dangerText, 14.sp, Modifier.fillMaxWidth().clip(RoundedCornerShape(Radius.md)).background(c.danger.copy(alpha = 0.12f)).padding(space(3))) }
-            GrytButton(if (f?.creating == true) "Posting…" else "Post topic", modifier = Modifier.fillMaxWidth()) {
+            GrytButton(if (f?.creating == true) tr("Posting…") else tr("Post topic"), modifier = Modifier.fillMaxWidth()) {
                 posted = true
                 connection.ask(JSONObject().put("type", "forum_create").put("title", title).put("text", text).put("tag_ids", JSONArray(tags)))
             }

@@ -3,6 +3,7 @@ package chat.gryt.app
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import chat.gryt.core.tr
 import java.util.UUID
 
 class ChannelDraft(private val disk: DraftStore? = null) {
@@ -35,7 +36,7 @@ class ChannelDraft(private val disk: DraftStore? = null) {
         disk?.load()?.let { saved ->
             content = saved.text
             files = saved.files
-            if (saved.incomplete) problem = "Check the previous send and reattach any missing files."
+            if (saved.incomplete) problem = tr("Check the previous send and reattach any missing files.")
         }
     }
 
@@ -70,6 +71,6 @@ class ChannelDraft(private val disk: DraftStore? = null) {
     }
 
     fun interrupt() {
-        pending?.let { finish(it.id, "Sending was interrupted. Check the conversation before retrying.", null) }
+        pending?.let { finish(it.id, tr("Sending was interrupted. Check the conversation before retrying."), null) }
     }
 }

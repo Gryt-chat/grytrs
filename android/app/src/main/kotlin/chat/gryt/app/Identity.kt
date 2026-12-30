@@ -53,6 +53,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
+import chat.gryt.core.tr
+import chat.gryt.core.trf
 
 @Composable
 private fun Page(shell: Shell, title: String, content: @Composable ColumnScope.() -> Unit) {
@@ -98,9 +100,9 @@ fun IdentityScreen(shell: Shell) {
         }
     }
     LaunchedEffect(shell.restores) { entry = "" }
-    Page(shell, "Your identity") {
-        Txt("Twenty-four words", c.text, 17.sp, weight = FontWeight.W600)
-        Line("These words are your identity, not a password for it. Anyone who reads them is you on every server you've joined, and if you lose them you lose those memberships. The key is worked out from the words and isn't stored anywhere else.")
+    Page(shell, tr("Your identity")) {
+        Txt(tr("Twenty-four words"), c.text, 17.sp, weight = FontWeight.W600)
+        Line(tr("These words are your identity, not a password for it. Anyone who reads them is you on every server you've joined, and if you lose them you lose those memberships. The key is worked out from the words and isn't stored anywhere else."))
         val shape = RoundedCornerShape(Radius.lg)
         Column(Modifier.fillMaxWidth().clip(shape).background(c.surfaceRaised).border(1.dp, c.border, shape).padding(space(3)), verticalArrangement = Arrangement.spacedBy(space(2))) {
             (0 until 12).forEach { row ->
@@ -116,21 +118,21 @@ fun IdentityScreen(shell: Shell) {
             }
         }
         if (words != null) {
-            GrytButton("Hide my words", Tone.Neutral, Modifier.fillMaxWidth()) { shell.hideWords() }
-            GrytButton("Copy to clipboard", Tone.Neutral, Modifier.fillMaxWidth()) { shell.copyWords() }
+            GrytButton(tr("Hide my words"), Tone.Neutral, Modifier.fillMaxWidth()) { shell.hideWords() }
+            GrytButton(tr("Copy to clipboard"), Tone.Neutral, Modifier.fillMaxWidth()) { shell.copyWords() }
         } else {
-            GrytButton("Show my words", modifier = Modifier.fillMaxWidth()) { shell.revealWords() }
+            GrytButton(tr("Show my words"), modifier = Modifier.fillMaxWidth()) { shell.revealWords() }
         }
         Spacer(Modifier.height(space(4)))
-        Txt("Restore from words", c.text, 17.sp, weight = FontWeight.W600)
+        Txt(tr("Restore from words"), c.text, 17.sp, weight = FontWeight.W600)
         Row(horizontalArrangement = Arrangement.spacedBy(space(2))) {
             IconView(Icon.ShieldWarningFill, 20.dp, c.warning8)
-            Txt("This replaces the identity on this phone. Every server you joined with the current one stops recognising you. Those memberships aren't deleted, they just can't be reached from here.", c.text, 14.sp, lineHeight = 20.sp)
+            Txt(tr("This replaces the identity on this phone. Every server you joined with the current one stops recognising you. Those memberships aren't deleted, they just can't be reached from here."), c.text, 14.sp, lineHeight = 20.sp)
         }
-        if (shell.scanning == "words") ScanBox(shell, "Point the camera at the code in Settings on a device that has your key.")
-        else GrytButton("Scan a code instead", Tone.Neutral, Modifier.fillMaxWidth()) { shell.startScan("words") }
+        if (shell.scanning == "words") ScanBox(shell, tr("Point the camera at the code in Settings on a device that has your key."))
+        else GrytButton(tr("Scan a code instead"), Tone.Neutral, Modifier.fillMaxWidth()) { shell.startScan("words") }
         WordsEntry(shell, entry) { entry = it }
-        GrytButton("Restore", Tone.Neutral, Modifier.fillMaxWidth()) { shell.restore(entry) }
+        GrytButton(tr("Restore"), Tone.Neutral, Modifier.fillMaxWidth()) { shell.restore(entry) }
     }
 }
 
@@ -146,7 +148,7 @@ private fun WordsEntry(shell: Shell, entry: String, onChange: (String) -> Unit) 
         },
         Modifier.fillMaxWidth().heightIn(min = 96.dp).clip(field).background(c.surface)
             .border(1.dp, if (shell.restoreError == null) c.border else c.danger, field)
-            .semantics { contentDescription = "Your twenty-four words" }.padding(space(3)),
+            .semantics { contentDescription = tr("Your twenty-four words") }.padding(space(3)),
         textStyle = TextStyle(color = c.text, fontSize = 15.sp, fontFamily = Atkinson),
         cursorBrush = SolidColor(c.accent),
         keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.None, autoCorrectEnabled = false),
@@ -161,20 +163,20 @@ fun BackupUnreachable(shell: Shell) {
     var entry by remember { mutableStateOf("") }
     Box(Modifier.fillMaxSize().background(c.bg).clickable(remember { MutableInteractionSource() }, null) {}.systemBarsPadding().imePadding().padding(space(5)), contentAlignment = Alignment.Center) {
         Column(Modifier.widthIn(max = 480.dp).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(space(4))) {
-            Txt(if (restoring) "Restore with 24 words" else "We couldn’t reach your backup", c.text, 22.sp, weight = FontWeight.W700)
+            Txt(if (restoring) tr("Restore with 24 words") else tr("We couldn’t reach your backup"), c.text, 22.sp, weight = FontWeight.W700)
             if (restoring) {
                 WordsEntry(shell, entry) { entry = it }
-                GrytButton("Restore", modifier = Modifier.fillMaxWidth()) { shell.restore(entry) }
-                GrytButton("Back", Tone.Ghost, Modifier.fillMaxWidth()) { restoring = false; shell.restoreError = null }
+                GrytButton(tr("Restore"), modifier = Modifier.fillMaxWidth()) { shell.restore(entry) }
+                GrytButton(tr("Back"), Tone.Ghost, Modifier.fillMaxWidth()) { restoring = false; shell.restoreError = null }
             } else {
                 shell.restoreError?.let { Txt(it, c.dangerText, 14.sp) }
-                GrytButton("Try again", modifier = Modifier.fillMaxWidth()) { shell.retryBackup() }
-                GrytButton("Restore with 24 words", Tone.Neutral, Modifier.fillMaxWidth()) { restoring = true; shell.restoreError = null }
-                GrytButton("Start as someone new", Tone.Ghost, Modifier.fillMaxWidth()) {
+                GrytButton(tr("Try again"), modifier = Modifier.fillMaxWidth()) { shell.retryBackup() }
+                GrytButton(tr("Restore with 24 words"), Tone.Neutral, Modifier.fillMaxWidth()) { restoring = true; shell.restoreError = null }
+                GrytButton(tr("Start as someone new"), Tone.Ghost, Modifier.fillMaxWidth()) {
                     shell.sheet = Sheet(
-                        "Start as someone new?",
-                        "Your servers and DMs will see a new person. You can only get back to who you were with your 24 words or your backup.",
-                        listOf(SheetOption("Start as someone new", destructive = true) { shell.startNew() }),
+                        tr("Start as someone new?"),
+                        tr("Your servers and DMs will see a new person. You can only get back to who you were with your 24 words or your backup."),
+                        listOf(SheetOption(tr("Start as someone new"), destructive = true) { shell.startNew() }),
                     )
                 }
             }
@@ -185,32 +187,32 @@ fun BackupUnreachable(shell: Shell) {
 @Composable
 fun DevicesScreen(shell: Shell) {
     val c = colors
-    Page(shell, "Your devices") {
-        Line("Each app or browser you use for encrypted DMs is a device. Every server has its own list.")
-        if (shell.servers.isEmpty()) Line("No servers yet. Join one and it will show up here.")
+    Page(shell, tr("Your devices")) {
+        Line(tr("Each app or browser you use for encrypted DMs is a device. Every server has its own list."))
+        if (shell.servers.isEmpty()) Line(tr("No servers yet. Join one and it will show up here."))
         shell.servers.forEach { server ->
             val conn = shell.connections[server.host] ?: return@forEach
             LaunchedEffect(conn.mlsReady) { if (conn.mlsReady) conn.listDevices() }
             YouGroup(server.name) {
                 val note: String? = when {
-                    !conn.online -> "Connect to this server to see your devices there."
-                    !conn.mlsReady -> "This server doesn't have encrypted DMs."
+                    !conn.online -> tr("Connect to this server to see your devices there.")
+                    !conn.mlsReady -> tr("This server doesn't have encrypted DMs.")
                     conn.ownDevicesError != null -> conn.ownDevicesError
-                    conn.ownDevices == null -> "Loading…"
+                    conn.ownDevices == null -> tr("Loading…")
                     else -> null
                 }
                 if (note != null) Txt(note, c.muted, 14.sp, Modifier.padding(space(4)))
                 conn.ownDevices.orEmpty().sortedBy { !it.thisDevice }.takeIf { note == null }?.forEach { d ->
                     Row(Modifier.fillMaxWidth().padding(horizontal = space(4), vertical = space(3)), verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) {
-                            Txt(d.name ?: "Another device", c.text, 16.sp, weight = FontWeight.W500)
-                            if (d.thisDevice) Txt("This device", c.accentText, 13.sp)
+                            Txt(d.name ?: tr("Another device"), c.text, 16.sp, weight = FontWeight.W500)
+                            if (d.thisDevice) Txt(tr("This device"), c.accentText, 13.sp)
                         }
-                        if (!d.thisDevice) GrytButton("Remove", Tone.Ghost, size = ButtonSize.Small) {
+                        if (!d.thisDevice) GrytButton(tr("Remove"), Tone.Ghost, size = ButtonSize.Small) {
                             shell.sheet = Sheet(
-                                "Remove this device?",
-                                "${d.name?.let { "“$it”" } ?: "That device"} won't get new encrypted DMs on ${server.name} anymore. The next time it connects, it deletes the encrypted DMs it has from there. To use it again, approve it like a new device.",
-                                listOf(SheetOption("Remove", destructive = true) { conn.removeDevice(d.id) }),
+                                tr("Remove this device?"),
+                                "${d.name?.let { "“$it”" } ?: tr("That device")} won't get new encrypted DMs on ${server.name} anymore. The next time it connects, it deletes the encrypted DMs it has from there. To use it again, approve it like a new device.",
+                                listOf(SheetOption(tr("Remove"), destructive = true) { conn.removeDevice(d.id) }),
                             )
                         }
                     }
@@ -246,41 +248,41 @@ fun LinkScreen(shell: Shell, role: LinkRole) {
         view.keepScreenOn = awake
         onDispose { view.keepScreenOn = false }
     }
-    val device = state?.device ?: "The other device"
-    Page(shell, if (role == LinkRole.NewDevice) "Link this device" else "Link a device") {
+    val device = state?.device ?: tr("The other device")
+    Page(shell, if (role == LinkRole.NewDevice) tr("Link this device") else tr("Link a device")) {
         when (role to state?.phase) {
             LinkRole.Approver to null -> {
-                if (shell.scanning == "link") ScanBox(shell, "Point the camera at the code on the new device.")
-                else GrytButton("Scan the code", modifier = Modifier.fillMaxWidth()) { shell.startScan("link") }
-                Line("Or type the code the new device shows. It's on the new device under Link this device.")
+                if (shell.scanning == "link") ScanBox(shell, tr("Point the camera at the code on the new device."))
+                else GrytButton(tr("Scan the code"), modifier = Modifier.fillMaxWidth()) { shell.startScan("link") }
+                Line(tr("Or type the code the new device shows. It's on the new device under Link this device."))
                 val field = RoundedCornerShape(Radius.md)
                 BasicTextField(
                     code,
                     { code = it },
-                    Modifier.fillMaxWidth().clip(field).background(c.surface).border(1.dp, c.border, field).semantics { contentDescription = "Code" }.padding(space(3)),
+                    Modifier.fillMaxWidth().clip(field).background(c.surface).border(1.dp, c.border, field).semantics { contentDescription = tr("Code") }.padding(space(3)),
                     textStyle = TextStyle(color = c.text, fontSize = 22.sp, fontWeight = FontWeight.W700, fontFamily = Atkinson),
                     singleLine = true,
                     cursorBrush = SolidColor(c.accent),
                     keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Characters, autoCorrectEnabled = false, imeAction = ImeAction.Go),
                     keyboardActions = KeyboardActions(onGo = { shell.approveDevice(code) }),
                 )
-                GrytButton("Link", modifier = Modifier.fillMaxWidth()) { shell.approveDevice(code) }
+                GrytButton(tr("Link"), modifier = Modifier.fillMaxWidth()) { shell.approveDevice(code) }
             }
-            LinkRole.NewDevice to null, LinkRole.NewDevice to "opening" -> Line("Asking for a code…")
+            LinkRole.NewDevice to null, LinkRole.NewDevice to "opening" -> Line(tr("Asking for a code…"))
             LinkRole.NewDevice to "warn" -> {
                 Line(state?.text.orEmpty())
-                GrytButton("Link anyway", modifier = Modifier.fillMaxWidth()) { shell.linkThisDevice(anyway = true) }
-                GrytButton("Cancel", Tone.Neutral, Modifier.fillMaxWidth()) { shell.youPage = null }
+                GrytButton(tr("Link anyway"), modifier = Modifier.fillMaxWidth()) { shell.linkThisDevice(anyway = true) }
+                GrytButton(tr("Cancel"), Tone.Neutral, Modifier.fillMaxWidth()) { shell.youPage = null }
             }
             LinkRole.NewDevice to "showing" -> {
                 shell.linkQr?.let {
-                    Image(it, "Linking code as a QR code", Modifier.size(220.dp).align(Alignment.CenterHorizontally), filterQuality = FilterQuality.None)
+                    Image(it, tr("Linking code as a QR code"), Modifier.size(220.dp).align(Alignment.CenterHorizontally), filterQuality = FilterQuality.None)
                 }
                 Txt(state?.code.orEmpty(), c.text, 32.sp, Modifier.fillMaxWidth().semantics { contentDescription = "Linking code ${state?.code.orEmpty()}" }, weight = FontWeight.W800, align = TextAlign.Center, letterSpacing = 4.sp)
-                Line("On a device that already has your Gryt, open You, then Link a device, and type this code.")
+                Line(tr("On a device that already has your Gryt, open You, then Link a device, and type this code."))
             }
             role to "comparing", role to "confirming" -> {
-                Line(if (role == LinkRole.Approver) "$device wants to link. Check it shows these four, in this order." else "Check your other device shows these four, in this order. If it does, tap They match here and approve it there.")
+                Line(if (role == LinkRole.Approver) trf("{device} wants to link. Check it shows these four, in this order.", "device" to device) else tr("Check your other device shows these four, in this order. If it does, tap They match here and approve it there."))
                 if (role == LinkRole.Approver) state?.near?.let { Line(it) }
                 Row(Modifier.fillMaxWidth().padding(vertical = space(3))) {
                     state?.emoji.orEmpty().forEach { (glyph, name) ->
@@ -291,28 +293,28 @@ fun LinkScreen(shell: Shell, role: LinkRole) {
                     }
                 }
                 if (role == LinkRole.Approver) {
-                    GrytButton("They match", modifier = Modifier.fillMaxWidth()) { shell.answerMatch(true) }
-                    GrytButton("They don't match", Tone.Neutral, Modifier.fillMaxWidth()) { shell.answerMatch(false) }
+                    GrytButton(tr("They match"), modifier = Modifier.fillMaxWidth()) { shell.answerMatch(true) }
+                    GrytButton(tr("They don't match"), Tone.Neutral, Modifier.fillMaxWidth()) { shell.answerMatch(false) }
                 } else {
-                    if (shell.linkMatched) Line("Waiting for your other device…") else GrytButton("They match", modifier = Modifier.fillMaxWidth()) { shell.linkMatch() }
-                    GrytButton("They don't match", Tone.Neutral, Modifier.fillMaxWidth()) { shell.mismatch() }
+                    if (shell.linkMatched) Line(tr("Waiting for your other device…")) else GrytButton(tr("They match"), modifier = Modifier.fillMaxWidth()) { shell.linkMatch() }
+                    GrytButton(tr("They don't match"), Tone.Neutral, Modifier.fillMaxWidth()) { shell.mismatch() }
                 }
             }
-            LinkRole.Approver to "claiming", LinkRole.Approver to "waiting" -> Line("Waiting for the new device…")
+            LinkRole.Approver to "claiming", LinkRole.Approver to "waiting" -> Line(tr("Waiting for the new device…"))
             role to "signing_in", LinkRole.Approver to "browser", LinkRole.Approver to "waiting_ready", LinkRole.Approver to "adding", LinkRole.Approver to "sending",
             LinkRole.NewDevice to "joining", LinkRole.NewDevice to "linked", role to "done" -> {
                 val done = state?.phase == "done"
-                Txt(if (role == LinkRole.Approver) (if (done) "$device is linked" else "Linking $device") else if (done) "This phone is linked" else "Linking this phone", c.text, 24.sp, weight = FontWeight.W700)
+                Txt(if (role == LinkRole.Approver) (if (done) trf("{device} is linked", "device" to device) else trf("Linking {device}", "device" to device)) else if (done) tr("This phone is linked") else tr("Linking this phone"), c.text, 24.sp, weight = FontWeight.W700)
                 if (!done) LinkWarning()
-                if (state?.phase == "browser") Line("Your sign-in server can’t approve this from inside Gryt, so it opened in your browser. Choose Yes there, then come back here.")
+                if (state?.phase == "browser") Line(tr("Your sign-in server can’t approve this from inside Gryt, so it opened in your browser. Choose Yes there, then come back here."))
                 LinkSteps(shell.linkSteps)
-                if (done) GrytButton("Done", modifier = Modifier.fillMaxWidth()) { shell.youPage = null }
+                if (done) GrytButton(tr("Done"), modifier = Modifier.fillMaxWidth()) { shell.youPage = null }
             }
             role to "ended" -> {
-                Line(state?.text ?: "Linking stopped before it finished.")
-                GrytButton("Try again", modifier = Modifier.fillMaxWidth()) { if (role == LinkRole.NewDevice) shell.linkThisDevice(anyway = true) else shell.cancelPairing() }
+                Line(state?.text ?: tr("Linking stopped before it finished."))
+                GrytButton(tr("Try again"), modifier = Modifier.fillMaxWidth()) { if (role == LinkRole.NewDevice) shell.linkThisDevice(anyway = true) else shell.cancelPairing() }
             }
-            else -> Line("Linking…")
+            else -> Line(tr("Linking…"))
         }
     }
 }
@@ -323,8 +325,8 @@ private fun LinkWarning() {
     Row(Modifier.fillMaxWidth().background(c.warning8.copy(alpha = 0.14f), RoundedCornerShape(Radius.lg)).padding(14.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         IconView(Icon.WarningFill, 24.dp, c.warning8)
         Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Txt("Don’t close Gryt", c.text, 17.sp, weight = FontWeight.W700)
-            Txt("Keep it open on both devices until every step is done.", c.text, 15.sp, lineHeight = 21.sp)
+            Txt(tr("Don’t close Gryt"), c.text, 17.sp, weight = FontWeight.W700)
+            Txt(tr("Keep it open on both devices until every step is done."), c.text, 15.sp, lineHeight = 21.sp)
         }
     }
 }
@@ -334,7 +336,7 @@ private fun LinkSteps(steps: List<LinkStep>) {
     val c = colors
     Column(Modifier.fillMaxWidth().background(c.surface, RoundedCornerShape(Radius.lg)).padding(horizontal = 14.dp, vertical = 5.dp)) {
         for (step in steps) Row(Modifier.fillMaxWidth().padding(vertical = 11.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            Box(Modifier.size(24.dp).semantics { contentDescription = when (step.state) { "done" -> "Done"; "now" -> "In progress"; else -> "Coming up" } }, contentAlignment = Alignment.Center) {
+            Box(Modifier.size(24.dp).semantics { contentDescription = when (step.state) { "done" -> tr("Done"); "now" -> tr("In progress"); else -> tr("Coming up") } }, contentAlignment = Alignment.Center) {
                 when (step.state) {
                     "done" -> IconView(Icon.CheckCircleFill, 24.dp, c.success)
                     "now" -> Spinner(c.text)
@@ -347,7 +349,7 @@ private fun LinkSteps(steps: List<LinkStep>) {
                     step.detail?.let { Txt(it, c.muted, 14.sp, oneLine = true) }
                 }
                 step.share?.let { share ->
-                    val grown by animateFloatAsState(share, label = "step")
+                    val grown by animateFloatAsState(share, label = tr("step"))
                     Box(Modifier.fillMaxWidth().height(6.dp).background(c.surfaceHover, CircleShape)) { Box(Modifier.fillMaxWidth(grown.coerceIn(0.02f, 1f)).height(6.dp).background(c.accent, CircleShape)) }
                 }
             }

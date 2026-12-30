@@ -52,6 +52,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import chat.gryt.core.tr
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -84,7 +85,7 @@ fun SettingsFormScreen(shell: Shell, connection: ServerConnection, value: String
         val command = picking?.let(::JSONObject)
         if (uri != null && command != null) scope.launch {
             val file = withContext(Dispatchers.IO) { stage(context, uri, true) }
-            if (file == null) shell.show("Couldn’t read that picture.") else connection.ask(file.json.also { j -> command.keys().forEach { j.put(it, command.get(it)) } })
+            if (file == null) shell.show(tr("Couldn’t read that picture.")) else connection.ask(file.json.also { j -> command.keys().forEach { j.put(it, command.get(it)) } })
         }
     }
     val hand = { uris: List<android.net.Uri>, photos: Boolean ->
@@ -103,9 +104,9 @@ fun SettingsFormScreen(shell: Shell, connection: ServerConnection, value: String
             command.has("paste") -> connection.ask(JSONObject(command.toString()).put("value", shell.pasted()))
             command.optString("pick") == "files" -> {
                 picking = command.toString()
-                shell.sheet = Sheet("Add emoji", "Files can be several pictures, or a zip of them.", listOf(
-                    SheetOption("Photos") { gallery.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
-                    SheetOption("Files") { browse.launch(arrayOf("image/*", "video/*", "application/zip", "application/x-zip-compressed")) },
+                shell.sheet = Sheet(tr("Add emoji"), tr("Files can be several pictures, or a zip of them."), listOf(
+                    SheetOption(tr("Photos")) { gallery.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
+                    SheetOption(tr("Files")) { browse.launch(arrayOf("image/*", "video/*", "application/zip", "application/x-zip-compressed")) },
                 ))
             }
             command.has("pick") -> {
@@ -151,10 +152,10 @@ fun SettingsFormScreen(shell: Shell, connection: ServerConnection, value: String
     } else Column(Modifier.fillMaxSize().background(colors.bg).clickable(remember { MutableInteractionSource() }, null) {}.imePadding()) {
         val top = form?.optJSONObject("top")
         val menu = form?.optJSONArray("menu")?.objects().orEmpty()
-        YouHeader((form ?: loads)?.getString("label") ?: if (loading) "" else "Server settings", {
+        YouHeader((form ?: loads)?.getString("label") ?: if (loading) "" else tr("Server settings"), {
             if (top != null) GrytButton(top.getString("label"), size = ButtonSize.Small) { act(shell, top, run) }
             if (menu.isNotEmpty()) Box(
-                Modifier.size(40.dp).clip(CircleShape).semantics { contentDescription = "More" }
+                Modifier.size(40.dp).clip(CircleShape).semantics { contentDescription = tr("More") }
                     .clickable(role = Role.Button) { shell.sheet = Sheet(form?.getString("label").orEmpty(), null, menu.map { a -> SheetOption(a.getString("label")) { run(a.getJSONObject("command")) } }) },
                 contentAlignment = Alignment.Center,
             ) { IconView(Icon.DotsThreeVerticalBold, 20.dp, colors.text) }
@@ -179,7 +180,7 @@ fun SettingsFormScreen(shell: Shell, connection: ServerConnection, value: String
         val jump = open?.optJSONArray("jump")?.let { a -> List(a.length()) { a.getString(it) } }.orEmpty()
         if (jump.isNotEmpty()) SettingsJump(jump) { title -> scope.launch { list.animateScrollToItem(rows.indexOfFirst { it.heading && it.section.getString("title") == title }.coerceAtLeast(0)) } }
         LazyColumn(Modifier.weight(1f), list, contentPadding = PaddingValues(start = space(4), end = space(4), top = space(4), bottom = if (overBar && !foot) Bar.space() else space(8))) {
-            if (form == null) item { Txt("Loading…", colors.muted, 14.sp) }
+            if (form == null) item { Txt(tr("Loading…"), colors.muted, 14.sp) }
             items(rows, { "${open?.optString("value")}-${it.index}-${it.heading}-${it.at}" }) { row ->
                 Box(Modifier.padding(bottom = if (row.tiles != null) space(2) else if (row.heading) space(2) else space(5))) {
                     when {
@@ -344,7 +345,7 @@ private fun Part(shell: Shell, connection: ServerConnection, p: JSONObject, titl
                     p.text("problem")?.let { Txt(it, colors.dangerText, 12.sp) }
                 }
                 p.optJSONObject("drop")?.let { drop ->
-                    Box(Modifier.size(40.dp, 44.dp).semantics { contentDescription = "Leave this one out" }.clickable(role = Role.Button) { run(drop) }, contentAlignment = Alignment.Center) { IconView(Icon.XBold, 16.dp, colors.muted) }
+                    Box(Modifier.size(40.dp, 44.dp).semantics { contentDescription = tr("Leave this one out") }.clickable(role = Role.Button) { run(drop) }, contentAlignment = Alignment.Center) { IconView(Icon.XBold, 16.dp, colors.muted) }
                 }
             }
         }

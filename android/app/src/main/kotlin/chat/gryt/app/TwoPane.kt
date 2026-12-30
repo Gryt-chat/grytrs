@@ -49,6 +49,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import chat.gryt.core.tr
 
 private const val TWO_PANE_MIN_WIDTH = 640
 private const val MEMBERS_COLUMN_MIN_WIDTH = 1100
@@ -148,7 +149,7 @@ private fun ChannelPane(shell: Shell) {
     }
     if (connection.status == ConnectionStatus.Ready) {
         Box(Modifier.fillMaxSize().padding(space(8)), contentAlignment = Alignment.Center) {
-            Txt("No channels to read here yet.", colors.muted, 15.sp, align = TextAlign.Center)
+            Txt(tr("No channels to read here yet."), colors.muted, 15.sp, align = TextAlign.Center)
         }
     }
 }
@@ -167,7 +168,7 @@ fun ServerRail(shell: Shell) {
         ) { for (server in shell.servers) RailServer(shell, server) }
         Box(
             Modifier.padding(vertical = space(3)).align(Alignment.CenterHorizontally).size(RAIL_ICON).clip(CircleShape).background(c.surface)
-                .semantics { contentDescription = "Add a server" }.clickable(role = Role.Button) { shell.addServerOpen = true },
+                .semantics { contentDescription = tr("Add a server") }.clickable(role = Role.Button) { shell.addServerOpen = true },
             contentAlignment = Alignment.Center,
         ) { IconView(Icon.Plus, 20.dp, c.text) }
     }

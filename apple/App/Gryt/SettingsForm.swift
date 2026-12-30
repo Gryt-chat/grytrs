@@ -36,7 +36,7 @@ struct SettingsFormScreen: View {
                 Text(form?.label ?? "").font(Theme.font(19, 700)).foregroundStyle(Theme.text).accessibilityAddTraits(.isHeader)
                     .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 16).padding(.top, 24)
             } else {
-                YouHeader(title: form?.label ?? loads?.label ?? (loading ? "" : "Server settings"), trailing: form?.top.map { top in (top.label, { run(top.command) }) }, menu: (form?.menu ?? []).map { item in (item.label, { run(item.command) }) })
+                YouHeader(title: form?.label ?? loads?.label ?? (loading ? "" : tr("Server settings")), trailing: form?.top.map { top in (top.label, { run(top.command) }) }, menu: (form?.menu ?? []).map { item in (item.label, { run(item.command) }) })
             }
             VStack(spacing: 12) {
                 if let preview = open?.preview ?? form?.preview { SettingsPreview(connection: connection, preview: preview) }
@@ -88,10 +88,10 @@ struct SettingsFormScreen: View {
         // Not kept: what was half typed isn't there the next time it opens.
         .onDisappear { if sheet || value.hasPrefix("look:") { connection.settingsPages[value] = nil } }
         .onChange(of: connection.settingsDone) { _, done in if done == value { dismiss() } }
-        .confirmationDialog("Add emoji", isPresented: $choosing) {
-            Button("Photos") { gallery = true }
-            Button("Files") { browsing = true }
-        } message: { Text("Files can be several pictures, or a zip of them.") }
+        .confirmationDialog(tr("Add emoji"), isPresented: $choosing) {
+            Button(tr("Photos")) { gallery = true }
+            Button(tr("Files")) { browsing = true }
+        } message: { Text(tr("Files can be several pictures, or a zip of them.")) }
         .photosPicker(isPresented: $gallery, selection: $photos, maxSelectionCount: 50, matching: .images, preferredItemEncoding: .compatible)
         .fileImporter(isPresented: $browsing, allowedContentTypes: [.image, .movie, .zip], allowsMultipleSelection: true) { result in
             hand((try? result.get())?.compactMap { stagedFile($0) } ?? [])
@@ -123,13 +123,13 @@ struct SettingsFormScreen: View {
             guard let item, let command = pictureFor else { return }
             photo = nil
             Task {
-                guard let file = await stagedPhoto(item)?.file else { return connection.onChatError("Couldn’t read that picture.") }
+                guard let file = await stagedPhoto(item)?.file else { return connection.onChatError(tr("Couldn’t read that picture.")) }
                 connection.ask(.answer(command.merging(["path": file.path, "name": file.name, "mime": file.mime]) { $1 }))
             }
         }
         .alert(asking?.confirm?.title ?? "", isPresented: Binding(get: { asking != nil }, set: { if !$0 { asking = nil } }), presenting: asking) { action in
             Button(action.confirm?.label ?? action.label, role: .destructive) { connection.ask(.answer(action.command)) }
-            Button("Cancel", role: .cancel) {}
+            Button(tr("Cancel"), role: .cancel) {}
         } message: { Text($0.confirm?.text ?? "") }
     }
 
@@ -138,7 +138,7 @@ struct SettingsFormScreen: View {
     }
 
     private func run(_ command: [String: String]) {
-        if command["type"] == "scope", let id = command["id"] { return connection.openScope(Channel(folder: id, name: command["label"] ?? "Folder")) }
+        if command["type"] == "scope", let id = command["id"] { return connection.openScope(Channel(folder: id, name: command["label"] ?? tr("Folder"))) }
         if command["everywhere"] != nil { return shell.connections.values.forEach { $0.ask(.answer(command)) } }
         if command["paste"] != nil { return connection.ask(.answer(command.merging(["value": UIPasteboard.general.string ?? ""]) { $1 })) }
         if command["pick"] == "files" { return (pictureFor, choosing) = (command, true) }
@@ -257,7 +257,7 @@ struct SettingsFormScreen: View {
                 }
                 if let drop = p.drop {
                     Button { run(drop) } label: { IconView(.xBold, size: 16, color: Theme.muted).frame(width: 40, height: 44).contentShape(Rectangle()) }
-                        .buttonStyle(PressScale()).accessibilityLabel("Leave this one out")
+                        .buttonStyle(PressScale()).accessibilityLabel(tr("Leave this one out"))
                 }
             }
         default:

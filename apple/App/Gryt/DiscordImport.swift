@@ -28,7 +28,7 @@ struct DiscordImportSheet: View {
         let d = connection.discord
         ScrollView {
             VStack(alignment: .leading, spacing: 12) {
-                Text("Import from Discord").font(Theme.font(20, 700)).foregroundStyle(Theme.text)
+                Text(tr("Import from Discord")).font(Theme.font(20, 700)).foregroundStyle(Theme.text)
                 if let done = d.done {
                     finished(done, withFiles: d.plan?.withFiles ?? 0)
                 } else if d.started {
@@ -50,12 +50,12 @@ struct DiscordImportSheet: View {
     }
 
     @ViewBuilder private func get(busy: Bool, error: String?) -> some View {
-        hint("Bring your Discord chat with \(peerName) over. Gryt doesn’t log in to Discord: you ask Discord for a copy of your data, and this phone reads it.")
-        hint("1. In Discord, open Settings → Data & Privacy → Request all of my data.")
-        hint("2. Tick Account, Messages and Servers. Discord emails you a .zip, usually within a few days.")
-        hint("3. Choose the .zip here the day the email comes.")
+        hint(trf("Bring your Discord chat with {peer_name} over. Gryt doesn’t log in to Discord: you ask Discord for a copy of your data, and this phone reads it.", ["peer_name": peerName]))
+        hint(tr("1. In Discord, open Settings → Data & Privacy → Request all of my data."))
+        hint(tr("2. Tick Account, Messages and Servers. Discord emails you a .zip, usually within a few days."))
+        hint(tr("3. Choose the .zip here the day the email comes."))
         if let error { hint(error, danger: true) }
-        GrytButton(title: busy ? "Reading the package…" : "Choose the .zip") { if !busy { picking = true } }
+        GrytButton(title: busy ? tr("Reading the package…") : tr("Choose the .zip")) { if !busy { picking = true } }
     }
 
     @ViewBuilder private func pick(_ dms: [DiscordDm], busy: Bool, error: String?) -> some View {
@@ -76,7 +76,7 @@ struct DiscordImportSheet: View {
                     VStack(alignment: .leading, spacing: 2) {
                         Text(dm.name).font(Theme.font(15, 700)).foregroundStyle(Theme.text)
                         if duplicates.contains(dm.name) { Text(dm.channelId).font(Theme.font(12)).foregroundStyle(Theme.muted) }
-                        Text("\(fmt(dm.messages)) \(dm.messages == 1 ? "message" : "messages") from you · \(fmt(dm.files)) \(dm.files == 1 ? "file" : "files")").font(Theme.font(12.5)).foregroundStyle(Theme.muted)
+                        Text("\(fmt(dm.messages)) \(dm.messages == 1 ? tr("message") : tr("messages")) from you · \(fmt(dm.files)) \(dm.files == 1 ? tr("file") : tr("files"))").font(Theme.font(12.5)).foregroundStyle(Theme.muted)
                     }
                     Spacer(minLength: 0)
                 }
@@ -89,26 +89,26 @@ struct DiscordImportSheet: View {
 
     @ViewBuilder private func confirm(_ dm: DiscordDm, _ plan: (messages: Int, withFiles: Int), error: String?) -> some View {
         hint("Found \(dm.name) in your package: \(fmt(dm.messages)) messages and \(fmt(dm.files)) files.")
-        option("Messages now, files on desktop", "\(fmt(plan.messages - plan.withFiles)) messages import here in a few minutes. The \(fmt(plan.withFiles)) with files come over when you import the same package in Gryt on your computer.", on: !everything) { everything = false }
-        option("Everything on this phone", "All \(fmt(dm.messages)) messages and \(fmt(dm.files)) files. Files download to this phone first, so it needs the space. Wi-Fi is best, and Gryt has to stay open.", on: everything) { everything = true }
-        hint("Only your side is in your package. \(peerName) sees yours come in, tagged Discord, and can add theirs from their own package.")
+        option(tr("Messages now, files on desktop"), "\(fmt(plan.messages - plan.withFiles)) messages import here in a few minutes. The \(fmt(plan.withFiles)) with files come over when you import the same package in Gryt on your computer.", on: !everything) { everything = false }
+        option(tr("Everything on this phone"), "All \(fmt(dm.messages)) messages and \(fmt(dm.files)) files. Files download to this phone first, so it needs the space. Wi-Fi is best, and Gryt has to stay open.", on: everything) { everything = true }
+        hint(trf("Only your side is in your package. {peer_name} sees yours come in, tagged Discord, and can add theirs from their own package.", ["peer_name": peerName]))
         if let error { hint(error, danger: true) }
         HStack(spacing: 8) {
             Spacer()
-            GrytButton(title: "Cancel", tone: .neutral) { close() }
-            GrytButton(title: "Start") { connection.discordStart(conversationId, everything: everything) }
+            GrytButton(title: tr("Cancel"), tone: .neutral) { close() }
+            GrytButton(title: tr("Start")) { connection.discordStart(conversationId, everything: everything) }
         }
     }
 
     @ViewBuilder private func sending(_ p: DiscordProgress?) -> some View {
-        hint("Keep Gryt open until it’s done.")
+        hint(tr("Keep Gryt open until it’s done."))
         if let at = p?.finishesAt { hint("Finishes around \(Date(timeIntervalSince1970: at / 1000).formatted(date: .omitted, time: .shortened)).") }
         if let p {
-            bar("Messages", p.messages)
-            if p.downloaded.total > 0 { bar("Downloaded", p.downloaded) }
-            if p.sent.total > 0 { bar("Sent to server", p.sent) }
+            bar(tr("Messages"), p.messages)
+            if p.downloaded.total > 0 { bar(tr("Downloaded"), p.downloaded) }
+            if p.sent.total > 0 { bar(tr("Sent to server"), p.sent) }
         }
-        GrytButton(title: "Stop", tone: .neutral) { close() }
+        GrytButton(title: tr("Stop"), tone: .neutral) { close() }
     }
 
     @ViewBuilder private func finished(_ done: DiscordDone, withFiles: Int) -> some View {
@@ -120,7 +120,7 @@ struct DiscordImportSheet: View {
         ForEach(Array((done.leftOut ?? []).enumerated()), id: \.offset) { Text($1.name).font(Theme.font(13)).foregroundStyle(Theme.muted).lineLimit(1) }
         if let n = done.missing, n > 0 { hint("\(fmt(n)) files couldn’t be downloaded, and their messages say so. A newer package from Discord gets them: import it the same way.") }
         if !everything, withFiles > 0 { hint("The \(fmt(withFiles)) messages with files are left for your computer. Open Gryt there, go to this chat, and import the same package.") }
-        GrytButton(title: "Done") { close() }
+        GrytButton(title: tr("Done")) { close() }
     }
 
     private func hint(_ text: String, danger: Bool = false) -> some View {
@@ -173,7 +173,7 @@ struct DiscordImportSheet: View {
         let dest = FileManager.default.temporaryDirectory.appendingPathComponent("discord-package.zip")
         Task {
             let copied = await Task.detached { Self.copy(url, to: dest) }.value
-            if copied { connection.discordOpen(dest.path) } else { connection.discord = DiscordImport(error: "That file couldn’t be read.") }
+            if copied { connection.discordOpen(dest.path) } else { connection.discord = DiscordImport(error: tr("That file couldn’t be read.")) }
         }
     }
 

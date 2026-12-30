@@ -29,11 +29,11 @@ struct ChannelEditor: View {
         let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
         VStack(spacing: 0) {
             HStack {
-                Button("Cancel") { dismiss() }.font(Theme.font(16)).foregroundStyle(Theme.accentText)
+                Button(tr("Cancel")) { dismiss() }.font(Theme.font(16)).foregroundStyle(Theme.accentText)
                 Spacer()
-                Text(editing.channel == nil ? "New channel" : "Edit channel").font(Theme.font(17, 700)).foregroundStyle(Theme.text)
+                Text(editing.channel == nil ? tr("New channel") : tr("Edit channel")).font(Theme.font(17, 700)).foregroundStyle(Theme.text)
                 Spacer()
-                Button(editing.channel == nil ? "Create" : "Save") {
+                Button(editing.channel == nil ? tr("Create") : tr("Save")) {
                     tried = true
                     guard !trimmed.isEmpty else { return }
                     connection.ask(.channelSave(channelId: editing.channel?.id, name: trimmed, kind: kind, description: about, folder: editing.folder))
@@ -44,10 +44,10 @@ struct ChannelEditor: View {
             .padding(16).padding(.top, 8)
             ScrollView {
                 VStack(alignment: .leading, spacing: 18) {
-                    field("Name") { TextField("", text: $name).focused($naming).submitLabel(.done).accessibilityLabel("Name") }
-                    if tried, trimmed.isEmpty { Text("Give the channel a name.").font(Theme.font(13)).foregroundStyle(Theme.dangerText).padding(.top, -10) }
+                    field("Name") { TextField("", text: $name).focused($naming).submitLabel(.done).accessibilityLabel(tr("Name")) }
+                    if tried, trimmed.isEmpty { Text(tr("Give the channel a name.")).font(Theme.font(13)).foregroundStyle(Theme.dangerText).padding(.top, -10) }
                     VStack(alignment: .leading, spacing: 6) {
-                        label("Kind")
+                        label(tr("Kind"))
                         VStack(spacing: 0) {
                             ForEach(Array(connection.kinds.enumerated()), id: \.element.id) { i, k in
                                 Button { kind = k.id } label: {
@@ -68,13 +68,13 @@ struct ChannelEditor: View {
                         .overlay(RoundedRectangle(cornerRadius: Theme.radiusLg).strokeBorder(Theme.border))
                         if let hint = connection.kinds.first(where: { $0.id == kind })?.hint { Text(hint).font(Theme.font(13)).foregroundStyle(Theme.muted) }
                     }
-                    field("Description") { TextField("", text: $about, axis: .vertical).lineLimit(1 ... 5).accessibilityLabel("Description") }
+                    field("Description") { TextField("", text: $about, axis: .vertical).lineLimit(1 ... 5).accessibilityLabel(tr("Description")) }
                     if let channel = editing.channel {
-                        AdminRow(icon: .paletteFill, label: channel.type == "forum" || channel.type == "readme" ? "Icon and colour" : "Icon, colour and poster", hint: "How it looks to everyone") { more = More(id: "look:\(channel.id)") }
-                        if channel.type == "forum" { AdminRow(icon: .tagFill, label: "Tags", hint: "What people pick from when they post") { more = More(id: "tags:\(channel.id)") } }
-                        AdminRow(icon: channel.type == "voice" ? .speakerHighFill : .bellFill, label: channel.type == "voice" ? "Voice and notifications" : "Notifications", hint: "Saved as you change them") { more = More(id: "channel:\(channel.id)") }
+                        AdminRow(icon: .paletteFill, label: channel.type == "forum" || channel.type == "readme" ? tr("Icon and colour") : tr("Icon, colour and poster"), hint: tr("How it looks to everyone")) { more = More(id: "look:\(channel.id)") }
+                        if channel.type == "forum" { AdminRow(icon: .tagFill, label: tr("Tags"), hint: tr("What people pick from when they post")) { more = More(id: "tags:\(channel.id)") } }
+                        AdminRow(icon: channel.type == "voice" ? .speakerHighFill : .bellFill, label: channel.type == "voice" ? tr("Voice and notifications") : tr("Notifications"), hint: tr("Saved as you change them")) { more = More(id: "channel:\(channel.id)") }
                         Button { deleting = true } label: {
-                            Text("Delete channel").font(Theme.font(16, 600)).foregroundStyle(Theme.dangerText).frame(maxWidth: .infinity, minHeight: 48).contentShape(Rectangle())
+                            Text(tr("Delete channel")).font(Theme.font(16, 600)).foregroundStyle(Theme.dangerText).frame(maxWidth: .infinity, minHeight: 48).contentShape(Rectangle())
                         }
                         .buttonStyle(PressScale())
                     }
@@ -110,12 +110,12 @@ struct DeleteChannel: ViewModifier {
     var done: () -> Void = {}
 
     func body(content: Content) -> some View {
-        content.alert("Delete channel?", isPresented: Binding { channel != nil } set: { if !$0 { channel = nil } }, presenting: channel) { c in
-            Button("Delete", role: .destructive) {
+        content.alert(tr("Delete channel?"), isPresented: Binding { channel != nil } set: { if !$0 { channel = nil } }, presenting: channel) { c in
+            Button(tr("Delete"), role: .destructive) {
                 connection.ask(.channelDelete(channelId: c.id))
                 done()
             }
-            Button("Cancel", role: .cancel) {}
+            Button(tr("Cancel"), role: .cancel) {}
         } message: { Text("This will permanently delete the channel \"\($0.name)\" and all associated data. This action cannot be undone.") }
     }
 }

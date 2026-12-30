@@ -7,7 +7,7 @@ import ReplayKit
 nonisolated final class ScreenSender: @unchecked Sendable {
     // Long enough to read the system's sheet and sit out its countdown.
     private static let patience = 30.0
-    private let queue = DispatchQueue(label: "screen")
+    private let queue = DispatchQueue(label: tr("screen"))
     // On the CPU: iOS allows no GPU work while another app is in front, which is most of a share.
     private let context = CIContext(options: [.useSoftwareRenderer: true])
     private let encoder: H264Sender
@@ -36,7 +36,7 @@ nonisolated final class ScreenSender: @unchecked Sendable {
         }
         guard let inbox, Self.ask(path) else {
             inbox?.stop()
-            return ended("Couldn't start screen sharing.")
+            return ended(tr("Couldn't start screen sharing."))
         }
         self.inbox = inbox
         queue.asyncAfter(deadline: .now() + Self.patience) { [weak self] in

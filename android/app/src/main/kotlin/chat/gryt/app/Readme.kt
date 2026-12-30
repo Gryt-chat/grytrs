@@ -60,6 +60,7 @@ import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import chat.gryt.core.tr
+import chat.gryt.core.trf
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -152,8 +153,8 @@ fun ReadmeScreen(shell: Shell, connection: ServerConnection, channel: Channel, b
                 flat != null -> key(flat.id) { Page(shell, connection, flat, beside) { picked = it } }
                 book.pages.isEmpty() -> Column(Modifier.fillMaxWidth().padding(top = 96.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(space(4))) {
                     IconView(Icon.FileTextFill, 40.dp, c.muted)
-                    Txt("There are no pages here yet.", c.muted, 16.sp)
-                    if (book.mayEdit) GrytButton("Write the first page", size = ButtonSize.Medium, icon = { IconView(Icon.PlusBold, 17.dp, c.onAccent) }) { connection.editPage(null) }
+                    Txt(tr("There are no pages here yet."), c.muted, 16.sp)
+                    if (book.mayEdit) GrytButton(tr("Write the first page"), size = ButtonSize.Medium, icon = { IconView(Icon.PlusBold, 17.dp, c.onAccent) }) { connection.editPage(null) }
                 }
                 else -> Front(shell, book, channel, beside) { picked = it }
             }
@@ -171,7 +172,7 @@ fun ReadmeScreen(shell: Shell, connection: ServerConnection, channel: Channel, b
 private fun leaveEditor(shell: Shell, connection: ServerConnection) {
     val edit = connection.readmeEdit ?: return
     if (edit.came == null || edit.came == edit.title to edit.text) connection.closeEditor()
-    else shell.sheet = Sheet("Leave without saving?", null, listOf(SheetOption("Leave", destructive = true) { connection.closeEditor() }))
+    else shell.sheet = Sheet(tr("Leave without saving?"), null, listOf(SheetOption(tr("Leave"), destructive = true) { connection.closeEditor() }))
 }
 
 @Composable
@@ -191,12 +192,12 @@ private fun PageHeader(book: ReadmeView, page: ReadmePage, channel: Channel, bac
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(space(2)),
     ) {
-        RoundButton(Icon.CaretLeftBold, "Back to #${channel.name}", back)
+        RoundButton(Icon.CaretLeftBold, trf("Back to #{name}", "name" to channel.name), back)
         Row(Modifier.weight(1f).semantics(mergeDescendants = true) {}, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(space(2.5f))) {
             Box(Modifier.size(32.dp).clip(RoundedCornerShape(10.dp)).background(c.surfaceRaised), contentAlignment = Alignment.Center) { IconView(glyph(page), 16.dp, c.muted) }
             Column(Modifier.weight(1f)) {
                 Txt(page.title, c.text, 17.sp, weight = FontWeight.W700, oneLine = true)
-                Txt(if (page.unpublished && book.mayEdit) "Unpublished changes" else "#${channel.name}", c.muted, 12.sp, oneLine = true)
+                Txt(if (page.unpublished && book.mayEdit) tr("Unpublished changes") else "#${channel.name}", c.muted, 12.sp, oneLine = true)
             }
         }
         tools()
@@ -213,38 +214,38 @@ private fun ReadmeTools(shell: Shell, connection: ServerConnection, book: Readme
     val scope = rememberCoroutineScope()
     val photo = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
         if (uri != null) scope.launch {
-            val file = withContext(Dispatchers.IO) { stage(context, uri, photo = true) } ?: return@launch shell.show("Couldn’t read that picture")
+            val file = withContext(Dispatchers.IO) { stage(context, uri, photo = true) } ?: return@launch shell.show(tr("Couldn’t read that picture"))
             file.json.put("type", "readme_banner").also { if (page != null) it.put("page_id", page.id) }.let(connection::ask)
         }
     }
     var settings by remember { mutableStateOf(false) }
     if (settings) ReadmeSettings(shell, connection, book, page) { settings = false }
-    if (book.mayEdit && page != null) GrytButton("Edit", Tone.Neutral, size = ButtonSize.Small, icon = { IconView(Icon.PencilSimpleFill, 15.dp, c.text) }) { connection.editPage(page.id) }
+    if (book.mayEdit && page != null) GrytButton(tr("Edit"), Tone.Neutral, size = ButtonSize.Small, icon = { IconView(Icon.PencilSimpleFill, 15.dp, c.text) }) { connection.editPage(page.id) }
     val list = if (book.pages.size > 1 && !book.front) book.pages.filter { it.id != page?.id }.map { SheetOption(it.title) { go(it.id) } } else emptyList()
     val change = if (!book.mayEdit || book.pages.isEmpty()) emptyList() else listOfNotNull(
-        SheetOption("New page") { connection.editPage(null) },
-        SheetOption("Page settings") { settings = true },
+        SheetOption(tr("New page")) { connection.editPage(null) },
+        SheetOption(tr("Page settings")) { settings = true },
         SheetOption(tr("Move up")) { connection.readme("readme_move", "page_id" to page?.id, "up" to true) }.takeIf { page != null && book.pages.first().id != page.id },
         SheetOption(tr("Move down")) { connection.readme("readme_move", "page_id" to page?.id, "up" to false) }.takeIf { page != null && book.pages.last().id != page.id },
-        SheetOption("Change the banner") { photo.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
-        SheetOption("Remove the banner", destructive = true) { connection.readme("readme_banner", "page_id" to page?.id) }.takeIf { (if (page == null) book.banner else page.banner) != null },
-        SheetOption("Delete the page", destructive = true) {
-            shell.sheet = Sheet("Delete “${page?.title}”?", "What it says goes with it. This can’t be undone.", listOf(SheetOption("Delete the page", destructive = true) { connection.readme("readme_delete", "page_id" to page?.id); go(null) }))
+        SheetOption(tr("Change the banner")) { photo.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
+        SheetOption(tr("Remove the banner"), destructive = true) { connection.readme("readme_banner", "page_id" to page?.id) }.takeIf { (if (page == null) book.banner else page.banner) != null },
+        SheetOption(tr("Delete the page"), destructive = true) {
+            shell.sheet = Sheet("Delete “${page?.title}”?", tr("What it says goes with it. This can’t be undone."), listOf(SheetOption(tr("Delete the page"), destructive = true) { connection.readme("readme_delete", "page_id" to page?.id); go(null) }))
         }.takeIf { page != null },
     )
-    if (list.isNotEmpty() || change.isNotEmpty()) RoundButton(Icon.DotsThreeVerticalBold, "Pages and banner") { shell.sheet = Sheet(page?.title ?: "Pages", null, list + change) }
+    if (list.isNotEmpty() || change.isNotEmpty()) RoundButton(Icon.DotsThreeVerticalBold, tr("Pages and banner")) { shell.sheet = Sheet(page?.title ?: tr("Pages"), null, list + change) }
 }
 
 @Composable
 private fun ReadmeSettings(shell: Shell, connection: ServerConnection, book: ReadmeView, page: ReadmePage?, close: () -> Unit) {
     FloatingSheet(close) {
         Column(Modifier.padding(horizontal = space(4)).padding(bottom = space(4)), verticalArrangement = Arrangement.spacedBy(space(4))) {
-            Txt("Page settings", colors.text, 18.sp, weight = FontWeight.W700)
+            Txt(tr("Page settings"), colors.text, 18.sp, weight = FontWeight.W700)
             page?.settings?.let {
                 SettingsSwitches(connection, it) { key, on -> connection.readme("readme_switch", "page_id" to page.id, "key" to key, "on" to on) }
-                if (book.pages.size > 1) GrytButton("Apply to all pages", Tone.Neutral, Modifier.fillMaxWidth()) {
+                if (book.pages.size > 1) GrytButton(tr("Apply to all pages"), Tone.Neutral, Modifier.fillMaxWidth()) {
                     close()
-                    shell.sheet = Sheet("Give every page these settings?", "Pages with their own choice lose it.", listOf(SheetOption("Apply to all pages") { connection.readme("readme_apply_all", "page_id" to page.id) }))
+                    shell.sheet = Sheet(tr("Give every page these settings?"), tr("Pages with their own choice lose it."), listOf(SheetOption(tr("Apply to all pages")) { connection.readme("readme_apply_all", "page_id" to page.id) }))
                 }
             }
             book.settings?.let { SettingsSwitches(connection, it) { key, on -> connection.readme("readme_switch", "key" to key, "on" to on) } }
@@ -322,8 +323,8 @@ private fun Page(shell: Shell, connection: ServerConnection, page: ReadmePage, b
             Modifier.padding(top = space(6)).fillMaxWidth().clip(RoundedCornerShape(Radius.lg)).background(c.accent.copy(alpha = 0.16f)).padding(space(4)),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
-            Txt("To use this server, you must agree to the rules.", c.text, 15.sp, lineHeight = 21.sp)
-            GrytButton("I agree", modifier = Modifier.fillMaxWidth(), size = ButtonSize.Medium) { connection.readme("readme_agree", "page_id" to page.id) }
+            Txt(tr("To use this server, you must agree to the rules."), c.text, 15.sp, lineHeight = 21.sp)
+            GrytButton(tr("I agree"), modifier = Modifier.fillMaxWidth(), size = ButtonSize.Medium) { connection.readme("readme_agree", "page_id" to page.id) }
         }
         page.after?.let { Turn(page, it, go) }
     }
@@ -359,7 +360,7 @@ private fun Turn(page: ReadmePage, after: ReadmeTurn, go: (String?) -> Unit) {
             Txt(before.title, c.muted, 16.sp, oneLine = true)
         }
         Column(Modifier.weight(1.4f).clickable(role = Role.Button) { go(after.id) }, horizontalAlignment = Alignment.End) {
-            Txt(if (page.last) "Back to" else "Next", c.muted, 12.sp)
+            Txt(if (page.last) tr("Back to") else tr("Next"), c.muted, 12.sp)
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(space(2))) {
                 Txt(after.title, c.text, 20.sp, Modifier.weight(1f, fill = false), weight = FontWeight.W700, oneLine = true)
                 IconView(Icon.CaretRightBold, 16.dp, c.accentText)
@@ -377,7 +378,7 @@ private fun PageFiles(shell: Shell, connection: ServerConnection, busy: Boolean)
         scope.launch {
             for (uri in uris) {
                 val file = withContext(Dispatchers.IO) { stage(context, uri, photo) }
-                if (file == null) { shell.show("Couldn’t read that file."); continue }
+                if (file == null) { shell.show(tr("Couldn’t read that file.")); continue }
                 connection.readmeEdit = connection.readmeEdit?.let { it.copy(uploading = it.uploading + 1) }
                 connection.ask(file.json.put("type", "readme_file"))
             }
@@ -386,10 +387,10 @@ private fun PageFiles(shell: Shell, connection: ServerConnection, busy: Boolean)
     }
     val photos = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(10)) { take(it, true) }
     val files = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { take(it, false) }
-    Box(Modifier.size(48.dp).semantics { contentDescription = "Add a picture or a file" }.clickable(role = Role.Button) {
-        shell.sheet = Sheet("Add a picture or a file", null, listOf(
-            SheetOption("Photos") { photos.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo)) },
-            SheetOption("Files") { files.launch(arrayOf("*/*")) },
+    Box(Modifier.size(48.dp).semantics { contentDescription = tr("Add a picture or a file") }.clickable(role = Role.Button) {
+        shell.sheet = Sheet(tr("Add a picture or a file"), null, listOf(
+            SheetOption(tr("Photos")) { photos.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo)) },
+            SheetOption(tr("Files")) { files.launch(arrayOf("*/*")) },
         ))
     }, contentAlignment = Alignment.Center) { if (busy) Spinner(colors.muted) else IconView(Icon.ImageFill, 22.dp, colors.muted) }
 }
@@ -405,9 +406,9 @@ private fun ReadmeEditor(shell: Shell, connection: ServerConnection, channel: Ch
             Modifier.fillMaxWidth().underline(c).padding(WindowInsets.statusBars.asPaddingValues()).padding(horizontal = space(4), vertical = space(2)),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(space(2)),
         ) {
-            GrytButton("Cancel", Tone.Neutral, size = ButtonSize.Small) { leaveEditor(shell, connection) }
-            Txt(if (edit.pageId == null) "New page" else "Edit page", c.text, 17.sp, Modifier.weight(1f), weight = FontWeight.W700, align = TextAlign.Center, oneLine = true)
-            GrytButton(if (edit.saving) "Saving…" else "Save", size = ButtonSize.Small) {
+            GrytButton(tr("Cancel"), Tone.Neutral, size = ButtonSize.Small) { leaveEditor(shell, connection) }
+            Txt(if (edit.pageId == null) tr("New page") else tr("Edit page"), c.text, 17.sp, Modifier.weight(1f), weight = FontWeight.W700, align = TextAlign.Center, oneLine = true)
+            GrytButton(if (edit.saving) tr("Saving…") else tr("Save"), size = ButtonSize.Small) {
                 if (edit.came != null && !edit.saving) {
                     connection.readmeEdit = edit.copy(saving = true)
                     connection.readme("readme_save", "title" to edit.title, "text" to edit.text, "rules" to edit.rules)
@@ -417,23 +418,23 @@ private fun ReadmeEditor(shell: Shell, connection: ServerConnection, channel: Ch
         if (edit.came == null) return@Column Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Spinner(c.muted) }
         if (edit.others.isNotEmpty()) {
             val who = if (edit.others.size == 1) edit.others[0] else edit.others.dropLast(1).joinToString(", ") + " and " + edit.others.last()
-            Txt("$who ${if (edit.others.size == 1) "is" else "are"} editing too", c.muted, 13.sp, Modifier.fillMaxWidth().padding(top = 10.dp), align = TextAlign.Center)
+            Txt("$who ${if (edit.others.size == 1) tr("is") else tr("are")} editing too", c.muted, 13.sp, Modifier.fillMaxWidth().padding(top = 10.dp), align = TextAlign.Center)
         }
         BasicTextField(
             edit.title, { t -> connection.readmeEdit = connection.readmeEdit?.copy(title = t) },
-            Modifier.fillMaxWidth().keepsDrags().padding(horizontal = space(5), vertical = 14.dp).semantics { contentDescription = "Title" },
+            Modifier.fillMaxWidth().keepsDrags().padding(horizontal = space(5), vertical = 14.dp).semantics { contentDescription = tr("Title") },
             textStyle = TextStyle(color = c.text, fontSize = 24.sp, fontFamily = Atkinson, fontWeight = FontWeight.W800), singleLine = true, cursorBrush = SolidColor(c.accent),
-            decorationBox = { inner -> Box { if (edit.title.isEmpty()) Txt("Title", c.muted, 24.sp, weight = FontWeight.W800); inner() } },
+            decorationBox = { inner -> Box { if (edit.title.isEmpty()) Txt(tr("Title"), c.muted, 24.sp, weight = FontWeight.W800); inner() } },
         )
         if (edit.mayChangeKind) Row(Modifier.padding(horizontal = space(5)).padding(bottom = space(3)), horizontalArrangement = Arrangement.spacedBy(space(2))) {
-            for ((rules, label) in listOf(false to "Page", true to "Rules")) GrytButton(label, if (edit.rules == rules) Tone.Primary else Tone.Neutral, size = ButtonSize.Small) {
+            for ((rules, label) in listOf(false to tr("Page"), true to tr("Rules"))) GrytButton(label, if (edit.rules == rules) Tone.Primary else Tone.Neutral, size = ButtonSize.Small) {
                 // Each numbered line of a rules page is one rule.
                 connection.readmeEdit = edit.copy(rules = rules, text = if (rules && edit.text.isEmpty()) "1. " else edit.text)
             }
         }
         val field = rememberEditor(connection, channel.id, "readme ${edit.pageId}", edit.text) { t -> connection.readmeEdit = connection.readmeEdit?.copy(text = t) }
         BasicTextField(
-            field.value, field.change, Modifier.weight(1f).fillMaxWidth().keepsDrags().padding(horizontal = space(5)).semantics { contentDescription = "Page text" },
+            field.value, field.change, Modifier.weight(1f).fillMaxWidth().keepsDrags().padding(horizontal = space(5)).semantics { contentDescription = tr("Page text") },
             textStyle = TextStyle(color = c.text, fontSize = 16.sp, lineHeight = 23.sp, fontFamily = Atkinson), cursorBrush = SolidColor(c.accent),
         )
         LaunchedEffect(edit.mark) {

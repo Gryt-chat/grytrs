@@ -157,7 +157,7 @@ private struct TwitchLoading: View {
         .clipped()
         .onAppear { lit = true }
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Loading preview for twitch.tv")
+        .accessibilityLabel(tr("Loading preview for twitch.tv"))
     }
 
     private func bar(_ width: CGFloat, _ height: CGFloat) -> some View {

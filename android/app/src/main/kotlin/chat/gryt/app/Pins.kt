@@ -51,6 +51,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import chat.gryt.core.tr
 
 private val BUBBLE = PathParser().parsePathString(Icon.ChatTeardropText.path).toPath()
 private val PIN = PathParser().parsePathString(Icon.PushPinFill.path).toPath()
@@ -72,10 +73,10 @@ fun PinsSheet(connection: ServerConnection, conversation: String, onClose: () ->
     val items = connection.pins[conversation]
     val names = connection.members.associate { it.id to it.name }
     BottomSheet(onClose, 0.6f) {
-        Txt("Pinned messages", c.text, 16.sp, Modifier.padding(horizontal = space(4), vertical = space(2)), weight = FontWeight.W700)
+        Txt(tr("Pinned messages"), c.text, 16.sp, Modifier.padding(horizontal = space(4), vertical = space(2)), weight = FontWeight.W700)
         if (items.isNullOrEmpty()) {
             Txt(
-                if (items == null) "Loading…" else "Nothing pinned yet. Hold a message and pick Pin.", c.muted, 15.sp,
+                if (items == null) tr("Loading…") else tr("Nothing pinned yet. Hold a message and pick Pin."), c.muted, 15.sp,
                 Modifier.fillMaxWidth().padding(top = space(6)), align = TextAlign.Center,
             )
         }
@@ -85,8 +86,8 @@ fun PinsSheet(connection: ServerConnection, conversation: String, onClose: () ->
                     Modifier.fillMaxWidth().clip(RoundedCornerShape(Radius.md)).clickable(role = Role.Button) { onClose(); onPick(item.id) }
                         .padding(space(2)),
                 ) {
-                    Txt(names[item.sender] ?: item.name.ifEmpty { "Someone" }, c.text, 14.sp, weight = FontWeight.W600)
-                    Txt(item.text.ifEmpty { if (item.sealed) "Encrypted message" else if (item.files.isNotEmpty()) "Attachment" else "" }, c.text, 15.sp, maxLines = 3)
+                    Txt(names[item.sender] ?: item.name.ifEmpty { tr("Someone") }, c.text, 14.sp, weight = FontWeight.W600)
+                    Txt(item.text.ifEmpty { if (item.sealed) tr("Encrypted message") else if (item.files.isNotEmpty()) tr("Attachment") else "" }, c.text, 15.sp, maxLines = 3)
                 }
             }
         }
@@ -114,7 +115,7 @@ private fun HeldPreview(message: ChatMessage, picture: ImageBitmap?) {
     Row(horizontalArrangement = Arrangement.spacedBy(space(3))) {
         Avatar(36.dp, picture = picture)
         Column(Modifier.weight(1f)) {
-            Txt(if (system) "System" else message.name, c.text, 15.sp, weight = FontWeight.W700)
+            Txt(if (system) tr("System") else message.name, c.text, 15.sp, weight = FontWeight.W700)
             if (message.text.isNotEmpty()) Txt(message.text.replace(MENTION, "$1"), c.text, 15.sp, lineHeight = 21.sp, maxLines = 4)
         }
     }
@@ -144,19 +145,19 @@ fun messageActions(shell: Shell, context: Context, connection: ServerConnection,
     val delete = { connection.delete(conversation, m.id) }
     val pictures = connection.opened(m.files, shell.sealedDir).filter { it.state == "image" }
     return listOfNotNull(
-        Action("Reply", Icon.ArrowBendUpLeftBold) { connection.replying[key] = m }.takeIf { !root && canReplyTo(m) && connection.dmStates[m.id] == null && may("send_messages") },
-        if (open != null) null else connection.threadAction(m) ?: Action("Start thread", Icon.ChatsTeardropFill) { connection.startThread(m) }.takeIf { channel && connection.chain == null && ours && may("send_messages") },
-        Action("Copy text", Icon.Copy) {
-            context.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("Message", m.text))
+        Action(tr("Reply"), Icon.ArrowBendUpLeftBold) { connection.replying[key] = m }.takeIf { !root && canReplyTo(m) && connection.dmStates[m.id] == null && may("send_messages") },
+        if (open != null) null else connection.threadAction(m) ?: Action(tr("Start thread"), Icon.ChatsTeardropFill) { connection.startThread(m) }.takeIf { channel && connection.chain == null && ours && may("send_messages") },
+        Action(tr("Copy text"), Icon.Copy) {
+            context.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText(tr("Message"), m.text))
         }.takeIf { m.text.isNotEmpty() },
-        pictures.singleOrNull()?.let { Action("Copy image", Icon.ImageFill) { shell.copyPicture(context, it) } },
-        Action(if (pictures.size == 1) "Save image" else "Save ${pictures.size} images", Icon.DownloadSimpleFill) { shell.savePictures(context, pictures) }.takeIf { pictures.isNotEmpty() },
-        Action(if (pinned) "Unpin" else "Pin", if (pinned) Icon.PushPinSlashFill else Icon.PushPin) { connection.pin(conversation, m.id, !pinned) }.takeIf { ours && if (channel) may("manage_messages") else !mls },
-        Action("Edit", Icon.PencilSimpleFill) { connection.replying.remove(key); connection.editing[key] = m }.takeIf { ours && mine && m.text.isNotBlank() && !m.sealed && may("edit_own_messages") },
-        reportOf(connection, m)?.let { Action("Report", Icon.FlagFill, danger = true, it) },
-        Action("Delete", Icon.TrashSimpleFill, danger = true) {
+        pictures.singleOrNull()?.let { Action(tr("Copy image"), Icon.ImageFill) { shell.copyPicture(context, it) } },
+        Action(if (pictures.size == 1) tr("Save image") else "Save ${pictures.size} images", Icon.DownloadSimpleFill) { shell.savePictures(context, pictures) }.takeIf { pictures.isNotEmpty() },
+        Action(if (pinned) tr("Unpin") else tr("Pin"), if (pinned) Icon.PushPinSlashFill else Icon.PushPin) { connection.pin(conversation, m.id, !pinned) }.takeIf { ours && if (channel) may("manage_messages") else !mls },
+        Action(tr("Edit"), Icon.PencilSimpleFill) { connection.replying.remove(key); connection.editing[key] = m }.takeIf { ours && mine && m.text.isNotBlank() && !m.sealed && may("edit_own_messages") },
+        reportOf(connection, m)?.let { Action(tr("Report"), Icon.FlagFill, danger = true, it) },
+        Action(tr("Delete"), Icon.TrashSimpleFill, danger = true) {
             if (replies == 0) delete()
-            else ask(Sheet("Delete message?", "This deletes the message and the ${repliesLabel(replies)} in its thread. You can’t undo it.", listOf(SheetOption("Delete", destructive = true, run = delete))))
+            else ask(Sheet(tr("Delete message?"), "This deletes the message and the ${repliesLabel(replies)} in its thread. You can’t undo it.", listOf(SheetOption(tr("Delete"), destructive = true, run = delete))))
         }.takeIf { !root && ours && mine && may("delete_own_messages") },
     )
 }

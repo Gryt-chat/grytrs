@@ -92,8 +92,8 @@ private struct LinkCardView: View {
                             }
                             if card.image != nil && !picturesOk {
                                 HStack(spacing: 12) {
-                                    Button("Show picture") { shown = true }.font(Theme.font(12.5, 600)).foregroundStyle(Theme.accentText)
-                                    Button("Always for \(card.host)") { shell.trustedPictureHosts.append(card.host) }.font(Theme.font(12.5)).foregroundStyle(Theme.muted)
+                                    Button(tr("Show picture")) { shown = true }.font(Theme.font(12.5, 600)).foregroundStyle(Theme.accentText)
+                                    Button(trf("Always for {host}", ["host": card.host])) { shell.trustedPictureHosts.append(card.host) }.font(Theme.font(12.5)).foregroundStyle(Theme.muted)
                                 }
                                 .buttonStyle(TapOnly()).padding(.top, 4)
                             }
@@ -301,16 +301,16 @@ struct LinkPicturesRow: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text("Link pictures").font(Theme.font(16, 500)).foregroundStyle(Theme.text)
+            Text(tr("Link pictures")).font(Theme.font(16, 500)).foregroundStyle(Theme.text)
             Text(shell.trustedPictureHosts.isEmpty
-                ? "A link's picture loads from its site, which sees who looked, so it waits until you tap Show picture."
-                : "These load straight away. The rest wait until you tap Show picture.")
+                ? tr("A link's picture loads from its site, which sees who looked, so it waits until you tap Show picture.")
+                : tr("These load straight away. The rest wait until you tap Show picture."))
                 .font(Theme.font(13)).foregroundStyle(Theme.muted).fixedSize(horizontal: false, vertical: true)
             ForEach(shell.trustedPictureHosts, id: \.self) { host in
                 HStack(spacing: 8) {
                     Text(verbatim: host).font(Theme.font(14)).foregroundStyle(Theme.text).lineLimit(1)
                     Spacer(minLength: 0)
-                    Button("Forget") { shell.trustedPictureHosts.removeAll { $0 == host } }
+                    Button(tr("Forget")) { shell.trustedPictureHosts.removeAll { $0 == host } }
                         .font(Theme.font(14, 600)).foregroundStyle(Theme.accentText).buttonStyle(.plain)
                 }
             }

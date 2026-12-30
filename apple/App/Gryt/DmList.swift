@@ -52,18 +52,18 @@ struct MessagesScreen: View {
         VStack(spacing: 0) {
             if !searching {
                 ZStack {
-                    EmojiText(shell.shownName ?? "Messages", size: 20).font(Theme.font(20, 700)).foregroundStyle(Theme.text).lineLimit(1).padding(.horizontal, 56).accessibilityAddTraits(.isHeader)
+                    EmojiText(shell.shownName ?? tr("Messages"), size: 20).font(Theme.font(20, 700)).foregroundStyle(Theme.text).lineLimit(1).padding(.horizontal, 56).accessibilityAddTraits(.isHeader)
                     HStack {
                         Spacer()
-                        HeaderButton(icon: .plusBold, label: "New message") { shell.server == nil ? shell.show("Join a server first", "People you can write to are on your servers.") : (shell.newMessageOpen = true) }
+                        HeaderButton(icon: .plusBold, label: tr("New message")) { shell.server == nil ? shell.show(tr("Join a server first"), tr("People you can write to are on your servers.")) : (shell.newMessageOpen = true) }
                     }
                 }
                 .padding(.horizontal, 16).frame(height: TabHeader.height)
             }
             HStack(spacing: 12) {
-                SearchPill(text: $query, label: "Search").focused($typing)
+                SearchPill(text: $query, label: tr("Search")).focused($typing)
                 if searching {
-                    Button("Cancel") { query = ""; typing = false }.font(Theme.font(16)).foregroundStyle(Theme.text).buttonStyle(.plain)
+                    Button(tr("Cancel")) { query = ""; typing = false }.font(Theme.font(16)).foregroundStyle(Theme.text).buttonStyle(.plain)
                 }
             }
             .padding(.horizontal, 16).padding(.top, searching ? 8 : 0).padding(.bottom, 6)
@@ -82,10 +82,10 @@ struct MessagesScreen: View {
         return ScrollView {
             LazyVStack(alignment: .leading, spacing: 0) {
                 let empty = rows.pinned.isEmpty && rows.rest.isEmpty
-                if !empty || friends.isEmpty || shell.asked { heading("Messages") }
+                if !empty || friends.isEmpty || shell.asked { heading(tr("Messages")) }
                 AskEntries()
                 if empty && friends.isEmpty {
-                    Text("No conversations yet.").font(Theme.font(14)).foregroundStyle(Theme.muted).padding(16)
+                    Text(tr("No conversations yet.")).font(Theme.font(14)).foregroundStyle(Theme.muted).padding(16)
                 }
                 ForEach(rows.pinned + rows.rest) { entry in
                     ChatRow(entry: entry, server: names.contains(entry.conversation.title), pinned: shell.pinnedDms.contains(entry.id)) { shell.heldDm = HeldRow(entry: entry, frame: $0) }
@@ -119,18 +119,18 @@ struct ChatRowMenu: View {
         let e = row.entry, group = e.conversation.kind == "group"
         let (unread, pinned, muted) = (shell.unread(e), shell.pinnedDms.contains(e.id), shell.muted(e))
         let actions: [DmAction] = [
-            unread ? DmAction(icon: .checkCircleFill, label: "Mark as read") { shell.readDm(DmTarget(host: e.host, id: e.conversation.id)) }
-                : DmAction(icon: .chatCircleDotsFill, label: "Mark as unread") { shell.unreadDms.append(e.id) },
-            DmAction(icon: pinned ? .pushPinSlashFill : .pushPinFill, label: pinned ? "Unpin" : "Pin") {
+            unread ? DmAction(icon: .checkCircleFill, label: tr("Mark as read")) { shell.readDm(DmTarget(host: e.host, id: e.conversation.id)) }
+                : DmAction(icon: .chatCircleDotsFill, label: tr("Mark as unread")) { shell.unreadDms.append(e.id) },
+            DmAction(icon: pinned ? .pushPinSlashFill : .pushPinFill, label: pinned ? tr("Unpin") : tr("Pin")) {
                 if pinned { shell.pinnedDms.removeAll { $0 == e.id } } else { shell.pinnedDms.append(e.id) }
             },
-            DmAction(icon: muted ? .bellFill : .bellSlashFill, label: muted ? "Unmute" : "Mute") {
+            DmAction(icon: muted ? .bellFill : .bellSlashFill, label: muted ? tr("Unmute") : tr("Mute")) {
                 shell.setNotify(.notifyConversation(host: e.host, id: e.conversation.id, level: muted ? nil : "none"))
             },
-            group ? DmAction(icon: .usersThreeFill, label: "Group settings") { shell.groupSettings = DmTarget(host: e.host, id: e.conversation.id) } : nil,
-            DmAction(icon: .eyeSlashFill, label: "Hide", danger: true) {
+            group ? DmAction(icon: .usersThreeFill, label: tr("Group settings")) { shell.groupSettings = DmTarget(host: e.host, id: e.conversation.id) } : nil,
+            DmAction(icon: .eyeSlashFill, label: tr("Hide"), danger: true) {
                 shell.hiddenDms[e.id] = e.conversation.lastMessageAt ?? ""
-                shell.show("Hidden on this phone", "It comes back when either of you writes. Search finds it too.")
+                shell.show(tr("Hidden on this phone"), tr("It comes back when either of you writes. Search finds it too."))
             },
         ].compactMap { $0 }
         return HoldLift(frame: row.frame, actions: actions) { shell.heldDm = nil } held: {
@@ -250,7 +250,7 @@ struct ChatRow: View {
         .accessibilityElement(children: .ignore).accessibilityAddTraits(.isButton)
         .accessibilityLabel([c.title, unread ? "unread" : nil, presence.flatMap { presenceLabel[$0].map(tr) }, line, when].compactMap { $0 }.joined(separator: ", "))
         .accessibilityAction { shell.openDm = DmTarget(host: entry.host, id: c.id) }
-        .accessibilityAction(named: "More") { hold?(frame) }
+        .accessibilityAction(named: tr("More")) { hold?(frame) }
         .environment(\.emojiServer, entry.connection)
     }
 }
@@ -334,7 +334,7 @@ private struct DmResults: View {
 
     private func found(_ server: JoinedServer, _ chats: [String: DmEntry]) -> [Hit] {
         guard let c = shell.connections[server.host] else { return [] }
-        func name(_ id: String, _ known: String? = nil) -> String? { id == c.me ? "You" : c.members.first { $0.id == id }?.name ?? known }
+        func name(_ id: String, _ known: String? = nil) -> String? { id == c.me ? tr("You") : c.members.first { $0.id == id }?.name ?? known }
         let direct = c.dmHits.query != query ? [] : c.dmHits.hits.compactMap { h in
             chats["\(server.host)/\(h.conversationId)"].map { e in
                 Hit(host: server.host, connection: c, spot: Spot(conversation: h.conversationId, message: h.messageId), title: e.conversation.title, sender: h.senderId == c.me || e.conversation.kind == "group" ? name(h.senderId) : nil, text: h.text, at: h.createdAt, chat: e)
@@ -343,7 +343,7 @@ private struct DmResults: View {
         let hits = c.searchAnswer == nil || c.searched != query ? [] : c.searchAnswer!.hits
         return direct + hits.compactMap { h in
             guard h.senderId != "system", !c.blocked.contains(where: { $0.id == h.senderId }), let channel = c.channels.first(where: { $0.id == h.conversationId }) else { return nil }
-            return Hit(host: server.host, connection: c, spot: Spot(conversation: h.conversationId, message: h.messageId, thread: h.threadId), title: channel.name, sender: name(h.senderId, h.name), text: h.snippet.isEmpty ? "Attachment" : h.snippet, at: h.createdAt)
+            return Hit(host: server.host, connection: c, spot: Spot(conversation: h.conversationId, message: h.messageId, thread: h.threadId), title: channel.name, sender: name(h.senderId, h.name), text: h.snippet.isEmpty ? tr("Attachment") : h.snippet, at: h.createdAt)
         }
     }
 
@@ -356,14 +356,14 @@ private struct DmResults: View {
         let hits = needle.isEmpty ? [] : shell.servers.flatMap { found($0, entries) }.sorted { $0.at > $1.at }
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 0) {
-                if !chats.isEmpty { ListTitle(title: "Chats") }
+                if !chats.isEmpty { ListTitle(title: tr("Chats")) }
                 ForEach(chats) { ChatRow(entry: $0, server: true, pinned: false).simultaneousGesture(TapGesture().onEnded(done)) }
-                if !people.isEmpty { ListTitle(title: needle.isEmpty ? "Suggested" : "People") }
+                if !people.isEmpty { ListTitle(title: needle.isEmpty ? tr("Suggested") : tr("People")) }
                 ForEach(people, id: \.key) { p in PersonRow(person: p) { done(); p.connection.startDm(with: p.id) } }
-                if !hits.isEmpty { ListTitle(title: "Messages") }
+                if !hits.isEmpty { ListTitle(title: tr("Messages")) }
                 ForEach(hits) { h in message(h) }
                 if chats.isEmpty && people.isEmpty && hits.isEmpty {
-                    Text(needle.isEmpty ? "Search your chats, people and messages." : "Nothing matches “\(query)”.").font(Theme.font(14)).foregroundStyle(Theme.muted).padding(16)
+                    Text(needle.isEmpty ? tr("Search your chats, people and messages.") : trf("Nothing matches “{query}”.", ["query": query])).font(Theme.font(14)).foregroundStyle(Theme.muted).padding(16)
                 }
             }
             .padding(.bottom, TabBar.space + 24)

@@ -40,6 +40,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import chat.gryt.core.tr
 import org.json.JSONObject
 
 data class TwitchChannel(
@@ -152,14 +153,14 @@ private fun Named(channel: TwitchChannel) = Row(horizontalArrangement = Arrangem
 @Composable
 private fun TwitchLoading() {
     val c = colors
-    val sweep by rememberInfiniteTransition(label = "twitch").animateFloat(-1f, 1f, infiniteRepeatable(tween(1600, easing = LinearEasing)), label = "sweep")
+    val sweep by rememberInfiniteTransition(label = tr("twitch")).animateFloat(-1f, 1f, infiniteRepeatable(tween(1600, easing = LinearEasing)), label = tr("sweep"))
     val bar = @Composable { width: Float, height: Dp -> Box(Modifier.fillMaxWidth(width).height(height).background(c.surfaceHover, RoundedCornerShape(8.dp))) }
     Column(
         Modifier.cardFrame().drawWithContent {
             drawContent()
             val x = size.width * sweep
             drawRect(Brush.horizontalGradient(listOf(Color.Transparent, Color.White.copy(alpha = 0.12f), Color.Transparent), startX = x, endX = x + size.width))
-        }.clearAndSetSemantics { contentDescription = "Loading preview for twitch.tv" },
+        }.clearAndSetSemantics { contentDescription = tr("Loading preview for twitch.tv") },
     ) {
         Box(Modifier.fillMaxWidth().aspectRatio(5f / 2).background(c.surfaceHover))
         Column(Modifier.fillMaxWidth().raised(22.dp).padding(start = space(3), end = space(3), bottom = space(3)), verticalArrangement = Arrangement.spacedBy(6.dp)) {

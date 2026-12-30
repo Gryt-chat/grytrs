@@ -123,7 +123,7 @@ struct StagedStrip: View {
                                         .overlay(Circle().strokeBorder(Theme.border))
                                 }
                                 .offset(x: 6, y: -6)
-                                .accessibilityLabel("Remove \(staged.file.name)")
+                                .accessibilityLabel(trf("Remove {name}", ["name": staged.file.name]))
                             }
                         }
                         .opacity(busy ? 0.5 : 1)

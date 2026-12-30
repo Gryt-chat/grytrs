@@ -47,6 +47,8 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import chat.gryt.core.tr
+import chat.gryt.core.trf
 
 @Composable
 fun ThemeEditorScreen(shell: Shell) {
@@ -57,10 +59,10 @@ fun ThemeEditorScreen(shell: Shell) {
     }
     LaunchedEffect(appearance) { shell.openThemeEditor(appearance) }
     Column(Modifier.fillMaxSize().background(c.bg)) {
-        YouHeader("Edit colours") { shell.youPage = YouPage.Theme }
+        YouHeader(tr("Edit colours")) { shell.youPage = YouPage.Theme }
         Column(Modifier.verticalScroll(rememberScrollState()).padding(space(4)), verticalArrangement = Arrangement.spacedBy(space(4))) {
             shell.themeEditor?.let { editor ->
-                Txt("Editing the ${editor.appearance} half of ${editor.name}. A change here saves right away.", c.muted, 15.sp, lineHeight = 21.sp)
+                Txt(trf("Editing the {appearance} half of {name}. A change here saves right away.", "appearance" to editor.appearance, "name" to editor.name), c.muted, 15.sp, lineHeight = 21.sp)
                 editor.groups.forEach { group ->
                     val shape = RoundedCornerShape(Radius.md)
                     Column(verticalArrangement = Arrangement.spacedBy(space(2))) {
@@ -83,7 +85,7 @@ fun ThemeEditorScreen(shell: Shell) {
 private fun ColourLine(row: ColourRow, onClick: () -> Unit) {
     val c = colors
     Row(
-        Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = onClick).semantics { contentDescription = "${row.label}, colour picker" }.padding(vertical = space(3)),
+        Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = onClick).semantics { contentDescription = trf("{label}, colour picker", "label" to row.label) }.padding(vertical = space(3)),
         horizontalArrangement = Arrangement.spacedBy(space(3)),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -118,7 +120,7 @@ fun ColourSheet(label: String, value: String?, close: () -> Unit, set: (String) 
         Column(Modifier.padding(SheetPadding), verticalArrangement = Arrangement.spacedBy(space(4))) {
             Txt(label, c.text, 19.sp, weight = FontWeight.W700)
             Box(
-                Modifier.fillMaxWidth().height(160.dp).clip(RoundedCornerShape(Radius.md)).semantics { contentDescription = "Saturation and brightness" }
+                Modifier.fillMaxWidth().height(160.dp).clip(RoundedCornerShape(Radius.md)).semantics { contentDescription = tr("Saturation and brightness") }
                     .drawBehind {
                         drawRect(Color.hsv(h, 1f, 1f))
                         drawRect(Brush.horizontalGradient(listOf(Color.White, Color.White.copy(alpha = 0f))))
@@ -134,7 +136,7 @@ fun ColourSheet(label: String, value: String?, close: () -> Unit, set: (String) 
                     },
             )
             Box(
-                Modifier.fillMaxWidth().height(28.dp).clip(CircleShape).semantics { contentDescription = "Hue" }
+                Modifier.fillMaxWidth().height(28.dp).clip(CircleShape).semantics { contentDescription = tr("Hue") }
                     .drawBehind {
                         drawRect(Brush.horizontalGradient((0..6).map { Color.hsv(it * 60f, 1f, 1f) }))
                         thumb(Offset(h / 360f * size.width, size.height / 2))
@@ -148,7 +150,7 @@ fun ColourSheet(label: String, value: String?, close: () -> Unit, set: (String) 
             )
             Row(horizontalArrangement = Arrangement.spacedBy(space(3)), verticalAlignment = Alignment.CenterVertically) {
                 Swatch(Color.hsv(h, s, v), 36)
-                ImportField(text, "#000000", "Hex value") { typed ->
+                ImportField(text, "#000000", tr("Hex value")) { typed ->
                     text = typed
                     hsvOf(typed)?.takeIf { hexOf(it[0], it[1], it[2]) != hexOf(h, s, v) }?.let {
                         h = it[0]; s = it[1]; v = it[2]

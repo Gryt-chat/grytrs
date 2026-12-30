@@ -38,6 +38,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import chat.gryt.core.tr
 import kotlinx.coroutines.delay
 import org.json.JSONObject
 
@@ -130,7 +131,7 @@ fun ThemeCard(shell: Shell, url: String, theme: ThemeLink, mine: Boolean, who: S
             theme.main?.let { main ->
                 Row(horizontalArrangement = Arrangement.spacedBy(space(2))) {
                     CardButton(main, Modifier.weight(1f)) {
-                        if (theme.using) shell.show("You’re using this theme") else if (theme.saved != null) shell.pickTheme(theme.saved) else shell.saveTheme(url, theme.name)
+                        if (theme.using) shell.show(tr("You’re using this theme")) else if (theme.saved != null) shell.pickTheme(theme.saved) else shell.saveTheme(url, theme.name)
                     }
                     CopyLink(url)
                 }
@@ -147,8 +148,8 @@ private fun CopyLink(url: String, modifier: Modifier = Modifier) {
         delay(1500)
         copied = false
     }
-    CardButton(if (copied) "Copied" else "Copy link", modifier, Tone.Neutral, Icon.CopyFill) {
-        context.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("Link", url))
+    CardButton(if (copied) tr("Copied") else tr("Copy link"), modifier, Tone.Neutral, Icon.CopyFill) {
+        context.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText(tr("Link"), url))
         copied = true
     }
 }

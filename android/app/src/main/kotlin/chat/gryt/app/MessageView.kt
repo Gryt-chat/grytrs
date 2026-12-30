@@ -20,6 +20,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import chat.gryt.core.tr
 
 // One message in any chat, in the layout picked in Settings, with the day or time above it.
 @Composable
@@ -45,15 +46,15 @@ fun MessageView(
     }
     if (state is DmState.Failed) Row(Modifier.padding(start = space(4) + 40.dp + space(3), end = space(2)).onPill(), horizontalArrangement = Arrangement.spacedBy(space(2)), verticalAlignment = Alignment.CenterVertically) {
         Txt(sendFailure(state.code), colors.dangerText, 13.sp, Modifier.weight(1f, fill = false))
-        Txt("Try again", colors.text, 13.sp, Modifier.clickable(role = Role.Button) { connection.retrySend(message) }, weight = FontWeight.W700)
-        Txt("Discard", colors.muted, 13.sp, Modifier.clickable(role = Role.Button) { connection.discardSend(message.id, message.conversation) })
+        Txt(tr("Try again"), colors.text, 13.sp, Modifier.clickable(role = Role.Button) { connection.retrySend(message) }, weight = FontWeight.W700)
+        Txt(tr("Discard"), colors.muted, 13.sp, Modifier.clickable(role = Role.Button) { connection.discardSend(message.id, message.conversation) })
     }
 }
 
 @Composable
 fun AnswerMark() = Row(Modifier.onPill(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
     IconView(Icon.CheckBold, 12.dp, colors.success)
-    Txt("The answer", colors.success, 12.sp, weight = FontWeight.W700)
+    Txt(tr("The answer"), colors.success, 12.sp, weight = FontWeight.W700)
 }
 
 // Somebody coming online redraws only what shows them.
