@@ -148,6 +148,7 @@ impl Handler for State {
             "voice:state:update" => crate::voice::state_update(self, conn, &payload),
             "browser:open" => crate::browser::open(self, conn, &payload),
             "browser:share" => crate::browser::share(self, conn, &payload),
+            "browser:let" => crate::browser::let_in(self, conn, &payload),
             "browser:close" => crate::browser::close(self, conn),
             "browser:here" => crate::browser::here(self, conn, &payload),
             "voice:framing:set" => crate::voice::framing(self, conn, &payload),

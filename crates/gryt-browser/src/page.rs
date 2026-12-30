@@ -150,6 +150,7 @@ pub struct Driver {
     pub drag: Option<Value>,
     pub at: (f64, f64),
     pub hover: Option<(f64, f64)>,
+    pub mover: Option<u32>,
     pub acted: Option<(u32, Instant)>,
     pub joiner: Joiner,
     pub blobs: Vec<(u32, Blob, Vec<u8>)>,
@@ -159,7 +160,7 @@ pub struct Driver {
 
 impl Driver {
     pub fn new(size: (u32, u32)) -> Driver {
-        Driver { size, turn: Turn::default(), drag: None, at: (0.0, 0.0), hover: None, acted: None, joiner: Joiner::default(), blobs: vec![], asked: vec![], quiet: None }
+        Driver { size, turn: Turn::default(), drag: None, at: (0.0, 0.0), hover: None, mover: None, acted: None, joiner: Joiner::default(), blobs: vec![], asked: vec![], quiet: None }
     }
 
     // A link opened with ctrl or the middle button stays behind the tab that is shown.
@@ -181,7 +182,7 @@ impl Driver {
             HostEvent::Move { who, at } => {
                 if self.turn.moved(who, now) {
                     self.at = self.place(at);
-                    self.hover = Some(self.at);
+                    (self.hover, self.mover) = (Some(self.at), Some(who));
                 }
                 vec![]
             }
@@ -205,7 +206,7 @@ impl Driver {
                 let mut out = vec![];
                 if action.is_pointer() {
                     self.at = self.place(at);
-                    self.hover = Some(self.at);
+                    (self.hover, self.mover) = (Some(self.at), Some(who));
                     out.extend(self.flush());
                 }
                 if matches!(action, Action::Up { .. }) {
@@ -217,8 +218,15 @@ impl Driver {
             }
             HostEvent::Left(who) => {
                 self.joiner.forget(who);
+                self.blobs.retain(|(w, ..)| *w != who);
+                self.acted.take_if(|(w, _)| *w == who);
                 let undo = self.turn.left(who);
-                self.release(&undo)
+                let mut out = self.release(&undo);
+                if self.mover.take_if(|m| *m == who).is_some() {
+                    self.hover = Some((-1.0, -1.0));
+                    out.extend(self.flush());
+                }
+                out
             }
         }
     }
@@ -366,7 +374,7 @@ mod tests {
         let mut d = driver();
         d.take(HostEvent::Act { who: 1, at: (0, 0), action: Action::Down { button: Button::Left, clicks: 1, mods: 0 } }, Instant::now());
         let out = d.take(HostEvent::Left(1), Instant::now());
-        assert_eq!(out[0].1["type"], "mouseReleased");
+        assert_eq!((out[0].1["type"].as_str(), out[1].1["type"].as_str(), out[1].1["x"].as_f64()), (Some("mouseReleased"), Some("mouseMoved"), Some(-1.0)), "nor does the page keep hovering where they were");
         d.take(HostEvent::Move { who: 2, at: (0, 0) }, Instant::now());
         assert_eq!(d.flush().unwrap().1["buttons"], 0);
     }
