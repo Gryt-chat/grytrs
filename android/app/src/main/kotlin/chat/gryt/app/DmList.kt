@@ -112,17 +112,17 @@ fun MessagesScreen(shell: Shell) {
     BackHandler(searching && shell.tab == Tab.Messages && shell.openDm == null) { done() }
     Column(Modifier.fillMaxSize().background(c.bg).padding(WindowInsets.statusBars.asPaddingValues())) {
         if (!searching) Box(Modifier.fillMaxWidth().padding(horizontal = space(4)).height(TAB_HEADER), contentAlignment = Alignment.Center) {
-            Txt(shell.shownName ?: "Messages", c.text, 20.sp, Modifier.padding(horizontal = 56.dp).semantics { heading() }, weight = FontWeight.W700, oneLine = true)
-            HeaderButton(Icon.PlusBold, "New message", Modifier.align(Alignment.CenterEnd)) {
-                if (shell.server == null) shell.show("Join a server first", "People you can write to are on your servers.") else shell.newMessageOpen = true
+            Txt(shell.shownName ?: tr("Messages"), c.text, 20.sp, Modifier.padding(horizontal = 56.dp).semantics { heading() }, weight = FontWeight.W700, oneLine = true)
+            HeaderButton(Icon.PlusBold, tr("New message"), Modifier.align(Alignment.CenterEnd)) {
+                if (shell.server == null) shell.show(tr("Join a server first"), tr("People you can write to are on your servers.")) else shell.newMessageOpen = true
             }
         }
         Row(
             Modifier.fillMaxWidth().padding(horizontal = space(4)).padding(top = if (searching) space(2) else 0.dp, bottom = space(1.5f)),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(space(3)),
         ) {
-            SearchPill(query, "Search", Modifier.weight(1f).onFocusChanged { typing = it.hasFocus }) { query = it }
-            if (searching) Box(Modifier.clickable(remember { MutableInteractionSource() }, null, role = Role.Button) { done() }.padding(vertical = space(2))) { Txt("Cancel", c.text, 16.sp) }
+            SearchPill(query, tr("Search"), Modifier.weight(1f).onFocusChanged { typing = it.hasFocus }) { query = it }
+            if (searching) Box(Modifier.clickable(remember { MutableInteractionSource() }, null, role = Role.Button) { done() }.padding(vertical = space(2))) { Txt(tr("Cancel"), c.text, 16.sp) }
         }
         if (searching) DmResults(shell, query.trim()) { focus.clearFocus() } else ChatList(shell)
     }
@@ -136,9 +136,9 @@ private fun ChatList(shell: Shell) {
     val clashes = all.filter { it.conversation.kind != "group" }.groupBy { it.conversation.title }.filterValues { it.size > 1 }.keys
     val friends = shell.friendsWithout(rows)
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = Bar.space() + space(6))) {
-        if (rows.isNotEmpty() || friends.isEmpty() || shell.messagesAsked + shell.friendsAsked > 0) item { ListTitle("Messages") }
+        if (rows.isNotEmpty() || friends.isEmpty() || shell.messagesAsked + shell.friendsAsked > 0) item { ListTitle(tr("Messages")) }
         item { AskEntries(shell) }
-        if (rows.isEmpty() && friends.isEmpty()) item { Txt("No conversations yet.", c.muted, 14.sp, Modifier.padding(space(4))) }
+        if (rows.isEmpty() && friends.isEmpty()) item { Txt(tr("No conversations yet."), c.muted, 14.sp, Modifier.padding(space(4))) }
         items(rows, key = { it.key }) { e ->
             WithServerEmoji(shell, e.connection) {
                 ChatRow(shell, e, e.conversation.title in clashes, e.key in shell.pinnedDms, Modifier.animateItem(), hold = { shell.heldDm = HeldRow(e, it) }) { shell.openDm = DmTarget(e.host, e.conversation.id) }
@@ -249,15 +249,15 @@ fun ChatRowMenu(shell: Shell, held: HeldRow) {
     val muted = shell.muted(e)
     val target = DmTarget(e.host, e.conversation.id)
     val actions = listOfNotNull(
-        if (unread) Action("Mark as read", Icon.CheckCircleFill) { shell.readDm(target) } else Action("Mark as unread", Icon.ChatCircleDotsFill) { shell.markDmUnread(e.key, true) },
-        Action(if (pinned) "Unpin" else "Pin", if (pinned) Icon.PushPinSlashFill else Icon.PushPinFill) { shell.pinDm(e.key, !pinned) },
-        Action(if (muted) "Unmute" else "Mute", if (muted) Icon.BellFill else Icon.BellSlashFill) {
+        if (unread) Action(tr("Mark as read"), Icon.CheckCircleFill) { shell.readDm(target) } else Action(tr("Mark as unread"), Icon.ChatCircleDotsFill) { shell.markDmUnread(e.key, true) },
+        Action(if (pinned) tr("Unpin") else tr("Pin"), if (pinned) Icon.PushPinSlashFill else Icon.PushPinFill) { shell.pinDm(e.key, !pinned) },
+        Action(if (muted) tr("Unmute") else tr("Mute"), if (muted) Icon.BellFill else Icon.BellSlashFill) {
             shell.setNotify(mapOf("host" to e.host, "conversation_id" to e.conversation.id) + if (muted) emptyMap() else mapOf("level" to "none"))
         },
-        if (e.conversation.kind == "group") Action("Group settings", Icon.UsersThreeFill) { shell.groupSettings = target } else null,
-        Action("Hide", Icon.EyeSlashFill, danger = true) {
+        if (e.conversation.kind == "group") Action(tr("Group settings"), Icon.UsersThreeFill) { shell.groupSettings = target } else null,
+        Action(tr("Hide"), Icon.EyeSlashFill, danger = true) {
             shell.hideDm(e.key, e.conversation.lastMessageAt)
-            shell.show("Hidden on this phone", "It comes back when either of you writes. Search finds it too.")
+            shell.show(tr("Hidden on this phone"), tr("It comes back when either of you writes. Search finds it too."))
         },
     )
     HoldLift(held.bounds, actions, close) {
@@ -286,7 +286,7 @@ fun PersonRow(shell: Shell, person: PersonPick, picked: Boolean? = null, onClick
     val c = colors
     Row(
         Modifier.fillMaxWidth().clickable(role = if (picked == null) Role.Button else Role.Checkbox, onClick = onClick)
-            .semantics(mergeDescendants = true) { contentDescription = "${person.name} on ${shell.serverName(person.host)}${if (picked == true) ", picked" else ""}" }
+            .semantics(mergeDescendants = true) { contentDescription = "${person.name} on ${shell.serverName(person.host)}${if (picked == true) tr(", picked") else ""}" }
             .padding(horizontal = space(4), vertical = 9.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp),
     ) {
@@ -306,7 +306,7 @@ fun ListTitle(title: String) = Txt(title, colors.text, 17.sp, Modifier.padding(s
 private class Hit(val host: String, val connection: ServerConnection, val spot: Spot, val title: String, val sender: String?, val text: String, val at: String, val chat: DmEntry? = null)
 
 private fun found(connection: ServerConnection, host: String, query: String, chats: Map<String, DmEntry>): List<Hit> {
-    fun name(id: String, known: String? = null) = if (id == connection.me) "You" else connection.member(id)?.name ?: known
+    fun name(id: String, known: String? = null) = if (id == connection.me) tr("You") else connection.member(id)?.name ?: known
     val direct = connection.dmHits.takeIf { it.first == query }?.second.orEmpty().mapNotNull { h ->
         val chat = chats["$host/${h.conversation}"] ?: return@mapNotNull null
         val sender = if (h.sender == connection.me || chat.conversation.kind == "group") name(h.sender) else null
@@ -317,7 +317,7 @@ private fun found(connection: ServerConnection, host: String, query: String, cha
         val sender = h.optString("sender_id")
         val channel = connection.channels.firstOrNull { it.id == h.getString("conversation_id") } ?: return@mapNotNull null
         if (sender == "system" || connection.blocked.any { it.id == sender }) return@mapNotNull null
-        Hit(host, connection, Spot(channel.id, h.getString("message_id"), h.text("thread_id")), channel.name, name(sender, h.text("name")), h.optString("snippet").ifEmpty { "Attachment" }, h.optString("created_at"))
+        Hit(host, connection, Spot(channel.id, h.getString("message_id"), h.text("thread_id")), channel.name, name(sender, h.text("name")), h.optString("snippet").ifEmpty { tr("Attachment") }, h.optString("created_at"))
     }
 }
 
@@ -338,11 +338,11 @@ private fun DmResults(shell: Shell, query: String, done: () -> Unit) {
     val chatsByKey = all.associateBy { it.key }
     val hits = if (needle.isEmpty()) emptyList() else shell.connections.entries.flatMap { (host, it) -> found(it, host, query, chatsByKey) }.sortedByDescending { it.at }
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = Bar.space() + space(6))) {
-        if (chats.isNotEmpty()) item { ListTitle("Chats") }
+        if (chats.isNotEmpty()) item { ListTitle(tr("Chats")) }
         items(chats, key = { "c/${it.key}" }) { e -> WithServerEmoji(shell, e.connection) { ChatRow(shell, e, true, false) { done(); shell.openDm = DmTarget(e.host, e.conversation.id) } } }
-        if (people.isNotEmpty()) item { ListTitle(if (needle.isEmpty()) "Suggested" else "People") }
+        if (people.isNotEmpty()) item { ListTitle(if (needle.isEmpty()) tr("Suggested") else tr("People")) }
         items(people, key = { "p/${it.key}" }) { p -> WithServerEmoji(shell, p.connection) { PersonRow(shell, p) { done(); p.connection.startDm(p.id) } } }
-        if (hits.isNotEmpty()) item { ListTitle("Messages") }
+        if (hits.isNotEmpty()) item { ListTitle(tr("Messages")) }
         items(hits, key = { "m/${it.host}/${it.spot.message}" }) { h ->
             WithServerEmoji(shell, h.connection) {
                 FoundMessage(shell, h) {
@@ -353,7 +353,7 @@ private fun DmResults(shell: Shell, query: String, done: () -> Unit) {
                 }
             }
         }
-        if (chats.isEmpty() && people.isEmpty() && hits.isEmpty()) item { Txt(if (needle.isEmpty()) "Search your chats, people and messages." else "Nothing matches “$query”.", c.muted, 14.sp, Modifier.padding(space(4))) }
+        if (chats.isEmpty() && people.isEmpty() && hits.isEmpty()) item { Txt(if (needle.isEmpty()) tr("Search your chats, people and messages.") else trf("Nothing matches “{query}”.", "query" to query), c.muted, 14.sp, Modifier.padding(space(4))) }
     }
 }
 

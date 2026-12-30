@@ -1,3 +1,4 @@
+use gryt_core::lang::{Msg, msg, tr};
 use std::sync::Mutex;
 
 use gryt_core::channel_kind::{from_fields, Kind};
@@ -11,8 +12,8 @@ use serde_json::{json, Value};
 use crate::moderation_pages::act;
 use crate::settings_form::{colour, note, range, section, segment, typed};
 
-const GONE: &str = "That channel isn\u{2019}t there any more.";
-const NOT_YOURS: &str = "You need Manage channels for that.";
+const GONE: Msg = msg("That channel isn\u{2019}t there any more.");
+const NOT_YOURS: Msg = msg("You need Manage channels for that.");
 const ICONS: usize = 60;
 // Shown before anything is searched for; the whole library starts with nine aeroplanes.
 pub const SUGGESTED: [&str; 47] = [
@@ -63,7 +64,7 @@ impl From<Value> for Answer {
 }
 
 fn channel<'a>(st: &'a ServerState, id: &str) -> Result<&'a ChannelRow, &'static str> {
-    st.channels.iter().find(|c| c.id == id).ok_or(GONE)
+    st.channels.iter().find(|c| c.id == id).ok_or(tr(GONE))
 }
 
 fn kind(c: &ChannelRow) -> Kind {
@@ -132,7 +133,7 @@ pub fn catalogue(tab: &str, picked: &str, all: &[(&str, Vec<&str>)], url: impl F
         .enumerate()
         .map(|(i, (family, ids))| {
             let none = (i == 0).then_some(NO_PATTERN);
-            let options = none.into_iter().chain(ids.iter().copied().filter(|id| *id != NO_PATTERN)).map(|id| json!({ "value": id, "label": if id == NO_PATTERN { "None" } else { gryt_core::card_editor::pattern(id).1 }, "picture": url(id) })).collect();
+            let options = none.into_iter().chain(ids.iter().copied().filter(|id| *id != NO_PATTERN)).map(|id| json!({ "value": id, "label": if id == NO_PATTERN { tr("None") } else { gryt_core::card_editor::pattern(id).1 }, "picture": url(id) })).collect();
             let mut s = on(tab, true, section(family, vec![tiles("pattern", family, picked, 3, options)]));
             s["rule"] = json!(true);
             s
@@ -150,41 +151,41 @@ fn icons(l: &Look, c: &ChannelRow) -> Value {
     let looking = !l.search.trim().is_empty();
     let own = l.icon.filter(|i| !SUGGESTED.contains(i));
     let names: Vec<&str> = if looking { card_icons::search(&l.search, ICONS) } else { own.into_iter().chain(SUGGESTED).filter(|n| *n != kind(c).icon()).collect() };
-    let default = (!looking).then(|| tile("", kind(c).icon(), "Default".into()));
+    let default = (!looking).then(|| tile("", kind(c).icon(), tr("Default").into()));
     let found: Vec<Value> = default.into_iter().chain(names.into_iter().map(|n| tile(n, n, label(n)))).collect();
-    let grid = if found.is_empty() { note("No icon matches that.") } else { tiles("icon", "Icon", l.icon.unwrap_or_default(), 6, found) };
-    section("Icon", vec![live(typed("text", "search", "", &l.search, "Search icons, like robot or megaphone"), 40), grid])
+    let grid = if found.is_empty() { note(tr("No icon matches that.")) } else { tiles("icon", tr("Icon"), l.icon.unwrap_or_default(), 6, found) };
+    section(tr("Icon"), vec![live(typed("text", "search", "", &l.search, tr("Search icons, like robot or megaphone")), 40), grid])
 }
 
 fn poster(l: &Look, takes_icon: bool) -> Vec<Value> {
     let layout = l.poster.as_ref().and_then(|p| p["layout"].as_str()).unwrap_or("none");
-    let mut top = vec![segment("layout", "Layout", layout, &cp::LAYOUTS)];
+    let mut top = vec![segment("layout", tr("Layout"), layout, &cp::LAYOUTS)];
     let Some(p) = l.poster.as_ref() else { return vec![on("poster", false, section("", top))] };
     let text = |key: &str| p[key].as_str();
     let c1 = text("c1").unwrap_or(cp::default_c1());
     if layout == "quiet" {
-        return vec![on("poster", false, section("", top)), on("poster", false, section("Mark", vec![colour("c1", "", Some(c1), None)]))];
+        return vec![on("poster", false, section("", top)), on("poster", false, section(tr("Mark"), vec![colour("c1", "", Some(c1), None)]))];
     }
     let words = p["words"] != false;
     if takes_icon {
-        top.push(json!({ "kind": "switch", "key": "words", "label": "Text on the banner", "on": words }));
+        top.push(json!({ "kind": "switch", "key": "words", "label": tr("Text on the banner"), "on": words }));
     }
     let (media, gradient) = (text("image").is_some(), text("fill") == Some("gradient"));
     let fill = if media || l.picture { "media" } else if gradient { "gradient" } else { "solid" };
-    let fills: &[(&str, &str)] = if takes_icon { &[("Solid", "solid"), ("Gradient", "gradient"), ("Picture", "media")] } else { &cp::FILLS[..2] };
+    let fills: &[(&str, &str)] = if takes_icon { &[(tr("Solid"), "solid"), (tr("Gradient"), "gradient"), (tr("Picture"), "media")] } else { &cp::FILLS[..2] };
     let mut back = vec![segment("fill", "", fill, fills)];
     if fill == "media" {
-        back.push(json!({ "kind": "button", "label": if media { "Choose another file" } else { "Choose a picture or video" }, "command": { "type": "edit", "page": format!("look:{}", l.channel), "key": "media", "pick": "media" } }));
+        back.push(json!({ "kind": "button", "label": if media { tr("Choose another file") } else { tr("Choose a picture or video") }, "command": { "type": "edit", "page": format!("look:{}", l.channel), "key": "media", "pick": "media" } }));
         if media && words {
-            back.push(range("shade", "Shade", p["shade"].as_i64().unwrap_or(100), (0, 100, 5), "%"));
+            back.push(range("shade", tr("Shade"), p["shade"].as_i64().unwrap_or(100), (0, 100, 5), "%"));
         }
     } else {
-        back.push(colour("c1", if gradient { "First colour" } else { "Colour" }, Some(c1), None));
+        back.push(colour("c1", if gradient { tr("First colour") } else { tr("Colour") }, Some(c1), None));
         if gradient {
-            back.extend([colour("c2", "Second colour", text("c2"), None), range("angle", "Angle", p["angle"].as_i64().unwrap_or(0), (0, 360, 15), "\u{b0}")]);
+            back.extend([colour("c2", tr("Second colour"), text("c2"), None), range("angle", tr("Angle"), p["angle"].as_i64().unwrap_or(0), (0, 360, 15), "\u{b0}")]);
         }
     }
-    let mut out = vec![on("poster", false, section("", top)), on("poster", false, section("Background", back))];
+    let mut out = vec![on("poster", false, section("", top)), on("poster", false, section(tr("Background"), back))];
     if fill != "media" {
         out.extend(catalogue("poster", text("pattern").unwrap_or(NO_PATTERN), &cp::swatch_patterns(), |id| format!("{SWATCH_URL}poster/{id}/{}", c1.trim_start_matches('#'))));
     }
@@ -194,16 +195,16 @@ fn poster(l: &Look, takes_icon: bool) -> Vec<Value> {
 fn look_page(st: &ServerState, l: &Look) -> Result<Value, &'static str> {
     let c = channel(st, &l.channel)?;
     let value = format!("look:{}", c.id);
-    let mut sections = vec![on("icon", false, section("Colour", vec![colour("colour", "", l.colour.as_deref(), Some("No colour")), note("For the icon in the list and the channel\u{2019}s header.")]))];
+    let mut sections = vec![on("icon", false, section(tr("Colour"), vec![colour("colour", "", l.colour.as_deref(), Some(tr("No colour"))), note(tr("For the icon in the list and the channel\u{2019}s header."))]))];
     if c.takes_icon {
         sections.push(on("icon", true, icons(l, c)));
     }
-    let mut tabs = vec![json!({ "value": "icon", "label": "Icon", "preview": { "kind": "channels", "id": c.id } })];
+    let mut tabs = vec![json!({ "value": "icon", "label": tr("Icon"), "preview": { "kind": "channels", "id": c.id } })];
     if has_poster(c) {
         sections.extend(poster(l, c.takes_icon));
         let jump: Vec<&Value> = sections.iter().filter(|s| s["rule"] == true).map(|s| &s["title"]).collect();
         let jump = json!(jump);
-        tabs.push(json!({ "value": "poster", "label": "Poster", "preview": { "kind": "poster", "id": c.id, "text": "No poster. The channel starts with its name." }, "jump": jump }));
+        tabs.push(json!({ "value": "poster", "label": tr("Poster"), "preview": { "kind": "poster", "id": c.id, "text": tr("No poster. The channel starts with its name.") }, "jump": jump }));
     }
     Ok(event(&value, &c.name, json!({ "tabs": tabs, "sections": own(&value, sections) })))
 }
@@ -224,10 +225,10 @@ fn change_look(l: &mut Look, key: &str, value: &str, on: bool) -> Result<(), &'s
             return Ok(l.poster = Some(cp::with_fill(&now, value == "gradient")));
         }
         "words" => json!({ "words": if on { Value::Null } else { json!(false) } }),
-        "c1" | "c2" => json!({ key: hex().ok_or("That isn\u{2019}t a colour.")? }),
+        "c1" | "c2" => json!({ key: hex().ok_or(tr("That isn\u{2019}t a colour."))? }),
         "angle" | "shade" => json!({ key: number()? }),
         "pattern" => json!({ "pattern": Some(value).filter(|v| *v != NO_PATTERN) }),
-        _ => return Err("That setting isn\u{2019}t known."),
+        _ => return Err(tr("That setting isn\u{2019}t known.")),
     };
     // Read back, so only what a poster can hold goes out.
     l.poster = cp::parse(Some(&cp::patched(l.poster.as_ref(), patch))).as_ref().map(cp::to_value);
@@ -240,7 +241,7 @@ fn save_look(l: &Look) -> Command {
 
 // A picture or video that's on the server now.
 pub fn with_media(st: &ServerState, d: &mut Drafts, id: &str, file: &str, video: bool) -> Result<Answer, &'static str> {
-    let l = d.look.as_mut().filter(|l| l.channel == id).ok_or(GONE)?;
+    let l = d.look.as_mut().filter(|l| l.channel == id).ok_or(tr(GONE))?;
     (l.poster, l.picture) = (Some(cp::with_media(l.poster.as_ref(), file, video, &[])), false);
     Ok(Answer { page: look_page(st, l)?, send: Some(save_look(l)) })
 }
@@ -252,11 +253,11 @@ fn tags_page(c: &ChannelRow) -> Value {
         .iter()
         .map(|t| json!({ "kind": "link", "label": t.name, "emoji": t.emoji, "dot": t.color, "command": { "type": "sheet", "value": format!("tag:{}:{}", c.id, t.id) } }))
         .collect();
-    let mut about = section("", vec![note("People pick from these when they post a topic.")]);
+    let mut about = section("", vec![note(tr("People pick from these when they post a topic."))]);
     about["bare"] = json!(true);
     let sections: Vec<Value> = (!rows.is_empty()).then(|| section("", rows)).into_iter().chain([about]).collect();
-    let top = act("New tag", false, json!({ "type": "sheet", "value": format!("tag:{}:", c.id) }), None);
-    event(&value, "Tags", json!({ "top": top, "sections": sections }))
+    let top = act(tr("New tag"), false, json!({ "type": "sheet", "value": format!("tag:{}:", c.id) }), None);
+    event(&value, tr("Tags"), json!({ "top": top, "sections": sections }))
 }
 
 fn tag_page(d: &TagDraft) -> Value {
@@ -264,17 +265,17 @@ fn tag_page(d: &TagDraft) -> Value {
     let picked = d.tag.emoji.as_deref().unwrap_or_default();
     // One chosen from the picker takes the first place, so it shows as chosen.
     let shown: Vec<&str> = Some(picked).filter(|p| !p.is_empty() && !TAG_EMOJI.contains(p)).into_iter().chain(TAG_EMOJI).take(5).collect();
-    let mut emoji = tiles("emoji", "Emoji", picked, 6, shown.iter().map(|e| json!({ "value": e, "label": e, "emoji": e })).collect());
+    let mut emoji = tiles("emoji", tr("Emoji"), picked, 6, shown.iter().map(|e| json!({ "value": e, "label": e, "emoji": e })).collect());
     emoji["more"] = json!("emoji");
-    let parts = vec![live(typed("text", "name", "Name", &d.tag.name, "Name the tag"), ft::MAX_NAME), emoji, colour("colour", "Colour", d.tag.color.as_deref(), Some("No colour"))];
+    let parts = vec![live(typed("text", "name", tr("Name"), &d.tag.name, tr("Name the tag")), ft::MAX_NAME), emoji, colour("colour", tr("Colour"), d.tag.color.as_deref(), Some(tr("No colour")))];
     let edit = |key: &str| json!({ "type": "edit", "page": value, "key": key });
-    let mut foot = vec![act(if d.id.is_some() { "Save" } else { "Add tag" }, false, edit("save"), None)];
+    let mut foot = vec![act(if d.id.is_some() { tr("Save") } else { tr("Add tag") }, false, edit("save"), None)];
     if d.id.is_some() {
-        foot.push(act("Delete tag", true, edit("delete"), Some((format!("Delete {}?", d.tag.name), "Topics that have it lose it.".into(), "Delete"))));
+        foot.push(act(tr("Delete tag"), true, edit("delete"), Some((format!("Delete {}?", d.tag.name), tr("Topics that have it lose it.").into(), tr("Delete")))));
     }
     let mut body = section("", parts);
     body["bare"] = json!(true);
-    event(&value, if d.id.is_some() { "Edit tag" } else { "New tag" }, json!({ "sections": own(&value, vec![body]), "foot": foot }))
+    event(&value, if d.id.is_some() { tr("Edit tag") } else { tr("New tag") }, json!({ "sections": own(&value, vec![body]), "foot": foot }))
 }
 
 fn change_tag(c: &ChannelRow, d: &mut TagDraft, key: &str, value: &str) -> Result<Option<Vec<Tag>>, &'static str> {
@@ -282,14 +283,14 @@ fn change_tag(c: &ChannelRow, d: &mut TagDraft, key: &str, value: &str) -> Resul
     match key {
         "name" => d.tag.name = value.chars().take(ft::MAX_NAME).collect(),
         // Drawn as plain text beside the tag's name, where a server's own emoji is only its name.
-        "emoji" if value.starts_with(':') => return Err("Pick one that isn\u{2019}t this server\u{2019}s own."),
+        "emoji" if value.starts_with(':') => return Err(tr("Pick one that isn\u{2019}t this server\u{2019}s own.")),
         // Tapping the chosen one again takes it off.
         "emoji" => d.tag.emoji = text(value).filter(|v| Some(v) != d.tag.emoji.as_ref()),
         "colour" => d.tag.color = text(value),
         "delete" => return Ok(Some(c.forum_tags.iter().filter(|t| Some(&t.id) != d.id.as_ref()).cloned().collect())),
         "save" => {
             let others: Vec<Tag> = c.forum_tags.iter().filter(|t| Some(&t.id) != d.id.as_ref()).cloned().collect();
-            let ft::Added::Tag(made) = ft::add(&others, &d.tag.name) else { return Err("Give the tag a name of its own.") };
+            let ft::Added::Tag(made) = ft::add(&others, &d.tag.name) else { return Err(tr("Give the tag a name of its own.")) };
             let tag = Tag { id: d.id.clone().unwrap_or(made.id), name: made.name, ..d.tag.clone() };
             let mut tags = c.forum_tags.clone();
             match tags.iter_mut().find(|t| Some(&t.id) == d.id.as_ref()) {
@@ -298,7 +299,7 @@ fn change_tag(c: &ChannelRow, d: &mut TagDraft, key: &str, value: &str) -> Resul
             }
             return Ok(Some(tags));
         }
-        _ => return Err("That setting isn\u{2019}t known."),
+        _ => return Err(tr("That setting isn\u{2019}t known.")),
     }
     Ok(None)
 }
@@ -309,11 +310,11 @@ pub fn holds(value: &str) -> bool {
 
 pub fn open(st: &ServerState, d: &mut Drafts, value: &str) -> Result<Value, &'static str> {
     if !crate::sidebar::can_manage(st) {
-        return Err(NOT_YOURS);
+        return Err(tr(NOT_YOURS));
     }
     let (page, id) = value.split_once(':').unwrap_or_default();
     if page == "tag" {
-        let (id, tag) = id.rsplit_once(':').ok_or(GONE)?;
+        let (id, tag) = id.rsplit_once(':').ok_or(tr(GONE))?;
         let old = channel(st, id)?.forum_tags.iter().find(|t| t.id == tag);
         let blank = Tag { id: String::new(), name: String::new(), emoji: None, color: None };
         let draft = TagDraft { channel: id.into(), id: old.map(|t| t.id.clone()), tag: old.cloned().unwrap_or(blank) };
@@ -325,12 +326,12 @@ pub fn open(st: &ServerState, d: &mut Drafts, value: &str) -> Result<Value, &'st
 
 pub fn edit(st: &ServerState, d: &mut Drafts, command: &Value) -> Result<Answer, &'static str> {
     if !crate::sidebar::can_manage(st) {
-        return Err(NOT_YOURS);
+        return Err(tr(NOT_YOURS));
     }
     let text = |key: &str| command[key].as_str().unwrap_or_default();
     let (page, key) = (text("page"), text("key"));
     if page.starts_with("tag:") {
-        let draft = d.tag.as_mut().ok_or(GONE)?;
+        let draft = d.tag.as_mut().ok_or(tr(GONE))?;
         let c = channel(st, &draft.channel)?;
         let Some(tags) = change_tag(c, draft, key, text("value"))? else { return Ok(tag_page(draft).into()) };
         let c = ChannelRow { forum_tags: tags, ..c.clone() };
@@ -338,7 +339,7 @@ pub fn edit(st: &ServerState, d: &mut Drafts, command: &Value) -> Result<Answer,
         list["done"] = json!(page);
         return Ok(Answer { page: list, send: Some(crate::channels::saved(&c)) });
     }
-    let l = d.look.as_mut().filter(|l| page.strip_prefix("look:") == Some(&l.channel)).ok_or(GONE)?;
+    let l = d.look.as_mut().filter(|l| page.strip_prefix("look:") == Some(&l.channel)).ok_or(tr(GONE))?;
     let was = (l.poster.clone(), l.colour.clone(), l.icon);
     change_look(l, key, text("value"), text("on") == "true")?;
     let send = (was != (l.poster.clone(), l.colour.clone(), l.icon)).then(|| save_look(l));
@@ -354,9 +355,9 @@ pub(super) fn run(link: &crate::Link, events: &crate::Events, command: &Value) -
     }
     if command["key"] == "media" {
         if !crate::sidebar::can_manage(&st) {
-            return Some(refused(NOT_YOURS));
+            return Some(refused(tr(NOT_YOURS)));
         }
-        let Some((base, token)) = link.upload.lock().expect("upload").clone() else { return Some(refused("Wait until you\u{2019}re connected.")) };
+        let Some((base, token)) = link.upload.lock().expect("upload").clone() else { return Some(refused(tr("Wait until you\u{2019}re connected."))) };
         let (state, commands, events, command) = (link.state.clone(), link.commands.clone(), events.clone(), command.clone());
         std::thread::spawn(move || {
             let sent = crate::attach::one(&base, &token, &command);

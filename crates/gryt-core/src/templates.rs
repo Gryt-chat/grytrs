@@ -1,3 +1,4 @@
+use crate::lang::{Msg, msg, tr};
 use serde::Deserialize;
 
 use crate::scope::Rule;
@@ -42,8 +43,8 @@ pub fn reconcile(selected: Option<&str>, templates: &[Template]) -> Reconcile {
 
 pub fn usage_line(channel_count: i64) -> String {
     match channel_count {
-        0 => "Not used by any channel yet".to_string(),
-        1 => "Used by 1 channel".to_string(),
+        0 => tr("Not used by any channel yet").to_string(),
+        1 => tr("Used by 1 channel").to_string(),
         n => format!("Used by {n} channels"),
     }
 }
@@ -60,10 +61,10 @@ pub fn save_warning(is_new: bool, channel_count: i64) -> Option<String> {
 
 pub fn save_refusal(connected: bool, token: &str, name: &str) -> Option<&'static str> {
     if !connected || token.is_empty() {
-        return Some(crate::moderation::NOT_CONNECTED);
+        return Some(tr(crate::moderation::NOT_CONNECTED));
     }
     if name.trim().is_empty() {
-        return Some(NAME_FIRST);
+        return Some(tr(NAME_FIRST));
     }
     None
 }
@@ -82,23 +83,23 @@ pub const REFRESH_AFTER_MS: u64 = 400;
 
 pub fn button_label(saving: bool, is_new: bool) -> &'static str {
     match (saving, is_new) {
-        (true, _) => SAVING,
-        (false, true) => CREATE,
-        (false, false) => SAVE,
+        (true, _) => tr(SAVING),
+        (false, true) => tr(CREATE),
+        (false, false) => tr(SAVE),
     }
 }
 
-pub const TITLE: &str = "Permission templates";
-pub const INTRO: &str =
-    "A named set of channel permissions. Change it here and every channel using it changes with it.";
-pub const NONE_YET: &str = "No templates yet. Channels can still have their own permissions \u{2014} a template is for when several of them should match.";
-pub const NAME: &str = "Name";
-pub const NAME_PLACEHOLDER: &str = "Owners only";
-pub const NAME_FIRST: &str = "Give the template a name first.";
-pub const SAVING: &str = "Saving\u{2026}";
-pub const CREATE: &str = "Create template";
-pub const SAVE: &str = "Save template";
-pub const CANCEL: &str = "Cancel";
+pub const TITLE: Msg = msg("Permission templates");
+pub const INTRO: Msg =
+    msg("A named set of channel permissions. Change it here and every channel using it changes with it.");
+pub const NONE_YET: Msg = msg("No templates yet. Channels can still have their own permissions \u{2014} a template is for when several of them should match.");
+pub const NAME: Msg = msg("Name");
+pub const NAME_PLACEHOLDER: Msg = msg("Owners only");
+pub const NAME_FIRST: Msg = msg("Give the template a name first.");
+pub const SAVING: Msg = msg("Saving\u{2026}");
+pub const CREATE: Msg = msg("Create template");
+pub const SAVE: Msg = msg("Save template");
+pub const CANCEL: Msg = msg("Cancel");
 
 #[cfg(test)]
 mod tests {
@@ -176,9 +177,9 @@ mod tests {
 
     #[test]
     fn a_missing_token_reads_as_not_connected() {
-        assert_eq!(save_refusal(false, "t", "n"), Some(crate::moderation::NOT_CONNECTED));
-        assert_eq!(save_refusal(true, "", "n"), Some(crate::moderation::NOT_CONNECTED));
-        assert_eq!(save_refusal(true, "t", "  "), Some(NAME_FIRST));
+        assert_eq!(save_refusal(false, "t", "n"), Some(tr(crate::moderation::NOT_CONNECTED)));
+        assert_eq!(save_refusal(true, "", "n"), Some(tr(crate::moderation::NOT_CONNECTED)));
+        assert_eq!(save_refusal(true, "t", "  "), Some(tr(NAME_FIRST)));
         assert_eq!(save_refusal(true, "t", "n"), None);
     }
 
@@ -201,8 +202,8 @@ mod tests {
 
     #[test]
     fn the_button_says_what_it_will_do() {
-        assert_eq!(button_label(true, true), SAVING);
-        assert_eq!(button_label(false, true), CREATE);
-        assert_eq!(button_label(false, false), SAVE);
+        assert_eq!(button_label(true, true), tr(SAVING));
+        assert_eq!(button_label(false, true), tr(CREATE));
+        assert_eq!(button_label(false, false), tr(SAVE));
     }
 }

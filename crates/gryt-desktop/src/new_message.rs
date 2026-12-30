@@ -1,3 +1,4 @@
+use gryt_core::lang::tr;
 use std::collections::BTreeSet;
 
 use gpui::{div, img, prelude::*, px, AnyElement, Context, Entity, MouseButton};
@@ -138,7 +139,7 @@ fn header(mode: Mode, cx: &mut Context<Client>) -> AnyElement {
         )
         .child(
             crate::ui::icon_button("new-message-close", crate::ui::Tone::Ghost, crate::ui::Size::Small)
-                .aria_label("Close")
+                .aria_label(tr("Close"))
                 .child(icons::icon(icons::X_BOLD, 14.0, t::MUTED))
                 .on_release(
                     cx.listener(|this, _, _, cx| {
@@ -166,8 +167,8 @@ fn tabs(mode: Mode, waiting: bool, cx: &mut Context<Client>) -> AnyElement {
     };
     crate::ui::tab_list()
         .w_full()
-        .child(tab("nm-tab-message", "Message", Mode::Message, cx))
-        .child(tab("nm-tab-group", "Group", Mode::Group, cx))
+        .child(tab("nm-tab-message", tr("Message"), Mode::Message, cx))
+        .child(tab("nm-tab-group", tr("Group"), Mode::Group, cx))
         .into_any_element()
 }
 
@@ -474,18 +475,18 @@ fn footer(view: &Shared, waiting: bool, cx: &mut Context<Client>) -> AnyElement 
                 .items_center()
                 .gap_1()
                 .text_size(px(t::TEXT_SM))
-                .child(nm::NAME_AND_PICTURE)
+                .child(tr(nm::NAME_AND_PICTURE))
                 .child(
                     div()
                         .text_color(rgb(t::MUTED))
-                        .child(format!("\u{b7} {}", nm::OPTIONAL)),
+                        .child(format!("\u{b7} {}", tr(nm::OPTIONAL))),
                 ),
         )
         .child(
             ui::button("nm-create", ui::Tone::Primary, ui::Size::Medium)
                 .flex_none()
                 .when(!ready, ui::off)
-                .child(if waiting { nm::CREATING_LABEL } else { nm::CREATE_LABEL })
+                .child(if waiting { tr(nm::CREATING_LABEL) } else { tr(nm::CREATE_LABEL) })
                 .when(ready, |d| {
                     d.on_release(
                         cx.listener(|this, _, _, cx| {

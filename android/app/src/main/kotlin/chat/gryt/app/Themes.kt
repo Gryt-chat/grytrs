@@ -51,6 +51,9 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import chat.gryt.core.msg
+import chat.gryt.core.tr
+import chat.gryt.core.trf
 
 @Composable
 fun ThemeScreen(shell: Shell) {
@@ -65,11 +68,11 @@ fun ThemeScreen(shell: Shell) {
     }
     val context = LocalContext.current
     Column(Modifier.fillMaxSize().background(c.bg)) {
-        YouHeader("Theme") { shell.youPage = null }
-        val groups = shell.themePresets + listOfNotNull(shell.yourThemes.takeIf { it.isNotEmpty() }?.let { ThemeCollection(YOURS, "Imported from a link.", it) })
+        YouHeader(tr("Theme")) { shell.youPage = null }
+        val groups = shell.themePresets + listOfNotNull(shell.yourThemes.takeIf { it.isNotEmpty() }?.let { ThemeCollection(YOURS, tr("Imported from a link."), it) })
         val apart = Modifier.padding(top = space(4))
         LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(space(4))) {
-            item { Txt("Every palette Gryt ships, plus anything imported from a link. Pick one to use it right away.", c.muted, 15.sp, lineHeight = 21.sp) }
+            item { Txt(tr("Every palette Gryt ships, plus anything imported from a link. Pick one to use it right away."), c.muted, 15.sp, lineHeight = 21.sp) }
             painted.forEach { group ->
                 val shown = group.title in open
                 item { Box(apart) { CollectionLabel(group.title, group.note.orEmpty(), group.themes.map { it.look().tokens["accent"] }, shown) { open = if (shown) open - group.title else open + group.title } } }
@@ -89,20 +92,20 @@ fun ThemeScreen(shell: Shell) {
                         ThemeRow(
                             entry, entry.id == active,
                             copy = entry.link?.takeIf { yours }?.let { link -> { shell.copyThemeLink(link) } },
-                            delete = if (yours) { -> shell.sheet = Sheet("Delete ${entry.name}?", "It's only on this phone. Import it again from the link it came from, if you kept it.", listOf(SheetOption("Delete", destructive = true) { shell.deleteTheme(entry.id) })) } else null,
+                            delete = if (yours) { -> shell.sheet = Sheet(trf("Delete {name}?", "name" to entry.name), tr("It's only on this phone. Import it again from the link it came from, if you kept it."), listOf(SheetOption(tr("Delete"), destructive = true) { shell.deleteTheme(entry.id) })) } else null,
                         ) { shell.pickTheme(entry.id) }
                     }
                 }
             }
             item { Row(apart, horizontalArrangement = Arrangement.spacedBy(space(3)), verticalAlignment = Alignment.CenterVertically) {
-                GrytButton("Import a theme", size = ButtonSize.Small, icon = { IconView(Icon.UploadSimpleFill, 15.dp, c.onAccent) }) { shell.importingTheme = true }
+                GrytButton(tr("Import a theme"), size = ButtonSize.Small, icon = { IconView(Icon.UploadSimpleFill, 15.dp, c.onAccent) }) { shell.importingTheme = true }
                 BasicText(
-                    "Make one",
+                    tr("Make one"),
                     Modifier.clickable(role = Role.Button) { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(GENERATOR))) },
                     style = TextStyle(color = c.accent, fontSize = 13.sp, fontWeight = FontWeight.W600, fontFamily = Atkinson, textDecoration = TextDecoration.Underline),
                 )
             } }
-            item { GrytButton("Edit colours", Tone.Neutral, apart, ButtonSize.Small, icon = { IconView(Icon.PaletteFill, 15.dp, c.text) }) { shell.youPage = YouPage.ThemeEditor } }
+            item { GrytButton(tr("Edit colours"), Tone.Neutral, apart, ButtonSize.Small, icon = { IconView(Icon.PaletteFill, 15.dp, c.text) }) { shell.youPage = YouPage.ThemeEditor } }
             item { Spacer(apart.height(Bar.space())) }
         }
     }
@@ -112,7 +115,7 @@ fun ThemeScreen(shell: Shell) {
 private fun CollectionLabel(name: String, note: String, accents: List<Color?>, open: Boolean, onClick: () -> Unit) {
     val c = colors
     Row(
-        Modifier.fillMaxWidth().semantics(mergeDescendants = true) { stateDescription = if (open) "Open" else "Closed" }
+        Modifier.fillMaxWidth().semantics(mergeDescendants = true) { stateDescription = if (open) tr("Open") else tr("Closed") }
             .clickable(role = Role.Button, onClick = onClick).padding(vertical = 10.dp),
         horizontalArrangement = Arrangement.spacedBy(space(2)),
         verticalAlignment = Alignment.CenterVertically,
@@ -139,8 +142,8 @@ private fun ThemeRow(entry: ThemeEntry, active: Boolean, copy: (() -> Unit)? = n
         verticalAlignment = Alignment.CenterVertically,
     ) {
         PickRow(entry, active, Modifier.weight(1f), onClick)
-        copy?.let { RowAction(Icon.LinkFill, "Copy a link to ${entry.name}", it) }
-        delete?.let { RowAction(Icon.TrashSimpleFill, "Delete ${entry.name}", it) }
+        copy?.let { RowAction(Icon.LinkFill, trf("Copy a link to {name}", "name" to entry.name), it) }
+        delete?.let { RowAction(Icon.TrashSimpleFill, trf("Delete {name}", "name" to entry.name), it) }
     }
 }
 
@@ -174,7 +177,7 @@ private fun Dot(color: Color?, size: Int) {
     Box(Modifier.size(size.dp).clip(CircleShape).background(color ?: Color.Gray).border(1.dp, colors.border, CircleShape))
 }
 
-private const val YOURS = "Yours"
+private val YOURS = msg("Yours")
 private const val ART = "art:"
 private const val GENERATOR = "https://ui.gryt.chat/theme/generator"
 
@@ -188,23 +191,23 @@ fun ThemeImportSheet(shell: Shell) {
     DisposableEffect(Unit) { onDispose { shell.themeReading = null } }
     BottomSheet({ shell.importingTheme = false }) {
         Column(Modifier.padding(SheetPadding), verticalArrangement = Arrangement.spacedBy(space(3.5f))) {
-            Txt("Import a theme", c.text, 21.sp, weight = FontWeight.W700)
-            Txt("Paste a link from the theme generator, or the JSON it exports.", c.muted, 14.sp)
-            ImportField(input, "https://ui.gryt.chat/theme/generator?accent=…", "Theme link or JSON", multiline = true) {
+            Txt(tr("Import a theme"), c.text, 21.sp, weight = FontWeight.W700)
+            Txt(tr("Paste a link from the theme generator, or the JSON it exports."), c.muted, 14.sp)
+            ImportField(input, "https://ui.gryt.chat/theme/generator?accent=…", tr("Theme link or JSON"), multiline = true) {
                 input = it
                 shell.themeReading = null
             }
-            GrytButton("Read it", Tone.Neutral, size = ButtonSize.Small) { shell.readTheme(input) }
+            GrytButton(tr("Read it"), Tone.Neutral, size = ButtonSize.Small) { shell.readTheme(input) }
             reading?.error?.let { Txt(it, c.dangerText, 13.sp) }
             if (reading != null && reading.error == null) {
                 Row(Modifier.fillMaxWidth().height(28.dp).clip(RoundedCornerShape(Radius.md)), horizontalArrangement = Arrangement.spacedBy(space(1))) {
                     reading.swatches.forEach { Box(Modifier.weight(1f).fillMaxHeight().background(it ?: Color.Gray)) }
                 }
-                Txt("Name", c.muted, 13.sp, weight = FontWeight.W600)
-                ImportField(name, "Imported theme", "Name") { name = it }
-                GrytButton("Save and use it", modifier = Modifier.fillMaxWidth()) { shell.saveTheme(input, name) }
+                Txt(tr("Name"), c.muted, 13.sp, weight = FontWeight.W600)
+                ImportField(name, tr("Imported theme"), tr("Name")) { name = it }
+                GrytButton(tr("Save and use it"), modifier = Modifier.fillMaxWidth()) { shell.saveTheme(input, name) }
             }
-            GrytButton("Cancel", Tone.Ghost, size = ButtonSize.Small) { shell.importingTheme = false }
+            GrytButton(tr("Cancel"), Tone.Ghost, size = ButtonSize.Small) { shell.importingTheme = false }
         }
     }
 }

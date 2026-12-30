@@ -1,3 +1,4 @@
+use gryt_core::lang::tr;
 use gryt_core::{invites::Definition, role_order, scope::Rule, session::Command, templates};
 use gryt_session::state::ServerState;
 use serde_json::{json, Value};
@@ -47,7 +48,7 @@ fn save_template(st: &ServerState, data: &Value) -> Option<Command> {
 
 pub fn handle(tx: &UnboundedSender<Command>, state: &Mutex<ServerState>, data: &Value) -> Option<Value> {
     let mut st = state.lock().expect("state");
-    let error = || Some(json!({"type":"definition_error","message":"Unable to apply this edit. Refresh and check the name, permissions and role rank."}));
+    let error = || Some(json!({"type":"definition_error","message":tr("Unable to apply this edit. Refresh and check the name, permissions and role rank.")}));
     if !allowed(&st) { return error(); }
     let command = match data["type"].as_str()? {
         "definitions" => {

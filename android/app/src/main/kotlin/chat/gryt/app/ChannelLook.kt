@@ -50,6 +50,7 @@ import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import chat.gryt.core.tr
 import org.json.JSONObject
 import kotlin.math.roundToInt
 
@@ -139,8 +140,8 @@ fun AgreeFirstLine(shell: Shell, connection: ServerConnection, gate: Pair<String
     verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(space(3)),
 ) {
     IconView(Icon.ListChecksFill, 20.dp, colors.accentText)
-    Txt("Agree to the rules to write here.", colors.text, 15.sp, Modifier.weight(1f), weight = FontWeight.W600)
-    GrytButton("Read the rules", size = ButtonSize.Small) {
+    Txt(tr("Agree to the rules to write here."), colors.text, 15.sp, Modifier.weight(1f), weight = FontWeight.W600)
+    GrytButton(tr("Read the rules"), size = ButtonSize.Small) {
         connection.readmePage = gate.second
         shell.channelId = gate.first
     }
@@ -148,7 +149,7 @@ fun AgreeFirstLine(shell: Shell, connection: ServerConnection, gate: Pair<String
 
 @Composable
 fun ReadOnlyLine(beside: Boolean) = Txt(
-    "You can read here, but not post.", colors.muted, 15.sp,
+    tr("You can read here, but not post."), colors.muted, 15.sp,
     Modifier.fillMaxWidth().background(colors.bg).padding(WindowInsets.navigationBars.asPaddingValues()).padding(space(3)).padding(bottom = if (beside) Bar.space() else 0.dp).wrapContentWidth(), align = TextAlign.Center,
 )
 
@@ -224,7 +225,7 @@ fun Modifier.posterPlate(on: Boolean): Modifier =
 fun BotTag() {
     val c = colors
     val shape = RoundedCornerShape(4.dp)
-    Txt("BOT", c.text, 9.5.sp, Modifier.background(c.text.copy(alpha = 0.16f), shape).border(1.dp, c.text.copy(alpha = 0.32f), shape).padding(horizontal = 4.dp, vertical = 1.5.dp), weight = FontWeight.W700)
+    Txt(tr("BOT"), c.text, 9.5.sp, Modifier.background(c.text.copy(alpha = 0.16f), shape).border(1.dp, c.text.copy(alpha = 0.32f), shape).padding(horizontal = 4.dp, vertical = 1.5.dp), weight = FontWeight.W700)
 }
 
 // The cards a webhook or bot sends with its message.
@@ -243,7 +244,7 @@ private fun WebhookCardView(shell: Shell, connection: ServerConnection, message:
     val dot = @Composable { Box(Modifier.size(8.dp).clip(CircleShape).background(card.color?.let(::parseHex) ?: c.border)) }
     Column(
         Modifier.fillMaxWidth().clip(shape).background(c.surface).border(1.dp, c.border, shape)
-            .then(card.url?.let { Modifier.clickable(role = Role.Button, onClickLabel = "Open the link") { open(it) } } ?: Modifier).padding(space(3)),
+            .then(card.url?.let { Modifier.clickable(role = Role.Button, onClickLabel = tr("Open the link")) { open(it) } } ?: Modifier).padding(space(3)),
         verticalArrangement = Arrangement.spacedBy(space(2)),
     ) {
         if (card.author != null || card.title != null || card.thumbnail != null) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(space(3))) {

@@ -64,7 +64,7 @@ pub fn menu(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
 
     let mut items: Vec<AnyElement> = vec![group_label(&open.title)];
     let pin = open.pin.clone();
-    items.push(item_in("dm-menu-pin", None, if pinned { "Unpin" } else { "Pin to the top" }.into(), t::TEXT, true, close, move |_, _, _| change_pins(|p| p.set(&pin, !pinned)), cx));
+    items.push(item_in("dm-menu-pin", None, if pinned { tr("Unpin") } else { tr("Pin to the top") }.into(), t::TEXT, true, close, move |_, _, _| change_pins(|p| p.set(&pin, !pinned)), cx));
     let (host, id) = (open.host.clone(), open.conversation_id.clone());
     items.push(item_in("dm-menu-read", None, if waiting { tr("Mark as read") } else { tr("Mark as unread") }.into(), t::TEXT, true, close, move |this, _, _| {
         set_unread(&host, &id, !waiting);
@@ -75,8 +75,8 @@ pub fn menu(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
     items.push(level_menu(view, open.host.clone(), np::Scope::Channel(open.conversation_id.clone()), None, cx));
     items.push(rule());
     let id = open.conversation_id.clone();
-    items.push(item_in("dm-menu-hide", None, "Hide this conversation".into(), t::TEXT, true, close, move |this, _, _| this.hide_dm(&id), cx));
-    items.push(div().px_3().pb_1().text_size(px(t::TEXT_XS)).text_color(rgb(t::MUTED)).child("Only on this device. Comes back when either of you writes.").into_any_element());
+    items.push(item_in("dm-menu-hide", None, tr("Hide this conversation").into(), t::TEXT, true, close, move |this, _, _| this.hide_dm(&id), cx));
+    items.push(div().px_3().pb_1().text_size(px(t::TEXT_XS)).text_color(rgb(t::MUTED)).child(tr("Only on this device. Comes back when either of you writes.")).into_any_element());
 
     crate::confirm_dialog::escape_closes(cx, |c, _, _| c.close_dm_menu());
     let dismiss = |this: &mut Client, _: &gpui::MouseDownEvent, _: &mut gpui::Window, cx: &mut Context<Client>| {

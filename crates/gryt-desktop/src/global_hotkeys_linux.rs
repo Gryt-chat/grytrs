@@ -1,3 +1,4 @@
+use gryt_core::lang::tr;
 use std::sync::atomic::Ordering;
 use std::sync::mpsc::{channel, Sender};
 use std::sync::{Mutex, OnceLock};
@@ -14,8 +15,8 @@ static MISSING: Mutex<bool> = Mutex::new(false);
 
 fn description(i: usize) -> &'static str {
     match i {
-        3 => gryt_core::push_to_talk::ROW_TITLE,
-        4 => gryt_core::push_to_talk::MUTE_ROW_TITLE,
+        3 => tr(gryt_core::push_to_talk::ROW_TITLE),
+        4 => tr(gryt_core::push_to_talk::MUTE_ROW_TITLE),
         _ => gryt_core::hotkeys::ACTIONS[i].1,
     }
 }

@@ -84,6 +84,8 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupProperties
+import chat.gryt.core.tr
+import chat.gryt.core.trf
 import java.io.File
 import kotlin.math.min
 import kotlin.math.roundToInt
@@ -107,7 +109,7 @@ fun Attachments(shell: Shell, files: List<MessageFile>, report: (() -> Unit)? = 
             "video" -> Clip(shell, file)
             "image_deleted", "deleted" -> DeletedFile(file)
             "checking" -> Checking(file)
-            "refused" -> FileCard(file, "Couldn't be used")
+            "refused" -> FileCard(file, tr("Couldn't be used"))
             else -> FileCard(file)
         }
     }
@@ -128,15 +130,15 @@ private fun Clip(shell: Shell, file: MessageFile) {
     var link by remember(file.id) { mutableStateOf<String?>(null) }
     var full by remember { mutableStateOf(false) }
     var failed by remember(file.id) { mutableStateOf(false) }
-    if (failed) return FileCard(file, "This phone can’t play it")
+    if (failed) return FileCard(file, tr("This phone can’t play it"))
     Box(Modifier.size(w, h).clip(RoundedCornerShape(Radius.md)).background(Color.Black)) {
         val playing = link
         if (playing == null) {
             file.url?.takeIf { it != file.full }?.let { shell.image(it, PICTURE) }?.let { Image(it, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop) }
             Box(
-                Modifier.fillMaxSize().semantics { contentDescription = "Play ${file.name}" }.clickable(role = Role.Button) {
+                Modifier.fillMaxSize().semantics { contentDescription = trf("Play {name}", "name" to file.name) }.clickable(role = Role.Button) {
                     val url = file.full
-                    if (url == null) shell.show("Still getting it") else shell.freshLink(url) { link = it ?: url }
+                    if (url == null) shell.show(tr("Still getting it")) else shell.freshLink(url) { link = it ?: url }
                 },
                 contentAlignment = Alignment.Center,
             ) {
@@ -146,7 +148,7 @@ private fun Clip(shell: Shell, file: MessageFile) {
             Video(playing, file.name, Modifier.fillMaxSize()) { failed = true }
             Box(
                 Modifier.align(Alignment.TopEnd).padding(6.dp).size(36.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.4f))
-                    .clickable(role = Role.Button) { full = true }.semantics { contentDescription = "Full screen" },
+                    .clickable(role = Role.Button) { full = true }.semantics { contentDescription = tr("Full screen") },
                 contentAlignment = Alignment.Center,
             ) { IconView(Icon.CornersOutFill, 18.dp, Color.White) }
         }
@@ -157,7 +159,7 @@ private fun Clip(shell: Shell, file: MessageFile) {
             Video(playing, file.name, Modifier.fillMaxSize()) { full = false }
             Box(
                 Modifier.align(Alignment.TopEnd).padding(space(4)).size(44.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.15f))
-                    .clickable(role = Role.Button) { full = false }.semantics { contentDescription = "Close" },
+                    .clickable(role = Role.Button) { full = false }.semantics { contentDescription = tr("Close") },
                 contentAlignment = Alignment.Center,
             ) { IconView(Icon.XBold, 20.dp, Color.White) }
         }
@@ -224,12 +226,12 @@ private fun Checking(file: MessageFile) {
     val c = colors
     Row(
         Modifier.heightIn(min = 56.dp).clip(RoundedCornerShape(Radius.md)).background(c.surfaceRaised).padding(space(2))
-            .semantics(mergeDescendants = true) { contentDescription = "${file.name}, still being checked" },
+            .semantics(mergeDescendants = true) { contentDescription = trf("{name}, still being checked", "name" to file.name) },
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(space(2)),
     ) {
         Spinner(c.muted, 18.dp)
-        Txt("Checking…", c.muted, 13.sp)
+        Txt(tr("Checking…"), c.muted, 13.sp)
     }
 }
 
@@ -262,13 +264,13 @@ private fun DeletedFile(file: MessageFile) {
         verticalArrangement = Arrangement.spacedBy(space(1), Alignment.CenterVertically),
     ) {
         IconView(Icon.ImageFill, 20.dp, c.muted)
-        Txt("Image deleted", c.muted, 12.sp)
+        Txt(tr("Image deleted"), c.muted, 12.sp)
     }
     else Row(box.padding(space(2)), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(space(2))) {
         IconView(Icon.FileFill, 18.dp, c.muted)
         val struck = buildAnnotatedString {
             withStyle(SpanStyle(textDecoration = TextDecoration.LineThrough)) { append(file.name) }
-            append(" · Deleted")
+            append(tr(" · Deleted"))
         }
         Txt(struck, c.muted, 13.sp, oneLine = true)
     }
@@ -291,23 +293,23 @@ private fun Lightbox(shell: Shell, files: List<MessageFile>, start: Int, report:
                 }
             }
             Row(Modifier.fillMaxWidth().padding(space(4)), verticalAlignment = Alignment.CenterVertically) {
-                Chrome(Icon.XBold, "Close", onClose)
+                Chrome(Icon.XBold, tr("Close"), onClose)
                 Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
                     if (files.size > 1) Txt("${pager.currentPage + 1} of ${files.size}", Color.White.copy(alpha = 0.6f), 12.sp)
                 }
                 var more by remember { mutableStateOf(false) }
                 Box {
-                    Chrome(Icon.DotsThreeVerticalBold, "More for this picture") { more = true }
+                    Chrome(Icon.DotsThreeVerticalBold, tr("More for this picture")) { more = true }
                     if (more) Popup(Alignment.TopEnd, onDismissRequest = { more = false }, properties = PopupProperties(focusable = true)) {
                         val file = files[pager.currentPage]
                         val item: @Composable (String, Boolean, () -> Unit) -> Unit = { label, danger, run ->
                             Txt(label, if (danger) colors.dangerText else colors.text, 16.sp, Modifier.fillMaxWidth().clickable(role = Role.Button) { more = false; run() }.padding(horizontal = 16.dp, vertical = 13.dp))
                         }
                         Column(Modifier.width(200.dp).clip(RoundedCornerShape(18.dp)).background(colors.surfaceRaised).border(1.dp, colors.border, RoundedCornerShape(18.dp))) {
-                            item("Copy image", false) { shell.copyPicture(context, file) }
-                            item("Save image", false) { shell.savePictures(context, listOf(file)) }
-                            item("Share", false) { shell.withPicture(file) { it?.let { p -> context.sharePicture(p, file.name) } } }
-                            report?.let { item("Report", true) { onClose(); it() } }
+                            item(tr("Copy image"), false) { shell.copyPicture(context, file) }
+                            item(tr("Save image"), false) { shell.savePictures(context, listOf(file)) }
+                            item(tr("Share"), false) { shell.withPicture(file) { it?.let { p -> context.sharePicture(p, file.name) } } }
+                            report?.let { item(tr("Report"), true) { onClose(); it() } }
                         }
                     }
                 }
@@ -380,17 +382,17 @@ fun Shell.withPicture(file: MessageFile, then: suspend (Bitmap?) -> Unit) {
 }
 
 fun Shell.copyPicture(context: Context, file: MessageFile) = withPicture(file) { picture ->
-    if (picture == null) return@withPicture show("Couldn’t copy the image")
+    if (picture == null) return@withPicture show(tr("Couldn’t copy the image"))
     val uri = context.drawnOut(picture, file.name)
-    context.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newUri(context.contentResolver, "Image", uri))
-    show("Image copied")
+    context.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newUri(context.contentResolver, tr("Image"), uri))
+    show(tr("Image copied"))
 }
 
 fun Shell.savePictures(context: Context, files: List<MessageFile>) {
     var (left, saved) = files.size to 0
     for (file in files) withPicture(file) { picture ->
         if (picture != null && runCatching { context.save(picture, file.name) }.getOrDefault(false)) saved++
-        if (--left == 0) show(if (saved == 0) "Couldn’t save the image" else if (saved < files.size) "Saved $saved of ${files.size} images" else if (saved == 1) "Image saved" else "$saved images saved")
+        if (--left == 0) show(if (saved == 0) tr("Couldn’t save the image") else if (saved < files.size) "Saved $saved of ${files.size} images" else if (saved == 1) tr("Image saved") else trf("{saved} images saved", "saved" to saved))
     }
 }
 

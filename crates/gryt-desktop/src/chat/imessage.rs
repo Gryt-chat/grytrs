@@ -1,3 +1,4 @@
+use gryt_core::lang::tr;
 use gpui::{div, prelude::*, px, AnyElement, Context, MouseButton};
 use crate::ui::Release;
 use gryt_core::protocol::Message;
@@ -443,12 +444,12 @@ pub fn row(
         .children(edited.then(|| {
             caption(("edited", ix))
                 .when_some(m.edited_at_ms(), |d, ms| d.tooltip(crate::ui::tip(format!("Edited {}", crate::locale_stamp(ms)))))
-                .child("Edited")
+                .child(tr("Edited"))
         }))
-        .children(m.pinned_at.is_some().then(|| caption(("pinned", ix)).child(icons::icon(icons::PUSH_PIN_FILL, CAPTION, t::NEUTRAL_9)).child("Pinned")))
+        .children(m.pinned_at.is_some().then(|| caption(("pinned", ix)).child(icons::icon(icons::PUSH_PIN_FILL, CAPTION, t::NEUTRAL_9)).child(tr("Pinned"))))
         .children(replies(m, view, cx))
         .children(m.failed.then(|| super::failed_line(m)))
-        .children(m.waiting.then(|| caption(("waiting", ix)).child(gryt_core::chat_view::WAITING_LINE)))
+        .children(m.waiting.then(|| caption(("waiting", ix)).child(tr(gryt_core::chat_view::WAITING_LINE))))
         .children(reactions.map(|r| div().absolute().top(px(14.0)).left_0().right_0().h(px(0.0)).child(r)))
         .when(marked, |d| d.child(div().absolute().top(px(-4.0)).left(px(-4.0)).right(px(-4.0)).bottom(px(-4.0)).rounded(px(19.0)).border_2().border_color(rgb(t::ACCENT_9))));
 

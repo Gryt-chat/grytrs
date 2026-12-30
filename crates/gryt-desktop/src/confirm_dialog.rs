@@ -1,3 +1,4 @@
+use gryt_core::lang::tr;
 use gpui::{div, prelude::*, px, AnyElement, App, MouseDownEvent, SharedString, Window};
 use crate::ui::Release;
 use crate::theme::rgb;
@@ -63,7 +64,7 @@ impl Confirm {
             confirm_label: confirm_label.into(),
             tone: ui::Tone::Danger,
             disabled: false,
-            cancel_label: "Cancel".into(),
+            cancel_label: tr("Cancel").into(),
             secondary: None,
             width: 512.0,
             on_confirm,
@@ -135,7 +136,7 @@ pub fn notice_layer(cx: &mut gpui::Context<crate::Client>) -> Option<AnyElement>
         *NOTICE.lock().expect("notice") = None;
         cx.notify();
     });
-    let ok = ui::button(("notice", 0usize), ui::Tone::Neutral, ui::Size::Small).child("OK").on_release(close);
+    let ok = ui::button(("notice", 0usize), ui::Tone::Neutral, ui::Size::Small).child(tr("OK")).on_release(close);
     let body = popup(512.0, title)
         .when(!message.is_empty(), |d| d.child(description(div().child(message).into_any_element())))
         .child(div().mt_4().flex().justify_end().gap_3().child(ok));
@@ -163,10 +164,10 @@ pub fn link_layer(cx: &mut gpui::Context<crate::Client>) -> Option<AnyElement> {
         }
         cx.notify();
     });
-    let cancel = ui::button(("open-link", 0usize), ui::Tone::Neutral, ui::Size::Small).child("Cancel").on_release(close);
-    let go = ui::button(("open-link", 1usize), ui::Tone::Primary, ui::Size::Small).child("Open link").on_release(open);
-    let body = popup(512.0, "This link goes somewhere else".into())
-        .child(description(div().child("The text shows one address, but the link opens this one:").into_any_element()))
+    let cancel = ui::button(("open-link", 0usize), ui::Tone::Neutral, ui::Size::Small).child(tr("Cancel")).on_release(close);
+    let go = ui::button(("open-link", 1usize), ui::Tone::Primary, ui::Size::Small).child(tr("Open link")).on_release(open);
+    let body = popup(512.0, tr("This link goes somewhere else").into())
+        .child(description(div().child(tr("The text shows one address, but the link opens this one:")).into_any_element()))
         .child(div().p_3().rounded(px(t::radius_surface())).bg(rgb(t::SURFACE_RAISED)).text_size(px(t::TEXT_SM)).child(url))
         .child(div().mt_4().flex().justify_end().gap_3().child(cancel).child(go));
     Some(backdrop("open-link", body))

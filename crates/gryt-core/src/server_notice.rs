@@ -1,3 +1,5 @@
+use crate::lang::tr;
+use crate::trf;
 use serde_json::Value;
 use std::collections::{HashMap, HashSet};
 
@@ -45,19 +47,19 @@ pub struct Copy {
 pub fn copy(notice: &Notice) -> Copy {
     match notice {
         Notice::OutdatedClient { version } => Copy {
-            title: "This client can't update itself",
-            body: format!(
-                "Gryt {version} on Windows downloads every new release and installs none of them. Installing is the step that fails, so it can't repair itself."
+            title: tr("This client can't update itself"),
+            body: trf!(
+                "Gryt {version} on Windows downloads every new release and installs none of them. Installing is the step that fails, so it can't repair itself.", version
             ),
-            detail: "Download the current installer, close Gryt including the tray icon, and run it. Updates work on their own again afterwards, and your settings and servers are untouched.",
-            action: ("Download the installer", INSTALLER_URL),
-            more: ("Full instructions", INSTRUCTIONS_URL),
+            detail: tr("Download the current installer, close Gryt including the tray icon, and run it. Updates work on their own again afterwards, and your settings and servers are untouched."),
+            action: (tr("Download the installer"), INSTALLER_URL),
+            more: (tr("Full instructions"), INSTRUCTIONS_URL),
         },
     }
 }
 
 pub fn from_line(server_name: &str) -> (&'static str, String, &'static str) {
-    ("From ", server_name.to_string(), ", only to you")
+    (tr("From "), server_name.to_string(), tr(", only to you"))
 }
 
 pub fn server_label(name: &str, host: &str) -> String {

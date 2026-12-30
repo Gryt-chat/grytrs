@@ -77,6 +77,8 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import chat.gryt.core.tr
+import chat.gryt.core.trf
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
@@ -201,7 +203,7 @@ private fun DmReactionSheet(shell: Shell, connection: ServerConnection, message:
     val c = colors
     val can = connection.may(message.conversation, "add_reactions")
     FloatingSheet(onClose, 0.55f) {
-        Txt("Reactions", c.text, 17.sp, Modifier.align(Alignment.CenterHorizontally).padding(top = 6.dp, bottom = 12.dp).semantics { heading() }, weight = FontWeight.W700)
+        Txt(tr("Reactions"), c.text, 17.sp, Modifier.align(Alignment.CenterHorizontally).padding(top = 6.dp, bottom = 12.dp).semantics { heading() }, weight = FontWeight.W700)
         Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState())) {
             message.reactions.forEach { r ->
                 r.people.forEach { p ->
@@ -214,14 +216,14 @@ private fun DmReactionSheet(shell: Shell, connection: ServerConnection, message:
                         Avatar(44.dp, picture = shell.picture(connection, p.id))
                         Column(Modifier.weight(1f)) {
                             Txt(p.nickname.orEmpty(), c.text, 16.sp, weight = FontWeight.W600, oneLine = true)
-                            if (mine) Txt("Tap to remove", c.muted, 13.sp)
+                            if (mine) Txt(tr("Tap to remove"), c.muted, 13.sp)
                         }
                         EmojiGlyph(r.src, 28, shell.movingImage(connection.emojiPicture(r.src)))
                     }
                 }
                 val unnamed = r.count - r.people.size
                 if (unnamed > 0) Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Txt(if (r.people.isEmpty()) "$unnamed ${if (unnamed == 1) "person" else "people"}" else "and $unnamed more", c.muted, 15.sp, Modifier.weight(1f))
+                    Txt(if (r.people.isEmpty()) "$unnamed ${if (unnamed == 1) tr("person") else tr("people")}" else trf("and {unnamed} more", "unnamed" to unnamed), c.muted, 15.sp, Modifier.weight(1f))
                     EmojiGlyph(r.src, 28, shell.movingImage(connection.emojiPicture(r.src)))
                 }
             }
@@ -231,11 +233,11 @@ private fun DmReactionSheet(shell: Shell, connection: ServerConnection, message:
 
 fun replyLabel(message: ChatMessage, parent: ChatMessage?, me: String?, group: Boolean): String {
     val mine = message.sender == me
-    val who = if (mine) "You replied" else if (group) "${message.name} replied" else "Replied"
+    val who = if (mine) tr("You replied") else if (group) "${message.name} replied" else tr("Replied")
     return when {
-        parent == null -> "$who to a message"
+        parent == null -> trf("{who} to a message", "who" to who)
         parent.sender == message.sender -> "$who to ${if (mine) "yourself" else "themself"}"
-        parent.sender == me -> "$who to you"
+        parent.sender == me -> trf("{who} to you", "who" to who)
         group -> "$who to ${parent.name}"
         else -> who
     }
@@ -248,7 +250,7 @@ fun DmQuote(shell: Shell, connection: ServerConnection, message: ChatMessage, pa
     val line = @Composable { Box(Modifier.fillMaxHeight().width(4.dp).clip(CircleShape).background(c.text.copy(alpha = 0.3f))) }
     Column(
         Modifier.padding(bottom = 6.dp).then(if (jump != null) Modifier.clickable(remember { MutableInteractionSource() }, null, role = Role.Button, onClick = jump) else Modifier)
-            .semantics(mergeDescendants = true) { contentDescription = "Replying to ${parent?.name ?: "Someone"}: ${parent?.quote?.ifEmpty { null } ?: "a message"}" },
+            .semantics(mergeDescendants = true) { contentDescription = "Replying to ${parent?.name ?: tr("Someone")}: ${parent?.quote?.ifEmpty { null } ?: "a message"}" },
         horizontalAlignment = if (right) Alignment.End else Alignment.Start, verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         Txt(replyLabel(message, parent, connection.me, group), c.text, 12.5.sp, Modifier.onPill())
@@ -265,8 +267,8 @@ fun DmQuote(shell: Shell, connection: ServerConnection, message: ChatMessage, pa
                 ) {
                     if (parent.text.isEmpty() && file != null) {
                         IconView(if (file.voice != null) Icon.MicrophoneFill else if (file.state == "video") Icon.PlayFill else Icon.FileFill, 16.dp, c.muted)
-                        Txt(if (file.voice != null) "Voice message" else if (file.state == "video") "Video" else file.name, c.muted, 15.sp, oneLine = true)
-                    } else Txt(parent.text.replace(MENTION, "$1").ifEmpty { "Encrypted message" }, c.muted, 15.sp, lineHeight = 20.sp, maxLines = 3)
+                        Txt(if (file.voice != null) tr("Voice message") else if (file.state == "video") tr("Video") else file.name, c.muted, 15.sp, oneLine = true)
+                    } else Txt(parent.text.replace(MENTION, "$1").ifEmpty { tr("Encrypted message") }, c.muted, 15.sp, lineHeight = 20.sp, maxLines = 3)
                 }
             }
             if (right) line()
@@ -300,7 +302,7 @@ fun DmHoldMenu(shell: Shell, connection: ServerConnection, held: Held, bounds: R
         up.animateTo(1f, spring(dampingRatio = 0.78f, stiffness = 430f))
     }
     BackHandler(onBack = onClose)
-    BoxWithConstraints(Modifier.fillMaxSize().alpha(up.value.coerceIn(0f, 1f)).background(holdCover()).clickable(remember { MutableInteractionSource() }, null, onClickLabel = "Close", onClick = onClose)) {
+    BoxWithConstraints(Modifier.fillMaxSize().alpha(up.value.coerceIn(0f, 1f)).background(holdCover()).clickable(remember { MutableInteractionSource() }, null, onClickLabel = tr("Close"), onClick = onClose)) {
         val density = LocalDensity.current
         val (w, h) = with(density) { bounds.width.toDp() to bounds.height.toDp() }
         val bar = if (react) BAR + GAP else 0.dp
@@ -322,7 +324,7 @@ fun DmHoldMenu(shell: Shell, connection: ServerConnection, held: Held, bounds: R
                 connection.quickReactions.forEach { src ->
                     val on = m.reactions.any { it.src == src && it.mine }
                     Box(
-                        Modifier.weight(1f).fillMaxHeight().semantics { contentDescription = if (on) "Remove $src" else "React with $src" }.clickable(remember { MutableInteractionSource() }, null, role = Role.Button) { onClose(); connection.react(m, src, record = true) },
+                        Modifier.weight(1f).fillMaxHeight().semantics { contentDescription = if (on) trf("Remove {src}", "src" to src) else trf("React with {src}", "src" to src) }.clickable(remember { MutableInteractionSource() }, null, role = Role.Button) { onClose(); connection.react(m, src, record = true) },
                         contentAlignment = Alignment.Center,
                     ) {
                         EmojiGlyph(src, 28, shell.movingImage(connection.emojiPicture(src)))
@@ -330,7 +332,7 @@ fun DmHoldMenu(shell: Shell, connection: ServerConnection, held: Held, bounds: R
                     }
                 }
                 Box(
-                    Modifier.weight(1f).fillMaxHeight().semantics { contentDescription = "More emoji" }.clickable(remember { MutableInteractionSource() }, null, role = Role.Button) { onClose(); connection.pickEmoji(m) },
+                    Modifier.weight(1f).fillMaxHeight().semantics { contentDescription = tr("More emoji") }.clickable(remember { MutableInteractionSource() }, null, role = Role.Button) { onClose(); connection.pickEmoji(m) },
                     contentAlignment = Alignment.Center,
                 ) { IconView(Icon.PlusBold, 20.dp, c.muted) }
             }
@@ -362,7 +364,7 @@ fun HoldLift(bounds: Rect, actions: List<Action>, onClose: () -> Unit, held: @Co
     val up = remember { Animatable(0f) }
     LaunchedEffect(Unit) { up.animateTo(1f, spring(dampingRatio = 0.78f, stiffness = 430f)) }
     BackHandler(onBack = onClose)
-    BoxWithConstraints(Modifier.fillMaxSize().alpha(up.value.coerceIn(0f, 1f)).background(holdCover()).clickable(remember { MutableInteractionSource() }, null, onClickLabel = "Close", onClick = onClose)) {
+    BoxWithConstraints(Modifier.fillMaxSize().alpha(up.value.coerceIn(0f, 1f)).background(holdCover()).clickable(remember { MutableInteractionSource() }, null, onClickLabel = tr("Close"), onClick = onClose)) {
         val density = LocalDensity.current
         val (x, y) = with(density) { bounds.left.toDp() to bounds.top.toDp() }
         val (w, h) = with(density) { bounds.width.toDp() to bounds.height.toDp() }

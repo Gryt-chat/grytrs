@@ -1,3 +1,4 @@
+use gryt_core::lang::{msg, tr};
 use gpui::{div, prelude::*, px, AnyElement, Context};
 use crate::ui::Release;
 use crate::theme::{rgb, rgba};
@@ -197,8 +198,8 @@ pub fn page(c: &Client, group: impl Fn(&'static str, &'static str) -> gpui::Div,
     let esports = c.esports_mode;
     let two = (layout() != TileLayout::Bento).then(|| {
         group(
-            "Two people",
-            "With exactly two of you in a channel and nobody sharing a screen. One large and one small is what a video call usually does; same size is better when you are both doing something rather than talking to each other.",
+            msg("Two people").english(),
+            msg("With exactly two of you in a channel and nobody sharing a screen. One large and one small is what a video call usually does; same size is better when you are both doing something rather than talking to each other.").english(),
         )
         .child(two_picker(cx))
     });
@@ -207,13 +208,13 @@ pub fn page(c: &Client, group: impl Fn(&'static str, &'static str) -> gpui::Div,
         .flex_col()
         .gap_8()
         .pb_4()
-        .child(crate::user_settings::plain_heading("Voice"))
+        .child(crate::user_settings::plain_heading(tr("Voice")))
         .child(crate::user_settings::toggle_with(
             "esports-mode",
-            "eSports mode",
-            "Lowest possible latency. Disables all audio processing, enables push-to-talk, caps bitrate at 128kbps (studio quality), and optimizes Opus packetization (10ms frames).",
+            tr("eSports mode"),
+            tr("Lowest possible latency. Disables all audio processing, enables push-to-talk, caps bitrate at 128kbps (studio quality), and optimizes Opus packetization (10ms frames)."),
             esports,
-            esports.then_some("Active \u{2014} noise suppression off, noise gate bypassed, PTT enabled, 128kbps cap, ptime=10ms"),
+            esports.then_some(tr("Active \u{2014} noise suppression off, noise gate bypassed, PTT enabled, 128kbps cap, ptime=10ms")),
             |c, on| {
                 c.esports_mode = on;
                 c.apply_audio();
@@ -224,15 +225,15 @@ pub fn page(c: &Client, group: impl Fn(&'static str, &'static str) -> gpui::Div,
         .child({
             use gryt_core::voice_afk as afk;
             let (min, max) = afk::RANGE;
-            crate::user_settings::group(afk::title(c.afk_minutes), afk::TEXT).child(crate::display::slider("afk-timeout", c.afk_minutes, min, max, 1, |c, v| {
+            crate::user_settings::group(afk::title(c.afk_minutes), tr(afk::TEXT)).child(crate::display::slider("afk-timeout", c.afk_minutes, min, max, 1, |c, v| {
                 c.afk_minutes = v;
                 crate::user_store_file::set("afkTimeoutMinutes", serde_json::json!(v));
             }, cx))
         })
         .child(crate::user_settings::toggle_with(
             "away-deafen",
-            "Deafen when away",
-            "In voice, you're deafened when your computer locks or sleeps, or after 30 minutes with no input and nothing said. It's undone when you're back.",
+            tr("Deafen when away"),
+            tr("In voice, you're deafened when your computer locks or sleeps, or after 30 minutes with no input and nothing said. It's undone when you're back."),
             c.away_deafen,
             None,
             |c, on| {
@@ -247,12 +248,12 @@ pub fn page(c: &Client, group: impl Fn(&'static str, &'static str) -> gpui::Div,
                 .flex()
                 .flex_col()
                 .gap_4()
-                .child(crate::sound_settings::row("connect-sound", &crate::sounds::CONNECT_SOUND, "Connect sound", "When you or someone else joins your voice channel", cx))
-                .child(crate::sound_settings::row("disconnect-sound", &crate::sounds::DISCONNECT_SOUND, "Disconnect sound", "When you or someone else leaves your voice channel", cx)),
+                .child(crate::sound_settings::row("connect-sound", &crate::sounds::CONNECT_SOUND, tr("Connect sound"), tr("When you or someone else joins your voice channel"), cx))
+                .child(crate::sound_settings::row("disconnect-sound", &crate::sounds::DISCONNECT_SOUND, tr("Disconnect sound"), tr("When you or someone else leaves your voice channel"), cx)),
         )
         .child(group(
-            "Tile layout",
-            "How the voice view arranges tiles. Fill the view uses all the space and gives screens and cameras the most room. The other two are even grids measured against Google Meet.",
+            msg("Tile layout").english(),
+            msg("How the voice view arranges tiles. Fill the view uses all the space and gives screens and cameras the most room. The other two are even grids measured against Google Meet.").english(),
         ).child(picker(layout(), cx)))
         .children(two)
         .into_any_element()

@@ -1,3 +1,4 @@
+use crate::lang::{Msg, msg};
 use crate::lang::tr;
 use crate::trf;
 use serde::Deserialize;
@@ -269,9 +270,9 @@ pub fn pick_public_host(host: &str, server: Option<&AdvertisedServer>) -> Option
     Some(with_port(typed, server.server_port))
 }
 
-pub const NO_PUBLIC_ADDRESS: &str =
-    "This server has no public address, so there\u{2019}s no link to copy.";
-pub const ADD_PUBLIC_ADDRESS: &str = "Add a public IP or hostname under Settings \u{2192} My servers.";
+pub const NO_PUBLIC_ADDRESS: Msg =
+    msg("This server has no public address, so there\u{2019}s no link to copy.");
+pub const ADD_PUBLIC_ADDRESS: Msg = msg("Add a public IP or hostname under Settings \u{2192} My servers.");
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum OpenLink {
@@ -288,9 +289,9 @@ pub fn open_server_link(host: &str, hosted: Option<&AdvertisedServer>) -> OpenLi
 
 pub fn no_link_text(hosted: bool) -> String {
     if hosted {
-        format!("{NO_PUBLIC_ADDRESS} {ADD_PUBLIC_ADDRESS}")
+        format!("{} {}", tr(NO_PUBLIC_ADDRESS), tr(ADD_PUBLIC_ADDRESS))
     } else {
-        NO_PUBLIC_ADDRESS.to_string()
+        tr(NO_PUBLIC_ADDRESS).to_string()
     }
 }
 
@@ -386,7 +387,7 @@ pub fn uses_line(invite: &Invite, expires_at_ms: Option<i64>, now_ms: i64) -> St
         "Uses: {} \u{b7} Expires: {}{}",
         uses(invite),
         format_expiry(expires_at_ms, now_ms),
-        if invite.revoked { " \u{b7} Revoked" } else { "" }
+        if invite.revoked { tr(" \u{b7} Revoked") } else { "" }
     )
 }
 
@@ -545,44 +546,44 @@ pub fn copy(host: &str, hosted: Option<&AdvertisedServer>, code: &str) -> Copy {
         Shareable::LoopbackOnly => Copy::Refused,
         Shareable::Ok(shareable) => {
             let toast = if shareable == host {
-                COPIED.to_string()
+                tr(COPIED).to_string()
             } else {
-                format!("{COPIED} for {shareable}")
+                trf!("Copied invite link for {server}", server = shareable)
             };
             Copy::Link { url: invite_link(&shareable, Some(code)), toast }
         }
     }
 }
 
-pub const INTRO_OPEN: &str = "Anyone can join this server without a code. Make an invite code when you want to limit uses or time, or give people a role.";
-pub const INTRO_INVITE_ONLY: &str =
-    "This server is invite-only. Create invite codes to share with people you want to join.";
-pub const LINK_TITLE: &str = "Invite link";
-pub const LINK_NOTE: &str = "Anyone who can join this server can use this link.";
-pub const COPY: &str = "Copy";
-pub const INFINITE_USES: &str = "Infinite uses";
-pub const MAX_USES: &str = "Max uses";
-pub const EXPIRES: &str = "Expires (hours)";
+pub const INTRO_OPEN: Msg = msg("Anyone can join this server without a code. Make an invite code when you want to limit uses or time, or give people a role.");
+pub const INTRO_INVITE_ONLY: Msg =
+    msg("This server is invite-only. Create invite codes to share with people you want to join.");
+pub const LINK_TITLE: Msg = msg("Invite link");
+pub const LINK_NOTE: Msg = msg("Anyone who can join this server can use this link.");
+pub const COPY: Msg = msg("Copy");
+pub const INFINITE_USES: Msg = msg("Infinite uses");
+pub const MAX_USES: Msg = msg("Max uses");
+pub const EXPIRES: Msg = msg("Expires (hours)");
 pub const EXPIRES_PLACEHOLDER: &str = "e.g. 24";
-pub const CUSTOM_CODE: &str = "Custom code";
-pub const CUSTOM_CODE_PLACEHOLDER: &str = "Leave blank for random";
-pub const NOTE: &str = "Note";
-pub const NOTE_PLACEHOLDER: &str = "Optional";
-pub const GIVES_ROLE: &str = "Gives the role";
-pub const NO_GRANTABLE_ROLE: &str = "No role can be handed out by an invite yet, so there\u{2019}s nothing to pick here. Turn on \u{201c}Can be given out by an invite\u{201d} for a role in the Role editor and it\u{2019}ll show up. Owner, admin, and any role that can hand out permissions are never eligible.";
-pub const NO_ROLE_LABEL: &str = "No role, they join as normal";
-pub const ROLE_NOTE: &str = "Anybody joining on this link arrives holding that role, so the link is worth as much as the role is. Set the uses or an expiry unless you mean to hand it out forever. Only roles you have marked as invite-grantable appear here, and only ones below your own.";
-pub const REFRESH: &str = "Refresh";
-pub const CREATE: &str = "Create invite";
-pub const LIST_TITLE: &str = "Active & past invites";
-pub const NO_INVITES: &str = "No invites yet.";
-pub const REVOKE: &str = "Revoke";
-pub const CREATED: &str = "Invite created";
-pub const COPIED: &str = "Copied invite link";
-pub const COPY_FAILED: &str = "Failed to copy";
-pub const UNREACHABLE: &str = "This server has no address anyone else can reach.";
-pub const UNREACHABLE_FIX: &str =
-    "Add a public IP or hostname under Settings \u{2192} My servers, then copy the invite again.";
+pub const CUSTOM_CODE: Msg = msg("Custom code");
+pub const CUSTOM_CODE_PLACEHOLDER: Msg = msg("Leave blank for random");
+pub const NOTE: Msg = msg("Note");
+pub const NOTE_PLACEHOLDER: Msg = msg("Optional");
+pub const GIVES_ROLE: Msg = msg("Gives the role");
+pub const NO_GRANTABLE_ROLE: Msg = msg("No role can be handed out by an invite yet, so there\u{2019}s nothing to pick here. Turn on \u{201c}Can be given out by an invite\u{201d} for a role in the Role editor and it\u{2019}ll show up. Owner, admin, and any role that can hand out permissions are never eligible.");
+pub const NO_ROLE_LABEL: Msg = msg("No role, they join as normal");
+pub const ROLE_NOTE: Msg = msg("Anybody joining on this link arrives holding that role, so the link is worth as much as the role is. Set the uses or an expiry unless you mean to hand it out forever. Only roles you have marked as invite-grantable appear here, and only ones below your own.");
+pub const REFRESH: Msg = msg("Refresh");
+pub const CREATE: Msg = msg("Create invite");
+pub const LIST_TITLE: Msg = msg("Active & past invites");
+pub const NO_INVITES: Msg = msg("No invites yet.");
+pub const REVOKE: Msg = msg("Revoke");
+pub const CREATED: Msg = msg("Invite created");
+pub const COPIED: Msg = msg("Copied invite link");
+pub const COPY_FAILED: Msg = msg("Failed to copy");
+pub const UNREACHABLE: Msg = msg("This server has no address anyone else can reach.");
+pub const UNREACHABLE_FIX: Msg =
+    msg("Add a public IP or hostname under Settings \u{2192} My servers, then copy the invite again.");
 pub const UNREACHABLE_MS: i64 = 7_000;
 pub const UNREACHABLE_FIX_MS: i64 = 10_000;
 
@@ -762,8 +763,8 @@ mod tests {
 
     #[test]
     fn no_link_says_how_to_fix_it_only_when_it_is_yours() {
-        assert_eq!(no_link_text(false), NO_PUBLIC_ADDRESS);
-        assert!(no_link_text(true).ends_with(ADD_PUBLIC_ADDRESS));
+        assert_eq!(no_link_text(false), tr(NO_PUBLIC_ADDRESS));
+        assert!(no_link_text(true).ends_with(tr(ADD_PUBLIC_ADDRESS)));
     }
 
     #[test]
@@ -921,7 +922,7 @@ mod tests {
             copy("chat.example.com", None, "abc"),
             Copy::Link {
                 url: "https://gryt.chat/invite?host=chat.example.com&code=abc".into(),
-                toast: COPIED.into(),
+                toast: tr(COPIED).into(),
             }
         );
         let s = server(5099, &[], &["chat.example.com"]);

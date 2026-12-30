@@ -36,6 +36,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import chat.gryt.core.trf
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -153,7 +154,7 @@ fun StagedStrip(files: List<StagedFile>, busy: Boolean, onRemove: (StagedFile) -
             if (busy) Box(Modifier.size(56.dp), contentAlignment = Alignment.Center) { Spinner(c.text, 18.dp) }
             else Box(
                 Modifier.align(Alignment.TopEnd).offset(6.dp, (-6).dp).size(22.dp).clip(CircleShape).background(c.surfaceRaised).border(1.dp, c.border, CircleShape)
-                    .clickable(role = Role.Button) { onRemove(f) }.semantics { contentDescription = "Remove ${f.name}" },
+                    .clickable(role = Role.Button) { onRemove(f) }.semantics { contentDescription = trf("Remove {name}", "name" to f.name) },
                 contentAlignment = Alignment.Center,
             ) { IconView(Icon.XBold, 12.dp, c.text) }
         }

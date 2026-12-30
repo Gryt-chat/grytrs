@@ -1,3 +1,5 @@
+use gryt_core::lang::tr;
+use gryt_core::trf;
 use std::sync::Mutex;
 
 use gpui::{div, prelude::*, px, AnyElement, Context};
@@ -39,12 +41,12 @@ fn switch_row(id: &'static str, title: &'static str, line: &'static str, on: boo
 
 fn status_line(state: &State) -> (String, Option<(&'static str, u32)>) {
     match state {
-        State::Checking => ("Checking for updates\u{2026}".into(), None),
-        State::Available(v) => (format!("Update v{v} is available"), None),
+        State::Checking => (tr("Checking for updates\u{2026}").into(), None),
+        State::Available(v) => (trf!("Update v{v} is available", v), None),
         State::Downloading(v, pct) => (format!("Downloading v{v}\u{2026} {}", pct.map_or(String::new(), |p| format!("{p}%"))), None),
-        State::Ready(v) => (format!("v{v} is ready to install"), Some((icons::CLOCK_CLOCKWISE_FILL, t::SUCCESS_9))),
-        State::UpToDate => ("Gryt is up to date".into(), Some((icons::CHECK_CIRCLE_FILL, t::SUCCESS_9))),
-        State::Failed(e) => (format!("Update error: {e}"), Some((icons::XCIRCLE_FILL, t::DANGER_9))),
+        State::Ready(v) => (trf!("v{v} is ready to install", v), Some((icons::CLOCK_CLOCKWISE_FILL, t::SUCCESS_9))),
+        State::UpToDate => (tr("Gryt is up to date").into(), Some((icons::CHECK_CIRCLE_FILL, t::SUCCESS_9))),
+        State::Failed(e) => (trf!("Update error: {e}", e), Some((icons::XCIRCLE_FILL, t::DANGER_9))),
     }
 }
 
@@ -79,9 +81,9 @@ pub fn page(cx: &mut Context<Client>) -> AnyElement {
         .flex()
         .items_center()
         .gap_3()
-        .child(medium("Running"))
+        .child(medium(tr("Running")))
         .child(chip(format!("v{version}"), false))
-        .child(ui::button("updates-whats-new", ui::Tone::Ghost, ui::Size::XSmall).child("What\u{2019}s new").on_release(
+        .child(ui::button("updates-whats-new", ui::Tone::Ghost, ui::Size::XSmall).child(tr("What\u{2019}s new")).on_release(
             cx.listener(move |this, _, _, cx| {
                 let mut st = this.shared.lock().expect("ui state");
                 st.user_settings = None;
@@ -91,15 +93,15 @@ pub fn page(cx: &mut Context<Client>) -> AnyElement {
                 cx.notify();
             }),
         ))
-        .when(beta, |d| d.child(chip("Beta", true)));
+        .when(beta, |d| d.child(chip(tr("Beta"), true)));
     let auto_line = if auto {
-        "Gryt downloads new versions in the background and installs them when you quit."
+        tr("Gryt downloads new versions in the background and installs them when you quit.")
     } else {
-        "Gryt tells you about a new version and waits for you to start it."
+        tr("Gryt tells you about a new version and waits for you to start it.")
     };
-    let beta_line = if beta { "You get new versions early. They break more often." } else { "Get new versions early, before they have been tested as much." };
+    let beta_line = if beta { tr("You get new versions early. They break more often.") } else { tr("Get new versions early, before they have been tested as much.") };
     let status = match &state {
-        None => div().text_color(rgb(t::MUTED)).child("Updates install while Gryt starts, so the version above only changes after a restart."),
+        None => div().text_color(rgb(t::MUTED)).child(tr("Updates install while Gryt starts, so the version above only changes after a restart.")),
         Some(s) => {
             let (text, glyph) = status_line(s);
             div().flex().items_center().gap_2().children(glyph.map(|(i, c)| icons::icon(i, 16.0, c))).child(text)
@@ -112,7 +114,7 @@ pub fn page(cx: &mut Context<Client>) -> AnyElement {
     let button = match offer {
         Some(v) => success_button("updates-restart")
             .child(icons::icon(icons::CLOCK_CLOCKWISE_FILL, 16.0, t::BG))
-            .child(format!("Restart and update to v{v}"))
+            .child(trf!("Restart and update to v{v}", v))
             .on_release(cx.listener(|_, _, _, cx| {
                 updater::restart_now();
                 cx.notify();
@@ -122,7 +124,7 @@ pub fn page(cx: &mut Context<Client>) -> AnyElement {
             let checking = state == Some(State::Checking);
             let b = ui::button("updates-check", ui::Tone::Neutral, ui::Size::Small)
                 .child(icons::icon(icons::ARROWS_CLOCKWISE_FILL, 16.0, if checking { t::MUTED } else { t::TEXT }))
-                .child(if checking { "Checking\u{2026}" } else { "Check for Updates" });
+                .child(if checking { tr("Checking\u{2026}") } else { tr("Check for Updates") });
             if checking {
                 ui::off(b).into_any_element()
             } else {
@@ -136,7 +138,7 @@ pub fn page(cx: &mut Context<Client>) -> AnyElement {
     };
     crate::user_settings::container()
         .child(div().w_full().h(px(1.0)).bg(rgb(t::BORDER)))
-        .child(crate::user_settings::plain_heading("Updates"))
+        .child(crate::user_settings::plain_heading(tr("Updates")))
         .child(
             div()
                 .flex()
@@ -144,8 +146,8 @@ pub fn page(cx: &mut Context<Client>) -> AnyElement {
                 .gap_4()
                 .text_size(px(t::TEXT_SM))
                 .child(running)
-                .child(switch_row("updates-auto", "Automatic updates", auto_line, auto, updater::set_auto_update, cx))
-                .child(switch_row("updates-beta", "Beta releases", beta_line, beta, ask_beta, cx))
+                .child(switch_row("updates-auto", tr("Automatic updates"), auto_line, auto, updater::set_auto_update, cx))
+                .child(switch_row("updates-beta", tr("Beta releases"), beta_line, beta, ask_beta, cx))
                 .child(status)
                 .child(div().flex().flex_wrap().gap_2().child(button)),
         )
@@ -174,9 +176,9 @@ pub fn switch_dialog(cx: &mut Context<Client>) -> Option<AnyElement> {
         cx.notify();
     });
     let (title, label, text) = if on {
-        ("Turn on beta releases?", "Turn on beta", "Gryt will close and reopen to install the latest beta. Beta builds can have bugs and unfinished features. Voice calls there use our new, experimental voice connection.")
+        (tr("Turn on beta releases?"), tr("Turn on beta"), tr("Gryt will close and reopen to install the latest beta. Beta builds can have bugs and unfinished features. Voice calls there use our new, experimental voice connection."))
     } else {
-        ("Turn off beta releases?", "Turn off beta", "Gryt will close and reopen to install the latest stable version. That is older than the beta you are on now, so anything added since will be gone until it reaches stable.")
+        (tr("Turn off beta releases?"), tr("Turn off beta"), tr("Gryt will close and reopen to install the latest stable version. That is older than the beta you are on now, so anything added since will be gone until it reaches stable."))
     };
     let mut d = crate::confirm_dialog::Confirm::new("updates-beta-confirm", title, label, Box::new(yes), Box::new(no));
     d.tone = ui::Tone::Primary;

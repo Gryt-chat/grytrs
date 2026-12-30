@@ -1,3 +1,5 @@
+use gryt_core::lang::tr;
+use gryt_core::trf;
 use std::sync::{Arc, Mutex};
 
 use gryt_core::protocol::{events as ev, Attachment, Message};
@@ -73,7 +75,7 @@ fn changed_line(st: &ServerState, page: &Page) -> Option<String> {
     let when = crate::forum::when(page.changed_at.as_deref(), crate::now_ms())?;
     let when = if when.starts_with(|c: char| c.is_ascii_digit()) { format!("{when} ago") } else { when };
     let who = page.changed_by.as_deref().and_then(|id| st.members.iter().find(|m| m.id == id)).map(|m| format!(" by {}", m.name)).unwrap_or_default();
-    Some(format!("Changed {when}{who}"))
+    Some(trf!("Changed {when}{who}", when, who))
 }
 
 // Each part is a message of its own, so the apps draw a page with what already draws a message.
@@ -163,10 +165,10 @@ pub fn view(st: &ServerState, url: FileUrl) -> Option<Value> {
 fn switches(book: &Book, page: Option<&Page>, channel: &str) -> Value {
     let one = |key: &str, label: &str, on: bool| json!({ "kind": "switch", "key": key, "label": label, "on": on });
     let parts: Vec<Value> = match page {
-        Some(p) => p.is_rules().then(|| one("gate", "Agree before writing", p.gate)).into_iter().chain(core::PAGE_SWITCHES.map(|(k, l)| one(k, l, book.on(Some(p), k)))).collect(),
-        None => core::channel_switches().map(|(k, l)| one(k, l, book.on(None, k))).chain([crate::settings_form::note(&format!("Only in {channel}. Pages with their own choice keep it."))]).collect(),
+        Some(p) => p.is_rules().then(|| one("gate", tr("Agree before writing"), p.gate)).into_iter().chain(core::PAGE_SWITCHES.map(|(k, l)| one(k, l, book.on(Some(p), k)))).collect(),
+        None => core::channel_switches().map(|(k, l)| one(k, l, book.on(None, k))).chain([crate::settings_form::note(&trf!("Only in {channel}. Pages with their own choice keep it.", channel))]).collect(),
     };
-    crate::settings_form::section(if page.is_some() { "This page" } else { "All pages" }, parts)
+    crate::settings_form::section(if page.is_some() { tr("This page") } else { tr("All pages") }, parts)
 }
 
 fn set(st: &ServerState, commands: &Commands, command: &Value) -> Option<Value> {
@@ -194,7 +196,7 @@ fn set(st: &ServerState, commands: &Commands, command: &Value) -> Option<Value> 
             defaults.insert(key.into(), command["on"] == true);
             json!({ "defaults": defaults })
         }
-        _ => return refused("That setting isn\u{2019}t on this page."),
+        _ => return refused(tr("That setting isn\u{2019}t on this page.")),
     };
     change["channelId"] = json!(channel_id);
     send(commands, ev::README_SET, change);
@@ -237,7 +239,7 @@ fn edit(st: &mut ServerState, commands: &Commands, page_id: Option<String>) -> O
     // Saving without the text it came with would empty the page.
     if page_id.is_some() && message.is_none() {
         load(commands, &channel_id);
-        return refused("The page is still loading. Try again.");
+        return refused(tr("The page is still loading. Try again."));
     }
     let edit = PageEdit {
         channel_id,
@@ -266,13 +268,13 @@ fn cancel(st: &mut ServerState, commands: &Commands) {
 fn save(st: &mut ServerState, commands: &Commands, title: &str, text: &str, rules: Option<bool>) -> Option<Value> {
     let mut edit = st.readme.edit.clone().filter(|e| !e.saving)?;
     if edit.uploading > 0 {
-        return refused("Wait until the file is up.");
+        return refused(tr("Wait until the file is up."));
     }
     if let Some(rules) = rules.filter(|_| !together(st, &edit)) {
         edit.rules = rules;
     }
     if title.trim().is_empty() {
-        return refused("Give the page a title first.");
+        return refused(tr("Give the page a title first."));
     }
     edit.saving = true;
     // The server trims what it publishes, and a draft with a space more would count as unpublished.
@@ -350,9 +352,9 @@ pub fn draft_event(st: &mut ServerState, commands: &Commands, event: &str, data:
         }
         "published" => {
             let who = edit.others.get(&text("connId")).cloned().unwrap_or_else(|| "Somebody".into());
-            out = Some(json!({ "type": "readme_note", "message": format!("{who} published this page.") }));
+            out = Some(json!({ "type": "readme_note", "message": trf!("{who} published this page.", who) }));
         }
-        "closed" => return Some(json!({ "type": "readme_closed", "message": "Somebody deleted this page." })),
+        "closed" => return Some(json!({ "type": "readme_closed", "message": tr("Somebody deleted this page.") })),
         _ => {}
     }
     st.readme.edit = Some(edit);
@@ -391,7 +393,7 @@ fn set_banner(st: &ServerState, commands: &Commands, upload: &Upload, events: &E
         send(commands, ev::README_SET, change);
         return None;
     }
-    let Some((base, token)) = upload.lock().expect("upload").clone() else { return refused("Wait until you\u{2019}re connected to change the picture.") };
+    let Some((base, token)) = upload.lock().expect("upload").clone() else { return refused(tr("Wait until you\u{2019}re connected to change the picture.")) };
     let (commands, events, file) = (commands.clone(), events.clone(), command.clone());
     std::thread::spawn(move || match crate::attach::one(&base, &token, &file) {
         Ok(id) => {

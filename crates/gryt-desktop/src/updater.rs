@@ -1,3 +1,5 @@
+use gryt_core::lang::{Msg, msg, tr};
+use gryt_core::trf;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::Mutex;
@@ -193,10 +195,10 @@ fn installable(advertised: &str, bundled: Option<&str>, running: &str, leaving_b
 #[cfg(target_os = "macos")]
 fn verify(app: &Path, version: &str) -> Result<(), String> {
     if !signed_by_gryt(app) {
-        return Err(format!("{version} isn't signed by Gryt"));
+        return Err(trf!("{version} isn't signed by Gryt", version));
     }
     if !installable(version, bundle_version(app).as_deref(), current(), leaving_beta()) {
-        return Err(format!("the app in {version} isn't version {version}"));
+        return Err(trf!("the app in {version} isn't version {version}", version));
     }
     Ok(())
 }
@@ -284,7 +286,7 @@ fn open_package(dir: &Path, name: &str, package: &[u8]) -> Result<Option<PathBuf
 #[cfg(target_os = "macos")]
 fn unpack(dir: &Path, name: &str, package: &[u8], version: &str) -> Result<PathBuf, String> {
     let Some(app) = open_package(dir, name, package)? else {
-        return Err(format!("{version} didn't unpack"));
+        return Err(trf!("{version} didn't unpack", version));
     };
     verify(&app, version)?;
     Ok(app)
@@ -328,7 +330,7 @@ fn put(root: &Path, key: &str, value: &str) -> std::io::Result<()> {
 #[cfg(windows)]
 fn unpack(dir: &Path, name: &str, package: &[u8], version: &str) -> Result<PathBuf, String> {
     use std::os::windows::process::CommandExt as _;
-    let root = install_root().ok_or("GrytRS isn't installed")?;
+    let root = install_root().ok_or(tr("GrytRS isn't installed"))?;
     if !folder_safe(version) || !installable(version, Some(version), current(), leaving_beta()) {
         return Err(format!("{version} can't be installed over {}", current()));
     }
@@ -344,7 +346,7 @@ fn unpack(dir: &Path, name: &str, package: &[u8], version: &str) -> Result<PathB
     let _ = std::fs::remove_dir(dir);
     if !unpacked || !staging.join("gryt-desktop.exe").is_file() {
         let _ = std::fs::remove_dir_all(&staging);
-        return Err(format!("{version} didn't unpack"));
+        return Err(trf!("{version} didn't unpack", version));
     }
     let into = root.join(format!("app-{version}"));
     let _ = std::fs::remove_dir_all(&into);
@@ -374,7 +376,7 @@ fn unpack(dir: &Path, _name: &str, bytes: &[u8], version: &str) -> Result<PathBu
     use std::io::Write as _;
     use std::os::unix::fs::OpenOptionsExt as _;
     let _ = std::fs::remove_dir(dir);
-    let image = appimage().ok_or("GrytRS isn't running from an AppImage it can replace")?;
+    let image = appimage().ok_or(tr("GrytRS isn't running from an AppImage it can replace"))?;
     if !installable(version, Some(version), current(), leaving_beta()) {
         return Err(format!("{version} can't be installed over {}", current()));
     }
@@ -382,7 +384,7 @@ fn unpack(dir: &Path, _name: &str, bytes: &[u8], version: &str) -> Result<PathBu
     let written = std::fs::OpenOptions::new().write(true).create(true).truncate(true).mode(0o755).open(&staged).and_then(|mut f| f.write_all(bytes).and_then(|_| f.sync_all()));
     if let Err(e) = written {
         let _ = std::fs::remove_file(&staged);
-        return Err(format!("{version} couldn't be saved: {e}"));
+        return Err(trf!("{version} couldn't be saved: {e}", version, e));
     }
     *STAGED.lock().unwrap() = Some((version.to_string(), staged.clone()));
     Ok(staged)
@@ -442,7 +444,7 @@ fn fetch(base: &str, manifest: &uc::Manifest, version: &str) -> Result<PathBuf, 
     let url = format!("{base}{}", manifest.url);
     let package = block_on(gryt_core::http::get_following_watched(&url, 512 * 1024 * 1024, Some(&reading))).map_err(|e| e.0)?;
     if package.status != 200 || !uc::matches(manifest, &package.body) {
-        return Err(format!("the download for {version} didn't match its manifest"));
+        return Err(trf!("the download for {version} didn't match its manifest", version));
     }
     let dir = fresh_dir(&format!("grytrs-update-{version}")).map_err(|e| e.to_string())?;
     unpack(&dir, &manifest.url, &package.body, version).inspect_err(|_| {
@@ -468,12 +470,12 @@ fn check(download: bool, asked: bool) -> Result<Option<String>, String> {
         }
         let sig = block_on(gryt_core::http::get_following(&format!("{base}{}", gryt_core::update_sign::sig_name(uc::MANIFEST)), 64 * 1024)).map_err(|e| e.0)?;
         if sig.status != 200 || !gryt_core::update_sign::verify(&r.body, &sig.body) {
-            return Err(format!("the manifest for {version} isn't signed by Gryt"));
+            return Err(trf!("the manifest for {version} isn't signed by Gryt", version));
         }
         let yml = String::from_utf8_lossy(&r.body);
         let packages: Vec<uc::Manifest> = uc::PACKAGES.iter().filter_map(|p| uc::parse_manifest(&yml, p)).filter(|m| m.version == version && bare_file_name(&m.url)).collect();
         if packages.is_empty() {
-            return Err(format!("the manifest for {version} doesn't check out"));
+            return Err(trf!("the manifest for {version} doesn't check out", version));
         }
         let announced = |auto_download| Status::Announced { version: Some(version.clone()), reannounce: false, store_managed: false, auto_download, install_when_ready: false };
         if !download {
@@ -654,7 +656,7 @@ fn keep(window: gpui::WindowBounds, host: &str) {
 }
 
 #[cfg(target_os = "macos")]
-const MOVE_TO_APPLICATIONS: &str = "To update, move GrytRS to your Applications folder.";
+const MOVE_TO_APPLICATIONS: Msg = msg("To update, move GrytRS to your Applications folder.");
 
 #[cfg(target_os = "macos")]
 fn swap(window: gpui::WindowBounds, host: &str) {
@@ -674,7 +676,7 @@ fn put_in_place() -> Option<(String, PathBuf)> {
     // A quarantined download or the mounted DMG runs read-only; moving it into Applications fixes that.
     let path = app.to_string_lossy();
     if path.contains("/AppTranslocation/") || path.starts_with("/Volumes/") {
-        let message = MOVE_TO_APPLICATIONS.to_string();
+        let message = tr(MOVE_TO_APPLICATIONS).to_string();
         eprintln!("update   {version} waits: GrytRS runs from a read-only copy");
         report(State::Failed(message.clone()), Some(Status::Error { message: Some(message) }));
         return None;
@@ -690,10 +692,10 @@ fn put_in_place() -> Option<(String, PathBuf)> {
 fn replace_bundle(app: &Path, new_app: &Path) -> Result<(), String> {
     let old = app.with_file_name("GrytRS.old.app");
     let _ = std::fs::remove_dir_all(&old);
-    std::fs::rename(app, &old).map_err(|e| format!("couldn't move the old app aside: {e}"))?;
+    std::fs::rename(app, &old).map_err(|e| trf!("couldn't move the old app aside: {e}", e))?;
     if let Err(e) = std::fs::rename(new_app, app) {
         let _ = std::fs::rename(&old, app);
-        return Err(format!("couldn't put it in place: {e}"));
+        return Err(trf!("couldn't put it in place: {e}", e));
     }
     let _ = std::fs::remove_dir_all(&old);
     Ok(())
@@ -706,8 +708,8 @@ pub fn announce(st: &mut crate::Shared) {
     }
     let Some(version) = crate::local_store::get_item(UPDATED_TO) else { return };
     crate::local_store::remove_item(UPDATED_TO);
-    let mut toast = crate::toasts::line("updated", format!("Gryt updated to v{version}"), crate::toasts::Tone::Good, crate::now_ms());
-    toast.action = Some(("What\u{2019}s new".into(), crate::toasts::Action::WhatsNew { version }));
+    let mut toast = crate::toasts::line("updated", trf!("Gryt updated to v{version}", version), crate::toasts::Tone::Good, crate::now_ms());
+    toast.action = Some((tr("What\u{2019}s new").into(), crate::toasts::Action::WhatsNew { version }));
     toast.until = i64::MAX;
     toast.close = true;
     crate::toasts::push(st, toast);

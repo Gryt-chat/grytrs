@@ -12,7 +12,7 @@ struct DmHeader: View {
 
     var body: some View {
         HStack(spacing: 12) {
-            Button { shell.openDm = nil } label: { round(.caretLeftBold, 22) }.accessibilityLabel("Back")
+            Button { shell.openDm = nil } label: { round(.caretLeftBold, 22) }.accessibilityLabel(tr("Back"))
             HStack(spacing: 10) {
                 Avatar(size: 32, picture: connection.picture(of: conversation.other?.id))
                 VStack(alignment: .leading, spacing: 0) {
@@ -27,12 +27,12 @@ struct DmHeader: View {
             .contentShape(Rectangle())
             .onTapGesture(perform: openInfo)
             .accessibilityElement(children: .combine)
-            .accessibilityAction(named: "Conversation info", openInfo)
+            .accessibilityAction(named: tr("Conversation info"), openInfo)
             if connection.calling?.conversationId == conversation.id {
-                Button { shell.startCall(connection, conversation) } label: { round(.phoneDisconnectFill, 22, Theme.danger) }.accessibilityLabel("Cancel the call")
+                Button { shell.startCall(connection, conversation) } label: { round(.phoneDisconnectFill, 22, Theme.danger) }.accessibilityLabel(tr("Cancel the call"))
             } else {
-                Button { shell.startCall(connection, conversation) } label: { round(.phoneFill, 22) }.accessibilityLabel("Start a call")
-                Button { shell.startCall(connection, conversation, video: true) } label: { round(.videoCameraFill, 24) }.accessibilityLabel("Start a video call")
+                Button { shell.startCall(connection, conversation) } label: { round(.phoneFill, 22) }.accessibilityLabel(tr("Start a call"))
+                Button { shell.startCall(connection, conversation, video: true) } label: { round(.videoCameraFill, 24) }.accessibilityLabel(tr("Start a video call"))
             }
         }
         .buttonStyle(PressScale())
@@ -62,7 +62,7 @@ struct DmPins: View {
                 }
                 .frame(height: 32)
                 IconView(.pushPinFill, size: 16).frame(width: 32, height: 32).background(Theme.surface, in: Circle())
-                EmojiText(shown.text.isEmpty ? (shown.sealed != nil ? "Encrypted message" : "Attachment") : shown.text, size: 15).font(Theme.font(15, 600)).foregroundStyle(Theme.text).lineLimit(1)
+                EmojiText(shown.text.isEmpty ? (shown.sealed != nil ? tr("Encrypted message") : tr("Attachment")) : shown.text, size: 15).font(Theme.font(15, 600)).foregroundStyle(Theme.text).lineLimit(1)
                 Spacer(minLength: 0)
             }
             .padding(.leading, 7).padding(.trailing, 16).frame(height: 58)
@@ -85,7 +85,7 @@ struct DmLine: View {
         let theme = message.text.range(of: #"^\[@[^\]]*\]\(mention:[^)]*\) (removed the theme$|changed the theme($| to ))"#, options: .regularExpression) != nil
         HStack(spacing: 4) {
             EmojiText("\(words)\(theme ? "." : "")", size: 12.5).foregroundStyle(Theme.text)
-            if theme { Button(action: themes) { Text("Change theme").font(Theme.font(12.5, 700)).underline().foregroundStyle(Theme.accentText) }.buttonStyle(.plain) }
+            if theme { Button(action: themes) { Text(tr("Change theme")).font(Theme.font(12.5, 700)).underline().foregroundStyle(Theme.accentText) }.buttonStyle(.plain) }
             else if message.createdAt != nil { Text(verbatim: MessageTimes.time(MessageTimes.date(message.createdAt))).foregroundStyle(Theme.muted).fixedSize() }
         }
         .font(Theme.font(12.5)).multilineTextAlignment(.center)
@@ -184,7 +184,7 @@ struct BubbleRow: View {
         .sensoryFeedback(trigger: pull.armed) { _, armed in armed ? .impact(weight: .light) : nil }
         .accessibilityElement(children: .combine)
         .accessibilityLabel("\(message.nickname ?? ""), \(MessageTimes.time(MessageTimes.date(message.createdAt))): \(message.sealedNote ?? message.text)")
-        .accessibilityAction(named: "Show card", openCard)
+        .accessibilityAction(named: tr("Show card"), openCard)
     }
 
     private func openCard() { shell.openCard(message.senderId, connection) }
@@ -249,12 +249,12 @@ struct DmComposer: View {
     @State private var choosingEmoji = false
 
     var body: some View {
-        let label = editing != nil ? "Edit your message" : chain != nil ? "Reply in thread" : conversation.request?.hint ?? "Message …"
+        let label = editing != nil ? tr("Edit your message") : chain != nil ? tr("Reply in thread") : conversation.request?.hint ?? tr("Message …")
         let sending = connection.dmFiles[conversation.id] != nil
         VStack(spacing: 8) {
             if focused { ComposerTools(text: $draft, selection: $selection, connection: connection, conversationId: conversation.id, formats: selection.length > 0).background(Theme.surface, in: RoundedRectangle(cornerRadius: 14)) }
             if let editing {
-                ComposerContext(label: "Editing message", quote: editing.quote, cancelLabel: "Stop editing", cancel: stopEditing)
+                ComposerContext(label: tr("Editing message"), quote: editing.quote, cancelLabel: tr("Stop editing"), cancel: stopEditing)
             } else if let parent = connection.replying[key] {
                 ReplyBar(parent: parent, mine: parent.senderId == connection.me) { connection.replying[key] = nil }
             }
@@ -267,22 +267,22 @@ struct DmComposer: View {
                     let idle = trimmed.isEmpty && staged.isEmpty && editing == nil
                     if editing == nil {
                         Menu {
-                            Button("Camera") { attach(openCamera) }
-                            Button("Photos") { attach { choosingPhotos = true } }
-                            Button("Files") { attach { choosingFiles = true } }
-                            if conversation.themes, chain == nil { Button("Theme") { shell.openDmThemes(DmTarget(host: server.host, id: conversation.id), conversation.theme) } }
+                            Button(tr("Camera")) { attach(openCamera) }
+                            Button(tr("Photos")) { attach { choosingPhotos = true } }
+                            Button(tr("Files")) { attach { choosingFiles = true } }
+                            if conversation.themes, chain == nil { Button(tr("Theme")) { shell.openDmThemes(DmTarget(host: server.host, id: conversation.id), conversation.theme) } }
                         } label: { IconView(.plusBold, size: 20, color: look == nil ? Theme.text : Theme.onAccent).frame(width: 34, height: 34).background(look == nil ? Theme.text.opacity(0.08) : Theme.accent, in: Circle()).contentShape(Circle()) }
                         .padding(.leading, 5).padding(.bottom, 4.5)
-                        .accessibilityLabel("Add a picture or a file")
+                        .accessibilityLabel(tr("Add a picture or a file"))
                     }
-                    ComposerField(text: $draft, selection: $selection, focused: $focused, label: "Message \(conversation.title)", size: 17, connection: connection)
+                    ComposerField(text: $draft, selection: $selection, focused: $focused, label: trf("Message {title}", ["title": conversation.title]), size: 17, connection: connection)
                         .overlay(alignment: .leading) {
                             if draft.isEmpty { Text(label).font(Theme.font(17)).foregroundStyle(Theme.muted).allowsHitTesting(false).accessibilityHidden(true) }
                         }
                         .padding(.leading, editing == nil ? 9 : 16).padding(.vertical, 11)
-                    Button { connection.ask(.emojiPicker); choosingEmoji = true } label: { small(.smileyFill) }.accessibilityLabel("Emoji")
+                    Button { connection.ask(.emojiPicker); choosingEmoji = true } label: { small(.smileyFill) }.accessibilityLabel(tr("Emoji"))
                     if idle {
-                        Button { attach(record) } label: { small(.microphoneFill) }.padding(.trailing, 6).accessibilityLabel("Record a voice message")
+                        Button { attach(record) } label: { small(.microphoneFill) }.padding(.trailing, 6).accessibilityLabel(tr("Record a voice message"))
                     } else {
                         Button(action: send) {
                             Group {
@@ -291,7 +291,7 @@ struct DmComposer: View {
                             .frame(width: 50, height: 34).background(Theme.accent, in: Capsule())
                         }
                         .padding(.leading, 2).padding(.trailing, 5).padding(.bottom, 4.5)
-                        .accessibilityLabel(editing != nil ? "Save" : sending ? "Sending" : "Send")
+                        .accessibilityLabel(editing != nil ? tr("Save") : sending ? tr("Sending") : tr("Send"))
                     }
                 }
                 .buttonStyle(PressScale())
@@ -336,13 +336,13 @@ struct DmComposer: View {
         .onChange(of: photos) { _, items in
             guard !items.isEmpty else { return }
             photos = []
-            Task { for item in items { if let file = await stagedPhoto(item) { stage(file) } else { problem = "Couldn’t read that file." } } }
+            Task { for item in items { if let file = await stagedPhoto(item) { stage(file) } else { problem = tr("Couldn’t read that file.") } } }
         }
         .fullScreenCover(isPresented: $choosingCamera) {
             CameraPicker { image in
                 choosingCamera = false
                 guard let image else { return }
-                if let shot = stagedShot(image) { stage(shot) } else { problem = "Couldn’t read that picture." }
+                if let shot = stagedShot(image) { stage(shot) } else { problem = tr("Couldn’t read that picture.") }
             }
             .ignoresSafeArea()
         }
@@ -351,7 +351,7 @@ struct DmComposer: View {
         }
         .onChange(of: phase) { _, now in if now == .background { recorder?.stop() } }
         .onDisappear { recorder?.stop() }
-        .sheet(isPresented: $choosingEmoji) { EmojiPicker(connection: connection, title: "Emoji") { insert($0) } }
+        .sheet(isPresented: $choosingEmoji) { EmojiPicker(connection: connection, title: tr("Emoji")) { insert($0) } }
     }
 
     private func small(_ icon: Icon) -> some View { IconView(icon, size: 24).frame(width: 40, height: 43).contentShape(Rectangle()) }
@@ -365,14 +365,14 @@ struct DmComposer: View {
     private var recorder: VoiceRecorder? { shell.recordings[key] }
 
     private func record() {
-        if shell.inCall != nil { return shell.show("You’re in a call", "Hang up to record a voice message.") }
+        if shell.inCall != nil { return shell.show(tr("You’re in a call"), tr("Hang up to record a voice message.")) }
         shell.voicePlayer.stop()
         Task {
             if ProcessInfo.processInfo.environment["GRYT_DEV_MIC"] == nil, await !AVAudioApplication.requestRecordPermission() {
-                return shell.show("Gryt can’t use the microphone", "Turn it on for Gryt in Settings.")
+                return shell.show(tr("Gryt can’t use the microphone"), tr("Turn it on for Gryt in Settings."))
             }
             let made = VoiceRecorder()
-            do { try made.start() } catch { return shell.show("The microphone didn’t start", "Another app may be using it.") }
+            do { try made.start() } catch { return shell.show(tr("The microphone didn’t start"), tr("Another app may be using it.")) }
             shell.recordings[key] = made
         }
     }
@@ -386,7 +386,7 @@ struct DmComposer: View {
     private func sendRecording() {
         guard let recorder, connection.dmFiles[conversation.id] == nil else { return }
         problem = nil
-        if let notice = dmNotice(connection.dmModes[conversation.id], conversation) { recorder.stop(); return shell.show(notice, "Your voice message is still here.") }
+        if let notice = dmNotice(connection.dmModes[conversation.id], conversation) { recorder.stop(); return shell.show(notice, tr("Your voice message is still here.")) }
         recorder.stop()
         shell.whenTermsAgreed {
             uploading = true
@@ -395,8 +395,8 @@ struct DmComposer: View {
     }
 
     private func openCamera() {
-        guard UIImagePickerController.isSourceTypeAvailable(.camera) else { return problem = "There’s no camera on this device." }
-        if [.denied, .restricted].contains(AVCaptureDevice.authorizationStatus(for: .video)) { return problem = "Camera access is off for Gryt. Turn it on in Settings." }
+        guard UIImagePickerController.isSourceTypeAvailable(.camera) else { return problem = tr("There’s no camera on this device.") }
+        if [.denied, .restricted].contains(AVCaptureDevice.authorizationStatus(for: .video)) { return problem = tr("Camera access is off for Gryt. Turn it on in Settings.") }
         choosingCamera = true
     }
 
@@ -419,12 +419,12 @@ struct DmComposer: View {
     private func send() {
         guard connection.dmFiles[conversation.id] == nil else { return }
         if let editing {
-            guard !trimmed.isEmpty else { return shell.show("Write something first", "To remove the message, hold it and pick Delete.") }
+            guard !trimmed.isEmpty else { return shell.show(tr("Write something first"), tr("To remove the message, hold it and pick Delete.")) }
             connection.edit(editing, trimmed)
             return stopEditing()
         }
         if let request = conversation.request, let why = request.hint ?? (trimmed.utf16.count > request.max ? request.tooLong : nil) { return shell.show(why) }
-        if let notice = dmNotice(connection.dmModes[conversation.id], conversation) { return shell.show(notice, "Your message is still in the box.") }
+        if let notice = dmNotice(connection.dmModes[conversation.id], conversation) { return shell.show(notice, tr("Your message is still in the box.")) }
         shell.whenTermsAgreed(post)
     }
 

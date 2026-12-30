@@ -1,3 +1,4 @@
+use crate::trf;
 use std::collections::BTreeMap;
 
 pub type HiddenAt = BTreeMap<String, i64>;
@@ -74,7 +75,7 @@ where
 pub const UNDO_MS: u64 = 5_000;
 
 pub fn hid_line(name: &str) -> String {
-    format!("Hid {name}")
+    trf!("Hid {name}", name)
 }
 
 #[cfg(test)]

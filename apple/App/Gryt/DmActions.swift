@@ -164,7 +164,7 @@ private struct DmReactionSheet: View {
     var body: some View {
         let can = connection.may(message.conversationId, "add_reactions")
         VStack(spacing: 0) {
-            Text("Reactions").font(Theme.font(17, 700)).foregroundStyle(Theme.text).padding(.top, 28).padding(.bottom, 12).accessibilityAddTraits(.isHeader)
+            Text(tr("Reactions")).font(Theme.font(17, 700)).foregroundStyle(Theme.text).padding(.top, 28).padding(.bottom, 12).accessibilityAddTraits(.isHeader)
             ScrollView {
                 VStack(spacing: 0) {
                     ForEach(message.reactions ?? []) { r in
@@ -175,7 +175,7 @@ private struct DmReactionSheet: View {
                                     Avatar(size: 44, picture: connection.picture(of: p.id))
                                     VStack(alignment: .leading, spacing: 1) {
                                         EmojiText(p.name, size: 16).font(Theme.font(16, 600)).foregroundStyle(Theme.text).lineLimit(1)
-                                        if mine { Text("Tap to remove").font(Theme.font(13)).foregroundStyle(Theme.muted) }
+                                        if mine { Text(tr("Tap to remove")).font(Theme.font(13)).foregroundStyle(Theme.muted) }
                                     }
                                     Spacer(minLength: 0)
                                     EmojiGlyph(src: r.src, size: 28, picture: connection.emojiPicture(r.src))
@@ -188,7 +188,7 @@ private struct DmReactionSheet: View {
                         let unnamed = r.count - r.people.count
                         if unnamed > 0 {
                             HStack {
-                                Text(verbatim: r.people.isEmpty ? "\(unnamed) \(unnamed == 1 ? "person" : "people")" : "and \(unnamed) more").font(Theme.font(15)).foregroundStyle(Theme.muted)
+                                Text(verbatim: r.people.isEmpty ? "\(unnamed) \(unnamed == 1 ? tr("person") : tr("people"))" : trf("and {unnamed} more", ["unnamed": unnamed])).font(Theme.font(15)).foregroundStyle(Theme.muted)
                                 Spacer(minLength: 0)
                                 EmojiGlyph(src: r.src, size: 28, picture: connection.emojiPicture(r.src))
                             }
@@ -213,10 +213,10 @@ struct DmQuote: View {
 
     static func label(_ sender: String?, _ name: String?, _ parent: Message?, me: String?, group: Bool) -> String {
         let mine = sender == me
-        let who = mine ? "You replied" : group ? "\(name ?? "Someone") replied" : "Replied"
-        guard let parent else { return "\(who) to a message" }
+        let who = mine ? tr("You replied") : group ? "\(name ?? tr("Someone")) replied" : tr("Replied")
+        guard let parent else { return trf("{who} to a message", ["who": who]) }
         if parent.senderId == sender { return "\(who) to \(mine ? "yourself" : "themself")" }
-        if parent.senderId == me { return "\(who) to you" }
+        if parent.senderId == me { return trf("{who} to you", ["who": who]) }
         return group ? "\(who) to \(parent.author)" : who
     }
 
@@ -236,7 +236,7 @@ struct DmQuote: View {
         .contentShape(Rectangle())
         .onTapGesture { jump?() }
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Replying to \(parent?.author ?? "Someone"): \(parent?.quote ?? "a message")")
+        .accessibilityLabel("Replying to \(parent?.author ?? tr("Someone")): \(parent?.quote ?? tr("a message"))")
         .accessibilityAddTraits(.isButton)
     }
 
@@ -250,10 +250,10 @@ struct DmQuote: View {
         } else if parent.text.isEmpty, let file {
             card { HStack(spacing: 6) {
                 IconView(file.voice != nil ? .microphoneFill : file.state == "video" ? .playFill : .fileFill, size: 16, color: Theme.muted)
-                Text(verbatim: file.voice != nil ? "Voice message" : file.state == "video" ? "Video" : file.name).lineLimit(1)
+                Text(verbatim: file.voice != nil ? tr("Voice message") : file.state == "video" ? tr("Video") : file.name).lineLimit(1)
             } }
         } else {
-            card { EmojiText(parent.text.isEmpty ? "Encrypted message" : parent.text.withoutMentionMarkup, size: 15).lineLimit(3) }
+            card { EmojiText(parent.text.isEmpty ? tr("Encrypted message") : parent.text.withoutMentionMarkup, size: 15).lineLimit(3) }
         }
     }
 
@@ -344,10 +344,10 @@ struct DmHoldMenu: View {
                         .overlay(alignment: .bottom) { if on { Circle().fill(Theme.muted).frame(width: 4, height: 4).padding(.bottom, 5) } }
                         .contentShape(Rectangle())
                 }
-                .accessibilityLabel(on ? "Remove \(src)" : "React with \(src)")
+                .accessibilityLabel(on ? trf("Remove {src}", ["src": src]) : trf("React with {src}", ["src": src]))
             }
             Button { close(); more() } label: { IconView(.plusBold, size: 20, color: Theme.muted).frame(maxWidth: .infinity).frame(height: Self.bar).contentShape(Rectangle()) }
-                .accessibilityLabel("More emoji")
+                .accessibilityLabel(tr("More emoji"))
         }
         .buttonStyle(PressScale())
         .padding(.horizontal, 14)
@@ -393,7 +393,7 @@ private struct HoldCover: View {
     let close: () -> Void
 
     var body: some View {
-        Rectangle().fill(.regularMaterial).overlay(scheme == .dark ? Color.black.opacity(0.45) : .clear).ignoresSafeArea().onTapGesture(perform: close).accessibilityLabel("Close").accessibilityAddTraits(.isButton)
+        Rectangle().fill(.regularMaterial).overlay(scheme == .dark ? Color.black.opacity(0.45) : .clear).ignoresSafeArea().onTapGesture(perform: close).accessibilityLabel(tr("Close")).accessibilityAddTraits(.isButton)
     }
 }
 

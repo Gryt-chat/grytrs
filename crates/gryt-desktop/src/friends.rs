@@ -96,7 +96,7 @@ pub fn request_rows(view: &Shared, mut body: gpui::Stateful<gpui::Div>, cx: &mut
                 .children((!shown_unconfirmed.is_empty()).then(|| {
                     inset_group(
                         shown_unconfirmed.iter().map(|r| inset_row(view, r, false, cx)).collect(),
-                        Some(fl::UNCONFIRMED_LINE),
+                        Some(tr(fl::UNCONFIRMED_LINE)),
                     )
                 })),
         );
@@ -105,13 +105,13 @@ pub fn request_rows(view: &Shared, mut body: gpui::Stateful<gpui::Div>, cx: &mut
             .children(
                 shown_incoming
                     .iter()
-                    .map(|r| request(view, r, fl::WANTS_LINE, true, cx))
+                    .map(|r| request(view, r, tr(fl::WANTS_LINE), true, cx))
                     .collect::<Vec<_>>(),
             )
             .children(
                 shown_unconfirmed
                     .iter()
-                    .map(|r| request(view, r, fl::UNCONFIRMED_LINE, false, cx))
+                    .map(|r| request(view, r, tr(fl::UNCONFIRMED_LINE), false, cx))
                     .collect::<Vec<_>>(),
             );
     }
@@ -240,7 +240,7 @@ fn request(view: &Shared, r: &Row, line: &str, asking: bool, cx: &mut Context<Cl
 }
 
 fn answers(r: &Row, asking: bool, cx: &mut Context<Client>) -> gpui::Div {
-    let (yes, no) = if asking { ("Accept", "Decline") } else { ("Add", "Remove") };
+    let (yes, no) = if asking { (tr("Accept"), tr("Decline")) } else { (tr("Add"), tr("Remove")) };
     let yes_args = (r.host.clone(), r.server_user_id.clone(), asking);
     let no_args = (r.host.clone(), r.server_user_id.clone(), asking);
     div()

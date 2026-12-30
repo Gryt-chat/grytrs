@@ -1,3 +1,5 @@
+use gryt_core::lang::tr;
+use gryt_core::trf;
 use std::sync::{Arc, Mutex};
 
 use gryt_core::http::{boundary, multipart, send, Body};
@@ -32,10 +34,10 @@ fn post(base: &str, token: &str, bytes: &[u8], mime: &str) -> Result<(), String>
 
 pub fn set(upload: &Upload, commands: &UnboundedSender<Command>, events: &Events, command: &Value) -> Option<Value> {
     let (Some(path), Some(mime)) = (command["path"].as_str(), command["mime"].as_str().filter(|m| m.starts_with("image/"))) else {
-        return Some(json!({ "type": "picture_saved", "error": "That file isn't a picture." }));
+        return Some(json!({ "type": "picture_saved", "error": tr("That file isn't a picture.") }));
     };
     let Some((base, token)) = upload.lock().expect("upload").clone() else {
-        return Some(json!({ "type": "picture_saved", "error": "Wait until you're connected to change your picture." }));
+        return Some(json!({ "type": "picture_saved", "error": tr("Wait until you're connected to change your picture.") }));
     };
     let (path, mime, commands, events) = (path.to_string(), mime.to_string(), commands.clone(), events.clone());
     std::thread::spawn(move || {
@@ -48,7 +50,7 @@ pub fn set(upload: &Upload, commands: &UnboundedSender<Command>, events: &Events
                 let _ = commands.send(Command::AvatarUpdated);
                 push(&events, json!({ "type": "picture_saved" }));
             }
-            Err(message) => push(&events, json!({ "type": "picture_saved", "error": format!("Couldn't change your picture: {message}") })),
+            Err(message) => push(&events, json!({ "type": "picture_saved", "error": trf!("Couldn't change your picture: {message}", message) })),
         }
     });
     None

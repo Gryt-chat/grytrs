@@ -1,3 +1,4 @@
+use gryt_core::lang::tr;
 use crate::{icons, theme as t, ui, Client, Shared};
 use gpui::{div, prelude::*, px, AnyElement, Context};
 use crate::ui::Release;
@@ -135,7 +136,7 @@ fn body(
         .when(!lines.is_empty(), |d| {
             d.child(details(
                 "bug-report-attached",
-                br::SUMMARY_ATTACHED,
+                tr(br::SUMMARY_ATTACHED),
                 form.show_attached,
                 |this| this.toggle_bug_details(false),
                 list(&lines),
@@ -144,7 +145,7 @@ fn body(
         })
         .child(details(
             "bug-report-json",
-            br::SUMMARY_JSON,
+            tr(br::SUMMARY_JSON),
             form.show_json,
             |this| this.toggle_bug_details(true),
             json(&br::pretty(&report)),
@@ -161,7 +162,7 @@ fn body(
                 .text_size(px(t::TEXT_XS))
                 .text_color(rgb(t::MUTED))
                 .child(crate::ui::checkbox("bug-report-logs-box", form.logs.is_some()))
-                .child(div().flex_1().min_w_0().line_height(px(16.0)).child(br::LOGS_LABEL))
+                .child(div().flex_1().min_w_0().line_height(px(16.0)).child(tr(br::LOGS_LABEL)))
                 .on_release(
                     cx.listener(|this, _, _, cx| {
                         this.toggle_bug_logs();
@@ -240,7 +241,7 @@ fn body(
                         .gap_3()
                         .child(
                             ui::button("bug-report-cancel", ui::Tone::Neutral, ui::Size::Small)
-                                .child(crate::ui::lift("Cancel"))
+                                .child(crate::ui::lift(tr("Cancel")))
                                 .on_release(
                                     cx.listener(|this, _, window, cx| {
                                         this.close_bug_report(window, cx);
@@ -253,7 +254,7 @@ fn body(
                                 .map(|b| if !ready { crate::ui::off(b) } else { b })
                                 .gap(px(6.0))
                                 .child(icons::icon(icons::ARROW_CIRCLE_UP_FILL, 14.0, t::ON_ACCENT))
-                                .child(if form.sending { br::SENDING } else { copy.send })
+                                .child(if form.sending { tr(br::SENDING) } else { copy.send })
                                 .on_release(
                                     cx.listener(move |this, _, _, cx| {
                                         if ready {
@@ -274,7 +275,7 @@ fn sent(popup: gpui::Div, kind: br::Kind, cx: &mut Context<Client>) -> gpui::Div
         .child(
             div().mt_6().flex().justify_end().child(
                 ui::button("bug-report-done", ui::Tone::Primary, ui::Size::Small)
-                    .child(crate::ui::lift("Done"))
+                    .child(crate::ui::lift(tr("Done")))
                     .on_release(
                         cx.listener(|this, _, window, cx| {
                             this.close_bug_report(window, cx);

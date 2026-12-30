@@ -1,3 +1,5 @@
+use gryt_core::lang::{Msg, msg, tr};
+use gryt_core::trf;
 use crate::{icons, theme as t, ui, Client, Shared};
 use gpui::{div, prelude::*, px, AnyElement, Context};
 use crate::ui::Release;
@@ -45,7 +47,7 @@ pub fn claim(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
     let (before, name, after) = ip::claim_description(&server, last_used, crate::now_ms());
     let host = view.host.clone();
     let p = popup(576.0)
-        .child(title(ip::CLAIM_TITLE))
+        .child(title(tr(ip::CLAIM_TITLE)))
         .child(
             div()
                 .mt_2()
@@ -59,9 +61,9 @@ pub fn claim(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
                     )]),
                 ),
         )
-        .child(div().mb_3().text_size(px(t::TEXT_SM)).child(ip::CLAIM_MOVE))
-        .child(div().mb_3().text_size(px(t::TEXT_SM)).text_color(rgb(t::MUTED)).child(ip::CLAIM_WARN))
-        .child(div().mb_4().text_size(px(t::TEXT_SM)).text_color(rgb(t::MUTED)).child(ip::CLAIM_LATER_NOTE))
+        .child(div().mb_3().text_size(px(t::TEXT_SM)).child(tr(ip::CLAIM_MOVE)))
+        .child(div().mb_3().text_size(px(t::TEXT_SM)).text_color(rgb(t::MUTED)).child(tr(ip::CLAIM_WARN)))
+        .child(div().mb_4().text_size(px(t::TEXT_SM)).text_color(rgb(t::MUTED)).child(tr(ip::CLAIM_LATER_NOTE)))
         .child(
             div()
                 .flex()
@@ -69,12 +71,12 @@ pub fn claim(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
                 .items_center()
                 .justify_end()
                 .gap_2()
-                .child(div().mr_auto().child(button("claim-later", ui::Tone::Ghost, ui::Size::Small, ip::CLAIM_POSTPONE, crate::guest_claim::postpone, cx)))
-                .child(button("claim-no", ui::Tone::Neutral, ui::Size::Small, ip::CLAIM_NO, {
+                .child(div().mr_auto().child(button("claim-later", ui::Tone::Ghost, ui::Size::Small, tr(ip::CLAIM_POSTPONE), crate::guest_claim::postpone, cx)))
+                .child(button("claim-no", ui::Tone::Neutral, ui::Size::Small, tr(ip::CLAIM_NO), {
                     let host = host.clone();
                     move |c| crate::guest_claim::answer(c, &host, Decision::No)
                 }, cx))
-                .child(button("claim-yes", ui::Tone::Primary, ui::Size::Small, ip::CLAIM_YES, move |c| {
+                .child(button("claim-yes", ui::Tone::Primary, ui::Size::Small, tr(ip::CLAIM_YES), move |c| {
                     crate::guest_claim::answer(c, &host, Decision::Yes)
                 }, cx)),
         );
@@ -88,15 +90,15 @@ pub fn save_words(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement>
             .flex()
             .flex_col()
             .gap_3()
-            .child(ip::WORDS_INTRO)
-            .child(ip::WORDS_STEP)
+            .child(tr(ip::WORDS_INTRO))
+            .child(tr(ip::WORDS_STEP))
             .child(
                 div()
                     .flex()
                     .flex_wrap()
                     .gap_2()
-                    .child(button("words-save", ui::Tone::Primary, ui::Size::Medium, ip::WORDS_SAVE, crate::account_key::show_words, cx))
-                    .child(button("words-later", ui::Tone::Ghost, ui::Size::Medium, ip::WORDS_LATER, crate::account_key::remind_later, cx)),
+                    .child(button("words-save", ui::Tone::Primary, ui::Size::Medium, tr(ip::WORDS_SAVE), crate::account_key::show_words, cx))
+                    .child(button("words-later", ui::Tone::Ghost, ui::Size::Medium, tr(ip::WORDS_LATER), crate::account_key::remind_later, cx)),
             ),
         Some(words) => {
             let copy = words.clone();
@@ -104,38 +106,38 @@ pub fn save_words(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement>
                 .flex()
                 .flex_col()
                 .gap_3()
-                .child(words_panel(words, copy, ip::WORDS_NOTE, "Copy", |c| c.shared.lock().expect("ui state").save_words = Some(None), cx))
+                .child(words_panel(words, copy, tr(ip::WORDS_NOTE), tr("Copy"), |c| c.shared.lock().expect("ui state").save_words = Some(None), cx))
                 .child(div().flex().flex_wrap().gap_2().child(button(
                     "words-done",
                     ui::Tone::Primary,
                     ui::Size::Medium,
-                    ip::WORDS_DONE,
+                    tr(ip::WORDS_DONE),
                     crate::account_key::words_saved,
                     cx,
                 )))
-                .child(div().text_size(px(t::TEXT_XS)).text_color(rgb(t::MUTED)).child(ip::WORDS_WHERE))
+                .child(div().text_size(px(t::TEXT_XS)).text_color(rgb(t::MUTED)).child(tr(ip::WORDS_WHERE)))
         }
     };
     let p = popup(480.0)
-        .child(title(if shown.is_some() { ip::WORDS_TITLE } else { ip::WORDS_LOCKED_TITLE }))
+        .child(title(if shown.is_some() { tr(ip::WORDS_TITLE) } else { tr(ip::WORDS_LOCKED_TITLE) }))
         .child(div().mt_3().text_size(px(t::TEXT_SM)).child(body));
     Some(backdrop("save-words", p))
 }
 
 static QR: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
-const FILE_NAME: &str = "Gryt recovery key.txt";
+const FILE_NAME: Msg = msg("Gryt recovery key.txt");
 
 fn file_text(words: &str) -> String {
     [
-        "Gryt recovery key",
+        tr("Gryt recovery key"),
         "",
         words.trim(),
         "",
-        "These 24 words are your encryption key. On a new device, sign in to Gryt and choose",
-        "\"My phone isn't here\" and type them in, or scan the QR code from Your devices on a device that has your key.",
+        tr("These 24 words are your encryption key. On a new device, sign in to Gryt and choose"),
+        tr("\"My phone isn't here\" and type them in, or scan the QR code from Your devices on a device that has your key."),
         "",
-        "Keep this file private. Anyone with these words can read your encrypted messages and act as you.",
+        tr("Keep this file private. Anyone with these words can read your encrypted messages and act as you."),
         "",
     ]
     .join("\n")
@@ -143,12 +145,12 @@ fn file_text(words: &str) -> String {
 
 fn save_file(words: String, cx: &mut Context<Client>) {
     let dir = std::env::var_os("HOME").map(|h| std::path::PathBuf::from(h).join("Downloads")).unwrap_or_default();
-    let picked = cx.prompt_for_new_path(&dir, Some(FILE_NAME));
+    let picked = cx.prompt_for_new_path(&dir, Some(tr(FILE_NAME)));
     cx.spawn(async move |this, cx| {
         if let Ok(Ok(Some(path))) = picked.await {
             if let Err(e) = write_private(&path, file_text(&words).as_bytes()) {
                 let _ = this.update(cx, |c, cx| {
-                    let text = format!("Couldn't save your recovery key: {e}");
+                    let text = trf!("Couldn't save your recovery key: {e}", e);
                     crate::toasts::push(&mut c.shared.lock().expect("ui state"), crate::toasts::line("recovery-key-file", text, crate::toasts::Tone::Bad, crate::now_ms()));
                     cx.notify();
                 });
@@ -200,7 +202,7 @@ pub(crate) fn words_panel(words: &str, copy: String, note: &'static str, copy_la
                 .items_center()
                 .gap_2()
                 .child(crate::linking::qr_code(words))
-                .child(div().text_size(px(t::TEXT_XS)).text_color(rgb(t::MUTED)).child("Scan this from the Gryt app on your new device."))
+                .child(div().text_size(px(t::TEXT_XS)).text_color(rgb(t::MUTED)).child(tr("Scan this from the Gryt app on your new device.")))
         }))
         .child(
             div()
@@ -209,7 +211,7 @@ pub(crate) fn words_panel(words: &str, copy: String, note: &'static str, copy_la
                 .gap_2()
                 .child({
                     let words = words.to_string();
-                    ui::button("words-file", ui::Tone::Neutral, ui::Size::Small).child("Save as file").on_release(
+                    ui::button("words-file", ui::Tone::Neutral, ui::Size::Small).child(tr("Save as file")).on_release(
                         cx.listener(move |_, _, _, cx| save_file(words.clone(), cx)),
                     )
                 })
@@ -217,7 +219,7 @@ pub(crate) fn words_panel(words: &str, copy: String, note: &'static str, copy_la
                     "words-qr",
                     ui::Tone::Neutral,
                     ui::Size::Small,
-                    if QR.load(std::sync::atomic::Ordering::Relaxed) { "Hide code" } else { "Show as code" },
+                    if QR.load(std::sync::atomic::Ordering::Relaxed) { tr("Hide code") } else { tr("Show as code") },
                     |_| {
                         QR.fetch_xor(true, std::sync::atomic::Ordering::Relaxed);
                     },
@@ -244,7 +246,7 @@ pub(crate) fn words_panel(words: &str, copy: String, note: &'static str, copy_la
                             }),
                         ),
                 )
-                .child(button("words-hide", ui::Tone::Neutral, ui::Size::Small, "Hide", hide, cx)),
+                .child(button("words-hide", ui::Tone::Neutral, ui::Size::Small, tr("Hide"), hide, cx)),
         )
 }
 

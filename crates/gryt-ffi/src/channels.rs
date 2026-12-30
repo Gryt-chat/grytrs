@@ -1,3 +1,4 @@
+use gryt_core::lang::tr;
 use gryt_core::card_look::{fill_xml, parse_gradient, rn_colour};
 use gryt_core::channel_edit::{create, New};
 use gryt_core::channel_kind::{default_level, from_fields, picker, to_fields, Kind, Level, BITRATES, LEVELS};
@@ -27,10 +28,10 @@ fn badges(c: &ChannelRow) -> Vec<Value> {
     if c.kind != "voice" {
         return out;
     }
-    if c.esports { out.push(glyph("eSports mode", "game-controller")) }
-    if c.require_ptt { out.push(glyph("Push to talk", "keyboard")) }
+    if c.esports { out.push(glyph(tr("eSports mode"), "game-controller")) }
+    if c.require_ptt { out.push(glyph(tr("Push to talk"), "keyboard")) }
     if c.disable_rnnoise { out.push(json!({ "label": "RAW" })) }
-    if c.max_bitrate.is_some() { out.push(glyph("Bitrate limit", "gauge")) }
+    if c.max_bitrate.is_some() { out.push(glyph(tr("Bitrate limit"), "gauge")) }
     out
 }
 
@@ -106,16 +107,16 @@ fn page(c: &ChannelRow) -> Value {
     if c.kind == "voice" {
         let rates = BITRATES.map(|(label, v)| (v.unwrap_or(0).to_string(), label.to_string())).to_vec();
         let mut parts = vec![
-            switch("esports", "eSports Mode", "Lowest latency: PTT, no noise suppression, 128 kbps bitrate, 10ms Opus", c.esports),
-            switch("ptt", "Require Push to Talk", "Users must hold a key to transmit", c.require_ptt),
+            switch("esports", tr("eSports Mode"), tr("Lowest latency: PTT, no noise suppression, 128 kbps bitrate, 10ms Opus"), c.esports),
+            switch("ptt", tr("Require Push to Talk"), tr("Users must hold a key to transmit"), c.require_ptt),
         ];
-        parts.extend((!c.esports).then(|| switch("rnnoise", "Disable Noise Suppression", "Raw audio with no processing for lower latency", c.disable_rnnoise)));
-        parts.push(choose("bitrate", "Max Bitrate", c.max_bitrate.unwrap_or(0).to_string(), rates));
-        parts.push(switch("text", "Enable Text Chat", "Allow text messages in this voice channel", c.text_in_voice));
-        sections.push(section("Voice", parts));
+        parts.extend((!c.esports).then(|| switch("rnnoise", tr("Disable Noise Suppression"), tr("Raw audio with no processing for lower latency"), c.disable_rnnoise)));
+        parts.push(choose("bitrate", tr("Max Bitrate"), c.max_bitrate.unwrap_or(0).to_string(), rates));
+        parts.push(switch("text", tr("Enable Text Chat"), tr("Allow text messages in this voice channel"), c.text_in_voice));
+        sections.push(section(tr("Voice"), parts));
     }
     let levels = LEVELS.map(|(label, l)| (l.wire().to_string(), label.to_string())).to_vec();
-    sections.push(section("Notifications", vec![choose("level", "Default notifications", level(c), levels)]));
+    sections.push(section(tr("Notifications"), vec![choose("level", tr("Default notifications"), level(c), levels)]));
     json!({ "type": "settings_page", "page": { "value": format!("channel:{}", c.id), "label": c.name, "hint": "", "sections": sections } })
 }
 
@@ -127,9 +128,9 @@ pub fn settings(st: &ServerState, value: &str) -> Option<Value> {
 // One thing on that page changed. Gives back the page as it'll be.
 pub fn set(st: &ServerState, commands: &UnboundedSender<Command>, command: &Value) -> Result<Value, &'static str> {
     if !crate::sidebar::can_manage(st) {
-        return Err("You need Manage channels for that.");
+        return Err(tr("You need Manage channels for that."));
     }
-    let mut c = st.channels.iter().find(|c| Some(c.id.as_str()) == command["channel_id"].as_str()).ok_or("That channel isn\u{2019}t there any more.")?.clone();
+    let mut c = st.channels.iter().find(|c| Some(c.id.as_str()) == command["channel_id"].as_str()).ok_or(tr("That channel isn\u{2019}t there any more."))?.clone();
     let (on, value) = (command["on"] == "true", command["value"].as_str().unwrap_or_default());
     match command["key"].as_str().unwrap_or_default() {
         "esports" => {
@@ -140,9 +141,9 @@ pub fn set(st: &ServerState, commands: &UnboundedSender<Command>, command: &Valu
         "ptt" => c.require_ptt = on,
         "rnnoise" => c.disable_rnnoise = on,
         "text" => c.text_in_voice = on,
-        "bitrate" => c.max_bitrate = BITRATES.iter().find(|(_, v)| v.unwrap_or(0).to_string() == value).ok_or("Pick one of the bitrates.")?.1,
-        "level" => c.level = Some(LEVELS.iter().find(|(_, l)| l.wire() == value).ok_or("Pick one of the levels.")?.1.wire().into()),
-        _ => return Err("That setting isn\u{2019}t known."),
+        "bitrate" => c.max_bitrate = BITRATES.iter().find(|(_, v)| v.unwrap_or(0).to_string() == value).ok_or(tr("Pick one of the bitrates."))?.1,
+        "level" => c.level = Some(LEVELS.iter().find(|(_, l)| l.wire() == value).ok_or(tr("Pick one of the levels."))?.1.wire().into()),
+        _ => return Err(tr("That setting isn\u{2019}t known.")),
     }
     let _ = commands.send(saved(&c));
     Ok(page(&c))
@@ -173,13 +174,13 @@ fn save(c: &ChannelRow, name: String, want: Kind, description: String, level: St
 
 pub fn edit(st: &ServerState, commands: &UnboundedSender<Command>, new_id: &dyn Fn() -> String, command: &Value) -> Result<(), &'static str> {
     if !crate::sidebar::can_manage(st) {
-        return Err("You need Manage channels for that.");
+        return Err(tr("You need Manage channels for that."));
     }
     let send = |c: Command| drop(commands.send(c));
     let text = |key: &str| command[key].as_str().map(str::trim).unwrap_or_default().to_string();
     let old = st.channels.iter().find(|c| Some(c.id.as_str()) == command["channel_id"].as_str());
     if command["type"] == "channel_delete" {
-        let c = old.ok_or("That channel isn\u{2019}t there any more.")?;
+        let c = old.ok_or(tr("That channel isn\u{2019}t there any more."))?;
         for item in st.sidebar.iter().filter(|i| i.channel_id.as_deref() == Some(&c.id)) {
             send(Command::SidebarItemDelete { item_id: item.id.clone() });
         }
@@ -188,12 +189,12 @@ pub fn edit(st: &ServerState, commands: &UnboundedSender<Command>, new_id: &dyn 
     }
     let (name, description) = (text("name"), text("description"));
     if name.is_empty() {
-        return Err("Give the channel a name.");
+        return Err(tr("Give the channel a name."));
     }
-    let want = command["kind"].as_str().and_then(Kind::parse).ok_or("Pick what kind of channel it is.")?;
+    let want = command["kind"].as_str().and_then(Kind::parse).ok_or(tr("Pick what kind of channel it is."))?;
     let Some(c) = old else {
         if command["channel_id"].is_string() {
-            return Err("That channel isn\u{2019}t there any more.");
+            return Err(tr("That channel isn\u{2019}t there any more."));
         }
         let place = Placement { folder_id: command["folder"].as_str().map(String::from), after_item_id: None };
         let new = New { name, description, kind: want, level: default_level(want), place, tags: Vec::new() };

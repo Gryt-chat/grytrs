@@ -1,3 +1,5 @@
+use gryt_core::lang::tr;
+use gryt_core::trf;
 use std::sync::{Arc, Mutex};
 
 use gpui::{div, prelude::*, px, AnyElement, Context};
@@ -100,10 +102,10 @@ pub fn run(results: Results, host: String, connected: bool, sfu_hosts: Vec<Strin
                 c.status = if connected { Status::Pass } else { Status::Fail };
                 c.detail = Some(
                     if connected {
-                        "Chat and presence are connected."
+                        tr("Chat and presence are connected.")
                     } else {
-                        "Not connected. Chat will not work either, so this is the thing \
-                         to fix first."
+                        tr("Not connected. Chat will not work either, so this is the thing \
+                         to fix first.")
                     }
                     .into(),
                 );
@@ -115,7 +117,7 @@ pub fn run(results: Results, host: String, connected: bool, sfu_hosts: Vec<Strin
                     set(&results, id, |c| {
                         c.status = Status::Skipped;
                         c.detail =
-                            Some("Not tested, because the server itself could not be reached."
+                            Some(tr("Not tested, because the server itself could not be reached.")
                                 .into());
                     });
                 }
@@ -127,12 +129,12 @@ pub fn run(results: Results, host: String, connected: bool, sfu_hosts: Vec<Strin
             if sfu_hosts.is_empty() {
                 set(&results, CheckId::SfuHttp, |c| {
                     c.status = Status::Fail;
-                    c.detail = Some("This server advertises no address for voice at all.".into());
+                    c.detail = Some(tr("This server advertises no address for voice at all.").into());
                     c.help = Some(doctor::help_sfu());
                 });
                 set(&results, CheckId::SfuWs, |c| {
                     c.status = Status::Skipped;
-                    c.detail = Some("Not tested, because there is no address to try.".into());
+                    c.detail = Some(tr("Not tested, because there is no address to try.").into());
                 });
                 skip_media(&results);
                 return;
@@ -147,7 +149,7 @@ pub fn run(results: Results, host: String, connected: bool, sfu_hosts: Vec<Strin
                         address: raw.clone(),
                         ok: false,
                         latency_ms: Some(got.latency_ms),
-                        error: Some("this is the Gryt server, not the SFU".into()),
+                        error: Some(tr("this is the Gryt server, not the SFU").into()),
                     });
                     continue;
                 }
@@ -181,12 +183,12 @@ pub fn run(results: Results, host: String, connected: bool, sfu_hosts: Vec<Strin
                     c.status = Status::Fail;
                     c.detail = Some(
                         if total == 1 {
-                            "The only address advertised for voice cannot be reached from here."
+                            tr("The only address advertised for voice cannot be reached from here.")
                                 .to_string()
                         } else {
-                            format!(
+                            trf!(
                                 "None of the {total} addresses advertised for voice can be \
-                                 reached from here."
+                                 reached from here.", total
                             )
                         },
                     );
@@ -201,7 +203,7 @@ pub fn run(results: Results, host: String, connected: bool, sfu_hosts: Vec<Strin
                 None => set(&results, CheckId::SfuWs, |c| {
                     c.status = Status::Skipped;
                     c.detail =
-                        Some("Not tested, because no address answered over http.".into());
+                        Some(tr("Not tested, because no address answered over http.").into());
                 }),
                 Some(raw) => {
                     set(&results, CheckId::SfuWs, |c| c.status = Status::Running);
@@ -210,12 +212,12 @@ pub fn run(results: Results, host: String, connected: bool, sfu_hosts: Vec<Strin
                     set(&results, CheckId::SfuWs, |c| match got {
                         Ok(ms) => {
                             c.status = Status::Pass;
-                            c.detail = Some(format!("{url} accepted a connection in {ms} ms"));
+                            c.detail = Some(trf!("{url} accepted a connection in {ms} ms", url, ms));
                         }
                         Err(e) => {
                             c.status = Status::Fail;
-                            c.detail = Some(format!(
-                                "{url} answers over http but refused the upgrade: {e}"
+                            c.detail = Some(trf!(
+                                "{url} answers over http but refused the upgrade: {e}", url, e
                             ));
                             c.help = Some(doctor::help_sfu());
                         }
@@ -244,7 +246,7 @@ fn skip_media(results: &Results) {
         set(results, id, |c| {
             if c.status == Status::Pending {
                 c.status = Status::Skipped;
-                c.detail = Some("A server connection and a reachable voice service are required.".into());
+                c.detail = Some(tr("A server connection and a reachable voice service are required.").into());
             }
         });
     }
@@ -257,11 +259,11 @@ async fn test_room(results: &Results, shared: &Arc<Mutex<Shared>>, commands: &to
         let st = shared.lock().expect("ui state");
         let mut waiting = st.doctor_reply.lock().expect("doctor reply");
         if !st.doctor_open || st.token.is_empty() || st.failed {
-            Some("Open Doctor while connected to test voice.")
+            Some(tr("Open Doctor while connected to test voice."))
         } else if st.in_voice.is_some() {
-            Some("Leave your current call before testing voice.")
+            Some(tr("Leave your current call before testing voice."))
         } else if waiting.as_ref().is_some_and(|tx| !tx.is_closed()) {
-            Some("Another voice check is running.")
+            Some(tr("Another voice check is running."))
         } else {
             *waiting = Some(reply);
             None
@@ -276,36 +278,36 @@ async fn test_room(results: &Results, shared: &Arc<Mutex<Shared>>, commands: &to
     set(results, CheckId::Call, |c| c.status = Status::Running);
     let fail = |reason: &str| {
         finish(results, CheckId::Call, Status::Fail, reason);
-        finish(results, CheckId::Media, Status::Skipped, "The test room could not be joined.");
+        finish(results, CheckId::Media, Status::Skipped, tr("The test room could not be joined."));
     };
     if commands.send(gryt_core::session::Command::DoctorRoom).is_err() {
-        return fail("Disconnected before requesting a test room.");
+        return fail(tr("Disconnected before requesting a test room."));
     }
     let grant = match timeout(Duration::from_secs(7), rx).await {
         Ok(Ok(Ok(grant))) => grant,
         Ok(Ok(Err(why))) => return fail(&why),
-        _ => return fail("The server did not return a test room in time."),
+        _ => return fail(tr("The server did not return a test room in time.")),
     };
     {
         let st = shared.lock().expect("ui state");
         if !st.doctor_open || st.in_voice.is_some() || st.failed {
-            return fail("Test cancelled before joining.");
+            return fail(tr("Test cancelled before joining."));
         }
     }
     let (offer, link) = match timeout(Duration::from_secs(10), gryt_core::sfu::join(&grant)).await {
         Ok(Ok(room)) => room,
-        Ok(Err(_)) => return fail("The voice service could not join the temporary room."),
-        Err(_) => return fail("The temporary room timed out."),
+        Ok(Err(_)) => return fail(tr("The voice service could not join the temporary room.")),
+        Err(_) => return fail(tr("The temporary room timed out.")),
     };
     set(results, CheckId::Media, |c| c.status = Status::Running);
     let passed = gryt_core::sfu::probe_audio(&offer).await;
     drop(link);
     if passed {
-        finish(results, CheckId::Media, Status::Pass, "Encrypted voice packets made a round trip over UDP.");
-        finish(results, CheckId::Call, Status::Pass, "Joined a temporary room and verified media without opening the microphone.");
+        finish(results, CheckId::Media, Status::Pass, tr("Encrypted voice packets made a round trip over UDP."));
+        finish(results, CheckId::Call, Status::Pass, tr("Joined a temporary room and verified media without opening the microphone."));
     } else {
-        finish(results, CheckId::Media, Status::Fail, "No authenticated UDP response. Voice may need a fallback transport.");
-        finish(results, CheckId::Call, Status::Warn, "The test room connected but the UDP media check failed.");
+        finish(results, CheckId::Media, Status::Fail, tr("No authenticated UDP response. Voice may need a fallback transport."));
+        finish(results, CheckId::Call, Status::Warn, tr("The test room connected but the UDP media check failed."));
     }
 }
 
@@ -437,7 +439,7 @@ pub fn dialog(view: &Shared, results: &Results, cx: &mut Context<Client>) -> Opt
                                     .text_size(px(18.0))
                                     .font_family(t::font_body_bold())
                                     .font_weight(gpui::FontWeight::BOLD)
-                                    .child("Check the connection"),
+                                    .child(tr("Check the connection")),
                             )
                             .child(
                                 div()
@@ -476,7 +478,7 @@ pub fn dialog(view: &Shared, results: &Results, cx: &mut Context<Client>) -> Opt
                     .child(
                         div().flex().justify_end().child(
                             ui::button("doctor-again", ui::Tone::Neutral, ui::Size::Small)
-                                .child(crate::ui::lift("Run again"))
+                                .child(crate::ui::lift(tr("Run again")))
                                 .on_release(
                                     cx.listener(|this, _, _, cx| {
                                         this.run_doctor();

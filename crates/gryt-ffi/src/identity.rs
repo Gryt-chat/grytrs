@@ -1,3 +1,4 @@
+use gryt_core::lang::tr;
 use std::collections::BTreeSet;
 
 use gryt_core::seed::{generate_seed, identity_scope_for, seed_to_words, words_to_seed, SEED_BYTES};
@@ -26,7 +27,7 @@ pub fn start_new(store: &dyn Storage, command: &Value) -> Value {
     restored(match store.seed() {
         Err(e) if e == BACKUP_UNREACHABLE => new_seed(store, &generate_seed(), hosts(command)),
         Err(e) => Err(e),
-        Ok(_) => Err("Gryt can reach your backup now. Choose Try again.".into()),
+        Ok(_) => Err(tr("Gryt can reach your backup now. Choose Try again.").into()),
     })
 }
 

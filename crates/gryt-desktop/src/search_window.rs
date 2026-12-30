@@ -98,7 +98,7 @@ fn found(st: &Shared, hit: SearchHit, channel: Option<String>) -> Found {
     let member = st.members.iter().find(|m| m.id == hit.sender_server_id);
     Found {
         host: st.host.clone(),
-        who: member.map(|m| m.name.clone()).or_else(|| hit.sender_display_name.clone().filter(|n| !n.is_empty())).unwrap_or_else(|| if hit.sender_server_id == "system" { "System".into() } else { tr("Someone").into() }),
+        who: member.map(|m| m.name.clone()).or_else(|| hit.sender_display_name.clone().filter(|n| !n.is_empty())).unwrap_or_else(|| if hit.sender_server_id == "system" { tr("System").into() } else { tr("Someone").into() }),
         worn: member.and_then(|m| m.worn.clone()),
         file: member.and_then(|m| m.avatar.clone()),
         mine: hit.sender_server_id == st.me,

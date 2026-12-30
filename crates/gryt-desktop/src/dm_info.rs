@@ -1,3 +1,4 @@
+use gryt_core::lang::msg;
 use gpui::{div, img, prelude::*, px, AnyElement, Context};
 use crate::ui::Release;
 use crate::theme::{rgb};
@@ -120,7 +121,7 @@ fn phone_header(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
 fn person_panel(view: &Shared, c: &Conversation, cx: &mut Context<Client>) -> AnyElement {
     let themes = |cx: &mut Context<Client>| {
         let back = |_: &mut Client, _: &mut gpui::Window, _: &mut Context<Client>| crate::dm_theme_sheet::close();
-        aside().id("dm-info-themes").gap_3().p_2().child(crate::pages::header("dm-theme-back", crate::dm_theme_sheet::TITLE, back, cx)).child(crate::dm_theme_sheet::sheet(c, cx)).into_any_element()
+        aside().id("dm-info-themes").gap_3().p_2().child(crate::pages::header("dm-theme-back", tr(crate::dm_theme_sheet::TITLE), back, cx)).child(crate::dm_theme_sheet::sheet(c, cx)).into_any_element()
     };
     let p = crate::pages::slide("dm-themes", crate::dm_theme_sheet::is_open(&c.conversation_id));
     crate::pages::over(p, |cx| person_info(view, c, cx), themes, cx)
@@ -163,7 +164,7 @@ fn person_info(view: &Shared, c: &Conversation, cx: &mut Context<Client>) -> Any
                         .child(option(
                             "dm-info-search",
                             icons::MAGNIFYING_GLASS_BOLD,
-                            info::SEARCH_LABEL,
+                            tr(info::SEARCH_LABEL),
                             None,
                             true,
                             cx,
@@ -171,7 +172,7 @@ fn person_info(view: &Shared, c: &Conversation, cx: &mut Context<Client>) -> Any
                         .child(option(
                             "dm-info-import",
                             icons::ARCHIVE_FILL,
-                            info::IMPORT_LABEL,
+                            tr(info::IMPORT_LABEL),
                             None,
                             true,
                             cx,
@@ -179,8 +180,8 @@ fn person_info(view: &Shared, c: &Conversation, cx: &mut Context<Client>) -> Any
                         .child(option(
                             "dm-info-codes",
                             icons::SHIELD_CHECK_FILL,
-                            info::CODES_LABEL,
-                            crate::compare_codes::code(view, &who.server_user_id).and_then(|(_, at)| at).map(|_| info::CODES_COMPARED.to_string()),
+                            tr(info::CODES_LABEL),
+                            crate::compare_codes::code(view, &who.server_user_id).and_then(|(_, at)| at).map(|_| tr(info::CODES_COMPARED).to_string()),
                             true,
                             cx,
                         ))
@@ -188,7 +189,7 @@ fn person_info(view: &Shared, c: &Conversation, cx: &mut Context<Client>) -> Any
                             option(
                                 "dm-info-reencrypt",
                                 icons::LOCK_FILL,
-                                info::ENCRYPTING_LABEL,
+                                tr(info::ENCRYPTING_LABEL),
                                 Some(info::encrypting_detail(done, total)),
                                 false,
                                 cx,
@@ -216,7 +217,7 @@ fn person_info(view: &Shared, c: &Conversation, cx: &mut Context<Client>) -> Any
                 .text_color(rgb(t::NEUTRAL_11))
                 .hover(|d| d.text_color(rgb(t::TEXT)))
                 .child(icons::icon(icons::EYE_SLASH_FILL, 16.0, t::NEUTRAL_11))
-                .child(info::HIDE_LABEL)
+                .child(tr(info::HIDE_LABEL))
                 .on_release(
                     cx.listener(move |this, _, _, cx| {
                         this.hide_dm(&conversation_id);
@@ -326,7 +327,7 @@ fn mini_card_on(view: &Shared, m: &crate::Row, layers: Vec<AnyElement>, cx: &mut
                         .text_size(px(t::TEXT_XS))
                         .text_color(rgb(t::TEXT))
                         .underline()
-                        .child(info::FULL_CARD_LABEL)
+                        .child(tr(info::FULL_CARD_LABEL))
                         .on_release(
                             cx.listener(|this, _, _, cx| {
                                 this.shared.lock().expect("ui state").dm_full_card = true;
@@ -442,9 +443,9 @@ fn option(
         .when(enabled, |d| {
             d.on_release(
                 cx.listener(move |this, _, _, cx| {
-                    if what == info::IMPORT_LABEL {
+                    if what == tr(info::IMPORT_LABEL) {
                         this.open_discord_dialog();
-                    } else if what == info::CODES_LABEL {
+                    } else if what == tr(info::CODES_LABEL) {
                         let (peer, name) = {
                             let st = this.shared.lock().expect("ui state");
                             (crate::chat::dm_peer(&st), crate::chat::open_dm_title(&st))
@@ -500,7 +501,7 @@ fn pinned(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
             .flex()
             .flex_col()
             .gap_2()
-            .child(heading("Pinned", Some(list.len().to_string())))
+            .child(heading(msg("Pinned").english(), Some(list.len().to_string())))
             .children(
                 list.iter()
                     .take(info::PINNED_SHOWN)
@@ -547,7 +548,7 @@ fn shared_files(view: &Shared, room: f32, cx: &mut Context<Client>) -> AnyElemen
         .flex_col()
         .gap_2()
         .child(heading(
-            "Shared files",
+            msg("Shared files").english(),
             Some(info::shared_files_detail(files.len())),
         ))
         .child(if files.is_empty() {
@@ -555,7 +556,7 @@ fn shared_files(view: &Shared, room: f32, cx: &mut Context<Client>) -> AnyElemen
                 .px(px(2.0))
                 .text_size(px(t::TEXT_XS))
                 .text_color(rgb(t::MUTED))
-                .child(info::NO_FILES)
+                .child(tr(info::NO_FILES))
                 .into_any_element()
         } else {
             div()
@@ -631,12 +632,12 @@ fn group_panel(view: &Shared, c: &Conversation, cx: &mut Context<Client>) -> Any
                     div()
                         .text_size(px(13.0))
                         .text_color(rgb(t::MUTED))
-                        .child(info::GROUP_NOTE),
+                        .child(tr(info::GROUP_NOTE)),
                 )
                 .child(
                     ui::button("dm-info-edit-group", ui::Tone::Neutral, ui::Size::Small)
                         .flex_none()
-                        .child(crate::ui::lift(info::EDIT_GROUP_LABEL))
+                        .child(crate::ui::lift(tr(info::EDIT_GROUP_LABEL)))
                         .on_release(
                             cx.listener({
                                 let id = c.conversation_id.clone();
@@ -654,7 +655,7 @@ fn group_panel(view: &Shared, c: &Conversation, cx: &mut Context<Client>) -> Any
                 .flex_col()
                 .gap_1()
                 .child(heading(
-                    "Members",
+                    msg("Members").english(),
                     Some(info::members_detail(c.members.len())),
                 ))
                 .children(
@@ -678,7 +679,7 @@ fn group_panel(view: &Shared, c: &Conversation, cx: &mut Context<Client>) -> Any
                         .text_color(rgb(t::ink(t::ACCENT_LIGHT)))
                         .hover(|d| d.text_color(rgb(t::TEXT)))
                         .child(icons::icon(icons::PLUS_REGULAR, 16.0, t::ACCENT_LIGHT))
-                        .child(info::ADD_LABEL)
+                        .child(tr(info::ADD_LABEL))
                         .on_release(
                             cx.listener({
                                 let id = c.conversation_id.clone();
@@ -706,7 +707,7 @@ fn group_panel(view: &Shared, c: &Conversation, cx: &mut Context<Client>) -> Any
                 .text_color(rgb(t::DANGER_11))
                 .hover(|d| d.opacity(0.8))
                 .child(icons::icon(icons::DOOR_OPEN_BOLD, 16.0, t::DANGER))
-                .child(info::LEAVE_LABEL)
+                .child(tr(info::LEAVE_LABEL))
                 .on_release(
                     cx.listener({
                         let id = c.conversation_id.clone();

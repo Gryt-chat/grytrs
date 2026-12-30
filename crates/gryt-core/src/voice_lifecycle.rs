@@ -1,3 +1,5 @@
+use crate::lang::{Msg, msg, tr};
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum Connection {
     #[default]
@@ -60,17 +62,17 @@ impl Lifecycle {
     }
 }
 
-pub const DROPPED: &str =
-    "The call dropped and could not be picked back up. Try joining again.";
+pub const DROPPED: Msg =
+    msg("The call dropped and could not be picked back up. Try joining again.");
 
-pub const NEVER_REACHED: &str = "Could not reach the voice server after several attempts. \
-This network may not allow voice traffic through, which is common on mobile data.";
+pub const NEVER_REACHED: Msg = msg("Could not reach the voice server after several attempts. \
+This network may not allow voice traffic through, which is common on mobile data.");
 
 pub fn join_wait_text(left_ms: i64) -> String {
     format!("You're joining too fast. Try again in {}s.", ((left_ms.max(0) + 999) / 1000).max(1))
 }
 
-pub const NO_UDP: &str = "Voice on this server doesn't work with this app yet: its voice server has no UDP port. Whoever runs the server can turn one on.";
+pub const NO_UDP: Msg = msg("Voice on this server doesn't work with this app yet: its voice server has no UDP port. Whoever runs the server can turn one on.");
 
 pub fn failure_message(
     error: Option<&str>,
@@ -88,7 +90,7 @@ pub fn failure_message(
     if error != "reconnect-failed" {
         return Some(error.to_string());
     }
-    Some(if ever_connected { DROPPED } else { NEVER_REACHED }.to_string())
+    Some(if ever_connected { tr(DROPPED) } else { tr(NEVER_REACHED) }.to_string())
 }
 
 pub const MAX_RECONNECT_ATTEMPTS: u32 = 5;
@@ -256,8 +258,8 @@ mod tests {
             failure_message(Some("reconnect-failed"), Connection::Disconnected, "voice", true);
         let never =
             failure_message(Some("reconnect-failed"), Connection::Disconnected, "voice", false);
-        assert_eq!(dropped.as_deref(), Some(DROPPED));
-        assert_eq!(never.as_deref(), Some(NEVER_REACHED));
+        assert_eq!(dropped.as_deref(), Some(tr(DROPPED)));
+        assert_eq!(never.as_deref(), Some(tr(NEVER_REACHED)));
     }
 
     #[test]

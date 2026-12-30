@@ -64,6 +64,8 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.min
 import androidx.compose.ui.unit.sp
+import chat.gryt.core.msg
+import chat.gryt.core.tr
 import org.json.JSONObject
 import kotlin.math.abs
 import kotlin.math.cos
@@ -71,7 +73,7 @@ import kotlin.math.pow
 import kotlin.math.roundToInt
 import kotlin.math.sin
 
-private val STATUS = mapOf("in_voice" to "In Voice", "online" to "Online", "afk" to "AFK", "offline" to "Offline")
+private val STATUS = mapOf("in_voice" to msg("In Voice"), "online" to msg("Online"), "afk" to "AFK", "offline" to msg("Offline"))
 
 data class CardFill(val from: String, val to: String, val angle: Double)
 
@@ -233,7 +235,7 @@ fun MemberCard(shell: Shell, member: Member, connection: ServerConnection, width
                     )
                     Txt(
                         buildAnnotatedString {
-                            append(STATUS[member.presence] ?: "Online")
+                            append(STATUS[member.presence] ?: tr("Online"))
                             member.voiceChannel?.takeIf { member.presence == "in_voice" }?.let { withStyle(SpanStyle(color = muted)) { append(" · $it") } }
                         },
                         overInk ?: statusInk, 12.5.sp,
@@ -246,7 +248,7 @@ fun MemberCard(shell: Shell, member: Member, connection: ServerConnection, width
             GameBand(shell, game, cardColor(art.pip) ?: text, cardColor(art.buttonBg) ?: c.surfaceRaised, cardColor(art.buttonFg) ?: c.text, heading, text, muted, line)
         } else art?.statusLine?.let {
             Column(Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Txt("Status", heading, 12.sp, weight = FontWeight.W700)
+                Txt(tr("Status"), heading, 12.sp, weight = FontWeight.W700)
                 Txt(it, text, 17.sp, weight = FontWeight.W700)
             }
         }

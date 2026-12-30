@@ -19,16 +19,17 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import chat.gryt.core.msg
 
 val MESSAGE_LAYOUTS = listOf(
-    Triple("cozy", "Cozy", "Avatars, and a run of messages from one person grouped under one name."),
-    Triple("compact", "Compact", "No avatars. More room for the words, and more of them on screen."),
-    Triple("bubbles", "Bubbles", "Each message in its own bubble."),
+    Triple("cozy", msg("Cozy"), msg("Avatars, and a run of messages from one person grouped under one name.")),
+    Triple("compact", msg("Compact"), msg("No avatars. More room for the words, and more of them on screen.")),
+    Triple("bubbles", msg("Bubbles"), msg("Each message in its own bubble.")),
 )
 
 val OWN_SIDES = listOf(
-    Triple("left", "On the left", "With everyone else's."),
-    Triple("right", "On the right", "Easier to spot what you said."),
+    Triple("left", msg("On the left"), msg("With everyone else's.")),
+    Triple("right", msg("On the right"), msg("Easier to spot what you said.")),
 )
 
 private data class PreviewRow(val color: Color, val width: Dp, val mine: Boolean)

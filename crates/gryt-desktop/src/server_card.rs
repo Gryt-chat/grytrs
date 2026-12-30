@@ -1,3 +1,4 @@
+use gryt_core::lang::tr;
 use gpui::{div, prelude::*, px, AnyElement, Context, MouseButton};
 
 use crate::theme::{rgb, rgba};
@@ -27,7 +28,7 @@ pub fn card(view: &Shared, width: f32, phone: Option<Phone>, cx: &mut Context<Cl
         }
         None => (t::TEXT, t::MUTED),
     };
-    let warning = if view.failed { Some("Can\u{2019}t reach it") } else if phone.is_some() && view.link != gryt_core::server_ring::Link::Up { Some("Connecting\u{2026}") } else { None };
+    let warning = if view.failed { Some(tr("Can\u{2019}t reach it")) } else if phone.is_some() && view.link != gryt_core::server_ring::Link::Up { Some(tr("Connecting\u{2026}")) } else { None };
     let small = t::cupertino() && phone.is_none();
     let (size, line, height) = if phone.is_some() { (24.0, 30.0, crate::phone_size::HEADER) } else if small { (15.0, 20.0, 96.0) } else { (t::TEXT_BASE, 24.0, 96.0) };
     let bold = phone.is_some();
@@ -50,7 +51,7 @@ pub fn card(view: &Shared, width: f32, phone: Option<Phone>, cx: &mut Context<Cl
         div().flex().items_center().gap(px(6.0)).text_size(px(t::TEXT_XS)).text_color(rgb(ink)).child(div().size(px(7.0)).rounded(px(3.5)).bg(rgb(t::WARNING_9))).child(w)
     });
     let under = under.or(online.map(|o| div().text_size(px(13.0)).line_height(px(16.0)).text_color(rgb(muted_colour)).child(o)));
-    crate::fade::fill(div().id(crate::server_menu::TRIGGER).role(gpui::Role::Button).aria_label("Server menu"), rgba(t::NEUTRAL_3 << 8), rgb(t::NEUTRAL_3))
+    crate::fade::fill(div().id(crate::server_menu::TRIGGER).role(gpui::Role::Button).aria_label(tr("Server menu")), rgba(t::NEUTRAL_3 << 8), rgb(t::NEUTRAL_3))
         .relative()
         .flex()
         .w_full()

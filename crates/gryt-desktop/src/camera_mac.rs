@@ -1,3 +1,4 @@
+use gryt_core::lang::tr;
 use std::ffi::{c_char, c_void};
 use std::ptr::NonNull;
 use std::sync::Mutex;
@@ -233,7 +234,7 @@ pub fn start(device: &str, quality: &str, fps: u32, kbps: u32, send: bool) -> Re
     match if synthetic { 3 } else { authorization() } {
         3 => {}
         0 => {
-            let Some(device_class) = class(c"AVCaptureDevice") else { return Err("No camera detected. Make sure one is connected.") };
+            let Some(device_class) = class(c"AVCaptureDevice") else { return Err(tr("No camera detected. Make sure one is connected.")) };
             let (chosen, quality) = (device.to_string(), quality.to_string());
             let block = RcBlock::new(move |granted: Bool| {
                 if granted.as_bool() {
@@ -246,8 +247,8 @@ pub fn start(device: &str, quality: &str, fps: u32, kbps: u32, send: bool) -> Re
             let _: () = unsafe { msg_send![device_class, requestAccessForMediaType: AVMediaTypeVideo, completionHandler: &*block] };
             return Ok(());
         }
-        1 | 2 => return Err("Camera access was denied. Check your permissions."),
-        _ => return Err("Failed to start camera. Please try again."),
+        1 | 2 => return Err(tr("Camera access was denied. Check your permissions.")),
+        _ => return Err(tr("Failed to start camera. Please try again.")),
     }
     let (frames_in, frames) = std::sync::mpsc::sync_channel::<Captured>(1);
     let flipped_pref = crate::user_store_file::read().get("cameraFlipped", serde_json::json!(false)).as_bool().unwrap_or(false);
@@ -261,18 +262,18 @@ pub fn start(device: &str, quality: &str, fps: u32, kbps: u32, send: bool) -> Re
     } else {
     // SAFETY: each message goes to the class or object AVFoundation documents it on, with its declared types.
     unsafe {
-        let device: Retained<AnyObject> = device_for(device).ok_or("No camera detected. Make sure one is connected.")?;
-        let input_class = class(c"AVCaptureDeviceInput").ok_or("Failed to start camera. Please try again.")?;
+        let device: Retained<AnyObject> = device_for(device).ok_or(tr("No camera detected. Make sure one is connected."))?;
+        let input_class = class(c"AVCaptureDeviceInput").ok_or(tr("Failed to start camera. Please try again."))?;
         let input: Option<Retained<AnyObject>> = msg_send![input_class, deviceInputWithDevice: &*device, error: std::ptr::null_mut::<*mut AnyObject>()];
-        let input = input.ok_or("Failed to start camera — is it in use by another application?")?;
-        let session: Retained<AnyObject> = msg_send![class(c"AVCaptureSession").ok_or("Failed to start camera. Please try again.")?, new];
+        let input = input.ok_or(tr("Failed to start camera — is it in use by another application?"))?;
+        let session: Retained<AnyObject> = msg_send![class(c"AVCaptureSession").ok_or(tr("Failed to start camera. Please try again."))?, new];
         let _: () = msg_send![&*session, addInput: &*input];
-        let output: Retained<AnyObject> = msg_send![class(c"AVCaptureVideoDataOutput").ok_or("Failed to start camera. Please try again.")?, new];
-        let format: Retained<AnyObject> = msg_send![class(c"NSNumber").ok_or("Failed to start camera. Please try again.")?, numberWithUnsignedInt: u32::from_be_bytes(*b"420v")];
-        let settings: Retained<AnyObject> = msg_send![class(c"NSMutableDictionary").ok_or("Failed to start camera. Please try again.")?, new];
+        let output: Retained<AnyObject> = msg_send![class(c"AVCaptureVideoDataOutput").ok_or(tr("Failed to start camera. Please try again."))?, new];
+        let format: Retained<AnyObject> = msg_send![class(c"NSNumber").ok_or(tr("Failed to start camera. Please try again."))?, numberWithUnsignedInt: u32::from_be_bytes(*b"420v")];
+        let settings: Retained<AnyObject> = msg_send![class(c"NSMutableDictionary").ok_or(tr("Failed to start camera. Please try again."))?, new];
         let _: () = msg_send![&*settings, setObject: &*format, forKey: kCVPixelBufferPixelFormatTypeKey];
         if let Some((w, h)) = gryt_core::stream_quality::quality_box(quality) {
-            let number = class(c"NSNumber").ok_or("Failed to start camera. Please try again.")?;
+            let number = class(c"NSNumber").ok_or(tr("Failed to start camera. Please try again."))?;
             let (w, h): (Retained<AnyObject>, Retained<AnyObject>) = (msg_send![number, numberWithUnsignedInt: w], msg_send![number, numberWithUnsignedInt: h]);
             let _: () = msg_send![&*settings, setObject: &*w, forKey: kCVPixelBufferWidthKey];
             let _: () = msg_send![&*settings, setObject: &*h, forKey: kCVPixelBufferHeightKey];
