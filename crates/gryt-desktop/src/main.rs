@@ -898,6 +898,7 @@ pub struct Shared {
     pub grip_shown: Option<f32>,
     pub grip_from: Option<f32>,
     pub voice_stop: gryt_core::voice_grip::Stop,
+    pub voice_shown: Option<gryt_core::voice_grip::Stop>,
     pub alone_since: Option<i64>,
     pub voice_retries: u32,
     pub voice_retry_at: Option<i64>,
@@ -1180,9 +1181,26 @@ impl Shared {
         open.or(call).filter(|_| self.voice_stop != gryt_core::voice_grip::Stop::Hidden)
     }
 
+    // Hides the call and keeps how wide it was, so showing it again puts it back there.
+    pub fn hide_call(&mut self) {
+        self.keep_call_width();
+        self.voice_stop = gryt_core::voice_grip::Stop::Hidden;
+    }
+
+    pub fn keep_call_width(&mut self) {
+        use gryt_core::voice_grip::Stop;
+        if !matches!(self.voice_stop, Stop::Hidden | Stop::At(0)) {
+            self.voice_shown = Some(self.voice_stop);
+        }
+    }
+
+    pub fn reopen_call(&mut self) {
+        self.voice_stop = self.voice_shown.unwrap_or(gryt_core::voice_grip::Stop::At(gryt_core::voice_grip::PRESET_1));
+    }
+
     // Hidden for its chat because the window was too narrow, the call comes back when it widens.
     pub fn restore_hidden_for_chat(&mut self) -> bool {
-        use gryt_core::voice_grip::{forced_full, Stop, PRESET_1};
+        use gryt_core::voice_grip::{forced_full, Stop};
         if self.voice_stop != Stop::Hidden || self.in_voice.is_none() {
             self.hidden_for_chat = false;
         }
@@ -1190,7 +1208,7 @@ impl Shared {
             return false;
         }
         self.hidden_for_chat = false;
-        self.voice_stop = Stop::At(PRESET_1);
+        self.reopen_call();
         true
     }
 
@@ -5181,7 +5199,7 @@ impl Client {
             _ => {
                 let mut st = self.shared.lock().expect("ui state");
                 st.hidden_for_chat = st.voice_stop != gryt_core::voice_grip::Stop::Hidden && gryt_core::voice_grip::forced_full(st.voice_room());
-                st.voice_stop = gryt_core::voice_grip::Stop::Hidden;
+                st.hide_call();
             }
         }
     }
@@ -5224,7 +5242,9 @@ impl Client {
         }
         let channel = {
             let mut st = self.shared.lock().expect("ui state");
-            st.voice_stop = gryt_core::voice_grip::Stop::At(gryt_core::voice_grip::PRESET_1);
+            if st.voice_stop == gryt_core::voice_grip::Stop::Hidden {
+                st.reopen_call();
+            }
             st.in_voice.clone()
         };
         match channel {
@@ -5276,16 +5296,17 @@ impl Client {
     pub fn show_call(&self) {
         let mut st = self.shared.lock().expect("ui state");
         if st.voice_stop == gryt_core::voice_grip::Stop::Hidden {
-            st.voice_stop = gryt_core::voice_grip::Stop::At(gryt_core::voice_grip::PRESET_1);
+            st.reopen_call();
         }
     }
 
     pub fn toggle_call(&self) {
         let mut st = self.shared.lock().expect("ui state");
-        st.voice_stop = match st.voice_stop {
-            gryt_core::voice_grip::Stop::Hidden => gryt_core::voice_grip::Stop::At(gryt_core::voice_grip::PRESET_1),
-            _ => gryt_core::voice_grip::Stop::Hidden,
-        };
+        if st.voice_stop == gryt_core::voice_grip::Stop::Hidden {
+            st.reopen_call();
+        } else {
+            st.hide_call();
+        }
     }
 
     pub fn decline_call(&self) {
@@ -5323,7 +5344,9 @@ impl Client {
     }
 
     pub fn grip_held(&self, x: f32) {
-        self.shared.lock().expect("ui state").grip_from = Some(x);
+        let mut st = self.shared.lock().expect("ui state");
+        st.keep_call_width();
+        st.grip_from = Some(x);
     }
 
     pub fn grip_step(&self, by: i64) {
@@ -5332,6 +5355,7 @@ impl Client {
         let room = st.grip_room();
         let marks = grip::stop_marks(room);
         if let Some(next) = grip::step(&marks, st.voice_stop, by, room) {
+            st.keep_call_width();
             st.voice_stop = next;
         }
     }
@@ -7932,7 +7956,9 @@ impl Client {
     }
 
     pub fn set_voice_stop(&self, stop: gryt_core::voice_grip::Stop) {
-        self.shared.lock().expect("ui state").voice_stop = stop;
+        let mut st = self.shared.lock().expect("ui state");
+        st.keep_call_width();
+        st.voice_stop = stop;
     }
 
     pub fn cycle_voice_stop(&self) {
@@ -10287,6 +10313,8 @@ impl Client {
             st.voice_retry_at = None;
             st.voice_deadline = None;
             st.status = "left voice".into();
+            st.voice_shown = None;
+            st.voice_stop = gryt_core::voice_grip::Stop::At(gryt_core::voice_grip::PRESET_1);
         }
         self.routed = false;
         self.engine.send("stop");
