@@ -1,3 +1,5 @@
+use crate::lang::{Msg, msg, tr};
+use crate::trf;
 use std::collections::HashMap;
 use std::net::{TcpListener, UdpSocket};
 use std::path::{Path, PathBuf};
@@ -111,7 +113,7 @@ pub fn find_free_port() -> std::io::Result<u16> {
             return Ok(port);
         }
     }
-    Err(std::io::Error::other("No free port"))
+    Err(std::io::Error::other(tr("No free port")))
 }
 
 fn find_friendly_port_from(preferred: u16, avoid: &[u16]) -> std::io::Result<u16> {
@@ -127,7 +129,7 @@ fn find_friendly_port_from(preferred: u16, avoid: &[u16]) -> std::io::Result<u16
             return Ok(port);
         }
     }
-    Err(std::io::Error::other("No free port"))
+    Err(std::io::Error::other(tr("No free port")))
 }
 
 fn find_free_media_port_from(preferred: u16) -> u16 {
@@ -363,14 +365,14 @@ fn is_custom_address(v: &str) -> bool {
     is_dialable_ipv4(v) || is_hostname(v)
 }
 
-pub const ADDRESS_ERROR: &str = "Use IPv4 addresses or fully qualified hostnames without ports, and an address other machines can reach \u{2014} not 0.0.0.0 or a loopback address";
+pub const ADDRESS_ERROR: Msg = msg("Use IPv4 addresses or fully qualified hostnames without ports, and an address other machines can reach \u{2014} not 0.0.0.0 or a loopback address");
 
 pub fn update_custom_advertised_addresses(root: &Path, id: &str, addresses: &[String]) -> Result<Option<Config>, String> {
     let path = config_path(root, id);
     let Ok(raw) = std::fs::read_to_string(&path) else { return Ok(None) };
     let custom = dedupe(addresses.iter().map(|a| a.trim().to_string()).filter(|a| !a.is_empty()));
     if custom.iter().any(|a| !is_custom_address(a)) {
-        return Err(ADDRESS_ERROR.into());
+        return Err(tr(ADDRESS_ERROR).into());
     }
     let sfu_port = port_in(&parse_env(&raw), "SFU_PORT").unwrap_or(5005);
     let raw = set_env_value(&raw, "EMBEDDED_SERVER_CUSTOM_ADDRESSES", &custom.join(","));
@@ -382,20 +384,20 @@ pub fn update_ports(root: &Path, id: &str, server: i64, sfu: i64, media: i64) ->
     let path = config_path(root, id);
     let Some(current) = path.exists().then(|| load_config(root, id)).flatten() else { return Ok(None) };
     if [server, sfu, media].iter().any(|p| !(1..=65535).contains(p)) {
-        return Err("Ports must be whole numbers between 1 and 65535".into());
+        return Err(tr("Ports must be whole numbers between 1 and 65535").into());
     }
     if server == sfu {
-        return Err("The server and voice signalling cannot share a TCP port".into());
+        return Err(tr("The server and voice signalling cannot share a TCP port").into());
     }
     let (server, sfu, media) = (server as u16, sfu as u16, media as u16);
     if server != current.server_port && !port_is_free(server) {
-        return Err(format!("TCP {server} is already in use"));
+        return Err(trf!("TCP {port} is already in use", port = server));
     }
     if sfu != current.sfu_port && !port_is_free(sfu) {
-        return Err(format!("TCP {sfu} is already in use"));
+        return Err(trf!("TCP {port} is already in use", port = sfu));
     }
     if media != current.media_port && !udp_port_is_free(media) {
-        return Err(format!("UDP {media} is already in use"));
+        return Err(trf!("UDP {port} is already in use", port = media));
     }
     let mut raw = std::fs::read_to_string(&path).map_err(|e| e.to_string())?;
     for (key, value) in [
@@ -550,19 +552,14 @@ pub fn describe_port_conflicts(conflicts: &[PortConflict]) -> String {
         .iter()
         .map(|c| {
             let label = match c.role {
-                PortRole::Server => "the server",
-                PortRole::Sfu => "voice signalling",
-                PortRole::Media => "voice and video",
+                PortRole::Server => tr("the server"),
+                PortRole::Sfu => tr("voice signalling"),
+                PortRole::Media => tr("voice and video"),
             };
             format!("{} {} ({label})", if c.udp { "UDP" } else { "TCP" }, c.port)
         })
         .collect();
-    let list = match parts.split_last() {
-        Some((last, [])) => last.clone(),
-        Some((last, rest)) => format!("{} and {last}", rest.join(", ")),
-        None => String::new(),
-    };
-    format!("Something else on this machine is using {list}. Close it, or change the port under Open these ports in My servers.")
+    trf!("Something else on this machine is using {ports}. Close it, or change the port under Open these ports in My servers.", ports = crate::lang::list(&parts))
 }
 
 pub fn claim_sfu_local_ports(root: &Path, id: &str, running: Option<(u16, u16)>) -> Option<Config> {
@@ -665,8 +662,8 @@ mod tests {
         let err = |r: Result<Option<Config>, String>| r.unwrap_err();
         assert_eq!(err(update_ports(&root, &c.id, 0, 5005, 3478)), "Ports must be whole numbers between 1 and 65535");
         assert_eq!(err(update_ports(&root, &c.id, 6000, 6000, 3478)), "The server and voice signalling cannot share a TCP port");
-        assert_eq!(err(update_custom_advertised_addresses(&root, &c.id, &["0.0.0.0".into()])), ADDRESS_ERROR);
-        assert_eq!(err(update_custom_advertised_addresses(&root, &c.id, &["voice.example.com:5005".into()])), ADDRESS_ERROR);
+        assert_eq!(err(update_custom_advertised_addresses(&root, &c.id, &["0.0.0.0".into()])), tr(ADDRESS_ERROR));
+        assert_eq!(err(update_custom_advertised_addresses(&root, &c.id, &["voice.example.com:5005".into()])), tr(ADDRESS_ERROR));
         let free = find_friendly_port_from(40000, &[]).unwrap();
         let moved = update_ports(&root, &c.id, free as i64, c.sfu_port as i64, c.media_port as i64).unwrap().unwrap();
         assert_eq!(moved.server_port, free);

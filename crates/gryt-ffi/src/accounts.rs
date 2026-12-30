@@ -14,7 +14,7 @@ fn read(dir: &Path) -> Result<List, String> {
     let file = dir.join("accounts.json");
     // A phone that's still locked can't read it, and a list made up then would lose which one is in use.
     match std::fs::read(&file) {
-        Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(trf!("Couldn't read your accounts: {e}", e)),
+        Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(trf!("Couldn't read your accounts: {why}", why = e)),
         _ => Ok(List::load(&file, dir)),
     }
 }
@@ -28,7 +28,7 @@ fn save(dir: &Path, list: &List) -> Result<(), String> {
         f.sync_all()?;
         std::fs::rename(&part, &file)
     };
-    write().map_err(|e| trf!("Couldn't save your accounts: {e}", e))
+    write().map_err(|e| trf!("Couldn't save your accounts: {why}", why = e))
 }
 
 pub fn signed_in_as(dir: &Path, mail: &str) -> Option<String> {

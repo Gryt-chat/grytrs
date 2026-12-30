@@ -1,4 +1,4 @@
-use gryt_core::lang::tr;
+use gryt_core::lang::{Msg, tr};
 use gryt_core::trf;
 use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -23,20 +23,20 @@ static APPROVING: Mutex<Option<Running>> = Mutex::new(None);
 
 pub fn this_device() -> gryt_core::pairing_new_device::DeviceInfo {
     let (name, platform) = match std::env::consts::OS {
-        "macos" => (tr("Mac"), "macOS"),
-        "windows" => (tr("Windows PC"), tr("Windows")),
-        "linux" => (tr("Linux PC"), tr("Linux")),
-        _ => (tr("Computer"), "an unknown system"),
+        "macos" => ("Mac", "macOS"),
+        "windows" => ("Windows PC", "Windows"),
+        "linux" => ("Linux PC", "Linux"),
+        _ => ("Computer", "an unknown system"),
     };
-    gryt_core::pairing_new_device::DeviceInfo { name: name.into(), app: tr("Gryt desktop").into(), platform: platform.into() }
+    gryt_core::pairing_new_device::DeviceInfo { name: name.into(), app: "Gryt desktop".into(), platform: platform.into() }
 }
 
 pub fn relay_origin() -> String {
     std::env::var("GRYT_RS_PAIRING_RELAY").unwrap_or_else(|_| crate::account::identity_service())
 }
 
-fn emoji(e: &[(&'static str, &'static str); 4]) -> crate::linking::Emoji {
-    e.iter().map(|(g, n)| (g.to_string(), n.to_string())).collect()
+fn emoji(e: &[(&'static str, Msg); 4]) -> crate::linking::Emoji {
+    e.iter().map(|(g, n)| (g.to_string(), tr(*n).to_string())).collect()
 }
 
 fn device(d: &gryt_core::pairing_new_device::DeviceInfo) -> Device {

@@ -350,11 +350,11 @@ pub fn provider_detail(url: &str) -> Option<String> {
             _ => {
                 let repo = format!("{}/{}", p[0], p[1]);
                 match (seg(2), seg(3)) {
-                    (Some("pull"), Some(n)) => Some(format!("{repo} \u{b7} pull request #{n}")),
-                    (Some("issues"), Some(n)) => Some(format!("{repo} \u{b7} issue #{n}")),
+                    (Some("pull"), Some(n)) => Some(trf!("{repo} \u{b7} pull request #{number}", repo, number = n)),
+                    (Some("issues"), Some(n)) => Some(trf!("{repo} \u{b7} issue #{number}", repo, number = n)),
                     (Some("releases"), _) => Some(trf!("{repo} \u{b7} releases", repo)),
                     (Some("commit"), Some(n)) => {
-                        Some(format!("{repo} \u{b7} commit {}", n.chars().take(7).collect::<String>()))
+                        Some(trf!("{repo} \u{b7} commit {id}", repo, id = n.chars().take(7).collect::<String>()))
                     }
                     _ => Some(repo),
                 }

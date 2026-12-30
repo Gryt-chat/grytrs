@@ -1,3 +1,4 @@
+use crate::trn;
 use crate::lang::tr;
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -60,7 +61,7 @@ pub fn conversation_title(c: &Conversation) -> String {
     match names.len() {
         0 => tr("Group").into(),
         1 | 2 => crate::lang::list(&names),
-        n => format!("{} and {} more", names[..2].join(", "), n - 2),
+        n => trn!(n - 2, "{names} and {count} more", "{names} and {count} more", names = names[..2].join(", ")),
     }
 }
 

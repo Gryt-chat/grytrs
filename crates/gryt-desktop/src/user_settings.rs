@@ -1,5 +1,5 @@
-use gryt_core::lang::msg;
 use gryt_core::trf;
+use gryt_core::lang::{Msg, msg};
 use crate::identity_prompts::title;
 use crate::{icons, theme as t, ui, Client, Shared};
 use gpui::{div, prelude::*, px, AnyElement, Context, Entity};
@@ -146,7 +146,7 @@ fn subnav(d: &Destination, page: &us::Page, active: bool, cx: &mut Context<Clien
         .text_color(rgb(if active { t::ACCENT_11 } else { t::NEUTRAL_11 }))
         .when(active, |x| x.bg(rgba(ACCENT_A3)).font_family(t::font_body_semibold()).font_weight(gpui::FontWeight::SEMIBOLD))
         .when(!active, |x| x.hover(|h| h.bg(rgba(NEUTRAL_A3))))
-        .child(page.label)
+        .child(tr(page.label))
         .on_release(cx.listener(move |this, _, _, cx| {
             go(this, tab.clone());
             cx.notify();
@@ -169,13 +169,13 @@ fn rail_list(active: &str, page: Option<&str>, cx: &mut Context<Client>) -> AnyE
                         .font_family(t::font_body_bold())
                         .font_weight(gpui::FontWeight::BOLD)
                         .text_color(rgb(t::MUTED))
-                        .child(section),
+                        .child(tr(section)),
                 );
             }
         }
         let here = d.value == active;
         let has_pages = !d.pages.is_empty();
-        list = list.child(nav(format!("settings-{}", d.value), d.label, Some(glyph(d.value)), here && !has_pages, here && has_pages, cx, d.value.to_string()));
+        list = list.child(nav(format!("settings-{}", d.value), tr(d.label), Some(glyph(d.value)), here && !has_pages, here && has_pages, cx, d.value.to_string()));
         if has_pages {
             let pages = || div().flex().flex_col().gap_1().children(d.pages.iter().map(|p| subnav(d, p, page == Some(p.value), cx))).into_any_element();
             let ease = |p| t::cubic_bezier(0.4, 0.0, 0.2, 1.0, p);
@@ -209,7 +209,7 @@ fn pinned(active: &str, cx: &mut Context<Client>) -> AnyElement {
                 .font_family(t::font_body_semibold())
                 .font_weight(gpui::FontWeight::SEMIBOLD)
                 .child(icons::icon(glyph(d.value), 16.0, t::ON_ACCENT))
-                .child(d.label)
+                .child(tr(d.label))
                 .on_release(cx.listener(move |this, _, _, cx| {
                     go(this, tab.clone());
                     cx.notify();
@@ -243,8 +243,8 @@ pub fn results(query: &str, picked: Option<&str>, cx: &mut Context<Client>) -> A
                 .text_color(rgb(if on { t::ACCENT_11 } else { t::TEXT }))
                 .when(on, |d| d.bg(rgba(ACCENT_A3)))
                 .when(!on, |d| d.hover(|h| h.bg(rgba(NEUTRAL_A3))))
-                .child(if e.id == "hardware-acceleration" { tr("Graphics troubleshooting") } else { e.title })
-                .child(div().text_color(rgb(t::MUTED)).child(e.section))
+                .child(if e.id == "hardware-acceleration" { tr("Graphics troubleshooting") } else { tr(e.title) })
+                .child(div().text_color(rgb(t::MUTED)).child(tr(e.section)))
                 .on_release(cx.listener(move |this, _, _, cx| {
                     pick(&mut this.shared.lock().expect("ui state"), id, tab.clone(), &query_now);
                     cx.notify();
@@ -279,17 +279,17 @@ pub(crate) fn container() -> gpui::Div {
     div().flex().flex_col().gap_8().pb_4()
 }
 
-pub(crate) fn heading(text: &'static str) -> gpui::Div {
+pub(crate) fn heading(text: impl Into<Msg>) -> gpui::Div {
     under_header().text_size(px(t::TEXT_LG)).line_height(px(28.0)).child(ui::lift(tr(text)))
 }
 
-pub(crate) fn plain_heading(text: &'static str) -> gpui::Div {
+pub(crate) fn plain_heading(text: impl Into<Msg>) -> gpui::Div {
     under_header().text_size(px(t::TEXT_BASE)).line_height(px(24.0)).child(ui::lift(tr(text)))
 }
 
 // The web's data-setting: where a search hit scrolls to, and what flashes when it gets there.
-pub(crate) fn anchored(title: &str, d: gpui::Div) -> gpui::Div {
-    anchored_at(&us::anchor_id(title), t::radius_md(), d)
+pub(crate) fn anchored(title: impl Into<Msg>, d: gpui::Div) -> gpui::Div {
+    anchored_at(&us::anchor_id(title.into().english()), t::radius_md(), d)
 }
 
 pub(crate) fn hosted_anchor(id: &str) -> String {
@@ -311,18 +311,25 @@ pub(crate) fn anchored_at(anchor: &str, radius: f32, d: gpui::Div) -> gpui::Div 
 }
 
 // Takes the English: the search finds the row by it, and it's translated here.
-pub(crate) fn group(title: impl Into<gpui::SharedString>, description: impl Into<gpui::SharedString>) -> gpui::Div {
-    let (title, description) = (title.into(), description.into());
-    anchored(&title, div().flex().flex_col().gap_2())
-        .child(div().text_size(px(t::TEXT_SM)).line_height(px(20.0)).font_family(t::font_body_medium()).font_weight(gpui::FontWeight::MEDIUM).child(ui::lift(shown(title))))
+pub(crate) fn group(title: impl Into<Msg>, description: impl Into<gpui::SharedString>) -> gpui::Div {
+    let title = title.into();
+    group_with(title, tr(title), description)
+}
+
+// When the title on screen carries a value, such as "Output volume: 100%".
+pub(crate) fn group_with(title: impl Into<Msg>, text: impl Into<gpui::SharedString>, description: impl Into<gpui::SharedString>) -> gpui::Div {
+    let description = description.into();
+    anchored(title, div().flex().flex_col().gap_2())
+        .child(div().text_size(px(t::TEXT_SM)).line_height(px(20.0)).font_family(t::font_body_medium()).font_weight(gpui::FontWeight::MEDIUM).child(ui::lift(text.into())))
         .children((!description.is_empty()).then(|| div().text_size(px(t::TEXT_XS)).line_height(px(16.0)).text_color(rgb(t::MUTED)).child(ui::lift(shown(description)))))
 }
 
-pub(crate) fn toggle(id: &'static str, title: &'static str, description: &'static str, on: bool, flip: impl Fn(&mut Client, bool) + 'static, cx: &mut Context<Client>) -> gpui::Div {
+pub(crate) fn toggle(id: &'static str, title: impl Into<Msg>, description: &'static str, on: bool, flip: impl Fn(&mut Client, bool) + 'static, cx: &mut Context<Client>) -> gpui::Div {
     toggle_with(id, title, description, on, None, flip, cx)
 }
 
-pub(crate) fn toggle_with(id: &'static str, title: &'static str, description: &'static str, on: bool, status: Option<&'static str>, flip: impl Fn(&mut Client, bool) + 'static, cx: &mut Context<Client>) -> gpui::Div {
+pub(crate) fn toggle_with(id: &'static str, title: impl Into<Msg>, description: &'static str, on: bool, status: Option<&'static str>, flip: impl Fn(&mut Client, bool) + 'static, cx: &mut Context<Client>) -> gpui::Div {
+    let title = title.into();
     group(title, description).child(
         div()
             .flex()
@@ -337,7 +344,7 @@ pub(crate) fn toggle_with(id: &'static str, title: &'static str, description: &'
                     .flex_1()
                     .min_w(px(0.0))
                     .gap_1()
-                    .child(div().text_size(px(t::TEXT_SM)).line_height(px(20.0)).text_color(rgb(t::MUTED)).child(ui::lift(us::enable_label(title))))
+                    .child(div().text_size(px(t::TEXT_SM)).line_height(px(20.0)).text_color(rgb(t::MUTED)).child(ui::lift(us::enable_label(tr(title)))))
                     .children(status.map(|s| div().text_size(px(t::TEXT_XS)).line_height(px(16.0)).text_color(rgb(t::MUTED)).child(ui::lift(s)))),
             )
             .child(ui::switch(id, on).flex_none().on_release(
@@ -350,7 +357,7 @@ pub(crate) fn toggle_with(id: &'static str, title: &'static str, description: &'
 }
 
 fn desktop(cx: &mut Context<Client>) -> AnyElement {
-    let mut page = container().child(plain_heading(tr(us::DESKTOP_TITLE)));
+    let mut page = container().child(plain_heading(us::DESKTOP_TITLE));
     if crate::login_item::supported() {
         let (title, text) = if cfg!(target_os = "macos") { (tr(us::OPEN_AT_LOGIN), tr(us::OPEN_AT_LOGIN_TEXT)) } else { (tr(us::START_WITH_WINDOWS), tr(us::START_WITH_WINDOWS_TEXT)) };
         let on = crate::login_item::enabled();
@@ -358,7 +365,7 @@ fn desktop(cx: &mut Context<Client>) -> AnyElement {
         if on && cfg!(windows) {
             page = page.child(div().h(px(1.0)).w_full().bg(rgb(t::BORDER))).child(toggle(
                 "start-minimized-on-login",
-                tr(us::START_MINIMIZED),
+                us::START_MINIMIZED,
                 tr(us::START_MINIMIZED_TEXT),
                 crate::login_item::start_minimized(),
                 |_, on| crate::login_item::set_start_minimized(on),
@@ -368,9 +375,9 @@ fn desktop(cx: &mut Context<Client>) -> AnyElement {
         page = page.child(div().h(px(1.0)).w_full().bg(rgb(t::BORDER)));
     }
     if crate::tray::running() {
-        page = page.child(toggle("close-to-tray", tr(us::CLOSE_TO_TRAY), tr(us::CLOSE_TO_TRAY_TEXT), crate::tray::close_to_tray(), |_, on| crate::tray::set_config("closeToTray", on), cx));
+        page = page.child(toggle("close-to-tray", us::CLOSE_TO_TRAY, tr(us::CLOSE_TO_TRAY_TEXT), crate::tray::close_to_tray(), |_, on| crate::tray::set_config("closeToTray", on), cx));
     }
-    page.child(plain_heading(tr("Graphics")))
+    page.child(plain_heading(msg("Graphics")))
         .child(div().text_color(rgb(t::MUTED)).child(tr("Gryt uses the native graphics renderer. If the window flickers or stays blank, check for graphics driver and system updates, then restart Gryt. Include your operating system and GPU when reporting a display problem.")))
         .into_any_element()
 }
@@ -378,11 +385,11 @@ fn desktop(cx: &mut Context<Client>) -> AnyElement {
 fn chat(_view: &Shared, cx: &mut Context<Client>) -> AnyElement {
     let trusted = crate::embeds::trusted_list();
     let mut page = container()
-        .child(plain_heading(tr(us::CHAT_TITLE)))
-        .child(toggle("blur-profanity", tr(us::BLUR_PROFANITY), tr(us::BLUR_PROFANITY_TEXT), crate::prefs::get(&crate::prefs::BLUR_PROFANITY), |_, on| {
+        .child(plain_heading(us::CHAT_TITLE))
+        .child(toggle("blur-profanity", us::BLUR_PROFANITY, tr(us::BLUR_PROFANITY_TEXT), crate::prefs::get(&crate::prefs::BLUR_PROFANITY), |_, on| {
             crate::prefs::set(&crate::prefs::BLUR_PROFANITY, on);
         }, cx))
-        .child(toggle("auto-embeds", tr(us::AUTO_EMBEDS), tr(us::AUTO_EMBEDS_TEXT), crate::prefs::get(&crate::prefs::AUTO_LOAD_EMBEDS), |_, on| {
+        .child(toggle("auto-embeds", us::AUTO_EMBEDS, tr(us::AUTO_EMBEDS_TEXT), crate::prefs::get(&crate::prefs::AUTO_LOAD_EMBEDS), |_, on| {
             crate::prefs::set(&crate::prefs::AUTO_LOAD_EMBEDS, on);
         }, cx));
     if !crate::prefs::get(&crate::prefs::AUTO_LOAD_EMBEDS) && !trusted.is_empty() {
@@ -415,7 +422,7 @@ fn chat(_view: &Shared, cx: &mut Context<Client>) -> AnyElement {
                 }))),
         );
     }
-    page.child(toggle("dm-themes", tr(us::DM_THEMES), tr(us::DM_THEMES_TEXT), crate::prefs::get(&crate::prefs::SHOW_DM_THEMES), |_, on| {
+    page.child(toggle("dm-themes", us::DM_THEMES, tr(us::DM_THEMES_TEXT), crate::prefs::get(&crate::prefs::SHOW_DM_THEMES), |_, on| {
         crate::prefs::set(&crate::prefs::SHOW_DM_THEMES, on);
     }, cx))
         .child(div().h(px(1.0)).w_full().bg(rgb(t::BORDER)))
@@ -426,11 +433,11 @@ fn chat(_view: &Shared, cx: &mut Context<Client>) -> AnyElement {
 fn privacy(view: &Shared, c: &Client, cx: &mut Context<Client>) -> AnyElement {
     use gryt_core::contact_prefs::Rule;
     let global = view.contact_prefs.global;
-    let row = |kind: &'static str, choices: [(&'static str, &'static str); 3], current: Rule, locked: bool, cx: &mut Context<Client>| {
+    let row = |kind: &'static str, choices: [(Msg, &'static str); 3], current: Rule, locked: bool, cx: &mut Context<Client>| {
         ui::toggle_group().children(choices.into_iter().map(move |(label, value)| {
             let rule = Rule::parse(value).unwrap_or(Rule::Everyone);
             let disabled = locked && rule != Rule::Nobody;
-            ui::toggle(gpui::SharedString::from(format!("{kind}-{value}")), label, current == rule, disabled).when(!disabled, |d| {
+            ui::toggle(gpui::SharedString::from(format!("{kind}-{value}")), tr(label), current == rule, disabled).when(!disabled, |d| {
                 d.on_release(
                     cx.listener(move |this, _, _, cx| {
                         let kind = if kind == "messages" { gryt_core::contact_prefs::Kind::Messages } else { gryt_core::contact_prefs::Kind::Calls };
@@ -444,10 +451,10 @@ fn privacy(view: &Shared, c: &Client, cx: &mut Context<Client>) -> AnyElement {
     let messages_off = global.messages == Rule::Nobody;
     let calls_shown = if messages_off { Rule::Nobody } else { global.calls };
     container()
-        .child(plain_heading(tr(us::PRIVACY_TITLE)))
-        .child(group(tr(us::WHO_MESSAGES), tr(us::WHO_MESSAGES_TEXT)).child(row("messages", us::MESSAGE_CHOICES, global.messages, false, cx)))
+        .child(plain_heading(us::PRIVACY_TITLE))
+        .child(group(us::WHO_MESSAGES, tr(us::WHO_MESSAGES_TEXT)).child(row("messages", us::MESSAGE_CHOICES, global.messages, false, cx)))
         .child(div().h(px(1.0)).w_full().bg(rgb(t::BORDER)))
-        .child(group(tr(us::WHO_CALLS), tr(us::WHO_CALLS_TEXT)).child(row("calls", us::CALL_CHOICES, calls_shown, messages_off, cx)))
+        .child(group(us::WHO_CALLS, tr(us::WHO_CALLS_TEXT)).child(row("calls", us::CALL_CHOICES, calls_shown, messages_off, cx)))
         .children(blocked_people(view, c, cx))
         .into_any_element()
 }
@@ -511,7 +518,7 @@ fn support_card(icon: &'static str, title: &'static str, text: &'static str, but
 
 fn support(cx: &mut Context<Client>) -> AnyElement {
     container()
-        .child(heading(tr(us::SUPPORT_TITLE)))
+        .child(heading(us::SUPPORT_TITLE))
         .child(div().text_size(px(t::TEXT_SM)).text_color(rgb(t::MUTED)).child(tr(us::SUPPORT_TEXT)))
         .child(support_card(icons::BRAND_GITHUB, tr(us::STAR), tr(us::STAR_TEXT), link_button("support-star", ui::Tone::Neutral, Some(icons::BRAND_GITHUB), tr(us::STAR), us::GITHUB_URL, cx)))
         .child(support_card(
@@ -538,16 +545,16 @@ fn hotkey_page(ptt: bool, cx: &mut Context<Client>) -> AnyElement {
             .flex()
             .flex_col()
             .gap_2()
-            .child(div().text_size(px(t::TEXT_BASE)).font_family(t::font_body_bold()).font_weight(gpui::FontWeight::BOLD).child(hk::SHORTCUTS))
-            .child(div().text_size(px(t::TEXT_XS)).line_height(px(16.0)).text_color(rgb(t::MUTED)).child(hk::SHORTCUTS_TEXT))
-            .children(crate::global_hotkeys::missing_portal().then(|| div().text_size(px(t::TEXT_XS)).line_height(px(16.0)).text_color(rgb(t::MUTED)).child(hk::NO_PORTAL))),
+            .child(div().text_size(px(t::TEXT_BASE)).font_family(t::font_body_bold()).font_weight(gpui::FontWeight::BOLD).child(tr(hk::SHORTCUTS)))
+            .child(div().text_size(px(t::TEXT_XS)).line_height(px(16.0)).text_color(rgb(t::MUTED)).child(tr(hk::SHORTCUTS_TEXT)))
+            .children(crate::global_hotkeys::missing_portal().then(|| div().text_size(px(t::TEXT_XS)).line_height(px(16.0)).text_color(rgb(t::MUTED)).child(tr(hk::NO_PORTAL)))),
     );
     let hold_row = if ptt {
-        (crate::hotkeys::PTT, tr(gryt_core::push_to_talk::ROW_TITLE), tr(gryt_core::push_to_talk::ROW_TEXT))
+        (crate::hotkeys::PTT, gryt_core::push_to_talk::ROW_TITLE, tr(gryt_core::push_to_talk::ROW_TEXT))
     } else {
-        (crate::hotkeys::PTM, tr(gryt_core::push_to_talk::MUTE_ROW_TITLE), tr(gryt_core::push_to_talk::MUTE_ROW_TEXT))
+        (crate::hotkeys::PTM, gryt_core::push_to_talk::MUTE_ROW_TITLE, tr(gryt_core::push_to_talk::MUTE_ROW_TEXT))
     };
-    let rows = std::iter::once(hold_row).chain(hk::ACTIONS.iter().enumerate().map(|(i, (_, title, text))| (i, *title, *text)));
+    let rows = std::iter::once(hold_row).chain(hk::ACTIONS.iter().enumerate().map(|(i, (_, title, text))| (i, *title, tr(*text))));
     for (i, title, text) in rows {
         let combo = crate::hotkeys::binding(i);
         let on = listening == Some(i);
@@ -562,17 +569,17 @@ fn hotkey_page(ptt: bool, cx: &mut Context<Client>) -> AnyElement {
             .font_family(t::font_mono())
             .text_size(px(t::TEXT_XS)).line_height(px(16.0))
             .text_center()
-            .child(if on { hk::LISTENING.to_string() } else { hk::format_combo(&combo) });
+            .child(if on { tr(hk::LISTENING).to_string() } else { hk::format_combo(&combo) });
         let mut buttons = div().flex().gap_2().child(
             ui::button(("hotkey-edit", i), ui::Tone::Primary, ui::Size::XSmall)
-                .child(if on { hk::CANCEL } else { hk::EDIT })
+                .child(if on { tr(hk::CANCEL) } else { tr(hk::EDIT) })
                 .on_release(cx.listener(move |_, _, _, cx| {
                     crate::hotkeys::listen(if on { None } else { Some(i) });
                     cx.notify();
                 })),
         );
         if !combo.is_empty() {
-            buttons = buttons.child(ui::button(("hotkey-clear", i), ui::Tone::Danger, ui::Size::XSmall).child(hk::CLEAR).on_release(
+            buttons = buttons.child(ui::button(("hotkey-clear", i), ui::Tone::Danger, ui::Size::XSmall).child(tr(hk::CLEAR)).on_release(
                 cx.listener(move |_, _, _, cx| {
                     crate::hotkeys::set(i, String::new(), cx);
                     cx.notify();
@@ -600,7 +607,7 @@ fn about(cx: &mut Context<Client>) -> AnyElement {
         ui::button(id, ui::Tone::Neutral, ui::Size::Small).child(icons::icon(icon, 16.0, t::TEXT)).child(label)
     };
     container()
-        .child(plain_heading(tr(us::ABOUT_TITLE)))
+        .child(plain_heading(us::ABOUT_TITLE))
         .child(
             div()
                 .flex()
@@ -615,7 +622,7 @@ fn about(cx: &mut Context<Client>) -> AnyElement {
                 .flex_col()
                 .gap_1()
                 .child(ui::lift(muted().child(tr(us::COPYRIGHT))))
-                .child(ui::lift(muted().child(tr(us::LICENSED_UNDER)).child(text_link("about-license", us::LICENSE, us::LICENSE_URL, cx))))
+                .child(ui::lift(muted().child(ui::line_with(gryt_core::spans!(us::LICENSED_UNDER, license = us::LICENSE), [text_link("about-license", us::LICENSE, us::LICENSE_URL, cx).into_any_element()]))))
                 .child(ui::lift(
                     muted()
                         .child(text_link("about-terms", tr(us::TERMS_OF_USE), us::TERMS_OF_USE_URL, cx))
@@ -697,14 +704,14 @@ fn your_devices(c: &Client, cx: &mut Context<Client>) -> AnyElement {
             cx.notify();
         }));
     let (title, text, link) = if needs_key {
-        (tr(us::LINK_THIS), tr(us::LINK_THIS_TEXT), div().flex().flex_wrap().gap_2().child(new_device).child(approve))
+        (us::LINK_THIS, tr(us::LINK_THIS_TEXT), div().flex().flex_wrap().gap_2().child(new_device).child(approve))
     } else {
-        (tr(us::LINK_DEVICE), tr(us::LINK_DEVICE_TEXT), div().flex().flex_wrap().gap_2().child(approve).child(new_device))
+        (us::LINK_DEVICE, tr(us::LINK_DEVICE_TEXT), div().flex().flex_wrap().gap_2().child(approve).child(new_device))
     };
     container()
-        .child(heading(tr(us::DEVICES_TITLE)))
+        .child(heading(us::DEVICES_TITLE))
         .child(group(title, text).child(link))
-        .child(group(tr(od::TITLE), tr(od::DESCRIPTION)).children(linked_notice_rows(c, cx)).children((!servers.is_empty()).then(|| {
+        .child(group(od::TITLE, tr(od::DESCRIPTION)).children(linked_notice_rows(c, cx)).children((!servers.is_empty()).then(|| {
             ui::button("remove-unused-devices", ui::Tone::Neutral, ui::Size::XSmall).self_start().child(tr(od::REMOVE_UNUSED)).on_release(cx.listener(|this, _, _, cx| {
                 let now = crate::now_ms();
                 let found: Vec<(usize, String)> = this.servers.iter().enumerate().flat_map(|(ix, s)| {
@@ -841,9 +848,11 @@ fn start_again(c: &mut Client, field: &Entity<crate::composer::Composer>, cx: &m
 fn reset_panel(c: &Client, key_here: bool, cx: &mut Context<Client>) -> AnyElement {
     let field = reset_field(c, cx);
     let (bold, rest) = us::reset_guests(gryt_core::guest_claims::count(crate::local_store::get_item(gryt_core::guest_claims::HISTORY_KEY).as_deref()));
-    let text = format!("{bold}{rest}{}{}", tr(us::SAVE_WORDS_FIRST), tr(us::IF_YOU_WANT));
+    let (save, at) = gryt_core::spans!(us::SAVE_WORDS, save = tr(us::SAVE_WORDS_FIRST));
+    let mut text = format!("{bold} {rest} ");
     let strong = 0..bold.len();
-    let link = bold.len() + rest.len()..bold.len() + rest.len() + tr(us::SAVE_WORDS_FIRST).len();
+    let link = text.len() + at[0].start..text.len() + at[0].end;
+    text.push_str(&save);
     let mut marks = vec![(strong.clone(), gpui::HighlightStyle { font_weight: Some(gpui::FontWeight::BOLD), ..Default::default() })];
     if key_here {
         marks.push((link.clone(), gpui::HighlightStyle { underline: Some(gpui::UnderlineStyle { thickness: px(1.0), color: None, wavy: false }), ..Default::default() }));
@@ -887,7 +896,7 @@ fn reset_panel(c: &Client, key_here: bool, cx: &mut Context<Client>) -> AnyEleme
 fn message_key(c: &Client, key_here: bool, cx: &mut Context<Client>) -> AnyElement {
     use crate::identity_prompts::button;
     let reset = KEY.lock().expect("message key").reset;
-    let mut g = group(tr(us::MESSAGE_KEY_TITLE), tr(us::MESSAGE_KEY_TEXT));
+    let mut g = group(us::MESSAGE_KEY_TITLE, tr(us::MESSAGE_KEY_TEXT));
     if key_here && !reset {
         let title = div().text_size(px(t::TEXT_SM)).font_family(t::font_body_medium()).font_weight(gpui::FontWeight::MEDIUM).child(tr(us::WORDS_TITLE));
         g = g
@@ -955,7 +964,7 @@ fn linked_notice_rows(c: &Client, cx: &mut Context<Client>) -> Vec<AnyElement> {
     use gryt_core::pairing as p;
     p::group_linked_device_notices(&crate::linked_devices::all()).into_iter().enumerate().map(|(i, g)| {
         let when = Some(crate::at_pattern(g.at, tr("{mon} {day}, {hour}:{minute} {ampm}"))).filter(|w| !w.is_empty());
-        let text = format!("{} It\u{2019}s on {}.", p::linked_device_line(g.name.as_deref(), when.as_deref()), where_on(c, &g.notices));
+        let text = format!("{} {}", p::linked_device_line(g.name.as_deref(), when.as_deref()), trf!("It\u{2019}s on {servers}.", servers = where_on(c, &g.notices)));
         let ids: Vec<String> = g.notices.iter().map(|n| n.device_id.clone()).collect();
         let key = g.key.clone();
         let remove = ui::button(("linked-remove", i), ui::Tone::Danger, ui::Size::XSmall).child(tr("Remove")).on_release(cx.listener(move |_, _, _, cx| {
@@ -1214,7 +1223,7 @@ fn server_identities(cx: &mut Context<Client>) -> AnyElement {
     for (i, pin) in known.iter().enumerate() {
         body = body.child(known_row(i, pin, cx));
     }
-    container().child(heading(tr(us::IDENTITIES_TITLE))).child(body).into_any_element()
+    container().child(heading(us::IDENTITIES_TITLE)).child(body).into_any_element()
 }
 
 pub fn resolve_identity_confirm(st: &mut Shared) {
@@ -1396,7 +1405,7 @@ fn signed_in(profile: crate::account::Profile, advanced: Option<AnyElement>, cx:
             cx.notify();
         }));
     container()
-        .child(heading(tr(us::ACCOUNT_TITLE)))
+        .child(heading(us::ACCOUNT_TITLE))
         .child(
             div()
                 .flex()
@@ -1473,7 +1482,7 @@ fn account(c: &Client, cx: &mut Context<Client>) -> AnyElement {
         }));
     let phone = crate::pairing::scan_to_sign_in(c, cx);
     container()
-        .child(heading(tr(us::ACCOUNT_TITLE)))
+        .child(heading(us::ACCOUNT_TITLE))
         .child(div().flex().flex_col().gap_3().child(status).child(note).child(sign_in).child(phone))
         .children(advanced)
         .into_any_element()
@@ -1505,12 +1514,12 @@ fn message_history(view: &Shared, cx: &mut Context<Client>) -> gpui::Div {
     } else {
         div().child(line(if view.mls.is_some() { tr(us::HISTORY_KEPT) } else { tr(us::HISTORY_OPENING) }))
     };
-    group(tr(us::HISTORY_TITLE), tr(us::HISTORY_TEXT)).child(body)
+    group(us::HISTORY_TITLE, tr(us::HISTORY_TEXT)).child(body)
 }
 
 fn security(view: &Shared, c: &Client, cx: &mut Context<Client>) -> AnyElement {
     container()
-        .child(heading(tr(us::SECURITY_TITLE)))
+        .child(heading(us::SECURITY_TITLE))
         .children(crate::account::stored().is_none().then(|| crate::recovery_key::section(c, cx)))
         .children(crate::passkeys::section(c, cx))
         .children(crate::account::stored().is_some().then(|| {
@@ -1551,8 +1560,8 @@ fn page(view: &Shared, c: &Client, active: &str, page: Option<&str>, cx: &mut Co
         ("servers", Some("adding-servers")) => {
             let on = !crate::add_server::OFFICIAL_HIDDEN.load(std::sync::atomic::Ordering::Relaxed);
             return container()
-                .child(heading(tr(gryt_core::add_server::PREFS_TITLE)))
-                .child(group(tr(gryt_core::add_server::PREFS_GROUP), tr(gryt_core::add_server::PREFS_TEXT)).child(
+                .child(heading(gryt_core::add_server::PREFS_TITLE))
+                .child(group(gryt_core::add_server::PREFS_GROUP, tr(gryt_core::add_server::PREFS_TEXT)).child(
                     div()
                         .flex()
                         .items_center()
@@ -1573,7 +1582,7 @@ fn page(view: &Shared, c: &Client, active: &str, page: Option<&str>, cx: &mut Co
         ("servers", Some("my-servers")) if crate::embedded_server::available() => return crate::my_servers::page(c, cx),
         ("servers", Some("my-servers")) => {
             return container()
-                .child(heading(tr(us::MY_SERVERS_TITLE)))
+                .child(heading(us::MY_SERVERS_TITLE))
                 .child(div().text_size(px(t::TEXT_SM)).child(tr(us::NO_BUNDLED_SERVER)))
                 .into_any_element()
         }
@@ -1582,13 +1591,13 @@ fn page(view: &Shared, c: &Client, active: &str, page: Option<&str>, cx: &mut Co
     let d = us::DESTINATIONS.iter().find(|d| d.value == active);
     let label = d
         .and_then(|d| page.and_then(|p| d.pages.iter().find(|x| x.value == p)).map(|p| p.label).or(Some(d.label)))
-        .unwrap_or("");
+        .map_or("", tr);
     div()
         .flex()
         .flex_col()
         .gap_2()
         .child(div().text_size(px(t::TEXT_BASE)).font_family(t::font_body_semibold()).font_weight(gpui::FontWeight::SEMIBOLD).child(label))
-        .child(div().text_size(px(t::TEXT_SM)).text_color(rgb(t::MUTED)).child(trf!("{label} is its own row in PORT.md, not ported yet.", label)))
+        .child(div().text_size(px(t::TEXT_SM)).text_color(rgb(t::MUTED)).child(format!("{label} is its own row in PORT.md, not ported yet.")))
         .into_any_element()
 }
 

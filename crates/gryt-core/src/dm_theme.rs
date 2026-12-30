@@ -216,7 +216,7 @@ pub fn readable(colors: &[String]) -> Vec<String> {
     }
 }
 
-const COLLECTIONS: [&str; 10] = ["Gryt", "Owl", "Midnight", "Winter", "Spring", "Summer", "Autumn", "Nature", "Pastel", "Brands"];
+const COLLECTIONS: [Msg; 10] = [msg("Gryt"), msg("Owl"), msg("Midnight"), msg("Winter"), msg("Spring"), msg("Summer"), msg("Autumn"), msg("Nature"), msg("Pastel"), msg("Brands")];
 
 pub const ART_NOTE: Msg = msg("These backgrounds are made with AI for now. We\u{2019}re working with an artist to replace them.");
 
@@ -234,7 +234,7 @@ pub fn sections() -> Vec<Section> {
     let mut out = vec![one(None, tr("Artwork"), "art", None)];
     out.extend(["Artwork", "Gradients"].into_iter().enumerate().map(|(i, c)| one((i == 0).then_some(tr("On this computer only")), c, "local", Some(c))));
     out.push(one(None, tr("Colours"), "colours", None));
-    out.extend(COLLECTIONS.into_iter().enumerate().map(|(i, c)| one((i == 0).then_some(tr("App themes")), c, "app", Some(c))));
+    out.extend(COLLECTIONS.into_iter().enumerate().map(|(i, c)| one((i == 0).then_some(tr("App themes")), tr(c), "app", Some(c.english()))));
     out.retain(|s| !s.presets.is_empty());
     out
 }

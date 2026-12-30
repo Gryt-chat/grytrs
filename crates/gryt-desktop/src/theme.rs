@@ -280,7 +280,7 @@ pub fn font_ui_mono() -> &'static str {
     if cfg!(target_os = "macos") {
         ".SF NS Mono"
     } else if cfg!(windows) {
-        tr("Consolas")
+        "Consolas"
     } else {
         font_mono()
     }
@@ -303,10 +303,10 @@ pub fn font() -> gpui::Font {
         family: font_body().into(),
         features: gpui::FontFeatures::default(),
         fallbacks: Some(gpui::FontFallbacks::from_fonts(vec![
-            tr("Segoe UI Emoji").into(),
-            tr("Apple Color Emoji").into(),
-            tr("Noto Color Emoji").into(),
-            tr("Segoe UI Symbol").into(),
+            "Segoe UI Emoji".into(),
+            "Apple Color Emoji".into(),
+            "Noto Color Emoji".into(),
+            "Segoe UI Symbol".into(),
         ])),
         weight: gpui::FontWeight::NORMAL,
         style: gpui::FontStyle::Normal,

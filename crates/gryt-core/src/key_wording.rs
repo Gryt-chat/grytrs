@@ -1,3 +1,4 @@
+use crate::trn;
 use crate::lang::{dates::Moment, tr};
 use crate::trf;
 
@@ -12,7 +13,7 @@ pub fn describe_pin(first_seen_at: f64, now: f64, local_offset_ms: i64) -> Strin
         return tr("Same key since yesterday").into();
     }
     if days < 30.0 {
-        return trf!("Same key for {days} days", days);
+        return trn!(days, "Same key for {count} day", "Same key for {count} days");
     }
     let date = Moment::utc(first_seen_at as i64 + local_offset_ms).show(tr("{mon} {day}, {year}"));
     trf!("Same key since {date}", date)

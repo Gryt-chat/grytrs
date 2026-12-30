@@ -1,3 +1,4 @@
+use gryt_core::trf;
 use gryt_core::lang::tr;
 use gpui::{div, img, prelude::*, px, AnyElement, Context};
 use crate::ui::Release;
@@ -85,7 +86,7 @@ pub fn card(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
                                     .whitespace_nowrap()
                                     .text_size(px(t::TEXT_XS))
                                     .text_color(rgb(t::MUTED))
-                                    .child(format!("{} is calling", call.from_nickname)),
+                                    .child(trf!("{name} is calling", name = call.from_nickname)),
                             ),
                     ),
             )
@@ -95,9 +96,9 @@ pub fn card(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
                         .text_size(px(t::TEXT_XS))
                         .line_height(px(t::TEXT_XS * 1.45))
                         .text_color(rgb(t::WARNING_11))
-                        .child(format!(
-                            "{}\u{2019}s key changed. On the call, compare codes before you trust it\u{2019}s them.",
-                            call.from_nickname
+                        .child(trf!(
+                            "{name}\u{2019}s key changed. On the call, compare codes before you trust it\u{2019}s them.",
+                            name = call.from_nickname
                         )),
                 )
             })

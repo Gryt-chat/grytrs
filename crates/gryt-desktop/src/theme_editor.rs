@@ -1,4 +1,5 @@
-use gryt_core::lang::{msg, tr};
+use gryt_core::trf;
+use gryt_core::lang::{Msg, msg, tr};
 use std::collections::BTreeMap;
 use std::sync::Mutex;
 
@@ -238,7 +239,7 @@ fn font_field(c: &Client, role: &'static str, label: &'static str, hint: &'stati
     let mut options: Vec<(String, bool, crate::select::Pick)> = FONT_CHOICES
         .iter()
         .map(|choice| {
-            let label = if choice.remote { format!("{} \u{b7} fetched", choice.label) } else { choice.label.to_string() };
+            let label = if choice.remote { trf!("{font} \u{b7} fetched", font = tr(choice.label)) } else { tr(choice.label).to_string() };
             let stack = choice.stack.to_string();
             (label, listed.is_some_and(|l| l.label == choice.label), std::rc::Rc::new(move |_: &mut Client| set_font(role, stack.clone())) as crate::select::Pick)
         })
@@ -252,7 +253,7 @@ fn font_field(c: &Client, role: &'static str, label: &'static str, hint: &'stati
             }
         }),
     ));
-    let current = listed.map_or(tr(ed::SOMETHING_ELSE).to_string(), |l| if l.remote { format!("{} \u{b7} fetched", l.label) } else { l.label.to_string() });
+    let current = listed.map_or(tr(ed::SOMETHING_ELSE).to_string(), |l| if l.remote { trf!("{font} \u{b7} fetched", font = tr(l.label)) } else { tr(l.label).to_string() });
     let id: &'static str = Box::leak(format!("theme-font-{role}").into_boxed_str());
     let family = FIELDS.iter().position(|k| *k == format!("font:{role}")).map(|i| c.theme_fields[i].clone());
     let blocked = listed.is_some_and(|l| l.remote) && !crate::appearance::GOOGLE_FONTS.load(std::sync::atomic::Ordering::Relaxed);
@@ -264,7 +265,7 @@ fn font_field(c: &Client, role: &'static str, label: &'static str, hint: &'stati
         .child(small_label(label))
         .child(crate::select::select(id, current, options, cx))
         .when(listed.is_none(), |d| d.child(small_label(tr(ed::FAMILY))).children(family))
-        .child(div().text_size(px(11.0)).line_height(px(16.0)).text_color(rgb(t::MUTED)).child(listed.map_or(hint, |l| l.note)))
+        .child(div().text_size(px(11.0)).line_height(px(16.0)).text_color(rgb(t::MUTED)).child(listed.map_or(hint, |l| tr(l.note))))
         .when(blocked, |d| d.child(div().text_size(px(11.0)).line_height(px(16.0)).text_color(rgb(t::WARNING_11)).child(tr(ed::FETCH_BLOCKED))))
         .child(div().truncate().text_size(px(t::TEXT_SM)).text_color(rgb(t::TEXT)).font_family(gpui::SharedString::from(primary_family(&stack))).child(tr(ed::SAMPLE)))
         .into_any_element()
@@ -463,10 +464,10 @@ fn motion_field(draft: &GrytTheme, window: &mut Window, cx: &mut Context<Client>
                 "linear" => Curve::Linear,
                 _ => Curve::Bezier(last),
             };
-            (label.to_string(), value == current, std::rc::Rc::new(move |_: &mut Client| set_motion(Motion { curve, ..m })) as crate::select::Pick)
+            (tr(label).to_string(), value == current, std::rc::Rc::new(move |_: &mut Client| set_motion(Motion { curve, ..m })) as crate::select::Pick)
         })
         .collect();
-    let label = ed::CURVES.iter().find(|(v, _)| *v == current).map_or("", |(_, l)| *l);
+    let label = ed::CURVES.iter().find(|(v, _)| *v == current).map_or("", |(_, l)| tr(*l));
     let curve = div().min_w(px(0.0)).flex().flex_col().gap_1().child(small_label(tr(ed::CURVE))).child(crate::select::select("theme-motion-curve", label, options, cx)).into_any_element();
     let shown = match m.curve {
         Curve::Bezier(b) => div()
@@ -643,10 +644,10 @@ fn scale_strip(label: &str, steps: Vec<String>) -> AnyElement {
         .into_any_element()
 }
 
-fn group(title: &str, children: Vec<AnyElement>) -> AnyElement {
+fn group(title: Msg, children: Vec<AnyElement>) -> AnyElement {
     div()
         .min_w(px(0.0))
-        .child(div().pb_2().text_size(px(11.0)).font_family(t::font_body_semibold()).font_weight(gpui::FontWeight::SEMIBOLD).text_color(rgb(t::MUTED)).child(title.to_uppercase()))
+        .child(div().pb_2().text_size(px(11.0)).font_family(t::font_body_semibold()).font_weight(gpui::FontWeight::SEMIBOLD).text_color(rgb(t::MUTED)).child(tr(title).to_uppercase()))
         .child(div().flex().flex_col().gap_3().children(children))
         .into_any_element()
 }
@@ -676,7 +677,7 @@ fn body(c: &Client, draft: &GrytTheme, auto_labels: bool, window: &mut Window, c
     let warnings = ed::warnings(&ed::contrast_checks(draft, &theme, a));
     let half = if light { "light" } else { "dark" };
     let slot = ed::hue_slot(draft, a);
-    let label = |key: &'static str| -> &'static str { ed::NEUTRAL_LABELS.iter().chain(ed::HUE_LABELS.iter()).find(|(k, _)| *k == key).map_or(key, |(_, l)| *l) };
+    let label = |key: &'static str| -> &'static str { ed::NEUTRAL_LABELS.iter().chain(ed::HUE_LABELS.iter()).find(|(k, _)| *k == key).map_or(key, |(_, l)| tr(*l)) };
     let neutral_field = |key: &'static str, cx: &mut Context<Client>| colour_field(c, key, label(key), &value_of(draft, a, key), warnings.get(&format!("{half}.{key}")), false, cx);
     let hue_field = |key: &'static str, cx: &mut Context<Client>| colour_field(c, key, label(key), &value_of(draft, a, key), warnings.get(&format!("{slot}.{key}")), auto_labels && ed::AUTO_LABEL_KEYS.contains(&key), cx);
 
@@ -742,8 +743,8 @@ fn body(c: &Client, draft: &GrytTheme, auto_labels: bool, window: &mut Window, c
     ));
     let strip = |family: &str| scale_strip(family, ed::scale_from(&theme, family));
     let mut groups = vec![
-        group(msg("Surfaces").english(), ed::SURFACE_KEYS.iter().map(|k| neutral_field(k, cx)).chain([strip("neutral")]).collect()),
-        group(msg("Text").english(), ed::TEXT_KEYS.iter().map(|k| neutral_field(k, cx)).collect()),
+        group(msg("Surfaces"), ed::SURFACE_KEYS.iter().map(|k| neutral_field(k, cx)).chain([strip("neutral")]).collect()),
+        group(msg("Text"), ed::TEXT_KEYS.iter().map(|k| neutral_field(k, cx)).collect()),
     ];
     for (title, keys, strips) in ed::HUE_GROUPS {
         groups.push(group(title, keys.iter().map(|k| hue_field(k, cx)).chain(strips.iter().map(|f| strip(f))).collect()));
@@ -763,23 +764,23 @@ fn body(c: &Client, draft: &GrytTheme, auto_labels: bool, window: &mut Window, c
                         .items_baseline()
                         .justify_between()
                         .gap_2()
-                        .child(div().text_size(px(t::TEXT_XS)).font_family(t::font_body_medium()).font_weight(gpui::FontWeight::MEDIUM).text_color(rgb(t::MUTED)).child(label))
+                        .child(div().text_size(px(t::TEXT_XS)).font_family(t::font_body_medium()).font_weight(gpui::FontWeight::MEDIUM).text_color(rgb(t::MUTED)).child(tr(label)))
                         .child(div().text_size(px(11.0)).font_family(t::font_mono()).text_color(rgb(t::MUTED)).child(if value >= ed::PILL { "pill".to_string() } else { format!("{}px", gryt_core::js::number_to_string(value)) })),
                 )
                 .child(crate::display::slider(id, ed::radius_position(key, value) as u32, 0, max, 1, move |_: &mut Client, v| commit(|d| {
                     d.radius.insert(key.into(), ed::radius_value(key, v as f64));
                 }), cx))
-                .child(div().pt_1().text_size(px(11.0)).text_color(rgb(t::MUTED)).child(hint))
+                .child(div().pt_1().text_size(px(11.0)).text_color(rgb(t::MUTED)).child(tr(hint)))
                 .into_any_element()
         })
         .collect();
     groups.insert(
         groups.len(),
-        group(msg("Type").english(), gryt_core::theme::fonts::FONT_ROLES.iter().map(|&(role, label, hint)| font_field(c, role, label, hint, draft, cx)).collect()),
+        group(msg("Type"), gryt_core::theme::fonts::FONT_ROLES.iter().map(|&(role, label, hint)| font_field(c, role, tr(label), tr(hint), draft, cx)).collect()),
     );
-    groups.push(group(msg("Motion").english(), motion_field(draft, window, cx)));
-    groups.push(group(tr(ed::GLASS), glass_field(draft, cx)));
-    groups.push(group(msg("Radius").english(), radius));
+    groups.push(group(msg("Motion"), motion_field(draft, window, cx)));
+    groups.push(group(ed::GLASS, glass_field(draft, cx)));
+    groups.push(group(msg("Radius"), radius));
     let checks = ed::contrast_checks(draft, &theme, a);
     groups.push(contrast_report(&checks, cx));
     let load_error = with(|e| e.load_error).flatten();

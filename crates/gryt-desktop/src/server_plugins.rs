@@ -1,3 +1,4 @@
+use gryt_core::trf;
 use gryt_core::lang::tr;
 use crate::{icons, theme as t, ui, Client, Shared};
 use gpui::{div, prelude::*, px, AnyElement, Context};
@@ -106,9 +107,11 @@ fn card(ix: usize, p: &sp::Announced, missing: bool, cx: &mut Context<Client>) -
     let mut heading = p.name.clone();
     let bold_end = heading.len();
     if let Some(a) = &p.author {
-        heading.push_str(&format!(" by {a}"));
+        heading.push(' ');
+        heading.push_str(&trf!("by {author}", author = a));
     }
     if missing {
+        heading.push_str(" \u{b7} ");
         heading.push_str(tr(sp::NOT_INSTALLED));
     }
     let heading = gpui::StyledText::new(heading.clone())

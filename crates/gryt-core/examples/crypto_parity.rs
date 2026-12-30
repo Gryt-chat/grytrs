@@ -139,7 +139,7 @@ fn session(a: &Value) -> Out {
             Err(e) => json!({ "error": e }),
         });
     }
-    let emoji = |s: &pc::Session| s.emoji.iter().map(|(e, name)| json!([e, name])).collect::<Vec<_>>();
+    let emoji = |s: &pc::Session| s.emoji.iter().map(|(e, name)| json!([e, name.english()])).collect::<Vec<_>>();
     Ok(json!({ "emojiN": emoji(&ns), "emojiA": emoji(&sa), "nonceN": ns.keycloak_nonce, "nonceA": sa.keycloak_nonce, "results": results }))
 }
 
@@ -379,7 +379,7 @@ fn run(op: &str, a: &Value) -> Out {
         "pairingSession" => session(a)?,
         "pairingNewDevice" => {
             let s = pc::start_new_device(&mut pc::PairingKey::from_bytes(fixed(&a["skN"])?), &unhex(&a["sessionId"]), &fixed(&a["approverPublicKey"])?)?;
-            json!({ "emoji": s.emoji.iter().map(|(e, name)| json!([e, name])).collect::<Vec<_>>(), "keycloakNonce": s.keycloak_nonce })
+            json!({ "emoji": s.emoji.iter().map(|(e, name)| json!([e, name.english()])).collect::<Vec<_>>(), "keycloakNonce": s.keycloak_nonce })
         }
         "decodePairingSessionId" => json!(pc::crockford_decode(text(&a["text"]), pc::SESSION_ID_BYTES).map(|b| hex(&b))),
         "formatPairingQr" => {
@@ -407,7 +407,7 @@ fn run(op: &str, a: &Value) -> Out {
             "MAX_DEVICE_NAME_BYTES": device_certificate::MAX_DEVICE_NAME_BYTES,
             "MLS_KEY_PACKAGE_BACKDATE": mls::KEY_PACKAGE_BACKDATE,
             "MLS_KEY_PACKAGE_LIFETIME": mls::KEY_PACKAGE_LIFETIME,
-            "PAIRING_EMOJI": pc::EMOJI.iter().map(|(e, name)| json!({ "emoji": e, "name": name })).collect::<Vec<_>>(),
+            "PAIRING_EMOJI": pc::EMOJI.iter().map(|(e, name)| json!({ "emoji": e, "name": name.english() })).collect::<Vec<_>>(),
             "PAIRING_ENVELOPE_MAX_BYTES": pairing_envelope::MAX_BYTES,
             "PAIRING_ENVELOPE_VERSION": pairing_envelope::VERSION,
             "PAIRING_KEY_BYTES": pc::KEY_BYTES,

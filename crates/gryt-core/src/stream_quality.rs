@@ -1,4 +1,5 @@
-use crate::lang::tr;
+use crate::trf;
+use crate::lang::{Msg, msg, tr};
 
 pub const CAMERA_FPS_OPTIONS: [f64; 6] = [5.0, 10.0, 15.0, 24.0, 30.0, 60.0];
 
@@ -27,20 +28,20 @@ const MAX_BITRATE: f64 = 50_000_000.0;
 pub struct Preset {
     pub quality: &'static str,
     pub fps: f64,
-    pub hint: &'static str,
-    pub name: Option<&'static str>,
+    pub hint: Msg,
+    pub name: Option<Msg>,
 }
 
 pub const SCREEN_PRESETS: [Preset; 3] = [
-    Preset { quality: "native", fps: 30.0, hint: "Sharpest text", name: Some("Sharp text") },
-    Preset { quality: "1080p", fps: 60.0, hint: "Smoothest motion", name: Some("Smooth") },
-    Preset { quality: "720p", fps: 30.0, hint: "Uses less data", name: Some("Less data") },
+    Preset { quality: "native", fps: 30.0, hint: msg("Sharpest text"), name: Some(msg("Sharp text")) },
+    Preset { quality: "1080p", fps: 60.0, hint: msg("Smoothest motion"), name: Some(msg("Smooth")) },
+    Preset { quality: "720p", fps: 30.0, hint: msg("Uses less data"), name: Some(msg("Less data")) },
 ];
 
 pub const CAMERA_PRESETS: [Preset; 3] = [
-    Preset { quality: "native", fps: 30.0, hint: "Sharp", name: None },
-    Preset { quality: "720p", fps: 30.0, hint: "Normal", name: None },
-    Preset { quality: "360p", fps: 15.0, hint: "Saves data", name: None },
+    Preset { quality: "native", fps: 30.0, hint: msg("Sharp"), name: None },
+    Preset { quality: "720p", fps: 30.0, hint: msg("Normal"), name: None },
+    Preset { quality: "360p", fps: 15.0, hint: msg("Saves data"), name: None },
 ];
 
 pub fn screen_share_target(quality: &str, fps: f64) -> (u32, u32) {
@@ -122,7 +123,7 @@ pub fn estimate_bitrate(quality: &str, fps: f64) -> Option<f64> {
 }
 
 pub fn screen_preset_name(quality: &str, fps: f64) -> String {
-    let name = SCREEN_PRESETS.iter().find(|p| p.quality == quality && p.fps == fps).and_then(|p| p.name).unwrap_or(tr("Your default"));
+    let name = SCREEN_PRESETS.iter().find(|p| p.quality == quality && p.fps == fps).and_then(|p| p.name).map_or(tr("Your default"), tr);
     format!("{name} \u{b7} {}", crate::js::number_to_string(fps))
 }
 
@@ -150,14 +151,14 @@ pub fn native_fps(caps: &Capabilities) -> f64 {
 pub fn native_detail(caps: &Capabilities, is_live: bool) -> Option<String> {
     use crate::js::{number_to_string as n, round};
     if let (true, Some(live)) = (is_live, caps.live) {
-        return Some(format!("{}\u{d7}{}, {} fps", n(live.width), n(live.height), n(round(live.fps))));
+        return Some(trf!("{width}\u{d7}{height}, {fps} fps", width = n(live.width), height = n(live.height), fps = n(round(live.fps))));
     }
     let size = caps.ceiling.or(caps.live)?;
-    Some(format!("{}\u{d7}{}, {} fps", n(size.width), n(size.height), n(native_fps(caps))))
+    Some(trf!("{width}\u{d7}{height}, {fps} fps", width = n(size.width), height = n(size.height), fps = n(native_fps(caps))))
 }
 
 pub fn preset_detail(quality: &str, fps: f64) -> String {
-    format!("{}, {} fps", if quality == "native" { "full" } else { quality }, crate::js::number_to_string(fps))
+    trf!("{size}, {fps} fps", size = if quality == "native" { tr("full") } else { quality }, fps = crate::js::number_to_string(fps))
 }
 
 pub fn preset_key(quality: &str, fps: f64) -> String {
@@ -313,7 +314,7 @@ impl ShareChoice {
     }
 
     pub fn preset_name(&self) -> Option<&'static str> {
-        SCREEN_PRESETS.iter().find(|p| ShareChoice::of(p.quality, p.fps) == *self).and_then(|p| p.name)
+        SCREEN_PRESETS.iter().find(|p| ShareChoice::of(p.quality, p.fps) == *self).and_then(|p| p.name).map(tr)
     }
 
     pub fn name(&self) -> String {
