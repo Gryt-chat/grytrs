@@ -69,7 +69,6 @@ msgstr ""
 #: apple/App/Gryt/Admin.swift
 #: crates/gryt-core/src/invites.rs
 #: crates/gryt-desktop/src/app_menu.rs
-#: crates/gryt-desktop/src/browser_page_menu.rs
 #: crates/gryt-desktop/src/chat.rs
 #: crates/gryt-desktop/src/identity_prompts.rs
 msgid "Copy"
@@ -467,7 +466,6 @@ msgstr ""
 #: crates/gryt-desktop/src/readme.rs
 #: crates/gryt-desktop/src/search_window.rs
 #: crates/gryt-desktop/src/server_plugins.rs
-#: crates/gryt-desktop/src/shared_browser.rs
 #: crates/gryt-desktop/src/sidebar_edit.rs
 #: crates/gryt-desktop/src/theme_editor.rs
 #: crates/gryt-desktop/src/user_settings.rs
@@ -586,11 +584,6 @@ msgstr ""
 msgid "This phone can’t play it"
 msgstr ""
 
-#. Android
-#: android/app/src/main/kotlin/chat/gryt/app/Attachments.kt
-msgid "pulse"
-msgstr ""
-
 #. Android, iPhone
 #: android/app/src/main/kotlin/chat/gryt/app/Attachments.kt
 #: apple/App/Gryt/Attachments.swift
@@ -697,11 +690,6 @@ msgstr ""
 #: android/app/src/main/kotlin/chat/gryt/app/AuthServer.kt
 #: apple/App/Gryt/AuthServer.swift
 msgid "You will be signed out of your Gryt account. Your servers and your twenty-four words stay exactly as they are."
-msgstr ""
-
-#. Android
-#: android/app/src/main/kotlin/chat/gryt/app/BottomSheet.kt
-msgid "sheet"
 msgstr ""
 
 #. Android, iPhone, Desktop
@@ -1026,14 +1014,12 @@ msgstr ""
 #: crates/gryt-core/src/pairing.rs
 #: crates/gryt-core/src/tour.rs
 #: crates/gryt-desktop/src/add_server.rs
-#: crates/gryt-desktop/src/browser_page_menu.rs
 #: crates/gryt-desktop/src/discord_import.rs
 #: crates/gryt-desktop/src/discord_setup.rs
 #: crates/gryt-desktop/src/main.rs
 #: crates/gryt-desktop/src/pages.rs
 #: crates/gryt-desktop/src/phone_size.rs
 #: crates/gryt-desktop/src/search_panel.rs
-#: crates/gryt-desktop/src/shared_browser.rs
 msgid "Back"
 msgstr "Tilbake"
 
@@ -1520,7 +1506,6 @@ msgstr ""
 #: crates/gryt-desktop/src/report_user.rs
 #: crates/gryt-desktop/src/server_theme_ui.rs
 #: crates/gryt-desktop/src/share_ui.rs
-#: crates/gryt-desktop/src/shared_browser.rs
 #: crates/gryt-desktop/src/sidebar_edit.rs
 #: crates/gryt-desktop/src/theme_import.rs
 #: crates/gryt-desktop/src/user_replace.rs
@@ -2484,7 +2469,6 @@ msgstr "Borte"
 #: android/app/src/main/kotlin/chat/gryt/app/Friends.kt
 #: apple/App/Gryt/Friends.swift
 #: crates/gryt-core/src/friend_button.rs
-#: crates/gryt-desktop/src/account.rs
 #: crates/gryt-desktop/src/friends.rs
 #: crates/gryt-desktop/src/message_requests.rs
 #: crates/gryt-desktop/src/passkeys.rs
@@ -2574,7 +2558,6 @@ msgstr "Meldingsforespørsler"
 #: crates/gryt-desktop/src/chat.rs
 #: crates/gryt-desktop/src/media_player.rs
 #: crates/gryt-desktop/src/member_card.rs
-#: crates/gryt-desktop/src/shared_browser.rs
 msgid "More"
 msgstr "Mer"
 
@@ -3116,11 +3099,6 @@ msgstr ""
 msgid "Your twenty-four words"
 msgstr ""
 
-#. Android
-#: android/app/src/main/kotlin/chat/gryt/app/Identity.kt
-msgid "step"
-msgstr ""
-
 #. Android, iPhone
 #: android/app/src/main/kotlin/chat/gryt/app/Identity.kt
 #: apple/App/Gryt/Identity.swift
@@ -3138,7 +3116,6 @@ msgstr ""
 #: apple/App/Gryt/Inbox.swift
 #: crates/gryt-core/src/hosted_servers.rs
 #: crates/gryt-desktop/src/inbox.rs
-#: crates/gryt-desktop/src/shared_browser.rs
 #: crates/gryt-desktop/src/welcome.rs
 msgid "Clear"
 msgstr "Tøm"
@@ -3219,21 +3196,6 @@ msgstr ""
 msgid "Only {max_attachments} at a time"
 msgstr ""
 
-#. Android
-#: android/app/src/main/kotlin/chat/gryt/app/MainActivity.kt
-msgid "press"
-msgstr ""
-
-#. Android
-#: android/app/src/main/kotlin/chat/gryt/app/MainActivity.kt
-msgid "spin"
-msgstr ""
-
-#. Android
-#: android/app/src/main/kotlin/chat/gryt/app/MainActivity.kt
-msgid "turn"
-msgstr ""
-
 #. Android, iPhone, Desktop
 #: android/app/src/main/kotlin/chat/gryt/app/MemberCard.kt
 #: apple/App/Gryt/MemberCard.swift
@@ -3245,11 +3207,6 @@ msgstr ""
 #: android/app/src/main/kotlin/chat/gryt/app/Members.kt
 #: apple/App/Gryt/Members.swift
 msgid "Waiting for the member list."
-msgstr ""
-
-#. Android
-#: android/app/src/main/kotlin/chat/gryt/app/Members.kt
-msgid "members"
 msgstr ""
 
 #. Android, iPhone
@@ -4939,11 +4896,6 @@ msgid "Colour"
 msgstr ""
 
 #. Android
-#: android/app/src/main/kotlin/chat/gryt/app/SettingsParts.kt
-msgid "fold"
-msgstr ""
-
-#. Android
 #: android/app/src/main/kotlin/chat/gryt/app/Share.kt
 msgid "A file"
 msgstr ""
@@ -5102,11 +5054,6 @@ msgstr ""
 #: crates/gryt-desktop/src/phone_size.rs
 msgid "Your servers"
 msgstr "Serverne dine"
-
-#. Android
-#: android/app/src/main/kotlin/chat/gryt/app/Sheets.kt
-msgid "drawer"
-msgstr ""
 
 #. Android, iPhone
 #: android/app/src/main/kotlin/chat/gryt/app/Sheets.kt
@@ -5495,30 +5442,10 @@ msgstr ""
 msgid "Loading preview for twitch.tv"
 msgstr ""
 
-#. Android
-#: android/app/src/main/kotlin/chat/gryt/app/TwitchCard.kt
-msgid "sweep"
-msgstr ""
-
-#. Android
-#: android/app/src/main/kotlin/chat/gryt/app/TwitchCard.kt
-msgid "twitch"
-msgstr ""
-
 #. Android, iPhone
 #: android/app/src/main/kotlin/chat/gryt/app/TwoPane.kt
 #: apple/App/Gryt/TwoPane.swift
 msgid "No channels to read here yet."
-msgstr ""
-
-#. Android
-#: android/app/src/main/kotlin/chat/gryt/app/TypingLine.kt
-msgid "dot"
-msgstr ""
-
-#. Android
-#: android/app/src/main/kotlin/chat/gryt/app/TypingLine.kt
-msgid "typing"
 msgstr ""
 
 #. Android
@@ -5555,7 +5482,6 @@ msgstr ""
 #: android/app/src/main/kotlin/chat/gryt/app/Voice.kt
 #: apple/App/Gryt/Voice.swift
 #: crates/gryt-desktop/src/media_player.rs
-#: crates/gryt-desktop/src/shared_browser.rs
 #: crates/gryt-desktop/src/voice_view.rs
 msgid "Exit fullscreen"
 msgstr ""
@@ -6221,11 +6147,6 @@ msgstr ""
 msgid "Gryt can’t save to your photos"
 msgstr ""
 
-#. iPhone
-#: apple/App/Gryt/CameraSender.swift
-msgid "camera"
-msgstr ""
-
 #. iPhone, Everywhere
 #: apple/App/Gryt/ChannelEditor.swift
 #: crates/gryt-core/src/hosted_servers.rs
@@ -6288,7 +6209,6 @@ msgstr ""
 
 #. iPhone
 #: apple/App/Gryt/ComposerField.swift
-#: apple/App/Gryt/Theme.swift
 msgid "Bold"
 msgstr ""
 
@@ -6340,12 +6260,6 @@ msgstr ""
 
 #. iPhone
 #: apple/App/Gryt/ComposerField.swift
-#: apple/App/Gryt/Theme.swift
-msgid "Regular"
-msgstr ""
-
-#. iPhone
-#: apple/App/Gryt/ComposerField.swift
 msgid "Strikethrough"
 msgstr ""
 
@@ -6373,11 +6287,6 @@ msgstr ""
 #: apple/App/Gryt/DmInfo.swift
 #: crates/gryt-core/src/discord_import.rs
 msgid "{by} is bringing your Discord chat over"
-msgstr ""
-
-#. iPhone
-#: apple/App/Gryt/DmView.swift
-msgid "^\\[@[^\\]]*\\]\\(mention:[^)]*\\) (removed the theme$|changed the theme($| to ))"
 msgstr ""
 
 #. iPhone, Desktop
@@ -6449,11 +6358,6 @@ msgstr ""
 #. iPhone
 #: apple/App/Gryt/Replies.swift
 msgid "Replying to yourself"
-msgstr ""
-
-#. iPhone
-#: apple/App/Gryt/ScreenSender.swift
-msgid "screen"
 msgstr ""
 
 #. iPhone, Everywhere
@@ -6551,11 +6455,6 @@ msgid "Please agree to the [Terms of Use](https://gryt.chat/terms) and the [Comm
 msgstr ""
 
 #. iPhone
-#: apple/App/Gryt/Theme.swift
-msgid "Medium"
-msgstr ""
-
-#. iPhone
 #: apple/App/Gryt/Voice.swift
 msgid "Asking the server…"
 msgstr ""
@@ -6591,9 +6490,8 @@ msgstr ""
 msgid "Listening to"
 msgstr ""
 
-#. Everywhere, Desktop
+#. Everywhere
 #: crates/gryt-core/src/activity.rs
-#: crates/gryt-desktop/src/now_playing.rs
 msgid "Playing"
 msgstr ""
 
@@ -6602,9 +6500,8 @@ msgstr ""
 msgid "Using"
 msgstr ""
 
-#. Everywhere, Desktop
+#. Everywhere
 #: crates/gryt-core/src/activity.rs
-#: crates/gryt-desktop/src/shared_browser.rs
 msgid "Watching"
 msgstr ""
 
@@ -6692,7 +6589,6 @@ msgstr ""
 #. Everywhere, Desktop
 #: crates/gryt-core/src/add_server.rs
 #: crates/gryt-core/src/invite_dialog.rs
-#: crates/gryt-desktop/src/shared_browser.rs
 #: crates/gryt-desktop/src/theme_import.rs
 msgid "Join"
 msgstr ""
@@ -7668,11 +7564,6 @@ msgstr ""
 #. Everywhere
 #: crates/gryt-core/src/card_icons.rs
 msgid "Search icons, like star or coffee"
-msgstr ""
-
-#. Everywhere
-#: crates/gryt-core/src/card_pattern.rs
-msgid "{open}<defs><linearGradient id='gryt-fade' x1='0' y1='0' x2='0' y2='1'>{stops}</linearGradient><mask id='gryt-fade-mask'><rect width='100%' height='100%' fill='url(#gryt-fade)'/></mask></defs><g mask='url(#gryt-fade-mask)'>{svg}</g></svg>"
 msgstr ""
 
 #. Everywhere
@@ -8933,10 +8824,9 @@ msgstr ""
 msgid "Loads from {host}, which can see that you opened it."
 msgstr ""
 
-#. Everywhere, Desktop, Phones
+#. Everywhere, Phones
 #: crates/gryt-core/src/embeds.rs
 #: crates/gryt-core/src/gallery.rs
-#: crates/gryt-desktop/src/shared_browser.rs
 #: crates/gryt-ffi/src/editors.rs
 msgid "Picture"
 msgstr ""
@@ -9579,9 +9469,8 @@ msgstr ""
 msgid "Start one of your own, or join somebody else's."
 msgstr ""
 
-#. Everywhere, Desktop
+#. Everywhere
 #: crates/gryt-core/src/hosted_servers.rs
-#: crates/gryt-desktop/src/shared_browser.rs
 msgid "Starting…"
 msgstr ""
 
@@ -13475,16 +13364,6 @@ msgstr ""
 
 #. Everywhere
 #: crates/gryt-core/src/server_pins.rs
-msgid "DataError: Invalid keyData"
-msgstr ""
-
-#. Everywhere
-#: crates/gryt-core/src/server_pins.rs
-msgid "DataError: JWK \"crv\" does not match the requested algorithm"
-msgstr ""
-
-#. Everywhere
-#: crates/gryt-core/src/server_pins.rs
 msgid "Error: Not an EC public JWK"
 msgstr ""
 
@@ -15757,7 +15636,6 @@ msgstr ""
 
 #. Desktop
 #: crates/gryt-desktop/src/app_menu.rs
-#: crates/gryt-desktop/src/browser_page_menu.rs
 msgid "Cut"
 msgstr ""
 
@@ -15774,7 +15652,6 @@ msgstr ""
 
 #. Desktop
 #: crates/gryt-desktop/src/app_menu.rs
-#: crates/gryt-desktop/src/browser_page_menu.rs
 msgid "Paste"
 msgstr ""
 
@@ -16072,86 +15949,6 @@ msgid "that picture is too large"
 msgstr ""
 
 #. Desktop
-#: crates/gryt-desktop/src/browser_page_menu.rs
-msgid "Copy image address"
-msgstr ""
-
-#. Desktop
-#: crates/gryt-desktop/src/browser_page_menu.rs
-msgid "Copy link address"
-msgstr ""
-
-#. Desktop
-#: crates/gryt-desktop/src/browser_page_menu.rs
-#: crates/gryt-desktop/src/shared_browser.rs
-msgid "Forward"
-msgstr ""
-
-#. Desktop
-#: crates/gryt-desktop/src/browser_page_menu.rs
-msgid "Open image in new tab"
-msgstr ""
-
-#. Desktop
-#: crates/gryt-desktop/src/browser_page_menu.rs
-msgid "Open link in new tab"
-msgstr ""
-
-#. Desktop
-#: crates/gryt-desktop/src/browser_page_menu.rs
-#: crates/gryt-desktop/src/shared_browser.rs
-msgid "Reload"
-msgstr ""
-
-#. Desktop
-#: crates/gryt-desktop/src/browser_page_menu.rs
-#: crates/gryt-desktop/src/emoji_list.rs
-#: crates/gryt-desktop/src/emote_import.rs
-msgid "Select all"
-msgstr ""
-
-#. Desktop
-#: crates/gryt-desktop/src/browser_tile.rs
-#: crates/gryt-desktop/src/shared_browser.rs
-msgid "Close it for everyone"
-msgstr ""
-
-#. Desktop
-#: crates/gryt-desktop/src/browser_tile.rs
-#: crates/gryt-desktop/src/shared_browser.rs
-msgid "Join the browser"
-msgstr ""
-
-#. Desktop
-#: crates/gryt-desktop/src/browser_tile.rs
-#: crates/gryt-desktop/src/shared_browser.rs
-msgid "Leave the browser"
-msgstr ""
-
-#. Desktop
-#: crates/gryt-desktop/src/browser_tile.rs
-msgid "Mute the browser"
-msgstr ""
-
-#. Desktop
-#: crates/gryt-desktop/src/browser_tile.rs
-#: crates/gryt-desktop/src/shared_browser.rs
-#: crates/gryt-desktop/src/voice_view.rs
-msgid "Shared browser"
-msgstr ""
-
-#. Desktop
-#: crates/gryt-desktop/src/browser_tile.rs
-#: crates/gryt-desktop/src/shared_browser.rs
-msgid "Show the browser"
-msgstr ""
-
-#. Desktop
-#: crates/gryt-desktop/src/browser_tile.rs
-msgid "Unmute the browser"
-msgstr ""
-
-#. Desktop
 #: crates/gryt-desktop/src/call_capsule.rs
 msgid "Back to the call"
 msgstr ""
@@ -16379,7 +16176,6 @@ msgstr ""
 #. Desktop, Phones
 #: crates/gryt-desktop/src/card_page.rs
 #: crates/gryt-desktop/src/dm_theme_custom.rs
-#: crates/gryt-desktop/src/shared_browser.rs
 #: crates/gryt-desktop/src/storage_files.rs
 #: crates/gryt-desktop/src/voice_view.rs
 #: crates/gryt-ffi/src/profile_editors.rs
@@ -17370,6 +17166,12 @@ msgstr ""
 
 #. Desktop
 #: crates/gryt-desktop/src/emoji_list.rs
+#: crates/gryt-desktop/src/emote_import.rs
+msgid "Select all"
+msgstr ""
+
+#. Desktop
+#: crates/gryt-desktop/src/emoji_list.rs
 msgid "You're not signed in to this server. Join it first."
 msgstr ""
 
@@ -17873,11 +17675,6 @@ msgid "Robot"
 msgstr ""
 
 #. Desktop
-#: crates/gryt-desktop/src/links.rs
-msgid "URL Protocol"
-msgstr ""
-
-#. Desktop
 #: crates/gryt-desktop/src/list_menu.rs
 msgid "Add channel"
 msgstr ""
@@ -18144,7 +17941,6 @@ msgstr ""
 
 #. Desktop
 #: crates/gryt-desktop/src/media_player.rs
-#: crates/gryt-desktop/src/shared_browser.rs
 #: crates/gryt-desktop/src/voice_view.rs
 msgid "Fullscreen"
 msgstr ""
@@ -18470,11 +18266,6 @@ msgstr ""
 #. Desktop
 #: crates/gryt-desktop/src/now_playing.rs
 msgid "Firefox"
-msgstr ""
-
-#. Desktop
-#: crates/gryt-desktop/src/now_playing.rs
-msgid "Metadata"
 msgstr ""
 
 #. Desktop
@@ -19335,130 +19126,8 @@ msgstr "Kan ikke bli med i nettlesere"
 
 #. Desktop
 #: crates/gryt-desktop/src/shared_browser.rs
-msgid "Clear browsing data"
-msgstr ""
-
-#. Desktop
-#: crates/gryt-desktop/src/shared_browser.rs
-msgid "Close tab"
-msgstr ""
-
-#. Desktop
-#: crates/gryt-desktop/src/shared_browser.rs
-msgid "Close the browser"
-msgstr ""
-
-#. Desktop
-#: crates/gryt-desktop/src/shared_browser.rs
-msgid "Closes it for everyone in the channel and deletes everything in it."
-msgstr ""
-
-#. Desktop
-#: crates/gryt-desktop/src/shared_browser.rs
-msgid "Color"
-msgstr ""
-
-#. Desktop
-#: crates/gryt-desktop/src/shared_browser.rs
-msgid "Cookies, cache and site data. Signs the browser out of every site."
-msgstr ""
-
-#. Desktop
-#: crates/gryt-desktop/src/shared_browser.rs
 msgid "Everyone here"
 msgstr "Alle her"
-
-#. Desktop
-#: crates/gryt-desktop/src/shared_browser.rs
-msgid "Exit the browser"
-msgstr ""
-
-#. Desktop
-#: crates/gryt-desktop/src/shared_browser.rs
-msgid "Listening"
-msgstr ""
-
-#. Desktop
-#: crates/gryt-desktop/src/shared_browser.rs
-msgid "Minimise and keep listening"
-msgstr ""
-
-#. Desktop
-#: crates/gryt-desktop/src/shared_browser.rs
-msgid "New tab"
-msgstr ""
-
-#. Desktop
-#: crates/gryt-desktop/src/shared_browser.rs
-msgid "Nobody is watching"
-msgstr ""
-
-#. Desktop
-#: crates/gryt-desktop/src/shared_browser.rs
-msgid "Only people {owner} lets in can use this browser."
-msgstr ""
-
-#. Desktop
-#: crates/gryt-desktop/src/shared_browser.rs
-msgid "Open a browser"
-msgstr ""
-
-#. Desktop
-#: crates/gryt-desktop/src/shared_browser.rs
-msgid "Open to everyone here"
-msgstr ""
-
-#. Desktop
-#: crates/gryt-desktop/src/shared_browser.rs
-#: crates/gryt-desktop/src/voice_view.rs
-msgid "Pop out"
-msgstr ""
-
-#. Desktop
-#: crates/gryt-desktop/src/shared_browser.rs
-msgid "Private"
-msgstr ""
-
-#. Desktop
-#: crates/gryt-desktop/src/shared_browser.rs
-msgid "Public"
-msgstr ""
-
-#. Desktop
-#: crates/gryt-desktop/src/shared_browser.rs
-msgid "Public browser"
-msgstr ""
-
-#. Desktop
-#: crates/gryt-desktop/src/shared_browser.rs
-msgid "Search Google or type an address"
-msgstr ""
-
-#. Desktop
-#: crates/gryt-desktop/src/shared_browser.rs
-msgid "Shape"
-msgstr ""
-
-#. Desktop
-#: crates/gryt-desktop/src/shared_browser.rs
-msgid "Show your name"
-msgstr ""
-
-#. Desktop
-#: crates/gryt-desktop/src/shared_browser.rs
-#: crates/gryt-desktop/src/sound_settings.rs
-msgid "Sound"
-msgstr ""
-
-#. Desktop
-#: crates/gryt-desktop/src/shared_browser.rs
-msgid "That's too much text to paste at once."
-msgstr ""
-
-#. Desktop
-#: crates/gryt-desktop/src/shared_browser.rs
-msgid "The shared browser has left."
-msgstr ""
 
 #. Desktop
 #: crates/gryt-desktop/src/shared_browser.rs
@@ -19474,41 +19143,6 @@ msgstr "Du kan ikke bli med i nettlesere her."
 #: crates/gryt-desktop/src/shared_browser.rs
 msgid "You're the only one in the call."
 msgstr "Du er den eneste i samtalen."
-
-#. Desktop
-#: crates/gryt-desktop/src/shared_browser.rs
-msgid "Your cursor"
-msgstr ""
-
-#. Desktop
-#: crates/gryt-desktop/src/shared_browser.rs
-msgid "Your tabs and sign-ins are saved for next time."
-msgstr ""
-
-#. Desktop
-#: crates/gryt-desktop/src/shared_browser.rs
-msgid "no browser on this server"
-msgstr ""
-
-#. Desktop
-#: crates/gryt-desktop/src/shared_browser.rs
-msgid "the person who opened it"
-msgstr ""
-
-#. Desktop
-#: crates/gryt-desktop/src/shared_browser.rs
-msgid "{name} couldn't be read."
-msgstr ""
-
-#. Desktop
-#: crates/gryt-desktop/src/shared_browser.rs
-msgid "{name} is over 100 MB."
-msgstr ""
-
-#. Desktop
-#: crates/gryt-desktop/src/shared_browser.rs
-msgid "{o}’s browser"
-msgstr ""
 
 #. Desktop
 #: crates/gryt-desktop/src/side_fold.rs
@@ -19700,6 +19334,11 @@ msgstr ""
 #. Desktop
 #: crates/gryt-desktop/src/sound_settings.rs
 msgid "Reset to default sound"
+msgstr ""
+
+#. Desktop
+#: crates/gryt-desktop/src/sound_settings.rs
+msgid "Sound"
 msgstr ""
 
 #. Desktop
@@ -20403,6 +20042,11 @@ msgstr ""
 
 #. Desktop
 #: crates/gryt-desktop/src/voice_view.rs
+msgid "Pop out"
+msgstr ""
+
+#. Desktop
+#: crates/gryt-desktop/src/voice_view.rs
 msgid "Pop the call out into its own window"
 msgstr ""
 
@@ -20414,6 +20058,11 @@ msgstr ""
 #. Desktop
 #: crates/gryt-desktop/src/voice_view.rs
 msgid "Server muted by admin"
+msgstr ""
+
+#. Desktop
+#: crates/gryt-desktop/src/voice_view.rs
+msgid "Shared browser"
 msgstr ""
 
 #. Desktop

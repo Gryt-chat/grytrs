@@ -697,7 +697,7 @@ pub fn check_legacy_copy(shared: Arc<Mutex<Shared>>) {
                 return None;
             }
             let url = format!("{}/", oidc::account_url(origin));
-            let result = gryt_core::http::send_with_headers("GET", &url, 256 * 1024, Some(&token), None, &[(tr("Accept"), "application/json")]).await.ok()?;
+            let result = gryt_core::http::send_with_headers("GET", &url, 256 * 1024, Some(&token), None, &[("Accept", "application/json")]).await.ok()?;
             if result.status != 200 { return None; }
             legacy_copy(&result.body)
         });

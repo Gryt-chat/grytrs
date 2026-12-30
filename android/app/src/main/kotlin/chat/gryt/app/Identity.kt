@@ -349,7 +349,7 @@ private fun LinkSteps(steps: List<LinkStep>) {
                     step.detail?.let { Txt(it, c.muted, 14.sp, oneLine = true) }
                 }
                 step.share?.let { share ->
-                    val grown by animateFloatAsState(share, label = tr("step"))
+                    val grown by animateFloatAsState(share, label = "step")
                     Box(Modifier.fillMaxWidth().height(6.dp).background(c.surfaceHover, CircleShape)) { Box(Modifier.fillMaxWidth(grown.coerceIn(0.02f, 1f)).height(6.dp).background(c.accent, CircleShape)) }
                 }
             }
