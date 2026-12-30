@@ -1,3 +1,4 @@
+use crate::trn;
 use crate::lang::{Msg, msg, tr};
 use crate::trf;
 use serde::{Serialize, Serializer};
@@ -352,7 +353,7 @@ pub fn describe(r: &Report) -> Vec<(&'static str, String)> {
                 .join(" ")
         }),
     );
-    add(tr("Simulator"), (device.is_emulator == Some(true)).then(|| "yes".into()));
+    add(tr("Simulator"), (device.is_emulator == Some(true)).then(|| tr("yes").into()));
     add(tr("Electron"), runtime.electron_version.clone());
     add(tr("Chrome"), runtime.chrome_version.clone());
     add(tr("React Native"), runtime.react_native_version.clone());
@@ -365,13 +366,13 @@ pub fn describe(r: &Report) -> Vec<(&'static str, String)> {
     add(tr("Where you were"), context.route.clone());
     add(tr("Running for"), context.session_uptime_sec.map(uptime));
     add(tr("Server"), context.server_version.clone());
-    add(tr("In voice"), (context.voice_active == Some(true)).then(|| "yes".into()));
+    add(tr("In voice"), (context.voice_active == Some(true)).then(|| tr("yes").into()));
     add(
         tr("Own server"),
         (extra.embedded_server == Some(true))
-            .then(|| extra.embedded_server_version.clone().unwrap_or_else(|| "yes".into())),
+            .then(|| extra.embedded_server_version.clone().unwrap_or_else(|| tr("yes").into())),
     );
-    add(tr("Log"), r.logs.as_ref().map(|l| format!("last {} lines", l.len())));
+    add(tr("Log"), r.logs.as_ref().map(|l| trn!(l.len(), "last {count} line", "last {count} lines")));
     add(tr("Install"), app.install_id.clone());
     out
 }

@@ -146,7 +146,6 @@ pub const STEP_PORTAL: Msg = msg("Open the {portal} and make a new application. 
 pub const PORTAL: Msg = msg("Discord Developer Portal");
 pub const INTENTS: Msg = msg("Under Bot, turn on {first} and {second}.");
 pub const INTENTS_THEN_RECONNECT: Msg = msg("Under Bot, turn on {first} and {second}. Then press Reconnect.");
-pub const INTENT_NAMES: [(&str, &dyn std::fmt::Display); 2] = [("first", &"Message Content Intent"), ("second", &"Server Members Intent")];
 pub const STEP_COPY: Msg = msg("Copy the application ID and the bot token into the boxes below.");
 pub const APP_ID: Msg = msg("Application ID");
 pub const APP_ID_PLACEHOLDER: &str = "1290384756102938475";
@@ -205,7 +204,7 @@ pub fn ago(iso: Option<&str>, now_ms: i64) -> String {
         60..3600 => trn!(whole(60.0), "last message {count} minute ago", "last message {count} minutes ago"),
         3600..86400 => trn!(whole(3600.0), "last message {count} hour ago", "last message {count} hours ago"),
         _ if whole(86400.0) == 1 => tr("last message yesterday").into(),
-        _ => trf!("last message {count} days ago", count = whole(86400.0)),
+        _ => trn!(whole(86400.0), "last message {count} day ago", "last message {count} days ago"),
     }
 }
 
@@ -215,7 +214,7 @@ pub fn copying_title(guild: &str, paused: bool) -> String {
 
 pub fn channel_state(c: &ChannelProgress, current: Option<&str>) -> String {
     if c.done {
-        format!("Done \u{b7} {} messages", count(c.messages))
+        trn!(c.messages, "Done \u{b7} {count} message", "Done \u{b7} {count} messages", count = count(c.messages))
     } else if current == Some(c.name.as_str()) {
         tr("Copying\u{2026}").into()
     } else {
@@ -224,20 +223,20 @@ pub fn channel_state(c: &ChannelProgress, current: Option<&str>) -> String {
 }
 
 pub fn copy_totals(p: &Progress) -> String {
-    format!(
-        "{} messages and {} files so far. Discord lets a bot read 100 messages at a time and slows it down past that, so a big server copies at its own pace.",
-        count(p.messages_imported),
-        count(p.files_stored)
+    trf!(
+        "{messages} messages and {files} files so far. Discord lets a bot read 100 messages at a time and slows it down past that, so a big server copies at its own pace.",
+        messages = count(p.messages_imported),
+        files = count(p.files_stored)
     )
 }
 
 pub fn live_line(b: &Bridge, linked: usize, now_ms: i64) -> String {
     let stats = b.stats.clone().unwrap_or_default();
     [
-        format!("Live \u{b7} {}", direction_label(b.direction())),
-        format!("{linked} channels"),
+        trf!("Live \u{b7} {direction}", direction = direction_label(b.direction())),
+        trn!(linked, "{count} channel", "{count} channels"),
         ago(stats.last_message_at.as_deref(), now_ms),
-        format!("{} messages matched", count(stats.messages_matched)),
+        trn!(stats.messages_matched, "{count} message matched", "{count} messages matched", count = count(stats.messages_matched)),
     ]
     .join(" \u{b7} ")
 }
@@ -320,7 +319,7 @@ pub fn match_options(d: &DiscordChannel, c: &Channels, picks: &std::collections:
     let taken: std::collections::BTreeMap<&str, &str> =
         picks.iter().filter(|(_, t)| *t != "new" && *t != "skip").map(|(d, t)| (t.as_str(), d.as_str())).collect();
     let mut out = vec![
-        (format!("+ New {} \u{201c}{}\u{201d}", if d.kind == "voice" { "voice channel" } else { "channel" }, d.name), "new".to_string()),
+        (if d.kind == "voice" { trf!("+ New voice channel \u{201c}{name}\u{201d}", name = d.name) } else { trf!("+ New channel \u{201c}{name}\u{201d}", name = d.name) }, "new".to_string()),
         (tr("\u{2013} Skip, don't link it").to_string(), "skip".to_string()),
     ];
     for g in c.gryt.iter().filter(|g| g.kind == d.kind && taken.get(g.id.as_str()).is_none_or(|o| *o == d.id)) {
@@ -332,7 +331,7 @@ pub fn match_options(d: &DiscordChannel, c: &Channels, picks: &std::collections:
 
 pub fn only_here(c: &Channels, picks: &std::collections::BTreeMap<String, String>) -> Option<String> {
     let names: Vec<String> = c.gryt.iter().filter(|g| !picks.values().any(|t| *t == g.id)).map(|g| format!("{} {}", sign(&g.kind), g.name)).collect();
-    (!names.is_empty()).then(|| format!("Only here, not on Discord: {}. They stay on this server.", names.join(", ")))
+    (!names.is_empty()).then(|| trf!("Only here, not on Discord: {channels}. They stay on this server.", channels = names.join(", ")))
 }
 
 #[derive(Debug, Clone, Default, Deserialize, PartialEq)]
@@ -401,47 +400,50 @@ pub const CHANNELS_BODY: Msg = msg("Change a match any time. New messages follow
 pub const MATCHES_SAVED: Msg = msg("Channel matches saved");
 
 pub fn stop_syncing(name: Option<&str>) -> String {
-    format!("Stop syncing {}?", name.unwrap_or("them"))
+    name.map_or_else(|| tr("Stop syncing them?").into(), |channel| trf!("Stop syncing {channel}?", channel))
 }
 
 pub fn channels_summary(linked: usize, skipped: usize) -> String {
-    format!(" \u{b7} {linked} linked, {skipped} skipped")
+    trf!("{linked} linked, {skipped} skipped", linked, skipped)
 }
 
 pub fn comes_over(p: &Preview, guild: Option<&str>, linked: usize) -> Vec<String> {
     let mut out = vec![
-        format!("\u{2713} Name and picture: \u{201c}{}\u{201d} becomes {}", p.name.as_deref().unwrap_or("this server"), guild.unwrap_or(tr("the Discord name"))),
-        format!("\u{2713} {} roles, with names and colours. People get theirs when they\u{2019}re linked.", p.roles),
-        trf!("\u{2713} {linked} channels, with names, topics, folders and order. Voice channels too, without the voice.", linked),
+        trf!("\u{2713} Name and picture: \u{201c}{server}\u{201d} becomes {discord}", server = p.name.as_deref().unwrap_or(tr("this server")), discord = guild.unwrap_or(tr("the Discord name"))),
+        trn!(p.roles, "\u{2713} {count} role, with names and colours. People get theirs when they\u{2019}re linked.", "\u{2713} {count} roles, with names and colours. People get theirs when they\u{2019}re linked."),
+        trn!(linked, "\u{2713} {count} channel, with names, topics, folders and order. Voice channels too, without the voice.", "\u{2713} {count} channels, with names, topics, folders and order. Voice channels too, without the voice."),
     ];
     if p.emoji > 0 {
-        out.push(format!("\u{2713} {} custom emoji", p.emoji));
+        out.push(trn!(p.emoji, "\u{2713} {count} custom emoji", "\u{2713} {count} custom emoji"));
     }
     out.push(tr("\u{2713} Every message, back to the first one, with replies, reactions, pins, threads and files").into());
     out
 }
 
 pub fn becomes_copy(guild: Option<&str>) -> String {
-    format!("This server is still empty, so it becomes a copy of {}.", guild.unwrap_or(tr("the Discord server")))
+    guild.map_or_else(|| tr("This server is still empty, so it becomes a copy of the Discord server.").into(), |server| trf!("This server is still empty, so it becomes a copy of {server}.", server))
 }
 
 pub fn keep_or_take(p: &Preview, guild: Option<&str>) -> String {
-    format!(
-        "Keep \u{201c}{}\u{201d}, or take {}\u{2019}s name and icon.",
-        p.name.as_deref().unwrap_or("this server"),
-        guild.unwrap_or(tr("the Discord server"))
+    trf!(
+        "Keep \u{201c}{mine}\u{201d}, or take {theirs}\u{2019}s name and icon.",
+        mine = p.name.as_deref().unwrap_or(tr("this server")),
+        theirs = guild.unwrap_or(tr("the Discord server"))
     )
 }
 
 pub const HISTORY_BODY: Msg = msg("Every Discord message back to the first one, with files and reactions. It slots in by date around the messages already here. Messages from before today don\u{2019}t go to Discord.");
 
 pub fn emoji_line(p: &Preview) -> String {
-    let mut s = if p.emoji == 0 { tr("The Discord server has none.").to_string() } else { format!("{} come over.", p.emoji) };
+    let mut s = if p.emoji == 0 { tr("The Discord server has none.").to_string() } else { trn!(p.emoji, "{count} come over.", "{count} come over.") };
     if !p.emoji_clashes.is_empty() {
         let names: Vec<String> = p.emoji_clashes.iter().map(|n| format!(":{n}:")).collect();
-        s.push_str(&format!(
-            " {} share a name with yours ({}), so those stay as yours and Discord's aren't copied.",
+        s.push(' ');
+        s.push_str(&trn!(
             p.emoji_clashes.len(),
+            "{count} share a name with yours ({names}), so those stay as yours and Discord's aren't copied.",
+            "{count} share a name with yours ({names}), so those stay as yours and Discord's aren't copied.",
+            names =
             names.join(", ")
         ));
     }
@@ -457,7 +459,7 @@ pub const LINK: Msg = msg("Link");
 pub const CODE_REFUSED: Msg = msg("That code didn't work. Run /link on Discord again for a new one.");
 
 pub fn linked_toast(discord_name: Option<&str>) -> String {
-    format!("Linked. Messages from {} now show as yours.", discord_name.unwrap_or(tr("your Discord account")))
+    discord_name.map_or_else(|| tr("Linked. Messages from your Discord account now show as yours.").into(), |name| trf!("Linked. Messages from {name} now show as yours.", name))
 }
 
 pub const OFFER_TITLE: Msg = msg("Running a Discord server already?");

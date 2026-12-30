@@ -63,7 +63,7 @@ fn duration(current: usize, open: bool, cx: &mut Context<Client>) -> AnyElement 
         .border_color(rgb(t::BORDER))
         .cursor_pointer()
         .text_size(px(t::TEXT_SM))
-        .child(BAN_DURATIONS[current].1)
+        .child(tr(BAN_DURATIONS[current].1))
         .child(icons::icon(icons::CARET_UP_DOWN, 16.0, t::MUTED))
         .on_mouse_down(MouseButton::Left, cx.listener(|this, e: &gpui::MouseDownEvent, _, cx| {
             this.edit_ban(|_, choosing, _| {
@@ -90,7 +90,7 @@ fn duration(current: usize, open: bool, cx: &mut Context<Client>) -> AnyElement 
                     .cursor_pointer()
                     .hover(|d| d.bg(rgb(t::SURFACE_RAISED)))
                     .text_size(px(t::TEXT_SM))
-                    .child(*label)
+                    .child(tr(*label))
                     .children((ix == current).then(|| icons::icon(icons::CHECK_BOLD, 14.0, t::TEXT)))
                     .on_pick(cx.listener(move |this, _, _, cx| {
                         this.edit_ban(|d, choosing, _| {

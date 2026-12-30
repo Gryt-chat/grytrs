@@ -1,3 +1,4 @@
+use crate::trn;
 use crate::lang::{Msg, msg, tr};
 use crate::trf;
 use std::collections::BTreeSet;
@@ -109,9 +110,10 @@ pub fn approve_more(granted: &[String], more: &[String], chosen: &BTreeSet<Strin
 }
 
 pub fn asking_for(count: usize) -> String {
-    format!(
-        "It is asking for {count}{}. Untick anything you would rather it did not have \u{2014} you cannot add to this list.",
-        if count == 1 { " permission" } else { " permissions" }
+    trn!(
+        count,
+        "It is asking for {count} permission. Untick anything you would rather it did not have \u{2014} you cannot add to this list.",
+        "It is asking for {count} permissions. Untick anything you would rather it did not have \u{2014} you cannot add to this list."
     )
 }
 

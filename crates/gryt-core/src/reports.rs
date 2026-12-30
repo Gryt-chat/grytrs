@@ -85,7 +85,7 @@ pub fn reporter_name(snapshot: Option<&str>, server_user_id: &str, members: &[(S
 
 pub fn reported_by(reporters: &[String], members: &[(String, String)]) -> String {
     let names: Vec<String> = reporters.iter().map(|r| live_name(r, members)).collect();
-    format!("Reported by: {}", names.join(", "))
+    trf!("Reported by: {names}", names = names.join(", "))
 }
 
 pub fn count_chip(n: i64) -> String {

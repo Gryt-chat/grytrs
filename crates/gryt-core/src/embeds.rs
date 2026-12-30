@@ -152,8 +152,8 @@ pub fn twitch_uptime(started_at: &str, now_ms: i64) -> Option<String> {
     let mins = (now_ms - crate::protocol::iso_to_ms(started_at)?) / 60_000;
     match mins {
         ..0 => None,
-        0..60 => Some(format!("live for {} min", mins.max(1))),
-        _ => Some(format!("live for {} h", mins / 60)),
+        0..60 => Some(trf!("live for {minutes} min", minutes = mins.max(1))),
+        _ => Some(trf!("live for {hours} h", hours = mins / 60)),
     }
 }
 

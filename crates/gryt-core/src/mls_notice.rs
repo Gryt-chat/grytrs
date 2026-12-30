@@ -1,3 +1,4 @@
+use crate::trn;
 use crate::lang::{Msg, msg, tr};
 use crate::trf;
 
@@ -67,13 +68,11 @@ pub fn notice(refused: Option<&str>, problems: &Problems, peer: &str, peer_key_c
         None if refused.is_some() => tr("Can't send yet. This device isn't set up for end-to-end encryption here.").into(),
         None if problems.undecryptable > 0 => {
             let n = problems.undecryptable;
-            let (what, it) = if n == 1 { ("message", "it") } else { ("messages", "them") };
-            format!("{n} {what} couldn't be opened on this device. {peer} has {it} and can send you a copy.")
+            trn!(n, "{count} message couldn't be opened on this device. {peer} has it and can send you a copy.", "{count} messages couldn't be opened on this device. {peer} has them and can send you a copy.", peer)
         }
         None if problems.held > 0 => {
             let n = problems.held;
-            let (what, it) = if n == 1 { ("message is", "it") } else { ("messages are", "them") };
-            format!("{n} {what} waiting until this device can check who sent {it}.")
+            trn!(n, "{count} message is waiting until this device can check who sent it.", "{count} messages are waiting until this device can check who sent them.")
         }
         None => return None,
     };
@@ -108,7 +107,7 @@ pub fn ask_card_text(peer: &str) -> String {
 }
 
 pub fn sent_copy_text(peer: &str, n: usize) -> String {
-    format!("Sent {peer} your copy: {n} message{}", if n == 1 { "" } else { "s" })
+    trn!(n, "Sent {peer} your copy: {count} message", "Sent {peer} your copy: {count} messages", peer)
 }
 
 pub fn send_failure(code: &str) -> String {

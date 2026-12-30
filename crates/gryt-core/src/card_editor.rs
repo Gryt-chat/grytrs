@@ -1,3 +1,4 @@
+use crate::trn;
 use crate::lang::{Msg, msg, tr};
 use crate::trf;
 use serde_json::{json, Value};
@@ -32,7 +33,7 @@ pub const STATUS: (Msg, Msg, Msg) = (msg("Status line"), msg("Shown in the band 
 pub const BIO_PLACEHOLDER: Msg = msg("Mostly on after nine.");
 
 pub fn bio_text() -> String {
-    format!("A line or two about you. Up to {} characters.", crate::card_style::BIO_MAX)
+    trf!("A line or two about you. Up to {max} characters.", max = crate::card_style::BIO_MAX)
 }
 
 pub const START: (&str, &str, i64) = ("#7c5cff", "#ff7a59", 135);
@@ -221,11 +222,11 @@ pub fn banner_error(status: u16, body: &[u8]) -> String {
 }
 
 pub fn banner_failed(uploading: bool, why: &str) -> String {
-    format!("Couldn't {} the banner: {why}", if uploading { "upload" } else { "remove" })
+    if uploading { trf!("Couldn't upload the banner: {why}", why) } else { trf!("Couldn't remove the banner: {why}", why) }
 }
 
 pub fn saved_but_refused(failed: usize) -> String {
-    format!("Card saved, but {failed} server{} refused the banner", if failed > 1 { "s" } else { "" })
+    trn!(failed, "Card saved, but {count} server refused the banner", "Card saved, but {count} servers refused the banner")
 }
 
 pub const FROM_BANNER: (Msg, Msg) = (msg("From your banner"), msg("Colour the card to match the picture. The first is where the banner meets the card."));

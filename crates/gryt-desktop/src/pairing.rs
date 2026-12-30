@@ -1,4 +1,4 @@
-use gryt_core::lang::{spans, tr};
+use gryt_core::lang::tr;
 use crate::identity_prompts::{backdrop, button, popup, title};
 use crate::{theme as t, toasts, ui, Client, Shared};
 use gpui::{div, prelude::*, px, AnyElement, Context, Entity};
@@ -236,7 +236,7 @@ pub fn scan_to_sign_in(c: &Client, cx: &mut Context<Client>) -> AnyElement {
     };
     let copy = showing.as_ref().map(|(_, code)| div().mt_1().child(crate::linking::copy_code("account-scan-copy", ui::Size::Small, code.clone(), &st, cx)));
     let no_camera = showing.map(|(_, code)| {
-        let (text, at) = spans(tr(us::SCAN_NO_CAMERA), &[("code", &code)]);
+        let (text, at) = gryt_core::spans!(us::SCAN_NO_CAMERA, code);
         let marks = at.iter().map(|r| (r.clone(), gpui::HighlightStyle { color: Some(rgb(t::TEXT).into()), ..Default::default() })).collect::<Vec<_>>();
         div()
             .text_size(px(t::TEXT_XS))

@@ -147,6 +147,14 @@ macro_rules! trf {
 }
 
 // {count} is the number itself unless you pass your own, such as count = lang::number(n).
+// A trf! that also says where each value landed.
+#[macro_export]
+macro_rules! spans {
+    ($english:expr $(, $gap:ident $(= $value:expr)?)* $(,)?) => {
+        $crate::lang::spans($crate::lang::tr($english), &[$($crate::gap!($gap $(= $value)?)),*])
+    };
+}
+
 #[macro_export]
 macro_rules! trn {
     ($n:expr, $one:expr, $other:expr $(, $gap:ident $(= $value:expr)?)* $(,)?) => {{

@@ -1,4 +1,4 @@
-use gryt_core::lang::{Msg, spans, tr};
+use gryt_core::lang::{Msg, tr};
 use std::cell::RefCell;
 
 use gpui::{div, prelude::*, px, AnyElement, Context, Entity};
@@ -106,7 +106,8 @@ pub fn guild_card(guild: Option<&db::Guild>, line: String) -> AnyElement {
 }
 
 fn intents(text: Msg) -> AnyElement {
-    div().text_size(px(t::TEXT_SM)).text_color(rgb(t::MUTED)).child(ui::bold_in(spans(tr(text), &db::INTENT_NAMES), t::TEXT)).into_any_element()
+    let words = gryt_core::spans!(text, first = "Message Content Intent", second = "Server Members Intent");
+    div().text_size(px(t::TEXT_SM)).text_color(rgb(t::MUTED)).child(ui::bold_in(words, t::TEXT)).into_any_element()
 }
 
 fn token_form(b: &Bridge, label: &'static str, busy: bool, cx: &mut Context<Client>) -> AnyElement {
@@ -166,7 +167,7 @@ pub fn tab(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
     let mut col = div().flex().flex_col().gap_5().child(header);
 
     if !b.configured {
-        let (portal, at) = spans(tr(db::STEP_PORTAL), &[("portal", &tr(db::PORTAL))]);
+        let (portal, at) = gryt_core::spans!(db::STEP_PORTAL, portal = tr(db::PORTAL));
         let link = div()
             .id("discord-portal")
             .cursor_pointer()

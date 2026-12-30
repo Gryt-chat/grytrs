@@ -129,12 +129,12 @@ impl Skipped {
         }
         let mut parts: Vec<String> = Vec::new();
         if !self.too_large_examples.is_empty() {
-            parts.push(format!("Too large: {}", self.too_large_examples.join(", ")));
+            parts.push(trf!("Too large: {files}", files = self.too_large_examples.join(", ")));
         }
         if !self.unsupported_examples.is_empty() {
-            parts.push(format!(
-                "Unsupported: {}",
-                self.unsupported_examples.join(", ")
+            parts.push(trf!(
+                "Unsupported: {files}",
+                files = self.unsupported_examples.join(", ")
             ));
         }
         let tail = if parts.is_empty() {

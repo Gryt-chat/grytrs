@@ -1,4 +1,4 @@
-use crate::lang::{Msg, msg, tr};
+use crate::lang::{Msg, msg};
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct FirstServerProfile {
@@ -59,12 +59,11 @@ pub fn format_last_used(at_ms: i64, now_ms: i64) -> String {
     at.show(if at.year == Moment::utc(now_ms).year { tr("{day} {month}") } else { tr("{day} {month} {year}") })
 }
 
-pub fn claim_description(server: &str, last_used: Option<i64>, now_ms: i64) -> (String, String, String) {
-    let tail = match last_used {
-        Some(at) => format!(" as a guest, without an account, last on {}.", format_last_used(at, now_ms)),
-        None => tr(" as a guest, without an account.").into(),
-    };
-    (tr("This device joined ").into(), server.to_string(), tail)
+pub fn claim_description(server: &str, last_used: Option<i64>, now_ms: i64) -> (String, Vec<std::ops::Range<usize>>) {
+    match last_used {
+        Some(at) => crate::spans!("This device joined {server} as a guest, without an account, last on {date}.", server, date = format_last_used(at, now_ms)),
+        None => crate::spans!("This device joined {server} as a guest, without an account.", server),
+    }
 }
 
 pub fn should_ask_claim(signed_in: bool, visited: bool, decided: bool, postponed: bool) -> bool {
@@ -132,8 +131,8 @@ mod tests {
     fn last_used_drops_the_year_when_it_is_this_one() {
         assert_eq!(format_last_used(NOV_9_2026, NOV_9_2026), "9 November");
         assert_eq!(format_last_used(NOV_9_2026 - 365 * DAY_MS, NOV_9_2026), "9 November 2025");
-        let (a, b, c) = claim_description("Bokhylla", None, NOV_9_2026);
-        assert_eq!(format!("{a}{b}{c}"), "This device joined Bokhylla as a guest, without an account.");
+        let (text, at) = claim_description("Bokhylla", None, NOV_9_2026);
+        assert_eq!((text.as_str(), &text[at[0].clone()]), ("This device joined Bokhylla as a guest, without an account.", "Bokhylla"));
     }
 
     #[test]

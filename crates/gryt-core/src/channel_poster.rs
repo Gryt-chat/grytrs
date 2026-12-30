@@ -1,3 +1,4 @@
+use crate::trf;
 use crate::lang::{Msg, msg, tr};
 use serde_json::{json, Value};
 
@@ -190,7 +191,7 @@ pub const LABEL_ALONE: Msg = msg("Start of the channel");
 
 pub fn label(server: Option<&str>) -> String {
     match server.filter(|s| !s.is_empty()) {
-        Some(s) => format!("{s} \u{b7} start of the channel"),
+        Some(s) => trf!("{server} \u{b7} start of the channel", server = s),
         None => tr(LABEL_ALONE).to_string(),
     }
 }

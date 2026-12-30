@@ -1,3 +1,4 @@
+use crate::trn;
 use crate::lang::{Msg, msg, tr};
 use crate::trf;
 
@@ -40,19 +41,19 @@ pub fn history_lines(progress: Option<&HistoryProgress>, date: impl Fn(i64) -> S
     let mut lines = Vec::new();
     if !p.complete {
         lines.push(match p.total {
-            None => format!("Getting your message history: {} so far", p.messages),
-            Some(total) => format!("Getting your message history: {} of {total}", p.messages.min(total)),
+            None => trf!("Getting your message history: {done} so far", done = p.messages),
+            Some(total) => trf!("Getting your message history: {done} of {total}", done = p.messages.min(total), total),
         });
     } else if let (Some(oldest), true) = (p.oldest, p.messages > 0) {
         lines.push(if p.truncated {
-            format!("The oldest messages didn't fit, so your history starts on {}.", date(oldest))
+            trf!("The oldest messages didn't fit, so your history starts on {date}.", date = date(oldest))
         } else {
-            format!("Your message history goes back to {}.", date(oldest))
+            trf!("Your message history goes back to {date}.", date = date(oldest))
         });
     }
     let lost = p.missing + p.refused;
     if lost > 0 {
-        lines.push(format!("{lost} {} of messages couldn't be downloaded.", if lost == 1 { "batch" } else { "batches" }));
+        lines.push(trn!(lost, "{count} batch of messages couldn't be downloaded.", "{count} batches of messages couldn't be downloaded."));
     }
     lines
 }
@@ -95,15 +96,15 @@ pub fn sending_history_text(progress: Option<&HistoryProgress>) -> String {
     match progress {
         None => tr("Sending your message history\u{2026}").into(),
         Some(p) => match p.total {
-            None => format!("Sending your message history: {} so far", p.messages),
-            Some(total) => format!("Sending your message history: {} of {total}", p.messages.min(total)),
+            None => trf!("Sending your message history: {done} so far", done = p.messages),
+            Some(total) => trf!("Sending your message history: {done} of {total}", done = p.messages.min(total), total),
         },
     }
 }
 
 pub fn sent_history_text(progress: Option<&HistoryProgress>) -> Option<String> {
     let p = progress.filter(|p| p.messages > 0)?;
-    Some(format!("{} {} of history came across.", p.messages, if p.messages == 1 { "message" } else { "messages" }))
+    Some(trn!(p.messages, "{count} message of history came across.", "{count} messages of history came across."))
 }
 
 pub const MAX_DEVICES_PER_SERVER: u32 = 5;
@@ -113,7 +114,7 @@ pub fn servers_at_device_cap<T>(servers: &[T], count: impl Fn(&T) -> Option<u32>
 }
 
 pub fn device_cap_line(server_name: &str) -> String {
-    format!("{server_name} already has {MAX_DEVICES_PER_SERVER} of your devices, so the new one won't get your DMs there. Remove one first.")
+    trf!("{server} already has {count} of your devices, so the new one won't get your DMs there. Remove one first.", server = server_name, count = MAX_DEVICES_PER_SERVER)
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -161,7 +162,8 @@ pub fn linked_device_line(name: Option<&str>, when: Option<&str>) -> String {
 pub fn linked_device_toast_text(name: Option<&str>, servers: usize) -> String {
     let mut text = linked_device_line(name, None);
     if servers > 1 {
-        text.push_str(&format!(" It's on {servers} of your servers."));
+        text.push(' ');
+        text.push_str(&trn!(servers, "It's on {count} of your servers.", "It's on {count} of your servers."));
     }
     text
 }
@@ -187,7 +189,7 @@ pub const KEPT_APPROVE: Msg = msg("Approve a device");
 pub const CODE_TITLE: Msg = msg("Where is Gryt open?");
 pub const ON_COMPUTER: Msg = msg("Computer");
 pub const ON_PHONE: Msg = msg("Phone");
-pub const CODE_PATH: [&str; 3] = ["Settings", "Your devices", "Link a device"];
+pub const CODE_PATH: [Msg; 3] = [msg("Settings"), msg("Your devices"), msg("Link a device")];
 pub const SCAN: Msg = msg("Scan with the camera");
 pub const CODE_WAITING: Msg = msg("Waiting");
 pub const OTHER_WAYS: Msg = msg("Other ways");
@@ -427,20 +429,23 @@ pub fn device_parts(name: &str, app: Option<&str>, platform: Option<&str>) -> (S
 
 pub fn near(location: Option<&str>, yours: Option<&str>) -> String {
     let mut s = match location.filter(|l| !l.is_empty()) {
-        Some(l) => trf!("Near {l}.", l),
+        Some(l) => trf!("Near {place}.", place = l),
         None => tr("Its location is unknown.").into(),
     };
     if let Some(y) = yours.filter(|y| !y.is_empty()) {
-        s.push_str(&format!(" You're near {y}."));
+        s.push(' ');
+        s.push_str(&trf!("You're near {place}.", place = y));
     }
     s
 }
 
 pub fn approve_warning(signed_in: bool) -> String {
-    format!(
-        "This device gets your messages, your keys and {}. Only approve a device that\u{2019}s in front of you, and only if it shows the same emoji. Gryt never asks you to type or scan a code from somebody else\u{2019}s device or a website.",
-        if signed_in { "your account" } else { "your servers" }
-    )
+    if signed_in {
+        tr("This device gets your messages, your keys and your account. Only approve a device that\u{2019}s in front of you, and only if it shows the same emoji. Gryt never asks you to type or scan a code from somebody else\u{2019}s device or a website.")
+    } else {
+        tr("This device gets your messages, your keys and your servers. Only approve a device that\u{2019}s in front of you, and only if it shows the same emoji. Gryt never asks you to type or scan a code from somebody else\u{2019}s device or a website.")
+    }
+    .into()
 }
 
 pub fn approve_button(seconds: i64) -> String {
@@ -469,8 +474,12 @@ pub fn approver_done(name: &str, sent: Option<&str>, failed: usize) -> String {
         s.push_str(&format!(" {sent}"));
     }
     if failed > 0 {
-        let (these, those) = if failed == 1 { ("one conversation".to_string(), "that one") } else { (format!("{failed} conversations"), "those") };
-        s.push_str(&format!(" It couldn't be added to {these} yet. It joins {those} the next time someone sends a message there."));
+        s.push(' ');
+        s.push_str(&trn!(
+            failed,
+            "It couldn't be added to one conversation yet. It joins that one the next time someone sends a message there.",
+            "It couldn't be added to {count} conversations yet. It joins those the next time someone sends a message there."
+        ));
     }
     s
 }

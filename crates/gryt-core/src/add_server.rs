@@ -45,7 +45,7 @@ pub const PREFS_SWITCH: Msg = msg("Offer it when adding a server");
 
 pub fn official_line(host: &str, members: Option<&str>, answered_with_info: bool) -> String {
     match (answered_with_info, members) {
-        (true, Some(m)) => format!("Run by us. {}.", members_line(m)),
+        (true, Some(m)) => if m == "1" { trf!("Run by us. {members} member.", members = m) } else { trf!("Run by us. {members} members.", members = m) },
         _ => trf!("Run by us. {host}", host),
     }
 }
@@ -201,7 +201,7 @@ pub fn account_chip(lookup: Option<&Lookup>) -> Option<(&'static str, bool)> {
 }
 
 pub fn members_line(members: &str) -> String {
-    format!("{members} {}", if members == "1" { "member" } else { "members" })
+    if members == "1" { trf!("{members} member", members) } else { trf!("{members} members", members) }
 }
 
 #[cfg(test)]
