@@ -66,10 +66,13 @@ pub fn available() -> bool {
     imp::AVAILABLE
 }
 
-// Only a chat between two people seals its files, and the wave travels in the key.
+// Where the message box sends. A sealed file carries the wave in its key; any other upload sends it alongside.
 fn chat(st: &Shared) -> Option<Key> {
-    let id = st.dm_open.as_ref().filter(|_| st.panel == Panel::Messages && st.mls.is_some())?;
-    crate::group_dm::group(&st.host, id).is_none().then(|| (st.host.clone(), id.clone()))
+    let id = match (st.panel, &st.dm_open) {
+        (Panel::Messages, Some(dm)) if st.mls.is_some() => dm,
+        _ => st.open.as_ref()?,
+    };
+    Some((st.host.clone(), id.clone()))
 }
 
 pub fn offered(st: &Shared) -> bool {

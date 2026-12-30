@@ -306,7 +306,7 @@ CREATE TABLE files (
       original_name TEXT,
       dominant_color TEXT,
       created_at TEXT NOT NULL
-    , deleted_at TEXT, uploaded_by_server_user_id TEXT, palette TEXT);
+    , deleted_at TEXT, uploaded_by_server_user_id TEXT, palette TEXT, voice TEXT);
 
 CREATE TABLE invites (
       code TEXT PRIMARY KEY,
