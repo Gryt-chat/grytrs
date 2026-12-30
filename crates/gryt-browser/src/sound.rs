@@ -1,0 +1,225 @@
+use std::collections::HashMap;
+use std::sync::mpsc::{Sender, channel};
+use std::time::Duration;
+
+use base64::Engine as _;
+use futures_util::{SinkExt, StreamExt};
+use serde_json::{Value, json};
+use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
+use tokio_tungstenite::tungstenite::Message;
+
+const READY_ID: u64 = 10;
+const READY_WITHIN: Duration = Duration::from_secs(15);
+
+// Each tab's sound is taken inside the browser and mixed here.
+const LISTEN: &str = r#"(() => {
+  const context = new AudioContext({ sampleRate: 48000, latencyHint: 'interactive', sinkId: { type: 'none' } });
+  const mix = context.createMediaStreamDestination();
+  window.grytAdd = async () => {
+    const stream = await navigator.mediaDevices.getDisplayMedia({
+      video: true,
+      audio: { suppressLocalAudioPlayback: true, echoCancellation: false, noiseSuppression: false, autoGainControl: false, latency: 0.01 },
+      systemAudio: 'exclude',
+    });
+    const track = stream.getAudioTracks()[0];
+    if (!track?.getSettings().suppressLocalAudioPlayback) {
+      stream.getTracks().forEach((t) => t.stop());
+      throw new Error('the browser cannot hand over its sound');
+    }
+    stream.getVideoTracks().forEach((t) => t.stop());
+    await context.resume();
+    const source = context.createMediaStreamSource(new MediaStream([track]));
+    source.connect(mix);
+    track.onended = () => source.disconnect();
+  };
+  const encoder = new AudioEncoder({
+    output: (packet) => {
+      const bytes = new Uint8Array(packet.byteLength);
+      packet.copyTo(bytes);
+      grytSound(btoa(String.fromCharCode(...bytes)));
+    },
+    error: (e) => grytSound('! ' + e),
+  });
+  let shape = '';
+  const reader = new MediaStreamTrackProcessor({ track: mix.stream.getAudioTracks()[0] }).readable.getReader();
+  (async () => {
+    for (;;) {
+      const { value: data, done } = await reader.read();
+      if (done) return grytSound('! the sound ended');
+      const { sampleRate, numberOfChannels } = data;
+      if (shape !== (shape = sampleRate + '/' + numberOfChannels)) {
+        encoder.configure({ codec: 'opus', sampleRate, numberOfChannels, bitrate: 256000, opus: { frameDuration: 2500, application: 'lowdelay', complexity: 5 } });
+      }
+      encoder.encode(data);
+      data.close();
+    }
+  })().catch((e) => grytSound('! ' + e));
+})()"#;
+
+pub type Added = tokio::sync::oneshot::Sender<Result<(), String>>;
+
+pub fn new_title() -> String {
+    format!("gryt-{}", gryt_core::bug_report::random_uuid())
+}
+
+pub fn start_page(title: &str) -> String {
+    format!("data:text/html,<title>{title}</title>")
+}
+
+pub fn pick_tab(title: &str) -> String {
+    format!("--auto-select-tab-capture-source-by-title={title}")
+}
+
+// Capturing a tab needs a page on a secure origin. This one is made up and answered from here, so nothing is ever asked for it.
+pub const PAGE: &str = "https://sound.gryt.invalid/";
+
+pub fn start(browser: String, mut packet: impl FnMut(u16, Vec<u8>) + Send + 'static) -> Result<UnboundedSender<Added>, String> {
+    let (ready_in, ready) = channel();
+    let (add, adds) = unbounded_channel();
+    std::thread::Builder::new()
+        .name("browser-sound".into())
+        .spawn(move || {
+            let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().expect("runtime");
+            if let Err(e) = rt.block_on(listen(&browser, &ready_in, adds, &mut packet)) {
+                eprintln!("browser  sound: {e}");
+                let _ = ready_in.send(Err(e));
+            }
+        })
+        .map_err(|e| e.to_string())?;
+    ready.recv_timeout(READY_WITHIN).unwrap_or_else(|_| Err("the browser never handed over its sound".into())).map(|()| add)
+}
+
+#[derive(Debug, PartialEq)]
+enum Heard {
+    Answer(u64, Result<(), String>),
+    Packet(Vec<u8>),
+    Failed(String),
+}
+
+fn hear(v: &Value) -> Option<Heard> {
+    if let Some(id) = v["id"].as_u64() {
+        let failed = v["error"]["message"].as_str().or_else(|| v["result"]["exceptionDetails"].is_object().then(|| v["result"]["result"]["description"].as_str().unwrap_or("the sound page failed")));
+        return Some(Heard::Answer(id, failed.map_or(Ok(()), |e| Err(e.lines().next().unwrap_or_default().into()))));
+    }
+    if v["method"] != "Runtime.bindingCalled" || v["params"]["name"] != "grytSound" {
+        return None;
+    }
+    let payload = v["params"]["payload"].as_str()?;
+    match payload.strip_prefix("! ") {
+        Some(e) => Some(Heard::Failed(e.into())),
+        None => base64::engine::general_purpose::STANDARD.decode(payload).ok().map(Heard::Packet),
+    }
+}
+
+type Socket = tokio_tungstenite::WebSocketStream<tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>>;
+
+async fn tell(ws: &mut Socket, id: u64, session: Option<&str>, method: &str, params: Value) -> Result<(), String> {
+    let mut v = json!({ "id": id, "method": method, "params": params });
+    if let Some(s) = session {
+        v["sessionId"] = s.into();
+    }
+    ws.send(Message::Text(v.to_string().into())).await.map_err(|e| e.to_string())
+}
+
+async fn until(ws: &mut Socket, wanted: impl Fn(&Value) -> bool) -> Result<Value, String> {
+    loop {
+        let Some(Ok(m)) = ws.next().await else { return Err("the browser closed".into()) };
+        let Message::Text(t) = m else { continue };
+        let Ok(v) = serde_json::from_str::<Value>(&t) else { continue };
+        if v["error"].is_object() {
+            return Err(v["error"]["message"].to_string());
+        }
+        if wanted(&v) {
+            return Ok(v);
+        }
+    }
+}
+
+async fn open_page(ws: &mut Socket) -> Result<String, String> {
+    tell(ws, 1, None, "Target.createTarget", json!({ "url": "about:blank", "background": true })).await?;
+    let target = until(ws, |v| v["id"] == 1).await?["result"]["targetId"].clone();
+    tell(ws, 2, None, "Target.attachToTarget", json!({ "targetId": target, "flatten": true })).await?;
+    let session = until(ws, |v| v["id"] == 2).await?["result"]["sessionId"].as_str().ok_or("the sound page can't be reached")?.to_string();
+    for (id, method, params) in [(3, "Page.enable", json!({})), (4, "Fetch.enable", json!({ "patterns": [{ "urlPattern": format!("{PAGE}*") }] })), (5, "Page.navigate", json!({ "url": PAGE }))] {
+        tell(ws, id, Some(&session), method, params).await?;
+    }
+    let paused = until(ws, |v| v["method"] == "Fetch.requestPaused").await?["params"]["requestId"].clone();
+    tell(ws, 6, Some(&session), "Fetch.fulfillRequest", json!({ "requestId": paused, "responseCode": 200, "responseHeaders": [{ "name": "Content-Type", "value": "text/html" }], "body": "PHRpdGxlPlNvdW5kPC90aXRsZT4=" })).await?;
+    until(ws, |v| v["method"] == "Page.loadEventFired").await?;
+    Ok(session)
+}
+
+async fn listen(socket: &str, ready: &Sender<Result<(), String>>, mut adds: UnboundedReceiver<Added>, packet: &mut impl FnMut(u16, Vec<u8>)) -> Result<(), String> {
+    let (mut ws, _) = tokio_tungstenite::connect_async(socket).await.map_err(|e| e.to_string())?;
+    let session = open_page(&mut ws).await?;
+    let evaluate = |script: &str| json!({ "expression": script, "awaitPromise": true, "userGesture": true });
+    for (id, method, params) in [
+        (7, "Emulation.setFocusEmulationEnabled", json!({ "enabled": true })),
+        (8, "Runtime.enable", json!({})),
+        (9, "Runtime.addBinding", json!({ "name": "grytSound" })),
+        (READY_ID, "Runtime.evaluate", evaluate(LISTEN)),
+    ] {
+        tell(&mut ws, id, Some(&session), method, params).await?;
+    }
+    let (mut seq, mut id, mut waiting) = (0u16, READY_ID, HashMap::<u64, Added>::new());
+    loop {
+        let m = tokio::select! {
+            Some(added) = adds.recv() => {
+                id += 1;
+                waiting.insert(id, added);
+                tell(&mut ws, id, Some(&session), "Runtime.evaluate", evaluate("grytAdd()")).await?;
+                continue;
+            }
+            m = ws.next() => m,
+        };
+        let Some(Ok(m)) = m else { return Err("the sound page closed".into()) };
+        let Message::Text(t) = m else { continue };
+        let Ok(v) = serde_json::from_str::<Value>(&t) else { continue };
+        match hear(&v) {
+            Some(Heard::Answer(READY_ID, r)) => {
+                r?;
+                println!("browser  sound goes to the call only");
+                let _ = ready.send(Ok(()));
+            }
+            Some(Heard::Answer(id, r)) => {
+                if let Some(w) = waiting.remove(&id) {
+                    let _ = w.send(r);
+                }
+            }
+            Some(Heard::Packet(opus)) => {
+                packet(seq, opus);
+                seq = seq.wrapping_add(1);
+            }
+            Some(Heard::Failed(e)) => return Err(e),
+            None => {}
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn packets_and_failures_are_told_apart() {
+        let called = |name: &str, payload: &str| hear(&json!({ "method": "Runtime.bindingCalled", "params": { "name": name, "payload": payload } }));
+        assert_eq!(called("grytSound", "/AEC"), Some(Heard::Packet(vec![0xfc, 1, 2])));
+        assert_eq!(called("grytSound", "! the sound ended"), Some(Heard::Failed("the sound ended".into())));
+        assert_eq!((called("other", "/AEC"), called("grytSound", "%")), (None, None));
+    }
+
+    #[test]
+    fn a_refused_capture_is_a_failure() {
+        let thrown = json!({ "id": 4, "result": { "result": { "description": "NotAllowedError: no\n    at x" }, "exceptionDetails": {} } });
+        assert_eq!(hear(&thrown), Some(Heard::Answer(4, Err("NotAllowedError: no".into()))));
+        assert_eq!(hear(&json!({ "id": 4, "error": { "message": "gone" } })), Some(Heard::Answer(4, Err("gone".into()))));
+        assert_eq!(hear(&json!({ "id": 5, "result": { "result": { "type": "undefined" } } })), Some(Heard::Answer(5, Ok(()))));
+    }
+
+    #[test]
+    fn the_picked_title_is_the_start_pages_own() {
+        let (a, b) = (new_title(), new_title());
+        assert_ne!(a, b);
+        assert!(start_page(&a).contains(&format!("<title>{a}</title>")) && pick_tab(&a).ends_with(&a));
+    }
+}

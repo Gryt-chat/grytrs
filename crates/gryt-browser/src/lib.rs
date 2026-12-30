@@ -2,12 +2,16 @@ pub mod carry;
 pub mod compositor;
 pub mod control;
 pub mod devtools;
+pub mod drive;
 pub mod gate;
+#[cfg(target_os = "linux")]
+pub mod host;
 pub mod hub;
 pub mod launch;
 pub mod nv12;
 pub mod page;
 pub mod shelf;
+pub mod sound;
 pub mod wire;
 
 #[cfg(target_os = "linux")]

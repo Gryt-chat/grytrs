@@ -1,0 +1,432 @@
+use std::collections::{HashMap, HashSet, VecDeque};
+use std::io::Write;
+use std::path::PathBuf;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::{Duration, Instant};
+
+use futures_util::{SinkExt, StreamExt};
+use gryt_core::shared_input::{self as si, Action, Blob};
+use serde_json::{Value, json};
+use tokio::sync::mpsc::UnboundedSender;
+use tokio_tungstenite::tungstenite::Message;
+
+use crate::carry::Out;
+use crate::hub::Hub;
+use crate::page::{Driver, MAX_TABS, PAGE_SCRIPT, Tab, Tabs, copy_script, origin_of, paste_files_script, paste_script, safe_name};
+
+const ACTED: Duration = Duration::from_secs(5);
+const MAX_PASTED_FILES: usize = 25 * 1024 * 1024;
+const MAX_CHOSEN_FILE: usize = 100 * 1024 * 1024;
+const MAX_REPLY: usize = 256 * 1024 * 1024;
+const MAX_COPY: usize = 100 * 1024;
+
+// Where files wait for the browser, and what it shows to fetch them.
+pub static SITE: std::sync::Mutex<Option<(String, String)>> = std::sync::Mutex::new(None);
+pub static QUIT: AtomicBool = AtomicBool::new(false);
+pub static CLOSING: AtomicBool = AtomicBool::new(false);
+pub const TABS: &str = "tabs.json";
+pub const VISITED: &str = "visited.txt";
+
+struct Fetched {
+    who: u32,
+    choose: u32,
+    files: Vec<(String, Vec<u8>)>,
+}
+
+async fn fetch(who: u32, list: Vec<u8>) -> Result<Fetched, String> {
+    let v: Value = serde_json::from_slice(&list).map_err(|e| e.to_string())?;
+    let (server, token) = SITE.lock().unwrap().clone().ok_or("not signed in yet")?;
+    let mut files = vec![];
+    for f in v["files"].as_array().into_iter().flatten().take(20) {
+        let id = f["id"].as_str().filter(|id| id.len() == 36 && id.chars().all(|c| c.is_ascii_hexdigit() || c == '-')).ok_or("a file without an id")?;
+        let r = gryt_core::http::get_with(&format!("http://{server}/api/browser/files/{id}"), MAX_CHOSEN_FILE + 1, Some(&token)).await.map_err(|e| e.to_string())?;
+        if r.status != 200 {
+            return Err(format!("the server answered {} for a file", r.status));
+        }
+        files.push((safe_name(f["name"].as_str().unwrap_or_default()), r.body.to_vec()));
+    }
+    Ok(Fetched { who, choose: v["choose"].as_u64().unwrap_or(0) as u32, files })
+}
+
+fn on(session: &str, method: &str, params: Value) -> Value {
+    json!({ "sessionId": session, "method": method, "params": params })
+}
+
+type Outgoing = UnboundedSender<Value>;
+
+// The recorder finds a tab by its title, so each new tab wears the run's own title until its sound is captured.
+async fn settle(mut tabs: tokio::sync::mpsc::UnboundedReceiver<String>, sound: Sound, title: String, out: Outgoing) {
+    let token = json!(title);
+    while let Some(session) = tabs.recv().await {
+        let mut why = "no answer".to_string();
+        for _ in 0..4 {
+            let _ = out.send(on(&session, "Runtime.evaluate", json!({ "expression": format!("window.grytTitle ??= document.title; document.title = {token}; 0") })));
+            tokio::time::sleep(Duration::from_millis(80)).await;
+            let (added, heard) = tokio::sync::oneshot::channel();
+            let _ = sound.send(added);
+            match tokio::time::timeout(Duration::from_secs(4), heard).await {
+                Ok(Ok(Ok(()))) => {
+                    why.clear();
+                    break;
+                }
+                Ok(Ok(Err(e))) => why = e,
+                _ => {}
+            }
+        }
+        if !why.is_empty() {
+            eprintln!("browser  a tab has no sound: {why}");
+        }
+        let _ = out.send(on(&session, "Runtime.evaluate", json!({ "expression": format!("if (document.title === {token}) document.title = window.grytTitle === {token} ? '' : window.grytTitle; 0") })));
+        let _ = out.send(json!({ "settled": session }));
+    }
+}
+
+pub type Sound = UnboundedSender<crate::sound::Added>;
+
+pub struct Run {
+    pub hub: Arc<Hub>,
+    pub out: UnboundedSender<Out>,
+    pub title: String,
+    // Saved tabs still to be opened, and which of them was in front.
+    pub first: VecDeque<String>,
+    pub front: usize,
+    pub saved: String,
+    pub size: (u32, u32),
+    pub profile: PathBuf,
+    pub inbox: PathBuf,
+    pub sound: Option<Sound>,
+    pub recorded: HashSet<String>,
+    pub visited: HashSet<String>,
+}
+
+impl Run {
+    fn tell(&self, tabs: &Tabs) {
+        let _ = self.out.send(Out::Request(tabs.datagram()));
+    }
+
+    fn save(&mut self, tabs: &Tabs) {
+        if !self.first.is_empty() || CLOSING.load(Ordering::Relaxed) {
+            return;
+        }
+        let kept: Vec<&Tab> = tabs.all.iter().filter(|t| si::address(&t.url).is_some_and(|u| u == t.url)).collect();
+        let front = kept.iter().position(|t| t.id == tabs.shown).unwrap_or(0);
+        let text = json!({ "front": front, "tabs": kept.iter().map(|t| &t.url).collect::<Vec<_>>() }).to_string();
+        if text != self.saved && std::fs::write(self.profile.join(TABS), &text).is_ok() {
+            self.saved = text;
+        }
+    }
+
+    fn visit(&mut self, url: &str) {
+        let Some(origin) = origin_of(url).filter(|o| !self.visited.contains(o)) else { return };
+        let _ = std::fs::OpenOptions::new().create(true).append(true).open(self.profile.join(VISITED)).and_then(|mut f| writeln!(f, "{origin}"));
+        self.visited.insert(origin);
+    }
+}
+
+fn note(hub: &Hub, who: u32, text: &str) {
+    hub.give(who, Blob::Note, text.as_bytes());
+}
+
+fn copied(hub: &Hub, who: u32, text: &str) {
+    if text.len() > MAX_COPY || !hub.give(who, Blob::Copied, text.as_bytes()) {
+        note(hub, who, "Too much text to copy. The limit is 100 KB.");
+    }
+}
+
+pub async fn drive(socket: &str, run: &mut Run) -> Result<(), String> {
+    let hub = run.hub.clone();
+    let limits = tokio_tungstenite::tungstenite::protocol::WebSocketConfig::default().max_message_size(Some(MAX_REPLY)).max_frame_size(Some(MAX_REPLY));
+    let (stream, _) = tokio_tungstenite::connect_async_with_config(socket, Some(limits), false).await.map_err(|e| e.to_string())?;
+    let (mut out, mut incoming) = stream.split();
+    let mut id = 0u64;
+    let auto_attach = || json!({ "autoAttach": true, "waitForDebuggerOnStart": true, "flatten": true });
+    // Commands for the browser itself, or for whichever tab is shown.
+    let mut queue: VecDeque<(&'static str, Value)> = VecDeque::from([
+        ("Browser.setDownloadBehavior", json!({ "behavior": "deny" })),
+        ("Browser.setPermission", json!({ "permission": { "name": "clipboard-read" }, "setting": "denied" })),
+        ("Browser.setPermission", json!({ "permission": { "name": "clipboard-write" }, "setting": "denied" })),
+        ("Target.setDiscoverTargets", json!({ "discover": true })),
+        ("Target.setAutoAttach", auto_attach()),
+    ]);
+    let (direct, mut direct_out) = tokio::sync::mpsc::unbounded_channel::<Value>();
+    let (new_tab, new_tabs) = tokio::sync::mpsc::unbounded_channel::<String>();
+    let settling = run.sound.clone().map(|sound| tokio::spawn(settle(new_tabs, sound, run.title.clone(), direct.clone())));
+    let ask = |v: Value| drop(direct.send(v));
+    let blank = if run.sound.is_some() { crate::sound::start_page(&run.title) } else { "about:blank".into() };
+    let mut driver = Driver::new(run.size);
+    let mut tabs = Tabs { blank: run.title.clone(), ..Default::default() };
+    let mut frames: HashMap<String, String> = HashMap::new();
+    let mut copying: HashMap<u64, u32> = HashMap::new();
+    let mut choosing: HashMap<u32, (u32, Value, PathBuf, String)> = HashMap::new();
+    let mut choosers = 0u32;
+    let inbox = run.inbox.clone();
+    let (fetched_in, mut fetched) = tokio::sync::mpsc::unbounded_channel::<Fetched>();
+    let mut tick = tokio::time::interval(Duration::from_millis(2));
+    tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+    let mut state = tokio::time::interval(Duration::from_millis(500));
+    let mut asked_titles = 0u64;
+    let mut show: Option<u32> = None;
+    let ended = loop {
+        if let Some(tab) = show.take().and_then(|id| tabs.all.iter().find(|t| t.id == id)) {
+            if let Some(old) = tabs.shown().filter(|t| t.id != tab.id) {
+                ask(on(&old.session, "Emulation.setFocusEmulationEnabled", json!({ "enabled": false })));
+            }
+            ask(on(&tab.session, "Emulation.setFocusEmulationEnabled", json!({ "enabled": true })));
+            queue.push_back(("Target.activateTarget", json!({ "targetId": tab.target })));
+            let id = tab.id;
+            let undo = driver.let_go();
+            queue.extend(undo);
+            tabs.shown = id;
+            run.tell(&tabs);
+        }
+        let mut lines = vec![];
+        while let Some((method, params)) = queue.pop_front() {
+            let root = method.starts_with("Target.") || method.starts_with("Browser.") || method == "Storage.clearCookies";
+            match tabs.shown() {
+                _ if root => lines.push(json!({ "method": method, "params": params })),
+                Some(tab) => lines.push(on(&tab.session, method, params)),
+                None => {}
+            }
+        }
+        while let Ok(v) = direct_out.try_recv() {
+            lines.push(v);
+        }
+        for mut v in lines {
+            if let Some(session) = v["settled"].as_str() {
+                if let Some(url) = run.first.pop_front() {
+                    ask(on(session, "Page.navigate", json!({ "url": url })));
+                    if run.first.is_empty() {
+                        show = tabs.all.get(run.front).map(|t| t.id);
+                    } else {
+                        queue.push_back(("Target.createTarget", json!({ "url": blank, "background": true })));
+                    }
+                }
+                continue;
+            }
+            id += 1;
+            if let Some(who) = v.as_object_mut().and_then(|o| o.remove("copyFor")) {
+                copying.insert(id, who.as_u64().unwrap_or(0) as u32);
+            }
+            if v["method"] == "Target.getTargets" {
+                asked_titles = id;
+            }
+            v["id"] = id.into();
+            if out.send(Message::Text(v.to_string().into())).await.is_err() {
+                break;
+            }
+        }
+        tokio::select! {
+            m = incoming.next() => match m {
+                Some(Ok(Message::Text(t))) => {
+                    let Ok(v) = serde_json::from_str::<Value>(&t) else { continue };
+                    let actor = driver.acted.filter(|(_, at)| at.elapsed() < ACTED).map(|(who, _)| who);
+                    if let Some(who) = v["id"].as_u64().and_then(|id| copying.remove(&id)) {
+                        if let Some(text) = v["result"]["result"]["value"].as_str().filter(|t| !t.is_empty()) {
+                            copied(&hub, who, text);
+                        }
+                        continue;
+                    }
+                    if v["id"] == asked_titles {
+                        let mut renamed = false;
+                        for info in v["result"]["targetInfos"].as_array().into_iter().flatten() {
+                            if let Some(tab) = tabs.by_target(&info["targetId"]).filter(|t| info["title"] != t.title.as_str()) {
+                                (tab.title, renamed) = (info["title"].as_str().unwrap_or_default().into(), true);
+                            }
+                        }
+                        if renamed {
+                            run.tell(&tabs);
+                        }
+                        continue;
+                    }
+                    if v["error"].is_object() {
+                        eprintln!("browser  {}", v["error"]);
+                    }
+                    let session = v["sessionId"].as_str().unwrap_or_default().to_string();
+                    let p = &v["params"];
+                    match (v["method"].as_str(), actor) {
+                        (Some("Target.attachedToTarget"), _) => {
+                            let (info, child) = (&p["targetInfo"], p["sessionId"].as_str().unwrap_or_default());
+                            let (kind, url) = (info["type"].as_str().unwrap_or_default(), info["url"].as_str().unwrap_or_default());
+                            // The policy blocks chrome://, which makes Chromium's own address bar popup look like a tab.
+                            let page = kind == "page" && url != crate::sound::PAGE && !url.starts_with("chrome://");
+                            if page || kind == "iframe" {
+                                for (method, params) in [
+                                    ("Page.enable", json!({})),
+                                    ("Runtime.enable", json!({})),
+                                    ("Runtime.addBinding", json!({ "name": "grytCopy" })),
+                                    ("Page.setInterceptFileChooserDialog", json!({ "enabled": true })),
+                                    ("Page.addScriptToEvaluateOnNewDocument", json!({ "source": PAGE_SCRIPT, "runImmediately": true })),
+                                    ("Target.setAutoAttach", auto_attach()),
+                                ] {
+                                    ask(on(child, method, params));
+                                }
+                                run.visit(url);
+                            }
+                            if kind == "iframe" {
+                                let tab = frames.get(&session).cloned().unwrap_or(session);
+                                frames.insert(child.into(), tab);
+                            }
+                            if page {
+                                ask(on(child, "Input.setInterceptDrags", json!({ "enabled": true })));
+                                let target = info["targetId"].as_str().unwrap_or_default();
+                                let restoring = !run.first.is_empty();
+                                let made = tabs.open(target, child, restoring);
+                                if made == 1 || !(restoring || driver.quiet_click()) {
+                                    show = Some(made);
+                                }
+                                if tabs.all.len() > MAX_TABS {
+                                    queue.push_back(("Target.closeTarget", json!({ "targetId": target })));
+                                }
+                            }
+                            ask(on(child, "Runtime.runIfWaitingForDebugger", json!({})));
+                            if page {
+                                if run.sound.is_none() || !run.recorded.insert(info["targetId"].as_str().unwrap_or_default().into()) {
+                                    ask(json!({ "settled": child }));
+                                } else {
+                                    let _ = new_tab.send(child.into());
+                                }
+                            }
+                        }
+                        (Some("Target.detachedFromTarget"), _) => {
+                            let gone = p["sessionId"].as_str().unwrap_or_default();
+                            frames.remove(gone);
+                            show = tabs.close(gone).or(show);
+                            run.tell(&tabs);
+                        }
+                        (Some("Target.targetInfoChanged"), _) => {
+                            let info = &p["targetInfo"];
+                            if let Some(tab) = tabs.by_target(&info["targetId"]) {
+                                (tab.url, tab.title) = (info["url"].as_str().unwrap_or_default().into(), info["title"].as_str().unwrap_or_default().into());
+                                run.visit(info["url"].as_str().unwrap_or_default());
+                                run.tell(&tabs);
+                            }
+                        }
+                        (Some("Page.navigatedWithinDocument"), _) => {
+                            if let Some(tab) = tabs.all.iter_mut().find(|t| t.session == session && p["frameId"] == t.target.as_str()) {
+                                tab.url = p["url"].as_str().unwrap_or_default().into();
+                                run.tell(&tabs);
+                            }
+                        }
+                        (Some("Runtime.bindingCalled"), Some(who)) if p["name"] == "grytCopy" => copied(&hub, who, p["payload"].as_str().unwrap_or_default()),
+                        (Some("Page.fileChooserOpened"), Some(who)) => {
+                            choosers += 1;
+                            choosing.retain(|_, (w, ..)| *w != who);
+                            choosing.insert(choosers, (who, p["backendNodeId"].clone(), inbox.join(choosers.to_string()), session));
+                            hub.act(who, &Action::Choose { id: choosers, multiple: p["mode"] == "selectMultiple" });
+                        }
+                        (Some("Input.dragIntercepted"), _) => {
+                            driver.drag = Some(p["data"].clone());
+                            queue.extend(driver.drag_event("dragEnter"));
+                        }
+                        (Some("Page.javascriptDialogOpening"), _) => {
+                            let kind = p["type"].as_str().unwrap_or_default();
+                            ask(on(&session, "Page.handleJavaScriptDialog", json!({ "accept": matches!(kind, "alert" | "beforeunload") })));
+                        }
+                        _ => {}
+                    }
+                }
+                Some(Ok(_)) => {}
+                _ => break "the browser closed",
+            },
+            Some(v) = direct_out.recv() => ask(v),
+            _ = tick.tick() => {
+                // Input waits until the saved tabs are open, or a tab that is restored late would undo it.
+                for e in if run.first.is_empty() { hub.events() } else { vec![] } {
+                    queue.extend(driver.take(e, Instant::now()));
+                }
+                queue.extend(driver.abandoned(Instant::now()));
+                queue.extend(driver.flush());
+                for (who, action) in std::mem::take(&mut driver.asked) {
+                    let shown = tabs.shown().map(|t| t.session.clone()).unwrap_or_default();
+                    match action {
+                        Action::NewTab if tabs.all.len() >= MAX_TABS => note(&hub, who, "Too many tabs. Close one first."),
+                        Action::NewTab => queue.push_back(("Target.createTarget", json!({ "url": blank }))),
+                        Action::ShowTab(id) => show = Some(id),
+                        Action::CloseTab(id) => {
+                            if let Some(tab) = tabs.all.iter().find(|t| t.id == id) {
+                                // Closing the last tab would close the window that is being streamed.
+                                if tabs.all.len() == 1 {
+                                    queue.push_back(("Target.createTarget", json!({ "url": blank })));
+                                }
+                                queue.push_back(("Target.closeTarget", json!({ "targetId": tab.target })));
+                            }
+                        }
+                        Action::ClearData => {
+                            for origin in run.visited.drain() {
+                                ask(on(&shown, "Storage.clearDataForOrigin", json!({ "origin": origin, "storageTypes": "all" })));
+                            }
+                            let _ = std::fs::remove_file(run.profile.join(VISITED));
+                            queue.extend([("Storage.clearCookies", json!({})), ("Network.clearBrowserCache", json!({})), ("Page.reload", json!({}))]);
+                            for url in tabs.all.iter().map(|t| t.url.clone()).collect::<Vec<_>>() {
+                                run.visit(&url);
+                            }
+                            note(&hub, who, "Cookies, cache and site data cleared.");
+                        }
+                        Action::Copy { cut } => {
+                            let mut v = on(&shown, "Runtime.evaluate", json!({ "expression": copy_script(cut), "userGesture": true }));
+                            v["copyFor"] = who.into();
+                            ask(v);
+                        }
+                        _ => {}
+                    }
+                }
+                for (who, what, bytes) in driver.blobs.drain(..) {
+                    match what {
+                        Blob::Pasted => queue.push_back(("Runtime.evaluate", json!({ "expression": paste_script(&String::from_utf8_lossy(&bytes)), "userGesture": true }))),
+                        Blob::Files => {
+                            let (tx, hub) = (fetched_in.clone(), hub.clone());
+                            tokio::spawn(async move {
+                                match fetch(who, bytes).await {
+                                    Ok(f) => drop(tx.send(f)),
+                                    Err(e) => {
+                                        eprintln!("browser  {e}");
+                                        note(&hub, who, "The file didn\u{2019}t arrive. Try again.");
+                                    }
+                                }
+                            });
+                        }
+                        Blob::Copied | Blob::Note => {}
+                    }
+                }
+                if QUIT.load(Ordering::Relaxed) {
+                    let _ = out.send(Message::Text(json!({ "id": id + 1, "method": "Browser.close" }).to_string().into())).await;
+                    QUIT.store(false, Ordering::Relaxed);
+                }
+            }
+            Some(f) = fetched.recv() => {
+                if f.choose == 0 {
+                    if f.files.iter().map(|(_, b)| b.len()).sum::<usize>() <= MAX_PASTED_FILES {
+                        queue.push_back(("Runtime.evaluate", json!({ "expression": paste_files_script(&f.files), "userGesture": true })));
+                    } else {
+                        note(&hub, f.who, "Too big to paste. The limit is 25 MB.");
+                    }
+                } else if choosing.get(&f.choose).is_some_and(|(who, ..)| *who == f.who)
+                    && let Some((_, node, dir, session)) = choosing.remove(&f.choose)
+                {
+                    let mut paths = vec![];
+                    for (i, (name, bytes)) in f.files.iter().enumerate() {
+                        let dir = dir.join(i.to_string());
+                        let path = dir.join(name);
+                        match std::fs::create_dir_all(&dir).and_then(|()| std::fs::write(&path, bytes)) {
+                            Ok(()) => paths.push(path.to_string_lossy().into_owned()),
+                            Err(e) => eprintln!("browser  could not keep a file: {e}"),
+                        }
+                    }
+                    ask(on(&session, "DOM.setFileInputFiles", json!({ "files": paths, "backendNodeId": node })));
+                }
+            }
+            _ = state.tick() => {
+                run.save(&tabs);
+                // A page naming itself later sends no event.
+                queue.push_back(("Target.getTargets", json!({})));
+                run.tell(&tabs);
+            }
+        }
+    };
+    if let Some(s) = settling {
+        s.abort();
+    }
+    Err(ended.into())
+}
+
