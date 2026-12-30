@@ -1,3 +1,4 @@
+use gryt_core::trf;
 use gryt_core::lang::tr;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -130,7 +131,7 @@ fn save_to(shared: &Mutex<Shared>, file_id: &str, path: &Path) -> Result<(), Str
         }
         .map_err(|e| e.0)?;
         if r.status != 200 {
-            return Err(format!("the server answered {}", r.status));
+            return Err(trf!("the server answered {status}", status = r.status));
         }
         r.body
     };

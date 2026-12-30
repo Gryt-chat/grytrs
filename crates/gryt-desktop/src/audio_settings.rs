@@ -1,3 +1,4 @@
+use gryt_core::trf;
 use gryt_core::lang::{Msg, msg};
 use gpui::{div, prelude::*, px, AnyElement, Context, MouseButton};
 use crate::ui::Release;
@@ -5,7 +6,7 @@ use gryt_core::lang::tr;
 use crate::theme::{rgb};
 use gryt_core::voice_preset::{self as vp, PresetInputs, Switches, VoicePreset};
 
-use crate::user_settings::{container, group, toggle_with};
+use crate::user_settings::{container, group, group_with, toggle_with};
 use crate::{icons, noise_model, theme as t, ui, Client};
 
 fn labels(p: VoicePreset) -> (&'static str, &'static str) {
@@ -139,7 +140,7 @@ pub fn page(c: &Client, cx: &mut Context<Client>) -> AnyElement {
         }))
     };
     container()
-        .child(crate::user_settings::plain_heading(tr("Audio")))
+        .child(crate::user_settings::plain_heading(msg("Audio")))
         .child(group(msg("Voice preset").english(), labels(preset).1).child(preset_select(c, preset, cx)))
         .child(rule())
         .child(group(msg("Input mode").english(), tr(INPUT_MODE_TEXT)).child(div().flex().child(
@@ -154,7 +155,7 @@ pub fn page(c: &Client, cx: &mut Context<Client>) -> AnyElement {
         .when(cfg!(windows), |d| {
             d.child(crate::user_settings::toggle(
                 "exclusive-audio",
-                tr("Exclusive output"),
+                msg("Exclusive output"),
                 tr("During calls, Gryt keeps the output you picked above to itself. Delay can drop from 10 ms to 3 ms. Pick your headset's chat output and leave game sound on another. A system default is never taken."),
                 crate::prefs::EXCLUSIVE_AUDIO.load(std::sync::atomic::Ordering::Relaxed),
                 |c, on| {
@@ -165,7 +166,7 @@ pub fn page(c: &Client, cx: &mut Context<Client>) -> AnyElement {
             ))
             .child(crate::user_settings::toggle(
                 "exclusive-mic",
-                tr("Exclusive mic"),
+                msg("Exclusive mic"),
                 tr("During calls, no other app can use the mic you picked above, so game voice chat won't hear you. Leave it off if you also talk in game. A system default is never taken."),
                 crate::prefs::EXCLUSIVE_MIC.load(std::sync::atomic::Ordering::Relaxed),
                 |c, on| {
@@ -179,7 +180,7 @@ pub fn page(c: &Client, cx: &mut Context<Client>) -> AnyElement {
         .child(section(tr("Input")))
         .child(slider_setting(
             "mic-volume",
-            format!("Microphone volume: {}%", a.volume.round()),
+            (msg("Microphone volume"), trf!("Microphone volume: {percent}%", percent = a.volume.round())),
             tr("Your microphone input level (100% = unchanged, 200% = 2x boost). At 100%, with no processing and no gate, your microphone skips processing entirely."),
             (a.volume.round() as u32, 0, vp_max, 1),
             |c, v| c.set_effect(0, v as f64),
@@ -194,7 +195,7 @@ pub fn page(c: &Client, cx: &mut Context<Client>) -> AnyElement {
                     .gap_2()
                     .text_size(px(t::TEXT_BASE))
                     .line_height(px(24.0))
-                    .child(medium(format!("Noise gate: {}%", a.noise_gate.round())))
+                    .child(medium(trf!("Noise gate: {percent}%", percent = a.noise_gate.round())))
                     .child(muted(tr("Audio below this level will be muted. The indicator shows your raw microphone input level.")))
                     .child(gate_meter(c, a.noise_gate as f32, cx))
                     .child(
@@ -203,7 +204,7 @@ pub fn page(c: &Client, cx: &mut Context<Client>) -> AnyElement {
                             .flex_col()
                             .gap_1()
                             .mt_2()
-                            .child(medium(format!("Release: {} ms", a.noise_gate_release_ms.round())))
+                            .child(medium(trf!("Release: {ms} ms", ms = a.noise_gate_release_ms.round())))
                             .child(muted(tr("How long the gate stays open after your voice drops below the threshold.")))
                             .child(crate::display::slider("gate-release", a.noise_gate_release_ms.round() as u32, 0, 1000, 10, |c, v| c.set_effect(2, v as f64), cx)),
                     ),
@@ -211,7 +212,7 @@ pub fn page(c: &Client, cx: &mut Context<Client>) -> AnyElement {
         })
         .child(crate::user_settings::toggle(
             "test-mic",
-            tr(gryt_core::audio_levels::TEST_MIC),
+            gryt_core::audio_levels::TEST_MIC,
             tr(gryt_core::audio_levels::TEST_MIC_TEXT),
             c.test_mic,
             |c, on| c.test_mic = on,
@@ -223,11 +224,11 @@ pub fn page(c: &Client, cx: &mut Context<Client>) -> AnyElement {
             tr("While any of these is on, a limiter also runs to catch loud peaks."),
         )))
         .child(if noise_model::state() != noise_model::State::Ready {
-            group(tr(NOISE), tr(NOISE_TEXT)).child(noise_model::setting(cx))
+            group(NOISE, tr(NOISE_TEXT)).child(noise_model::setting(cx))
         } else {
             toggle_with(
                 "noise-suppression",
-                tr(NOISE),
+                NOISE,
                 tr(NOISE_TEXT),
                 c.rnnoise,
                 c.rnnoise.then_some(tr("Noise suppression is on \u{2014} background noise will be filtered")),
@@ -240,7 +241,7 @@ pub fn page(c: &Client, cx: &mut Context<Client>) -> AnyElement {
         })
         .child(toggle_with(
             "auto-gain",
-            tr("Auto gain"),
+            msg("Auto gain"),
             tr("Brings your microphone to a target volume. Quiet speech is boosted, loud speech is reduced. No delay of its own."),
             a.auto_gain,
             a.auto_gain.then_some(tr("Auto gain is active \u{2014} your voice will be normalized to the target level")),
@@ -250,7 +251,7 @@ pub fn page(c: &Client, cx: &mut Context<Client>) -> AnyElement {
         .when(a.auto_gain, |d| {
             d.child(slider_setting(
                 "agc-target",
-                format!("Target level: {} dB", a.auto_gain_target_db.round()),
+                (msg("Target level"), trf!("Target level: {db} dB", db = a.auto_gain_target_db.round())),
                 tr("The volume your voice is brought to. Lower is quieter, higher is louder."),
                 ((a.auto_gain_target_db.round() + 30.0) as u32, 0, 25, 1),
                 |c, v| c.set_effect(5, v as f64 - 30.0),
@@ -259,7 +260,7 @@ pub fn page(c: &Client, cx: &mut Context<Client>) -> AnyElement {
         })
         .child(toggle_with(
             "compressor",
-            tr("Compressor"),
+            msg("Compressor"),
             tr("Narrows the gap between your quietest and loudest, so your level stays steadier. Runs after auto gain."),
             a.compressor,
             a.compressor.then_some(tr("Compressor is active \u{2014} dynamic peaks will be tamed")),
@@ -269,7 +270,7 @@ pub fn page(c: &Client, cx: &mut Context<Client>) -> AnyElement {
         .when(a.compressor, |d| {
             d.child(slider_setting(
                 "compressor-amount",
-                format!("Compression amount: {}%", a.compressor_amount.round()),
+                (msg("Compression amount"), trf!("Compression amount: {percent}%", percent = a.compressor_amount.round())),
                 tr("How aggressively to compress. Low = subtle leveling, high = heavy squash."),
                 (a.compressor_amount.round() as u32, 0, 100, 1),
                 |c, v| c.set_effect(7, v as f64),
@@ -278,7 +279,7 @@ pub fn page(c: &Client, cx: &mut Context<Client>) -> AnyElement {
         })
         .child(crate::user_settings::toggle(
             "mic-silent-warning",
-            tr(gryt_core::mic_silence::SETTING_TITLE),
+            gryt_core::mic_silence::SETTING_TITLE,
             tr(gryt_core::mic_silence::SETTING_TEXT),
             !crate::prefs::MIC_SILENT_DISMISSED.load(std::sync::atomic::Ordering::Relaxed),
             |_, on| crate::prefs::set(&crate::prefs::MIC_SILENT_DISMISSED, !on),
@@ -288,7 +289,7 @@ pub fn page(c: &Client, cx: &mut Context<Client>) -> AnyElement {
         .child(section(tr("Output")))
         .child(slider_setting(
             "output-volume",
-            format!("Output volume: {}%", (c.output_gain * 100.0).round()),
+            (msg("Output volume"), trf!("Output volume: {percent}%", percent = (c.output_gain * 100.0).round())),
             tr("Volume of all incoming audio (100% = unchanged, 200% = 2x boost)"),
             ((c.output_gain * 100.0).round() as u32, 0, vp_max, 1),
             |c, v| c.set_output(v as f32 / 100.0),
@@ -525,11 +526,11 @@ fn section(label: &'static str) -> gpui::Div {
 
 fn slider_setting(
     id: &'static str,
-    title: String,
+    (title, text): (Msg, String),
     description: &'static str,
     (value, min, max, step): (u32, u32, u32, u32),
     set: impl Fn(&mut Client, u32) + Clone + 'static,
     cx: &mut Context<Client>,
 ) -> gpui::Div {
-    group(title, description).child(crate::display::slider(id, value, min, max, step, set, cx))
+    group_with(title, text, description).child(crate::display::slider(id, value, min, max, step, set, cx))
 }

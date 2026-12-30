@@ -337,7 +337,7 @@ fn editor(c: &Client, tab: &str, cx: &mut Context<Client>) -> AnyElement {
                         .id("profile-avatar")
                         .relative()
                         .when(!working, |d| d.cursor_pointer())
-                        .tooltip(ui::tip(ps::BEST_SIZE))
+                        .tooltip(ui::tip(tr(ps::BEST_SIZE)))
                         .child(match moving {
                             Some(face) => ui::avatar_frame(96.0).child(face).into_any_element(),
                             None => ui::avatar_for(&draft, worn.as_deref(), picture, 96.0).into_any_element(),
@@ -440,7 +440,7 @@ pub fn page(c: &Client, cx: &mut Context<Client>) -> AnyElement {
     refill(c, &tab, cx);
     let copied = crate::now_ms() < *COPIED_UNTIL.lock().expect("copied");
     container()
-        .child(crate::user_settings::heading(tr(ps::TITLE)))
+        .child(crate::user_settings::heading(ps::TITLE))
         .children((!c.servers.is_empty()).then(|| tabs(c, &tab, cx)))
         .child(div().relative().child(editor(c, &tab, cx)).child(crate::tour::anchor("profile-editor")))
         .children(copy_outward(c, &tab, cx))
@@ -478,7 +478,7 @@ pub fn page(c: &Client, cx: &mut Context<Client>) -> AnyElement {
                         .flex()
                         .flex_col()
                         .gap_1()
-                        .child(div().text_size(px(t::TEXT_BASE)).line_height(px(24.0)).font_family(t::font_body_bold()).font_weight(gpui::FontWeight::BOLD).child(ui::lift(gryt_core::watched_programs::SECTION_TITLE)))
+                        .child(div().text_size(px(t::TEXT_BASE)).line_height(px(24.0)).font_family(t::font_body_bold()).font_weight(gpui::FontWeight::BOLD).child(ui::lift(tr(gryt_core::watched_programs::SECTION_TITLE))))
                         .child(div().text_size(px(t::TEXT_XS)).line_height(px(16.0)).text_color(rgb(t::MUTED)).child(ui::lift(tr(ps::PLAYING_TEXT)))),
                 )
                 .children(crate::rich_presence_page::section(c, cx))

@@ -1,3 +1,4 @@
+use crate::trn;
 use std::collections::HashMap;
 
 use crate::notification_prefs::Level;
@@ -98,7 +99,7 @@ pub fn row_waiting(selected: bool, silent: bool, unread: usize, threads: usize) 
 }
 
 pub fn indicator_title(count: usize, mentions: usize) -> String {
-    if mentions > 0 { format!("{count} unread, {mentions} naming you") } else { format!("{count} unread") }
+    if mentions > 0 { trn!(count, "{count} unread, {mentions} naming you", "{count} unread, {mentions} naming you", mentions) } else { trn!(count, "{count} unread", "{count} unread") }
 }
 
 #[cfg(test)]

@@ -117,7 +117,7 @@ pub fn forget_scope(pins: &mut Pins, scope: &str) {
     pins.retain(|k, _| !k.starts_with(&prefix));
 }
 
-pub const KEY_CONFLICT: &str = "Another member here has proved this key as theirs.";
+pub const KEY_CONFLICT: Msg = msg("Another member here has proved this key as theirs.");
 pub const SAME_TIME: Msg = msg("Another member here proved this same key at the same time, so it's used for neither.");
 pub const SEEN_FIRST: Msg = msg("Another member here proved this key first, so it stays theirs.");
 
@@ -153,7 +153,7 @@ fn legacy_refusal(pins: &Pins, scope: &str, member: &str, field: Field, presente
     if get(pins, scope, member).is_some_and(|p| field.held(p).1) {
         return Some(tr("This member proved this key before, and this binding doesn't.").into());
     }
-    proven_for_another(pins, scope, member, field, presented).map(|_| KEY_CONFLICT.into())
+    proven_for_another(pins, scope, member, field, presented).map(|_| tr(KEY_CONFLICT).into())
 }
 
 enum Against {

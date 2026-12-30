@@ -1,3 +1,4 @@
+use gryt_core::trn;
 use gryt_core::lang::{Msg, msg, tr};
 use gryt_core::trf;
 use std::sync::{Arc, Mutex};
@@ -545,13 +546,13 @@ fn count_badge(out: usize, size: f32, text: f32) -> Option<gpui::Div> {
 
 fn strain_text(s: &crate::share_health::Strain) -> String {
     use gryt_core::stream_quality::bitrate_label;
-    let at = s.lowered.map_or(String::new(), |h| format!(" at {h}p for now"));
-    let sending = format!("Sending {} of {}{at}", bitrate_label(s.kbps as f32), bitrate_label(s.chosen as f32));
-    if s.loss > 0 {
-        trf!("Some of the video isn't reaching viewers. {sending}.", sending)
-    } else {
-        trf!("Your upload can't keep up. {sending}.", sending)
-    }
+    let why = if s.loss > 0 { tr("Some of the video isn't reaching viewers.") } else { tr("Your upload can't keep up.") };
+    let (rate, chosen) = (bitrate_label(s.kbps as f32), bitrate_label(s.chosen as f32));
+    let sending = match s.lowered {
+        Some(height) => trf!("Sending {rate} of {chosen} at {height}p for now.", rate, chosen, height),
+        None => trf!("Sending {rate} of {chosen}.", rate, chosen),
+    };
+    format!("{why} {sending}")
 }
 
 fn lighter(current: ShareChoice) -> Option<ShareChoice> {
@@ -572,7 +573,7 @@ fn strain_row(i: usize, track: u8, current: ShareChoice, cx: &mut Context<Client
             .cursor_pointer()
             .text_color(rgb(t::ACCENT_11))
             .hover(|d| d.bg(rgb(t::NEUTRAL_4)))
-            .child(format!("Use {}p at {} fps", less.height, less.fps))
+            .child(trf!("Use {height}p at {fps} fps", height = less.height, fps = less.fps))
             .on_release(cx.listener(move |_, _, _, cx| {
                 set_quality(track, less);
                 cx.notify();
@@ -651,7 +652,7 @@ fn live_menu(cx: &mut Context<Client>) -> AnyElement {
             )
             .child(
                 ui::icon_button(("share-stop-one", i), ui::Tone::Ghost, ui::Size::XSmall)
-                    .aria_label(format!("Stop sharing {}", share.name))
+                    .aria_label(trf!("Stop sharing {source}", source = share.name))
                     .child(icons::icon(icons::X, 14.0, t::DANGER))
                     .on_release(cx.listener(move |this, _, _, cx| {
                         stop_one(this, track);
@@ -713,12 +714,12 @@ fn live_menu(cx: &mut Context<Client>) -> AnyElement {
 }
 
 fn sound_hint(picks_screen: bool) -> String {
-    let lead = tr("Click more than one to share several windows. Each picked window sets its own quality and sound");
     if picks_screen {
-        trf!("{lead}. Sound comes from everything playing on this computer except Gryt.", lead)
+        tr("Click more than one to share several windows. Each picked window sets its own quality and sound. Sound comes from everything playing on this computer except Gryt.")
     } else {
-        trf!("{lead}, and sound only ever comes from the windows you pick.", lead)
+        tr("Click more than one to share several windows. Each picked window sets its own quality and sound, and sound only ever comes from the windows you pick.")
     }
+    .into()
 }
 
 fn limits(source: &Source) -> (u32, u32) {
@@ -768,11 +769,11 @@ fn screen_access() -> bool {
 }
 
 fn access_banner(cx: &mut Context<Client>) -> AnyElement {
-    const LEAD: Msg = msg("macOS needs Screen Recording permission. Turn on Gryt in ");
+    const TEXT: Msg = msg("macOS needs Screen Recording permission. Turn on Gryt in {place}, then restart the app.");
     const PLACE: Msg = msg("System Settings \u{2192} Privacy & Security \u{2192} Screen Recording");
-    const TAIL: Msg = msg(", then restart the app.");
-    let run = |text: &str, family: &'static str| gpui::TextRun { len: text.len(), font: gpui::font(family), color: rgb(t::WARNING).into(), ..Default::default() };
-    let runs = vec![run(tr(LEAD), t::font_body()), run(tr(PLACE), t::font_body_bold()), run(tr(TAIL), t::font_body())];
+    let (text, at) = gryt_core::spans!(TEXT, place = tr(PLACE));
+    let run = |len: usize, family: &'static str| gpui::TextRun { len, font: gpui::font(family), color: rgb(t::WARNING).into(), ..Default::default() };
+    let runs = [run(at[0].start, t::font_body()), run(at[0].len(), t::font_body_bold()), run(text.len() - at[0].end, t::font_body())].into_iter().filter(|r| r.len > 0).collect();
     let open = ui::button("share-access-settings", ui::Tone::Neutral, ui::Size::XSmall)
         .child(tr("Open Settings"))
         .on_release(cx.listener(|_, _, _, cx| {
@@ -795,7 +796,7 @@ fn access_banner(cx: &mut Context<Client>) -> AnyElement {
                 .min_w(px(0.0))
                 .text_size(px(t::TEXT_SM))
                 .text_color(rgb(t::WARNING_11))
-                .child(gpui::StyledText::new([tr(LEAD), tr(PLACE), tr(TAIL)].concat()).with_runs(runs)),
+                .child(gpui::StyledText::new(text).with_runs(runs)),
         )
         .child(open)
         .child(crate::probe::probe("share-access-banner"))
@@ -994,12 +995,16 @@ pub fn dialog(cx: &mut Context<Client>, replay: bool) -> Option<AnyElement> {
         })
         .collect();
     let empty = cards.is_empty();
-    let noun = if tab == Tab::Windows { "windows" } else { "screens" };
     let n = picks.len();
     let picks_screen = picks.iter().any(|x| matches!(x.source, Source::Monitor { .. }));
-    let go_noun = if picks.iter().all(|x| matches!(x.source, Source::Monitor { .. })) { "screen" } else { "window" };
-    let verb = if adding { tr("Add") } else { tr("Share") };
-    let go_label = if n > 0 { format!("{verb} {n} {go_noun}{}", if n > 1 { "s" } else { "" }) } else { verb.to_string() };
+    let screens = picks.iter().all(|x| matches!(x.source, Source::Monitor { .. }));
+    let go_label = match (adding, screens) {
+        _ if n == 0 => if adding { tr("Add") } else { tr("Share") }.to_string(),
+        (true, true) => trn!(n, "Add {count} screen", "Add {count} screens"),
+        (true, false) => trn!(n, "Add {count} window", "Add {count} windows"),
+        (false, true) => trn!(n, "Share {count} screen", "Share {count} screens"),
+        (false, false) => trn!(n, "Share {count} window", "Share {count} windows"),
+    };
     let mut go_button = ui::button("share-go", ui::Tone::Primary, ui::Size::Small).child(go_label);
     if n > 0 {
         let names: Vec<String> = picks
@@ -1059,7 +1064,7 @@ pub fn dialog(cx: &mut Context<Client>, replay: bool) -> Option<AnyElement> {
                         .text_center()
                         .text_size(px(t::TEXT_SM))
                         .text_color(rgb(t::MUTED))
-                        .child(if any { trf!("No {noun} found", noun) } else { tr("Looking for windows\u{2026}").to_string() })
+                        .child(if !any { tr("Looking for windows\u{2026}") } else if tab == Tab::Windows { tr("No windows found") } else { tr("No screens found") })
                 }))),
         )
         .child(

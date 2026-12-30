@@ -113,11 +113,11 @@ pub fn ask<T: DeserializeOwned>(root: &Path, cmd: &str, mut with: Value, wait: D
     with["cmd"] = cmd.into();
     s.write_all(format!("{with}\n").as_bytes()).map_err(away)?;
     let mut line = String::new();
-    BufReader::new(s.take(ANSWER_MAX)).read_line(&mut line).map_err(|_| "The server program didn't answer")?;
-    let mut answer: Value = serde_json::from_str(&line).map_err(|_| "The server program didn't answer")?;
+    BufReader::new(s.take(ANSWER_MAX)).read_line(&mut line).map_err(|_| tr("The server program didn't answer"))?;
+    let mut answer: Value = serde_json::from_str(&line).map_err(|_| tr("The server program didn't answer"))?;
     match answer["error"].as_str() {
         Some(e) => Err(e.to_string()),
-        None => serde_json::from_value(answer["ok"].take()).map_err(|_| "The server program answered something else".into()),
+        None => serde_json::from_value(answer["ok"].take()).map_err(|_| tr("The server program answered something else").into()),
     }
 }
 

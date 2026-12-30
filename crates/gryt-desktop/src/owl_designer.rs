@@ -471,7 +471,7 @@ fn grid(seed: &str, d: &Designer, cx: &mut Context<Client>) -> Vec<AnyElement> {
         for name in PALETTE_NAMES {
             let look = Options { palette: Some(name.into()), ..d.look.clone() };
             let on = d.look.palette.as_deref() == Some(name);
-            tiles.push(tile(format!("owl-palette-{name}"), picture(seed, &look), on, false, name.to_string(), move || {
+            tiles.push(tile(format!("owl-palette-{name}"), picture(seed, &look), on, false, od::look_label(name).to_string(), move || {
                 with(|d| d.look.palette = Some(name.into()));
             }, cx));
         }
@@ -584,13 +584,13 @@ fn field(title: &'static str, pills: Vec<AnyElement>) -> AnyElement {
 fn designer(c: &Client, d: &Designer, saving: bool, cx: &mut Context<Client>) -> AnyElement {
     let seed = seed(c, cx);
     let nickname = c.profile_name.read(cx).text().to_string();
-    let mut rail: Vec<AnyElement> = od::PANES.iter().map(|&(p, l)| rail_tab(p, l, d, cx)).collect();
+    let mut rail: Vec<AnyElement> = od::PANES.iter().map(|&(p, l)| rail_tab(p, tr(l), d, cx)).collect();
     rail.push(rail_tab(od::COLOUR, tr(od::COLOUR_LABEL), d, cx));
     let colour_fields = (d.pane == od::COLOUR).then(|| {
-        let schemes = SCHEMES.iter().map(|&s| pill(format!("owl-scheme-{s}"), d.look.scheme.as_deref() == Some(s), s, move || {
+        let schemes = SCHEMES.iter().map(|&s| pill(format!("owl-scheme-{s}"), d.look.scheme.as_deref() == Some(s), od::look_label(s), move || {
             with(|d| d.look.scheme = Some(s.into()));
         }, cx)).collect();
-        let ears = EAR_STYLES.iter().map(|&e| pill(format!("owl-ears-{e}"), d.look.ears.as_deref() == Some(e), e, move || {
+        let ears = EAR_STYLES.iter().map(|&e| pill(format!("owl-ears-{e}"), d.look.ears.as_deref() == Some(e), od::look_label(e), move || {
             with(|d| d.look.ears = Some(e.into()));
         }, cx)).collect();
         div().flex().flex_wrap().gap_4().child(field(tr(od::TIME_OF_DAY), schemes)).child(field(tr(od::EARS), ears))
@@ -636,7 +636,7 @@ fn designer(c: &Client, d: &Designer, saving: bool, cx: &mut Context<Client>) ->
                     .text_size(px(t::TEXT_SM))
                     .hover(|s| s.bg(rgb(t::SURFACE_HOVER)))
                     .child(div().font_family(t::font_body_medium()).font_weight(gpui::FontWeight::MEDIUM).child(label))
-                    .child(div().ml_auto().pl_4().text_size(px(t::TEXT_XS)).text_color(rgb(t::MUTED)).child(hint))
+                    .child(div().ml_auto().pl_4().text_size(px(t::TEXT_XS)).text_color(rgb(t::MUTED)).child(tr(hint)))
                     .on_pick(cx.listener(move |this, _, _, cx| {
                         save_as(this, id, None, cx);
                         cx.notify();
@@ -695,7 +695,7 @@ fn designer(c: &Client, d: &Designer, saving: bool, cx: &mut Context<Client>) ->
                             cx.notify();
                         })),
                 )
-                .child(ui::button("owl-use", ui::Tone::Primary, ui::Size::Small).child(if saving { od::SAVING } else { tr(od::USE_THIS_OWL) }).when(!saving, |b| {
+                .child(ui::button("owl-use", ui::Tone::Primary, ui::Size::Small).child(if saving { tr(od::SAVING) } else { tr(od::USE_THIS_OWL) }).when(!saving, |b| {
                     b.on_release(cx.listener(|this, _, _, cx| {
                         use_owl(this, cx);
                         cx.notify();

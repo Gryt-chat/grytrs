@@ -71,7 +71,7 @@ pub fn phone_page(c: &Client, view: &Shared, emoji: &crate::emoji_upload::Fields
     let part = |cx: &mut Context<Client>| {
         let (tab, page) = LAST.with_borrow(Clone::clone);
         let open = ss::settle(&tabs, &tab, &page, view.permissions_known, &has);
-        let label = open.map_or(tr(ss::TITLE), |(_, p)| p.label);
+        let label = open.map_or(tr(ss::TITLE), |(_, p)| tr(p.label));
         sheet().child(crate::pages::header("server-settings-sub-back", label, |c, _, _| to_list(c), cx)).child(content(c, view, open, emoji, overview, scroll, cx).pr_4().pt_3().pb_4()).into_any_element()
     };
     let page = crate::pages::over(q, list, part, cx);
@@ -154,7 +154,7 @@ pub fn dialog(
         .map(crate::ui::sheet_dialog)
         .text_color(rgb(t::TEXT))
         .child(if drawer && ss::can_manage(known, has, hosted) {
-            let here = open.map(|(t, p)| if p.label != t.label { format!("{} \u{203a} {}", t.label, p.label) } else { t.label.to_string() }).unwrap_or_default();
+            let here = open.map(|(t, p)| if p.label != t.label { format!("{} \u{203a} {}", tr(t.label), tr(p.label)) } else { tr(t.label).to_string() }).unwrap_or_default();
             crate::settings_drawer::header(title, &here, cx)
         } else {
             title.into_any_element()
@@ -245,7 +245,7 @@ fn rail(
                 .when(tab.value == "roles", |d| d.relative().child(crate::tour::anchor("server-settings-roles")))
                 .when(!active, |d| d.hover(|d| d.text_color(rgb(t::TEXT))))
                 .child(icons::icon(if tab.value == "hosting" && view.cloud_usage.is_some() { icons::CLOUD_FILL } else { glyph(tab.value) }, 16.0, if active { t::ON_ACCENT } else { t::MUTED }))
-                .child(tab.label)
+                .child(tr(tab.label))
                 .on_release(
                     cx.listener(move |this, _, _, cx| {
                         this.set_server_settings_tab(tab.value, "", cx);
@@ -272,7 +272,7 @@ fn rail(
                     .text_color(rgb(if on { t::ACCENT_11 } else { t::NEUTRAL_11 }))
                     .when(on, |d| d.bg(rgba(t::ACCENT_A3)).font_family(t::font_body_semibold()).font_weight(gpui::FontWeight::SEMIBOLD))
                     .when(!on, |d| d.hover(|d| d.bg(rgba(t::NEUTRAL_A3))))
-                    .child(page.label)
+                    .child(tr(page.label))
                     .on_release(
                         cx.listener(move |this, _, _, cx| {
                             this.set_server_settings_tab(tab.value, value, cx);
@@ -448,7 +448,7 @@ fn page(
                 div()
                     .text_size(px(t::TEXT_SM))
                     .text_color(rgb(t::NEUTRAL_10))
-                    .child(format!("{} is its own row.", tab.label)),
+                    .child(format!("{} is its own row.", tr(tab.label))),
             )
     }))
     .into_any_element()

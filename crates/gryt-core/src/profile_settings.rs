@@ -1,3 +1,4 @@
+use crate::trn;
 use crate::lang::{Msg, msg, tr};
 use crate::trf;
 
@@ -66,7 +67,7 @@ pub fn no_video_taken(hosts: usize) -> &'static str {
 }
 
 pub fn video_goes_to(takes: usize, of: usize) -> String {
-    trf!("Your video goes to the {takes} of {of} servers that take one. The others keep your current avatar.", takes, of)
+    trf!("Your video goes to the {some} of {total} servers that take one. The others keep your current avatar.", some = takes, total = of)
 }
 
 pub fn video_mime(bytes: &[u8]) -> Option<&'static str> {
@@ -92,7 +93,7 @@ pub fn upload_error(body: &[u8], status: u16) -> String {
     let data: serde_json::Value = serde_json::from_str(&raw).unwrap_or_default();
     ["message", "error"]
         .iter()
-        .find_map(|k| data.get(k).and_then(serde_json::Value::as_str).filter(|s| !s.trim().is_empty()).map(str::to_string))
+        .find_map(|k| data.get(k).and_then(serde_json::Value::as_str).filter(|s| !s.trim().is_empty()).map(crate::lang::server))
         .unwrap_or_else(|| if raw.trim().is_empty() { format!("HTTP {status}") } else { raw.trim().to_string() })
 }
 
@@ -113,7 +114,7 @@ pub fn upload_failed(failed: usize, of: usize) -> String {
     if of == 1 {
         tr("Your avatar didn't upload. Try again in a moment.").into()
     } else {
-        trf!("Your avatar didn't upload to {failed} of your {of} servers. Try again in a moment.", failed, of)
+        trf!("Your avatar didn't upload to {failed} of your {total} servers. Try again in a moment.", failed, total = of)
     }
 }
 
@@ -121,30 +122,26 @@ pub const REMOVED_FOR_LATER: Msg = msg("Avatar removed. Your servers catch up ne
 pub const REMOVE_TITLE: Msg = msg("Remove avatar?");
 pub const REMOVE: Msg = msg("Remove");
 pub const PLAYING_TEXT: Msg = msg("Two ways to show it: games that report it themselves, and programs you add by hand.");
-pub const BEST_SIZE: &str = "Best at 256 \u{d7} 256 px or bigger.";
+pub const BEST_SIZE: Msg = msg("Best at 256 \u{d7} 256 px or bigger.");
 
 pub fn remove_description(server: Option<&str>) -> String {
-    format!("Your avatar will be removed{}. This action cannot be undone.", server.map(|s| format!(" from {s}")).unwrap_or_default())
-}
-
-fn servers(n: usize) -> &'static str {
-    if n > 1 { "servers" } else { "server" }
+    server.map_or_else(|| tr("Your avatar will be removed. This action cannot be undone.").into(), |server| trf!("Your avatar will be removed from {server}. This action cannot be undone.", server))
 }
 
 pub fn synced(n: usize) -> String {
-    format!("Profile synced to {n} {}", servers(n))
+    trn!(n, "Profile synced to {count} server", "Profile synced to {count} servers")
 }
 
 pub fn sync_failed(picture: bool, failed: usize, of: usize) -> String {
     if picture {
-        format!("Synced, but avatar failed on {failed}/{of} {}", servers(of))
+        trn!(of, "Synced, but avatar failed on {failed}/{count} server", "Synced, but avatar failed on {failed}/{count} servers", failed)
     } else {
-        format!("Synced, but the avatar could not be cleared on {failed}/{of} {}", servers(of))
+        trn!(of, "Synced, but the avatar could not be cleared on {failed}/{count} server", "Synced, but the avatar could not be cleared on {failed}/{count} servers", failed)
     }
 }
 
 pub fn removed_with_failures(failed: usize, of: usize) -> String {
-    trf!("Avatar removed, but {failed} of your {of} servers still show the old one.", failed, of)
+    trf!("Avatar removed, but {failed} of your {total} servers still show the old one.", failed, total = of)
 }
 
 pub fn seen_on(server: &str) -> String {

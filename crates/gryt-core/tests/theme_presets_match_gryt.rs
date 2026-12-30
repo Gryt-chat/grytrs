@@ -13,7 +13,7 @@ fn presets_match_gryt() {
         match f["kind"].as_str().unwrap() {
             "collection" => {
                 let groups = by_collection();
-                let (_, note, list) = groups.iter().find(|(c, _, _)| *c == f["collection"]).expect("the collection");
+                let (_, note, list) = groups.iter().find(|(c, _, _)| c.english() == f["collection"]).expect("the collection");
                 assert_eq!(*note, f["note"].as_str().unwrap());
                 let ids: Vec<&str> = list.iter().map(|p| p.id.as_str()).collect();
                 let want: Vec<&str> = f["ids"].as_array().unwrap().iter().map(|v| v.as_str().unwrap()).collect();

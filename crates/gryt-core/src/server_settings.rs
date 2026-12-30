@@ -20,7 +20,7 @@ pub fn height(viewport: f32) -> f32 {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Page {
     pub value: &'static str,
-    pub label: &'static str,
+    pub label: Msg,
     pub needs: &'static [&'static str],
     pub shows: &'static str,
 }
@@ -28,13 +28,13 @@ pub struct Page {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Tab {
     pub value: &'static str,
-    pub label: &'static str,
+    pub label: Msg,
     pub needs: &'static [&'static str],
     pub pages: &'static [Page],
 }
 
 macro_rules! one {
-    ($value:literal, $label:literal, $needs:expr, $shows:literal) => {
+    ($value:literal, $label:expr, $needs:expr, $shows:literal) => {
         Tab { value: $value, label: $label, needs: $needs, pages: &[Page { value: "", label: $label, needs: &[], shows: $shows }] }
     };
 }
@@ -42,61 +42,61 @@ macro_rules! one {
 pub const DISCORD_OWNER: &str = "owner:discord_bridge";
 
 pub const ALL: &[Tab] = &[
-    one!("overview", "Overview", &[], "home"),
+    one!("overview", msg("Overview"), &[], "home"),
     Tab {
         value: "settings",
-        label: "Settings",
+        label: msg("Settings"),
         needs: &[],
         pages: &[
-            Page { value: "profile", label: "Details", needs: &[], shows: "settings-profile" },
-            Page { value: "uploads", label: "Uploads", needs: &[], shows: "settings-uploads" },
-            Page { value: "chat", label: "Chat", needs: &[], shows: "settings-chat" },
-            Page { value: "joining", label: "Joining", needs: &[], shows: "settings-joining" },
+            Page { value: "profile", label: msg("Details"), needs: &[], shows: "settings-profile" },
+            Page { value: "uploads", label: msg("Uploads"), needs: &[], shows: "settings-uploads" },
+            Page { value: "chat", label: msg("Chat"), needs: &[], shows: "settings-chat" },
+            Page { value: "joining", label: msg("Joining"), needs: &[], shows: "settings-joining" },
         ],
     },
     Tab {
         value: "members",
-        label: "Members",
+        label: msg("Members"),
         needs: &["manage_roles", "manage_join_requests"],
         pages: &[
-            Page { value: "everyone", label: "Everyone", needs: &["manage_roles"], shows: "roles" },
-            Page { value: "waiting", label: "Waiting", needs: &["manage_join_requests"], shows: "requests" },
+            Page { value: "everyone", label: msg("Everyone"), needs: &["manage_roles"], shows: "roles" },
+            Page { value: "waiting", label: msg("Waiting"), needs: &["manage_join_requests"], shows: "requests" },
         ],
     },
-    one!("invites", "Invites", &["create_invite", "manage_invites"], "invites"),
+    one!("invites", msg("Invites"), &["create_invite", "manage_invites"], "invites"),
     Tab {
         value: "roles",
-        label: "Roles",
+        label: msg("Roles"),
         needs: &["manage_roles"],
         pages: &[
-            Page { value: "roles", label: "Roles", needs: &[], shows: "role-editor" },
-            Page { value: "channels", label: "Channel permissions", needs: &[], shows: "permission-templates" },
+            Page { value: "roles", label: msg("Roles"), needs: &[], shows: "role-editor" },
+            Page { value: "channels", label: msg("Channel permissions"), needs: &[], shows: "permission-templates" },
         ],
     },
-    one!("emoji", "Emoji", &["manage_emojis"], "emojis"),
+    one!("emoji", msg("Emoji"), &["manage_emojis"], "emojis"),
     Tab {
         value: "moderation",
-        label: "Moderation",
+        label: msg("Moderation"),
         needs: &["view_reports", "view_bans", "ban_members", "view_audit_log"],
         pages: &[
-            Page { value: "reports", label: "Reports", needs: &["view_reports"], shows: "reports" },
-            Page { value: "bans", label: "Bans", needs: &["view_bans", "ban_members"], shows: "bans" },
-            Page { value: "audit", label: "Audit log", needs: &["view_audit_log"], shows: "audit" },
+            Page { value: "reports", label: msg("Reports"), needs: &["view_reports"], shows: "reports" },
+            Page { value: "bans", label: msg("Bans"), needs: &["view_bans", "ban_members"], shows: "bans" },
+            Page { value: "audit", label: msg("Audit log"), needs: &["view_audit_log"], shows: "audit" },
         ],
     },
     Tab {
         value: "integrations",
-        label: "Integrations",
+        label: msg("Integrations"),
         needs: &["manage_bots", "manage_webhooks", DISCORD_OWNER],
         pages: &[
-            Page { value: "bots", label: "Bots", needs: &["manage_bots"], shows: "bots" },
-            Page { value: "webhooks", label: "Webhooks", needs: &["manage_webhooks"], shows: "webhooks" },
-            Page { value: "discord", label: "Discord", needs: &[DISCORD_OWNER], shows: "discord" },
+            Page { value: "bots", label: msg("Bots"), needs: &["manage_bots"], shows: "bots" },
+            Page { value: "webhooks", label: msg("Webhooks"), needs: &["manage_webhooks"], shows: "webhooks" },
+            Page { value: "discord", label: msg("Discord"), needs: &[DISCORD_OWNER], shows: "discord" },
         ],
     },
 ];
 
-pub const HOSTING: Tab = one!("hosting", "Hosting", &[], "storage");
+pub const HOSTING: Tab = one!("hosting", msg("Hosting"), &[], "storage");
 
 pub fn moved(asked: &str) -> (&str, &str) {
     let (tab, page) = asked.split_once('/').unwrap_or((asked, ""));

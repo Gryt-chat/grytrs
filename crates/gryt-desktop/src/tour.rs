@@ -1,4 +1,4 @@
-use gryt_core::lang::tr;
+use gryt_core::lang::{Msg, tr};
 use crate::owl::{self, Line, Props};
 use crate::{theme as t, ui, Client, Shared};
 use gpui::{div, prelude::*, px, AnyElement, Bounds, Context, Pixels, Window};
@@ -16,7 +16,7 @@ enum Phase {
     Fade(i64),
     Hops(Vec<&'static str>, i64),
     Settle(i64),
-    Point(Vec<(&'static str, &'static str)>, i64),
+    Point(Vec<(&'static str, Msg)>, i64),
     Seek(i64),
     Fly(i64),
     Shown,
@@ -332,7 +332,7 @@ pub fn tick(st: &mut Shared) {
                     let (target, said) = points.remove(0);
                     match rect(target) {
                         Some(r) => {
-                            tour.pointing = Some((r, target, said));
+                            tour.pointing = Some((r, target, tr(said)));
                             tour.hop = Some(r);
                             Some(Phase::Point(points, now + tr::POINT_MS))
                         }
@@ -512,7 +512,7 @@ pub fn overlay(view: &Shared, size: (f32, f32), window: &Window, cx: &mut Contex
     } else if let Some((_, id, said)) = tour.pointing {
         Some(line(id, said, None))
     } else {
-        lit.map(|_| line(shown.id, shown.title, Some(shown.body)))
+        lit.map(|_| line(shown.id, tr(shown.title), Some(tr(shown.body))))
     };
     let spot = lit.or(tour.pointing.filter(|_| !bye).map(|p| p.0));
     let props = Props {

@@ -120,7 +120,10 @@ pub fn strip(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
 }
 
 pub fn update_card(shown: &ut::Shown, cx: &mut Context<Client>) -> AnyElement {
-    let (plain, action) = ut::subtitle(shown);
+    let (mut plain, action) = ut::subtitle(shown);
+    if action.is_some() {
+        plain.push_str(" \u{b7} ");
+    }
     let phase = shown.phase;
     let pill = div()
         .px(px(8.0))

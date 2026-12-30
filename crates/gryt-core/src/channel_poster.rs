@@ -1,3 +1,4 @@
+use crate::trf;
 use crate::lang::{Msg, msg, tr};
 use serde_json::{json, Value};
 
@@ -95,8 +96,8 @@ pub fn colour(value: Option<&str>) -> Option<String> {
 }
 
 pub const OWL_FALLBACK: &str = "#7c5cff";
-pub const LAYOUTS: [(&str, &str); 4] = [("None", "none"), ("Classic", "classic"), ("Centred", "centred"), ("Quiet", "quiet")];
-pub const FILLS: [(&str, &str); 3] = [("Solid", "solid"), ("Gradient", "gradient"), ("Picture or video", "media")];
+pub const LAYOUTS: [(Msg, &str); 4] = [(msg("None"), "none"), (msg("Classic"), "classic"), (msg("Centred"), "centred"), (msg("Quiet"), "quiet")];
+pub const FILLS: [(Msg, &str); 3] = [(msg("Solid"), "solid"), (msg("Gradient"), "gradient"), (msg("Picture or video"), "media")];
 pub const SECOND: &str = "#1a1d24";
 pub const COLOUR_NOTE: Msg = msg("Colours this channel\u{2019}s icon in the list and its header. Everything else keeps each person\u{2019}s theme.");
 
@@ -181,7 +182,7 @@ pub fn swatch_patterns() -> Vec<(&'static str, Vec<&'static str>)> {
     let all = patterns();
     PATTERN_GROUPS
         .iter()
-        .map(|g| (*g, all.iter().filter(|p| p.2 == *g && matches!(p.3, PatternKind::Svg | PatternKind::Tile)).map(|p| p.0).collect::<Vec<_>>()))
+        .map(|g| (tr(*g), all.iter().filter(|p| *g == p.2 && matches!(p.3, PatternKind::Svg | PatternKind::Tile)).map(|p| p.0).collect::<Vec<_>>()))
         .filter(|(_, ids)| !ids.is_empty())
         .collect()
 }
@@ -190,7 +191,7 @@ pub const LABEL_ALONE: Msg = msg("Start of the channel");
 
 pub fn label(server: Option<&str>) -> String {
     match server.filter(|s| !s.is_empty()) {
-        Some(s) => format!("{s} \u{b7} start of the channel"),
+        Some(s) => trf!("{server} \u{b7} start of the channel", server = s),
         None => tr(LABEL_ALONE).to_string(),
     }
 }

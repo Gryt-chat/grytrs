@@ -1,3 +1,4 @@
+use crate::lang::tr;
 use rand_core::{OsRng, RngCore};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
@@ -101,7 +102,7 @@ pub fn check_state(query_string: &str, expected_state: &str) -> Result<(), Strin
     let states: Vec<String> = query_string.trim_start_matches('?').split('&').filter_map(|p| p.strip_prefix("state=")).map(form_decode).collect();
     match states.as_slice() {
         [state] if state == expected_state => Ok(()),
-        _ => Err("The sign-in didn't match the one this app started. Try again.".into()),
+        _ => Err(tr("The sign-in didn't match the one this app started. Try again.").into()),
     }
 }
 
@@ -131,7 +132,7 @@ pub fn action_status(query_string: &str) -> Option<String> {
 pub fn action_callback(query_string: &str, expected_state: &str) -> Result<Option<String>, String> {
     check_state(query_string, expected_state)?;
     match action_status(query_string) {
-        Some(s) if s == "error" => Err("That didn't go through. Try again.".into()),
+        Some(s) if s == "error" => Err(tr("That didn't go through. Try again.").into()),
         status => Ok(status),
     }
 }
