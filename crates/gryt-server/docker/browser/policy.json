@@ -1,0 +1,12 @@
+{
+  "URLBlocklist": ["file://*", "chrome://*", "view-source:*"],
+  "WebRtcIPHandling": "disable_non_proxied_udp",
+  "DownloadRestrictions": 3,
+  "PasswordManagerEnabled": false,
+  "BrowserSignin": 0,
+  "ExtensionInstallBlocklist": ["*"],
+  "PrintingEnabled": false,
+  "DefaultGeolocationSetting": 2,
+  "DefaultNotificationsSetting": 2,
+  "MetricsReportingEnabled": false
+}

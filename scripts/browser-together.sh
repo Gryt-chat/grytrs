@@ -1,0 +1,26 @@
+#!/usr/bin/env bash
+# Runs the server's image with the shared browser on, and two members using it. Wants the images gryt-server:try and gryt-sfu:try.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+bash crates/gryt-server/docker/browser/seccomp.sh
+gateway=$(docker network inspect bridge --format '{{(index .IPAM.Config 0).Gateway}}')
+secret=$(openssl rand -hex 16)
+trap 'docker logs try-server 2>&1 | tail -n 80; docker rm -f try-server try-sfu >/dev/null; docker volume rm try-data >/dev/null' EXIT
+docker run -d --name try-sfu --add-host host:"$gateway" -p 5005:5005 -p 5006:5006/udp -p 4433:4433/udp \
+  -e ICE_ADVERTISE_IP="$gateway" -e AUDIO_UDP_PORT=5006 -e VIDEO_TRANSPORT=true gryt-sfu:try
+docker run -d --name try-server --init --shm-size 1g --add-host site.test:"$gateway" --add-host host:"$gateway" -p 5000:5000 \
+  --security-opt no-new-privileges:true --security-opt seccomp=crates/gryt-server/docker/browser/seccomp.json ${EXTRA_DOCKER_ARGS:-} \
+  -v try-data:/data -e DATA_DIR=/data -e HOST=0.0.0.0 -e JWT_SECRET="$secret$secret" -e SERVER_PASSWORD="$secret" \
+  -e SFU_WS_HOST="ws://host:5005" -e SFU_PUBLIC_HOST="ws://$gateway:5005" -e GRYT_IDENTITY_TIERS=account,local \
+  -e GRYT_BROWSER=on -e GRYT_BROWSER_LOG=1 -e GRYT_BROWSER_LINGER_SECONDS=3 -e GRYT_BROWSER_ALLOW=site.test:8099 gryt-server:try
+for _ in $(seq 60); do curl -fsS http://127.0.0.1:5000/health >/dev/null 2>&1 && break; sleep 0.5; done
+cargo run -q -p gryt-browser --example together -- 127.0.0.1:5000
+if docker exec try-server chromium --headless --disable-gpu --user-data-dir=/tmp/peek --dump-dom file:///etc/passwd 2>/dev/null | grep -q root:; then
+  echo "FAILED: a page can open the server's files"; exit 1
+fi
+echo "ok  the server's files stay closed"
+docker stop -t 15 try-server >/dev/null
+left=$(docker run --rm -v try-data:/data --entrypoint sh gryt-server:try -c 'ls /data/browser; ls /data/browser/people | wc -l')
+echo "$left"
+if grep -q '^public$' <<<"$left"; then echo "FAILED: a public browser left its data"; exit 1; fi
+[[ $(tail -n 1 <<<"$left") == 2 ]] || { echo "FAILED: expected two people's data"; exit 1; }

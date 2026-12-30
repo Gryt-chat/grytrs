@@ -166,6 +166,10 @@ pub enum Event {
     CallWithdrawn(crate::dm_call::Withdrawn),
     CallError { error: Option<String>, message: Option<String> },
     Framing { client_id: String, x: f64, y: f64 },
+    Browser(crate::channel_browser::ChannelBrowser),
+    BrowserError(String),
+    // For the browser itself: the channel to be in, or none.
+    BrowserRoom(Option<crate::channel_browser::HostRoom>),
     OwnClient(crate::protocol::PublicClient),
     ServerMuted { muted: bool, until: Option<f64>, reason: Option<String> },
     ServerDeafened(bool),
@@ -430,6 +434,10 @@ pub enum Command {
     ScreenState { shares: Vec<(String, String)> },
     CameraState(bool),
     Framing { x: f64, y: f64 },
+    OpenBrowser { private: bool },
+    ShareBrowser(bool),
+    CloseBrowser,
+    BrowserHere(bool),
     Kick { target_server_user_id: String, reason: Option<String> },
     SidebarReorder(Vec<Value>),
     SidebarItemDelete { item_id: String },
@@ -946,6 +954,10 @@ impl Session {
             }
             Command::ScreenState { shares } => self.emit("voice:screen:state", screen_state(&shares)),
             Command::CameraState(on) => self.emit("voice:camera:state", json!({ "enabled": on, "streamId": if on { "camera" } else { "" } })),
+            Command::OpenBrowser { private } => self.emit("browser:open", json!({ "private": private })),
+            Command::ShareBrowser(everyone) => self.emit("browser:share", json!({ "everyone": everyone })),
+            Command::CloseBrowser => self.emit("browser:close", json!({})),
+            Command::BrowserHere(on) => self.emit("browser:here", json!({ "in": on })),
             Command::Framing { x, y } => self.emit("voice:framing:set", json!({ "x": x, "y": y })),
             Command::DisconnectFromVoice { target_server_user_id } => {
                 self.emit("voice:disconnect:user", json!({ "targetServerUserId": target_server_user_id }))
@@ -2287,6 +2299,9 @@ impl Session {
                 let text = |k: &str| first.get(k).and_then(Value::as_str).map(str::to_string);
                 vec![Action::Event(Event::CallError { error: text("error"), message: text("message") })]
             }
+            "browser:state" => vec![Action::Event(Event::Browser(crate::channel_browser::ChannelBrowser::parse(&first)))],
+            "browser:room" => vec![Action::Event(Event::BrowserRoom(crate::channel_browser::HostRoom::parse(&first)))],
+            "browser:error" => first["message"].as_str().map(|m| Action::Event(Event::BrowserError(m.into()))).into_iter().collect(),
             events::VOICE_FRAMING => {
                 let n = |k: &str| first.get(k).and_then(Value::as_f64).filter(|v| v.is_finite());
                 match (first.get("clientId").and_then(Value::as_str), n("x"), n("y")) {
