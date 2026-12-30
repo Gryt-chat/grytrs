@@ -83,6 +83,8 @@ pub struct Member {
 pub(crate) struct MemberState {
     rate: Bucket,
     controls: Bucket,
+    inputs: Bucket,
+    states: Bucket,
     pings: Bucket,
     pongs: Bucket,
     pub(crate) resend_credit: usize,
@@ -290,6 +292,33 @@ impl Hub {
         paused
     }
 
+    fn forward_input(&self, m: &Arc<Member>, b: &[u8], now: Instant) {
+        use crate::video::{INPUT_BURST, INPUT_RATE, input_reach};
+        let Some(reach) = input_reach(b) else { return };
+        if !m.st.lock().unwrap().inputs.allow(now, INPUT_RATE, INPUT_BURST) {
+            return;
+        }
+        if b[1] == crate::video::INPUT_STATE {
+            let shares = self.may_send.get().is_none_or(|f| f(&m.room_id, &m.peer_id, b));
+            if !shares || !m.st.lock().unwrap().states.allow(now, 10.0, 10.0) {
+                return;
+            }
+        }
+        let w = self.withheld_in(&m.room_id);
+        let others: Vec<Arc<Member>> = {
+            let s = self.state.lock().unwrap();
+            let Some(room) = s.rooms.get(&m.room_id) else { return };
+            room.values().filter(|o| o.id != m.id && !o.is_virtual && reach.is_none_or(|to| to == o.id) && !w.as_ref().is_some_and(|w| w.holds(&o.peer_id, &m.peer_id, false))).cloned().collect()
+        };
+        let out = [&m.id.to_be_bytes(), b].concat();
+        let bytes = m.counters(self);
+        bytes.ingress.fetch_add(b.len() as u64, Ordering::Relaxed);
+        bytes.egress.fetch_add((out.len() * others.len()) as u64, Ordering::Relaxed);
+        for o in others {
+            o.send(&out);
+        }
+    }
+
     pub fn forward(&self, m: &Arc<Member>, b: &[u8], now: Instant) {
         if self.kind.controls && b.first() == Some(&crate::video::CONTROL_VERSION) {
             let s = self.state.lock().unwrap();
@@ -308,6 +337,9 @@ impl Hub {
                 to.send(&out);
             }
             return;
+        }
+        if self.kind.controls && b.first() == Some(&crate::video::INPUT_VERSION) {
+            return self.forward_input(m, b, now);
         }
         if !(self.kind.valid)(b) {
             return;
@@ -516,6 +548,28 @@ mod tests {
         *screen.lock().unwrap() = false;
         hub.forward(&ma, &piece(1, 2), now);
         assert_eq!(b.lock().unwrap().len(), 2, "share_screen taken away, but the share still went out");
+    }
+
+    #[test]
+    fn a_cursor_reaches_the_room_and_a_click_only_its_browser() {
+        let hub = Hub::new(VIDEO);
+        let [a, b, c] = [(); 3].map(|()| Rec(Arc::default()));
+        let (_ma, mb, mc) = (hub.join("r", "a", Box::new(Rec(a.0.clone())), None), hub.join("r", "b", Box::new(Rec(b.0.clone())), None), hub.join("r", "c", Box::new(Rec(c.0.clone())), None));
+        let packet = |kind: u8, to: u32| [&[4, kind, 1, 0], &to.to_be_bytes()[..], &[0; 8]].concat();
+        let t = Instant::now();
+        hub.forward(&mb, &packet(1, 0), t);
+        assert_eq!((a.0.lock().unwrap().len(), b.0.lock().unwrap().len(), c.0.lock().unwrap().len()), (1, 0, 1));
+        assert_eq!(a.0.lock().unwrap()[0][..4], mb.id.to_be_bytes());
+        hub.forward(&mb, &packet(2, mc.id), t);
+        assert_eq!((a.0.lock().unwrap().len(), c.0.lock().unwrap().len()), (1, 2));
+        hub.forward(&mb, &packet(9, mc.id), t);
+        hub.forward(&mb, &[4; 5], t);
+        hub.forward(&mb, &[&packet(2, mc.id)[..], &[0; 1101]].concat(), t);
+        assert_eq!(c.0.lock().unwrap().len(), 2);
+        for _ in 0..2000 {
+            hub.forward(&mb, &packet(1, 0), t);
+        }
+        assert!(c.0.lock().unwrap().len() < 200);
     }
 
     #[test]

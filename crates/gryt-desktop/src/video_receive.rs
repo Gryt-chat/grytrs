@@ -270,6 +270,7 @@ pub async fn run(offer: VideoOffer) {
                 }
                 Ok(Incoming::Demanded { track, watchers, demand }) => crate::video_send::demanded(track, watchers, &demand),
                 Ok(Incoming::Codecs { track, decodes }) => crate::video_send::codecs(track, decodes),
+                Ok(Incoming::Input { .. }) => {}
                 Err(e) => return eprintln!("video    {e}"),
             },
             _ = poll.tick() => {
