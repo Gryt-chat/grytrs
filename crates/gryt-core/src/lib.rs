@@ -260,6 +260,7 @@ pub mod service_status;
 pub mod screen_items;
 pub mod session;
 pub mod shared_input;
+pub mod browser_icons;
 pub mod session_recovery;
 pub mod settings_index_data;
 pub mod sfu;
