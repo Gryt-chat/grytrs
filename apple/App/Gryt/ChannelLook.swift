@@ -52,8 +52,8 @@ struct AgreeFirstLine: View {
     var body: some View {
         HStack(spacing: 12) {
             IconView(.listChecksFill, size: 20, color: Theme.accent)
-            Text("Agree to the rules to write here.").font(Theme.font(15, 600)).foregroundStyle(Theme.text).frame(maxWidth: .infinity, alignment: .leading)
-            GrytButton(title: "Read the rules", size: .small) {
+            Text(tr("Agree to the rules to write here.")).font(Theme.font(15, 600)).foregroundStyle(Theme.text).frame(maxWidth: .infinity, alignment: .leading)
+            GrytButton(title: tr("Read the rules"), size: .small) {
                 connection.readmePage = gate.pageId
                 shell.open(connection.server.host, gate.channelId, at: nil, channel: true)
             }
@@ -66,7 +66,7 @@ struct ReadOnlyLine: View {
     @Environment(\.twoPane) private var twoPane
 
     var body: some View {
-        Text("You can read here, but not post.").font(Theme.font(15)).foregroundStyle(Theme.muted).multilineTextAlignment(.center)
+        Text(tr("You can read here, but not post.")).font(Theme.font(15)).foregroundStyle(Theme.muted).multilineTextAlignment(.center)
             .frame(maxWidth: .infinity).padding(12).padding(.bottom, twoPane ? TabBar.space : 0).background(Theme.bg.ignoresSafeArea(edges: .bottom))
     }
 }
@@ -183,11 +183,11 @@ struct AskPoster: ViewModifier {
 
 struct BotTag: View {
     var body: some View {
-        Text("BOT").font(Theme.font(9.5, 700)).foregroundStyle(Theme.text)
+        Text(tr("BOT")).font(Theme.font(9.5, 700)).foregroundStyle(Theme.text)
             .padding(.horizontal, 4).padding(.vertical, 1.5)
             .background(Theme.text.opacity(0.16), in: RoundedRectangle(cornerRadius: 4))
             .overlay(RoundedRectangle(cornerRadius: 4).strokeBorder(Theme.text.opacity(0.32)))
-            .accessibilityLabel("Bot")
+            .accessibilityLabel(tr("Bot"))
     }
 }
 

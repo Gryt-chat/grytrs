@@ -85,6 +85,8 @@ import kotlinx.coroutines.withContext
 import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
+import chat.gryt.core.tr
+import chat.gryt.core.trf
 
 private const val NAME_LIMIT = 28
 
@@ -131,7 +133,7 @@ fun ChannelScreen(shell: Shell, connection: ServerConnection, channel: Channel) 
                 messages == null -> {}
                 messages.isEmpty() -> {
                     Box(Modifier.padding(top = space(3))) { start() }
-                    Txt(if (connection.may(channel.id, "send_messages")) "No messages yet. Say something." else "No messages yet.", c.muted, 15.sp, Modifier.align(Alignment.Center).padding(space(8)).onPill(), lineHeight = 21.sp, align = TextAlign.Center)
+                    Txt(if (connection.may(channel.id, "send_messages")) tr("No messages yet. Say something.") else tr("No messages yet."), c.muted, 15.sp, Modifier.align(Alignment.Center).padding(space(8)).onPill(), lineHeight = 21.sp, align = TextAlign.Center)
                 }
                 else -> MessageList(shell, connection, channel.id, messages, pinnedIn(connection, channel.id), below, start)
             }
@@ -152,13 +154,13 @@ fun ChannelHeader(shell: Shell, connection: ServerConnection, channel: Channel, 
         if (!beside) {
             Box(
                 Modifier.size(40.dp).clip(CircleShape).background(c.surfaceRaised).border(1.dp, c.border, CircleShape)
-                    .semantics { contentDescription = "Back" }.clickable(role = Role.Button) { shell.channelId = null },
+                    .semantics { contentDescription = tr("Back") }.clickable(role = Role.Button) { shell.channelId = null },
                 contentAlignment = Alignment.Center,
             ) { IconView(Icon.CaretLeftBold, 20.dp, c.text) }
         }
         Row(Modifier.weight(1f).posterPlate(strip != null), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(space(2.5f))) {
             ServerIcon(shell, connection.server, 32.dp)
-            Column(Modifier.weight(1f).clickable(role = Role.Button, onClickLabel = "Channel options") { shell.sheet = channelSheet(shell, connection, channel) }) {
+            Column(Modifier.weight(1f).clickable(role = Role.Button, onClickLabel = tr("Channel options")) { shell.sheet = channelSheet(shell, connection, channel) }) {
                 Txt(channel.name, c.text, 17.sp, weight = FontWeight.W700, oneLine = true)
                 channel.description?.trim()?.let { Txt(it, if (strip == null) c.muted else c.text, 12.5.sp, oneLine = true) }
             }
@@ -166,7 +168,7 @@ fun ChannelHeader(shell: Shell, connection: ServerConnection, channel: Channel, 
         newTopic?.let { NewTopicButton(it) }
         if (readme != null) return@Row readme()
         Box(
-            Modifier.size(40.dp).clip(CircleShape).background(if (strip == null) Color.Transparent else c.surfaceRaised.copy(alpha = 0.88f)).semantics { contentDescription = "Pinned messages" }.clickable(role = Role.Button) {
+            Modifier.size(40.dp).clip(CircleShape).background(if (strip == null) Color.Transparent else c.surfaceRaised.copy(alpha = 0.88f)).semantics { contentDescription = tr("Pinned messages") }.clickable(role = Role.Button) {
                 connection.pins.remove(channel.id)
                 connection.fetchPins(channel.id)
                 shell.pinsOpen = true
@@ -235,8 +237,8 @@ private fun MessageList(shell: Shell, connection: ServerConnection, conversation
         connection.openedAt = null
         when (at.optString("result")) {
             "window" -> shell.jumpTo = at.getString("message_id")
-            "missing" -> shell.show("That message isn’t there any more")
-            else -> shell.show("That message is further back than what’s loaded")
+            "missing" -> shell.show(tr("That message isn’t there any more"))
+            else -> shell.show(tr("That message is further back than what’s loaded"))
         }
     }
     val byId = remember(messages) { messages.associateBy { it.id } }
@@ -256,14 +258,14 @@ private fun MessageList(shell: Shell, connection: ServerConnection, conversation
         val fresh = connection.newBelow[conversation] ?: 0
         if (detached || far || fresh > 0) Row(
             Modifier.align(Alignment.BottomCenter).padding(bottom = below + space(2)).shadow(12.dp, CircleShape).clip(CircleShape).background(c.surfaceRaised).border(1.dp, c.border, CircleShape)
-                .semantics(mergeDescendants = true) { contentDescription = if (fresh > 0) "$fresh new. Jump to latest" else "Jump to latest" }
+                .semantics(mergeDescendants = true) { contentDescription = if (fresh > 0) trf("{fresh} new. Jump to latest", "fresh" to fresh) else tr("Jump to latest") }
                 .clickable(role = Role.Button) { connection.toPresent(conversation); scope.launch { list.scrollToItem(0) } }
                 .height(40.dp).padding(horizontal = 16.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             IconView(Icon.ArrowDownBold, 16.dp, c.text)
-            Txt("Jump to latest", c.text, 14.sp, weight = FontWeight.W600)
+            Txt(tr("Jump to latest"), c.text, 14.sp, weight = FontWeight.W600)
             UnreadPill(fresh)
         }
     }
@@ -284,7 +286,7 @@ fun MessageRow(
     val right = mine && shell.ownSide == "right"
     val face = !compact
     val links = shell.channelLinks(connection.server.host)
-    val open = shell.cardOf(connection, message.sender)?.let { Modifier.clickable(onClickLabel = "Show card", onClick = it) } ?: Modifier
+    val open = shell.cardOf(connection, message.sender)?.let { Modifier.clickable(onClickLabel = tr("Show card"), onClick = it) } ?: Modifier
     val avatar = @Composable { if (showHeader) Avatar(40.dp, open, picture = picture, initial = message.initial) else Spacer(Modifier.size(40.dp, 0.dp)) }
     Row(
         Modifier.fillMaxWidth().then(hold).semantics(mergeDescendants = true) {}
@@ -376,7 +378,7 @@ fun Composer(shell: Shell, connection: ServerConnection, channel: Channel, besid
     val take = { uris: List<android.net.Uri>, photo: Boolean ->
         scope.launch {
             val picked = withContext(Dispatchers.IO) { uris.take(room).map { stage(context, it, photo) } }
-            if (null in picked) problem = "Couldn’t read that file."
+            if (null in picked) problem = tr("Couldn’t read that file.")
             staged = (staged + picked.filterNotNull()).take(MAX_ATTACHMENTS)
         }
     }
@@ -392,19 +394,19 @@ fun Composer(shell: Shell, connection: ServerConnection, channel: Channel, besid
     }
     val allowCamera = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         if (granted) camera.launch(context.shareable(newShot(context).also { shot = it }))
-        else problem = "Camera access is off for Gryt. Turn it on in Settings."
+        else problem = tr("Camera access is off for Gryt. Turn it on in Settings.")
     }
     val photos = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(MAX_ATTACHMENTS)) { take(it, true) }
     val files = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { take(it, false) }
     val add = {
-        if (room <= 0 || uploading) shell.show(if (uploading) "Still sending the last files" else "You can send up to $MAX_ATTACHMENTS files at once")
-        else shell.sheet = Sheet("Add a picture or a file", null, listOf(
-            SheetOption("Camera") { problem = null; allowCamera.launch(android.Manifest.permission.CAMERA) },
-            SheetOption("Photos") { problem = null; photos.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo)) },
-            SheetOption("Files") { problem = null; files.launch(arrayOf("*/*")) },
-        ) + listOfNotNull(SheetOption("Poll") { problem = null; shell.whenTermsAgreed { connection.polling = true } }.takeIf { key == channel.id && connection.pollRoles != null && connection.may(channel.id, "send_messages") }))
+        if (room <= 0 || uploading) shell.show(if (uploading) tr("Still sending the last files") else trf("You can send up to {max_attachments} files at once", "max_attachments" to MAX_ATTACHMENTS))
+        else shell.sheet = Sheet(tr("Add a picture or a file"), null, listOf(
+            SheetOption(tr("Camera")) { problem = null; allowCamera.launch(android.Manifest.permission.CAMERA) },
+            SheetOption(tr("Photos")) { problem = null; photos.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo)) },
+            SheetOption(tr("Files")) { problem = null; files.launch(arrayOf("*/*")) },
+        ) + listOfNotNull(SheetOption(tr("Poll")) { problem = null; shell.whenTermsAgreed { connection.polling = true } }.takeIf { key == channel.id && connection.pollRoles != null && connection.may(channel.id, "send_messages") }))
     }
-    val label = if (editing != null) "Edit your message" else if (key != channel.id) "Reply in thread" else "Message #${shortChannelName(channel.name.replace(Regex(":\\w+:\\s*"), ""))}"
+    val label = if (editing != null) tr("Edit your message") else if (key != channel.id) tr("Reply in thread") else "Message #${shortChannelName(channel.name.replace(Regex(":\\w+:\\s*"), ""))}"
     val send = {
         stopTyping()
         val body = text.trim()
@@ -422,7 +424,7 @@ fun Composer(shell: Shell, connection: ServerConnection, channel: Channel, besid
                             connection.replying.remove(key)
                             draft.text = ""
                             draft.flush()
-                        } else problem = "Reconnect before sending."
+                        } else problem = tr("Reconnect before sending.")
                     } else {
                         val id = draft.begin(replying)
                         if (!connection.send(channel.id, body, files.map { it.json }, replyTo, threadId, id)) draft.interrupt()
@@ -457,7 +459,7 @@ fun Composer(shell: Shell, connection: ServerConnection, channel: Channel, besid
             ) {
                 if (editing == null) Box(
                     Modifier.size(36.dp).clip(CircleShape).background(c.surfaceRaised).clickable(role = Role.Button, onClick = add)
-                        .semantics { contentDescription = "Add a picture or a file" },
+                        .semantics { contentDescription = tr("Add a picture or a file") },
                     contentAlignment = Alignment.Center,
                 ) { IconView(Icon.PlusBold, 18.dp, c.text) }
                 BasicTextField(
@@ -477,7 +479,7 @@ fun Composer(shell: Shell, connection: ServerConnection, channel: Channel, besid
                 if (text.isNotBlank() || staged.isNotEmpty()) {
                     Box(
                         Modifier.padding(bottom = 2.dp).size(32.dp).clip(CircleShape).background(c.accent)
-                            .semantics { contentDescription = if (editing != null) "Save" else if (uploading) "Sending" else "Send" }.clickable(role = Role.Button, onClick = send),
+                            .semantics { contentDescription = if (editing != null) tr("Save") else if (uploading) tr("Sending") else tr("Send") }.clickable(role = Role.Button, onClick = send),
                         contentAlignment = Alignment.Center,
                     ) { if (editing != null) IconView(Icon.CheckBold, 20.dp, c.onAccent) else if (uploading) Spinner(c.onAccent, 18.dp) else IconView(Icon.ArrowUpBold, 18.dp, c.onAccent) }
                 }
@@ -494,21 +496,21 @@ fun TermsPrompt(shell: Shell) {
     LaunchedEffect(Unit) { keyboard?.hide() }
     val link = TextLinkStyles(SpanStyle(color = c.accentText, textDecoration = TextDecoration.Underline))
     val agree = buildAnnotatedString {
-        append("Please agree to the ")
-        withLink(LinkAnnotation.Url(TERMS_URL, link)) { append("Terms of Use") }
+        append(tr("Please agree to the "))
+        withLink(LinkAnnotation.Url(TERMS_URL, link)) { append(tr("Terms of Use")) }
         append(" and the ")
-        withLink(LinkAnnotation.Url(GUIDELINES_URL, link)) { append("Community Guidelines") }
+        withLink(LinkAnnotation.Url(GUIDELINES_URL, link)) { append(tr("Community Guidelines")) }
         append(".")
     }
     val body = TextStyle(color = c.muted, fontSize = 15.sp, lineHeight = 21.sp, fontFamily = Atkinson, lineHeightStyle = UNTRIMMED)
     BottomSheet({ shell.declineTerms() }) {
         Column(Modifier.padding(SheetPadding), verticalArrangement = Arrangement.spacedBy(space(3))) {
-            Txt("Before you post", c.text, 18.sp, weight = FontWeight.W600)
+            Txt(tr("Before you post"), c.text, 18.sp, weight = FontWeight.W600)
             BasicText(agree, style = body)
-            Txt("Abusive content and abusive people aren’t tolerated. You can report both, and block anyone who bothers you.", c.muted, 15.sp, lineHeight = 21.sp)
+            Txt(tr("Abusive content and abusive people aren’t tolerated. You can report both, and block anyone who bothers you."), c.muted, 15.sp, lineHeight = 21.sp)
             Row(Modifier.fillMaxWidth().padding(top = space(1)), horizontalArrangement = Arrangement.spacedBy(space(2), Alignment.End)) {
-                GrytButton("Not now", Tone.Ghost, size = ButtonSize.Medium) { shell.declineTerms() }
-                GrytButton("Agree", size = ButtonSize.Medium) { shell.agreeToTerms() }
+                GrytButton(tr("Not now"), Tone.Ghost, size = ButtonSize.Medium) { shell.declineTerms() }
+                GrytButton(tr("Agree"), size = ButtonSize.Medium) { shell.agreeToTerms() }
             }
         }
     }

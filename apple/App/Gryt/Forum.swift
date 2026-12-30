@@ -83,7 +83,7 @@ struct ForumTopics: View {
                 if f.topics.isEmpty {
                     VStack(spacing: 8) {
                         IconView(.chatsTeardropFill, size: 28, color: Theme.muted)
-                        Text(f.empty ? "No topics yet. Start the first one." : "Nothing matches this filter.")
+                        Text(f.empty ? tr("No topics yet. Start the first one.") : tr("Nothing matches this filter."))
                             .font(Theme.font(14)).foregroundStyle(Theme.muted).multilineTextAlignment(.center)
                     }
                     .padding(40).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
@@ -127,11 +127,11 @@ private struct TopicRow: View {
                         if topic.status == "solved" {
                             HStack(spacing: 4) {
                                 IconView(.checkBold, size: 12, color: Theme.success)
-                                Text("Solved").font(Theme.font(12, 700)).foregroundStyle(Theme.success)
+                                Text(tr("Solved")).font(Theme.font(12, 700)).foregroundStyle(Theme.success)
                             }
                             .padding(.horizontal, 8).frame(height: 22).background(Theme.success.opacity(0.15), in: Capsule())
                         }
-                        if topic.status == "closed" { chip("Closed", Theme.text, Theme.surfaceRaised) }
+                        if topic.status == "closed" { chip(tr("Closed"), Theme.text, Theme.surfaceRaised) }
                     }
                 }
                 HStack(spacing: 8) {
@@ -163,7 +163,7 @@ struct NewTopicButton: View {
         Button(action: action) {
             HStack(spacing: 4) {
                 IconView(.plusBold, size: 16, color: Theme.onAccent)
-                Text("New topic").font(Theme.font(14, 600)).foregroundStyle(Theme.onAccent)
+                Text(tr("New topic")).font(Theme.font(14, 600)).foregroundStyle(Theme.onAccent)
             }
             .padding(.horizontal, 14).frame(height: 36).background(Theme.accent, in: Capsule())
         }
@@ -186,22 +186,22 @@ struct NewTopicSheet: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 12) {
                 HStack {
-                    Text("New topic").font(Theme.font(20, 700)).foregroundStyle(Theme.text)
+                    Text(tr("New topic")).font(Theme.font(20, 700)).foregroundStyle(Theme.text)
                     Spacer()
                     Button { connection.composingTopic = false } label: { IconView(.xBold, size: 18, color: Theme.muted).frame(width: 34, height: 34) }
-                        .accessibilityLabel("Close")
+                        .accessibilityLabel(tr("Close"))
                 }
-                field(0, TextField("", text: $title, prompt: Text("Title").foregroundStyle(Theme.muted)).onChange(of: title) { _, t in if t.count > 200 { title = String(t.prefix(200)) } })
+                field(0, TextField("", text: $title, prompt: Text(tr("Title")).foregroundStyle(Theme.muted)).onChange(of: title) { _, t in if t.count > 200 { title = String(t.prefix(200)) } })
                 if !palette.isEmpty {
-                    Text("Tags").font(Theme.font(14, 600)).foregroundStyle(Theme.text)
+                    Text(tr("Tags")).font(Theme.font(14, 600)).foregroundStyle(Theme.text)
                     TagRow(palette: palette, picked: Set(tags)) { id in tags = tags.contains(id) ? tags.filter { $0 != id } : tags + [id] }
                 }
-                field(1, TextField("", text: $text, prompt: Text("What’s going on?").foregroundStyle(Theme.muted), axis: .vertical).lineLimit(4...12))
+                field(1, TextField("", text: $text, prompt: Text(tr("What’s going on?")).foregroundStyle(Theme.muted), axis: .vertical).lineLimit(4...12))
                 if posted, let error = f?.error {
                     Text(error).font(Theme.font(14)).foregroundStyle(Theme.danger).padding(12).frame(maxWidth: .infinity, alignment: .leading)
                         .background(Theme.danger.opacity(0.12), in: RoundedRectangle(cornerRadius: Theme.radiusMd))
                 }
-                GrytButton(title: f?.creating == true ? "Posting…" : "Post topic", size: .large, wide: true) {
+                GrytButton(title: f?.creating == true ? tr("Posting…") : tr("Post topic"), size: .large, wide: true) {
                     posted = true
                     connection.ask(.forumCreate(title: title, text: text, tagIds: tags))
                 }

@@ -16,7 +16,7 @@ struct CallPerson: Identifiable, Equatable {
 extension ServerConnection {
     func people(in call: VoiceCall) -> [CallPerson] {
         let seats = voiceSeats[call.channelId] ?? []
-        let myName = seats.first { $0.user == me }?.name ?? members.first { $0.id == me }?.name ?? "You"
+        let myName = seats.first { $0.user == me }?.name ?? members.first { $0.id == me }?.name ?? tr("You")
         let mine = CallPerson(id: me ?? "me", name: myName, muted: call.muted || serverMuted, deafened: call.deafened || serverDeafened, speaking: call.micSpeaking && !call.muted, picture: self.mine?.picture.flatMap(URL.init(string:)), camera: call.camera)
         guard call.conversation else {
             return [mine] + seats.filter { $0.user != me }.map {
@@ -25,7 +25,7 @@ extension ServerConnection {
         }
         let convo = conversations.first { $0.id == call.channelId }
         let people = [convo?.other].compactMap { $0 } + (convo?.members ?? [])
-        let name = { (id: String) in people.first { $0.id == id }?.nickname ?? self.members.first { $0.id == id }?.name ?? "Someone" }
+        let name = { (id: String) in people.first { $0.id == id }?.nickname ?? self.members.first { $0.id == id }?.name ?? tr("Someone") }
         return [mine] + (callMembers[call.channelId] ?? []).filter { $0.id != me }.map {
             CallPerson(id: $0.id, name: name($0.id), muted: $0.muted, deafened: $0.deafened, speaking: call.speaking.contains($0.id), picture: picture(of: $0.id))
         }
@@ -61,8 +61,8 @@ struct CallSheet: View {
 
     private var line: (text: String, problem: Bool)? {
         switch call.phase {
-        case .asking: ("Asking the server…", false)
-        case .connecting: ("Connecting…", false)
+        case .asking: (tr("Asking the server…"), false)
+        case .connecting: (tr("Connecting…"), false)
         case .connected: nil
         case let .failed(message): (message, true)
         }
@@ -81,7 +81,7 @@ private struct CallHeader: View {
                 IconView(.caretDownBold, size: 20).frame(width: 40, height: 40).contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .accessibilityLabel("Shrink the call")
+            .accessibilityLabel(tr("Shrink the call"))
             ServerIcon(server: server, size: 34)
             VStack(alignment: .leading, spacing: 1) {
                 Text(call.name).font(Theme.font(17, 700)).foregroundStyle(Theme.text).lineLimit(1)
@@ -98,7 +98,7 @@ private struct CallHeader: View {
             Spacer(minLength: 0)
             if let chat {
                 Button(action: chat) { IconView(.chatTeardropTextFill, size: 20).frame(width: 40, height: 40).glass(in: Circle()) }
-                    .buttonStyle(PressScale()).accessibilityLabel("Open the chat")
+                    .buttonStyle(PressScale()).accessibilityLabel(tr("Open the chat"))
             }
         }
         .padding(.leading, 8).padding(.trailing, 12).padding(.bottom, 12)
@@ -145,15 +145,15 @@ private struct ShareTile: View {
             if watching {
                 VideoView(connection: connection, user: person.id, track: track).clipShape(RoundedRectangle(cornerRadius: 16))
                     .onTapGesture { full = true }
-                    .accessibilityElement().accessibilityLabel(person.name).accessibilityHint("Opens it fullscreen").accessibilityAddTraits(.isButton)
+                    .accessibilityElement().accessibilityLabel(person.name).accessibilityHint(tr("Opens it fullscreen")).accessibilityAddTraits(.isButton)
                 Button { watching = false } label: {
                     IconView(.xBold, size: 14, color: .white).frame(width: 26, height: 26).background(Color.black.opacity(0.45), in: Circle())
                 }
                 .buttonStyle(.plain)
-                .accessibilityLabel("Stop watching \(person.name)")
+                .accessibilityLabel(trf("Stop watching {name}", ["name": person.name]))
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing).padding(8)
             } else {
-                Button("Watch") { watching = true }.buttonStyle(.bordered).tint(Theme.text)
+                Button(tr("Watch")) { watching = true }.buttonStyle(.bordered).tint(Theme.text)
             }
             Text(person.name).font(Theme.font(16, 500)).foregroundStyle(watching ? .white : Theme.text).lineLimit(1)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
@@ -181,7 +181,7 @@ private struct FullscreenShare: View {
                     IconView(.cornersInBold, size: 20, color: .white).frame(width: 40, height: 40).background(Color.black.opacity(0.5), in: Circle())
                 }
                 .buttonStyle(.plain)
-                .accessibilityLabel("Exit fullscreen")
+                .accessibilityLabel(tr("Exit fullscreen"))
                 .padding(16)
             }
             .frame(width: turn ? geo.size.height : geo.size.width, height: turn ? geo.size.width : geo.size.height)
@@ -308,14 +308,14 @@ private struct CameraButton: View {
     var body: some View {
         if call.camera {
             Menu {
-                Button("Switch camera") { connection.setCamera(on: true, front: !call.front) { shell.show($0) } }
-                Button("Turn camera off", role: .destructive) { connection.setCamera(on: false) }
+                Button(tr("Switch camera")) { connection.setCamera(on: true, front: !call.front) { shell.show($0) } }
+                Button(tr("Turn camera off"), role: .destructive) { connection.setCamera(on: false) }
             } label: {
                 ControlFace(icon: .cameraFill, state: .live)
             }
-            .accessibilityLabel("Camera is on")
+            .accessibilityLabel(tr("Camera is on"))
         } else if call.conversation || connection.may(call.channelId, "share_video") {
-            ControlButton(icon: .cameraSlashFill, label: "Turn the camera on") { connection.setCamera(on: true, front: call.front) { shell.show($0) } }
+            ControlButton(icon: .cameraSlashFill, label: tr("Turn the camera on")) { connection.setCamera(on: true, front: call.front) { shell.show($0) } }
         }
     }
 }
@@ -327,10 +327,10 @@ private struct ScreenButton: View {
 
     var body: some View {
         if call.screen != .off {
-            ControlButton(icon: .monitorArrowUpFill, label: "Stop sharing your screen", state: .live) { connection.stopScreen() }
+            ControlButton(icon: .monitorArrowUpFill, label: tr("Stop sharing your screen"), state: .live) { connection.stopScreen() }
                 .opacity(call.screen == .asked ? 0.6 : 1)
         } else if call.phase == .connected, call.conversation || connection.may(call.channelId, "share_screen") {
-            ControlButton(icon: .monitorArrowUpFill, label: "Share your screen") { connection.shareScreen { shell.show($0) } }
+            ControlButton(icon: .monitorArrowUpFill, label: tr("Share your screen")) { connection.shareScreen { shell.show($0) } }
         }
     }
 }
@@ -343,7 +343,7 @@ private struct TalkButton: View {
             .frame(width: 52, height: 52)
             .background(connection.talking ? Theme.accent : Theme.surfaceRaised, in: Circle())
             .gesture(DragGesture(minimumDistance: 0).onChanged { _ in connection.talking = true }.onEnded { _ in connection.talking = false })
-            .accessibilityLabel("Hold to talk")
+            .accessibilityLabel(tr("Hold to talk"))
             .accessibilityAddTraits(connection.talking ? [.isButton, .isSelected] : .isButton)
     }
 }
@@ -363,12 +363,12 @@ private struct CallControls: View {
             if connection.pushToTalk, !call.muted, !lockedMic {
                 TalkButton(connection: connection)
             } else {
-                ControlButton(icon: call.muted || lockedMic ? .microphoneSlashFill : .microphoneFill, label: call.muted || lockedMic ? "Unmute" : "Mute", state: lockedMic ? .blocked : call.muted ? .off : .idle) {
-                    if lockedMic { shell.show("You are server muted by an admin.") } else { onMute() }
+                ControlButton(icon: call.muted || lockedMic ? .microphoneSlashFill : .microphoneFill, label: call.muted || lockedMic ? tr("Unmute") : tr("Mute"), state: lockedMic ? .blocked : call.muted ? .off : .idle) {
+                    if lockedMic { shell.show(tr("You are server muted by an admin.")) } else { onMute() }
                 }
             }
-            ControlButton(icon: call.deafened || lockedEar ? .earSlashFill : .earFill, label: call.deafened || lockedEar ? "Undeafen" : "Deafen", state: lockedEar ? .blocked : call.deafened ? .off : .idle) {
-                if lockedEar { shell.show("You are server deafened by an admin.") } else { onDeafen() }
+            ControlButton(icon: call.deafened || lockedEar ? .earSlashFill : .earFill, label: call.deafened || lockedEar ? tr("Undeafen") : tr("Deafen"), state: lockedEar ? .blocked : call.deafened ? .off : .idle) {
+                if lockedEar { shell.show(tr("You are server deafened by an admin.")) } else { onDeafen() }
             }
             CameraButton(connection: connection, call: call)
             ScreenButton(connection: connection, call: call)
@@ -377,7 +377,7 @@ private struct CallControls: View {
                 IconView(call.conversation ? .phoneDisconnectFill : .signOutFill, size: 22, color: Theme.onDanger).frame(width: 52, height: 52).background(Theme.danger, in: Circle())
             }
             .buttonStyle(PressScale())
-            .accessibilityLabel("Leave")
+            .accessibilityLabel(tr("Leave"))
         }
         .padding(.vertical, 12)
     }
@@ -390,7 +390,7 @@ private struct RouteButton: View {
             .background(Theme.surfaceRaised, in: Circle())
             .overlay { RoutePicker().clipShape(Circle()) }
             .accessibilityElement(children: .contain)
-            .accessibilityLabel("Choose output")
+            .accessibilityLabel(tr("Choose output"))
     }
 }
 
@@ -426,12 +426,12 @@ struct CallButton: View {
         }
         .buttonStyle(PressScale())
         .contextMenu {
-            Button(call.muted ? "Unmute" : "Mute") { connection.setVoice(muted: !call.muted, deafened: call.deafened) }
-            Button(call.deafened ? "Undeafen" : "Deafen") { connection.setVoice(muted: call.muted, deafened: !call.deafened) }
-            Button("Leave", role: .destructive, action: shell.leaveCall)
+            Button(call.muted ? tr("Unmute") : tr("Mute")) { connection.setVoice(muted: !call.muted, deafened: call.deafened) }
+            Button(call.deafened ? tr("Undeafen") : tr("Deafen")) { connection.setVoice(muted: call.muted, deafened: !call.deafened) }
+            Button(tr("Leave"), role: .destructive, action: shell.leaveCall)
         }
-        .accessibilityLabel("Show the call, \(call.name)")
-        .accessibilityHint("Hold for mute, deafen and leave")
+        .accessibilityLabel(trf("Show the call, {name}", ["name": call.name]))
+        .accessibilityHint(tr("Hold for mute, deafen and leave"))
     }
 }
 
@@ -441,20 +441,20 @@ struct IncomingCallCard: View {
     let ring: Ring
 
     var body: some View {
-        let caller = ring.from.nickname ?? "Somebody"
+        let caller = ring.from.nickname ?? tr("Somebody")
         VStack(spacing: 12) {
             HStack(spacing: 12) {
                 Avatar(size: 40, picture: connection.picture(of: ring.from.id))
                 VStack(alignment: .leading, spacing: 1) {
                     Text(connection.title(of: ring.conversationId, or: caller)).font(Theme.font(17, 600)).foregroundStyle(Theme.text).lineLimit(1)
-                    Text("\(caller) is calling").font(Theme.font(13)).foregroundStyle(Theme.muted).lineLimit(1)
+                    Text(trf("{caller} is calling", ["caller": caller])).font(Theme.font(13)).foregroundStyle(Theme.muted).lineLimit(1)
                 }
                 Spacer(minLength: 0)
             }
             .accessibilityElement(children: .combine)
             HStack(spacing: 8) {
-                GrytButton(title: "Answer", wide: true) { shell.answer(host: connection.server.host, conversationId: ring.conversationId) }
-                GrytButton(title: "Decline", tone: .ghost, wide: true) { connection.decline(ring.conversationId) }
+                GrytButton(title: tr("Answer"), wide: true) { shell.answer(host: connection.server.host, conversationId: ring.conversationId) }
+                GrytButton(title: tr("Decline"), tone: .ghost, wide: true) { connection.decline(ring.conversationId) }
             }
         }
         .padding(16)

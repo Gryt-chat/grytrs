@@ -22,6 +22,9 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import chat.gryt.core.msg
+import chat.gryt.core.tr
+import chat.gryt.core.trf
 import java.text.DateFormat
 import java.util.Date
 import org.json.JSONObject
@@ -66,10 +69,10 @@ fun moderationOptions(shell: Shell, conn: ServerConnection, member: Member): Lis
                 else -> open(ModKind.Ban)
             }
         }
-    } + listOfNotNull(SheetOption("Report") { open(ModKind.Report) }.takeIf { actions.report })
+    } + listOfNotNull(SheetOption(tr("Report")) { open(ModKind.Report) }.takeIf { actions.report })
 }
 
-private val durations = listOf("1h" to "1 hour", "1d" to "1 day", "7d" to "7 days", "30d" to "30 days", "permanent" to "Permanent")
+private val durations = listOf("1h" to "1 hour", "1d" to "1 day", "7d" to "7 days", "30d" to "30 days", "permanent" to msg("Permanent"))
 
 @Composable
 fun ModerationSheet(shell: Shell, conn: ServerConnection, target: Moderating) {
@@ -80,10 +83,10 @@ fun ModerationSheet(shell: Shell, conn: ServerConnection, target: Moderating) {
     var deleteContent by remember(target) { mutableStateOf(true) }
     val name = target.name
     val (title, text, confirm) = when (target.kind) {
-        ModKind.Disconnect -> Triple("Disconnect $name?", "This will disconnect $name from the voice channel.", "Disconnect")
-        ModKind.Kick -> Triple("Kick $name?", "They will be removed from the server and can rejoin later.", "Kick")
-        ModKind.Ban -> Triple("Ban $name?", "They will be removed and cannot rejoin until the ban lifts.", "Ban")
-        ModKind.Report -> Triple("Report $name?", "This goes to the moderators of this server, who can see that it came from you. $name is told nothing.", "Report")
+        ModKind.Disconnect -> Triple(trf("Disconnect {name}?", "name" to name), trf("This will disconnect {name} from the voice channel.", "name" to name), tr("Disconnect"))
+        ModKind.Kick -> Triple(trf("Kick {name}?", "name" to name), tr("They will be removed from the server and can rejoin later."), tr("Kick"))
+        ModKind.Ban -> Triple(trf("Ban {name}?", "name" to name), tr("They will be removed and cannot rejoin until the ban lifts."), tr("Ban"))
+        ModKind.Report -> Triple(trf("Report {name}?", "name" to name), trf("This goes to the moderators of this server, who can see that it came from you. {name} is told nothing.", "name" to name), tr("Report"))
     }
     val ready = when (target.kind) {
         ModKind.Ban -> phrase.trim().lowercase() == name.trim().lowercase()
@@ -96,26 +99,26 @@ fun ModerationSheet(shell: Shell, conn: ServerConnection, target: Moderating) {
             Txt(text, c.muted, 14.sp, lineHeight = 20.sp)
             when (target.kind) {
                 ModKind.Disconnect -> {}
-                ModKind.Kick -> AdminField("Reason (optional — shown to them)", reason, "Spamming the general channel") { reason = it }
+                ModKind.Kick -> AdminField(tr("Reason (optional — shown to them)"), reason, tr("Spamming the general channel")) { reason = it }
                 ModKind.Ban -> {
-                    AdminField("Reason (optional — shown to them)", reason, "Repeated harassment after a warning") { reason = it }
+                    AdminField(tr("Reason (optional — shown to them)"), reason, tr("Repeated harassment after a warning")) { reason = it }
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Txt("Duration", c.text, 13.sp, Modifier.weight(1f), weight = FontWeight.W600)
+                        Txt(tr("Duration"), c.text, 13.sp, Modifier.weight(1f), weight = FontWeight.W600)
                         GrytButton(durations.first { it.first == duration }.second, Tone.Neutral, size = ButtonSize.Small) {
-                            shell.sheet = Sheet("Duration", null, durations.map { (id, label) -> SheetOption(label) { duration = id } })
+                            shell.sheet = Sheet(tr("Duration"), null, durations.map { (id, label) -> SheetOption(label) { duration = id } })
                         }
                     }
-                    AdminToggle("Delete their messages and reactions", deleteContent) { deleteContent = it }
-                    if (!deleteContent) Txt("Their messages stay. Unbanning restores access but never restores deleted messages, so this is the only chance to keep them.", c.muted, 12.sp, lineHeight = 17.sp)
-                    AdminField("Type $name to confirm", phrase) { phrase = it }
+                    AdminToggle(tr("Delete their messages and reactions"), deleteContent) { deleteContent = it }
+                    if (!deleteContent) Txt(tr("Their messages stay. Unbanning restores access but never restores deleted messages, so this is the only chance to keep them."), c.muted, 12.sp, lineHeight = 17.sp)
+                    AdminField(trf("Type {name} to confirm", "name" to name), phrase) { phrase = it }
                 }
                 ModKind.Report -> {
-                    AdminField("What happened?", reason, "Following me between channels and repeating it after I asked them to stop") { reason = it }
+                    AdminField(tr("What happened?"), reason, tr("Following me between channels and repeating it after I asked them to stop")) { reason = it }
                     Txt("${reason.trim().length}/1000", c.muted, 12.sp)
                 }
             }
             Row(horizontalArrangement = Arrangement.spacedBy(space(2))) {
-                GrytButton("Cancel", Tone.Neutral, Modifier.weight(1f)) { shell.moderating = null }
+                GrytButton(tr("Cancel"), Tone.Neutral, Modifier.weight(1f)) { shell.moderating = null }
                 GrytButton(confirm, modifier = Modifier.weight(1f).alpha(if (ready) 1f else 0.5f)) {
                     if (!ready) return@GrytButton
                     val id = target.id
@@ -140,14 +143,14 @@ fun ModerationSheet(shell: Shell, conn: ServerConnection, target: Moderating) {
 fun BansScreen(shell: Shell, conn: ServerConnection) {
     val c = colors
     LaunchedEffect(Unit) { conn.ask(JSONObject(mapOf("type" to "bans"))) }
-    AdminPageFrame("Bans", { shell.settingsPage = null }) {
+    AdminPageFrame(tr("Bans"), { shell.settingsPage = null }) {
         val list = conn.bans
         if (list == null || !list.loaded) {
-            Txt("Loading…", c.muted, 14.sp)
+            Txt(tr("Loading…"), c.muted, 14.sp)
             return@AdminPageFrame
         }
-        Txt(if (list.bans.size == 1) "1 ban" else "${list.bans.size} bans", c.text, 14.sp, weight = FontWeight.W600)
-        if (list.bans.isEmpty()) Txt("Nobody is banned from this server.", c.muted, 14.sp)
+        Txt(if (list.bans.size == 1) tr("1 ban") else "${list.bans.size} bans", c.text, 14.sp, weight = FontWeight.W600)
+        if (list.bans.isEmpty()) Txt(tr("Nobody is banned from this server."), c.muted, 14.sp)
         list.bans.forEach { BanRow(conn, it) }
     }
 }
@@ -171,7 +174,7 @@ private fun BanRow(conn: ServerConnection, ban: Ban) {
                 ban.reason?.let { Txt(it, c.text, 12.sp) }
                 Txt("${ban.createdMs?.let(stamp).orEmpty()} · by ${ban.by}", c.muted, 12.sp)
             }
-            GrytButton("Unban", Tone.Neutral, Modifier.semantics { contentDescription = "Unban $who" }, ButtonSize.Small) {
+            GrytButton(tr("Unban"), Tone.Neutral, Modifier.semantics { contentDescription = trf("Unban {who}", "who" to who) }, ButtonSize.Small) {
                 conn.ask(JSONObject(mapOf("type" to "unban", "gryt_user_id" to ban.id)))
             }
         }

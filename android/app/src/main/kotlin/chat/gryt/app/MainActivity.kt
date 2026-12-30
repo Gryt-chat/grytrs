@@ -103,6 +103,8 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import androidx.compose.ui.layout.ContentScale
+import chat.gryt.core.tr
+import chat.gryt.core.trf
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -178,7 +180,7 @@ class MainActivity : ComponentActivity() {
         intent.data?.takeIf { it.scheme == "gryt" && it.host == "auth" }?.let { kept?.signedInAt(it.toString()) }
         readShare(this, intent)?.let { s ->
             kept?.share = s
-            if (s.dropped > 0) kept?.show("Only $MAX_ATTACHMENTS at a time", "${s.dropped} more ${if (s.dropped == 1) "file was" else "files were"} left out.")
+            if (s.dropped > 0) kept?.show(trf("Only {max_attachments} at a time", "max_attachments" to MAX_ATTACHMENTS), "${s.dropped} more ${if (s.dropped == 1) "file was" else "files were"} left out.")
         }
         intent.getStringExtra(PUSH_TAG)?.let { kept?.openPushed(it, intent.getStringExtra(PUSH_BLOB).orEmpty()) }
     }
@@ -429,7 +431,7 @@ fun GrytButton(label: String, tone: Tone = Tone.Primary, modifier: Modifier = Mo
     val c = colors
     val source = remember { MutableInteractionSource() }
     val pressed by source.collectIsPressedAsState()
-    val scale by animateFloatAsState(if (pressed) 0.96f else 1f, label = "press")
+    val scale by animateFloatAsState(if (pressed) 0.96f else 1f, label = tr("press"))
     val fill = when (tone) { Tone.Primary -> c.accent; Tone.Neutral -> c.surfaceRaised; Tone.Ghost, Tone.Danger -> Color.Transparent }
     val ink = when (tone) { Tone.Primary -> c.onAccent; Tone.Neutral -> c.text; Tone.Ghost -> c.muted; Tone.Danger -> c.dangerText }
     Row(
@@ -447,7 +449,7 @@ fun GrytButton(label: String, tone: Tone = Tone.Primary, modifier: Modifier = Mo
 
 @Composable
 fun Spinner(color: Color, size: Dp = 20.dp) {
-    val turn by rememberInfiniteTransition(label = "spin").animateFloat(0f, 360f, infiniteRepeatable(tween(900, easing = LinearEasing)), label = "turn")
+    val turn by rememberInfiniteTransition(label = tr("spin")).animateFloat(0f, 360f, infiniteRepeatable(tween(900, easing = LinearEasing)), label = tr("turn"))
     Canvas(Modifier.size(size).graphicsLayer { rotationZ = turn }) {
         drawArc(color, 0f, 270f, false, style = Stroke(this.size.width / 9, cap = StrokeCap.Round))
     }

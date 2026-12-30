@@ -111,7 +111,7 @@ fun BottomSheet(onClose: () -> Unit, height: Float? = null, full: MutableState<B
         close()
     }
     val pull = remember { SheetPull(far) { if (tall) tall = false else leave() } }
-    val share by animateFloatAsState(if (tall) TALL else height ?: 0f, label = "sheet")
+    val share by animateFloatAsState(if (tall) TALL else height ?: 0f, label = tr("sheet"))
     val shut: () -> Unit = { scope.launch { leave() } }
     LaunchedEffect(Unit) { away.animateTo(0f, tween(220)) }
     BackHandler(onBack = shut)

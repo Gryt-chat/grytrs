@@ -74,7 +74,7 @@ extension Shell {
             let new = await Task.detached { data.flatMap(UIImage.init(data:)).flatMap { half($0) } }.value
             guard let new else {
                 making?.busy = false
-                return show("That picture couldn\u{2019}t be read.")
+                return show(tr("That picture couldn\u{2019}t be read."))
             }
             making?[mode] = new
             making?.pick = 0
@@ -116,7 +116,7 @@ extension Shell {
 
     func wearTheme() {
         guard let making, !making.busy, let draft = dmDraft else { return }
-        guard let pair = making.pair else { return show("Add a picture first") }
+        guard let pair = making.pair else { return show(tr("Add a picture first")) }
         self.making?.busy = true
         connections[draft.target.host]?.ask(.themeWear(conversationId: draft.target.id, pair, pick: making.pick))
     }
@@ -140,11 +140,11 @@ struct ThemeMakerTile: View {
             VStack(alignment: .leading, spacing: 5) {
                 RoundedRectangle(cornerRadius: Theme.radiusMd).strokeBorder(Theme.muted, style: StrokeStyle(lineWidth: 1, dash: [4, 3]))
                     .aspectRatio(0.6, contentMode: .fit).overlay { IconView(.imageFill, size: 24, color: Theme.muted) }.contentShape(Rectangle())
-                Text("Pictures").font(Theme.font(12, 500)).foregroundStyle(Theme.text).lineLimit(1)
+                Text(tr("Pictures")).font(Theme.font(12, 500)).foregroundStyle(Theme.text).lineLimit(1)
             }
         }
         .buttonStyle(PressScale())
-        .accessibilityLabel("Make a theme from pictures")
+        .accessibilityLabel(tr("Make a theme from pictures"))
     }
 }
 
@@ -156,30 +156,30 @@ struct ThemeMaker: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
                 HStack(spacing: 10) {
-                    Button { shell.stopMaking() } label: { IconView(.caretLeftBold, size: 18, color: Theme.text).frame(width: 36, height: 36).background(Theme.surfaceRaised, in: Circle()) }.accessibilityLabel("Back")
-                    Text("Make a theme").font(Theme.font(20, 700)).foregroundStyle(Theme.text)
+                    Button { shell.stopMaking() } label: { IconView(.caretLeftBold, size: 18, color: Theme.text).frame(width: 36, height: 36).background(Theme.surfaceRaised, in: Circle()) }.accessibilityLabel(tr("Back"))
+                    Text(tr("Make a theme")).font(Theme.font(20, 700)).foregroundStyle(Theme.text)
                 }
                 HStack(spacing: 12) {
-                    ThemeWell(label: "Light picture", mode: .light, half: making.light)
-                    ThemeWell(label: "Dark picture", mode: .dark, half: making.dark)
+                    ThemeWell(label: tr("Light picture"), mode: .light, half: making.light)
+                    ThemeWell(label: tr("Dark picture"), mode: .dark, half: making.dark)
                 }
                 HStack(spacing: 6) {
-                    if making.leads.isEmpty { note("One picture is enough. The other one is made from it.") }
+                    if making.leads.isEmpty { note(tr("One picture is enough. The other one is made from it.")) }
                     ForEach(Array(making.leads.enumerated()), id: \.offset) { at, lead in dot(lead, at, on: at == making.pick) }
                     Spacer(minLength: 0)
-                    GrytButton(title: making.busy ? "One moment\u{2026}" : "Use this theme") { shell.wearTheme() }
+                    GrytButton(title: making.busy ? tr("One moment\u{2026}") : tr("Use this theme")) { shell.wearTheme() }
                 }
                 Rectangle().fill(Theme.border).frame(height: 1)
                 HStack {
-                    Text("Let an AI draw them").font(Theme.font(15, 700)).foregroundStyle(Theme.text)
+                    Text(tr("Let an AI draw them")).font(Theme.font(15, 700)).foregroundStyle(Theme.text)
                     Spacer()
-                    GrytButton(title: "Copy prompt", tone: .neutral, size: .small, icon: .copy) {
+                    GrytButton(title: tr("Copy prompt"), tone: .neutral, size: .small, icon: .copy) {
                         UIPasteboard.general.string = shell.themePrompt
-                        shell.show("Copied")
+                        shell.show(tr("Copied"))
                     }
                 }
-                note("Paste the prompt into an image generator and add what it should show. You get a day and a night picture to put here.")
-                note("Theme pictures aren\u{2019}t end-to-end encrypted.")
+                note(tr("Paste the prompt into an image generator and add what it should show. You get a day and a night picture to put here."))
+                note(tr("Theme pictures aren\u{2019}t end-to-end encrypted."))
             }
             .padding(16).padding(.top, 8)
         }
@@ -219,7 +219,7 @@ private struct ThemeWell: View {
                     .clipShape(RoundedRectangle(cornerRadius: Theme.radiusMd))
                     .overlay(RoundedRectangle(cornerRadius: Theme.radiusMd).strokeBorder(half == nil ? Theme.muted : Theme.border, style: StrokeStyle(lineWidth: 1, dash: half == nil ? [4, 3] : [])))
                     .overlay(alignment: .bottomLeading) {
-                        if half?.made == true { Text("Made for you").font(Theme.font(12)).foregroundStyle(.white).padding(.horizontal, 10).padding(.vertical, 3).background(.black.opacity(0.7), in: Capsule()).padding(8) }
+                        if half?.made == true { Text(tr("Made for you")).font(Theme.font(12)).foregroundStyle(.white).padding(.horizontal, 10).padding(.vertical, 3).background(.black.opacity(0.7), in: Capsule()).padding(8) }
                     }
             }
         }

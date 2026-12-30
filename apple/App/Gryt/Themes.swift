@@ -9,10 +9,10 @@ struct ThemeScreen: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            YouHeader(title: "Theme")
+            YouHeader(title: tr("Theme"))
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
-                    Text("Every palette Gryt ships, plus anything imported from a link. Pick one to use it right away.")
+                    Text(tr("Every palette Gryt ships, plus anything imported from a link. Pick one to use it right away."))
                         .font(Theme.font(15)).foregroundStyle(Theme.muted).lineSpacing(4)
                     ForEach(painted) { group in
                         section(group.title, group.note ?? "", group.themes.map { $0.look(scheme).tokens["accent"] }) {
@@ -30,17 +30,17 @@ struct ThemeScreen: View {
                         }
                     }
                     if !shell.yourThemes.isEmpty {
-                        section(Themes.yours, "Imported from a link.", shell.yourThemes) { entry in
+                        section(Themes.yours, tr("Imported from a link."), shell.yourThemes) { entry in
                             ThemeRow(entry: entry, active: entry.id == shell.themeId, copy: { entry.link.map(shell.copyThemeLink) }, delete: { deleting = entry }) { shell.themeId = entry.id }
                         }
                     }
                     HStack(spacing: 12) {
-                        GrytButton(title: "Import a theme", size: .small, icon: .uploadSimpleFill) { shell.importingTheme = true }
+                        GrytButton(title: tr("Import a theme"), size: .small, icon: .uploadSimpleFill) { shell.importingTheme = true }
                         Link(destination: Themes.generator) {
-                            Text("Make one").font(Theme.font(13, 600)).foregroundStyle(Theme.accent).underline()
+                            Text(tr("Make one")).font(Theme.font(13, 600)).foregroundStyle(Theme.accent).underline()
                         }
                     }
-                    GrytButton(title: "Edit colours", tone: .neutral, size: .small, icon: .paletteFill) { shell.youPath.append(.themeEditor) }
+                    GrytButton(title: tr("Edit colours"), tone: .neutral, size: .small, icon: .paletteFill) { shell.youPath.append(.themeEditor) }
                 }
                 .padding(16)
                 .padding(.bottom, TabBar.space + 40)
@@ -51,9 +51,9 @@ struct ThemeScreen: View {
         .onAppear { shell.loadThemePresets() }
         .sheet(isPresented: Bindable(shell).importingTheme, onDismiss: { shell.themeReading = nil }) { ThemeImport() }
         .alert("Delete \(deleting?.name ?? "")?", isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }), presenting: deleting) { entry in
-            Button("Delete", role: .destructive) { shell.deleteTheme(entry.id) }
-            Button("Cancel", role: .cancel) {}
-        } message: { _ in Text("It's only on this phone. Import it again from the link it came from, if you kept it.") }
+            Button(tr("Delete"), role: .destructive) { shell.deleteTheme(entry.id) }
+            Button(tr("Cancel"), role: .cancel) {}
+        } message: { _ in Text(tr("It's only on this phone. Import it again from the link it came from, if you kept it.")) }
         .onChange(of: shell.themePresets, initial: true) { if open.isEmpty, let collection { open = [collection] } }
         .onChange(of: shell.dmThemes) { if open.isEmpty, let collection { open = [collection] } }
     }
@@ -110,12 +110,12 @@ private struct CollectionLabel: View {
         .contentShape(Rectangle())
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(.isButton)
-        .accessibilityValue(open ? "Open" : "Closed")
+        .accessibilityValue(open ? tr("Open") : tr("Closed"))
     }
 }
 
 private enum Themes {
-    static let yours = "Yours"
+    static let yours = msg("Yours")
     static let generator = URL(string: "https://ui.gryt.chat/theme/generator")!
 }
 
@@ -129,8 +129,8 @@ private struct ThemeRow: View {
     var body: some View {
         HStack(spacing: 4) {
             pickButton
-            if let copy { RowAction(icon: .linkFill, label: "Copy a link to \(entry.name)", action: copy) }
-            if let delete { RowAction(icon: .trashSimpleFill, label: "Delete \(entry.name)", action: delete) }
+            if let copy { RowAction(icon: .linkFill, label: trf("Copy a link to {name}", ["name": entry.name]), action: copy) }
+            if let delete { RowAction(icon: .trashSimpleFill, label: trf("Delete {name}", ["name": entry.name]), action: delete) }
         }
         .padding(.trailing, copy == nil && delete == nil ? 0 : 8)
         .background(active ? Theme.surfaceRaised : .clear, in: RoundedRectangle(cornerRadius: Theme.radiusMd))
@@ -179,8 +179,8 @@ private struct ThemeImport: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
-                Text("Import a theme").font(Theme.font(21, 700)).foregroundStyle(Theme.text)
-                Text("Paste a link from the theme generator, or the JSON it exports.").font(Theme.font(14)).foregroundStyle(Theme.muted)
+                Text(tr("Import a theme")).font(Theme.font(21, 700)).foregroundStyle(Theme.text)
+                Text(tr("Paste a link from the theme generator, or the JSON it exports.")).font(Theme.font(14)).foregroundStyle(Theme.muted)
                 TextField("", text: $input, prompt: Text(verbatim: "https://ui.gryt.chat/theme/generator?accent=…").foregroundStyle(Theme.muted), axis: .vertical)
                     .lineLimit(3...6)
                     .font(Theme.font(14))
@@ -191,9 +191,9 @@ private struct ThemeImport: View {
                     .padding(12)
                     .background(Theme.surfaceRaised, in: RoundedRectangle(cornerRadius: Theme.radiusMd))
                     .overlay(RoundedRectangle(cornerRadius: Theme.radiusMd).strokeBorder(focused ? Theme.accent : Theme.border))
-                    .accessibilityLabel("Theme link or JSON")
+                    .accessibilityLabel(tr("Theme link or JSON"))
                     .onChange(of: input) { shell.themeReading = nil }
-                GrytButton(title: "Read it", tone: .neutral, size: .small) { shell.readTheme(input) }
+                GrytButton(title: tr("Read it"), tone: .neutral, size: .small) { shell.readTheme(input) }
                 if let error = shell.themeReading?.error {
                     Text(error).font(Theme.font(13)).foregroundStyle(Theme.danger)
                 }
@@ -205,18 +205,18 @@ private struct ThemeImport: View {
                     }
                     .clipShape(RoundedRectangle(cornerRadius: Theme.radiusMd))
                     .accessibilityHidden(true)
-                    Text("Name").font(Theme.font(13, 600)).foregroundStyle(Theme.muted)
-                    TextField("", text: $name, prompt: Text("Imported theme").foregroundStyle(Theme.muted))
+                    Text(tr("Name")).font(Theme.font(13, 600)).foregroundStyle(Theme.muted)
+                    TextField("", text: $name, prompt: Text(tr("Imported theme")).foregroundStyle(Theme.muted))
                         .font(Theme.font(14))
                         .foregroundStyle(Theme.text)
                         .padding(.horizontal, 12)
                         .frame(minHeight: 40)
                         .background(Theme.surfaceRaised, in: RoundedRectangle(cornerRadius: Theme.radiusMd))
                         .overlay(RoundedRectangle(cornerRadius: Theme.radiusMd).strokeBorder(Theme.border))
-                        .accessibilityLabel("Name")
-                    GrytButton(title: "Save and use it", size: .large, wide: true) { shell.saveTheme(input, name: name) }
+                        .accessibilityLabel(tr("Name"))
+                    GrytButton(title: tr("Save and use it"), size: .large, wide: true) { shell.saveTheme(input, name: name) }
                 }
-                GrytButton(title: "Cancel", tone: .ghost, size: .small) { shell.importingTheme = false }
+                GrytButton(title: tr("Cancel"), tone: .ghost, size: .small) { shell.importingTheme = false }
             }
             .padding(20).padding(.top, 8)
         }

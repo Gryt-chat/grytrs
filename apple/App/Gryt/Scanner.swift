@@ -1,4 +1,5 @@
 @preconcurrency import AVFoundation
+import Gryt
 import LocalAuthentication
 import SwiftUI
 
@@ -40,9 +41,9 @@ struct ScanBox: View {
         VStack(spacing: 8) {
             if shell.cameraBlocked {
                 VStack(spacing: 12) {
-                    Text("Gryt can’t use the camera. Turn it on for Gryt in Settings, or type it instead.")
+                    Text(tr("Gryt can’t use the camera. Turn it on for Gryt in Settings, or type it instead."))
                         .font(Theme.font(15)).foregroundStyle(Theme.text).multilineTextAlignment(.center)
-                    GrytButton(title: "Open Settings", tone: .neutral) {
+                    GrytButton(title: tr("Open Settings"), tone: .neutral) {
                         if let url = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(url) }
                     }
                 }
@@ -53,13 +54,13 @@ struct ScanBox: View {
                     .aspectRatio(1, contentMode: .fit)
                     .background(Theme.surfaceRaised)
                     .clipShape(RoundedRectangle(cornerRadius: Theme.radiusLg))
-                    .accessibilityLabel("Camera")
+                    .accessibilityLabel(tr("Camera"))
                 Text(shell.scanHint ?? prompt)
                     .font(Theme.font(14)).foregroundStyle(shell.scanHint == nil ? Theme.muted : Theme.text)
                     .multilineTextAlignment(.center).frame(maxWidth: .infinity)
                     .accessibilityIdentifier("scan-hint")
             }
-            GrytButton(title: "Stop scanning", tone: .ghost, wide: true) { shell.stopScan() }
+            GrytButton(title: tr("Stop scanning"), tone: .ghost, wide: true) { shell.stopScan() }
         }
     }
 }

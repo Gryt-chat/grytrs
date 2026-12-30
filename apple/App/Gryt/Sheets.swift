@@ -20,7 +20,7 @@ struct ServerSwitcher: View {
                 if there {
                     Theme.scrim.opacity(out / max(width, 1)).ignoresSafeArea()
                         .onTapGesture { shell.switcherOpen = false }
-                        .accessibilityLabel("Close")
+                        .accessibilityLabel(tr("Close"))
                     panel
                         .frame(width: width)
                         .background(Theme.surface.ignoresSafeArea())
@@ -51,7 +51,7 @@ struct ServerSwitcher: View {
         VStack(spacing: 0) {
             ScrollView {
                 VStack(alignment: .leading, spacing: 4) {
-                    Text("Your servers").font(Theme.font(22, 800)).foregroundStyle(Theme.text)
+                    Text(tr("Your servers")).font(Theme.font(22, 800)).foregroundStyle(Theme.text)
                         .padding(.horizontal, 8).padding(.bottom, 12)
                     ForEach(shell.servers) { server in
                         ServerRow(server: server) { shell.heldServer = HeldServer(server: server, frame: $0) }
@@ -68,7 +68,7 @@ struct ServerSwitcher: View {
                 } label: {
                     HStack(spacing: 12) {
                         IconView(.plus, size: 22)
-                        Text("Add a server").font(Theme.font(16, 500)).foregroundStyle(Theme.text)
+                        Text(tr("Add a server")).font(Theme.font(16, 500)).foregroundStyle(Theme.text)
                         Spacer()
                     }
                     .padding(.vertical, 12).padding(.horizontal, 8)
@@ -119,7 +119,7 @@ private struct ServerRow: View {
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(active ? [.isSelected, .isButton] : .isButton)
         .accessibilityAction { shell.pick(server) }
-        .accessibilityAction(named: "More") { hold?(frame) }
+        .accessibilityAction(named: tr("More")) { hold?(frame) }
     }
 }
 
@@ -128,9 +128,9 @@ struct ServerHoldMenu: View {
     let held: HeldServer
 
     var body: some View {
-        let notify = DmAction(icon: .bellFill, label: "Notifications") { shell.levelFor = held.server }
+        let notify = DmAction(icon: .bellFill, label: tr("Notifications")) { shell.levelFor = held.server }
         let hide = shell.connections[held.server.host].map { c in
-            DmAction(icon: .bellSlashFill, label: c.hideMuted ? "Show muted channels" : "Hide muted channels") { c.ask(.hideMuted(!c.hideMuted)) }
+            DmAction(icon: .bellSlashFill, label: c.hideMuted ? tr("Show muted channels") : tr("Hide muted channels")) { c.ask(.hideMuted(!c.hideMuted)) }
         }
         let at = shell.servers.firstIndex { $0.host == held.server.host } ?? 0
         let moves = [at > 0 ? DmAction(icon: .arrowUpBold, label: tr("Move up")) { shell.moveServer(at, to: at - 1) } : nil,
@@ -153,15 +153,15 @@ extension Shell {
         let here = server.host == activeHost, c = connections[server.host]
         let pages = here ? (c?.rights?.tabs ?? []).compactMap { AdminPage.entry($0)?.page } : []
         let open = c?.overview.flatMap { $0.join == "open" ? $0.link : nil }
-        let invite = pages.contains(.invites) ? DmAction(icon: .userPlusFill, label: "Invite people") { self.openSettings(at: .invites) }
-            : open.map { link in DmAction(icon: .linkFill, label: "Copy invite link") { self.copyInvite(link) } }
+        let invite = pages.contains(.invites) ? DmAction(icon: .userPlusFill, label: tr("Invite people")) { self.openSettings(at: .invites) }
+            : open.map { link in DmAction(icon: .linkFill, label: tr("Copy invite link")) { self.copyInvite(link) } }
         return [
             invite,
-            DmAction(icon: .copyFill, label: "Copy address") { self.copyAddress(server.host) },
-            (c?.unread.waiting ?? 0) > 0 ? DmAction(icon: .checkCircleFill, label: "Mark as read") { c?.markRead() } : nil,
-            here && c?.managesChannels == true ? DmAction(icon: .hashBold, label: "Create channel") { (self.switcherOpen, self.channelEditing) = (false, ChannelEditing()) } : nil,
-            pages.isEmpty ? nil : DmAction(icon: .gearSixFill, label: "Server settings") { self.openSettings() },
-            DmAction(icon: .doorOpenFill, label: "Leave \(server.name)", danger: true) { self.leaving = server },
+            DmAction(icon: .copyFill, label: tr("Copy address")) { self.copyAddress(server.host) },
+            (c?.unread.waiting ?? 0) > 0 ? DmAction(icon: .checkCircleFill, label: tr("Mark as read")) { c?.markRead() } : nil,
+            here && c?.managesChannels == true ? DmAction(icon: .hashBold, label: tr("Create channel")) { (self.switcherOpen, self.channelEditing) = (false, ChannelEditing()) } : nil,
+            pages.isEmpty ? nil : DmAction(icon: .gearSixFill, label: tr("Server settings")) { self.openSettings() },
+            DmAction(icon: .doorOpenFill, label: trf("Leave {name}", ["name": server.name]), danger: true) { self.leaving = server },
         ].compactMap { $0 }
     }
 }
@@ -174,14 +174,14 @@ struct ServerActions: View {
     var body: some View {
         let actions = shell.serverActions(server)
         ForEach(actions.dropLast()) { a in Button(a.label, action: a.run) }
-        Menu("Notifications") {
-            Picker("Notifications", selection: Binding { shell.notify?.servers[server.host] } set: { shell.setNotify(.notifySet(host: server.host, level: $0)) }) {
-                Text("Default").tag(String?.none)
+        Menu(tr("Notifications")) {
+            Picker(tr("Notifications"), selection: Binding { shell.notify?.servers[server.host] } set: { shell.setNotify(.notifySet(host: server.host, level: $0)) }) {
+                Text(tr("Default")).tag(String?.none)
                 ForEach(notifyLevels, id: \.0) { Text($1).tag(String?.some($0)) }
             }
         }
         if let c = shell.connections[server.host] {
-            Toggle("Hide muted channels", isOn: Binding { c.hideMuted } set: { c.ask(.hideMuted($0)) })
+            Toggle(tr("Hide muted channels"), isOn: Binding { c.hideMuted } set: { c.ask(.hideMuted($0)) })
         }
         if let leave = actions.last { Button(leave.label, role: .destructive, action: leave.run) }
     }
@@ -195,16 +195,16 @@ struct ServerDialogs: ViewModifier {
         content
             .confirmationDialog(shell.levelFor?.name ?? "", isPresented: present($shell.levelFor), titleVisibility: .visible, presenting: shell.levelFor) { server in
                 let now = shell.notify?.servers[server.host]
-                ForEach([(String?.none, "Default")] + notifyLevels.map { ($0, $1) }, id: \.1) { level, label in
+                ForEach([(String?.none, tr("Default"))] + notifyLevels.map { ($0, $1) }, id: \.1) { level, label in
                     Button(level == now ? "\(label) ✓" : label) { shell.setNotify(.notifySet(host: server.host, level: level)) }
                 }
-            } message: { _ in Text("Notifications") }
+            } message: { _ in Text(tr("Notifications")) }
             .alert("Leave \(shell.leaving?.name ?? "")?", isPresented: present($shell.leaving), presenting: shell.leaving) { server in
-                Button("Leave", role: .destructive) {
+                Button(tr("Leave"), role: .destructive) {
                     shell.leave(server.host)
                     shell.switcherOpen = false
                 }
-                Button("Cancel", role: .cancel) {}
+                Button(tr("Cancel"), role: .cancel) {}
             } message: { Text("\($0.host)\n\nIt goes off your list. You will need an invite to come back, unless the server lets anyone join.") }
     }
 
@@ -250,15 +250,15 @@ struct AddServerSheet: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             HStack {
-                Text("Add a server").font(Theme.font(21, 700)).foregroundStyle(Theme.text)
+                Text(tr("Add a server")).font(Theme.font(21, 700)).foregroundStyle(Theme.text)
                 Spacer()
                 Button { shell.addServerOpen = false } label: {
                     IconView(.xBold, size: 18, color: Theme.muted).frame(width: 34, height: 34)
                 }
                 .buttonStyle(.plain)
-                .accessibilityLabel("Close")
+                .accessibilityLabel(tr("Close"))
             }
-            TextField("", text: $input, prompt: Text("Invite link or address").foregroundStyle(Theme.muted))
+            TextField("", text: $input, prompt: Text(tr("Invite link or address")).foregroundStyle(Theme.muted))
                 .font(Theme.font(14))
                 .foregroundStyle(Theme.text)
                 .textInputAutocapitalization(.never)
@@ -271,15 +271,15 @@ struct AddServerSheet: View {
                 .frame(minHeight: 40)
                 .background(Theme.surface, in: RoundedRectangle(cornerRadius: Theme.radiusMd))
                 .overlay(RoundedRectangle(cornerRadius: Theme.radiusMd).strokeBorder(focused ? Theme.accent : Theme.border))
-                .accessibilityLabel("Invite link or server address")
+                .accessibilityLabel(tr("Invite link or server address"))
             if input.trimmingCharacters(in: .whitespaces).isEmpty {
                 Button {
                     let text = UIPasteboard.general.string?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-                    if text.isEmpty { shell.show("Nothing to paste. Copy an invite link first.") } else { input = text }
+                    if text.isEmpty { shell.show(tr("Nothing to paste. Copy an invite link first.")) } else { input = text }
                 } label: {
                     HStack(spacing: 6) {
                         IconView(.clipboardText, size: 15, color: Theme.muted)
-                        Text("Paste invite link").font(Theme.font(13.5)).foregroundStyle(Theme.text)
+                        Text(tr("Paste invite link")).font(Theme.font(13.5)).foregroundStyle(Theme.text)
                     }
                     .padding(.horizontal, 12)
                     .frame(height: 32)
@@ -287,15 +287,15 @@ struct AddServerSheet: View {
                 }
                 .buttonStyle(PressScale())
             } else {
-                GrytButton(title: "Add this server", size: .large, wide: true) { shell.add(input) }
+                GrytButton(title: tr("Add this server"), size: .large, wide: true) { shell.add(input) }
             }
             if shell.lanBlocked {
                 Button {
                     if let url = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(url) }
                 } label: {
                     VStack(alignment: .leading, spacing: 4) {
-                        Text("Gryt cannot see your network").font(Theme.font(14, 600)).foregroundStyle(Theme.text)
-                        Text("Local network access is off, so nothing here can be found. Turn it on in Settings. You can still add a server by address.")
+                        Text(tr("Gryt cannot see your network")).font(Theme.font(14, 600)).foregroundStyle(Theme.text)
+                        Text(tr("Local network access is off, so nothing here can be found. Turn it on in Settings. You can still add a server by address."))
                             .font(Theme.font(12.5)).foregroundStyle(Theme.muted)
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -306,11 +306,11 @@ struct AddServerSheet: View {
             }
             ForEach(shell.lanServers) { found in
                 let added = shell.servers.contains { $0.host == found.addr }
-                Button { if added { shell.show("\(found.name) is already in your list") } else { input = found.addr } } label: {
+                Button { if added { shell.show(trf("{name} is already in your list", ["name": found.name])) } else { input = found.addr } } label: {
                     HStack {
                         Text(found.name).font(Theme.font(14, 600)).foregroundStyle(Theme.text)
                         Spacer()
-                        Text(added ? "\(found.addr) · already added" : found.addr).font(Theme.font(12)).foregroundStyle(Theme.muted)
+                        Text(added ? trf("{addr} · already added", ["addr": found.addr]) : found.addr).font(Theme.font(12)).foregroundStyle(Theme.muted)
                     }
                     .padding(.horizontal, 14)
                     .frame(minHeight: 40)
@@ -320,13 +320,13 @@ struct AddServerSheet: View {
                 .buttonStyle(PressScale())
             }
             if shell.looking && shell.lanServers.isEmpty {
-                Text("Looking…").font(Theme.font(13.5)).foregroundStyle(Theme.muted)
+                Text(tr("Looking…")).font(Theme.font(13.5)).foregroundStyle(Theme.muted)
             } else if !shell.looking && !shell.lanBlocked {
                 if shell.lanNothing && shell.lanServers.isEmpty {
-                    Text("Nothing found. A server only shows up here if it is discoverable.").font(Theme.font(13.5)).foregroundStyle(Theme.muted)
+                    Text(tr("Nothing found. A server only shows up here if it is discoverable.")).font(Theme.font(13.5)).foregroundStyle(Theme.muted)
                 }
                 Button { shell.lookOnNetwork() } label: {
-                    Text(shell.lanNothing ? "Look again" : "Look on this network").font(Theme.font(13.5)).foregroundStyle(Theme.text)
+                    Text(shell.lanNothing ? tr("Look again") : tr("Look on this network")).font(Theme.font(13.5)).foregroundStyle(Theme.text)
                         .padding(.horizontal, 12)
                         .frame(height: 32)
                         .overlay(Capsule().strokeBorder(Theme.border))
@@ -350,14 +350,14 @@ struct Welcome: View {
                 Avatar(size: 44, picture: OwlArt.url("Sivert"))
                 VStack(alignment: .leading, spacing: 0) {
                     Text("Sivert").font(Theme.font(14, 600)).foregroundStyle(Theme.text)
-                    Text("Maintains Gryt").font(Theme.font(12)).foregroundStyle(Theme.muted)
+                    Text(tr("Maintains Gryt")).font(Theme.font(12)).foregroundStyle(Theme.muted)
                 }
             }
             VStack(alignment: .leading, spacing: 12) {
-                Text("Hey there! 👋 Welcome to Gryt!")
-                Text("I’m really glad you’re here, and that you decided to give it a go. It’s all built by me, a senior product engineer from Norway 🇳🇴")
-                Text("It’s just me keeping it running, so some things are still a bit rough around the edges. If something breaks, please tell me. There’s a Give feedback button in settings.")
-                Text("Enjoy Gryt! 😊")
+                Text(tr("Hey there! 👋 Welcome to Gryt!"))
+                Text(tr("I’m really glad you’re here, and that you decided to give it a go. It’s all built by me, a senior product engineer from Norway 🇳🇴"))
+                Text(tr("It’s just me keeping it running, so some things are still a bit rough around the edges. If something breaks, please tell me. There’s a Give feedback button in settings."))
+                Text(tr("Enjoy Gryt! 😊"))
             }
             .font(Theme.font(14))
             .foregroundStyle(Theme.text)
@@ -365,7 +365,7 @@ struct Welcome: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(Theme.surfaceRaised, in: RoundedRectangle(cornerRadius: Theme.radiusMd))
             .padding(.top, 16)
-            GrytButton(title: "Get started", wide: true) { shell.welcomeSeen = true }
+            GrytButton(title: tr("Get started"), wide: true) { shell.welcomeSeen = true }
                 .padding(.top, 16)
         }
         .padding(20)

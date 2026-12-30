@@ -54,10 +54,10 @@ enum Theme {
         if italic { return .custom(weight >= 700 ? "AtkinsonHyperlegibleNext-BoldItalic" : "AtkinsonHyperlegibleNext-Italic", fixedSize: size) }
         let face = switch weight {
         case 800...: "ExtraBold"
-        case 700...: "Bold"
+        case 700...: tr("Bold")
         case 600...: "SemiBold"
-        case 500...: "Medium"
-        default: "Regular"
+        case 500...: tr("Medium")
+        default: tr("Regular")
         }
         return .custom("AtkinsonHyperlegibleNext-\(face)", fixedSize: size)
     }

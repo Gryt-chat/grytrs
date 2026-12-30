@@ -19,10 +19,10 @@ struct ChannelSheet: View {
             }
             if !about.isEmpty { Text(verbatim: about).font(Theme.font(14.5)).lineSpacing(6.5).foregroundStyle(Theme.muted) }
             VStack(spacing: 0) {
-                row(.pushPin, "Pinned messages", first: true, pins)
-                row(.magnifyingGlass, "Search this channel", search)
-                row(.bell, "Notifications", notifications)
-                row(.check, "Mark as read", markRead)
+                row(.pushPin, tr("Pinned messages"), first: true, pins)
+                row(.magnifyingGlass, tr("Search this channel"), search)
+                row(.bell, tr("Notifications"), notifications)
+                row(.check, tr("Mark as read"), markRead)
             }
             .background(Theme.surfaceRaised, in: RoundedRectangle(cornerRadius: Theme.radiusLg))
             .overlay(RoundedRectangle(cornerRadius: Theme.radiusLg).strokeBorder(Theme.border))
@@ -69,25 +69,25 @@ struct ChannelSearch: View {
                 Button { dismiss() } label: {
                     IconView(.caretLeftBold, size: 20).frame(width: 40, height: 40).glass(in: Circle())
                 }
-                .buttonStyle(PressScale()).accessibilityLabel("Back")
-                TextField("", text: $query, prompt: Text("Search #\(channel.name)").foregroundStyle(Theme.muted))
+                .buttonStyle(PressScale()).accessibilityLabel(tr("Back"))
+                TextField("", text: $query, prompt: Text(trf("Search #{name}", ["name": channel.name])).foregroundStyle(Theme.muted))
                     .font(Theme.font(16)).foregroundStyle(Theme.text)
                     .textInputAutocapitalization(.never).autocorrectionDisabled().submitLabel(.search)
-                    .focused($focused).accessibilityLabel("Search this channel")
+                    .focused($focused).accessibilityLabel(tr("Search this channel"))
                     .padding(.horizontal, 14).frame(height: 44)
                     .background(Theme.bg, in: RoundedRectangle(cornerRadius: Theme.radiusMd))
                     .overlay(RoundedRectangle(cornerRadius: Theme.radiusMd).strokeBorder(focused ? Theme.accent : Theme.border))
             }
             .padding(.leading, 8).padding(.trailing, 16).padding(.top, 4).padding(.bottom, 8)
             if let answer, !answer.hits.isEmpty {
-                Text(verbatim: "\(answer.total == 1 ? "1 result" : "\(answer.total) results") in #\(channel.name)")
+                Text(verbatim: "\(answer.total == 1 ? tr("1 result") : trf("{total} results", ["total": answer.total])) in #\(channel.name)")
                     .font(Theme.font(13)).foregroundStyle(Theme.muted).padding(.horizontal, 20).padding(.bottom, 8)
             }
             if !term.isEmpty && answer == nil {
                 ProgressView().tint(Theme.muted).frame(maxWidth: .infinity).padding(.top, 24)
             }
             if let answer, answer.hits.isEmpty {
-                Text(answer.error != nil ? "Search didn’t work this time. Try again in a moment." : "Nothing here matches.")
+                Text(answer.error != nil ? tr("Search didn’t work this time. Try again in a moment.") : tr("Nothing here matches."))
                     .font(Theme.font(14)).foregroundStyle(Theme.muted).multilineTextAlignment(.center).frame(maxWidth: .infinity).padding(32)
             }
             ScrollView {
@@ -111,7 +111,7 @@ struct ChannelSearch: View {
     }
 
     private func hitRow(_ hit: SearchHit) -> some View {
-        let name = connection.members.first { $0.id == hit.senderId }?.name ?? hit.name ?? "Someone"
+        let name = connection.members.first { $0.id == hit.senderId }?.name ?? hit.name ?? tr("Someone")
         let when = MessageTimes.parse(hit.createdAt)?.formatted(.dateTime.day().month(.abbreviated).hour().minute().locale(Lang.locale)) ?? ""
         return Button { dismiss(); pick(hit.messageId) } label: {
             HStack(alignment: .top, spacing: 12) {
@@ -135,7 +135,7 @@ struct ChannelSearch: View {
 
     // The server marks a hit with \u{2} before it and \u{3} after.
     private func snippet(_ text: String) -> some View {
-        guard !text.isEmpty else { return EmojiText("Attachment", size: 15) }
+        guard !text.isEmpty else { return EmojiText(tr("Attachment"), size: 15) }
         var out = AttributedString()
         var hit = false
         var run = ""
@@ -170,7 +170,7 @@ struct NotifyMenuDialog: ViewModifier {
     let fromChannel: Bool
 
     func body(content: Content) -> some View {
-        content.confirmationDialog("Notifications", isPresented: Binding(get: { connection.notifyMenu != nil && connection.notifyFromChannel == fromChannel }, set: { if !$0 { (connection.notifyMenu, connection.notifyFromChannel) = (nil, false) } }),
+        content.confirmationDialog(tr("Notifications"), isPresented: Binding(get: { connection.notifyMenu != nil && connection.notifyFromChannel == fromChannel }, set: { if !$0 { (connection.notifyMenu, connection.notifyFromChannel) = (nil, false) } }),
                                    titleVisibility: .visible, presenting: connection.notifyMenu) { menu in
             ForEach(menu.choices, id: \.label) { choice in
                 Button(choice.label) { shell.setNotify(.notifyConversation(host: menu.host, id: menu.conversationId, level: choice.level)) }

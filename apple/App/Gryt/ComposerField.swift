@@ -3,9 +3,9 @@ import SwiftUI
 import UIKit
 
 private let marks = [
-    ("Bold", "bold"), ("Italic", "italic"), ("Strikethrough", "strike"), ("Code", "code"), ("Link", "link"),
-    ("Heading 1", "h1"), ("Heading 2", "h2"), ("Heading 3", "h3"),
-    ("Bullet list", "list"), ("Numbered list", "olist"), ("Quote", "quote")
+    (msg("Bold"), "bold"), (msg("Italic"), "italic"), (msg("Strikethrough"), "strike"), (msg("Code"), "code"), (msg("Link"), "link"),
+    (msg("Heading 1"), "h1"), (msg("Heading 2"), "h2"), (msg("Heading 3"), "h3"),
+    (msg("Bullet list"), "list"), (msg("Numbered list"), "olist"), (msg("Quote"), "quote")
 ]
 
 struct ComposerTools: View {
@@ -33,7 +33,7 @@ struct ComposerTools: View {
                         ForEach(picks, id: \.insert) { pick in
                             let mass = pick.kind == "everyone" || pick.kind == "here"
                             let sigil = pick.kind == "channel" ? "#" : "@"
-                            Button(confirming == pick.insert ? "Tap again to mention \(sigil)\(pick.name)" : "\(sigil)\(pick.name)\(pick.tag ?? "")") {
+                            Button(confirming == pick.insert ? trf("Tap again to mention {sigil}{name}", ["sigil": sigil, "name": pick.name]) : "\(sigil)\(pick.name)\(pick.tag ?? "")") {
                                 if mass && confirming != pick.insert {
                                     confirming = pick.insert
                                     return
@@ -187,7 +187,7 @@ struct ComposerField: UIViewRepresentable {
                 let from = place(run.at)
                 let range = NSRange(location: from, length: place(run.at + run.len) - from)
                 let size = plain.pointSize * run.size
-                let face = run.bold && run.italic ? "BoldItalic" : run.bold ? "Bold" : run.italic ? "Italic" : "Regular"
+                let face = run.bold && run.italic ? "BoldItalic" : run.bold ? tr("Bold") : run.italic ? tr("Italic") : tr("Regular")
                 let font = run.code ? .monospacedSystemFont(ofSize: size * 0.94, weight: run.bold ? .bold : .regular) : UIFont(name: "AtkinsonHyperlegibleNext-\(face)", size: size) ?? plain
                 want.addAttributes([.font: font, .foregroundColor: run.mark ? faint : run.link ? link : ink], range: range)
                 if run.strike { want.addAttribute(.strikethroughStyle, value: NSUnderlineStyle.single.rawValue, range: range) }
@@ -245,7 +245,7 @@ struct ComposerField: UIViewRepresentable {
                     (parent.text, parent.selection) = (edit.text, edit.selection)
                 }
             }
-            return UIMenu(children: [UIMenu(title: "Format", children: formats)] + suggestedActions)
+            return UIMenu(children: [UIMenu(title: tr("Format"), children: formats)] + suggestedActions)
         }
 
         func textViewDidBeginEditing(_ view: UITextView) { if !updating { parent.focused = true } }

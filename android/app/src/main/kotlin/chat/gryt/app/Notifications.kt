@@ -33,21 +33,23 @@ import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import chat.gryt.core.msg
+import chat.gryt.core.tr
 
-private val LEVELS = listOf("all" to "Everything", "mentions" to "Only mentions", "none" to "Nothing")
+private val LEVELS = listOf("all" to msg("Everything"), "mentions" to msg("Only mentions"), "none" to msg("Nothing"))
 private val LOUDNESS = mapOf("none" to 0, "mentions" to 1, "all" to 2)
 
 fun pickServerLevel(shell: Shell, server: JoinedServer) {
     val now = shell.notify?.servers?.get(server.host)
     val option = { level: String?, label: String -> SheetOption(if (level == now) "$label ✓" else label) { shell.setNotify(mapOf("host" to server.host) + (level?.let { mapOf("level" to it) } ?: emptyMap())) } }
-    shell.sheet = Sheet(server.name, "Notifications", listOf(option(null, "Default")) + LEVELS.map { (value, label) -> option(value, label) })
+    shell.sheet = Sheet(server.name, tr("Notifications"), listOf(option(null, tr("Default"))) + LEVELS.map { (value, label) -> option(value, label) })
 }
 
 private fun serverLine(global: String, own: String?): String = when {
     (LOUDNESS[global] ?: 2) < (LOUDNESS[own ?: "all"] ?: 2) ->
-        if (global == "none") "Muted by your notification level" else "Limited to mentions by your notification level"
+        if (global == "none") tr("Muted by your notification level") else tr("Limited to mentions by your notification level")
     own != null -> LEVELS.firstOrNull { it.first == own }?.second ?: own
-    else -> "Default"
+    else -> tr("Default")
 }
 
 @Composable
@@ -57,34 +59,34 @@ fun NotificationsScreen(shell: Shell) {
     val global = prefs?.global ?: "all"
     LaunchedEffect(Unit) { shell.openNotify() }
     Column(Modifier.fillMaxSize().background(c.bg)) {
-        YouHeader("Notifications") { shell.youPage = null }
+        YouHeader(tr("Notifications")) { shell.youPage = null }
         Column(Modifier.verticalScroll(rememberScrollState()).padding(space(4)), verticalArrangement = Arrangement.spacedBy(space(5))) {
-            Group("Notification level", "Applies to every server. It can only quieten one, never make one louder — a server you have already muted stays muted.") {
+            Group(tr("Notification level"), tr("Applies to every server. It can only quieten one, never make one louder — a server you have already muted stays muted.")) {
                 for ((value, label) in LEVELS) ChoiceRow(label, null, global == value) { shell.setNotify(mapOf("level" to value)) }
             }
-            Group("Message sound", "Plays while Gryt is open. With the app closed, a notification uses the phone’s own sound.") {
+            Group(tr("Message sound"), tr("Plays while Gryt is open. With the app closed, a notification uses the phone’s own sound.")) {
                 SoundPicker(shell, "message", prefs?.messageSounds.orEmpty(), prefs?.messageSound)
             }
-            Group("Ringtone", "Plays while somebody is calling you. Tap one to hear it.") {
+            Group(tr("Ringtone"), tr("Plays while somebody is calling you. Tap one to hear it.")) {
                 SoundPicker(shell, "ring", prefs?.ringtones.orEmpty(), prefs?.ringtone)
             }
-            Group("Per server", "How loud each server is on its own. Set from its long-press menu too — this is the same setting, in one place.") {
-                if (shell.servers.isEmpty()) Empty("No servers yet. Join one and it will show up here.")
+            Group(tr("Per server"), tr("How loud each server is on its own. Set from its long-press menu too — this is the same setting, in one place.")) {
+                if (shell.servers.isEmpty()) Empty(tr("No servers yet. Join one and it will show up here."))
                 for (server in shell.servers) {
                     YouRow(server.name, serverLine(global, prefs?.servers?.get(server.host))) {
                         pickServerLevel(shell, server)
                     }
                 }
             }
-            Group("When the app is closed", "A server you turn on here can wake this phone for whatever your notification settings let through. The others never reach the push service at all.") {
-                if (shell.servers.isEmpty()) Empty("No servers yet.")
+            Group(tr("When the app is closed"), tr("A server you turn on here can wake this phone for whatever your notification settings let through. The others never reach the push service at all.")) {
+                if (shell.servers.isEmpty()) Empty(tr("No servers yet."))
                 for (server in shell.servers) {
                     val choice = shell.pushChoices[server.host]
-                    SwitchRow(server.name, choice?.let { if (it) "On" else "Off" } ?: "Not asked yet", choice == true) { shell.answerPush(server.host, it) }
+                    SwitchRow(server.name, choice?.let { if (it) tr("On") else tr("Off") } ?: tr("Not asked yet"), choice == true) { shell.answerPush(server.host, it) }
                 }
             }
-            Group("Message text", "Shows the first line of a direct message in its notification. It’s sealed on the sender’s device to this phone, so the server and the push service never see it.") {
-                SwitchRow("Show message text", null, prefs?.dmText ?: true) { shell.setNotify(mapOf("dm_text" to it)) }
+            Group(tr("Message text"), tr("Shows the first line of a direct message in its notification. It’s sealed on the sender’s device to this phone, so the server and the push service never see it.")) {
+                SwitchRow(tr("Show message text"), null, prefs?.dmText ?: true) { shell.setNotify(mapOf("dm_text" to it)) }
             }
             Spacer(Modifier.height(Bar.space()))
         }

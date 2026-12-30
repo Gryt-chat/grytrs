@@ -85,7 +85,7 @@ struct SettingsTiles: View {
                 ForEach(options, id: \.value) { tile($0) }
                 if part.more != nil {
                     Button { connection.ask(.emojiPicker); more = true } label: { box(on: false) { IconView(.plusBold, size: 18, color: Theme.text) } }
-                        .buttonStyle(PressScale()).accessibilityLabel("More emoji")
+                        .buttonStyle(PressScale()).accessibilityLabel(tr("More emoji"))
                 }
             }
         }
@@ -158,10 +158,10 @@ struct SettingsColours: View {
             LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 0), count: 6), spacing: 10) {
                 if let none = part.none { dot(none, fill: Theme.surfaceHover, on: value.isEmpty, icon: .xBold) { pick("") } }
                 ForEach(options, id: \.value) { o in dot(o.label, fill: Color(hexed: o.value) ?? .clear, on: o.value == value) { pick(o.value) } }
-                dot("Any other colour", fill: own ? Color(hexed: value) ?? Theme.surfaceHover : Theme.surfaceHover, on: own, icon: own ? nil : .plusBold) { choosing = true }
+                dot(tr("Any other colour"), fill: own ? Color(hexed: value) ?? Theme.surfaceHover : Theme.surfaceHover, on: own, icon: own ? nil : .plusBold) { choosing = true }
             }
         }
-        .sheet(isPresented: $choosing) { ColourSheet(label: part.label.flatMap { $0.isEmpty ? nil : $0 } ?? "Colour", value: value.isEmpty ? options.first?.value : value, set: pick) }
+        .sheet(isPresented: $choosing) { ColourSheet(label: part.label.flatMap { $0.isEmpty ? nil : $0 } ?? tr("Colour"), value: value.isEmpty ? options.first?.value : value, set: pick) }
     }
 
     private func dot(_ label: String, fill: Color, on: Bool, icon: Icon? = nil, act: @escaping () -> Void) -> some View {
@@ -213,7 +213,7 @@ struct SettingsGroup: View {
                 }
                 .frame(minHeight: 44).contentShape(Rectangle())
             }
-            .buttonStyle(RowPress()).accessibilityValue(open ? "Open" : "Closed")
+            .buttonStyle(RowPress()).accessibilityValue(open ? tr("Open") : tr("Closed"))
             if open { ForEach(part.parts ?? [], id: \.key) { row($0) } }
         }
     }
