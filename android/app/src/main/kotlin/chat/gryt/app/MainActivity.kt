@@ -83,6 +83,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
@@ -148,7 +149,20 @@ class MainActivity : ComponentActivity() {
         })
         if (savedInstanceState == null) opened(intent)
         shell.speak()
-        setContent { key(shell.language, shell.languageCame) { GrytTheme(shell.appearance, shell.palette) { FoldLayout(this, shell) } } }
+        setContent {
+            key(shell.language, shell.languageCame) { GrytTheme(shell.appearance, shell.palette) { FoldLayout(this, shell) } }
+            LaunchedEffect(Unit) {
+                kotlinx.coroutines.delay(5000)
+                shell.awaitingLanguage = false
+            }
+            GrytTheme(shell.appearance, shell.palette) {
+                AnimatedVisibility(shell.awaitingLanguage, enter = fadeIn(tween(0)), exit = fadeOut(tween(250))) {
+                    Box(Modifier.fillMaxSize().background(colors.bg), contentAlignment = Alignment.Center) { Image(painterResource(R.drawable.logo), null, Modifier.size(72.dp).clip(CircleShape)) }
+                }
+            }
+            // Out here, so it stays open when a language arrives and the rest is drawn again.
+            if (shell.addingLanguage) GrytTheme(shell.appearance, shell.palette) { LanguageAddSheet(shell) }
+        }
     }
 
     private fun askOwner(title: String, then: (Boolean) -> Unit, unlock: (Intent) -> Unit) {
@@ -287,7 +301,7 @@ private fun Screens(shell: Shell) {
         SlidePage(connection?.let { shell.channelSettings }, { it }, { shell.channelSettings = null }, shell.bare) { page -> connection?.let { SettingsFormScreen(shell, it, page) { shell.channelSettings = null } } }
         shell.moderating?.let { m -> connection?.let { ModerationSheet(shell, it, m) } }
         if (shell.callOpen) shell.inCall?.let { c -> c.call?.let { CallSheet(shell, c, it, shell.audio) } }
-        if (!shell.welcomeSeen) Welcome(shell)
+        if (!shell.welcomeSeen && !shell.awaitingLanguage) Welcome(shell)
         shell.touring?.let { key(it) { TourOverlay(shell, it) } }
         shell.card?.let { open -> shell.connections[open.host]?.let { MemberCardSheet(shell, open, it) } }
         AnimatedVisibility(shell.backupUnreachable, enter = fadeIn(tween(200)), exit = fadeOut(tween(200))) { BackupUnreachable(shell) }
