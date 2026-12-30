@@ -131,7 +131,7 @@ pub fn row(view: &Shared, seat: &Seat, channel: &str, leaving: bool, gap: f32, c
         seat.connecting
     };
     let hue = gryt_core::tile_tint::tile_tint(&seat.name, None, Some((Some(&seat.name), worn.as_deref()))).hue;
-    let speaking = level > 0.25;
+    let speaking = crate::member_card::speaking(&seat.user, level);
     let picture = crate::owls::designed_for(&seat.name, worn.as_deref())
         .or_else(|| view.avatar_url(&seat.user).and_then(|url| images::cache().get(&url)));
     let hidden = view.in_voice.as_deref() == Some(channel) && view.open.as_deref() != Some(channel);
