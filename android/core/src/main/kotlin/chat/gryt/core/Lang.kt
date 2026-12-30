@@ -20,6 +20,9 @@ object Lang {
     // The phone's own language, or the nearest there is.
     var spoken = "en"
         private set
+    // The phone's own language may still arrive.
+    var settling = false
+        private set
     var offers = emptyList<LanguageOffer>()
         private set
     // The ones that are here.
@@ -36,6 +39,7 @@ object Lang {
         val strings = answer.getJSONObject("lines")
         lines = strings.keys().asSequence().associateWith { key -> strings.getJSONArray(key).let { a -> List(a.length()) { a.getString(it) } } }
         code = answer.getString("code")
+        settling = answer.getBoolean("settling")
         spoken = answer.getString("spoken")
         offers = languageOffers(answer.getJSONArray("offers"))
         languages = answer.getJSONArray("languages").let { a -> List(a.length()) { a.getJSONObject(it).run { Language(getString("code"), getString("name")) } } }
