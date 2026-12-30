@@ -76,7 +76,7 @@ public enum Command: Encodable, Sendable {
     case groupRename(conversationId: String, name: String?)
     case groupAdd(conversationId: String, serverUserId: String)
     case groupLeave(conversationId: String)
-    case groupSend(conversationId: String, id: String, text: String, plaintextOk: Bool, replyTo: String? = nil)
+    case groupSend(conversationId: String, id: String, text: String, plaintextOk: Bool, replyTo: String? = nil, files: [OutgoingFile] = [])
     case voiceJoin(channelId: String, mic: String? = nil, session: String? = nil)
     case voiceLeave
     case voiceMute(muted: Bool, deafened: Bool)
@@ -494,7 +494,8 @@ public enum Command: Encodable, Sendable {
         case let .groupLeave(conversationId):
             try c.encode("group_leave", forKey: .type)
             try c.encode(conversationId, forKey: .conversationId)
-        case let .groupSend(conversationId, id, text, plaintextOk, replyTo):
+        case let .groupSend(conversationId, id, text, plaintextOk, replyTo, files):
+            if !files.isEmpty { try c.encode(files, forKey: .files) }
             try c.encode("group_send", forKey: .type)
             try c.encode(conversationId, forKey: .conversationId)
             try c.encode(id, forKey: .id)
