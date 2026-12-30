@@ -83,6 +83,53 @@ pub fn quality() -> Quality {
 
 const SHARP_FPS: u32 = 12;
 
+// What the last second was like, for the debug panel of whoever is in the browser. Times are in tenths of a millisecond.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct Figures {
+    pub drawn: u32,
+    pub sent: u32,
+    pub late: u32,
+    pub kbps: u32,
+    pub want: u32,
+    pub encode: u32,
+    pub ready: u32,
+    pub width: u32,
+    pub height: u32,
+    pub fps: u32,
+    pub gpu: bool,
+}
+
+static FIGURES: std::sync::Mutex<Figures> = std::sync::Mutex::new(Figures { drawn: 0, sent: 0, late: 0, kbps: 0, want: 0, encode: 0, ready: 0, width: 0, height: 0, fps: 0, gpu: false });
+
+impl Figures {
+    pub fn of(before: &crate::Stats, now: &crate::Stats, secs: f64) -> Figures {
+        let rate = |a: u64, b: u64| (b.saturating_sub(a) as f64 / secs.max(0.001)).round() as u32;
+        let sent = now.sent.saturating_sub(before.sent).max(1);
+        let each = |a: u64, b: u64| (b.saturating_sub(a) / sent / 100) as u32;
+        Figures {
+            drawn: rate(before.drawn, now.drawn),
+            sent: rate(before.sent, now.sent),
+            late: rate(before.skipped, now.skipped),
+            kbps: rate(before.bytes, now.bytes) / 125,
+            encode: each(before.encode_us, now.encode_us),
+            ready: each(before.drawn_to_sent_us, now.drawn_to_sent_us),
+            ..Default::default()
+        }
+    }
+
+    pub fn list(self) -> [u32; 11] {
+        [self.drawn, self.sent, self.late, self.kbps, self.want, self.encode, self.ready, self.width, self.height, self.fps, u32::from(self.gpu)]
+    }
+}
+
+pub fn set_figures(f: Figures) {
+    *FIGURES.lock().unwrap() = f;
+}
+
+pub fn figures() -> Figures {
+    *FIGURES.lock().unwrap()
+}
+
 pub fn paced(kbps: u32, fps: u32, pixels: u32, quality: Quality) -> u32 {
     let sharp = u64::from(pixels) / 7_000;
     let kept = (u64::from(kbps) / sharp.max(1)).clamp(8, 240).min(u64::from(fps)) as u32;
@@ -99,7 +146,7 @@ pub fn worth_reopening(set: u32, want: u32, since: Duration) -> bool {
 }
 
 pub fn without_gpu(size: (u32, u32), fps: u32, cpus: usize) -> ((u32, u32), u32) {
-    let (tallest, fastest) = if cpus >= 8 { (1080, 30) } else { (720, 30) };
+    let (tallest, fastest) = if cpus >= 8 { (1080, 60) } else { (720, 30) };
     let height = size.1.min(tallest) & !1;
     let width = (u64::from(size.0) * u64::from(height) / u64::from(size.1.max(1))) as u32 & !1;
     ((width.max(2), height.max(2)), fps.clamp(1, fastest))
@@ -151,7 +198,10 @@ mod tests {
     #[test]
     fn a_server_without_a_gpu_gets_less() {
         assert_eq!(without_gpu((2560, 1440), 120, 4), ((1280, 720), 30));
-        assert_eq!(without_gpu((2560, 1440), 120, 16), ((1920, 1080), 30));
+        assert_eq!(without_gpu((2560, 1440), 120, 16), ((1920, 1080), 60));
+        let (before, now) = (crate::Stats::default(), crate::Stats { drawn: 120, skipped: 4, sent: 100, bytes: 500_000, encode_us: 900_000, drawn_to_sent_us: 1_500_000 });
+        let f = Figures::of(&before, &now, 2.0);
+        assert_eq!((f.drawn, f.sent, f.late, f.kbps, f.encode, f.ready), (60, 50, 2, 2000, 90, 150));
         assert_eq!(without_gpu((800, 600), 15, 16), ((800, 600), 15));
         assert_eq!(without_gpu((1000, 1001), 30, 2).0, (718, 720));
     }
