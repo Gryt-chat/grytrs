@@ -159,7 +159,7 @@ private fun LanguageRow(shell: Shell, offer: LanguageOffer) {
 private fun Hello(text: String, mine: Boolean, quiet: Boolean) {
     val c = colors
     val shape = RoundedCornerShape(16.dp, 16.dp, if (mine) 4.dp else 16.dp, if (mine) 16.dp else 4.dp)
-    Box(Modifier.width(72.dp).height(36.dp).clip(shape).background(if (mine) c.accent else if (quiet) c.surfaceRaised else c.surfaceHover).padding(horizontal = 6.dp), contentAlignment = Alignment.Center) {
+    Box(Modifier.width(72.dp).height(36.dp).clip(shape).background(if (mine) c.accent else if (quiet) c.surfaceHover.copy(alpha = 0.5f) else c.surfaceHover).padding(horizontal = 6.dp), contentAlignment = Alignment.Center) {
         Txt(text, if (mine) c.onAccent else if (quiet) c.muted else c.text, 14.sp, weight = FontWeight.W600, oneLine = true)
     }
 }

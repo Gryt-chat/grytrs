@@ -118,7 +118,7 @@ private struct LanguageRow: View {
         return Text(offer.hello.isEmpty ? offer.code : offer.hello)
             .font(Theme.font(14, 600)).foregroundStyle(mine ? Theme.onAccent : wanted ? Theme.muted : Theme.text).lineLimit(1).minimumScaleFactor(0.7)
             .padding(.horizontal, 6).frame(width: 72, height: 36)
-            .background(mine ? Theme.accent : wanted ? Theme.surfaceRaised : Theme.surfaceHover, in: UnevenRoundedRectangle(topLeadingRadius: 16, bottomLeadingRadius: mine ? 16 : 4, bottomTrailingRadius: mine ? 4 : 16, topTrailingRadius: 16))
+            .background(mine ? Theme.accent : Theme.surfaceHover.opacity(wanted ? 0.5 : 1), in: UnevenRoundedRectangle(topLeadingRadius: 16, bottomLeadingRadius: mine ? 16 : 4, bottomTrailingRadius: mine ? 4 : 16, topTrailingRadius: 16))
     }
 
     @ViewBuilder private var under: some View {
