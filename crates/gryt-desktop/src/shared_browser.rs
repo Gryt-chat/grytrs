@@ -40,8 +40,8 @@ struct Site {
 }
 
 #[derive(Clone, Default)]
-struct Tab {
-    id: u32,
+pub struct Tab {
+    pub id: u32,
     title: String,
     icon: u16,
     playing: bool,
@@ -1239,6 +1239,7 @@ enum Panel {
     Clear,
     Close,
     Menu,
+    Motion,
 }
 
 static PANEL: Mutex<Option<Panel>> = Mutex::new(None);
@@ -1278,9 +1279,7 @@ fn strip(host: u32, track: u8, site: &Site, people: &HashMap<u32, Person>, addre
             .aria_selected(on)
             .aria_label(title.clone())
             .flex()
-            .flex_1()
-            .min_w(px(44.0))
-            .max_w(px(220.0))
+            .w_full()
             .items_center()
             .gap(px(9.0))
             .h(px(38.0))
@@ -1321,11 +1320,10 @@ fn strip(host: u32, track: u8, site: &Site, people: &HashMap<u32, Person>, addre
         .flex()
         .flex_none()
         .items_end()
-        .gap(px(2.0))
         .h(px(46.0))
         .px(px(10.0))
         .overflow_hidden()
-        .children(site.tabs.iter().map(|t| tab(t, cx)).collect::<Vec<_>>())
+        .children(crate::tab_motion::row(host, &site.tabs).into_iter().map(|(t, pose)| crate::tab_motion::slot(pose, tab(&t, cx))).collect::<Vec<_>>())
         .child(round_button("browser-new-tab", icons::PLUS_BOLD, "New tab").mb(px(2.0)).ml(px(4.0)).on_click(move |_, window, cx| {
             act(host, track, (0, 0), &Action::NewTab);
             window.focus(&address, cx);
@@ -1572,6 +1570,7 @@ fn menu(host: u32, track: u8, b: &ChannelBrowser, role: &Role, cx: &mut Context<
         rows.push(line());
     }
     rows.push(item("browser-look", icons::PALETTE_FILL, "Your cursor", false).on_click(cx.listener(goes(Panel::Cursor))).into_any_element());
+    rows.push(item("browser-motion-open", icons::SPARKLE_FILL, "Animations", false).on_click(cx.listener(goes(Panel::Motion))).into_any_element());
     if role.mine || !role.private {
         rows.push(item("browser-clear-data", icons::TRASH_SIMPLE_BOLD, "Clear browsing data", false).on_click(cx.listener(goes(Panel::Clear))).into_any_element());
     }
@@ -1746,12 +1745,14 @@ fn city(tab: u32) -> (String, std::sync::Arc<gpui::Image>, Vec<gryt_core::links:
 }
 
 // Covers the empty page, laid out like the new tab page people know: the logo, the search field, and where this browser has been.
-pub fn empty_tab(host: u32, track: u8, edge: f32, cx: &mut Context<Client>) -> Option<AnyElement> {
+// What lies over the page: the new tab page, or a curtain that lifts from the page of another tab.
+pub fn over_page(host: u32, track: u8, edge: f32, cx: &mut Context<Client>) -> Option<AnyElement> {
     use crate::theme as t;
     let page = page_of(host);
     let field = FIELD.with(|f| f.borrow().clone())?;
+    let (seen, scale) = crate::tab_motion::page(host, page.at);
     if !page.is_empty_tab() {
-        return None;
+        return (seen < 1.0).then(|| div().absolute().inset_0().rounded_b(px(edge)).bg(gpui::Rgba { a: 1.0 - seen, ..t::rgb(t::NEUTRAL_2) }).into_any_element());
     }
     let visited = room(|r| r.visited.clone());
     let beside = focus(cx);
@@ -1788,8 +1789,7 @@ pub fn empty_tab(host: u32, track: u8, edge: f32, cx: &mut Context<Client>) -> O
         .gap(px(18.0 * k))
         .child(gpui::img(crate::first_run::logo()).size(px(name * 1.25)).rounded_full())
         .child(div().text_size(px(name)).line_height(gpui::relative(1.0)).font_family(t::font_body_bold()).font_weight(gpui::FontWeight::BOLD).child("Gryt"));
-    Some(
-        div()
+    let inside = div()
             .id("browser-empty-tab")
             .absolute()
             .inset_0()
@@ -1809,9 +1809,8 @@ pub fn empty_tab(host: u32, track: u8, edge: f32, cx: &mut Context<Client>) -> O
             .child(div().absolute().inset_0().opacity(0.15).children(picture))
             .child(logo)
             .child(div().id("browser-search").relative().flex().flex_none().w_full().max_w(px(640.0 * k)).on_mouse_down(gpui::MouseButton::Left, |_, _, cx| cx.stop_propagation()).child(address("", true, &field, cx)))
-            .child(div().relative().flex().flex_wrap().justify_center().children(visited.into_iter().enumerate().map(place)))
-            .into_any_element(),
-    )
+            .child(div().relative().flex().flex_wrap().justify_center().children(visited.into_iter().enumerate().map(place)));
+    Some(div().absolute().inset_0().opacity(seen).child(crate::ui::scaled(scale, inside)).into_any_element())
 }
 
 // Above the logo. A low page gives most of it up, so the places still fit.
@@ -1869,6 +1868,7 @@ pub fn bar(host: u32, track: u8, b: &ChannelBrowser, look: Look, cx: &mut Contex
         Panel::Clear => clear_panel(host, track, cx),
         Panel::Close => close_panel(look.role.private, shut_panel, cx),
         Panel::Menu => menu(host, track, b, &look.role, cx),
+        Panel::Motion => crate::tab_motion::panel(shut_panel, cx),
     });
     let full = look.fullscreen;
     // The slider is always there to be found. A narrow bar has room for the button, and the menu has the rest.
