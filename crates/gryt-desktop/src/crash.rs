@@ -37,6 +37,8 @@ pub fn watch(died: bool) {
     if let Ok(out) = std::fs::File::create(native) {
         crate::native_crash::install(out, &note);
     }
+    // One run back too, so a bad call is still there after the restart that follows it.
+    let _ = std::fs::rename(&log, log.with_file_name("previous-run.log"));
     crate::log_capture::keep(&log);
 }
 
