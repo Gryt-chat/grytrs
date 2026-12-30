@@ -1,3 +1,5 @@
+use gryt_core::lang::{Msg, msg, tr};
+use gryt_core::{trf, trn};
 use std::collections::HashMap;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
@@ -5,7 +7,6 @@ use std::time::{Duration, Instant};
 use gpui::{AnyElement, Bounds, Context, Pixels, canvas, div, point, prelude::*, px};
 use gryt_core::browser_icons::Icons;
 use gryt_core::channel_browser::{ChannelBrowser, TRACK};
-use gryt_core::lang::tr;
 use gryt_core::session::Command;
 use gryt_core::cursor_look::{self, CursorLook, SHAPES, SIZES, Shape};
 use gryt_core::shared_input::{self as si, Action, Blob, Button, Head, Inbox, Joiner, Outbox, Quality};
@@ -57,7 +58,7 @@ impl Tab {
     }
 
     fn name(&self) -> String {
-        if self.title.is_empty() { "New tab".into() } else { self.title.clone() }
+        if self.title.is_empty() { tr("New tab").into() } else { self.title.clone() }
     }
 }
 
@@ -510,7 +511,7 @@ fn toast(this: &gpui::WeakEntity<Client>, cx: &mut gpui::AsyncApp, why: String) 
 }
 
 fn hand_over(page: Page, choose: u32, files: Vec<Picked>, (base, token): (String, String)) -> Result<(), String> {
-    let to = crate::video_receive::user_of(page.host).ok_or("The shared browser has left.")?;
+    let to = crate::video_receive::user_of(page.host).ok_or(tr("The shared browser has left."))?;
     let mut sent = vec![];
     for f in files {
         let (name, bytes) = match f {
@@ -518,9 +519,9 @@ fn hand_over(page: Page, choose: u32, files: Vec<Picked>, (base, token): (String
             Picked::Path(path) => {
                 let name = path.file_name().unwrap_or_default().to_string_lossy().into_owned();
                 if std::fs::metadata(&path).is_ok_and(|m| m.len() > MAX_FILE) {
-                    return Err(format!("{name} is over 100 MB."));
+                    return Err(trf!("{name} is over 100 MB.", name));
                 }
-                let bytes = std::fs::read(&path).map_err(|_| format!("{name} couldn't be read."))?;
+                let bytes = std::fs::read(&path).map_err(|_| trf!("{name} couldn't be read.", name))?;
                 (name, bytes)
             }
         };
@@ -560,7 +561,7 @@ pub fn paste(this: gpui::WeakEntity<Client>, page: Page, site: (String, String),
     }
     let Some(text) = item.text().filter(|t| !t.is_empty()) else { return };
     if !give(page.host, page.track, Blob::Pasted, text.as_bytes()) {
-        cx.spawn(async move |cx| toast(&this, cx, "That's too much text to paste at once.".into())).detach();
+        cx.spawn(async move |cx| toast(&this, cx, tr("That's too much text to paste at once.").into())).detach();
     }
 }
 
@@ -892,8 +893,8 @@ pub fn changed(st: &mut crate::Shared, b: ChannelBrowser, commands: &Commands) {
     }
     *SERVER.lock().unwrap() = Some((b.clone(), commands.clone()));
     *ME.lock().unwrap() = st.me.clone();
-    let owner = b.owner.as_ref().and_then(|o| st.state.members.iter().find(|m| &m.id == o)).map_or("the person who opened it", |m| m.name.as_str());
-    let why = (!b.host.is_empty() && !b.may_use(&st.me)).then(|| format!("Only people {owner} lets in can use this browser."));
+    let owner = b.owner.as_ref().and_then(|o| st.state.members.iter().find(|m| &m.id == o)).map_or(tr("the person who opened it"), |m| m.name.as_str());
+    let why = (!b.host.is_empty() && !b.may_use(&st.me)).then(|| trf!("Only people {owner} lets in can use this browser.", owner));
     let mut held = NOT_YOURS.lock().unwrap();
     if held.as_ref().map(|(w, _)| w) != why.as_ref() {
         *held = why.and_then(|w| Some((w, Instant::now().checked_sub(ASKED_FOR * 2)?)));
@@ -1078,17 +1079,17 @@ pub fn dialog(view: &crate::Shared, cx: &mut Context<Client>) -> Option<AnyEleme
         .rounded(px(t::radius_popup()))
         .map(ui::dialog)
         .text_color(t::rgb(t::TEXT))
-        .child(div().text_size(px(18.0)).font_family(t::font_body_semibold()).font_weight(gpui::FontWeight::BOLD).child("Open a browser"))
+        .child(div().text_size(px(18.0)).font_family(t::font_body_semibold()).font_weight(gpui::FontWeight::BOLD).child(tr("Open a browser")))
         .child(
             div()
                 .flex()
                 .gap_3()
-                .children(view.may_in_call("open_private_browser").then(|| kind("browser-private", icons::EYE_SLASH_FILL, "Private", PRIVATE, true, cx)))
-                .children(view.may_in_call("open_public_browser").then(|| kind("browser-public", icons::USERS_THREE_FILL, "Public", PUBLIC, false, cx))),
+                .children(view.may_in_call("open_private_browser").then(|| kind("browser-private", icons::EYE_SLASH_FILL, tr("Private"), PRIVATE.map(tr), true, cx)))
+                .children(view.may_in_call("open_public_browser").then(|| kind("browser-public", icons::USERS_THREE_FILL, tr("Public"), PUBLIC.map(tr), false, cx))),
         )
         .child(
             ui::icon_button("browser-choose-close", ui::Tone::Ghost, ui::Size::XSmall)
-                .aria_label("Close")
+                .aria_label(tr("Close"))
                 .absolute()
                 .top(px(12.0))
                 .right(px(12.0))
@@ -1101,15 +1102,15 @@ pub fn dialog(view: &crate::Shared, cx: &mut Context<Client>) -> Option<AnyEleme
     Some(ui::scrim("browser-choose-backdrop").child(card).into_any_element())
 }
 
-const PRIVATE: [&str; 3] = [
-    "Your own tabs and sign-ins, saved on this server and locked with your key. Whoever runs the server can still get to them while it's open.",
-    "Only you can use it until you let someone in.",
-    "People in the channel can join and watch.",
+const PRIVATE: [Msg; 3] = [
+    msg("Your own tabs and sign-ins, saved on this server and locked with your key. Whoever runs the server can still get to them while it's open."),
+    msg("Only you can use it until you let someone in."),
+    msg("People in the channel can join and watch."),
 ];
-const PUBLIC: [&str; 3] = [
-    "Starts empty. Everyone who joins can use it.",
-    "If someone signs in to a site, everyone in the browser can use that account until it closes.",
-    "Everything in it is deleted when everyone leaves.",
+const PUBLIC: [Msg; 3] = [
+    msg("Starts empty. Everyone who joins can use it."),
+    msg("If someone signs in to a site, everyone in the browser can use that account until it closes."),
+    msg("Everything in it is deleted when everyone leaves."),
 ];
 
 pub fn watch_changed(user: &str, on: bool) {
@@ -1134,9 +1135,9 @@ pub fn call_button(view: &crate::Shared, small: bool, cx: &mut Context<Client>) 
     let open = view.in_voice.as_deref().is_some_and(|v| b.is_open_in(v));
     let inside = open && b.live && crate::browser_tile::inside(&b);
     let label = match (open, inside) {
-        (false, _) => "Open a browser",
-        (true, false) => "Join the browser",
-        (true, true) => "The browser: hide it, stop watching or change its volume",
+        (false, _) => tr("Open a browser"),
+        (true, false) => tr("Join the browser"),
+        (true, true) => tr("The browser: hide it, stop watching or change its volume"),
     };
     let menu = view.in_voice.as_deref().filter(|_| inside).and_then(|c| crate::browser_tile::menu(crate::browser_tile::From::Button, view, &b, c, true, cx));
     let shut = menu.is_none();
@@ -1169,11 +1170,11 @@ pub fn door(b: &ChannelBrowser, owner: Option<&str>, people: Vec<Person>, kept_o
     use crate::{icons, theme as t, ui};
     let who = match people.as_slice() {
         _ if kept_out => tr("You can't join browsers here.").to_string(),
-        [] if owner.is_some() => "Nobody is watching".to_string(),
-        [] => "Open to everyone here".to_string(),
-        [a] => format!("{} is here", a.name),
-        [a, b] => format!("{} and {} are here", a.name, b.name),
-        [a, rest @ ..] => format!("{} and {} others are here", a.name, rest.len()),
+        [] if owner.is_some() => tr("Nobody is watching").to_string(),
+        [] => tr("Open to everyone here").to_string(),
+        [a] => trf!("{name} is here", name = a.name),
+        [a, b] => trf!("{names} are here", names = gryt_core::lang::list(&[&a.name, &b.name])),
+        [a, rest @ ..] => trn!(rest.len(), "{name} and {count} other are here", "{name} and {count} others are here", name = a.name),
     };
     let base = div().size_full().bg(t::rgb(t::SURFACE_RAISED)).flex().flex_col().items_center().justify_center().gap_2();
     if small {
@@ -1181,20 +1182,20 @@ pub fn door(b: &ChannelBrowser, owner: Option<&str>, people: Vec<Person>, kept_o
     }
     let b = b.clone();
     base.child(icons::icon(icons::GLOBE_BOLD, 32.0, t::TEXT))
-        .child(div().text_size(px(t::TEXT_SM)).font_weight(gpui::FontWeight::BOLD).text_color(t::rgb(t::TEXT)).child(owner.map_or("Public browser".to_string(), |o| format!("{o}\u{2019}s browser"))))
+        .child(div().text_size(px(t::TEXT_SM)).font_weight(gpui::FontWeight::BOLD).text_color(t::rgb(t::TEXT)).child(owner.map_or(tr("Public browser").to_string(), |o| trf!("{name}\u{2019}s browser", name = o))))
         .when(!people.is_empty(), |d| d.child(faces(&people, 24.0, t::SURFACE_RAISED)))
-        .child(div().max_w_full().px_2().text_center().when(!kept_out, |d| d.truncate()).text_size(px(t::TEXT_XS)).text_color(t::rgb(t::MUTED)).child(if b.live { who } else { "Starting\u{2026}".into() }))
+        .child(div().max_w_full().px_2().text_center().when(!kept_out, |d| d.truncate()).text_size(px(t::TEXT_XS)).text_color(t::rgb(t::MUTED)).child(if b.live { who } else { tr("Starting\u{2026}").into() }))
         .when(can_join && !kept_out && b.live, |d| {
-            d.child(ui::button("browser-join", ui::Tone::Primary, ui::Size::Small).child("Join").on_release(cx.listener(move |_, _, _, cx| {
+            d.child(ui::button("browser-join", ui::Tone::Primary, ui::Size::Small).child(tr("Join")).on_release(cx.listener(move |_, _, _, cx| {
                 join(&b);
                 cx.notify();
             })))
         })
 }
 
-const PICTURES: [(&str, &str); 3] = [("Auto", "Sharp for reading, smooth when a video plays."), ("Sharp", "Every letter crisp. Fewer pictures a second."), ("Smooth", "Best for video and games.")];
+const PICTURES: [(Msg, Msg); 3] = [(msg("Auto"), msg("Sharp for reading, smooth when a video plays.")), (msg("Sharp"), msg("Every letter crisp. Fewer pictures a second.")), (msg("Smooth"), msg("Best for video and games."))];
 
-pub const MINIMISE: &str = "Minimise and keep listening";
+pub const MINIMISE: Msg = msg("Minimise and keep listening");
 
 // What the browser goes by in the call: the page it's on.
 pub struct Now {
@@ -1206,7 +1207,7 @@ pub struct Now {
 pub fn page_in(b: &ChannelBrowser) -> Now {
     let page = crate::video_receive::sender_of(&b.host).map(page_of).unwrap_or_default();
     let shown = page.shown().cloned();
-    Now { icon: shown.as_ref().map_or(0, |t| t.icon), title: shown.map_or("Shared browser".into(), |t| t.name()), playing: page.tabs.iter().any(|t| t.playing) }
+    Now { icon: shown.as_ref().map_or(0, |t| t.icon), title: shown.map_or(tr("Shared browser").into(), |t| t.name()), playing: page.tabs.iter().any(|t| t.playing) }
 }
 
 pub fn site_icon(key: u16, side: f32) -> AnyElement {
@@ -1277,7 +1278,7 @@ fn speaker(host: u32, track: u8, tab: &Tab, on: bool) -> AnyElement {
     if tab.muted.is_none() {
         return icon.into_any_element();
     }
-    let label = if muted { "Unmute this tab" } else { "Mute this tab" };
+    let label = if muted { tr("Unmute this tab") } else { tr("Mute this tab") };
     div()
         .id(("browser-tab-sound", u64::from(id)))
         .role(gpui::Role::Button)
@@ -1343,12 +1344,12 @@ fn strip(host: u32, track: u8, site: &Site, people: &HashMap<u32, Person>, addre
             .child(site_icon(tab.icon, 16.0))
             .child(div().flex_1().min_w(px(0.0)).truncate().child(title))
             .children((tab.playing || tab.muted == Some(true)).then(|| speaker(host, track, tab, on)))
-            .children(by.map(|p| div().id(("browser-tab-by", u64::from(id))).flex_none().tooltip(crate::ui::tip(format!("{} opened this", p.name))).child(crate::ui::avatar_for(&p.name, p.worn.as_deref(), p.picture.clone(), 18.0))))
+            .children(by.map(|p| div().id(("browser-tab-by", u64::from(id))).flex_none().tooltip(crate::ui::tip(trf!("{name} opened this", name = p.name))).child(crate::ui::avatar_for(&p.name, p.worn.as_deref(), p.picture.clone(), 18.0))))
             .child(
                 div()
                     .id(("browser-tab-close", u64::from(id)))
                     .role(gpui::Role::Button)
-                    .aria_label("Close tab")
+                    .aria_label(tr("Close tab"))
                     .flex()
                     .flex_none()
                     .items_center()
@@ -1379,7 +1380,7 @@ fn strip(host: u32, track: u8, site: &Site, people: &HashMap<u32, Person>, addre
             };
             crate::tab_motion::slot(pose, drawn)
         }).collect::<Vec<_>>())
-        .child(round_button("browser-new-tab", icons::PLUS_BOLD, "New tab").mb(px(2.0)).ml(px(4.0)).on_click(move |_, window, cx| {
+        .child(round_button("browser-new-tab", icons::PLUS_BOLD, tr("New tab")).mb(px(2.0)).ml(px(4.0)).on_click(move |_, window, cx| {
             act(host, track, (0, 0), &Action::NewTab);
             window.focus(&address, cx);
         }));
@@ -1430,18 +1431,18 @@ fn cursor_panel(me: &Person, cx: &mut Context<Client>) -> AnyElement {
                 cx.notify();
             }
         }))
-        .child(ui::popover_title("Your cursor"))
+        .child(ui::popover_title(tr("Your cursor")))
         .child(preview)
-        .child(label("Color"))
+        .child(label(tr("Color")))
         .child(crate::channel_look::swatches(COLOR_KEY, look.color.map(cursor_look::hex).as_deref(), true, |_, hex| set_color(hex), cx))
-        .child(label("Shape"))
+        .child(label(tr("Shape")))
         .child(div().flex().gap_1().children(SHAPES.iter().enumerate().map(|(i, (shape, name))| {
             choice(("browser-cursor-shape", i as u64), name, look.shape == *shape, shape_art(*shape, 24.0, color).into_any_element()).on_click(cx.listener(move |_, _, _, cx| {
                 set_look(|l| l.shape = SHAPES[i].0);
                 cx.notify();
             }))
         })))
-        .child(label("Size"))
+        .child(label(tr("Size")))
         .child(div().flex().gap_1().children(SIZES.iter().enumerate().map(|(i, name)| {
             choice(("browser-cursor-size", i as u64), name, usize::from(look.size) == i, div().child(*name).into_any_element()).on_click(cx.listener(move |_, _, _, cx| {
                 set_look(|l| l.size = i as u8);
@@ -1449,7 +1450,7 @@ fn cursor_panel(me: &Person, cx: &mut Context<Client>) -> AnyElement {
             }))
         })))
         .child(
-            div().mt_4().flex().items_center().justify_between().text_size(px(t::TEXT_SM)).child("Show your name").child(ui::switch("browser-cursor-name", look.named).cursor_pointer().on_click(cx.listener(|_, _, _, cx| {
+            div().mt_4().flex().items_center().justify_between().text_size(px(t::TEXT_SM)).child(tr("Show your name")).child(ui::switch("browser-cursor-name", look.named).cursor_pointer().on_click(cx.listener(|_, _, _, cx| {
                 set_look(|l| l.named = !l.named);
                 cx.notify();
             }))),
@@ -1472,16 +1473,16 @@ pub fn close_panel(private: bool, shut: fn(), cx: &mut Context<Client>) -> AnyEl
         .w(px(300.0))
         .occlude()
         .on_mouse_down_out(cx.listener(move |this, _, _, cx| close(this, cx)))
-        .child(ui::popover_title("Close the browser"))
-        .child(ui::popover_description(if private { "Your tabs and sign-ins are saved for next time." } else { "Closes it for everyone in the channel and deletes everything in it." }))
+        .child(ui::popover_title(tr("Close the browser")))
+        .child(ui::popover_description(if private { tr("Your tabs and sign-ins are saved for next time.") } else { tr("Closes it for everyone in the channel and deletes everything in it.") }))
         .child(
             div()
                 .mt_4()
                 .flex()
                 .justify_end()
                 .gap_2()
-                .child(ui::button("browser-close-no", ui::Tone::Ghost, ui::Size::Small).child("Cancel").on_release(cx.listener(move |this, _, _, cx| close(this, cx))))
-                .child(ui::button("browser-close-yes", ui::Tone::Danger, ui::Size::Small).child("Close").on_release(cx.listener(move |this, _, _, cx| {
+                .child(ui::button("browser-close-no", ui::Tone::Ghost, ui::Size::Small).child(tr("Cancel")).on_release(cx.listener(move |this, _, _, cx| close(this, cx))))
+                .child(ui::button("browser-close-yes", ui::Tone::Danger, ui::Size::Small).child(tr("Close")).on_release(cx.listener(move |this, _, _, cx| {
                     let _ = this.call_server().1.send(Command::CloseBrowser);
                     close(this, cx);
                 }))),
@@ -1499,16 +1500,16 @@ fn clear_panel(host: u32, track: u8, cx: &mut Context<Client>) -> AnyElement {
         .w(px(300.0))
         .occlude()
         .on_mouse_down_out(cx.listener(move |this, _, _, cx| close(this, cx)))
-        .child(ui::popover_title("Clear browsing data"))
-        .child(ui::popover_description("Cookies, cache and site data. Signs the browser out of every site."))
+        .child(ui::popover_title(tr("Clear browsing data")))
+        .child(ui::popover_description(tr("Cookies, cache and site data. Signs the browser out of every site.")))
         .child(
             div()
                 .mt_4()
                 .flex()
                 .justify_end()
                 .gap_2()
-                .child(ui::button("browser-clear-no", ui::Tone::Ghost, ui::Size::Small).child("Cancel").on_release(cx.listener(move |this, _, _, cx| close(this, cx))))
-                .child(ui::button("browser-clear-yes", ui::Tone::Danger, ui::Size::Small).child("Clear").on_release(cx.listener(move |this, _, _, cx| {
+                .child(ui::button("browser-clear-no", ui::Tone::Ghost, ui::Size::Small).child(tr("Cancel")).on_release(cx.listener(move |this, _, _, cx| close(this, cx))))
+                .child(ui::button("browser-clear-yes", ui::Tone::Danger, ui::Size::Small).child(tr("Clear")).on_release(cx.listener(move |this, _, _, cx| {
                     act(host, track, (0, 0), &Action::ClearData);
                     close(this, cx);
                 }))),
@@ -1576,7 +1577,7 @@ fn menu(host: u32, track: u8, b: &ChannelBrowser, role: &Role, cx: &mut Context<
     let mut rows = vec![];
     // An older server doesn't say what it is, and can't change it.
     if let Some(now) = page_of(host).quality.filter(|_| role.may_close) {
-        rows.push(title("Picture"));
+        rows.push(title(tr("Picture")));
         rows.push(
             div()
                 .flex()
@@ -1591,7 +1592,7 @@ fn menu(host: u32, track: u8, b: &ChannelBrowser, role: &Role, cx: &mut Context<
                     div()
                         .id(("browser-quality", i as u64))
                         .role(gpui::Role::RadioButton)
-                        .aria_label(*label)
+                        .aria_label(tr(*label))
                         .flex()
                         .flex_1()
                         .h(px(34.0))
@@ -1602,7 +1603,7 @@ fn menu(host: u32, track: u8, b: &ChannelBrowser, role: &Role, cx: &mut Context<
                         .font_family(t::font_body_semibold())
                         .font_weight(gpui::FontWeight::SEMIBOLD)
                         .map(|d| if on { d.bg(t::rgb(t::NEUTRAL_6)) } else { d.text_color(t::rgb(t::MUTED)).hover(|s| s.bg(t::rgb(t::NEUTRAL_4))) })
-                        .child(*label)
+                        .child(tr(*label))
                         .on_click(cx.listener(move |_, _, _, cx| {
                             act(host, track, (0, 0), &Action::Quality(q));
                             room(|r| r.pages.get_mut(&host).map(|p| p.quality = Some(q)));
@@ -1611,11 +1612,11 @@ fn menu(host: u32, track: u8, b: &ChannelBrowser, role: &Role, cx: &mut Context<
                 }))
                 .into_any_element(),
         );
-        rows.push(div().px(px(10.0)).pt(px(7.0)).text_size(px(13.0)).text_color(t::rgb(t::MUTED)).child(PICTURES[now as usize].1).into_any_element());
+        rows.push(div().px(px(10.0)).pt(px(7.0)).text_size(px(13.0)).text_color(t::rgb(t::MUTED)).child(tr(PICTURES[now as usize].1)).into_any_element());
         rows.push(line());
     }
     if let Some(v) = crate::browser_tile::volume("browser-menu", b, cx) {
-        rows.push(title("Sound"));
+        rows.push(title(tr("Sound")));
         rows.push(div().flex().items_center().gap_2().pr(px(14.0)).children(crate::browser_tile::mute_button("browser-menu-mute", b, cx)).child(v).into_any_element());
         rows.push(line());
     }
@@ -1624,25 +1625,25 @@ fn menu(host: u32, track: u8, b: &ChannelBrowser, role: &Role, cx: &mut Context<
         rows.extend(let_in(role, cx));
         rows.push(line());
     }
-    rows.push(item("browser-look", icons::PALETTE_FILL, "Your cursor", false).on_click(cx.listener(goes(Panel::Cursor))).into_any_element());
-    rows.push(item("browser-motion-open", icons::SPARKLE_FILL, "Animations", false).on_click(cx.listener(goes(Panel::Motion))).into_any_element());
+    rows.push(item("browser-look", icons::PALETTE_FILL, tr("Your cursor"), false).on_click(cx.listener(goes(Panel::Cursor))).into_any_element());
+    rows.push(item("browser-motion-open", icons::SPARKLE_FILL, tr("Animations"), false).on_click(cx.listener(goes(Panel::Motion))).into_any_element());
     if role.mine || !role.private {
-        rows.push(item("browser-clear-data", icons::TRASH_SIMPLE_BOLD, "Clear browsing data", false).on_click(cx.listener(goes(Panel::Clear))).into_any_element());
+        rows.push(item("browser-clear-data", icons::TRASH_SIMPLE_BOLD, tr("Clear browsing data"), false).on_click(cx.listener(goes(Panel::Clear))).into_any_element());
     }
-    rows.push(item("browser-popout", icons::ARROW_SQUARE_OUT_FILL, "Pop out", false).on_click(cx.listener(move |_, _, _, cx| {
+    rows.push(item("browser-popout", icons::ARROW_SQUARE_OUT_FILL, tr("Pop out"), false).on_click(cx.listener(move |_, _, _, cx| {
         shut();
         crate::voice_view::pop_out_browser(cx);
     })).into_any_element());
     rows.push(line());
     let left = b.clone();
-    rows.push(item("browser-leave", icons::DOOR_OPEN_BOLD, crate::browser_tile::STOP, false).on_click(cx.listener(move |this, _, _, cx| {
+    rows.push(item("browser-leave", icons::DOOR_OPEN_BOLD, tr(crate::browser_tile::STOP), false).on_click(cx.listener(move |this, _, _, cx| {
         shut();
         crate::browser_tile::minimise(&mut this.shared.lock().expect("ui state"));
         leave(&left);
         cx.notify();
     })).into_any_element());
     if role.may_close_all() {
-        rows.push(item("browser-close-all", icons::X_BOLD, "Close it for everyone", true).on_click(cx.listener(goes(Panel::Close))).into_any_element());
+        rows.push(item("browser-close-all", icons::X_BOLD, tr("Close it for everyone"), true).on_click(cx.listener(goes(Panel::Close))).into_any_element());
     }
     ui::popover("browser-menu")
         .w(px(300.0))
@@ -1760,7 +1761,7 @@ fn address_stand_in(field: &gpui::Entity<crate::composer::Composer>, cx: &mut Co
         .bg(t::rgb(t::NEUTRAL_1))
         .cursor(gpui::CursorStyle::IBeam)
         .child(icons::icon(icons::MAGNIFYING_GLASS_BOLD, 14.0, t::MUTED))
-        .child(div().min_w(px(0.0)).truncate().text_size(px(16.0)).text_color(t::rgb(t::MUTED)).child(SEARCH))
+        .child(div().min_w(px(0.0)).truncate().text_size(px(16.0)).text_color(t::rgb(t::MUTED)).child(tr(SEARCH)))
         .on_mouse_down(gpui::MouseButton::Left, move |_, window, cx| {
             cx.stop_propagation();
             window.prevent_default();
@@ -1769,7 +1770,7 @@ fn address_stand_in(field: &gpui::Entity<crate::composer::Composer>, cx: &mut Co
         .into_any_element()
 }
 
-pub const SEARCH: &str = "Search Google or type an address";
+pub const SEARCH: Msg = msg("Search Google or type an address");
 
 // The pictures from Gryt City, each with its own colours, three across and two down, to show while it loads.
 const CITY: [(&[u8], [u32; 6]); 10] = [
@@ -1875,7 +1876,7 @@ fn new_tab_top(height: f32) -> f32 {
 // Everyone in the browser. Whoever only listens is faded.
 fn watchers(here: &[Person], listening: &[Person]) -> gpui::Stateful<gpui::Div> {
     let names = |all: &[Person], what: &str| (!all.is_empty()).then(|| format!("{what}: {}", all.iter().map(|p| p.name.as_str()).collect::<Vec<_>>().join(", ")));
-    let tip = [names(here, "Watching"), names(listening, "Listening")].into_iter().flatten().collect::<Vec<_>>().join(". ");
+    let tip = [names(here, tr("Watching")), names(listening, tr("Listening"))].into_iter().flatten().collect::<Vec<_>>().join(". ");
     div().id("browser-watchers").flex().flex_none().items_center().gap(px(2.0)).px(px(6.0)).tooltip(crate::ui::tip(tip)).child(faces(here, 24.0, crate::theme::NEUTRAL_4)).child(faces(listening, 24.0, crate::theme::NEUTRAL_4).opacity(0.45))
 }
 
@@ -1939,27 +1940,27 @@ pub fn bar(host: u32, track: u8, b: &ChannelBrowser, look: Look, cx: &mut Contex
         .px(px(10.0))
         .py(px(8.0))
         .bg(t::rgb(t::NEUTRAL_4))
-        .child(button("browser-back", icons::CARET_LEFT_BOLD, "Back", Action::Back))
-        .child(button("browser-forward", icons::CARET_RIGHT_BOLD, "Forward", Action::Forward))
-        .child(button("browser-reload", icons::ARROWS_CLOCKWISE_BOLD, "Reload", Action::Reload))
+        .child(button("browser-back", icons::CARET_LEFT_BOLD, tr("Back"), Action::Back))
+        .child(button("browser-forward", icons::CARET_RIGHT_BOLD, tr("Forward"), Action::Forward))
+        .child(button("browser-reload", icons::ARROWS_CLOCKWISE_BOLD, tr("Reload"), Action::Reload))
         .child(div().flex().flex_1().min_w(px(0.0)).mx(px(6.0)).child(if page.is_empty_tab() { address_stand_in(field, cx) } else { address(&page.url, false, field, cx) }))
         .children(sound)
         .child(watchers(&look.here, &look.listening))
-        .child(round_button("browser-menu-open", icons::DOTS_THREE_BOLD, "More").when(shown.is_some(), |d| d.bg(t::rgb(t::NEUTRAL_6))).on_click(cx.listener(move |_, _, _, cx| {
+        .child(round_button("browser-menu-open", icons::DOTS_THREE_BOLD, tr("More")).when(shown.is_some(), |d| d.bg(t::rgb(t::NEUTRAL_6))).on_click(cx.listener(move |_, _, _, cx| {
             *PANEL.lock().unwrap() = shown.is_none().then_some(Panel::Menu);
             cx.notify();
         })))
         .child(div().flex_none().w(px(1.0)).h(px(22.0)).mx(px(6.0)).bg(t::rgb(t::NEUTRAL_7)))
-        .child(round_button("browser-minimise", icons::MINUS_BOLD, MINIMISE).on_click(cx.listener(|this, _, window, cx| {
+        .child(round_button("browser-minimise", icons::MINUS_BOLD, tr(MINIMISE)).on_click(cx.listener(|this, _, window, cx| {
             this.set_voice_fullscreen(false, window, cx);
             crate::browser_tile::minimise(&mut this.shared.lock().expect("ui state"));
             cx.notify();
         })))
-        .child(round_button("browser-fullscreen", if full { icons::CORNERS_IN_FILL } else { icons::CORNERS_OUT_FILL }, if full { "Exit fullscreen" } else { "Fullscreen" }).on_click(cx.listener(move |this, _, window, cx| {
+        .child(round_button("browser-fullscreen", if full { icons::CORNERS_IN_FILL } else { icons::CORNERS_OUT_FILL }, if full { tr("Exit fullscreen") } else { tr("Fullscreen") }).on_click(cx.listener(move |this, _, window, cx| {
             this.set_voice_fullscreen(!full, window, cx);
             cx.notify();
         })))
-        .child(round_button("browser-exit", icons::X_BOLD, "Exit the browser").on_click(cx.listener(|this, _, window, cx| exit(this, window, cx))));
+        .child(round_button("browser-exit", icons::X_BOLD, tr("Exit the browser")).on_click(cx.listener(|this, _, window, cx| exit(this, window, cx))));
     let handle = field.read(cx).focus_handle.clone();
     let tabs = strip(host, track, &page, &look.people, handle, cx);
     let bar = div().flex().flex_col().flex_none().child(tabs).child(tools).into_any_element();
