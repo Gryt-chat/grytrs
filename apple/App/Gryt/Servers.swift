@@ -1087,7 +1087,8 @@ final class Shell {
     }
     var appearance: String { didSet { UserDefaults.standard.set(appearance, forKey: "gryt.appearance") } }
     var language: String { didSet { UserDefaults.standard.set(language, forKey: "gryt.language"); speak() } }
-    private(set) var languageGetting: String?
+    private(set) var languageOffers: [LanguageOffer] = []
+    var addingLanguage = false
     private(set) var languageCame = 0
     let micCheck = MicCheck()
     var messageLayout: String { didSet { UserDefaults.standard.set(messageLayout, forKey: "gryt.messageLayout") } }
@@ -1300,7 +1301,7 @@ final class Shell {
         startYou()
     }
 
-    private func speak() {
+    func speak() {
         AppGroup.defaults?.set(language, forKey: "gryt.language")
         #if DEBUG
         let changed = Lang.set(language, unfinished: true)
@@ -1308,7 +1309,14 @@ final class Shell {
         let changed = Lang.set(language)
         #endif
         if changed { languageCame += 1 }
-        languageGetting = Lang.getting
+        languageOffers = Lang.offers
+    }
+
+    // The one in use goes back to English, even when the phone's own language would pick it again.
+    func removeLanguage(_ code: String) {
+        if language == code || Lang.code == code { language = "en" }
+        Lang.remove(code)
+        speak()
     }
 
     private func startYou() {
@@ -1330,6 +1338,7 @@ final class Shell {
     private func applyYou(_ event: Event) {
         switch event {
         case .language: speak()
+        case let .languages(offers): languageOffers = offers
         case let .profile(name): named(name)
         case let .reportForm(form): reportForm = form
         case let .reportSent(error): reportResult = ReportResult(error: error)

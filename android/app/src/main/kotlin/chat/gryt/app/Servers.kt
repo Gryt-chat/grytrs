@@ -29,6 +29,8 @@ import androidx.compose.runtime.setValue
 import chat.gryt.core.DeviceStorage
 import chat.gryt.core.GrytSession
 import chat.gryt.core.Lang
+import chat.gryt.core.LanguageOffer
+import chat.gryt.core.languageOffers
 import chat.gryt.core.trf
 import com.google.firebase.messaging.FirebaseMessaging
 import kotlinx.coroutines.CoroutineScope
@@ -1236,8 +1238,9 @@ class Shell(private val context: Context, intent: Intent, internal val scope: Co
     private val storage = DeviceStorage(context)
     val sealedDir: String = java.io.File(context.cacheDir, "sealed").path
     private val debuggable = context.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0
-    var languageGetting by mutableStateOf<String?>(null)
+    var languageOffers by mutableStateOf(emptyList<LanguageOffer>())
         private set
+    var addingLanguage by mutableStateOf(false)
     var languageCame by mutableIntStateOf(0)
         private set
     init { speak(prefs.getString("gryt.language", null) ?: "system") }
@@ -1392,7 +1395,14 @@ class Shell(private val context: Context, intent: Intent, internal val scope: Co
     // Android puts its own default locale back when the phone's settings change, so every start of the screen says it again.
     fun speak(code: String = language) {
         if (setLanguage(context, code)) languageCame++
-        languageGetting = Lang.getting
+        languageOffers = Lang.offers
+    }
+
+    // The one in use goes back to English, even when the phone's own language would pick it again.
+    fun removeLanguage(code: String) {
+        if (language == code || Lang.code == code) pickLanguage("en")
+        Lang.remove(code, themesDir(context))
+        speak()
     }
 
     fun pickAppearance(value: String) {
@@ -1819,6 +1829,7 @@ class Shell(private val context: Context, intent: Intent, internal val scope: Co
     private fun applyYou(e: JSONObject) {
         when (e.optString("type")) {
             "language" -> speak()
+            "languages" -> languageOffers = languageOffers(e.getJSONArray("offers"))
             "event_overflow" -> {
                 show(tr("Refreshing account settings"), tr("Check pending changes."))
                 you.close()
