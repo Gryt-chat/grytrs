@@ -15492,9 +15492,9 @@ fn main() {
                 let card_bio = card_field(cx, gryt_core::card_editor::BIO_PLACEHOLDER.english(), gryt_core::card_style::BIO_MAX);
                 card_bio.update(cx, |f, _| f.min_rows = 2);
                 let card_status = card_field(cx, gryt_core::card_editor::STATUS.2.english(), gryt_core::card_style::STATUS_LINE_MAX);
-                let card_c1 = card_field(cx, msg("#7c5cff").english(), 7);
-                let card_c2 = card_field(cx, msg("#ff7a59").english(), 7);
-                let card_ink = card_field(cx, msg("#ffffff").english(), 7);
+                let card_c1 = card_field(cx, "#7c5cff", 7);
+                let card_c2 = card_field(cx, "#ff7a59", 7);
+                let card_ink = card_field(cx, "#ffffff", 7);
                 let card_icon_search = card_field(cx, gryt_core::card_icons::PLACEHOLDER.english(), 64);
                 let theme_import_input = card_field(cx, theme_import::PLACEHOLDER, 64 * 1024);
                 theme_import_input.update(cx, |f, _| f.min_rows = 2);

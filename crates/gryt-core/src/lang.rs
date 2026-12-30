@@ -163,13 +163,15 @@ fn next_gap(text: &str) -> Option<(&str, &str, &str)> {
     }
 }
 
+// A language with a 24-hour clock writes {hour24} where the English has {hour} and {ampm}.
 fn gaps(text: &str) -> Vec<&str> {
     let mut out = Vec::new();
     let mut rest = text;
     while let Some((_, name, after)) = next_gap(rest) {
-        out.push(name);
+        out.push(if matches!(name, "hh" | "hour24") { "hour" } else { name });
         rest = after;
     }
+    out.retain(|g| *g != "ampm");
     out.sort_unstable();
     out.dedup();
     out
@@ -489,6 +491,7 @@ mod tests {
         assert!(fits("Hi\nyou", None, &["Hei\ndu"]));
         assert!(fits("{name} has {count} file", Some("{name} has {count} files"), &["{name} har én fil", "{name} har {count} filer"]));
         assert!(!fits("{count} file", Some("{count} files"), &["{count} fil"]));
+        assert!(fits("{hour}:{minute} {ampm}", None, &["{hour24}:{minute}"]) && !fits("{hour}:{minute} {ampm}", None, &["{minute} {ampm}"]));
     }
 
     #[test]

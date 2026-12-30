@@ -20,7 +20,7 @@ use crate::settings_form::{choose, colour, range, section, segment, typed};
 const NOT_IN: Msg = msg("Join a server first. Your card lives on the servers you\u{2019}re on.");
 const GONE: Msg = msg("Open the page again to change that.");
 const MARKS: [&str; 5] = ["\u{1f989}", "\u{2728}", "\u{2764}\u{fe0f}", "\u{1f3ae}", "\u{1f3b5}"];
-const BOWTIE: Msg = msg("M104 96 44 66a14 14 0 0 0-20 12v100a14 14 0 0 0 20 12l60-30ZM152 96 212 66a14 14 0 0 1 20 12v100a14 14 0 0 1-20 12l-60-30ZM116 96h24a16 16 0 0 1 16 16v32a16 16 0 0 1-16 16h-24a16 16 0 0 1-16-16v-32a16 16 0 0 1 16-16Z");
+const BOWTIE: &str = "M104 96 44 66a14 14 0 0 0-20 12v100a14 14 0 0 0 20 12l60-30ZM152 96 212 66a14 14 0 0 1 20 12v100a14 14 0 0 1-20 12l-60-30ZM116 96h24a16 16 0 0 1 16 16v32a16 16 0 0 1-16 16h-24a16 16 0 0 1-16-16v-32a16 16 0 0 1 16-16Z";
 
 // The app draws the card again when this moves on.
 static TURN: AtomicU32 = AtomicU32::new(0);
@@ -279,7 +279,7 @@ fn owl_page(d: &OwlDraft, m: &MemberRow) -> Value {
         "expression" => card_icons::path("eyes"),
         "eyewear" => card_icons::path("eyeglasses"),
         "head" => card_icons::path("baseball-cap"),
-        "neck" => Some(tr(BOWTIE).to_string()),
+        "neck" => Some(BOWTIE.to_string()),
         "body" => card_icons::path("hoodie"),
         _ => card_icons::path("palette"),
     };

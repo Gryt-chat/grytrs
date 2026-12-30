@@ -1,4 +1,3 @@
-use gryt_core::lang::tr;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -25,8 +24,8 @@ fn track(source: &str, title: &str, artist: &str, album: &str) -> Option<NowPlay
         return None;
     }
     let player = match id.as_str() {
-        "spotify" => "Spotify", "music" => tr("Apple Music"), "chrome" => tr("Chrome"), "firefox" => tr("Firefox"),
-        "msedge" => tr("Edge"), "vlc" => "VLC", "tidal" => "TIDAL", "deezer" => tr("Deezer"),
+        "spotify" => "Spotify", "music" => "Apple Music", "chrome" => "Chrome", "firefox" => "Firefox",
+        "msedge" => "Edge", "vlc" => "VLC", "tidal" => "TIDAL", "deezer" => "Deezer",
         _ => &id,
     };
     Some(NowPlaying {

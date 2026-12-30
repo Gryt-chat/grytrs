@@ -1,10 +1,10 @@
-use crate::lang::{Msg, msg, tr};
+use crate::lang::{Msg, msg, msgc, tr};
 pub static LABELS: &[(&str, Msg, Msg)] = &[
     ("read_messages", msg("Read messages"), msg("See channel history, and messages as they arrive.")),
     ("send_messages", msg("Send messages"), msg("Post in text channels.")),
     ("edit_own_messages", msg("Edit own messages"), msg("Revise something they posted.")),
     ("delete_own_messages", msg("Delete own messages"), msg("Take back something they posted.")),
-    ("attach_files", msg("Attach files"), msg("Upload images and files with a message.")),
+    ("attach_files", msgc("permission", "Attach files"), msg("Upload images and files with a message.")),
     ("add_reactions", msg("Add reactions"), msg("React to somebody else's message.")),
     ("use_external_emojis", msg("Use emojis from other servers"), msg("Pick emojis from other Gryt servers they're on. Only while the server allows them at all.")),
     ("send_direct_messages", msg("Send direct messages"), msg("Open a conversation with another member, and post in one. Reading one they are already in is not gated on this.")),
@@ -33,7 +33,7 @@ pub static LABELS: &[(&str, Msg, Msg)] = &[
     ("view_bans", msg("See the ban list"), msg("Read who is banned without being able to add to it.")),
     ("mute_members", msg("Mute members"), msg("Server mute, and time somebody out.")),
     ("deafen_members", msg("Deafen members"), msg("Decide what somebody may hear in voice.")),
-    ("disconnect_members", msg("Disconnect from voice"), msg("Pull somebody out of a voice channel.")),
+    ("disconnect_members", msgc("permission", "Disconnect from voice"), msg("Pull somebody out of a voice channel.")),
     ("view_reports", msg("See reports"), msg("Read the reported-messages queue.")),
     ("manage_reports", msg("Handle reports"), msg("Act on what is in it.")),
     ("manage_join_requests", msg("Handle join requests"), msg("Let people in on a request-only server.")),
@@ -47,7 +47,7 @@ pub static LABELS: &[(&str, Msg, Msg)] = &[
     ("view_diagnostics", msg("See diagnostics"), msg("Who's in voice, their latency, and the voice server's numbers. What an AI helping debug this server reads.")),
     ("manage_roles", msg("Manage roles"), msg("Edit roles and hand them out. The keys to the building.")),
     ("manage_bots", msg("Manage bots"), msg("Answer bots at the door and decide what they may do.")),
-    ("manage_server", msg("Manage server"), msg("Name, description, icon, limits, join policy.")),
+    ("manage_server", msgc("permission", "Manage server"), msg("Name, description, icon, limits, join policy.")),
     ("replace_identity", msg("Replace an identity"), msg("Hand an existing membership to a different account. The most dangerous thing here.")),
 ];
 

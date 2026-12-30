@@ -7916,9 +7916,8 @@ msgstr ""
 msgid "Channel"
 msgstr ""
 
-#. Everywhere, Desktop
+#. Everywhere
 #: crates/gryt-core/src/bug_report.rs
-#: crates/gryt-desktop/src/now_playing.rs
 msgid "Chrome"
 msgstr ""
 
@@ -9341,6 +9340,24 @@ msgstr ""
 #. Everywhere
 #: crates/gryt-core/src/cursor_look.rs
 msgid "Kite"
+msgstr ""
+
+#. Everywhere
+#: crates/gryt-core/src/cursor_look.rs
+#: crates/gryt-core/src/theme/editor.rs
+msgid "Large"
+msgstr ""
+
+#. Everywhere
+#: crates/gryt-core/src/cursor_look.rs
+#: crates/gryt-core/src/theme/editor.rs
+msgid "Medium"
+msgstr ""
+
+#. Everywhere
+#: crates/gryt-core/src/cursor_look.rs
+#: crates/gryt-core/src/theme/editor.rs
+msgid "Small"
 msgstr ""
 
 #. Everywhere
@@ -14842,9 +14859,9 @@ msgstr ""
 msgid "Answer bots at the door and decide what they may do."
 msgstr ""
 
-#. Everywhere, Desktop
+#. Everywhere
 #: crates/gryt-core/src/permission_labels.rs
-#: crates/gryt-desktop/src/plus_menu.rs
+msgctxt "permission"
 msgid "Attach files"
 msgstr ""
 
@@ -14910,7 +14927,7 @@ msgstr ""
 
 #. Everywhere
 #: crates/gryt-core/src/permission_labels.rs
-#: crates/gryt-core/src/server_confirm.rs
+msgctxt "permission"
 msgid "Disconnect from voice"
 msgstr ""
 
@@ -15009,10 +15026,9 @@ msgstr ""
 msgid "Manage roles"
 msgstr ""
 
-#. Everywhere, Desktop
+#. Everywhere
 #: crates/gryt-core/src/permission_labels.rs
-#: crates/gryt-desktop/src/rail_menu.rs
-#: crates/gryt-desktop/src/server_menu.rs
+msgctxt "permission"
 msgid "Manage server"
 msgstr ""
 
@@ -16997,6 +17013,11 @@ msgstr ""
 
 #. Everywhere
 #: crates/gryt-core/src/server_confirm.rs
+msgid "Disconnect from voice"
+msgstr ""
+
+#. Everywhere
+#: crates/gryt-core/src/server_confirm.rs
 msgid "Follow the folder's permissions?"
 msgstr ""
 
@@ -17667,16 +17688,6 @@ msgstr ""
 #. Everywhere
 #: crates/gryt-core/src/server_pins.rs
 msgid "Blocked: this server proved its identity before and no longer does. If you rebuilt it on purpose, remove it from the blocked list in settings."
-msgstr ""
-
-#. Everywhere
-#: crates/gryt-core/src/server_pins.rs
-msgid "Error: Not an EC public JWK"
-msgstr ""
-
-#. Everywhere
-#: crates/gryt-core/src/server_pins.rs
-msgid "Error: Not base64url"
 msgstr ""
 
 #. Everywhere
@@ -19707,11 +19718,6 @@ msgstr ""
 
 #. Everywhere
 #: crates/gryt-core/src/theme/editor.rs
-msgid "Large"
-msgstr ""
-
-#. Everywhere
-#: crates/gryt-core/src/theme/editor.rs
 msgid "Light has its own hues"
 msgstr ""
 
@@ -19728,11 +19734,6 @@ msgstr ""
 #. Everywhere
 #: crates/gryt-core/src/theme/editor.rs
 msgid "Load one back"
-msgstr ""
-
-#. Everywhere
-#: crates/gryt-core/src/theme/editor.rs
-msgid "Medium"
 msgstr ""
 
 #. Everywhere
@@ -19820,11 +19821,6 @@ msgstr ""
 #. Everywhere
 #: crates/gryt-core/src/theme/editor.rs
 msgid "Secondary, light"
-msgstr ""
-
-#. Everywhere
-#: crates/gryt-core/src/theme/editor.rs
-msgid "Small"
 msgstr ""
 
 #. Everywhere
@@ -23794,11 +23790,6 @@ msgstr ""
 
 #. Desktop
 #: crates/gryt-desktop/src/identity_prompts.rs
-msgid "\"My phone isn't here\" and type them in, or scan the QR code from Your devices on a device that has your key."
-msgstr ""
-
-#. Desktop
-#: crates/gryt-desktop/src/identity_prompts.rs
 msgid "Couldn't save your recovery key: {why}"
 msgstr ""
 
@@ -23839,7 +23830,7 @@ msgstr ""
 
 #. Desktop
 #: crates/gryt-desktop/src/identity_prompts.rs
-msgid "These 24 words are your encryption key. On a new device, sign in to Gryt and choose"
+msgid "These 24 words are your encryption key. On a new device, sign in to Gryt and choose\n\"My phone isn't here\" and type them in, or scan the QR code from Your devices on a device that has your key."
 msgstr ""
 
 #. Desktop
@@ -23996,21 +23987,6 @@ msgstr ""
 #. Desktop
 #: crates/gryt-desktop/src/list_menu.rs
 msgid "Add spacer"
-msgstr ""
-
-#. Desktop
-#: crates/gryt-desktop/src/main.rs
-msgid "#7c5cff"
-msgstr ""
-
-#. Desktop
-#: crates/gryt-desktop/src/main.rs
-msgid "#ff7a59"
-msgstr ""
-
-#. Desktop
-#: crates/gryt-desktop/src/main.rs
-msgid "#ffffff"
 msgstr ""
 
 #. Desktop
@@ -24712,26 +24688,6 @@ msgid "Play a sound while somebody is calling you"
 msgstr ""
 
 #. Desktop
-#: crates/gryt-desktop/src/now_playing.rs
-msgid "Apple Music"
-msgstr ""
-
-#. Desktop
-#: crates/gryt-desktop/src/now_playing.rs
-msgid "Deezer"
-msgstr ""
-
-#. Desktop
-#: crates/gryt-desktop/src/now_playing.rs
-msgid "Edge"
-msgstr ""
-
-#. Desktop
-#: crates/gryt-desktop/src/now_playing.rs
-msgid "Firefox"
-msgstr ""
-
-#. Desktop
 #: crates/gryt-desktop/src/owl_designer.rs
 msgid "Couldn't draw your owl. Try again."
 msgstr ""
@@ -24833,6 +24789,11 @@ msgid "YOUR CARD"
 msgstr ""
 
 #. Desktop
+#: crates/gryt-desktop/src/plus_menu.rs
+msgid "Attach files"
+msgstr ""
+
+#. Desktop
 #: crates/gryt-desktop/src/poll_dialog.rs
 msgid "Post poll"
 msgstr ""
@@ -24866,6 +24827,12 @@ msgstr ""
 #. Desktop
 #: crates/gryt-desktop/src/rail_menu.rs
 msgid "I’ve used this server before"
+msgstr ""
+
+#. Desktop
+#: crates/gryt-desktop/src/rail_menu.rs
+#: crates/gryt-desktop/src/server_menu.rs
+msgid "Manage server"
 msgstr ""
 
 #. Desktop
@@ -26018,31 +25985,6 @@ msgid "Thread: {title}"
 msgstr ""
 
 #. Desktop
-#: crates/gryt-desktop/src/theme.rs
-msgid "Apple Color Emoji"
-msgstr ""
-
-#. Desktop
-#: crates/gryt-desktop/src/theme.rs
-msgid "Consolas"
-msgstr ""
-
-#. Desktop
-#: crates/gryt-desktop/src/theme.rs
-msgid "Noto Color Emoji"
-msgstr ""
-
-#. Desktop
-#: crates/gryt-desktop/src/theme.rs
-msgid "Segoe UI Emoji"
-msgstr ""
-
-#. Desktop
-#: crates/gryt-desktop/src/theme.rs
-msgid "Segoe UI Symbol"
-msgstr ""
-
-#. Desktop
 #: crates/gryt-desktop/src/theme_card.rs
 msgid "Previewing"
 msgstr ""
@@ -27191,11 +27133,6 @@ msgstr ""
 #. Phones
 #: crates/gryt-ffi/src/profile_editors.rs
 msgid "In front"
-msgstr ""
-
-#. Phones
-#: crates/gryt-ffi/src/profile_editors.rs
-msgid "M104 96 44 66a14 14 0 0 0-20 12v100a14 14 0 0 0 20 12l60-30ZM152 96 212 66a14 14 0 0 1 20 12v100a14 14 0 0 1-20 12l-60-30ZM116 96h24a16 16 0 0 1 16 16v32a16 16 0 0 1-16 16h-24a16 16 0 0 1-16-16v-32a16 16 0 0 1 16-16Z"
 msgstr ""
 
 #. Phones

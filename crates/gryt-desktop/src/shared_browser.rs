@@ -1443,7 +1443,7 @@ fn cursor_panel(me: &Person, cx: &mut Context<Client>) -> AnyElement {
         })))
         .child(label("Size"))
         .child(div().flex().gap_1().children(SIZES.iter().enumerate().map(|(i, name)| {
-            choice(("browser-cursor-size", i as u64), name, usize::from(look.size) == i, div().child(*name).into_any_element()).on_click(cx.listener(move |_, _, _, cx| {
+            choice(("browser-cursor-size", i as u64), gryt_core::lang::tr(*name), usize::from(look.size) == i, div().child(gryt_core::lang::tr(*name)).into_any_element()).on_click(cx.listener(move |_, _, _, cx| {
                 set_look(|l| l.size = i as u8);
                 cx.notify();
             }))
