@@ -308,7 +308,7 @@ fn text_chat_button(channel_name: &str, channel_id: &str, cx: &mut Context<Clien
         .on_release(cx.listener(move |this, _, _, cx| {
             let switch = {
                 let mut st = this.shared.lock().expect("ui state");
-                st.voice_stop = gryt_core::voice_grip::Stop::Hidden;
+                st.hide_call();
                 st.hidden_for_chat = true;
                 st.open.as_deref() != Some(id.as_str())
             };
@@ -2054,5 +2054,22 @@ mod tests {
         assert!(!st.restore_hidden_for_chat());
         assert_eq!(st.voice_stop, Stop::Hidden);
         assert!(!st.hidden_for_chat);
+    }
+
+    #[test]
+    fn a_hidden_call_comes_back_at_the_width_it_had() {
+        use gryt_core::voice_grip::{Stop, PRESET_1};
+        let mut st = crate::Shared { voice_stop: Stop::Full, ..Default::default() };
+        st.reopen_call();
+        assert_eq!(st.voice_stop, Stop::At(PRESET_1), "nothing kept yet");
+        st.voice_stop = Stop::Full;
+        st.hide_call();
+        assert_eq!(st.voice_stop, Stop::Hidden);
+        st.reopen_call();
+        assert_eq!(st.voice_stop, Stop::Full);
+        st.voice_stop = Stop::At(0);
+        st.hide_call();
+        st.reopen_call();
+        assert_eq!(st.voice_stop, Stop::Full, "a drag down to zero doesn't count as a width");
     }
 }
