@@ -2,6 +2,19 @@ import Gryt
 import SwiftUI
 
 // TS ChannelScopeScreen: Everyone, a template or Custom, and Custom's rules one role at a time.
+// The page in front opens them: the channel list, or server settings over it.
+struct PermissionsCover: ViewModifier {
+    @Environment(Shell.self) private var shell
+    let connection: ServerConnection
+    let inSettings: Bool
+
+    func body(content: Content) -> some View {
+        content.fullScreenCover(isPresented: Binding(get: { connection.scopeChannel != nil && shell.settingsOpen == inSettings }, set: { if !$0 { connection.scopeChannel = nil } })) {
+            if let channel = connection.scopeChannel { ChannelPermissions(connection: connection, channel: channel) }
+        }
+    }
+}
+
 struct ChannelPermissions: View {
     let connection: ServerConnection
     let channel: Channel

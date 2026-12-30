@@ -444,16 +444,20 @@ msgstr "{emoji}, {count}"
 #. Android, iPhone
 #: android/app/src/main/kotlin/chat/gryt/app/Readme.kt
 #: android/app/src/main/kotlin/chat/gryt/app/ServerScreen.kt
+#: android/app/src/main/kotlin/chat/gryt/app/Sheets.kt
 #: apple/App/Gryt/Readme.swift
 #: apple/App/Gryt/ServerScreen.swift
+#: apple/App/Gryt/Sheets.swift
 msgid "Move down"
 msgstr "Flytt ned"
 
 #. Android, iPhone
 #: android/app/src/main/kotlin/chat/gryt/app/Readme.kt
 #: android/app/src/main/kotlin/chat/gryt/app/ServerScreen.kt
+#: android/app/src/main/kotlin/chat/gryt/app/Sheets.kt
 #: apple/App/Gryt/Readme.swift
 #: apple/App/Gryt/ServerScreen.swift
+#: apple/App/Gryt/Sheets.swift
 msgid "Move up"
 msgstr "Flytt opp"
 

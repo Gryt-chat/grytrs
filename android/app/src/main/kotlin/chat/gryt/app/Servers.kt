@@ -290,10 +290,6 @@ class ServerConnection(val server: JoinedServer, private val scope: CoroutineSco
     var templateDefinitions by mutableStateOf<JSONObject?>(null)
     var canManageRoles by mutableStateOf(false)
         private set
-    var canManageFolders by mutableStateOf(false)
-        private set
-    var folderRows by mutableStateOf(emptyList<JSONObject>())
-        private set
     var sidebar by mutableStateOf(emptyList<SidebarRow>())
         private set
     var kinds by mutableStateOf(emptyList<ChannelKind>())
@@ -924,7 +920,6 @@ class ServerConnection(val server: JoinedServer, private val scope: CoroutineSco
                     roleDefinitions = null
                     templateDefinitions = null
                 }
-                canManageFolders = event.optBoolean("owner") || "manage_channels" in event.strings("permissions")
                 canViewStorage = event.optBoolean("owner") || "manage_server" in event.strings("permissions")
                 if (!canViewStorage) storageSummary = null
                 rights = rightsTabs(event).filter { it.value != "hosting" || canViewStorage }
@@ -1097,10 +1092,10 @@ class ServerConnection(val server: JoinedServer, private val scope: CoroutineSco
                 outgoing = people("outgoing")
             }
             "sidebar" -> {
-                folderRows = event.getJSONArray("rows").objects()
-                sidebar = folderRows.map(::sidebarRow)
+                val rows = event.getJSONArray("rows").objects()
+                sidebar = rows.map(::sidebarRow)
                 hideMuted = event.optBoolean("hide_muted")
-                voiceSeats = folderRows.mapNotNull { it.optJSONObject("channel") }.associate { ch ->
+                voiceSeats = rows.mapNotNull { it.optJSONObject("channel") }.associate { ch ->
                 ch.getString("id") to ch.getJSONArray("voice").objects().map { Seat(it.getString("user"), it.optString("name"), it.optBoolean("muted"), it.optBoolean("deafened"), it.optBoolean("camera"), it.optInt("shares")) }
             }
             }
@@ -2431,6 +2426,12 @@ class Shell(private val context: Context, intent: Intent, internal val scope: Co
         settingsForm = null
         settingsOpen = true
         switcherOpen = false
+    }
+
+    fun moveServer(at: Int, to: Int) {
+        if (at !in servers.indices || to !in servers.indices) return
+        servers.add(to, servers.removeAt(at))
+        save()
     }
 
     fun copyInvite(link: String) = copy(link, "Copied invite link")

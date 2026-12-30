@@ -55,6 +55,7 @@ mod scan;
 mod sealed;
 mod custom_emoji;
 mod moderation_pages;
+mod folders;
 mod settings_form;
 mod webhooks;
 mod sidebar;

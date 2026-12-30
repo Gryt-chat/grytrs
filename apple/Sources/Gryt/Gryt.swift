@@ -882,6 +882,11 @@ public struct Rights: Decodable, Sendable, Equatable {
     public var agreeFirst: AgreeFirst? = nil
 }
 
+extension Channel {
+    // A folder has permissions like a channel's.
+    public init(folder id: String, name: String) { self.init(id: id, name: name, kind: "folder", may: nil) }
+}
+
 // The rules page to agree to before writing anywhere on the server.
 public struct AgreeFirst: Decodable, Sendable, Equatable {
     public let channelId: String
@@ -2316,6 +2321,7 @@ public enum Event: Decodable, Sendable, Equatable {
         case "link_history": self = .linkHistory
         case "approve": self = .approve(try Pairing(from: decoder))
         case "rights": self = .rights(try Rights(from: decoder))
+        case "storage_overview": self = .settingsPage(try c.decode(SettingsForm.self, forKey: .page), toast: nil)
         case "settings_page": self = .settingsPage(try c.decode(SettingsForm.self, forKey: .page), toast: try c.decodeIfPresent(String.self, forKey: .toast))
         case "server_settings": self = .serverSettings(try ServerOverview(from: decoder))
         case "invites": self = .invites(try InviteList(from: decoder))

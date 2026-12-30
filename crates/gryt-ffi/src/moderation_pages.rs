@@ -9,18 +9,25 @@ use serde_json::{json, Value};
 use crate::settings_form::{note, section};
 
 // The pages that ask the server for their contents, where the phones have a row for them.
-const PAGES: [(&str, &str, &str); 5] = [
+const PAGES: [(&str, &str, &str); 7] = [
     ("reports", rp::TITLE, "Messages and people somebody reported"),
     ("waiting", "Waiting", "People asking to be let in"),
     ("audit", "Audit log", "What moderators and admins have done"),
     ("bots", "Bots", "Which bots are here, and what they may do"),
     ("webhooks", "Webhooks", "Links that let other services post here"),
+    ("storage", "Storage", "What the files here take up"),
+    ("folders", "Folders", "Group channels, and who may see them"),
 ];
 
 pub fn rows(st: &ServerState) -> Vec<Value> {
     let has = |p: &str| crate::admin::holds(st, p);
     let open: Vec<&str> = ss::visible(st.permissions_known, &has, false).iter().flat_map(|t| ss::pages(st.permissions_known, &has, t)).map(|p| p.value).collect();
-    PAGES.iter().filter(|(value, ..)| open.contains(value)).map(|(value, label, hint)| json!({ "value": value, "label": label, "hint": hint, "sections": [] })).collect()
+    let shown = |value: &str| match value {
+        "storage" => crate::admin::can_view_storage(st),
+        "folders" => crate::sidebar::can_move(st) && !st.sidebar.is_empty(),
+        value => open.contains(&value),
+    };
+    PAGES.iter().filter(|(value, ..)| shown(value)).map(|(value, label, hint)| json!({ "value": value, "label": label, "hint": hint, "sections": [] })).collect()
 }
 
 pub fn load(value: &str) -> Option<Command> {
@@ -29,6 +36,7 @@ pub fn load(value: &str) -> Option<Command> {
         "waiting" => Some(Command::ListJoinRequests),
         "audit" => Some(Command::ListAudit),
         "bots" => Some(Command::ListBots),
+        "storage" => Some(Command::StorageOverview),
         _ => None,
     }
 }
@@ -44,6 +52,17 @@ pub fn cards(title: &str, cards: Vec<Value>) -> Value {
 
 pub fn act(label: &str, danger: bool, command: Value, confirm: Option<(String, String, &str)>) -> Value {
     json!({ "label": label, "danger": danger, "command": command, "confirm": confirm.map(|(title, text, label)| json!({ "title": title, "text": text, "label": label })) })
+}
+
+pub fn storage(o: &gryt_core::storage::Overview) -> Value {
+    use gryt_core::{discord_import::format_file_size as size, storage as so};
+    let line = |label: String, size: String| note(&format!("{label} \u{b7} {size}"));
+    let used = o.limit.map_or_else(|| size(o.used), |l| format!("{} of {}", size(o.used), size(l)));
+    let mut sections = vec![section(so::SPACE_USED, std::iter::once(note(&used)).chain(so::kinds(o).into_iter().map(|(k, bytes)| line(so::kind_label(k).to_string(), size(bytes)))).collect())];
+    if !o.channels.is_empty() {
+        sections.push(section(so::BIGGEST_CHANNELS, o.channels.iter().map(|c| line(so::channel_label(c).to_string(), format!("{} in {}", size(c.bytes), if c.files == 1 { "1 file".to_string() } else { format!("{} files", c.files) }))).collect()));
+    }
+    page("storage", sections, None)["page"].clone()
 }
 
 fn named(name: Option<&String>, id: &str, people: &[(String, String)]) -> String {

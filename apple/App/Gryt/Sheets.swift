@@ -132,14 +132,22 @@ struct ServerHoldMenu: View {
         let hide = shell.connections[held.server.host].map { c in
             DmAction(icon: .bellSlashFill, label: c.hideMuted ? "Show muted channels" : "Hide muted channels") { c.ask(.hideMuted(!c.hideMuted)) }
         }
+        let at = shell.servers.firstIndex { $0.host == held.server.host } ?? 0
+        let moves = [at > 0 ? DmAction(icon: .arrowUpBold, label: tr("Move up")) { shell.moveServer(at, to: at - 1) } : nil,
+                     at + 1 < shell.servers.count ? DmAction(icon: .arrowDownBold, label: tr("Move down")) { shell.moveServer(at, to: at + 1) } : nil].compactMap { $0 }
         let actions = shell.serverActions(held.server)
-        HoldLift(frame: held.frame, actions: Array(actions.dropLast()) + [notify] + (hide.map { [$0] } ?? []) + actions.suffix(1)) { shell.heldServer = nil } held: {
+        HoldLift(frame: held.frame, actions: Array(actions.dropLast()) + [notify] + (hide.map { [$0] } ?? []) + moves + actions.suffix(1)) { shell.heldServer = nil } held: {
             ServerRow(server: held.server).background(Theme.surface, in: RoundedRectangle(cornerRadius: Theme.radiusLg))
         }
     }
 }
 
 extension Shell {
+    func moveServer(_ at: Int, to: Int) {
+        guard servers.indices.contains(at), servers.indices.contains(to) else { return }
+        withAnimation(.easeOut(duration: 0.2)) { servers.swapAt(at, to) }
+    }
+
     // What you can do with a server, under its name and when you hold it in the list. Leaving is last.
     func serverActions(_ server: JoinedServer) -> [DmAction] {
         let here = server.host == activeHost, c = connections[server.host]

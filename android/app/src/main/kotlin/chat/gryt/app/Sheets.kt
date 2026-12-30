@@ -69,6 +69,7 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.semantics.Role
+import chat.gryt.core.tr
 import org.json.JSONObject
 
 val Scrim = Color(0, 0, 0, 153)
@@ -165,7 +166,13 @@ private fun ServerRow(shell: Shell, server: JoinedServer, hold: ((Rect) -> Unit)
 
 @Composable
 fun ServerHoldMenu(shell: Shell, held: HeldServer) {
-    HoldLift(held.bounds, serverActions(shell, held.server), { shell.heldServer = null }) {
+    val at = shell.servers.indexOfFirst { it.host == held.server.host }
+    val moves = listOfNotNull(
+        Action(tr("Move up"), Icon.ArrowUpBold) { shell.moveServer(at, at - 1) }.takeIf { at > 0 },
+        Action(tr("Move down"), Icon.ArrowDownBold) { shell.moveServer(at, at + 1) }.takeIf { at in 0 until shell.servers.lastIndex },
+    )
+    val actions = serverActions(shell, held.server)
+    HoldLift(held.bounds, actions.dropLast(1) + moves + actions.takeLast(1), { shell.heldServer = null }) {
         Box(Modifier.background(colors.surface, RoundedCornerShape(Radius.lg))) { ServerRow(shell, held.server) }
     }
 }
