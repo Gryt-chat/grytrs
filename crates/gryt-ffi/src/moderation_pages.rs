@@ -9,7 +9,9 @@ use serde_json::{json, Value};
 use crate::settings_form::{note, section};
 
 // The pages that ask the server for their contents, where the phones have a row for them.
-const PAGES: [(&str, &str, &str); 7] = [
+const PAGES: [(&str, &str, &str); 9] = [
+    ("roles", "Roles", "Who may do what"),
+    ("emoji", "Emoji", "This server\u{2019}s own emoji"),
     ("reports", rp::TITLE, "Messages and people somebody reported"),
     ("waiting", "Waiting", "People asking to be let in"),
     ("audit", "Audit log", "What moderators and admins have done"),
@@ -24,6 +26,8 @@ pub fn rows(st: &ServerState) -> Vec<Value> {
     let open: Vec<&str> = ss::visible(st.permissions_known, &has, false).iter().flat_map(|t| ss::pages(st.permissions_known, &has, t)).map(|p| p.value).collect();
     let shown = |value: &str| match value {
         "storage" => crate::admin::can_view_storage(st),
+        "roles" => st.is_owner || has("manage_roles"),
+        "emoji" => st.is_owner || has("manage_emojis"),
         "folders" => crate::sidebar::can_move(st) && !st.sidebar.is_empty(),
         value => open.contains(&value),
     };

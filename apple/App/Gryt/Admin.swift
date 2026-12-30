@@ -134,6 +134,7 @@ struct AdminRow: View {
 
 struct AdminField: View {
     let label: String
+    var count = ""
     @Binding var text: String
     var placeholder = ""
     var keyboard = UIKeyboardType.default
@@ -143,7 +144,7 @@ struct AdminField: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            if !label.isEmpty { SettingsLabel(text: label) }
+            if !label.isEmpty { SettingsLabel(text: label, value: count) }
             TextField("", text: $text, prompt: Text(placeholder).foregroundStyle(Theme.muted), axis: lines ? .vertical : .horizontal)
                 .font(Theme.font(15)).foregroundStyle(Theme.text)
                 .keyboardType(keyboard)

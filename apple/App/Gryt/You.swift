@@ -3,11 +3,11 @@ import PhotosUI
 import SwiftUI
 
 enum YouPage: Hashable {
-    case privacy, identity, devices, linkThis, linkOther, theme, themeEditor, notifications, micTest, authServer, feedback, bug
+    case card, owl, privacy, identity, devices, linkThis, linkOther, theme, themeEditor, notifications, micTest, authServer, feedback, bug
 }
 
 struct YouScreen: View {
-    @Environment(Shell.self) private var shell
+    @Environment(Shell.self) var shell
     @State private var signingOut = false
 
     var body: some View {
@@ -16,6 +16,10 @@ struct YouScreen: View {
             ScrollView { ScrollViewReader { reader in
                 LazyVStack(alignment: .leading, spacing: 20) {
                     CardHeader().tourTarget("profile-card").id("top")
+                    YouGroup("Your card") {
+                        YouRow(.identificationCardFill, "Edit my card", detail: "Colours, pattern, banner and bio") { shell.youPath.append(.card) }
+                        YouRow(.eyesFill, "Design your owl", detail: "Its colours, its expression, and what it is wearing") { shell.youPath.append(.owl) }
+                    }
                     YouGroup("Account & security") {
                         YouRow(.userCircleFill, "Gryt account", detail: shell.account.map { $0.email ?? "Signed in" } ?? "Not signed in") {
                             if shell.account == nil { shell.signIn() } else { signingOut = true }
@@ -96,6 +100,8 @@ struct YouScreen: View {
             }
             .navigationDestination(for: YouPage.self) { page in
                 switch page {
+                case .card: profilePage("card")
+                case .owl: profilePage("owl")
                 case .privacy: PrivacyScreen()
                 case .identity: IdentityScreen()
                 case .devices: DevicesScreen()
@@ -110,6 +116,19 @@ struct YouScreen: View {
                 case .bug: FeedbackScreen(kind: "bug")
                 }
             }
+        }
+    }
+}
+
+private extension YouScreen {
+    @ViewBuilder func profilePage(_ value: String) -> some View {
+        if let connection = shell.connection { SettingsFormScreen(connection: connection, value: value) } else {
+            VStack(spacing: 0) {
+                YouHeader(title: value == "card" ? "Edit my card" : "Design your owl")
+                Text("Join a server first. Your card lives on the servers you’re on.").font(Theme.font(15)).foregroundStyle(Theme.muted).multilineTextAlignment(.center).padding(32)
+                Spacer()
+            }
+            .background(Theme.bg.ignoresSafeArea()).toolbar(.hidden, for: .navigationBar)
         }
     }
 }
@@ -291,6 +310,7 @@ struct YouHeader: View {
     let title: String
     var back: (() -> Void)?
     var trailing: (label: String, act: () -> Void)?
+    var menu: [(label: String, act: () -> Void)] = []
 
     var body: some View {
         HStack(spacing: 8) {
@@ -303,6 +323,10 @@ struct YouHeader: View {
             Text(title).font(Theme.font(18, 700)).foregroundStyle(Theme.text).accessibilityAddTraits(.isHeader)
             Spacer()
             if let trailing { GrytButton(title: trailing.label, size: .small, action: trailing.act) }
+            if !menu.isEmpty {
+                Menu { ForEach(menu, id: \.label) { Button($0.label, action: $0.act) } } label: { IconView(.dotsThreeVerticalBold, size: 20).frame(width: 40, height: 40) }
+                    .accessibilityLabel("More")
+            }
         }
         .padding(.horizontal, 8).padding(.vertical, 8)
         .background(Theme.surface)

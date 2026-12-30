@@ -1,4 +1,4 @@
-use gryt_core::{invites::Definition, role_grid, role_order, scope::Rule, session::Command, templates};
+use gryt_core::{invites::Definition, role_order, scope::Rule, session::Command, templates};
 use gryt_session::state::ServerState;
 use serde_json::{json, Value};
 use std::sync::Mutex;
@@ -28,27 +28,6 @@ pub fn templates_view(st: &ServerState) -> Value {
     json!({"type":"templates", "templates":templates, "permissions":st.tpl_permissions})
 }
 
-fn save_role(st: &ServerState, data: &Value) -> Option<Command> {
-    let name = data["name"].as_str()?.trim();
-    if name.is_empty() || name.chars().count() > role_order::MAX_NAME { return None; }
-    let id = data["id"].as_str()?;
-    let mut def = if id == role_order::NEW_ROLE {
-        let id = role_order::slugify(name);
-        if id.is_empty() || st.role_defs.iter().any(|r| r.id == id) { return None; }
-        Definition { id, rank: role_order::NEW_RANK, ..Default::default() }
-    } else {
-        let original = st.role_defs.iter().find(|r| r.id == id)?;
-        if data["originalName"] != original.name || data["original"] != json!(original.permissions) { return None; }
-        original.clone()
-    };
-    if !editable(st, &def) { return None; }
-    let permissions: Vec<String> = serde_json::from_value(data["permissions"].clone()).ok()?;
-    if permissions.iter().chain(&def.permissions).any(|p| permissions.contains(p) != def.permissions.contains(p)
-        && (!st.role_catalogue.contains(p) || (!st.is_owner && !st.permissions.contains(p)))) { return None; }
-    def.name = name.into();
-    Some(Command::SaveRole(role_grid::save_payload(&def, &permissions)))
-}
-
 fn save_template(st: &ServerState, data: &Value) -> Option<Command> {
     let name = data["name"].as_str()?.trim();
     let id = data["id"].as_str()?;
@@ -76,7 +55,6 @@ pub fn handle(tx: &UnboundedSender<Command>, state: &Mutex<ServerState>, data: &
             let _ = tx.send(Command::ListRoleDefinitions);
             Some(Command::ListTemplates)
         }
-        "save_definition" => save_role(&st, data),
         "save_template" => save_template(&st, data),
         _ => None,
     };
@@ -86,18 +64,6 @@ pub fn handle(tx: &UnboundedSender<Command>, state: &Mutex<ServerState>, data: &
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn refuse_stale_edits_and_preserve_unrelated_settings() {
-        let mut st = ServerState::default();
-        st.is_owner = true;
-        st.role_defs.push(Definition { id:"r".into(), name:"R".into(), grantable_by_invite:true, ..Default::default() });
-        let data = json!({"id":"r","name":"Changed","originalName":"R","original":[],"permissions":[]});
-        let Some(Command::SaveRole(v)) = save_role(&st, &data) else { panic!() };
-        assert_eq!(v["grantableByInvite"], true);
-        st.role_defs[0].permissions.push("speak".into());
-        assert!(save_role(&st, &data).is_none());
-    }
 
     #[test]
     fn equal_ranks_and_system_templates_are_protected() {

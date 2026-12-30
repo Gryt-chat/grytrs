@@ -69,7 +69,7 @@ fun ServerScreen(shell: Shell) {
 }
 
 @Composable
-private fun ServerBanner(shell: Shell, look: ServerLook?, modifier: Modifier) {
+fun ServerBanner(shell: Shell, look: ServerLook?, modifier: Modifier) {
     cardColor(look?.colour)?.let { Box(modifier.background(it)) }
     val art = look?.banner ?: return
     Box(modifier.background(colors.surfaceRaised)) {

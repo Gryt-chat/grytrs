@@ -70,7 +70,7 @@ import chat.gryt.core.Lang
 import chat.gryt.core.Language
 import chat.gryt.core.tr
 
-enum class YouPage { Privacy, Identity, Devices, LinkThis, LinkOther, Theme, ThemeEditor, Notifications, MicTest, AuthServer, Feedback, Bug }
+enum class YouPage { Card, Owl, Privacy, Identity, Devices, LinkThis, LinkOther, Theme, ThemeEditor, Notifications, MicTest, AuthServer, Feedback, Bug }
 
 @Composable
 fun YouScreen(shell: Shell) {
@@ -84,8 +84,19 @@ fun YouScreen(shell: Shell) {
 }
 
 @Composable
+private fun ProfilePage(shell: Shell, value: String) {
+    val back = { shell.youPage = null }
+    shell.connection?.let { return SettingsFormScreen(shell, it, value, back = back) }
+    AdminPageFrame(if (value == "card") "Edit my card" else "Design your owl", back) {
+        Txt("Join a server first. Your card lives on the servers you’re on.", colors.muted, 15.sp)
+    }
+}
+
+@Composable
 private fun YouPageScreen(shell: Shell, page: YouPage) {
     when (page) {
+        YouPage.Card -> ProfilePage(shell, "card")
+        YouPage.Owl -> ProfilePage(shell, "owl")
         YouPage.Privacy -> PrivacyScreen(shell)
         YouPage.Identity -> IdentityScreen(shell)
         YouPage.Devices -> DevicesScreen(shell)
@@ -112,6 +123,10 @@ private fun YouHome(shell: Shell) {
         verticalArrangement = Arrangement.spacedBy(space(5)),
     ) {
         Box(Modifier.tourTarget("profile-card")) { CardHeader(shell) }
+        YouGroup("Your card") {
+            YouRow("Edit my card", "Colours, pattern, banner and bio", Icon.IdentificationCardFill) { shell.youPage = YouPage.Card }
+            YouRow("Design your owl", "Its colours, its expression, and what it is wearing", Icon.EyesFill) { shell.youPage = YouPage.Owl }
+        }
         YouGroup("Account & security") {
             Box(Modifier.tourTarget("account-row")) {
                 YouRow("Gryt account", shell.account?.let { it.email ?: "Signed in" } ?: "Not signed in", Icon.UserCircleFill) {

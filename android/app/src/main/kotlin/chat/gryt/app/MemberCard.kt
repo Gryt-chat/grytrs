@@ -170,12 +170,15 @@ private fun Modifier.gradient(f: CardFill) = drawBehind {
 
 // Somebody's member card, drawn from the look Rust core works out. Port of mobile src/card/MemberCard.tsx.
 @Composable
-fun MemberCard(shell: Shell, member: Member, connection: ServerConnection, width: Dp, buttons: List<Pair<String, () -> Unit>> = emptyList()) {
+fun MemberCard(shell: Shell, member: Member, connection: ServerConnection, width: Dp, buttons: List<Pair<String, () -> Unit>> = emptyList(), draft: String? = null) {
     val c = colors
+    // The card being edited, drawn again each time the draft moves on.
+    val id = if (draft == null) member.id else "draft"
     val density = LocalDensity.current
     val dark = c.bg.luminance() < 0.5f
     var cardHeight by remember { mutableFloatStateOf(0f) }
-    val art = connection.cards[member.id]
+    val art = connection.cards[id]
+    val hasBanner = if (draft == null) member.banner != null else art?.bannerLink != null || art?.videoLink != null
     val full = art?.full == true
     val text = cardColor(art?.text) ?: c.text
     val muted = cardColor(art?.muted) ?: c.muted
@@ -183,14 +186,14 @@ fun MemberCard(shell: Shell, member: Member, connection: ServerConnection, width
     val statusInk = if (full) text else if (member.presence == "offline") muted else ring
     val heading = art?.accent?.let { cardColor(it) }?.let { blend(text, it, 0.75f) } ?: text
     val bannerHeight = (art?.bannerHeight ?: 96f).dp
-    val banner = shell.image(art?.bannerLink ?: member.banner)
+    val banner = shell.image(art?.bannerLink ?: member.banner.takeIf { draft == null })
     val surface = c.surface
     val game = art?.game?.takeIf { member.presence != "offline" }
     val under = game?.let { cardColor(art.band) } ?: c.surface
     val overInk = game?.let { cardColor(art.bandInk) }
-    LaunchedEffect(member.id, dark, width, cardHeight) {
+    LaunchedEffect(id, draft, dark, width, cardHeight) {
         connection.askAside(JSONObject(buildMap {
-            put("type", "member_card"); put("member_id", member.id); put("width", width.value.toDouble()); put("scale", density.density.toDouble())
+            put("type", "member_card"); put("member_id", id); put("width", width.value.toDouble()); put("scale", density.density.toDouble())
             put("light", !dark); put("surface", hexOf(surface))
             if (cardHeight > 0) put("card_height", cardHeight.toDouble())
         }))
@@ -208,9 +211,9 @@ fun MemberCard(shell: Shell, member: Member, connection: ServerConnection, width
             if (drawn != null) Image(drawn, null, Modifier.matchParentSize(), contentScale = ContentScale.FillBounds)
             else if (art == null) Box(Modifier.matchParentSize().background(c.surfaceRaised))
             banner?.let { Image(it, null, Modifier.matchParentSize(), contentScale = ContentScale.Crop) }
-            member.bannerVideo?.let { (art?.videoLink ?: it).let { url -> key(url) { BannerVideo(url, Modifier.matchParentSize()) } } }
+            (if (draft == null) member.bannerVideo else art?.videoLink)?.let { (art?.videoLink ?: it).let { url -> key(url) { BannerVideo(url, Modifier.matchParentSize()) } } }
             val card = art?.card
-            if (member.banner != null && full && card != null && art.fade != "none") {
+            if (hasBanner && full && card != null && art.fade != "none") {
                 val under = blend(cardColor(card.from) ?: c.surface, cardColor(card.to) ?: c.surface, if (cardHeight > 0) (bannerHeight.value / cardHeight).coerceAtMost(1f) else 0.4f)
                 Box(Modifier.matchParentSize().background(Brush.verticalGradient(if (art.fade == "full") 0f to under.copy(alpha = 0f) else 0.45f to under.copy(alpha = 0f), 1f to under)))
             }

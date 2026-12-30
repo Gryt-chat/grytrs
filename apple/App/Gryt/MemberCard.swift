@@ -49,9 +49,12 @@ struct MemberCard: View {
     let connection: ServerConnection
     let width: CGFloat
     var buttons: [(label: String, action: () -> Void)] = []
+    // The card being edited, drawn again each time this moves on.
+    var draft: String?
     @State private var cardHeight: CGFloat = 0
 
-    private var art: MemberCardArt? { connection.cards[member.id] }
+    private var id: String { draft == nil ? member.id : "draft" }
+    private var art: MemberCardArt? { connection.cards[id] }
 
     var body: some View {
         let look = art?.look
@@ -68,9 +71,9 @@ struct MemberCard: View {
         let statusInk = full ? text : member.presence == "offline" ? muted : ring
         let textHex = look?.text ?? hexOf(Theme.text, scheme)
         let heading = color(look.map { blend(String(textHex.prefix(7)), $0.accent, 0.75) }) ?? text
-        let hasBanner = member.banner != nil
-        let banner = (art?.banner ?? member.banner).flatMap(URL.init(string:))
-        let video = member.bannerVideo == nil ? nil : (art?.bannerVideo ?? member.bannerVideo).flatMap(URL.init(string:))
+        let hasBanner = draft == nil ? member.banner != nil : art?.banner != nil || art?.bannerVideo != nil
+        let banner = (art?.banner ?? (draft == nil ? member.banner : nil)).flatMap(URL.init(string:))
+        let video = (draft != nil ? art?.bannerVideo : member.bannerVideo == nil ? nil : art?.bannerVideo ?? member.bannerVideo).flatMap(URL.init(string:))
         let game = member.presence == "offline" ? nil : art?.game
         let under = game != nil ? color(look?.band?.colour) ?? Theme.surface : Theme.surface
         let overInk = game != nil ? color(look?.band?.ink) : nil
@@ -150,8 +153,8 @@ struct MemberCard: View {
         .clipShape(RoundedRectangle(cornerRadius: 28))
         .overlay { if !full { RoundedRectangle(cornerRadius: 28).strokeBorder(Theme.border) } }
         .onGeometryChange(for: CGFloat.self) { $0.size.height.rounded() } action: { cardHeight = $0 }
-        .task(id: "\(member.id)|\(scheme)|\(width)|\(cardHeight)") {
-            connection.ask(.memberCard(memberId: member.id, width: width, cardHeight: cardHeight > 0 ? cardHeight : nil, scale: UIScreen.main.scale, light: scheme == .light, surface: hexOf(Theme.surface, scheme)))
+        .task(id: "\(id)\(draft ?? "")|\(scheme)|\(width)|\(cardHeight)") {
+            connection.ask(.memberCard(memberId: id, width: width, cardHeight: cardHeight > 0 ? cardHeight : nil, scale: UIScreen.main.scale, light: scheme == .light, surface: hexOf(Theme.surface, scheme)))
         }
     }
 }

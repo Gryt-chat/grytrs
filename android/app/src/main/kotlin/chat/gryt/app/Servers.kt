@@ -201,10 +201,6 @@ class ServerConnection(val server: JoinedServer, private val scope: CoroutineSco
     var quickReactions by mutableStateOf(listOf<String>())
     var picking by mutableStateOf<ChatMessage?>(null)
     var emojiPick by mutableStateOf<EmojiPick?>(null)
-    var canManageEmoji by mutableStateOf(false)
-        private set
-    var emojiJobs by mutableStateOf(emptyList<JSONObject>())
-        private set
     var customEmojis by mutableStateOf(mapOf<String, String>())
     fun emojiPicture(src: String) = if (src.length > 2 && src.startsWith(":") && src.endsWith(":")) customEmojis[src.substring(1, src.length - 1)] else null
     val suggestions = mutableStateMapOf<String, JSONObject>()
@@ -308,6 +304,8 @@ class ServerConnection(val server: JoinedServer, private val scope: CoroutineSco
     val settingsPages = mutableStateMapOf<String, JSONObject>()
     // The page whose own button did its job, so it closes.
     var settingsDone by mutableStateOf<String?>(null)
+    // A sheet the core wants opened, now that it has something in it.
+    var settingsNext by mutableStateOf<String?>(null)
     var inviteList by mutableStateOf<InviteList?>(null)
     var refusals by mutableStateOf(0)
     var bans by mutableStateOf<BanList?>(null)
@@ -880,8 +878,6 @@ class ServerConnection(val server: JoinedServer, private val scope: CoroutineSco
                 else t.copy(root = event.optJSONObject("root")?.let(::chatMessage), replies = page, loading = false, hasOlder = more, error = null)
             }
             "thread_error" -> threadError(event.optString("message"))
-            "emoji_jobs" -> if (canManageEmoji) emojiJobs = event.getJSONArray("jobs").objects()
-            "emoji_result" -> onToast(event.getString("message"))
             "custom_emojis" -> customEmojis = event.getJSONArray("items").objects().associate { it.getString("name") to it.getString("url") }
             "emoji_picker" -> emojiPick = EmojiPick(emojiItems(event.getJSONArray("custom")), emojiItems(event.getJSONArray("recent")), event.getJSONArray("groups").objects().map { it.getString("label") to emojiItems(it.getJSONArray("items")) })
             "mention_candidates" -> event.text("request_id")?.let { if (it in wantedSuggestions) suggestions[it] = event }
@@ -915,8 +911,6 @@ class ServerConnection(val server: JoinedServer, private val scope: CoroutineSco
             "rights" -> {
                 settingsForms = event.optJSONArray("forms")?.objects().orEmpty()
                 agreeFirst = event.optJSONObject("agree_first")?.let { it.getString("channel_id") to it.getString("page_id") }
-                canManageEmoji = event.optBoolean("owner") || "manage_emojis" in event.strings("permissions")
-                if (!canManageEmoji) emojiJobs = emptyList()
                 canManageRoles = event.optBoolean("owner") || "manage_roles" in event.strings("permissions")
                 if (!canManageRoles) {
                     roleDefinitions = null
@@ -928,7 +922,10 @@ class ServerConnection(val server: JoinedServer, private val scope: CoroutineSco
                 owner = event.optBoolean("owner")
                 if (!owner) cloudUsage = null
             }
-            "roles" -> if (canManageRoles) roleDefinitions = event
+            "roles" -> if (canManageRoles) {
+                roleDefinitions = event
+                settingsPages["roles"] = event.getJSONObject("page")
+            }
             "templates" -> if (canManageRoles) templateDefinitions = event
             "definition_error" -> onToast(event.optString("message"))
             "cloud_usage" -> if (owner && server.host == event.optString("host")) cloudUsage = event
@@ -937,6 +934,7 @@ class ServerConnection(val server: JoinedServer, private val scope: CoroutineSco
                 val page = event.getJSONObject("page")
                 settingsPages[page.getString("value")] = page
                 event.text("done")?.let { settingsDone = it }
+                event.text("open")?.let { settingsNext = it }
                 event.text("toast")?.let(onToast)
             }
             "server_settings" -> {
@@ -2166,7 +2164,8 @@ class Shell(private val context: Context, intent: Intent, internal val scope: Co
     fun movingImage(url: String?, side: Int = 0): ImageBitmap? = loaded(url, side)?.let { it.moving?.current() ?: it.still }
 
     private val relinked = mutableSetOf<String>()
-    private fun imageKey(url: String, side: Int) = "${url.substringBefore('?')}${if ("thumb=1" in url) "#t" else ""}@$side"
+    // Without what signs a link, which changes, but with the version of a picture that keeps its address.
+    private fun imageKey(url: String, side: Int) = "${url.substringBefore('?')}${url.substringAfter('?', "").split('&').firstOrNull { it.startsWith("v=") }.orEmpty()}${if ("thumb=1" in url) "#t" else ""}@$side"
 
     // Links from a server lapse after a few minutes. Null when it isn't a server's file or the server isn't there.
     fun freshLink(url: String, then: (String?) -> Unit) {
@@ -2439,6 +2438,8 @@ class Shell(private val context: Context, intent: Intent, internal val scope: Co
     }
 
     fun copyInvite(link: String) = copy(link, "Copied invite link")
+
+    fun pasted() = context.getSystemService(ClipboardManager::class.java).primaryClip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(context)?.toString().orEmpty()
 
     fun copy(text: String, toast: String) {
         context.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("Gryt", text))

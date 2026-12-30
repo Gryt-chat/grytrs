@@ -234,6 +234,8 @@ final class ServerConnection {
     var settingsPages: [String: SettingsForm] = [:]
     // The page whose own button did its job, so it closes.
     var settingsDone: String?
+    // A sheet the core wants opened, now that it has something in it.
+    var settingsNext: String?
     var inviteList: InviteList?
     var refusals = 0
     var bans: (loaded: Bool, bans: [Ban])?
@@ -974,9 +976,10 @@ final class ServerConnection {
             if let call, call.conversation, call.channelId == conversationId, people.contains(where: { $0.id != me }) { onCallConnected(conversationId) }
         case let .rights(r):
             rights = r
-        case let .settingsPage(page, toast, done):
+        case let .settingsPage(page, toast, done, open):
             settingsPages[page.value] = page
             if let done { settingsDone = done }
+            if let open { settingsNext = open }
             if let toast { onChatError(toast) }
         case let .serverSettings(o):
             overview = o
