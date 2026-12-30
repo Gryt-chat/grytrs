@@ -78,6 +78,33 @@ The server can't read a DM, so it goes by what it sees: who sends, how many, how
 - `request` on a conversation is `first` or `waiting` for the one who asks. The sender is never told it was deleted.
 - The apps don't take the server's word for who was accepted, see MOBILE.md.
 
+## The shared browser
+
+The server can run a Chromium that people in a voice channel use together. It's off until
+`GRYT_BROWSER=on`, and there's one browser per server at a time. It comes in the server's image.
+Chromium's own sandbox needs a few system calls Docker blocks, so the container needs the settings in
+[`docker/browser/compose.yml`](../crates/gryt-server/docker/browser/compose.yml).
+Don't run it with `--no-sandbox` instead.
+
+- **Private** keeps its opener's tabs and sign-ins in `DATA_DIR/browser/people`. Only they can use
+  it unless they let others. It closes when they leave the channel. Whoever runs the server can
+  read what's stored there.
+- **Public** starts empty and everyone in the channel can use it. It's deleted when everyone has left.
+
+Pages can't reach the server itself or its local network.
+
+| Setting | What it does |
+|---|---|
+| `GRYT_BROWSER_SIZE` | Size of the page. `2560x1440` unless set. |
+| `GRYT_BROWSER_FPS` | Most frames a second. `120` unless set. |
+| `GRYT_BROWSER_KBPS` | Most bandwidth for the picture, per viewer. `40000` unless set. |
+| `GRYT_BROWSER_GPU` | `auto`, `off`, or a device such as `/dev/dri/renderD128`. |
+| `GRYT_BROWSER_LINGER_SECONDS` | How long it stays after the last person leaves. `15` unless set. |
+| `GRYT_BROWSER_ALLOW` | Local addresses pages may open, as `host:port`, separated by commas. |
+
+With no GPU that can encode video, it drops to 30 frames a second at 1080p, or at 720p on fewer
+than eight cores.
+
 ## Slices
 
 1. The crate, the binary, config, `GET /health` and `/info`, and the
