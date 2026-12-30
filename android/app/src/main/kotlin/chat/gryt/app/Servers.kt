@@ -890,7 +890,7 @@ class ServerConnection(val server: JoinedServer, private val scope: CoroutineSco
                 forum = forumView(event)
             }
             "readme" -> readme = readmeView(event)
-            "readme_editor", "readme_others", "readme_refused", "readme_saved", "readme_closed", "readme_note" -> readmeNews(event)
+            "readme_editor", "readme_others", "readme_refused", "readme_saved", "readme_closed", "readme_note", "readme_mark" -> readmeNews(event)
             "pins" -> pins[event.getString("conversation_id")] = event.getJSONArray("messages").objects().map(::chatMessage)
             "sound" -> onSound(event.optString("sound"))
             "link_preview" -> linkCards[event.getString("url")] = linkCard(event.optJSONObject("card"))

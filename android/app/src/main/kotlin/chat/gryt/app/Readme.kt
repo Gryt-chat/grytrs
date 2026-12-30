@@ -50,7 +50,9 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
@@ -77,7 +79,8 @@ data class ReadmePage(
 data class ReadmeView(val conversationId: String, val front: Boolean, val mayEdit: Boolean, val banner: ReadmeBanner?, val pages: List<ReadmePage>, val settings: JSONObject?)
 
 // `came` is the title and text as they came from the server, and null until they have.
-data class ReadmeEdit(val pageId: String?, val title: String = "", val text: String = "", val came: Pair<String, String>? = null, val others: List<String> = emptyList(), val saving: Boolean = false)
+data class ReadmeEdit(val pageId: String?, val title: String = "", val text: String = "", val came: Pair<String, String>? = null, val others: List<String> = emptyList(), val saving: Boolean = false,
+    val rules: Boolean = false, val mayChangeKind: Boolean = false, val uploading: Int = 0, val mark: String? = null)
 
 private fun banner(j: JSONObject?) = j?.let { ReadmeBanner(it.getString("url"), it.optBoolean("video")) }
 
@@ -116,7 +119,8 @@ fun ServerConnection.readmeNews(e: JSONObject) {
     val edit = readmeEdit
     val came = e.optString("title") to e.optString("text")
     when (e.getString("type")) {
-        "readme_editor" -> readmeEdit = edit?.copy(title = came.first, text = came.second, came = came, others = names(e, "others"))
+        "readme_editor" -> readmeEdit = edit?.copy(title = came.first, text = came.second, came = came, others = names(e, "others"), rules = e.optBoolean("rules"), mayChangeKind = e.optBoolean("may_change_kind"))
+        "readme_mark" -> readmeEdit = edit?.copy(uploading = edit.uploading - 1, mark = e.text("text"))
         "readme_others" -> readmeEdit = edit?.copy(others = names(e, "names"))
         "readme_refused" -> readmeEdit = edit?.takeIf { it.came != null }?.let { if (e.has("text")) it.copy(title = came.first, text = came.second, came = came, saving = false) else it.copy(saving = false) }
         "readme_saved" -> { readmeEdit = null; readmePage = e.text("page_id") }
@@ -364,6 +368,32 @@ private fun Turn(page: ReadmePage, after: ReadmeTurn, go: (String?) -> Unit) {
     }
 }
 
+// Puts a picture or a file in the page, where the caret is.
+@Composable
+private fun PageFiles(shell: Shell, connection: ServerConnection, busy: Boolean) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val take = { uris: List<android.net.Uri>, photo: Boolean ->
+        scope.launch {
+            for (uri in uris) {
+                val file = withContext(Dispatchers.IO) { stage(context, uri, photo) }
+                if (file == null) { shell.show("Couldn’t read that file."); continue }
+                connection.readmeEdit = connection.readmeEdit?.let { it.copy(uploading = it.uploading + 1) }
+                connection.ask(file.json.put("type", "readme_file"))
+            }
+        }
+        Unit
+    }
+    val photos = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(10)) { take(it, true) }
+    val files = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { take(it, false) }
+    Box(Modifier.size(48.dp).semantics { contentDescription = "Add a picture or a file" }.clickable(role = Role.Button) {
+        shell.sheet = Sheet("Add a picture or a file", null, listOf(
+            SheetOption("Photos") { photos.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo)) },
+            SheetOption("Files") { files.launch(arrayOf("*/*")) },
+        ))
+    }, contentAlignment = Alignment.Center) { if (busy) Spinner(colors.muted) else IconView(Icon.ImageFill, 22.dp, colors.muted) }
+}
+
 @Composable
 private fun ReadmeEditor(shell: Shell, connection: ServerConnection, channel: Channel, edit: ReadmeEdit, beside: Boolean) {
     val c = colors
@@ -380,7 +410,7 @@ private fun ReadmeEditor(shell: Shell, connection: ServerConnection, channel: Ch
             GrytButton(if (edit.saving) "Saving…" else "Save", size = ButtonSize.Small) {
                 if (edit.came != null && !edit.saving) {
                     connection.readmeEdit = edit.copy(saving = true)
-                    connection.readme("readme_save", "title" to edit.title, "text" to edit.text)
+                    connection.readme("readme_save", "title" to edit.title, "text" to edit.text, "rules" to edit.rules)
                 }
             }
         }
@@ -395,12 +425,28 @@ private fun ReadmeEditor(shell: Shell, connection: ServerConnection, channel: Ch
             textStyle = TextStyle(color = c.text, fontSize = 24.sp, fontFamily = Atkinson, fontWeight = FontWeight.W800), singleLine = true, cursorBrush = SolidColor(c.accent),
             decorationBox = { inner -> Box { if (edit.title.isEmpty()) Txt("Title", c.muted, 24.sp, weight = FontWeight.W800); inner() } },
         )
+        if (edit.mayChangeKind) Row(Modifier.padding(horizontal = space(5)).padding(bottom = space(3)), horizontalArrangement = Arrangement.spacedBy(space(2))) {
+            for ((rules, label) in listOf(false to "Page", true to "Rules")) GrytButton(label, if (edit.rules == rules) Tone.Primary else Tone.Neutral, size = ButtonSize.Small) {
+                // Each numbered line of a rules page is one rule.
+                connection.readmeEdit = edit.copy(rules = rules, text = if (rules && edit.text.isEmpty()) "1. " else edit.text)
+            }
+        }
         val field = rememberEditor(connection, channel.id, "readme ${edit.pageId}", edit.text) { t -> connection.readmeEdit = connection.readmeEdit?.copy(text = t) }
         BasicTextField(
             field.value, field.change, Modifier.weight(1f).fillMaxWidth().keepsDrags().padding(horizontal = space(5)).semantics { contentDescription = "Page text" },
             textStyle = TextStyle(color = c.text, fontSize = 16.sp, lineHeight = 23.sp, fontFamily = Atkinson), cursorBrush = SolidColor(c.accent),
         )
+        LaunchedEffect(edit.mark) {
+            val mark = edit.mark ?: return@LaunchedEffect
+            connection.readmeEdit = connection.readmeEdit?.copy(mark = null)
+            val (text, at) = field.value.text to field.value.selection.end
+            val put = (if (at == 0 || text[at - 1] == '\n') "" else "\n") + mark + "\n"
+            field.change(TextFieldValue(text.take(at) + put + text.drop(at), TextRange(at + put.length)))
+        }
         Box(Modifier.fillMaxWidth().height(1.dp).background(c.border))
-        EditorTools(field, connection, channel.id, true)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            PageFiles(shell, connection, edit.uploading > 0)
+            EditorTools(field, connection, channel.id, true)
+        }
     }
 }
