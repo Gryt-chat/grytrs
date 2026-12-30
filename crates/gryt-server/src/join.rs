@@ -11,6 +11,7 @@ use crate::time::iso;
 use crate::js;
 use crate::socket::Conn;
 
+#[track_caller]
 fn error(conn: &Conn, error: &str, message: &str) {
     conn.emit("server:error", json!({ "error": error, "message": message }));
 }
@@ -56,6 +57,7 @@ pub fn join(state: &State, conn: &Conn, p: &Value) {
 
 use crate::time::now_ms;
 
+#[track_caller]
 fn refuse(conn: &Conn, data: Value) {
     conn.emit("server:error", data);
 }
@@ -440,6 +442,7 @@ fn ensure_role(db: &Connection, user: &members::User, cfg: &members::ServerConfi
     Ok(())
 }
 
+#[track_caller]
 fn token_error(conn: &Conn, data: Value) {
     conn.emit("token:error", data);
 }

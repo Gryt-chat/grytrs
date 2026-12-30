@@ -42,6 +42,7 @@ fn may_in_room(db: &Connection, c: Option<&Client>, permission: &'static str, ro
     crate::permissions::may_in_channel(db, room, c.and_then(|c| c.server_user_id.as_deref()), permission, c.and_then(|c| c.gryt_user_id.as_deref()))
 }
 
+#[track_caller]
 fn room_error(conn: &Conn, v: Value) {
     conn.emit("voice:room:error", v);
 }

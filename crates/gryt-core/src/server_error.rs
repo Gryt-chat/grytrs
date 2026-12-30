@@ -32,6 +32,16 @@ pub const REMOVE: &str = "You can remove this server from your list if you no lo
 
 const MODERATION: [&str; 8] = ["forbidden", "not_found", "kick_failed", "ban_failed", "unban_failed", "mute_failed", "deafen_failed", "bans_failed"];
 
+// The code and the text of a refusal, for a log. Another server wrote it, so it's kept short and on one line.
+pub fn brief(error: &serde_json::Value) -> String {
+    let short = |v: &serde_json::Value| v.as_str().map(|s| s.chars().take(200).collect::<String>());
+    match (short(&error["error"]).or_else(|| short(&error["code"])), short(&error["message"]).or_else(|| short(error))) {
+        (Some(code), Some(text)) => format!("{code:?} {text:?}"),
+        (Some(one), None) | (None, Some(one)) => format!("{one:?}"),
+        (None, None) => "without a reason".into(),
+    }
+}
+
 fn hint(look: Look, text: String, for_ms: i64) -> Hint {
     Hint { id: None, text, look, after_ms: 0, for_ms }
 }
@@ -79,6 +89,13 @@ mod tests {
 
     fn texts(v: serde_json::Value) -> Vec<(String, Look, i64, i64)> {
         hints(&refusal(v), "chat.example", &mut RecentToasts::default(), 0.0).hints.into_iter().map(|h| (h.text, h.look, h.after_ms, h.for_ms)).collect()
+    }
+
+    #[test]
+    fn a_refusal_is_logged_with_its_code_and_text_on_one_line() {
+        assert_eq!(brief(&json!("Message not found")), r#""Message not found""#);
+        assert_eq!(brief(&json!({ "error": "forbidden", "message": "No.\nReally" })), r#""forbidden" "No.\nReally""#);
+        assert_eq!((brief(&json!({ "error": "x" })), brief(&json!(5))), (r#""x""#.into(), "without a reason".into()));
     }
 
     #[test]

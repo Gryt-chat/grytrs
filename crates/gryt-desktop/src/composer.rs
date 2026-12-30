@@ -1059,10 +1059,12 @@ impl Composer {
         self.replace_text_in_range(None, text, window, cx);
     }
 
+    #[track_caller]
     fn toast(&self, text: String) {
         self.tell(text, crate::toasts::Tone::Bad);
     }
 
+    #[track_caller]
     fn tell(&self, text: String, tone: crate::toasts::Tone) {
         let shared = self.target.lock().expect("active target").shared.clone();
         let mut st = shared.lock().expect("ui state");

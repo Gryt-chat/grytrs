@@ -237,6 +237,7 @@ pub(crate) fn settle(state: &State) {
     }
 }
 
+#[track_caller]
 fn refuse(conn: &Conn, message: &str) {
     conn.emit("browser:error", json!({ "message": message }));
 }

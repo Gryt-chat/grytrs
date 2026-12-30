@@ -260,19 +260,24 @@ pub(crate) fn mention_rights(db: &Connection, conversation_id: &str, sid: &str, 
 
 pub(crate) fn send(state: &State, conn: &Conn, payload: &Value) {
     let nonce = nonce_of(payload);
-    let refuse = |e: Value| match &nonce {
-        Some(n) => conn.emit_args("chat:error", vec![e, json!({ "nonce": n })]),
-        None => conn.emit("chat:error", e),
-    };
-    if !payload.is_object() || !payload["conversationId"].is_string() || !payload["accessToken"].is_string() {
-        return refuse("Invalid payload".into());
+    // A macro and not a closure, so the log names the line that refused it.
+    macro_rules! refuse {
+        ($e:expr) => {
+            match &nonce {
+                Some(n) => conn.emit_args("chat:error", vec![$e, json!({ "nonce": n })]),
+                None => conn.emit("chat:error", $e),
+            }
+        };
     }
-    let Some(db) = &state.db else { return refuse("Failed to send message".into()) };
+    if !payload.is_object() || !payload["conversationId"].is_string() || !payload["accessToken"].is_string() {
+        return refuse!("Invalid payload".into());
+    }
+    let Some(db) = &state.db else { return refuse!("Failed to send message".into()) };
     let (timed_out, promoted) = (std::cell::Cell::new(false), std::cell::Cell::new(false));
     let result = send_with(state, conn, &db.lock().unwrap(), payload, nonce.as_deref(), &refuse, &timed_out, &promoted);
     if let Err(e) = result {
         eprintln!("chat:send failed: {e}");
-        refuse("Message not persisted (temporary storage issue)".into());
+        refuse!("Message not persisted (temporary storage issue)".into());
     }
     if timed_out.get() {
         crate::members::announce(state);

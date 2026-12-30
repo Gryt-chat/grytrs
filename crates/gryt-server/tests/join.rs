@@ -279,7 +279,8 @@ async fn details_seed_the_sidebar_and_a_paused_plan_keeps_only_the_owner() {
     assert_eq!((event.as_str(), &data["error"], &data["event"]), ("server:plan_mode", &json!("paused"), &json!("server:join")));
     other.send(Message::text(format!("42{}", json!(["chat:send", { "conversationId": "general", "accessToken": "x", "text": "hi", "nonce": "n-1" }])))).await.unwrap();
     let refused: Value = serde_json::from_str(next(&mut other).await.strip_prefix("42").unwrap()).unwrap();
-    assert_eq!((&refused[0], &refused[1]["error"], &refused[2]), (&json!("chat:error"), &json!("paused"), &json!({ "nonce": "n-1" })));
+    assert_eq!((&refused[0], &refused[1]["error"], &refused[2]["nonce"]), (&json!("chat:error"), &json!("paused"), &json!("n-1")));
+    assert!(refused[2]["at"].as_str().unwrap().starts_with("details.rs:"), "{refused}");
     assert_eq!(emit(&mut ws, "server:details", json!(null)).await.0, "server:details");
 }
 
@@ -357,7 +358,7 @@ async fn a_send_reaches_readers_once_and_a_resend_only_echoes() {
     let poll = json!({ "conversationId": "general", "accessToken": token, "poll": { "question": "q" }, "nonce": "n2" });
     ws.send(Message::text(format!("42{}", json!(["chat:send", poll])))).await.unwrap();
     let refusal: Value = serde_json::from_str(next(&mut ws).await.strip_prefix("42").unwrap()).unwrap();
-    assert_eq!((&refusal[0], &refusal[1]["error"], &refusal[2]), (&json!("chat:error"), &json!("poll_options"), &json!({ "nonce": "n2" })));
+    assert_eq!((&refusal[0], &refusal[1]["error"], &refusal[2]["nonce"]), (&json!("chat:error"), &json!("poll_options"), &json!("n2")));
 }
 
 fn frames(out: &[gryt_core::session::Action]) -> Vec<String> {
