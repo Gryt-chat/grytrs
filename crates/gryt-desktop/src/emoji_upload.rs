@@ -1,3 +1,4 @@
+use gryt_core::trn;
 use gryt_core::lang::tr;
 use gryt_core::trf;
 use std::path::PathBuf;
@@ -31,15 +32,15 @@ pub fn skipped_line(selection: &emoji_files::Skipped, zip_non_image: usize, zip_
     }
     let mb = (max_bytes as f64 / (1024.0 * 1024.0) * 10.0).round() / 10.0;
     let parts: Vec<String> = [
-        (selection.too_large, format!("{} too large (>{mb} MB)", selection.too_large)),
-        (selection.unsupported, format!("{} unsupported", selection.unsupported)),
-        (zip_dropped, trf!("{zip_dropped} zip entries too large/empty", zip_dropped)),
+        (selection.too_large, trn!(selection.too_large, "{count} too large (>{max} MB)", "{count} too large (>{max} MB)", max = mb)),
+        (selection.unsupported, trn!(selection.unsupported, "{count} unsupported", "{count} unsupported")),
+        (zip_dropped, trn!(zip_dropped, "{count} zip entry too large/empty", "{count} zip entries too large/empty")),
     ]
     .into_iter()
     .filter(|(n, _)| *n > 0)
     .map(|(_, text)| text)
     .collect();
-    Some(format!("Skipped {total} item(s). {}", parts.join(", ")))
+    Some(trn!(total, "Skipped {count} item. {reasons}", "Skipped {count} items. {reasons}", reasons = parts.join(", ")))
 }
 
 pub fn sweep_unpacked() {

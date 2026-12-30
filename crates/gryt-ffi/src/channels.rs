@@ -105,7 +105,7 @@ fn page(c: &ChannelRow) -> Value {
     };
     let mut sections = Vec::new();
     if c.kind == "voice" {
-        let rates = BITRATES.map(|(label, v)| (v.unwrap_or(0).to_string(), label.to_string())).to_vec();
+        let rates = BITRATES.map(|(label, v)| (v.unwrap_or(0).to_string(), tr(label).to_string())).to_vec();
         let mut parts = vec![
             switch("esports", tr("eSports Mode"), tr("Lowest latency: PTT, no noise suppression, 128 kbps bitrate, 10ms Opus"), c.esports),
             switch("ptt", tr("Require Push to Talk"), tr("Users must hold a key to transmit"), c.require_ptt),

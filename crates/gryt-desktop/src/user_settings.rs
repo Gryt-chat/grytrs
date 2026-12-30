@@ -1,3 +1,4 @@
+use gryt_core::trf;
 use gryt_core::lang::{Msg, msg};
 use crate::identity_prompts::title;
 use crate::{icons, theme as t, ui, Client, Shared};
@@ -847,9 +848,11 @@ fn start_again(c: &mut Client, field: &Entity<crate::composer::Composer>, cx: &m
 fn reset_panel(c: &Client, key_here: bool, cx: &mut Context<Client>) -> AnyElement {
     let field = reset_field(c, cx);
     let (bold, rest) = us::reset_guests(gryt_core::guest_claims::count(crate::local_store::get_item(gryt_core::guest_claims::HISTORY_KEY).as_deref()));
-    let text = format!("{bold}{rest}{}{}", tr(us::SAVE_WORDS_FIRST), tr(us::IF_YOU_WANT));
+    let (save, at) = gryt_core::spans!(us::SAVE_WORDS, save = tr(us::SAVE_WORDS_FIRST));
+    let mut text = format!("{bold} {rest} ");
     let strong = 0..bold.len();
-    let link = bold.len() + rest.len()..bold.len() + rest.len() + tr(us::SAVE_WORDS_FIRST).len();
+    let link = text.len() + at[0].start..text.len() + at[0].end;
+    text.push_str(&save);
     let mut marks = vec![(strong.clone(), gpui::HighlightStyle { font_weight: Some(gpui::FontWeight::BOLD), ..Default::default() })];
     if key_here {
         marks.push((link.clone(), gpui::HighlightStyle { underline: Some(gpui::UnderlineStyle { thickness: px(1.0), color: None, wavy: false }), ..Default::default() }));
@@ -961,7 +964,7 @@ fn linked_notice_rows(c: &Client, cx: &mut Context<Client>) -> Vec<AnyElement> {
     use gryt_core::pairing as p;
     p::group_linked_device_notices(&crate::linked_devices::all()).into_iter().enumerate().map(|(i, g)| {
         let when = Some(crate::at_pattern(g.at, tr("{mon} {day}, {hour}:{minute} {ampm}"))).filter(|w| !w.is_empty());
-        let text = format!("{} It\u{2019}s on {}.", p::linked_device_line(g.name.as_deref(), when.as_deref()), where_on(c, &g.notices));
+        let text = format!("{} {}", p::linked_device_line(g.name.as_deref(), when.as_deref()), trf!("It\u{2019}s on {servers}.", servers = where_on(c, &g.notices)));
         let ids: Vec<String> = g.notices.iter().map(|n| n.device_id.clone()).collect();
         let key = g.key.clone();
         let remove = ui::button(("linked-remove", i), ui::Tone::Danger, ui::Size::XSmall).child(tr("Remove")).on_release(cx.listener(move |_, _, _, cx| {

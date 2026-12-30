@@ -1218,7 +1218,7 @@ pub fn start(seed: [u8; 32], wire: Wire, shared: Arc<Mutex<Shared>>, session: Un
                     crate::history_asks::remember(&host, &conversation_id, &peer, now_ms());
                     let (text, tone) = match wire.call("dm:history:ask", json!({ "conversationId": conversation_id }), vec![]).await {
                         Ok(_) => (gryt_core::mls_notice::asked_text(&name), crate::toasts::Tone::Good),
-                        Err(e) => (format!("Couldn't ask: {}", e.message), crate::toasts::Tone::Bad),
+                        Err(e) => (trf!("Couldn't ask: {why}", why = e.message), crate::toasts::Tone::Bad),
                     };
                     send_toast(&shared, Some((&text, tone)));
                 }
@@ -1323,7 +1323,7 @@ pub fn start(seed: [u8; 32], wire: Wire, shared: Arc<Mutex<Shared>>, session: Un
                 }
                 Job::RequestAdd { conversation_id } => {
                     if let Some(d) = driver.as_mut() && let Err(e) = d.request_add(&conversation_id).await {
-                        send_toast(&shared, Some((&format!("Couldn't ask to be added: {}", e.message), crate::toasts::Tone::Bad)));
+                        send_toast(&shared, Some((&trf!("Couldn't ask to be added: {why}", why = e.message), crate::toasts::Tone::Bad)));
                     }
                 }
                 Job::Discard { conversation_id, id } => {

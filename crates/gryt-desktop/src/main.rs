@@ -1270,8 +1270,8 @@ impl Shared {
         };
         match typing.len() {
             0 => None,
-            1 => Some(format!("{} is typing...", name(&typing[0]))),
-            2 => Some(format!("{} and {} are typing...", name(&typing[0]), name(&typing[1]))),
+            1 => Some(trf!("{name} is typing...", name = name(&typing[0]))),
+            2 => Some(trf!("{names} are typing...", names = gryt_core::lang::list(&[name(&typing[0]), name(&typing[1])]))),
             _ => Some(tr("Several people are typing...").to_string()),
         }
     }
@@ -4327,7 +4327,7 @@ impl Client {
             }
             if self.jump_search.as_ref().is_none_or(|(id, ..)| id != message_id) {
                 self.jump_search = Some((message_id.to_string(), st.open.clone(), 0, 0));
-                toasts::push(&mut st, toasts::line(JUMP_TOAST, "Looking further back\u{2026}", toasts::Tone::Plain, now_ms()));
+                toasts::push(&mut st, toasts::line(JUMP_TOAST, tr("Looking further back\u{2026}"), toasts::Tone::Plain, now_ms()));
             }
             return;
         };
@@ -5425,15 +5425,15 @@ impl Client {
         #[cfg(any(windows, target_os = "macos", target_os = "linux"))]
         if lost.video && camera::running() {
             self.set_camera(false);
-            said.push(("share-video-taken", "You can't share video in this channel any more, so your camera is off."));
+            said.push(("share-video-taken", tr("You can't share video in this channel any more, so your camera is off.")));
         }
         if lost.screen && share_ui::screen_state().is_some() {
             share_ui::stop(self);
-            said.push(("share-screen-taken", "You can't share your screen in this channel any more, so the share stopped."));
+            said.push(("share-screen-taken", tr("You can't share your screen in this channel any more, so the share stopped.")));
         }
         if lost.speak && !muted {
             self.set_muted(true);
-            said.push(("speak-taken", "You can't speak in this channel any more, so you're muted."));
+            said.push(("speak-taken", tr("You can't speak in this channel any more, so you're muted.")));
         }
         let mut st = self.shared.lock().expect("ui state");
         for (id, text) in said {
@@ -5553,12 +5553,12 @@ impl Client {
             let mut st = server.shared.lock().expect("ui state");
             let host = server.host.clone();
             if st.left {
-                gone.push((host.clone(), toasts::Tone::Good, format!("Left {host}")));
+                gone.push((host.clone(), toasts::Tone::Good, trf!("Left {server}", server = host)));
             } else if let Some((n, at)) = st.leaving
                 && now - at > 6000
             {
                 if n >= 5 {
-                    gone.push((host.clone(), toasts::Tone::Bad, format!("{host} didn't answer, so it may still list you as a member. It's off your sidebar.")));
+                    gone.push((host.clone(), toasts::Tone::Bad, trf!("{server} didn't answer, so it may still list you as a member. It's off your sidebar.", server = host)));
                 } else {
                     st.leaving = Some((n + 1, now));
                     let _ = server.commands.send(Command::LeaveServer);
@@ -7548,7 +7548,7 @@ impl Client {
                 no.until = now_ms() + 7_000;
                 toasts::push(&mut st, no);
                 if hosted {
-                    let text = format!("{}, then copy the link again.", tr(inv::ADD_PUBLIC_ADDRESS).trim_end_matches('.'));
+                    let text = tr("Add a public IP or hostname under Settings \u{2192} My servers, then copy the link again.");
                     let mut add = toasts::line("invite-add-address", text, toasts::Tone::Plain, now_ms());
                     (add.until, add.icon) = (now_ms() + 10_000, Some(icons::INFO_FILL));
                     toasts::push(&mut st, add);
@@ -8521,10 +8521,10 @@ impl Client {
                 return;
             }
             if fresh.len() > emote_import::FETCH_CAP {
-                st.import_note = Some(format!(
-                    "Showing {} of the {} you don't have yet. Import these, then fetch again for the next ones.",
-                    emote_import::FETCH_CAP,
-                    fresh.len()
+                st.import_note = Some(trf!(
+                    "Showing {shown} of the {total} you don't have yet. Import these, then fetch again for the next ones.",
+                    shown = emote_import::FETCH_CAP,
+                    total = fresh.len()
                 ));
             }
             let emotes: Vec<_> = fresh.into_iter().take(emote_import::FETCH_CAP).collect();
@@ -8779,7 +8779,7 @@ impl Client {
                     said.push((id, note.clone(), toasts::Tone::Bad));
                     zip_notes.push(note);
                 }
-                None => said.push((id, format!("Extracted {} image(s) from \"{}\".", unpacked.paths.len(), unpacked.label), toasts::Tone::Good)),
+                None => said.push((id, trn!(unpacked.paths.len(), "Extracted {count} image from \"{file}\".", "Extracted {count} images from \"{file}\".", file = unpacked.label), toasts::Tone::Good)),
             }
             paths.extend(unpacked.paths);
         }
@@ -8942,7 +8942,7 @@ impl Client {
                 return;
             }
             st.emoji_selecting = false;
-            let mut toast = toasts::line("emoji-undo", format!("Deleted {} emoji", picked.len()), toasts::Tone::Plain, now_ms());
+            let mut toast = toasts::line("emoji-undo", trn!(picked.len(), "Deleted {count} emoji", "Deleted {count} emoji"), toasts::Tone::Plain, now_ms());
             toast.until = now_ms() + 5_000;
             toast.action = Some((tr("Undo").into(), toasts::Action::UndoEmojiDelete));
             toasts::push(&mut st, toast);
@@ -10243,7 +10243,7 @@ impl Client {
             }
         }
         self.apply_audio();
-        let text = format!("Channel rules applied: {}", applied.join(", "));
+        let text = trf!("Channel rules applied: {rules}", rules = applied.join(", "));
         let mut st = self.shared.lock().expect("ui state");
         toasts::push(&mut st, toasts::with_icon(toasts::line("channel-rules", text, toasts::Tone::Plain, now_ms()), icons::FADERS_HORIZONTAL_FILL));
     }
@@ -12284,7 +12284,7 @@ fn rail_top(items: &[RailItem], active: usize, dms_open: bool, dms_waiting: usiz
                             let face = div()
                                 .id(ix)
                                 .role(gpui::Role::Button)
-                                .aria_label(if item.others_in_voice { format!("{}, someone in voice", item.name) } else { item.name.clone() })
+                                .aria_label(if item.others_in_voice { trf!("{server}, someone in voice", server = item.name) } else { item.name.clone() })
                                 .aria_selected(selected)
                                 .relative()
                                 .child(
@@ -15691,7 +15691,7 @@ fn main() {
                         let target = target.clone();
                         cx.new(move |cx| {
                             let hint = if i < 2 {
-                                format!("Option {}", i + 1)
+                                trf!("Option {number}", number = i + 1)
                             } else {
                                 tr("Add an option").to_string()
                             };

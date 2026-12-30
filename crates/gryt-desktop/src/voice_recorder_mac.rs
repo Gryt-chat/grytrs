@@ -1,3 +1,4 @@
+use gryt_core::lang::tr;
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 
@@ -102,7 +103,7 @@ impl Engine {
         // SAFETY: each message goes to the class or object AVFoundation documents it on, with its declared types.
         unsafe {
             let input: Option<Retained<AnyObject>> = msg_send![class(c"AVCaptureDeviceInput")?, deviceInputWithDevice: &*device, error: std::ptr::null_mut::<*mut AnyObject>()];
-            let input = input.ok_or("the microphone couldn't be opened")?;
+            let input = input.ok_or(tr("the microphone couldn't be opened"))?;
             let session: Retained<AnyObject> = msg_send![class(c"AVCaptureSession")?, new];
             let output: Retained<AnyObject> = msg_send![class(c"AVCaptureAudioFileOutput")?, new];
             let settings: Retained<AnyObject> = msg_send![class(c"NSMutableDictionary")?, new];
@@ -113,7 +114,7 @@ impl Engine {
             for (may, add) in [(msg_send![&*session, canAddInput: &*input], true), (msg_send![&*session, canAddOutput: &*output], false)] {
                 let may: bool = may;
                 if !may {
-                    return Err("the microphone couldn't be used".into());
+                    return Err(tr("the microphone couldn't be used").into());
                 }
                 let _: () = if add { msg_send![&*session, addInput: &*input] } else { msg_send![&*session, addOutput: &*output] };
             }
@@ -122,7 +123,7 @@ impl Engine {
             let _: () = msg_send![&*session, startRunning];
             let running: bool = msg_send![&*session, isRunning];
             if !running {
-                return Err("the microphone didn't start".into());
+                return Err(tr("the microphone didn't start").into());
             }
             let url: Retained<AnyObject> = msg_send![class(c"NSURL")?, fileURLWithPath: &*NSString::from_str(&path.to_string_lossy())];
             let delegate: Retained<Delegate> = msg_send![Delegate::class(), new];

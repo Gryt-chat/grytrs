@@ -1,3 +1,4 @@
+use crate::trn;
 use crate::lang::{Msg, msg, tr};
 use crate::trf;
 use crate::security_notices::compare_versions;
@@ -273,15 +274,15 @@ pub fn ahead_line(count: usize, capped: bool, latest: &str) -> String {
     if count == 0 {
         trf!("The newest is {latest}", latest)
     } else if capped {
-        format!("The newest {count} releases, up to {latest}")
+        trn!(count, "The newest {count} release, up to {latest}", "The newest {count} releases, up to {latest}", latest)
     } else {
-        format!("{count} newer {}, up to {latest}", if count == 1 { "release" } else { "releases" })
+        trn!(count, "{count} newer release, up to {latest}", "{count} newer releases, up to {latest}", latest)
     }
 }
 
 pub fn greeting(several: bool, since: Option<&str>) -> String {
     match since.filter(|_| several) {
-        Some(v) => trf!("What\u{2019}s new since {v}", v),
+        Some(v) => trf!("What\u{2019}s new since {version}", version = v),
         None => tr("Here\u{2019}s what\u{2019}s new in Gryt Chat").into(),
     }
 }
@@ -289,8 +290,8 @@ pub fn greeting(several: bool, since: Option<&str>) -> String {
 pub fn meta(releases: &[Release], several: bool, capped: bool) -> String {
     match (several, releases.first()) {
         (false, Some(r)) => format!("{} \u{b7} {}", r.version, readable_date(&r.date)),
-        _ if capped => format!("The {} newest releases", releases.len()),
-        _ => format!("{} releases", releases.len()),
+        _ if capped => trn!(releases.len(), "The {count} newest release", "The {count} newest releases"),
+        _ => trn!(releases.len(), "{count} release", "{count} releases"),
     }
 }
 

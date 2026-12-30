@@ -112,7 +112,7 @@ fn popover(view: &Shared, c: &gryt_core::dm::Conversation, server: &str, cx: &mu
     let para = |text: String| div().text_size(px(13.0)).line_height(px(19.5)).text_color(rgb(t::NEUTRAL_11)).child(text);
     let note = |text: &'static str| div().text_size(px(11.0)).line_height(px(15.4)).text_color(rgb(t::NEUTRAL_10)).child(text);
     let title = match &changed {
-        Some((_, n)) => format!("Not encrypted: {n}\u{2019}s key changed"),
+        Some((_, n)) => trf!("Not encrypted: {name}\u{2019}s key changed", name = n),
         None => tr("Not encrypted").to_string(),
     };
 
@@ -120,7 +120,7 @@ fn popover(view: &Shared, c: &gryt_core::dm::Conversation, server: &str, cx: &mu
         let mut col = div().flex().flex_col().gap(px(10.0)).child(div().mt_1().text_size(px(t::TEXT_XS)).font_family(t::font_body_bold()).font_weight(gpui::FontWeight::BOLD).child(tr("What can I do?")));
         match changed.clone() {
             Some((peer, n)) => {
-                col = col.child(para(format!("Compare codes with {n} on a call or in person. If they match, the key is theirs."))).child(
+                col = col.child(para(trf!("Compare codes with {name} on a call or in person. If they match, the key is theirs.", name = n))).child(
                     div().flex().child(crate::ui::button("not-encrypted-compare", crate::ui::Tone::Primary, crate::ui::Size::Small).child(tr("Compare codes")).on_release(
                         cx.listener(move |this, _, _, cx| {
                             close();

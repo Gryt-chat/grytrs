@@ -1,3 +1,4 @@
+use crate::trn;
 use crate::lang::{Msg, msg, tr};
 use crate::trf;
 
@@ -242,7 +243,7 @@ pub const RESET_LABEL: Msg = msg("Type \u{201c}start again\u{201d} to confirm");
 pub const RESET_MISMATCH: Msg = msg("Type \"start again\" to confirm.");
 pub const RESET_WARNING: Msg = msg("This makes a new message key. Everything already sealed with the old one stays unreadable \u{2014} on this device and every other. Nobody can undo it, including us. That is the same property that stops us reading your messages in the first place.");
 pub const SAVE_WORDS_FIRST: Msg = msg("Save your 24 words first");
-pub const IF_YOU_WANT: Msg = msg(" if you want to keep them.");
+pub const SAVE_WORDS: Msg = msg("{save} if you want to keep them.");
 pub const START_AGAIN: Msg = msg("Start again");
 pub const RESET_DONE: Msg = msg("New message key set. Older conversations stay unreadable. Gryt has to restart before it can send or read encrypted messages again.");
 pub const RESET_FAILED: Msg = msg("Could not reset the message key.");
@@ -252,13 +253,12 @@ pub fn reset_guests(count: usize) -> (String, &'static str) {
     if count == 0 {
         return (
             tr("It also replaces your identity on any server you joined without an account.").into(),
-            tr(" This device has no record of those, which does not mean there are none \u{2014} a device set up from a 24-word phrase never has one. You would arrive at any such server as a stranger, and any roles or ownership there are gone with no way back. "),
+            tr("This device has no record of those, which does not mean there are none \u{2014} a device set up from a 24-word phrase never has one. You would arrive at any such server as a stranger, and any roles or ownership there are gone with no way back."),
         );
     }
-    let s = if count == 1 { "" } else { "s" };
     (
-        format!("It also replaces your identity on {count} server{s} you joined without an account."),
-        tr(" You would arrive there as a stranger, and any roles or ownership you had are gone with no way back. "),
+        trn!(count, "It also replaces your identity on {count} server you joined without an account.", "It also replaces your identity on {count} servers you joined without an account."),
+        tr("You would arrive there as a stranger, and any roles or ownership you had are gone with no way back."),
     )
 }
 

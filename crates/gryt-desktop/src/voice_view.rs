@@ -1,3 +1,4 @@
+use gryt_core::trf;
 use gryt_core::lang::tr;
 use gpui::{div, img, prelude::*, px, AnyElement, Context, MouseButton, Render, Window};
 use crate::ui::Release;
@@ -300,7 +301,7 @@ fn header(channel_name: &str, base: &str, people: usize, text_chat: Option<AnyEl
 
 // The call fills the middle, so this hides it and opens the voice channel's own chat.
 fn text_chat_button(channel_name: &str, channel_id: &str, cx: &mut Context<Client>) -> AnyElement {
-    let label = format!("{}'s text chat", crate::emoji::shortcodes(channel_name));
+    let label = trf!("{channel}'s text chat", channel = crate::emoji::shortcodes(channel_name));
     let id = channel_id.to_string();
     ui::icon_button("voice-text-chat", ui::Tone::Neutral, ui::Size::XSmall)
         .aria_label(label.clone())
@@ -524,10 +525,10 @@ fn share_title(s: &ShareTile) -> String {
         return s.nickname.clone();
     }
     match (&s.name, s.own) {
-        (Some(n), true) => format!("Your {n}"),
+        (Some(n), true) => trf!("Your {source}", source = n),
         (None, true) => tr("Your Screen").to_string(),
         (Some(n), false) => format!("{} \u{b7} {n}", s.nickname),
-        (None, false) => format!("{}'s Screen", s.nickname),
+        (None, false) => trf!("{name}'s Screen", name = s.nickname),
     }
 }
 
@@ -609,7 +610,7 @@ fn share_tile_view(s: &ShareTile, w: f32, h: f32, second: bool, cx: &mut Context
                 .justify_center()
                 .text_size(px(t::TEXT_SM))
                 .text_color(rgb(t::MUTED))
-                .child(if s.own { tr("Starting your screen share\u{2026}").to_string() } else { format!("{} is starting their screen share\u{2026}", s.nickname) })
+                .child(if s.own { tr("Starting your screen share\u{2026}").to_string() } else { trf!("{name} is starting their screen share\u{2026}", name = s.nickname) })
         }))
         .child(video_card_name(&title))
         .children(s.sound.then(|| {
@@ -772,7 +773,7 @@ fn focused_item(view: &Shared, here: &[Tile], shares: &[ShareTile]) -> Option<Fo
     let id = focused.clone()?;
     let camera = here.iter().find(|m| m.camera.is_some() && camera_focus_id(&m.id) == id).map(|m| Focus {
         id: id.clone(),
-        title: if m.id == view.me { tr("Your Camera").to_string() } else { format!("{}'s Camera", m.name) },
+        title: if m.id == view.me { tr("Your Camera").to_string() } else { trf!("{name}'s Camera", name = m.name) },
         underlay: m.camera,
         stop: None,
         audio: None,
@@ -1631,7 +1632,7 @@ fn tile(
         .cursor_grab()
         .when(!in_popout(), |d| {
             let (id, name) = (m.id.clone(), m.name.clone());
-            let title = if m.id == view.me { tr("Your Camera").to_string() } else { format!("{}'s Camera", m.name) };
+            let title = if m.id == view.me { tr("Your Camera").to_string() } else { trf!("{name}'s Camera", name = m.name) };
             let popout = m.camera.map(|_| (camera_focus_id(&m.id), title));
             d.on_mouse_down(MouseButton::Right, cx.listener(move |this, e: &gpui::MouseDownEvent, _, cx| {
                 crate::user_menu::open_from_tile(this, e.position, &id, &name, popout.clone());

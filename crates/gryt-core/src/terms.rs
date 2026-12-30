@@ -32,7 +32,7 @@ pub fn agreement_json(iso: &str) -> String {
 }
 
 pub const TITLE: Msg = msg("Before you post");
-pub const AGREE_PARTS: [&str; 3] = ["Please agree to the ", " and the ", "."];
+pub const PLEASE_AGREE: Msg = msg("Please agree to the {terms} and the {guidelines}.");
 pub const TERMS_LINK: Msg = msg("Terms of Use");
 pub const GUIDELINES_LINK: Msg = msg("Community Guidelines");
 pub const ABUSE: Msg = msg("Abusive content and abusive people aren\u{2019}t tolerated. You can report both, and block anyone who bothers you.");

@@ -1,9 +1,10 @@
+use gryt_core::trf;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
 use gpui::{div, prelude::*, px, AnyElement, Context, Entity};
 use crate::ui::Release;
-use gryt_core::lang::tr;
+use gryt_core::lang::{Msg, msg, tr};
 use gryt_core::protocol::{SearchHit, SearchKind, SearchRequest};
 
 use crate::composer::Composer;
@@ -15,7 +16,7 @@ const PANEL_WIDTH: f32 = 380.0;
 const DEBOUNCE: Duration = Duration::from_millis(250);
 const PAGE: u32 = 25;
 
-const HINTS: [(&str, &str); 5] = [("from", "a person"), ("in", "a channel"), ("has", "image, link or file"), ("before", "a date"), ("after", "a date")];
+const HINTS: [(&str, Msg); 5] = [("from", msg("a person")), ("in", msg("a channel")), ("has", msg("image, link or file")), ("before", msg("a date")), ("after", msg("a date"))];
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Chip {
@@ -364,7 +365,7 @@ fn hints() -> AnyElement {
                 .text_size(px(t::TEXT_XS))
                 .text_color(rgb(t::NEUTRAL_12))
                 .child(div().text_color(rgb(t::ACCENT_11)).child(format!("{k}:")))
-                .child(*hint)
+                .child(tr(*hint))
         })))
         .child(div().mt_2().text_size(px(t::TEXT_XS)).text_color(rgb(muted())).child(tr("Searches the channels you can read here. Direct messages aren\u{2019}t included.")))
         .into_any_element()
@@ -694,7 +695,7 @@ pub fn pane(this: &Client, view: &Shared, cx: &mut Context<Client>) -> AnyElemen
     let query = token.as_ref().map_or(text.as_str(), |(_, _, start)| &text[..*start]).to_string();
     ask_when_still(this, &query, &view.search.filters);
     more_when_near_end(this, &query, &view.search.filters);
-    let prompt = if view.search.filters.is_empty() { format!("Search {}", view.server) } else { String::new() };
+    let prompt = if view.search.filters.is_empty() { trf!("Search {server}", server = view.server) } else { String::new() };
     if this.search_box.read(cx).placeholder() != prompt {
         this.search_box.update(cx, |b, _| b.set_placeholder(prompt));
     }

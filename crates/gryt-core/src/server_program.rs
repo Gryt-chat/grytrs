@@ -1,3 +1,4 @@
+use crate::trf;
 use crate::lang::tr;
 use std::path::{Path, PathBuf};
 
@@ -118,7 +119,7 @@ pub fn newer(advertised: &str, installed: Option<&str>) -> bool {
 }
 
 pub fn unpack(part: &Part, packed: &[u8]) -> Result<Vec<u8>, String> {
-    let bad = || format!("the download of {} didn't match its list", part.name);
+    let bad = || trf!("the download of {file} didn't match its list", file = part.name);
     if packed.len() as u64 != part.size || sha512(packed) != part.sha512 {
         return Err(bad());
     }
@@ -142,9 +143,9 @@ pub(crate) fn check_part(dir: &Path, part: &Part) -> Result<(), String> {
     let path = dir.join(&part.name);
     let plain = std::fs::symlink_metadata(&path).is_ok_and(|f| f.is_file());
     if !plain || !std::fs::read(&path).is_ok_and(|raw| raw_matches(part, &raw)) {
-        return Err(format!("{} is missing or changed", part.name));
+        return Err(trf!("{file} is missing or changed", file = part.name));
     }
-    signed_by_gryt(&path, None).then_some(()).ok_or_else(|| format!("{} isn't signed by Gryt", part.name))
+    signed_by_gryt(&path, None).then_some(()).ok_or_else(|| trf!("{file} isn't signed by Gryt", file = part.name))
 }
 
 // Checked before every start, since anything the user runs can write to this folder.
@@ -203,7 +204,7 @@ pub fn put_in_place(dir: &Path) -> Result<Manifest, String> {
     let new = check(&next)?;
     let was = installed(dir);
     if was.as_ref().is_some_and(|was| semver::gt(&was.version, &new.version)) {
-        return Err(format!("{} is older than what's installed", new.version));
+        return Err(trf!("{version} is older than what's installed", version = new.version));
     }
     let previous = dir.join(PREVIOUS);
     if previous.exists() {

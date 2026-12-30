@@ -1,3 +1,4 @@
+use gryt_core::trf;
 use gryt_core::lang::tr;
 use gpui::{div, prelude::*, px, AnyElement, Context, MouseButton};
 use crate::ui::Release;
@@ -443,7 +444,7 @@ pub fn row(
         .children(cards.map(|cards| div().flex().flex_col().gap(px(3.0 * s)).when(sent, |d| d.items_end()).children(cards)))
         .children(edited.then(|| {
             caption(("edited", ix))
-                .when_some(m.edited_at_ms(), |d, ms| d.tooltip(crate::ui::tip(format!("Edited {}", crate::locale_stamp(ms)))))
+                .when_some(m.edited_at_ms(), |d, ms| d.tooltip(crate::ui::tip(trf!("Edited {when}", when = crate::locale_stamp(ms)))))
                 .child(tr("Edited"))
         }))
         .children(m.pinned_at.is_some().then(|| caption(("pinned", ix)).child(icons::icon(icons::PUSH_PIN_FILL, CAPTION, t::NEUTRAL_9)).child(tr("Pinned"))))

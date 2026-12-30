@@ -86,13 +86,12 @@ pub fn run(results: Results, host: String, connected: bool, sfu_hosts: Vec<Strin
             set(&results, CheckId::ServerHttp, |c| {
                 if health.ok {
                     c.status = Status::Pass;
-                    c.detail = Some(format!("{host} answered in {} ms", health.latency_ms));
+                    c.detail = Some(trf!("{host} answered in {ms} ms", host, ms = health.latency_ms));
                 } else {
                     c.status = Status::Fail;
-                    c.detail = Some(format!(
-                        "{host} {}. Chat and joining go over this address, so nothing \
-                         will work until it does.",
-                        health.error.clone().unwrap_or_else(|| "did not answer".into())
+                    c.detail = Some(health.error.as_ref().map_or_else(
+                        || trf!("{host} did not answer. Chat and joining go over this address, so nothing will work until it does.", host),
+                        |why| trf!("{host} {why}. Chat and joining go over this address, so nothing will work until it does.", host, why),
                     ));
                     c.help = Some(doctor::help_server());
                 }
@@ -362,7 +361,7 @@ fn row(check: &Check, cx: &mut Context<Client>) -> AnyElement {
                         .text_size(px(t::TEXT_XS))
                         .children(check.addresses.iter().map(|a| {
                             let tail = match (a.ok, a.latency_ms, &a.error) {
-                                (true, Some(ms), _) => format!("{} \u{2014} {ms} ms", a.address),
+                                (true, Some(ms), _) => trf!("{address} \u{2014} {ms} ms", address = a.address, ms),
                                 (false, _, Some(e)) => format!("{} \u{2014} {e}", a.address),
                                 _ => a.address.clone(),
                             };

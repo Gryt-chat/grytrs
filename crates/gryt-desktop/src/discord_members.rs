@@ -102,7 +102,7 @@ fn row(p: &Person, view: &Shared, compact: bool, cx: &mut Context<Client>) -> An
     let base = div()
         .id(gpui::SharedString::from(key.clone()))
         .role(gpui::Role::Button)
-        .aria_label(format!("{}, only on Discord", p.name))
+        .aria_label(trf!("{name}, only on Discord", name = p.name))
         .aria_expanded(open)
         .relative()
         .child(probe::probe(format!("member-row:{key}")))
@@ -145,7 +145,7 @@ pub fn section(view: &Shared, compact: bool, after_groups: bool, cx: &mut Contex
     if people.is_empty() {
         return None;
     }
-    let heading = format!("On Discord \u{2014} {}", people.len());
+    let heading = trf!("On Discord \u{2014} {total}", total = people.len());
     Some(
         div()
             .flex()
@@ -217,9 +217,9 @@ pub fn card(view: &Shared) -> Option<AnyElement> {
                             .child(icons::icon(icons::DISCORD_LOGO, 13.0, DISCORD_BLUE))
                             .child(trf!("Only on Discord \u{b7} {shown}", shown)),
                     )
-                    .child(div().text_size(px(t::TEXT_SM)).text_color(rgb(t::MUTED)).child(format!(
-                        "{} hasn\u{2019}t joined Gryt. What you write reaches them through the bridge. Once they join and link their Discord account, this becomes their Gryt profile.",
-                        p.name
+                    .child(div().text_size(px(t::TEXT_SM)).text_color(rgb(t::MUTED)).child(trf!(
+                        "{name} hasn\u{2019}t joined Gryt. What you write reaches them through the bridge. Once they join and link their Discord account, this becomes their Gryt profile.",
+                        name = p.name
                     ))),
             )
             .into_any_element(),

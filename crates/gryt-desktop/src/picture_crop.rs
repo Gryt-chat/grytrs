@@ -249,15 +249,12 @@ fn handle(corner: Corner, cx: &mut Context<Client>) -> AnyElement {
         .border_1()
         .border_color(rgba(0x0a0b0f59))
         .cursor(if west == north { gpui::CursorStyle::ResizeUpLeftDownRight } else { gpui::CursorStyle::ResizeUpRightDownLeft })
-        .tooltip(ui::tip(format!(
-            "Resize from the {}",
-            match corner {
-                Corner::Nw => "top left",
-                Corner::Ne => "top right",
-                Corner::Sw => "bottom left",
-                Corner::Se => "bottom right",
-            }
-        )))
+        .tooltip(ui::tip(match corner {
+            Corner::Nw => tr("Resize from the top left"),
+            Corner::Ne => tr("Resize from the top right"),
+            Corner::Sw => tr("Resize from the bottom left"),
+            Corner::Se => tr("Resize from the bottom right"),
+        }))
         .on_mouse_down(MouseButton::Left, cx.listener(start(Some(corner))));
     let e = if west { e.left(px(-7.0)) } else { e.right(px(-7.0)) };
     (if north { e.top(px(-7.0)) } else { e.bottom(px(-7.0)) }).into_any_element()

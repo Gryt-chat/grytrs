@@ -66,14 +66,14 @@ pub const LEVELS: [(Msg, Level); 3] = [
 ];
 
 // The most a voice channel lets anybody send, in bits a second.
-pub const BITRATES: [(&str, Option<i64>); 7] = [
-    ("Default", None),
-    ("32 kbps", Some(32_000)),
-    ("64 kbps", Some(64_000)),
-    ("96 kbps", Some(96_000)),
-    ("128 kbps", Some(128_000)),
-    ("256 kbps", Some(256_000)),
-    ("510 kbps", Some(510_000)),
+pub const BITRATES: [(Msg, Option<i64>); 7] = [
+    (msg("Default"), None),
+    (msg("32 kbps"), Some(32_000)),
+    (msg("64 kbps"), Some(64_000)),
+    (msg("96 kbps"), Some(96_000)),
+    (msg("128 kbps"), Some(128_000)),
+    (msg("256 kbps"), Some(256_000)),
+    (msg("510 kbps"), Some(510_000)),
 ];
 
 pub fn default_level(kind: Kind) -> Level {
