@@ -1,3 +1,5 @@
+use std::collections::BTreeSet;
+
 use serde_json::Value;
 
 // The browser a voice channel has open. A private one has an owner, whose data it shows; a public one is everyone's.
@@ -9,6 +11,11 @@ pub struct ChannelBrowser {
     pub live: bool,
     pub here: Vec<String>,
     pub owner: Option<String>,
+    // Who may use the page right now, its owner among them.
+    pub users: Vec<String>,
+    // People in the channel who may not join browsers. They get no picture of it.
+    pub kept_out: Vec<String>,
+    // The owner has let in everyone in the channel, and whoever comes later.
     pub everyone: bool,
 }
 
@@ -18,13 +25,17 @@ pub struct HostRoom {
     pub channel: String,
     pub profile: Option<String>,
     pub owner: Option<String>,
-    pub everyone: bool,
+    pub users: BTreeSet<String>,
+}
+
+fn list<T: FromIterator<String>>(v: &Value) -> T {
+    v.as_array().into_iter().flatten().filter_map(|p| p.as_str().map(String::from)).collect()
 }
 
 impl HostRoom {
     pub fn parse(v: &Value) -> Option<HostRoom> {
         let text = |k: &str| v[k].as_str().filter(|s| !s.is_empty()).map(String::from);
-        Some(HostRoom { channel: text("channelId")?, profile: text("profile"), owner: text("ownerId"), everyone: v["everyone"] == true })
+        Some(HostRoom { channel: text("channelId")?, profile: text("profile"), owner: text("ownerId"), users: list(&v["users"]) })
     }
 }
 
@@ -38,14 +49,20 @@ impl ChannelBrowser {
             channel: text("channelId"),
             host: text("hostId").unwrap_or_default(),
             live: v["live"] == true,
-            here: v["here"].as_array().into_iter().flatten().filter_map(|p| p.as_str().map(String::from)).collect(),
+            here: list(&v["here"]),
             owner: text("ownerId"),
+            users: list(&v["users"]),
+            kept_out: list(&v["keptOut"]),
             everyone: v["everyone"] == true,
         }
     }
 
     pub fn may_use(&self, me: &str) -> bool {
-        self.everyone || self.owner.as_deref() == Some(me)
+        self.users.iter().any(|u| u == me)
+    }
+
+    pub fn may_join(&self, me: &str) -> bool {
+        !self.kept_out.iter().any(|p| p == me)
     }
 
     pub fn is_open_in(&self, channel: &str) -> bool {
@@ -59,8 +76,8 @@ mod tests {
 
     #[test]
     fn a_state_reads_back_and_an_empty_one_is_closed() {
-        let b = ChannelBrowser::parse(&serde_json::json!({ "available": true, "channelId": "v", "hostId": "h", "live": true, "here": ["mia"], "ownerId": "mia", "everyone": false }));
-        assert!(b.may_use("mia") && !b.may_use("leo"));
+        let b = ChannelBrowser::parse(&serde_json::json!({ "available": true, "channelId": "v", "hostId": "h", "live": true, "here": ["mia"], "ownerId": "mia", "users": ["mia", "kim"], "keptOut": ["tor"], "everyone": false }));
+        assert!(b.may_use("mia") && b.may_use("kim") && !b.may_use("leo") && b.may_join("leo") && !b.may_join("tor"));
         assert!(b.available && b.live && b.is_open_in("v") && b.host == "h" && b.here == ["mia"]);
         assert_eq!(ChannelBrowser::parse(&serde_json::json!({ "channelId": null })), ChannelBrowser::default());
     }
