@@ -33,7 +33,7 @@ final class SampleHandler: RPBroadcastSampleHandler {
     }
 
     private func finish(_ reason: String) {
-        Lang.set((Bundle.main.object(forInfoDictionaryKey: "GrytAppGroup") as? String).flatMap(UserDefaults.init(suiteName:))?.string(forKey: "gryt.language") ?? "system")
+        Lang.set(AppGroup.defaults?.string(forKey: "gryt.language") ?? "system")
         finishBroadcastWithError(NSError(domain: Bundle.main.bundleIdentifier ?? "chat.gryt.app.broadcast", code: 0, userInfo: [NSLocalizedDescriptionKey: tr(reason)]))
     }
 }

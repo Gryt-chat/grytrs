@@ -228,6 +228,13 @@ pub fn open(dir: &Path) {
     }
 }
 
+// For a language asked for before anything else opened the folder, or in an extension that never does.
+pub fn open_first(dir: &Path) {
+    if DIR.get().is_none() {
+        open(dir);
+    }
+}
+
 pub fn open_client(dir: &Path) {
     open(dir);
     crate::lang::download::again();
