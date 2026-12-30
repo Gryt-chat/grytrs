@@ -19,7 +19,7 @@ pub fn advanced_page(c: &Client, cx: &mut Context<Client>) -> AnyElement {
     let shown = SHOW_ADVANCED.load(Ordering::Relaxed);
     let mut page = crate::user_settings::container()
         .child(crate::user_settings::plain_heading(dbg::ADVANCED_TITLE))
-        .child(crate::user_settings::toggle("show-advanced", dbg::SHOW_ADVANCED, dbg::SHOW_ADVANCED_TEXT, shown, |_, on| crate::prefs::set(&SHOW_ADVANCED, on), cx));
+        .child(crate::user_settings::toggle("show-advanced", dbg::SHOW_ADVANCED, gryt_core::lang::tr(dbg::SHOW_ADVANCED_TEXT), shown, |_, on| crate::prefs::set(&SHOW_ADVANCED, on), cx));
     if shown {
         page = page.child(crate::latency_panel::panel(c, cx));
         let kbps = (c.bitrate / 1000).max(0) as u32;
