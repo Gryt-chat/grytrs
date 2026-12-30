@@ -11,6 +11,7 @@ use gryt_core::packs::{self, Server};
 use gryt_core::session::Command;
 use gryt_core::theme_picture as tp;
 use gryt_session::dm_feeds;
+use gryt_session::turn::{self, PerAccount};
 use serde_json::{json, Value};
 use tokio::sync::mpsc::UnboundedSender;
 
@@ -35,14 +36,15 @@ pub fn load() {
 
 type Rerun = Box<dyn Fn() + Send>;
 
-static SERVERS: Mutex<BTreeMap<String, (Server, UnboundedSender<Command>)>> = Mutex::new(BTreeMap::new());
+static SERVERS: PerAccount<Mutex<BTreeMap<String, (Server, UnboundedSender<Command>)>>> = PerAccount::new();
 // What to say again once there's a new index: the picker's list, and the app's own theme.
-static RERUN: Mutex<BTreeMap<&str, Rerun>> = Mutex::new(BTreeMap::new());
+static RERUN: PerAccount<Mutex<BTreeMap<&str, Rerun>>> = PerAccount::new();
 static CONNECTED: Condvar = Condvar::new();
 static ASLEEP: Mutex<()> = Mutex::new(());
 
 pub fn signed_in(host: &str, secure: bool, access: &Access, commands: &UnboundedSender<Command>) {
-    let mut servers = SERVERS.lock().expect("theme servers");
+    let all = SERVERS.get();
+    let mut servers = all.lock().expect("theme servers");
     if access.is_none() || servers.get(host).is_some_and(|(s, tx)| s.access == *access && tx.same_channel(commands)) {
         return;
     }
@@ -53,10 +55,10 @@ pub fn signed_in(host: &str, secure: bool, access: &Access, commands: &Unbounded
 
 fn look_for_new(gap: Duration) {
     packs::refresh_soon(gap, || {
-        for (_, commands) in SERVERS.lock().expect("theme servers").values() {
+        for (_, commands) in SERVERS.get().lock().expect("theme servers").values() {
             let _ = commands.send(Command::ListDirectMessages);
         }
-        RERUN.lock().expect("reruns").values().for_each(|again| again());
+        RERUN.get().lock().expect("reruns").values().for_each(|again| again());
     });
 }
 
@@ -73,18 +75,18 @@ pub fn store(command: &Value) -> Option<Value> {
 
 pub fn open(events: &Events) -> Value {
     let to = events.clone();
-    RERUN.lock().expect("reruns").insert("list", Box::new(move || push(&to, list())));
+    RERUN.get().lock().expect("reruns").insert("list", Box::new(move || push(&to, list())));
     look_for_new(packs::HOUR);
     list()
 }
 
 pub fn when_new_for(events: &Events, command: &Value) {
     let Some(id) = command["id"].as_str().filter(|id| id.starts_with(art::APP_PREFIX)) else {
-        RERUN.lock().expect("reruns").remove("own");
+        RERUN.get().lock().expect("reruns").remove("own");
         return;
     };
     let (to, again) = (events.clone(), command.clone());
-    RERUN.lock().expect("reruns").insert("own", Box::new(move || push(&to, crate::theme::resolve(None, &again))));
+    RERUN.get().lock().expect("reruns").insert("own", Box::new(move || push(&to, crate::theme::resolve(None, &again))));
     if art::app_theme(id).is_none() {
         look_for_new(packs::HOUR);
     }
@@ -199,7 +201,7 @@ pub fn turn(events: &Events, command: &Value) -> Option<Value> {
         return Some(json!({ "type": "theme_turned", "path": "", "ok": false }));
     };
     let events = events.clone();
-    std::thread::spawn(move || {
+    turn::spawn(move || {
         let turned = std::fs::read(&path).and_then(|mut px| {
             tp::turn(&mut px, to);
             std::fs::write(&path, px)
@@ -218,7 +220,7 @@ pub fn wear(upload_to: &crate::picture::Upload, commands: &UnboundedSender<Comma
     };
     let Some((base, token)) = upload_to.lock().expect("upload").clone() else { return Some(done(Some(tr("Wait until you're connected to change the theme.")))) };
     let (commands, host, events, mut event) = (commands.clone(), host.to_string(), events.clone(), done(None));
-    std::thread::spawn(move || {
+    turn::spawn(move || {
         let sent = crate::attach::pictures(&base, &token, [&light, &dark]).and_then(|[light, dark]| {
             let theme = serde_json::to_value(dt::from_pictures(&light, &dark, pair)).ok();
             keep(&commands, &host, &id, theme).map_err(String::from)
@@ -279,7 +281,7 @@ fn fetched(key: &str, host: Option<&str>) -> Option<Drawn> {
     let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().ok()?;
     let mut wait = 5;
     while packs::current().file(key).is_some() {
-        let server = host.and_then(|h| Some(SERVERS.lock().expect("theme servers").get(h)?.0.clone()));
+        let server = host.and_then(|h| Some(SERVERS.get().lock().expect("theme servers").get(h)?.0.clone()));
         match rt.block_on(packs::picture(key, server.as_ref())) {
             Ok(bytes) => return Some(Drawn::Image(base64::engine::general_purpose::STANDARD.encode(bytes))),
             Err(e) => eprintln!("themes   {e}"),
@@ -298,7 +300,7 @@ pub fn art(events: &Events, command: &Value) -> Option<Value> {
         return Some(json!({ "type": "error", "message": "dm_art needs a key, a width and a height" }));
     };
     let (events, host, saving) = (events.clone(), command["host"].as_str().map(String::from), command["saving"] == true);
-    std::thread::spawn(move || {
+    turn::spawn(move || {
         let on_device = {
             let _turn = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
             draw(&key, w, h)

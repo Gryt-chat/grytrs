@@ -72,7 +72,7 @@ import chat.gryt.core.msg
 import chat.gryt.core.tr
 import chat.gryt.core.trf
 
-enum class YouPage { Card, Owl, Privacy, Identity, Devices, LinkThis, LinkOther, Theme, ThemeEditor, Notifications, MicTest, AuthServer, Feedback, Bug }
+enum class YouPage { Card, Owl, Privacy, Identity, Devices, LinkThis, LinkOther, Theme, ThemeEditor, Notifications, MicTest, AuthServer, Feedback, Bug, Accounts }
 
 @Composable
 fun YouScreen(shell: Shell) {
@@ -111,6 +111,7 @@ private fun YouPageScreen(shell: Shell, page: YouPage) {
         YouPage.AuthServer -> AuthServerScreen(shell)
         YouPage.Feedback -> FeedbackScreen(shell, "feedback")
         YouPage.Bug -> FeedbackScreen(shell, "bug")
+        YouPage.Accounts -> AccountsScreen(shell)
     }
 }
 
@@ -136,6 +137,7 @@ private fun YouHome(shell: Shell) {
                     else shell.sheet = Sheet(tr("Sign out of your Gryt account?"), tr("Servers that need an account will stop letting you in on this phone."), listOf(SheetOption(tr("Sign out"), destructive = true) { shell.signOut() }))
                 }
             }
+            YouRow(tr("Switch account"), icon = Icon.UsersThreeFill) { shell.youPage = YouPage.Accounts }
             YouRow(tr("Your identity"), icon = Icon.FingerprintFill) { shell.youPage = YouPage.Identity }
             YouRow(tr("Your devices"), icon = Icon.DevicesFill) { shell.youPage = YouPage.Devices }
             YouRow(tr("Link a device"), icon = Icon.QrCodeFill) { shell.youPage = YouPage.LinkOther }

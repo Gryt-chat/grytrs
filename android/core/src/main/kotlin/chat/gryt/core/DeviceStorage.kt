@@ -7,6 +7,7 @@ import android.security.keystore.KeyProperties
 import android.util.AtomicFile
 import com.google.android.gms.auth.blockstore.Blockstore
 import com.google.android.gms.auth.blockstore.BlockstoreClient
+import com.google.android.gms.auth.blockstore.DeleteBytesRequest
 import com.google.android.gms.auth.blockstore.RetrieveBytesRequest
 import com.google.android.gms.auth.blockstore.StoreBytesData
 import com.google.android.gms.common.ConnectionResult
@@ -35,13 +36,17 @@ class DeviceStorage(
     private val deviceOnly: File = directory,
     private val blockstore: BlockstoreClient? = null,
     private val blockstoreKey: String = BLOCKSTORE_KEY,
+    private val oldApp: OldSecureStore? = null,
 ) {
-    constructor(context: Context) : this(
-        File(context.filesDir, "gryt"),
-        File(context.noBackupFilesDir, "gryt-seed"),
-        "chat.gryt.seed",
-        deviceOnly = File(context.noBackupFilesDir, "gryt"),
+    // Each account has files, a Keystore key and a Block Store entry of its own. Only the first one is the old app's person.
+    constructor(context: Context, account: String = AccountList.inUse(context)) : this(
+        if (account == AccountList.FIRST) File(context.filesDir, "gryt") else File(AccountList.folder(context), account),
+        File(context.noBackupFilesDir, if (account == AccountList.FIRST) "gryt-seed" else "gryt-accounts/$account-seed"),
+        own("chat.gryt.seed", account),
+        deviceOnly = File(context.noBackupFilesDir, if (account == AccountList.FIRST) "gryt" else "gryt-accounts/$account"),
+        blockstoreKey = own(BLOCKSTORE_KEY, account),
         blockstore = if (GoogleApiAvailability.getInstance().isGooglePlayServicesAvailable(context) in NO_PLAY_SERVICES) null else Blockstore.getClient(context),
+        oldApp = if (account == AccountList.FIRST) OldSecureStore(context) else null,
     )
 
     init {
@@ -90,9 +95,17 @@ class DeviceStorage(
             copyUpOnce(here)
             return@synchronized here
         }
+        // The old app's own copy comes before the backup: where the two differ, it used its own.
+        if (sealed == null) oldApp?.read(OLD_SEED)?.let { old ->
+            val seed = checkNotNull(fromHex(old)) { "the old app's seed is damaged" }
+            seal(seed)
+            opened = seed.copyOf()
+            copyUpOnce(seed)
+            return@synchronized seed
+        }
         val hex = readSynced()
         if (hex == null) {
-            check(sealed == null) { "the saved seed can't be opened and Block Store has none" }
+            check(sealed == null && oldApp?.holds(OLD_SEED) != true) { "the saved seed can't be opened and Block Store has none" }
             return@synchronized null
         }
         val seed = checkNotNull(fromHex(hex)) { "the seed in Block Store is damaged" }
@@ -110,6 +123,26 @@ class DeviceStorage(
         opened = null
         seal(seed)
         if (!restoring) copyUpOnce(seed)
+    }
+
+    // The key goes first: should the rest fail, the next start tries again and nothing left behind can be opened.
+    fun erase(): Unit = synchronized(LOCK) {
+        opened = null
+        AtomicFile(seedFile).delete()
+        keyStore().deleteEntry(keyAlias)
+        oldApp?.forget()
+        blockstore?.let { client -> synchronized(BACKUP) { await { client.deleteBytes(DeleteBytesRequest.Builder().setKeys(listOf(blockstoreKey)).build()) } } }
+        synchronized(COPIED) { COPIED.remove(seedFile.path) }
+        listOf(directory, deviceOnly).forEach { check(it.deleteRecursively()) { "some of its files are still there" } }
+    }
+
+    // How the account looks in the list while another one is in use.
+    var face: ByteArray?
+        get() = runCatching { get("face".toByteArray()) }.getOrNull()
+        set(value) { value?.let { runCatching { put("face".toByteArray(), it) } } }
+
+    fun copyThemes(from: DeviceStorage) {
+        from.get(THEMES)?.let { put(THEMES, it) }
     }
 
     // Null when it can never be opened again; a Keystore that only failed this time throws.
@@ -136,7 +169,7 @@ class DeviceStorage(
     private fun copyUpOnce(seed: ByteArray) {
         if (blockstore == null || !synchronized(COPIED) { COPIED.add(seedFile.path) }) return
         thread(isDaemon = true, name = "gryt-seed-copy") {
-            runCatching { synchronized(BACKUP) { if (readSynced()?.let(::fromHex) == null) storeSynced(seed) } }
+            runCatching { synchronized(BACKUP) { if (seedFile.exists() && readSynced()?.let(::fromHex) == null) storeSynced(seed) } }
         }
     }
 
@@ -200,11 +233,15 @@ class DeviceStorage(
         const val KEYSTORE = "AndroidKeyStore"
         const val AES_GCM = "AES/GCM/NoPadding"
         const val IV_BYTES = 12
+        const val OLD_SEED = "gryt.identity.seed"
         const val BLOCKSTORE_KEY = "chat.gryt.identity.seed"
         val NO_PLAY_SERVICES = setOf(ConnectionResult.SERVICE_MISSING, ConnectionResult.SERVICE_INVALID, ConnectionResult.SERVICE_DISABLED)
+        val THEMES = "theme.custom.themes".toByteArray()
         val LOCK = Any()
         val BACKUP = Any()
         val COPIED = mutableSetOf<String>()
+
+        fun own(name: String, account: String) = if (account == AccountList.FIRST) name else "$name.$account"
 
         fun keyStore(): KeyStore = KeyStore.getInstance(KEYSTORE).apply { load(null) }
     }

@@ -1,6 +1,7 @@
 package chat.gryt.app
 
 import android.content.Context
+import chat.gryt.core.AccountList
 import android.util.AtomicFile
 import java.io.File
 import java.io.FileNotFoundException
@@ -17,7 +18,7 @@ internal fun draftKey(server: JoinedServer, user: String, channel: String, threa
 }
 
 class DraftStore(context: Context, server: JoinedServer, user: String, channel: String, thread: String?) {
-    private val directory = File(context.noBackupFilesDir, "channel-drafts")
+    private val directory = folder(context, AccountList.inUse(context))
     private val file = File(directory, draftKey(server, user, channel, thread))
     private val cache = context.cacheDir.canonicalFile
     private var pending: java.util.concurrent.ScheduledFuture<*>? = null
@@ -84,6 +85,9 @@ class DraftStore(context: Context, server: JoinedServer, user: String, channel: 
     }
 
     companion object {
+        fun folder(context: Context, account: String) =
+            File(context.noBackupFilesDir, if (account == AccountList.FIRST) "channel-drafts" else "gryt-accounts/$account/channel-drafts")
+
         private val writer = ScheduledThreadPoolExecutor(1).apply { removeOnCancelPolicy = true }
         private val lock = Any()
         private val latest = mutableMapOf<File, String>()

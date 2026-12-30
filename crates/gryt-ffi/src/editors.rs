@@ -8,6 +8,7 @@ use gryt_core::forum_tags::{self as ft, Tag};
 use gryt_core::session::Command;
 use gryt_core::card_icons;
 use gryt_session::state::{ChannelRow, ServerState};
+use gryt_session::turn::{self, PerAccount};
 use serde_json::{json, Value};
 
 use crate::moderation_pages::act;
@@ -33,7 +34,7 @@ pub struct Drafts {
     tag: Option<TagDraft>,
 }
 
-pub static DRAFTS: Mutex<Drafts> = Mutex::new(Drafts { look: None, tag: None });
+static DRAFTS: PerAccount<Mutex<Drafts>> = PerAccount::new();
 
 #[derive(Clone, Default)]
 struct Look {
@@ -349,7 +350,8 @@ pub fn edit(st: &ServerState, d: &mut Drafts, command: &Value) -> Result<Answer,
 
 pub(super) fn run(link: &crate::Link, events: &crate::Events, command: &Value) -> Option<Value> {
     let refused = |message: &str| json!({ "type": "refused", "message": message, "fatal": false });
-    let mut d = DRAFTS.lock().expect("drafts");
+    let drafts = DRAFTS.get();
+    let mut d = drafts.lock().expect("drafts");
     let st = link.state.lock().expect("state");
     if command["type"] == "settings_page" {
         return Some(open(&st, &mut d, command["value"].as_str().unwrap_or_default()).unwrap_or_else(refused));
@@ -360,9 +362,10 @@ pub(super) fn run(link: &crate::Link, events: &crate::Events, command: &Value) -
         }
         let Some((base, token)) = link.upload.lock().expect("upload").clone() else { return Some(refused(tr("Wait until you\u{2019}re connected."))) };
         let (state, commands, events, command) = (link.state.clone(), link.commands.clone(), events.clone(), command.clone());
-        std::thread::spawn(move || {
+        turn::spawn(move || {
             let sent = crate::attach::one(&base, &token, &command);
-            let mut d = DRAFTS.lock().expect("drafts");
+            let drafts = DRAFTS.get();
+            let mut d = drafts.lock().expect("drafts");
             let id = command["page"].as_str().and_then(|p| p.strip_prefix("look:")).unwrap_or_default();
             let video = command["mime"].as_str().is_some_and(|m| m.starts_with("video/"));
             let done = sent.and_then(|file| with_media(&state.lock().expect("state"), &mut d, id, &file, video).map_err(String::from));

@@ -11,6 +11,7 @@ use gryt_core::owl::{self, Options, EAR_STYLES, PALETTE_NAMES, SCHEMES};
 use gryt_core::session::Command;
 use gryt_core::{card_icons, owl_designer as od, profile_settings as ps};
 use gryt_session::state::{MemberRow, ServerState};
+use gryt_session::turn::{self, PerAccount};
 use serde_json::{json, Value};
 
 use crate::editors::{catalogue, event, live, on, own, tiles, SUGGESTED, SWATCH_URL};
@@ -52,7 +53,7 @@ struct Drafts {
 }
 
 // One for the whole app: the card and the owl are the same on every server, and each server is sent this one.
-static DRAFTS: Mutex<Drafts> = Mutex::new(Drafts { card: None, owl: None });
+static DRAFTS: PerAccount<Mutex<Drafts>> = PerAccount::new();
 
 pub fn holds(value: &str) -> bool {
     matches!(value, "card" | "card:adjust" | "owl")
@@ -60,7 +61,7 @@ pub fn holds(value: &str) -> bool {
 
 // The card as it'll be, for the preview.
 pub fn draft<T>(f: impl FnOnce(&CardDraft) -> T) -> Option<T> {
-    DRAFTS.lock().expect("drafts").card.as_ref().map(f)
+    DRAFTS.get().lock().expect("drafts").card.as_ref().map(f)
 }
 
 fn me(st: &ServerState) -> Result<&MemberRow, &'static str> {
@@ -379,7 +380,7 @@ fn save_card(link: &crate::Link, events: &crate::Events, st: &ServerState, d: &m
     let to = link.upload.lock().expect("upload").clone();
     if let (Some(banner), true, Some((base, token))) = (banner, may, to) {
         let (commands, events) = (link.commands.clone(), events.clone());
-        std::thread::spawn(move || {
+        turn::spawn(move || {
             let done = match &banner {
                 None => post(&base, &token, "banner", None),
                 Some(b) => std::fs::read(&b.path).map_err(|_| tr(ce::CANT_OPEN).to_string()).and_then(|bytes| post(&base, &token, "banner", Some((&b.mime, &bytes)))),
@@ -413,7 +414,7 @@ fn use_owl(link: &crate::Link, events: &crate::Events, st: &ServerState, m: &Mem
     match (png, to) {
         (Some(png), Some((base, token))) if may => {
             let events = events.clone();
-            std::thread::spawn(move || match post(&base, &token, "avatar", Some(("image/png", &png))) {
+            turn::spawn(move || match post(&base, &token, "avatar", Some(("image/png", &png))) {
                 Ok(()) => tell(),
                 Err(why) => crate::push(&events, json!({ "type": "chat_error", "message": trf!("Couldn\u{2019}t save your owl: {why}", why) })),
             });
@@ -427,7 +428,8 @@ fn use_owl(link: &crate::Link, events: &crate::Events, st: &ServerState, m: &Mem
 
 pub(super) fn run(link: &crate::Link, events: &crate::Events, command: &Value) -> Option<Value> {
     let text = |key: &str| command[key].as_str().unwrap_or_default();
-    let mut d = DRAFTS.lock().expect("drafts");
+    let drafts = DRAFTS.get();
+    let mut d = drafts.lock().expect("drafts");
     let st = link.state.lock().expect("state");
     let m = match me(&st) {
         Ok(m) => m,

@@ -5,6 +5,174 @@ msgstr ""
 "Content-Transfer-Encoding: 8bit\n"
 "Plural-Forms: nplurals=2; plural=(n != 1);\n"
 
+#. Android, iPhone, Desktop
+#: android/app/src/main/kotlin/chat/gryt/app/Accounts.kt
+#: apple/App/Gryt/Accounts.swift
+#: crates/gryt-desktop/src/accounts_menu.rs
+msgid "Add account"
+msgstr ""
+
+#. Android, iPhone, Everywhere, Desktop
+#: android/app/src/main/kotlin/chat/gryt/app/Accounts.kt
+#: apple/App/Gryt/Accounts.swift
+#: crates/gryt-core/src/channel_browser.rs
+#: crates/gryt-core/src/pairing.rs
+#: crates/gryt-desktop/src/accounts_menu.rs
+#: crates/gryt-desktop/src/discord_import.rs
+msgid "Continue"
+msgstr ""
+
+#. Android, iPhone, Desktop
+#: android/app/src/main/kotlin/chat/gryt/app/Accounts.kt
+#: apple/App/Gryt/Accounts.swift
+#: crates/gryt-desktop/src/accounts.rs
+msgid "Couldn't make the account: {why}"
+msgstr ""
+
+#. Android, iPhone, Desktop
+#: android/app/src/main/kotlin/chat/gryt/app/Accounts.kt
+#: apple/App/Gryt/Accounts.swift
+#: crates/gryt-desktop/src/accounts_menu.rs
+msgid "Create account"
+msgstr ""
+
+#. Android, iPhone, Desktop
+#: android/app/src/main/kotlin/chat/gryt/app/Accounts.kt
+#: apple/App/Gryt/Accounts.swift
+#: crates/gryt-desktop/src/accounts_menu.rs
+msgid "Leave and switch"
+msgstr ""
+
+#. Android, iPhone, Desktop
+#: android/app/src/main/kotlin/chat/gryt/app/Accounts.kt
+#: apple/App/Gryt/Accounts.swift
+#: crates/gryt-desktop/src/accounts_menu.rs
+msgid "Leave the call?"
+msgstr ""
+
+#. Android, iPhone, Desktop
+#: android/app/src/main/kotlin/chat/gryt/app/Accounts.kt
+#: apple/App/Gryt/Accounts.swift
+#: crates/gryt-desktop/src/accounts_menu.rs
+msgid "More for {name}"
+msgstr ""
+
+#. Android, iPhone
+#: android/app/src/main/kotlin/chat/gryt/app/Accounts.kt
+#: apple/App/Gryt/Accounts.swift
+msgid "On this phone"
+msgstr ""
+
+#. Android, iPhone, Everywhere, Desktop, Phones
+#: android/app/src/main/kotlin/chat/gryt/app/Accounts.kt
+#: android/app/src/main/kotlin/chat/gryt/app/Friends.kt
+#: android/app/src/main/kotlin/chat/gryt/app/Identity.kt
+#: apple/App/Gryt/Accounts.swift
+#: apple/App/Gryt/Friends.swift
+#: apple/App/Gryt/Identity.swift
+#: crates/gryt-core/src/passkeys.rs
+#: crates/gryt-core/src/profile_settings.rs
+#: crates/gryt-core/src/rich_presence_page.rs
+#: crates/gryt-core/src/server_theme.rs
+#: crates/gryt-core/src/watched_programs.rs
+#: crates/gryt-desktop/src/accounts_menu.rs
+#: crates/gryt-desktop/src/display.rs
+#: crates/gryt-desktop/src/embeds.rs
+#: crates/gryt-desktop/src/friends.rs
+#: crates/gryt-desktop/src/readme.rs
+#: crates/gryt-desktop/src/server_details.rs
+#: crates/gryt-desktop/src/server_overview.rs
+#: crates/gryt-desktop/src/user_settings.rs
+#: crates/gryt-ffi/src/moderation_pages.rs
+msgid "Remove"
+msgstr ""
+
+#. Android, iPhone
+#: android/app/src/main/kotlin/chat/gryt/app/Accounts.kt
+#: apple/App/Gryt/Accounts.swift
+msgid "Remove from this phone"
+msgstr ""
+
+#. Android, iPhone, Desktop, Phones
+#: android/app/src/main/kotlin/chat/gryt/app/Accounts.kt
+#: apple/App/Gryt/Accounts.swift
+#: crates/gryt-desktop/src/accounts_menu.rs
+#: crates/gryt-ffi/src/moderation_pages.rs
+msgid "Remove {name}?"
+msgstr ""
+
+#. Android, iPhone, Desktop
+#: android/app/src/main/kotlin/chat/gryt/app/Accounts.kt
+#: apple/App/Gryt/Accounts.swift
+#: crates/gryt-desktop/src/accounts_menu.rs
+msgid "Show the words"
+msgstr ""
+
+#. Android, iPhone, Desktop
+#: android/app/src/main/kotlin/chat/gryt/app/Accounts.kt
+#: apple/App/Gryt/Accounts.swift
+#: crates/gryt-desktop/src/account_menu.rs
+#: crates/gryt-desktop/src/accounts_menu.rs
+#: crates/gryt-desktop/src/you.rs
+msgid "Sign in"
+msgstr ""
+
+#. Android, iPhone, Desktop
+#: android/app/src/main/kotlin/chat/gryt/app/Accounts.kt
+#: android/app/src/main/kotlin/chat/gryt/app/You.kt
+#: apple/App/Gryt/Accounts.swift
+#: apple/App/Gryt/You.swift
+#: crates/gryt-desktop/src/account_menu.rs
+#: crates/gryt-desktop/src/accounts_menu.rs
+#: crates/gryt-desktop/src/user_settings.rs
+#: crates/gryt-desktop/src/you.rs
+msgid "Sign out"
+msgstr ""
+
+#. Android, iPhone, Desktop
+#: android/app/src/main/kotlin/chat/gryt/app/Accounts.kt
+#: android/app/src/main/kotlin/chat/gryt/app/You.kt
+#: apple/App/Gryt/Accounts.swift
+#: apple/App/Gryt/You.swift
+#: crates/gryt-desktop/src/accounts_menu.rs
+#: crates/gryt-desktop/src/you.rs
+msgid "Switch account"
+msgstr ""
+
+#. Android, iPhone, Desktop
+#: android/app/src/main/kotlin/chat/gryt/app/Accounts.kt
+#: apple/App/Gryt/Accounts.swift
+#: crates/gryt-desktop/src/accounts_menu.rs
+msgid "Switching to {name}…"
+msgstr ""
+
+#. Android, iPhone, Desktop
+#: android/app/src/main/kotlin/chat/gryt/app/Accounts.kt
+#: apple/App/Gryt/Accounts.swift
+#: crates/gryt-desktop/src/accounts_menu.rs
+msgid "Use without an account"
+msgstr ""
+
+#. Android, iPhone, Desktop
+#: android/app/src/main/kotlin/chat/gryt/app/Accounts.kt
+#: apple/App/Gryt/Accounts.swift
+#: crates/gryt-desktop/src/accounts_menu.rs
+msgid "You leave the call when you switch to another account."
+msgstr ""
+
+#. Android, iPhone
+#: android/app/src/main/kotlin/chat/gryt/app/Accounts.kt
+#: apple/App/Gryt/Accounts.swift
+msgid "your new account"
+msgstr ""
+
+#. Android, iPhone, Desktop
+#: android/app/src/main/kotlin/chat/gryt/app/Accounts.kt
+#: apple/App/Gryt/Accounts.swift
+#: crates/gryt-desktop/src/accounts_menu.rs
+msgid "{name}, in use"
+msgstr ""
+
 #. Android, iPhone, Everywhere
 #: android/app/src/main/kotlin/chat/gryt/app/Admin.kt
 #: apple/App/Gryt/Admin.swift
@@ -1596,6 +1764,7 @@ msgstr ""
 #: android/app/src/main/kotlin/chat/gryt/app/Readme.kt
 #: android/app/src/main/kotlin/chat/gryt/app/Sheets.kt
 #: android/app/src/main/kotlin/chat/gryt/app/Themes.kt
+#: apple/App/Gryt/Accounts.swift
 #: apple/App/Gryt/AuthServer.swift
 #: apple/App/Gryt/ChannelEditor.swift
 #: apple/App/Gryt/ChannelScreen.swift
@@ -3054,28 +3223,6 @@ msgstr ""
 #: apple/App/Gryt/Friends.swift
 #: crates/gryt-core/src/message_requests.rs
 msgid "No message requests."
-msgstr ""
-
-#. Android, iPhone, Everywhere, Desktop, Phones
-#: android/app/src/main/kotlin/chat/gryt/app/Friends.kt
-#: android/app/src/main/kotlin/chat/gryt/app/Identity.kt
-#: apple/App/Gryt/Friends.swift
-#: apple/App/Gryt/Identity.swift
-#: crates/gryt-core/src/passkeys.rs
-#: crates/gryt-core/src/profile_settings.rs
-#: crates/gryt-core/src/rich_presence_page.rs
-#: crates/gryt-core/src/server_theme.rs
-#: crates/gryt-core/src/watched_programs.rs
-#: crates/gryt-desktop/src/accounts_menu.rs
-#: crates/gryt-desktop/src/display.rs
-#: crates/gryt-desktop/src/embeds.rs
-#: crates/gryt-desktop/src/friends.rs
-#: crates/gryt-desktop/src/readme.rs
-#: crates/gryt-desktop/src/server_details.rs
-#: crates/gryt-desktop/src/server_overview.rs
-#: crates/gryt-desktop/src/user_settings.rs
-#: crates/gryt-ffi/src/moderation_pages.rs
-msgid "Remove"
 msgstr ""
 
 #. Android, iPhone, Desktop
@@ -5583,6 +5730,16 @@ msgstr ""
 msgid "Restoring reconnects to every server."
 msgstr ""
 
+#. Android, iPhone, Everywhere, Desktop
+#: android/app/src/main/kotlin/chat/gryt/app/Servers.kt
+#: android/app/src/main/kotlin/chat/gryt/app/You.kt
+#: apple/App/Gryt/Servers.swift
+#: apple/App/Gryt/You.swift
+#: crates/gryt-core/src/pairing_steps.rs
+#: crates/gryt-desktop/src/user_settings.rs
+msgid "Signed in"
+msgstr ""
+
 #. Android, iPhone, Desktop, Phones
 #: android/app/src/main/kotlin/chat/gryt/app/Servers.kt
 #: apple/App/Gryt/ThemeMaker.swift
@@ -6967,28 +7124,10 @@ msgstr ""
 msgid "Show the tour again"
 msgstr ""
 
-#. Android, iPhone, Desktop
-#: android/app/src/main/kotlin/chat/gryt/app/You.kt
-#: apple/App/Gryt/You.swift
-#: crates/gryt-desktop/src/account_menu.rs
-#: crates/gryt-desktop/src/accounts_menu.rs
-#: crates/gryt-desktop/src/user_settings.rs
-#: crates/gryt-desktop/src/you.rs
-msgid "Sign out"
-msgstr ""
-
 #. Android, iPhone
 #: android/app/src/main/kotlin/chat/gryt/app/You.kt
 #: apple/App/Gryt/You.swift
 msgid "Sign out of your Gryt account?"
-msgstr ""
-
-#. Android, iPhone, Everywhere, Desktop
-#: android/app/src/main/kotlin/chat/gryt/app/You.kt
-#: apple/App/Gryt/You.swift
-#: crates/gryt-core/src/pairing_steps.rs
-#: crates/gryt-desktop/src/user_settings.rs
-msgid "Signed in"
 msgstr ""
 
 #. Android, iPhone, Everywhere
@@ -7118,6 +7257,12 @@ msgstr ""
 #. iPhone
 #: apple/App/Broadcast/SampleHandler.swift
 msgid "Start the screen share from inside Gryt, in a voice channel."
+msgstr ""
+
+#. iPhone, Desktop
+#: apple/App/Gryt/Accounts.swift
+#: crates/gryt-desktop/src/accounts_menu.rs
+msgid "Stay"
 msgstr ""
 
 #. iPhone
@@ -7379,6 +7524,55 @@ msgstr ""
 #. Everywhere
 #: crates/gryt-core/src/account_cert.rs
 msgid "The identity service's certificate couldn't be read."
+msgstr ""
+
+#. Everywhere, Desktop
+#: crates/gryt-core/src/accounts.rs
+#: crates/gryt-core/src/discord_import.rs
+#: crates/gryt-core/src/settings_index_data.rs
+#: crates/gryt-core/src/user_settings.rs
+#: crates/gryt-desktop/src/member_card.rs
+msgid "Account"
+msgstr ""
+
+#. Everywhere
+#: crates/gryt-core/src/accounts.rs
+msgid "Its servers and messages go from this PC. To read its private messages again you need another device with this account, or its 24 words."
+msgstr ""
+
+#. Everywhere
+#: crates/gryt-core/src/accounts.rs
+msgid "Its servers and messages go from this phone. To read its private messages again you need another device with this account, or its 24 words."
+msgstr ""
+
+#. Everywhere
+#: crates/gryt-core/src/accounts.rs
+msgid "Only on this PC"
+msgstr ""
+
+#. Everywhere
+#: crates/gryt-core/src/accounts.rs
+msgid "Only on this phone"
+msgstr ""
+
+#. Everywhere
+#: crates/gryt-core/src/accounts.rs
+msgid "Signed out"
+msgstr ""
+
+#. Everywhere
+#: crates/gryt-core/src/accounts.rs
+msgid "This is your only account here."
+msgstr ""
+
+#. Everywhere
+#: crates/gryt-core/src/accounts.rs
+msgid "{name} is only on this PC. Without its 24 words, nobody can get it back."
+msgstr ""
+
+#. Everywhere
+#: crates/gryt-core/src/accounts.rs
+msgid "{name} is only on this phone. Without its 24 words, nobody can get it back."
 msgstr ""
 
 #. Everywhere
@@ -9061,14 +9255,6 @@ msgstr ""
 msgid "This server's join request names a different server. Not signing in."
 msgstr ""
 
-#. Everywhere, Desktop
-#: crates/gryt-core/src/channel_browser.rs
-#: crates/gryt-core/src/pairing.rs
-#: crates/gryt-desktop/src/accounts_menu.rs
-#: crates/gryt-desktop/src/discord_import.rs
-msgid "Continue"
-msgstr ""
-
 #. Everywhere
 #: crates/gryt-core/src/channel_browser.rs
 msgid "Don't sign in to private accounts here, and don't type in passwords, codes, or card or bank details."
@@ -10196,15 +10382,6 @@ msgstr[1] ""
 #. Everywhere
 #: crates/gryt-core/src/discord_import.rs
 msgid "A browser can only download pictures, videos and text from Discord, so PDFs, zips and similar need the Gryt desktop app."
-msgstr ""
-
-#. Everywhere, Desktop
-#: crates/gryt-core/src/discord_import.rs
-#: crates/gryt-core/src/settings_index_data.rs
-#: crates/gryt-core/src/user_settings.rs
-#: crates/gryt-desktop/src/accounts_menu.rs
-#: crates/gryt-desktop/src/member_card.rs
-msgid "Account"
 msgstr ""
 
 #. Everywhere
@@ -21702,21 +21879,15 @@ msgstr ""
 msgid "Your session has expired. Sign in again on the Account page."
 msgstr ""
 
-#. Desktop
+#. Desktop, Phones
 #: crates/gryt-desktop/src/account.rs
+#: crates/gryt-ffi/src/account.rs
 msgid "{name} is already here."
 msgstr ""
 
 #. Desktop
 #: crates/gryt-desktop/src/account_key.rs
 msgid "Type your 24 words first."
-msgstr ""
-
-#. Desktop
-#: crates/gryt-desktop/src/account_menu.rs
-#: crates/gryt-desktop/src/accounts_menu.rs
-#: crates/gryt-desktop/src/you.rs
-msgid "Sign in"
 msgstr ""
 
 #. Desktop
@@ -21729,11 +21900,6 @@ msgstr ""
 
 #. Desktop
 #: crates/gryt-desktop/src/accounts.rs
-msgid "Couldn't make the account: {why}"
-msgstr ""
-
-#. Desktop
-#: crates/gryt-desktop/src/accounts.rs
 msgid "Couldn't remove all of it: {why}"
 msgstr ""
 
@@ -21742,8 +21908,9 @@ msgstr ""
 msgid "Couldn't restart Gryt."
 msgstr ""
 
-#. Desktop
+#. Desktop, Phones
 #: crates/gryt-desktop/src/accounts.rs
+#: crates/gryt-ffi/src/accounts.rs
 msgid "Couldn't save your accounts: {why}"
 msgstr ""
 
@@ -21758,21 +21925,6 @@ msgid "That account isn't on this PC any more."
 msgstr ""
 
 #. Desktop
-#: crates/gryt-desktop/src/accounts.rs
-msgid "This is your only account here."
-msgstr ""
-
-#. Desktop
-#: crates/gryt-desktop/src/accounts_menu.rs
-msgid "Add account"
-msgstr ""
-
-#. Desktop
-#: crates/gryt-desktop/src/accounts_menu.rs
-msgid "Create account"
-msgstr ""
-
-#. Desktop
 #: crates/gryt-desktop/src/accounts_menu.rs
 msgid "Finish in your browser"
 msgstr ""
@@ -21784,84 +21936,7 @@ msgstr ""
 
 #. Desktop
 #: crates/gryt-desktop/src/accounts_menu.rs
-msgid "Its servers and messages go from this PC. To read its private messages again you need another device with this account, or its 24 words."
-msgstr ""
-
-#. Desktop
-#: crates/gryt-desktop/src/accounts_menu.rs
-msgid "Leave and switch"
-msgstr ""
-
-#. Desktop
-#: crates/gryt-desktop/src/accounts_menu.rs
-msgid "Leave the call?"
-msgstr ""
-
-#. Desktop
-#: crates/gryt-desktop/src/accounts_menu.rs
-msgid "More for {name}"
-msgstr ""
-
-#. Desktop
-#: crates/gryt-desktop/src/accounts_menu.rs
-msgid "Only on this PC"
-msgstr ""
-
-#. Desktop
-#: crates/gryt-desktop/src/accounts_menu.rs
 msgid "Remove from this PC"
-msgstr ""
-
-#. Desktop, Phones
-#: crates/gryt-desktop/src/accounts_menu.rs
-#: crates/gryt-ffi/src/moderation_pages.rs
-msgid "Remove {name}?"
-msgstr ""
-
-#. Desktop
-#: crates/gryt-desktop/src/accounts_menu.rs
-msgid "Show the words"
-msgstr ""
-
-#. Desktop
-#: crates/gryt-desktop/src/accounts_menu.rs
-msgid "Signed out"
-msgstr ""
-
-#. Desktop
-#: crates/gryt-desktop/src/accounts_menu.rs
-msgid "Stay"
-msgstr ""
-
-#. Desktop
-#: crates/gryt-desktop/src/accounts_menu.rs
-#: crates/gryt-desktop/src/you.rs
-msgid "Switch account"
-msgstr ""
-
-#. Desktop
-#: crates/gryt-desktop/src/accounts_menu.rs
-msgid "Switching to {name}…"
-msgstr ""
-
-#. Desktop
-#: crates/gryt-desktop/src/accounts_menu.rs
-msgid "Use without an account"
-msgstr ""
-
-#. Desktop
-#: crates/gryt-desktop/src/accounts_menu.rs
-msgid "You leave the call when you switch to another account."
-msgstr ""
-
-#. Desktop
-#: crates/gryt-desktop/src/accounts_menu.rs
-msgid "{name} is only on this PC. Without its 24 words, nobody can get it back."
-msgstr ""
-
-#. Desktop
-#: crates/gryt-desktop/src/accounts_menu.rs
-msgid "{name}, in use"
 msgstr ""
 
 #. Desktop
@@ -27308,6 +27383,21 @@ msgstr ""
 #. Phones
 #: crates/gryt-ffi/src/account.rs
 msgid "Android phone"
+msgstr ""
+
+#. Phones
+#: crates/gryt-ffi/src/accounts.rs
+msgid "Couldn't read your accounts: {why}"
+msgstr ""
+
+#. Phones
+#: crates/gryt-ffi/src/accounts.rs
+msgid "That account isn't on this phone any more."
+msgstr ""
+
+#. Phones
+#: crates/gryt-ffi/src/accounts.rs
+msgid "That isn't an account."
 msgstr ""
 
 #. Phones

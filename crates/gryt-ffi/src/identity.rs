@@ -17,6 +17,17 @@ pub fn words(store: &dyn Storage) -> Value {
     }
 }
 
+pub fn old_app(store: &dyn Storage, command: &Value) -> Value {
+    let none = serde_json::Map::new();
+    let old = gryt_session::old_app::OldApp { values: command["values"].as_object().unwrap_or(&none), imported_keys: command["imported_keys"].as_str() };
+    let mut out = match seed_or_create(store).and_then(|s| gryt_session::old_app::carry_over(store, &s.bytes, &old)) {
+        Ok(out) => out,
+        Err(message) => return json!({ "type": "old_app", "ok": false, "message": message }),
+    };
+    (out["type"], out["ok"]) = ("old_app".into(), true.into());
+    out
+}
+
 pub fn restore(store: &dyn Storage, command: &Value) -> Value {
     let typed = command.get("words").and_then(Value::as_str).unwrap_or_default();
     restored(words_to_seed(typed).and_then(|seed| new_seed(store, &seed, hosts(command))))

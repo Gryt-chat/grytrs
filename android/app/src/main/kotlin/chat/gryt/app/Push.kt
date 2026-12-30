@@ -31,6 +31,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import chat.gryt.core.AccountList
 import chat.gryt.core.DeviceStorage
 import chat.gryt.core.GrytSession
 import chat.gryt.core.tr
@@ -51,7 +52,10 @@ class GrytMessaging : FirebaseMessagingService() {
         val tag = message.data[PUSH_TAG] ?: return
         val fallback = message.data["b"] ?: return
         val blob = message.data[PUSH_BLOB]
-        val preview = blob?.let { GrytSession.openPush(DeviceStorage(this), tag, it) }?.optJSONObject("preview")
+        val opened = GrytSession.openPush(DeviceStorage(this), tag, blob.orEmpty())
+        // Sent before a switch, for an account that isn't in use any more.
+        if (opened?.text("host") == null && runCatching { AccountList.ask(AccountList.folder(this), "list").accounts.size > 1 }.getOrDefault(false)) return
+        val preview = opened?.optJSONObject("preview")
         val manager = getSystemService(NotificationManager::class.java)
         setLanguage(this)
         messagesChannel(this)

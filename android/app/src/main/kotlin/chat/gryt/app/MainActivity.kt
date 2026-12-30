@@ -306,6 +306,7 @@ private fun Screens(shell: Shell) {
         shell.card?.let { open -> shell.connections[open.host]?.let { MemberCardSheet(shell, open, it) } }
         AnimatedVisibility(shell.backupUnreachable, enter = fadeIn(tween(200)), exit = fadeOut(tween(200))) { BackupUnreachable(shell) }
         shell.sheet?.let { ActionSheet(shell, it) }
+        shell.accounts.switching?.let { Switching(it) }
         PushPrompt(shell)
         ApprovePrompt(shell)
         TermsPrompt(shell)

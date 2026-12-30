@@ -3,7 +3,7 @@ use gryt_core::trf;
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicI64, Ordering};
-use std::sync::{Arc, LazyLock, Mutex, MutexGuard};
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use gryt_core::discord_import::{Count, NOT_A_PACKAGE, NO_DMS};
@@ -12,6 +12,7 @@ use gryt_core::discord_package::{self as pkg, Message, PackageFiles};
 use gryt_core::dm_archive::{self, Content, ImportEntry};
 use gryt_core::sealed_attachment::{self, SealedAttachmentKey};
 use gryt_session::mls_dm::Input;
+use gryt_session::turn::{self, PerAccount};
 use serde_json::{json, Map, Value};
 use tokio::sync::mpsc::UnboundedSender;
 
@@ -26,10 +27,10 @@ struct Held {
     control: Option<Arc<Control>>,
 }
 
-static HELD: LazyLock<Mutex<Held>> = LazyLock::new(Default::default);
+static HELD: PerAccount<Mutex<Held>> = PerAccount::new();
 
-fn held() -> MutexGuard<'static, Held> {
-    HELD.lock().expect("discord import")
+fn held<T>(f: impl FnOnce(&mut Held) -> T) -> T {
+    f(&mut HELD.get().lock().expect("discord import"))
 }
 
 thread_local! {
@@ -43,7 +44,7 @@ fn block_on<F: std::future::Future>(f: F) -> F::Output {
 pub fn open(events: &Events, command: &Value) -> Option<Value> {
     let Some(path) = command["path"].as_str().map(str::to_string) else { return Some(json!({ "type": "error", "message": "discord_open needs a path" })) };
     let events = events.clone();
-    std::thread::spawn(move || {
+    turn::spawn(move || {
         let read = (|| -> Result<(Box<dyn PackageFiles + Send>, Vec<Value>), String> {
             let file = std::fs::File::open(&path).map_err(|_| "That file couldn\u{2019}t be read.".to_string())?;
             let zip = gryt_core::zip::Zip::open(Box::new(file)).map_err(|_| tr(NOT_A_PACKAGE).to_string())?;
@@ -59,7 +60,7 @@ pub fn open(events: &Events, command: &Value) -> Option<Value> {
         })();
         push(&events, match read {
             Ok((package, dms)) => {
-                held().package = Some(package);
+                held(|h| h.package = Some(package));
                 json!({ "type": "discord_dms", "dms": dms })
             }
             Err(e) => json!({ "type": "discord_dms", "error": e }),
@@ -71,8 +72,9 @@ pub fn open(events: &Events, command: &Value) -> Option<Value> {
 pub fn plan(events: &Events, command: &Value) -> Option<Value> {
     let Some(channel_id) = command["channel_id"].as_str().map(str::to_string) else { return Some(json!({ "type": "error", "message": "discord_plan needs a channel_id" })) };
     let events = events.clone();
-    std::thread::spawn(move || {
-        let mut h = held();
+    turn::spawn(move || {
+        let held = HELD.get();
+        let mut h = held.lock().expect("discord import");
         let event = match h.package.as_ref().map(|p| pkg::read_discord_dm(p.as_ref(), &channel_id)) {
             Some(Ok(messages)) => {
                 let with_files = messages.iter().filter(|m| !m.attachments.is_empty()).count();
@@ -90,7 +92,7 @@ pub fn plan(events: &Events, command: &Value) -> Option<Value> {
 }
 
 pub fn stop() -> Option<Value> {
-    if let Some(c) = held().control.take() {
+    if let Some(c) = held(|h| h.control.take()) {
         c.stopped.store(true, Ordering::SeqCst);
     }
     None
@@ -109,15 +111,15 @@ pub fn start(mls: &UnboundedSender<Input>, upload: &crate::picture::Upload, me: 
     let text = |key: &str| command[key].as_str().map(str::to_string);
     let (Some(conversation_id), Some(dir)) = (text("conversation_id"), text("dir")) else { return Some(json!({ "type": "error", "message": "discord_start needs a conversation_id and a dir" })) };
     let done = |error: &str| Some(json!({ "type": "discord_done", "conversation_id": conversation_id, "error": error }));
-    let Some(all) = held().plan.clone() else { return done(tr("Choose the DM again.")) };
+    let Some(all) = held(|h| h.plan.clone()) else { return done(tr("Choose the DM again.")) };
     let Some((base, token)) = upload.lock().expect("upload").clone() else { return done(tr("Wait until you're connected.")) };
     let messages: Vec<Message> = if command["everything"] == true { all } else { all.into_iter().filter(|m| m.attachments.is_empty()).collect() };
     let control = Arc::new(Control::default());
-    if let Some(old) = held().control.replace(control.clone()) {
+    if let Some(old) = held(|h| h.control.replace(control.clone())) {
         old.stopped.store(true, Ordering::SeqCst);
     }
     let (mls, events) = (mls.clone(), events.clone());
-    std::thread::spawn(move || {
+    turn::spawn(move || {
         let (tx, rx) = std::sync::mpsc::channel();
         let _ = mls.send(Input::Ids { conversation_id: conversation_id.clone(), done: tx });
         let have = rx.recv_timeout(Duration::from_secs(10)).unwrap_or_default();
@@ -148,7 +150,7 @@ pub fn start(mls: &UnboundedSender<Input>, upload: &crate::picture::Upload, me: 
 pub fn open_bundle(files: &crate::sealed::Files, inputs: &UnboundedSender<Input>, conversation_id: &str, sender: &str, id: &str, attachments: &Map<String, Value>, at: i64) {
     let Some((file_id, key)) = attachments.iter().next().and_then(|(f, k)| Some((f.clone(), serde_json::from_value::<SealedAttachmentKey>(k.clone()).ok()?))) else { return };
     let (files, inputs, conversation_id, sender, id) = (files.clone(), inputs.clone(), conversation_id.to_string(), sender.to_string(), id.to_string());
-    std::thread::spawn(move || {
+    turn::spawn(move || {
         for _ in 0..5 {
             let entries = crate::sealed::link(&files, &file_id, false)
                 .and_then(|url| block_on(gryt_core::http::get(&url, 64 * 1024 * 1024)).ok())

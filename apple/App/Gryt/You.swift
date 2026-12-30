@@ -3,7 +3,7 @@ import PhotosUI
 import SwiftUI
 
 enum YouPage: Hashable {
-    case card, owl, privacy, identity, devices, linkThis, linkOther, theme, themeEditor, notifications, micTest, authServer, feedback, bug
+    case card, owl, privacy, identity, devices, linkThis, linkOther, theme, themeEditor, notifications, micTest, authServer, feedback, bug, accounts
 }
 
 struct YouScreen: View {
@@ -25,6 +25,7 @@ struct YouScreen: View {
                             if shell.account == nil { shell.signIn() } else { signingOut = true }
                         }
                         .tourTarget("account-row")
+                        YouRow(.usersThreeFill, tr("Switch account")) { shell.youPath.append(.accounts) }
                         YouRow(.fingerprintFill, tr("Your identity")) { shell.youPath.append(.identity) }
                         YouRow(.devicesFill, tr("Your devices")) { shell.youPath.append(.devices) }
                         YouRow(.qrCodeFill, tr("Link a device")) { shell.youPath.append(.linkOther) }
@@ -114,6 +115,7 @@ struct YouScreen: View {
                 case .authServer: AuthServerScreen()
                 case .feedback: FeedbackScreen(kind: "feedback")
                 case .bug: FeedbackScreen(kind: "bug")
+                case .accounts: AccountsScreen()
                 }
             }
         }

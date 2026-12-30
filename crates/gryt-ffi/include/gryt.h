@@ -67,6 +67,13 @@ int gryt_session_send_video(GrytSession *session, uint8_t track, int keyframe, c
    Text in events follows from the next one on. No session needed; any thread. */
 char *gryt_lang(const char *request_json);
 
+/* The accounts on this phone. request_json is {"dir":<the folder with accounts.json and one folder per account>,"do":...} and the
+   answer the list, {"active","accounts":[{"id","name","line","signed_in","signed_out","in_use","before_removing"}],"removing":[ids],
+   "then"} or {"error"}, freed with gryt_string_free. do is list, start (takes "then"), note (name, mail: the one in use), add (id,
+   signed_out), use (id, then), signed_out (id), remove (id: then erase it and say removed) or new_id. When another account comes
+   into use, everything held in memory starts empty for sessions made after it, so free the old ones first. Any thread. */
+char *gryt_accounts(const char *request_json);
+
 /* Which of a line's forms the number n takes in the language set last. Any thread. */
 unsigned gryt_lang_form(uint64_t n);
 
