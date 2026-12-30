@@ -67,8 +67,9 @@ pub fn shown(text: gpui::SharedString) -> gpui::SharedString {
     lang::find(&text).map_or(text, Into::into)
 }
 
-// Nothing to choose until the index has a language.
+// Nothing to choose until there's a language to download.
 pub fn section(cx: &mut Context<Client>) -> Option<AnyElement> {
+    download::look_soon(gryt_core::packs::HOUR);
     let languages = lang::available(UNFINISHED);
     if languages.len() < 2 {
         return None;

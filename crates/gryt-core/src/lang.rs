@@ -168,7 +168,7 @@ pub fn set(choice: &str, system: &[String], unfinished: bool) -> &'static str {
 
 pub fn available(unfinished: bool) -> Vec<(&'static str, &'static str)> {
     let mut out = vec![("en", "English")];
-    out.extend(crate::packs::current().languages.iter().map(|l| (l.code.as_str(), l.name.as_str())));
+    out.extend(download::listed().iter().map(|l| (l.code.as_str(), l.name.as_str())));
     let here = FILES.iter().filter(|f| unfinished && out.iter().all(|o| o.0 != f.0)).map(|f| (f.0, f.1)).collect::<Vec<_>>();
     out.extend(here);
     if unfinished && !TEMPLATE.is_empty() {
@@ -218,7 +218,7 @@ fn table(code: &'static str) -> Option<&'static Table> {
     } else if let Some(here) = FILES.iter().find(|f| f.0 == code) {
         Table::new(code, parse(here.2))
     } else {
-        Table::new(code, parse(&crate::packs::language_text(code)?))
+        Table::new(code, parse(&download::text(code)?))
     }));
     made.push(t);
     Some(t)
