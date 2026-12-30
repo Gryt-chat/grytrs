@@ -7,11 +7,12 @@ use gryt_core::card_pattern::{banner_svg, seed_from_id};
 use gryt_core::card_vars::{Appearance, VarsOptions};
 use base64::Engine as _;
 use gryt_session::state::{MemberRow, ServerState};
+use gryt_session::turn::{self, PerAccount};
 use serde_json::{json, Value};
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
-static PICTURES: Mutex<Option<HashMap<String, Option<String>>>> = Mutex::new(None);
+static PICTURES: PerAccount<Mutex<HashMap<String, Option<String>>>> = PerAccount::new();
 const CAP: usize = 512 * 1024;
 const SHORT: f64 = 96.0;
 const TALL: f64 = 164.0;
@@ -60,17 +61,17 @@ pub fn answer(state: &Arc<Mutex<ServerState>>, files: &sealed::Files, emojis: &c
 fn emoji_picture(emojis: &custom_emoji::List, id: &str, done: impl FnOnce() + Send + 'static) -> Option<String> {
     let name = id.strip_prefix("server:")?;
     let url = emojis.lock().expect("emojis").iter().find(|(n, _)| n == name)?.1.clone();
-    let mut held = PICTURES.lock().expect("emoji pictures");
-    let held = held.get_or_insert_with(HashMap::new);
+    let pictures = PICTURES.get();
+    let mut held = pictures.lock().expect("emoji pictures");
     if let Some(got) = held.get(&url) {
         return got.clone();
     }
     held.insert(url.clone(), None);
-    std::thread::spawn(move || {
+    turn::spawn(move || {
         let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().ok();
         let got = rt.and_then(|rt| rt.block_on(gryt_core::http::get(&url, CAP)).ok()).filter(|r| r.status == 200).and_then(|r| data_url(&r.body));
         if let Some(data) = got {
-            PICTURES.lock().expect("emoji pictures").get_or_insert_with(HashMap::new).insert(url, Some(data));
+            PICTURES.get().lock().expect("emoji pictures").insert(url, Some(data));
             done();
         }
     });

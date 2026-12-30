@@ -9,6 +9,7 @@ use gryt_core::invites::Definition;
 use gryt_core::session::Command;
 use gryt_core::{emoji_files, invite_scenes as scenes, role_grid as rg, role_order as ro, role_settings as rs, server_overview as so};
 use gryt_session::state::{Overview, ServerState};
+use gryt_session::turn::{self, PerAccount};
 use serde_json::{json, Value};
 
 use crate::editors::{answered, event, live, own, tiles, Answer};
@@ -46,7 +47,7 @@ struct Coming {
     path: String,
 }
 
-static DRAFTS: Mutex<Drafts> = Mutex::new(Drafts { role: None, search: String::new(), emoji: None, coming: Vec::new() });
+static DRAFTS: PerAccount<Mutex<Drafts>> = PerAccount::new();
 
 type Emojis = [(String, String)];
 
@@ -504,7 +505,7 @@ fn refused(message: &str) -> Value {
 // Off the caller's thread. Closes the sheet it came from when the server took it.
 fn ask(events: &crate::Events, page: Value, job: impl FnOnce(&tokio::runtime::Runtime) -> Result<Option<String>, String> + Send + 'static) {
     let events = events.clone();
-    std::thread::spawn(move || {
+    turn::spawn(move || {
         let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().expect("runtime");
         crate::push(&events, match job(&rt) {
             Ok(None) if page.is_null() => return,
@@ -574,7 +575,8 @@ pub(super) fn run(link: &crate::Link, events: &crate::Events, command: &Value) -
     let text = |key: &str| command[key].as_str().unwrap_or_default();
     let (page, key) = (text("page"), text("key"));
     let list = link.emojis.lock().expect("emojis").clone();
-    let mut d = DRAFTS.lock().expect("drafts");
+    let drafts = DRAFTS.get();
+    let mut d = drafts.lock().expect("drafts");
     if command["type"] == "settings_page" {
         let st = link.state.lock().expect("state");
         let value = text("value");

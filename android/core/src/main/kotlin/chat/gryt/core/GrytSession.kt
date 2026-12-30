@@ -17,6 +17,7 @@ internal object GrytNative {
     external fun sessionSendVideo(session: Long, track: Int, keyframe: Boolean, data: ByteArray): Int
     external fun receiverFree(receiver: Long)
     external fun lang(request: ByteArray): ByteArray?
+    external fun accounts(request: ByteArray): ByteArray?
     external fun langForm(n: Long): Int
     external fun storeNew(storage: DeviceStorage): Long
     external fun storeFree(store: Long)
@@ -75,14 +76,17 @@ class GrytSession(config: JSONObject = JSONObject(), storage: DeviceStorage? = n
                 ?.let { GrytNative.sessionPollEventJson(it) }?.let { JSONObject(String(it)) }
         }
 
-        fun openPush(storage: DeviceStorage, tag: String, blob: String): JSONObject? {
+        fun openPush(storage: DeviceStorage, tag: String, blob: String): JSONObject? =
+            once(storage, JSONObject(mapOf("type" to "push_open", "tag" to tag, "blob" to blob)))?.takeIf { it.optString("type") == "push_preview" }
+
+        // One command that needs the phone's storage and no server, answered on the spot.
+        internal fun once(storage: DeviceStorage, command: JSONObject): JSONObject? {
             val store = GrytNative.storeNew(storage).takeIf { it != 0L } ?: return null
             val handle = GrytNative.sessionNew("{}".toByteArray(), store)
             if (handle == 0L) return null.also { GrytNative.storeFree(store) }
             try {
-                val command = JSONObject(mapOf("type" to "push_open", "tag" to tag, "blob" to blob))
                 if (GrytNative.sessionSendJson(handle, command.toString().toByteArray()) != 0) return null
-                return GrytNative.sessionPollEventJson(handle)?.let { JSONObject(String(it)) }?.takeIf { it.optString("type") == "push_preview" }
+                return GrytNative.sessionPollEventJson(handle)?.let { JSONObject(String(it)) }
             } finally {
                 GrytNative.sessionFree(handle)
                 GrytNative.storeFree(store)

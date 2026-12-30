@@ -27,15 +27,15 @@ struct ChannelDraft: Codable {
     }
 
     static func read(_ key: String) -> ChannelDraft? {
-        guard let data = UserDefaults.standard.data(forKey: key) else { return nil }
+        guard let data = UserDefaults.account.data(forKey: key) else { return nil }
         return try? JSONDecoder().decode(Self.self, from: data)
     }
 
     func save(_ key: String) {
         if files.isEmpty && text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-            UserDefaults.standard.removeObject(forKey: key)
+            UserDefaults.account.removeObject(forKey: key)
         } else if let data = try? JSONEncoder().encode(self) {
-            UserDefaults.standard.set(data, forKey: key)
+            UserDefaults.account.set(data, forKey: key)
         }
     }
 }

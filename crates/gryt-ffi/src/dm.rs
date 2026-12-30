@@ -371,6 +371,20 @@ pub fn push_unregister(inputs: &UnboundedSender<Input>, host: &str, command: &Va
     None
 }
 
+// For an account going out of use, with its servers disconnected: the relay stops delivering for all of them.
+pub fn push_leave(storage: Option<Arc<crate::HostStorage>>, events: &crate::Events, command: &Value) -> Option<Value> {
+    let done = json!({ "type": "push_left" });
+    let Some(store) = storage.filter(|s| !load_push(&**s).caps.is_empty()) else { return Some(done) };
+    let (events, relay_url) = (events.clone(), command["relay"].as_str().unwrap_or(PUSH_RELAY).to_string());
+    crate::account::run("push-leave", async move {
+        let mut state = load_push(&*store);
+        gryt_core::push_client::leave(&mut state, &relay_url).await;
+        let _ = gryt_session::storage::save_push(&*store, &state);
+        crate::push(&events, done);
+    });
+    None
+}
+
 pub fn push_open(store: &dyn Storage, command: &Value) -> Value {
     let text = |key: &str| command.get(key).and_then(Value::as_str).unwrap_or_default();
     let state = load_push(store);

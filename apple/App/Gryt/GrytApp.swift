@@ -11,11 +11,15 @@ struct GrytApp: App {
 
     var body: some Scene {
         WindowGroup {
-            ShellView().id("\(delegate.shell.language) \(delegate.shell.languageCame)").environment(delegate.shell)
-                .overlay { if delegate.shell.awaitingLanguage { Splash().environment(delegate.shell).transition(.opacity) } }
-                .animation(.easeOut(duration: 0.25), value: delegate.shell.awaitingLanguage)
-                // Out here, so it stays open when a language arrives and the rest is drawn again.
-                .sheet(isPresented: Bindable(delegate.shell).addingLanguage) { LanguageAdd().environment(delegate.shell) }
+            if let shell = delegate.accounts.shell {
+                ShellView().id("\(delegate.accounts.list?.active ?? "") \(shell.language) \(shell.languageCame)").environment(shell).environment(delegate.accounts)
+                    .overlay { if shell.awaitingLanguage { Splash().environment(shell).transition(.opacity) } }
+                    .animation(.easeOut(duration: 0.25), value: shell.awaitingLanguage)
+                    // Out here, so it stays open when a language arrives and the rest is drawn again.
+                    .sheet(isPresented: Bindable(shell).addingLanguage) { LanguageAdd().environment(shell) }
+            } else {
+                Switching(name: delegate.accounts.switching ?? "")
+            }
         }
     }
 }

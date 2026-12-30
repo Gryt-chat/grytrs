@@ -1,5 +1,5 @@
 use std::collections::HashMap;
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 
 use gryt_core::dm_archive::{self, Content};
 use gryt_core::lang::{dates::Moment, msg, tr, Msg};
@@ -10,6 +10,7 @@ use gryt_core::{trf, trn};
 use crate::friends::Entry;
 use crate::state::ServerState;
 use crate::storage::Storage;
+use crate::turn::PerAccount;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
@@ -81,9 +82,9 @@ struct Phone {
     servers: HashMap<String, String>,
 }
 
-fn phone() -> &'static Mutex<Phone> {
-    static PHONE: std::sync::OnceLock<Mutex<Phone>> = std::sync::OnceLock::new();
-    PHONE.get_or_init(Default::default)
+fn phone() -> Arc<Mutex<Phone>> {
+    static PHONE: PerAccount<Mutex<Phone>> = PerAccount::new();
+    PHONE.get()
 }
 
 fn json(list: &[Notice]) -> Value {
