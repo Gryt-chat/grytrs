@@ -3241,7 +3241,7 @@ dependencies = [
 
 [[package]]
 name = "gryt-desktop"
-version = "1.1.17"
+version = "1.1.18"
 dependencies = [
  "ashpd",
  "base64 0.22.1",
