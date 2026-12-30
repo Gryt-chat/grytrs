@@ -148,7 +148,7 @@ class MainActivity : ComponentActivity() {
         })
         if (savedInstanceState == null) opened(intent)
         shell.speak()
-        setContent { key(shell.language) { GrytTheme(shell.appearance, shell.palette) { FoldLayout(this, shell) } } }
+        setContent { key(shell.language, shell.languageCame) { GrytTheme(shell.appearance, shell.palette) { FoldLayout(this, shell) } } }
     }
 
     private fun askOwner(title: String, then: (Boolean) -> Unit, unlock: (Intent) -> Unit) {

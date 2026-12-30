@@ -1087,6 +1087,8 @@ final class Shell {
     }
     var appearance: String { didSet { UserDefaults.standard.set(appearance, forKey: "gryt.appearance") } }
     var language: String { didSet { UserDefaults.standard.set(language, forKey: "gryt.language"); speak() } }
+    private(set) var languageGetting: String?
+    private(set) var languageCame = 0
     let micCheck = MicCheck()
     var messageLayout: String { didSet { UserDefaults.standard.set(messageLayout, forKey: "gryt.messageLayout") } }
     var ownSide: String { didSet { UserDefaults.standard.set(ownSide, forKey: "gryt.ownSide") } }
@@ -1299,12 +1301,14 @@ final class Shell {
     }
 
     private func speak() {
-        (Bundle.main.object(forInfoDictionaryKey: "GrytAppGroup") as? String).flatMap(UserDefaults.init(suiteName:))?.set(language, forKey: "gryt.language")
+        AppGroup.defaults?.set(language, forKey: "gryt.language")
         #if DEBUG
-        Lang.set(language, unfinished: true)
+        let changed = Lang.set(language, unfinished: true)
         #else
-        Lang.set(language)
+        let changed = Lang.set(language)
         #endif
+        if changed { languageCame += 1 }
+        languageGetting = Lang.getting
     }
 
     private func startYou() {
@@ -1318,13 +1322,14 @@ final class Shell {
         try? session.send(.account)
         try? session.send(.notifyPrefs)
         askInbox()
-        try? session.send(.themeStore(dir: URL.cachesDirectory.appending(path: "themes").path, previews: Bundle.main.path(forResource: "thumbs", ofType: nil)))
+        try? session.send(.themeStore(dir: AppGroup.themes.path, previews: Bundle.main.path(forResource: "thumbs", ofType: nil)))
         try? session.send(.theme(id: themeId))
         try? session.send(.themePresets)
     }
 
     private func applyYou(_ event: Event) {
         switch event {
+        case .language: speak()
         case let .profile(name): named(name)
         case let .reportForm(form): reportForm = form
         case let .reportSent(error): reportResult = ReportResult(error: error)

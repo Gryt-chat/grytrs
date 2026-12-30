@@ -11,7 +11,7 @@ struct GrytApp: App {
 
     var body: some Scene {
         WindowGroup {
-            ShellView().id(delegate.shell.language).environment(delegate.shell)
+            ShellView().id("\(delegate.shell.language) \(delegate.shell.languageCame)").environment(delegate.shell)
         }
     }
 }

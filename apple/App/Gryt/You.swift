@@ -255,11 +255,19 @@ private struct LinkRow: View {
 private struct LanguageChoice: View {
     @Environment(Shell.self) private var shell
 
+    private var state: String? {
+        switch shell.languageGetting {
+        case "now": tr("Downloading…")
+        case "failed": tr("Couldn't download it. Check your connection and try again.")
+        default: nil
+        }
+    }
+
     var body: some View {
         if Lang.languages.count > 1 {
             YouGroup(tr("Language")) {
                 ForEach([Language(code: "system", name: tr("System"))] + Lang.languages, id: \.code) { option in
-                    ChoiceRow(label: option.name, hint: nil, chosen: shell.language == option.code) { shell.language = option.code }
+                    ChoiceRow(label: option.name, hint: shell.language == option.code ? state : nil, chosen: shell.language == option.code) { shell.language = option.code }
                 }
             }
         }

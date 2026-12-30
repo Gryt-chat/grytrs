@@ -1595,6 +1595,9 @@ pub extern "C" fn gryt_lang(request_json: *const c_char) -> *mut c_char {
     let Some(ask) = parse(request_json) else { return std::ptr::null_mut() };
     let system: Vec<String> = ask["system"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_string).collect();
     let unfinished = ask["unfinished"].as_bool().unwrap_or(false);
+    if let Some(dir) = ask["dir"].as_str() {
+        gryt_core::packs::open_first(std::path::Path::new(dir));
+    }
     let code = lang::download::follow(ask["choice"].as_str().unwrap_or(lang::SYSTEM), &system, unfinished, || {
         if let Some(events) = LANG_EVENTS.lock().expect("language events").as_ref() {
             push(events, json!({ "type": "language" }));

@@ -165,7 +165,12 @@ private fun YouHome(shell: Shell) {
         }
         // One language and there's nothing to choose.
         if (Lang.languages.size > 1) YouGroup(tr("Language")) {
-            for ((code, name) in listOf(Language("system", tr("System"))) + Lang.languages) ChoiceRow(name, null, shell.language == code) { shell.pickLanguage(code) }
+            val state = when (shell.languageGetting) {
+                "now" -> tr("Downloading…")
+                "failed" -> tr("Couldn't download it. Check your connection and try again.")
+                else -> null
+            }
+            for ((code, name) in listOf(Language("system", tr("System"))) + Lang.languages) ChoiceRow(name, state.takeIf { shell.language == code }, shell.language == code) { shell.pickLanguage(code) }
         }
         if (GrytEmoji.supported) YouGroup(tr("Emoji style")) {
             ChoiceRow("Gryt", tr("The same on every computer and phone."), GrytEmoji.on, { EmojiChoicePreview(true) }) { shell.pickEmojiStyle(true) }
