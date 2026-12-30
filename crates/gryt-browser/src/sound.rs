@@ -56,7 +56,7 @@ pub struct Added {
     pub done: tokio::sync::oneshot::Sender<Result<(), String>>,
 }
 
-// Follows from the key in its manifest. The policy file in the image lets in this one and no other.
+// Follows from the key in its manifest. The flags below keep every other extension out.
 pub const EXTENSION: &str = "mbbklkngbikglajkgkmccfapbeoajgdo";
 
 pub fn page() -> String {
@@ -231,13 +231,14 @@ mod tests {
     }
 
     #[test]
-    fn the_id_follows_from_the_key_and_the_image_allows_it() {
+    fn the_id_follows_from_the_key_and_the_image_does_not_block_it() {
         use sha2::Digest;
         let manifest: Value = serde_json::from_str(include_str!("extension/manifest.json")).unwrap();
         let key = base64::engine::general_purpose::STANDARD.decode(manifest["key"].as_str().unwrap()).unwrap();
         let id: String = sha2::Sha256::digest(key).iter().take(16).flat_map(|b| [b >> 4, b & 15]).map(|n| (b'a' + n) as char).collect();
         assert_eq!(id, EXTENSION);
         let policy: Value = serde_json::from_str(include_str!("../../gryt-server/docker/browser/policy.json")).unwrap();
-        assert_eq!(policy["ExtensionInstallAllowlist"], json!([EXTENSION]));
+        // Chromium loads nothing from a folder while every extension is blocked, not even one on the allowlist.
+        assert!(policy["ExtensionInstallBlocklist"].is_null() && policy["ExtensionSettings"]["*"].is_null());
     }
 }
