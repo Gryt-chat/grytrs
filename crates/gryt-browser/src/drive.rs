@@ -13,7 +13,7 @@ use tokio_tungstenite::tungstenite::Message;
 
 use crate::carry::Out;
 use crate::hub::{Hub, HostEvent};
-use crate::page::{Driver, MAX_TABS, PAGE_SCRIPT, Tab, Tabs, copy_script, origin_of, paste_files_script, paste_script, safe_name};
+use crate::page::{Driver, MAX_TABS, PAGE_SCRIPT, Tab, Tabs, copy_script, origin_of, paste_files_script, paste_script, safe_name, trouble_of};
 
 const ACTED: Duration = Duration::from_secs(5);
 const MAX_PASTED_FILES: usize = 25 * 1024 * 1024;
@@ -245,6 +245,7 @@ pub async fn drive(socket: &str, run: &mut Run) -> Result<(), String> {
                             if page || kind == "iframe" {
                                 for (method, params) in [
                                     ("Page.enable", json!({})),
+                                    ("Log.enable", json!({})),
                                     ("Runtime.enable", json!({})),
                                     ("Runtime.addBinding", json!({ "name": "grytCopy" })),
                                     ("Runtime.addBinding", json!({ "name": "grytPage" })),
@@ -287,6 +288,11 @@ pub async fn drive(socket: &str, run: &mut Run) -> Result<(), String> {
                             frames.remove(gone);
                             show = tabs.close(gone).or(show);
                             run.tell(&tabs);
+                        }
+                        (Some("Log.entryAdded"), _) => {
+                            if let Some(t) = trouble_of(&p["entry"]) {
+                                tabs.trouble = (tabs.trouble.0 + 1, t);
+                            }
                         }
                         (Some("Target.targetInfoChanged"), _) => {
                             let info = &p["targetInfo"];
@@ -468,6 +474,7 @@ pub async fn drive(socket: &str, run: &mut Run) -> Result<(), String> {
                 // A page naming itself later sends no event.
                 queue.push_back(("Target.getTargets", json!({})));
                 tabs.wear(&run.looks.lock().unwrap());
+                tabs.figures = crate::control::figures();
                 run.tell(&tabs);
                 for piece in tabs.icon_pieces(2) {
                     let _ = run.out.send(Out::Request(piece));
