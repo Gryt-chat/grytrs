@@ -1,3 +1,5 @@
+use gryt_core::lang::tr;
+use gryt_core::trf;
 use gryt_core::session::Command;
 use gryt_core::sidebar::Kind;
 use gryt_session::state::ServerState;
@@ -12,15 +14,15 @@ const TOP: &str = "top";
 
 pub fn view(st: &ServerState) -> Value {
     let folders: Vec<(String, String)> = st.sidebar.iter().filter(|i| i.kind == Kind::Folder).map(|i| (i.id.clone(), i.label.clone().filter(|l| !l.is_empty()).unwrap_or_else(|| "Folder".into()))).collect();
-    let mut list = vec![json!({ "id": "new", "title": "Folders", "chips": [], "lines": [], "actions": [act("New folder", false, json!({ "type": "folder_new" }), None)] })];
+    let mut list = vec![json!({ "id": "new", "title": tr("Folders"), "chips": [], "lines": [], "actions": [act(tr("New folder"), false, json!({ "type": "folder_new" }), None)] })];
     list.extend(folders.iter().map(|(id, name)| {
-        let mut field = typed("text", &format!("name-{id}"), "Name", name, "Folder");
+        let mut field = typed("text", &format!("name-{id}"), tr("Name"), name, tr("Folder"));
         field["command"] = json!({ "type": "folder_name", "id": id });
-        let permissions = act("Permissions", false, json!({ "type": "scope", "id": id, "label": name }), None);
-        let confirm = (format!("Delete {name}?"), "The channels in it stay.".to_string(), "Delete");
-        json!({ "id": id, "title": name, "chips": [], "lines": [], "parts": [field], "actions": [permissions, act("Delete", true, json!({ "type": "folder_delete", "id": id }), Some(confirm))] })
+        let permissions = act(tr("Permissions"), false, json!({ "type": "scope", "id": id, "label": name }), None);
+        let confirm = (trf!("Delete {name}?", name), tr("The channels in it stay.").to_string(), tr("Delete"));
+        json!({ "id": id, "title": name, "chips": [], "lines": [], "parts": [field], "actions": [permissions, act(tr("Delete"), true, json!({ "type": "folder_delete", "id": id }), Some(confirm))] })
     }));
-    let places = || std::iter::once((TOP.to_string(), "Not in a folder".to_string())).chain(folders.iter().cloned());
+    let places = || std::iter::once((TOP.to_string(), tr("Not in a folder").to_string())).chain(folders.iter().cloned());
     let channels: Vec<Value> = gryt_core::sidebar::flatten(&st.sidebar, &[], false)
         .into_iter()
         .filter(|r| r.item.kind == Kind::Channel)
@@ -33,7 +35,7 @@ pub fn view(st: &ServerState) -> Value {
         .collect();
     let mut sections = vec![cards("", list)];
     if !folders.is_empty() && !channels.is_empty() {
-        sections.push(section("Channels", std::iter::once(note("A channel can follow its folder's permissions, so check them after moving it.")).chain(channels).collect()));
+        sections.push(section(tr("Channels"), std::iter::once(note(tr("A channel can follow its folder's permissions, so check them after moving it."))).chain(channels).collect()));
     }
     page("folders", sections, None)
 }
@@ -43,7 +45,7 @@ pub fn change(st: &ServerState, command: &Value) -> Option<Command> {
     let edit = match command["type"].as_str()? {
         "folder_new" => {
             let random: [u8; 16] = gryt_core::seed::generate_seed()[..16].try_into().expect("16 of 32");
-            json!({ "type": "folder_save", "id": format!("sb_fold_{}", gryt_core::bug_report::uuid_v4(random)), "label": "New folder", "new": true })
+            json!({ "type": "folder_save", "id": format!("sb_fold_{}", gryt_core::bug_report::uuid_v4(random)), "label": tr("New folder"), "new": true })
         }
         "folder_name" => json!({ "type": "folder_save", "id": id?, "label": value? }),
         "folder_place" => json!({ "type": "folder_move", "id": id?, "parent": value.filter(|v| *v != TOP) }),

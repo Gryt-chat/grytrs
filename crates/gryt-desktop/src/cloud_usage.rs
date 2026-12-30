@@ -1,3 +1,4 @@
+use gryt_core::lang::tr;
 use gpui::{div, prelude::*, px, AnyElement, Context};
 use crate::ui::Release;
 
@@ -37,7 +38,7 @@ pub fn tab(u: &cl::Usage, cx: &mut Context<Client>) -> AnyElement {
         .gap_6()
         .py_2()
         .child(
-            div().flex().flex_col().gap_2().child(label(cl::PLAN)).child(
+            div().flex().flex_col().gap_2().child(label(tr(cl::PLAN))).child(
                 div()
                     .flex()
                     .flex_wrap()
@@ -52,7 +53,7 @@ pub fn tab(u: &cl::Usage, cx: &mut Context<Client>) -> AnyElement {
                             .child(div().text_size(px(t::TEXT_LG)).font_family(t::font_body_bold()).font_weight(gpui::FontWeight::BOLD).child(u.plan.name.clone()))
                             .child(div().text_size(px(t::TEXT_SM)).text_color(rgb(t::MUTED)).child(cl::cycle_label(&u.cycle))),
                     )
-                    .child(ui::button("cloud-manage", ui::Tone::Primary, ui::Size::Small).child(cl::MANAGE).on_release(
+                    .child(ui::button("cloud-manage", ui::Tone::Primary, ui::Size::Small).child(tr(cl::MANAGE)).on_release(
                         cx.listener(move |_, _, _, cx| cx.open_url(&url)),
                     )),
             ),
@@ -62,14 +63,14 @@ pub fn tab(u: &cl::Usage, cx: &mut Context<Client>) -> AnyElement {
                 .flex()
                 .flex_col()
                 .gap_2()
-                .child(label(cl::STORAGE))
+                .child(label(tr(cl::STORAGE)))
                 .child(
                     div()
                         .flex()
                         .items_end()
                         .justify_between()
                         .text_size(px(t::TEXT_SM))
-                        .child(u.storage.used.map_or_else(|| cl::NOT_COUNTED.to_string(), |b| format!("{} used", size(b))))
+                        .child(u.storage.used.map_or_else(|| tr(cl::NOT_COUNTED).to_string(), |b| format!("{} used", size(b))))
                         .child(div().font_family(t::font_mono()).text_size(px(t::TEXT_XS)).text_color(rgb(t::MUTED)).child(size(u.storage.limit))),
                 )
                 .child(crate::server_home::meter(pct)),
@@ -79,9 +80,9 @@ pub fn tab(u: &cl::Usage, cx: &mut Context<Client>) -> AnyElement {
                 .flex()
                 .flex_col()
                 .gap_2()
-                .child(label(cl::TRANSFER))
-                .child(div().text_size(px(t::TEXT_SM)).child(u.transfer.sent.map_or_else(|| cl::NOT_COUNTED.to_string(), size)))
-                .child(div().text_size(px(t::TEXT_XS)).text_color(rgb(t::MUTED)).child(cl::TRANSFER_NOTE)),
+                .child(label(tr(cl::TRANSFER)))
+                .child(div().text_size(px(t::TEXT_SM)).child(u.transfer.sent.map_or_else(|| tr(cl::NOT_COUNTED).to_string(), size)))
+                .child(div().text_size(px(t::TEXT_XS)).text_color(rgb(t::MUTED)).child(tr(cl::TRANSFER_NOTE))),
         )
         .into_any_element()
 }

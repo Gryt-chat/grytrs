@@ -1,3 +1,5 @@
+use gryt_core::lang::{Msg, msg, tr};
+use gryt_core::trf;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::Mutex;
 
@@ -12,11 +14,11 @@ use crate::editors::{answered, event, live, own, tiles, Answer};
 use crate::moderation_pages::act;
 use crate::settings_form::{colour, note, section, typed};
 
-const NO_ROLES: &str = "You need Manage roles for that.";
-const NO_EMOJI: &str = "You need Manage emoji for that.";
-const BELOW: &str = "You can only change roles below your own.";
-const GONE: &str = "That isn\u{2019}t there any more.";
-const EMOJI_NAME: &str = "Use 2 to 32 letters, digits or _, that no other emoji here has.";
+const NO_ROLES: Msg = msg("You need Manage roles for that.");
+const NO_EMOJI: Msg = msg("You need Manage emoji for that.");
+const BELOW: Msg = msg("You can only change roles below your own.");
+const GONE: Msg = msg("That isn\u{2019}t there any more.");
+const EMOJI_NAME: Msg = msg("Use 2 to 32 letters, digits or _, that no other emoji here has.");
 const BUILT_IN: [&str; 5] = ["owner", "admin", "mod", "member", "guest"];
 
 // The icon keeps its address when it changes, so a phone that has the old one needs a new address.
@@ -91,34 +93,34 @@ pub fn roles(st: &ServerState) -> Value {
     let rows = defs
         .into_iter()
         .map(|d| {
-            let text = if ro::read_only(&d.id) { "Every permission".to_string() } else { format!("{} of {total} permissions", d.permissions.len()) };
+            let text = if ro::read_only(&d.id) { tr("Every permission").to_string() } else { format!("{} of {total} permissions", d.permissions.len()) };
             json!({ "kind": "link", "label": d.name, "text": text, "dot": d.color, "command": go("page", &format!("role:{}", d.id)) })
         })
         .collect();
-    root("roles", "Roles", vec![section("", rows)], act("New role", false, go("page", "role:"), None))
+    root("roles", tr("Roles"), vec![section("", rows)], act(tr("New role"), false, go("page", "role:"), None))
 }
 
 fn role_page(st: &ServerState, value: &str, d: &Definition) -> Value {
     let (new, owner) = (d.id.is_empty(), ro::read_only(&d.id));
-    let label = if new { "New role" } else { d.name.as_str() };
+    let label = if new { tr("New role") } else { d.name.as_str() };
     if !new && !below(st, d) {
-        return root(value, label, vec![bare(vec![note(BELOW)])], Value::Null);
+        return root(value, label, vec![bare(vec![note(tr(BELOW))])], Value::Null);
     }
     let mut who = Vec::new();
     if !owner {
-        let name = typed("text", "name", "Name", &d.name, ro::NAME_PLACEHOLDER);
+        let name = typed("text", "name", tr("Name"), &d.name, tr(ro::NAME_PLACEHOLDER));
         who.push(if new { live(name, ro::MAX_NAME) } else { name });
     }
-    who.push(colour("colour", "Colour", d.color.as_deref(), None));
+    who.push(colour("colour", tr("Colour"), d.color.as_deref(), None));
     let mut sections = vec![section("", who)];
     if new {
         let mut page = root(value, label, sections, Value::Null);
-        page["page"]["foot"] = json!([act(rs::CREATE, false, edit(value, "create"), None)]);
+        page["page"]["foot"] = json!([act(tr(rs::CREATE), false, edit(value, "create"), None)]);
         return page;
     }
     if owner {
-        sections.push(bare(vec![note("Owners can do everything, and that can\u{2019}t be changed.")]));
-        sections.push(section(ro::ONLY_OWNERS, ro::owner_only(st.is_main_owner.is_some()).iter().map(|l| note(l)).collect()));
+        sections.push(bare(vec![note(tr("Owners can do everything, and that can\u{2019}t be changed."))]));
+        sections.push(section(tr(ro::ONLY_OWNERS), ro::owner_only(st.is_main_owner.is_some()).iter().map(|l| note(l)).collect()));
         return root(value, label, sections, Value::Null);
     }
     let groups = rg::group_permissions(&st.role_catalogue)
@@ -134,13 +136,13 @@ fn role_page(st: &ServerState, value: &str, d: &Definition) -> Value {
             json!({ "kind": "group", "label": g.title, "text": format!("{held} of {}", g.permissions.len()), "parts": switches })
         })
         .collect();
-    sections.push(section("Permissions", groups));
+    sections.push(section(tr("Permissions"), groups));
     let switch = |key: &str, label: &str, on: bool| json!({ "kind": "switch", "key": key, "label": label, "on": on });
-    let mention = d.mentionable.map(|on| switch("mention", rs::MENTION_LABEL, on));
-    let invite = (!BUILT_IN.contains(&d.id.as_str())).then(|| switch("invite", rs::INVITE_LABEL, d.grantable_by_invite));
+    let mention = d.mentionable.map(|on| switch("mention", tr(rs::MENTION_LABEL), on));
+    let invite = (!BUILT_IN.contains(&d.id.as_str())).then(|| switch("invite", tr(rs::INVITE_LABEL), d.grantable_by_invite));
     let given: Vec<Value> = mention.into_iter().chain(invite).collect();
     if !given.is_empty() {
-        sections.push(section("Giving it out", given));
+        sections.push(section(tr("Giving it out"), given));
     }
     root(value, label, sections, Value::Null)
 }
@@ -150,23 +152,23 @@ fn open_role(st: &ServerState, d: &mut Drafts, value: &str, id: &str) -> Result<
         let taken: Vec<Option<String>> = st.role_defs.iter().map(|r| r.color.clone()).collect();
         Definition { rank: ro::NEW_RANK, color: Some(ro::next_unused_preset(&taken).into()), mentionable: Some(false), ..Default::default() }
     } else {
-        st.role_defs.iter().find(|r| r.id == id).ok_or(GONE)?.clone()
+        st.role_defs.iter().find(|r| r.id == id).ok_or(tr(GONE))?.clone()
     };
     Ok(role_page(st, value, &d.role.insert((value.into(), def)).1))
 }
 
 fn edit_role(st: &ServerState, d: &mut Drafts, page: &str, key: &str, value: &str, on: bool) -> Result<Answer, String> {
-    let def = &mut d.role.as_mut().filter(|(p, _)| p == page).ok_or(GONE)?.1;
+    let def = &mut d.role.as_mut().filter(|(p, _)| p == page).ok_or(tr(GONE))?.1;
     let new = def.id.is_empty();
     if !new && !below(st, def) {
-        return Err(BELOW.into());
+        return Err(tr(BELOW).into());
     }
     if ro::read_only(&def.id) && key != "colour" {
-        return Err(GONE.into());
+        return Err(tr(GONE).into());
     }
     let was = def.clone();
     match key {
-        "name" if !new && value.trim().is_empty() => return Err(rs::NAME_FIRST.into()),
+        "name" if !new && value.trim().is_empty() => return Err(tr(rs::NAME_FIRST).into()),
         "name" => def.name = value.chars().take(ro::MAX_NAME).collect(),
         "colour" => def.color = gryt_core::links::parse_hex(value).map(|c| format!("#{c:06x}")),
         "mention" => def.mentionable = Some(on),
@@ -175,7 +177,7 @@ fn edit_role(st: &ServerState, d: &mut Drafts, page: &str, key: &str, value: &st
             let name = def.name.trim().to_string();
             let id = ro::slugify(&name);
             if id.is_empty() {
-                return Err(rs::NAME_FIRST.into());
+                return Err(tr(rs::NAME_FIRST).into());
             }
             if st.role_defs.iter().any(|r| r.id == id) {
                 return Err(ro::taken(&name));
@@ -183,9 +185,9 @@ fn edit_role(st: &ServerState, d: &mut Drafts, page: &str, key: &str, value: &st
             (def.id, def.name) = (id, name);
         }
         _ => {
-            let may = key.strip_prefix("may:").filter(|p| st.role_catalogue.iter().any(|c| c == p)).ok_or(GONE)?;
+            let may = key.strip_prefix("may:").filter(|p| st.role_catalogue.iter().any(|c| c == p)).ok_or(tr(GONE))?;
             if !st.is_owner && !crate::admin::holds(st, may) {
-                return Err("You can only give what you may do yourself.".into());
+                return Err(tr("You can only give what you may do yourself.").into());
             }
             def.permissions = rg::with_permission(&def.permissions, may, on);
         }
@@ -200,23 +202,23 @@ fn edit_role(st: &ServerState, d: &mut Drafts, page: &str, key: &str, value: &st
 fn emoji_page(list: &Emojis, search: &str) -> Value {
     let query = search.trim().to_lowercase();
     let options: Vec<Value> = list.iter().filter(|(n, _)| n.to_lowercase().contains(&query)).map(|(n, url)| json!({ "value": format!("emoji:{n}"), "label": n, "picture": url })).collect();
-    let mut parts = vec![live(typed("text", "search", "", search, "Search"), 40)];
+    let mut parts = vec![live(typed("text", "search", "", search, tr("Search")), 40)];
     if options.is_empty() {
-        parts.push(note(if query.is_empty() { "No emoji yet." } else { "Nothing matches that." }));
+        parts.push(note(if query.is_empty() { tr("No emoji yet.") } else { tr("Nothing matches that.") }));
     } else {
-        let mut grid = tiles("open", "Emoji", "", 4, options);
+        let mut grid = tiles("open", tr("Emoji"), "", 4, options);
         grid["command"] = json!({ "type": "sheet" });
         parts.push(grid);
     }
-    root("emoji", "Emoji", vec![bare(parts)], act("Add emoji", false, json!({ "type": "edit", "page": "emoji", "key": "files", "pick": "files" }), None))
+    root("emoji", tr("Emoji"), vec![bare(parts)], act(tr("Add emoji"), false, json!({ "type": "edit", "page": "emoji", "key": "files", "pick": "files" }), None))
 }
 
 fn emoji_sheet(list: &Emojis, d: &EmojiDraft) -> Value {
     let value = format!("emoji:{}", d.old);
-    let name = live(typed("text", "name", "Name", &d.name, "Name the emoji"), 32);
-    let gone = (format!("Delete :{}:?", d.old), "Messages that use it show its name instead.".to_string(), "Delete");
-    let mut page = root(&value, "Edit emoji", vec![bare(vec![name])], Value::Null);
-    page["page"]["foot"] = json!([act("Save", false, edit(&value, "save"), None), act("Delete emoji", true, edit(&value, "delete"), Some(gone))]);
+    let name = live(typed("text", "name", tr("Name"), &d.name, tr("Name the emoji")), 32);
+    let gone = (format!("Delete :{}:?", d.old), tr("Messages that use it show its name instead.").to_string(), tr("Delete"));
+    let mut page = root(&value, tr("Edit emoji"), vec![bare(vec![name])], Value::Null);
+    page["page"]["foot"] = json!([act(tr("Save"), false, edit(&value, "save"), None), act(tr("Delete emoji"), true, edit(&value, "delete"), Some(gone))]);
     let url = list.iter().find(|(n, _)| *n == d.old).map(|(_, u)| u);
     page["page"]["preview"] = json!({ "kind": "picture", "picture": url });
     page
@@ -236,17 +238,17 @@ fn coming_sheet(list: &Emojis, coming: &[Coming]) -> Value {
         .iter()
         .enumerate()
         .map(|(i, c)| {
-            let mut row = live(typed("text", &format!("name:{i}"), "", &c.name, "Name the emoji"), 32);
+            let mut row = live(typed("text", &format!("name:{i}"), "", &c.name, tr("Name the emoji")), 32);
             (row["picture"], row["problem"]) = (json!(format!("file://{}", c.path)), json!(problem(list, coming, i).filter(|_| !c.name.is_empty()).map(|p| p.0)));
             row["drop"] = json!({ "type": "edit", "page": "emoji:", "key": format!("drop:{i}") });
             row
         })
         .collect();
     let many = match coming.len() {
-        1 => "Add emoji".to_string(),
+        1 => tr("Add emoji").to_string(),
         n => format!("Add {n} emoji"),
     };
-    let mut page = root("emoji:", "New emoji", vec![bare(rows)], Value::Null);
+    let mut page = root("emoji:", tr("New emoji"), vec![bare(rows)], Value::Null);
     page["page"]["foot"] = json!([act(&many, false, edit("emoji:", "add"), None)]);
     page
 }
@@ -277,7 +279,7 @@ fn take_files(picked: &Value, list: &Emojis) -> Result<(Vec<Coming>, Option<Stri
             continue;
         }
         let read = std::fs::File::open(path).map_err(|e| e.to_string()).and_then(|f| gryt_core::zip::Zip::open(Box::new(f)).map_err(|e| e.to_string())).and_then(|z| emoji_files::images_from_zip(&z, max).map_err(|e| e.to_string()));
-        let found = read.map_err(|_| format!("{name} couldn\u{2019}t be opened."))?;
+        let found = read.map_err(|_| trf!("{name} couldn\u{2019}t be opened.", name))?;
         left_out += found.skipped_non_image + found.skipped_too_large + found.skipped_empty;
         let folder = std::path::Path::new(path).with_extension("");
         std::fs::create_dir_all(&folder).map_err(|e| e.to_string())?;
@@ -305,7 +307,7 @@ fn take_files(picked: &Value, list: &Emojis) -> Result<(Vec<Coming>, Option<Stri
         })
         .collect();
     if coming.is_empty() {
-        return Err("There were no pictures in that. Emoji can be PNG, JPEG, GIF, WebP or AVIF, up to 5 MB.".into());
+        return Err(tr("There were no pictures in that. Emoji can be PNG, JPEG, GIF, WebP or AVIF, up to 5 MB.").into());
     }
     let line = (left_out > 0).then(|| format!("Left out {left_out} that {} a picture up to 5 MB.", if left_out == 1 { "isn\u{2019}t" } else { "aren\u{2019}t" }));
     Ok((coming, line))
@@ -317,10 +319,10 @@ fn open_emoji(d: &mut Drafts, list: &Emojis, value: &str) -> Result<Value, &'sta
         return Ok(emoji_page(list, ""));
     };
     if name.is_empty() {
-        return if d.coming.is_empty() { Err(GONE) } else { Ok(coming_sheet(list, &d.coming)) };
+        return if d.coming.is_empty() { Err(tr(GONE)) } else { Ok(coming_sheet(list, &d.coming)) };
     }
     if !list.iter().any(|(n, _)| n == name) {
-        return Err(GONE);
+        return Err(tr(GONE));
     }
     Ok(emoji_sheet(list, d.emoji.insert(EmojiDraft { old: name.into(), name: name.into() })))
 }
@@ -350,18 +352,18 @@ fn edit_emoji(d: &mut Drafts, list: &Emojis, page: &str, key: &str, value: &str)
             if d.coming.is_empty() { Ask::Close } else { Ask::Nothing }
         } else if key == "add" && !d.coming.is_empty() {
             if d.coming.iter().any(|c| c.name.is_empty()) {
-                return Err("Give every emoji a name.");
+                return Err(tr("Give every emoji a name."));
             }
             if (0..d.coming.len()).any(|i| problem(list, &d.coming, i).is_some_and(|p| p.1)) {
-                return Err(EMOJI_NAME);
+                return Err(tr(EMOJI_NAME));
             }
             Ask::Add(d.coming.iter().map(|c| (c.name.clone(), c.file.clone(), c.path.clone())).collect())
         } else {
-            return Err(GONE);
+            return Err(tr(GONE));
         };
         return Ok((coming_sheet(list, &d.coming), ask));
     }
-    let draft = d.emoji.as_mut().filter(|e| page.strip_prefix("emoji:") == Some(&e.old)).ok_or(GONE)?;
+    let draft = d.emoji.as_mut().filter(|e| page.strip_prefix("emoji:") == Some(&e.old)).ok_or(tr(GONE))?;
     let name = draft.name.trim().to_string();
     let ask = match key {
         "name" => {
@@ -370,9 +372,9 @@ fn edit_emoji(d: &mut Drafts, list: &Emojis, page: &str, key: &str, value: &str)
         }
         "delete" => Ask::Delete(draft.old.clone()),
         "save" if name == draft.old => Ask::Close,
-        "save" if !emoji_files::valid_name(&name) || list.iter().any(|(n, _)| *n == name) => return Err(EMOJI_NAME),
+        "save" if !emoji_files::valid_name(&name) || list.iter().any(|(n, _)| *n == name) => return Err(tr(EMOJI_NAME)),
         "save" => Ask::Rename(draft.old.clone(), name),
-        _ => return Err(GONE),
+        _ => return Err(tr(GONE)),
     };
     Ok((emoji_sheet(list, draft), ask))
 }
@@ -391,8 +393,8 @@ fn add_all(rt: &tokio::runtime::Runtime, base: &str, token: &str, all: Vec<(Stri
         }
     }
     match failed {
-        0 if total == 1 => Ok("It shows up here when the server has made it ready.".into()),
-        0 => Ok(format!("{total} on their way. They show up here as the server gets them ready.")),
+        0 if total == 1 => Ok(tr("It shows up here when the server has made it ready.").into()),
+        0 => Ok(trf!("{total} on their way. They show up here as the server gets them ready.", total)),
         n if n == total => Err(why),
         n => Ok(format!("{n} of {total} couldn\u{2019}t be added: {why}")),
     }
@@ -401,19 +403,19 @@ fn add_all(rt: &tokio::runtime::Runtime, base: &str, token: &str, all: Vec<(Stri
 // The server's icon, banner and colour, for its Details page.
 pub fn look(st: &ServerState, root: &str) -> Value {
     let o = &st.overview;
-    let link = |label: &str, value: &str, picture: Option<String>| json!({ "kind": "link", "label": label, "text": if picture.is_some() { Value::Null } else { json!("None yet") }, "picture": picture, "command": go("sheet", value) });
+    let link = |label: &str, value: &str, picture: Option<String>| json!({ "kind": "link", "label": label, "text": if picture.is_some() { Value::Null } else { json!(tr("None yet")) }, "picture": picture, "command": go("sheet", value) });
     let banner = o.banner.clone().flatten().map(|v| format!("{root}/banner?v={v}"));
     let covered = banner.is_some();
-    let mut tint = colour("colour", "Colour", o.banner_colour.as_deref(), Some(so::AUTOMATIC_COLOUR));
+    let mut tint = colour("colour", tr("Colour"), o.banner_colour.as_deref(), Some(tr(so::AUTOMATIC_COLOUR)));
     tint["command"] = edit("server:look", "colour");
     let invite = o.invite_background.is_some().then(|| {
-        let mut row = link("Invite background", "server:invite", Some(invite_picture(st, root)));
+        let mut row = link(tr("Invite background"), "server:invite", Some(invite_picture(st, root)));
         row["command"] = go("page", "server:invite");
-        row["text"] = json!("What people see when they open an invite");
+        row["text"] = json!(tr("What people see when they open an invite"));
         row
     });
-    let rows = [Some(link("Icon", "server:icon", o.has_icon.then(|| format!("{root}/icon?v={}", ICON.load(Ordering::Relaxed))))), Some(link("Banner", "server:banner", banner)), invite, Some(if covered { note("The banner covers the colour. Remove it to pick one.") } else { tint })];
-    section("Look", rows.into_iter().flatten().collect())
+    let rows = [Some(link(tr("Icon"), "server:icon", o.has_icon.then(|| format!("{root}/icon?v={}", ICON.load(Ordering::Relaxed))))), Some(link(tr("Banner"), "server:banner", banner)), invite, Some(if covered { note(tr("The banner covers the colour. Remove it to pick one.")) } else { tint })];
+    section(tr("Look"), rows.into_iter().flatten().collect())
 }
 
 fn scene(o: &Overview) -> &str {
@@ -435,41 +437,41 @@ fn invite_picture(st: &ServerState, root: &str) -> String {
 // A drawn scene in the server's colour, or a picture of their own over it.
 fn invite_page(st: &ServerState, root_url: &str) -> Result<Value, &'static str> {
     let o = &st.overview;
-    let own = o.invite_background.clone().ok_or("This server is too old for that.")?.is_some();
+    let own = o.invite_background.clone().ok_or(tr("This server is too old for that."))?.is_some();
     let mut pick = edit("server:invite-background", "picture");
     pick["pick"] = json!("media");
-    let mut mine = vec![json!({ "kind": "button", "label": if own { "Choose another" } else { "Choose a picture or video" }, "command": pick })];
+    let mut mine = vec![json!({ "kind": "button", "label": if own { tr("Choose another") } else { tr("Choose a picture or video") }, "command": pick })];
     if own {
-        mine.push(json!({ "kind": "button", "label": "Remove picture", "danger": true, "command": edit("server:invite-background", "remove") }));
+        mine.push(json!({ "kind": "button", "label": tr("Remove picture"), "danger": true, "command": edit("server:invite-background", "remove") }));
     }
-    mine.push(note("Best at 4096 \u{d7} 1440. Narrow screens cut off the sides."));
+    mine.push(note(tr("Best at 4096 \u{d7} 1440. Narrow screens cut off the sides.")));
     // A scene or a colour takes the place of their picture on the server, so those come back when it's gone.
     let mut sections = Vec::new();
     if !own {
         let options = scenes::SCENES.iter().map(|s| json!({ "value": s.name, "label": s.label, "picture": scene_url(st, s.name) })).collect();
-        let mut grid = tiles("scene", "Drawn", scene(o), 3, options);
+        let mut grid = tiles("scene", tr("Drawn"), scene(o), 3, options);
         grid["command"] = edit("server:invite-background", "scene");
-        let mut tint = colour("colour", "", o.invite_colour.clone().flatten().as_deref(), Some(so::BANNER_COLOUR));
+        let mut tint = colour("colour", "", o.invite_colour.clone().flatten().as_deref(), Some(tr(so::BANNER_COLOUR)));
         tint["command"] = edit("server:invite-background", "colour");
-        let mut drawn = section("Drawn", vec![grid]);
+        let mut drawn = section(tr("Drawn"), vec![grid]);
         drawn["bare"] = json!(true);
-        sections.extend([drawn, section("Colour", vec![tint])]);
+        sections.extend([drawn, section(tr("Colour"), vec![tint])]);
     }
-    sections.push(section("Your own", mine));
-    let mut page = root("server:invite", "Invite background", sections, Value::Null);
+    sections.push(section(tr("Your own"), mine));
+    let mut page = root("server:invite", tr("Invite background"), sections, Value::Null);
     page["page"]["preview"] = json!({ "kind": "wide", "picture": invite_picture(st, root_url) });
     Ok(page)
 }
 
 fn picture_sheet(o: &Overview, value: &str) -> Result<Value, &'static str> {
     let (label, has, hint) = match value {
-        "server:icon" => ("Icon", o.has_icon, "Best square. PNG, JPEG, WebP, GIF or AVIF."),
-        "server:banner" => ("Banner", o.banner.clone().flatten().is_some(), so::BANNER_NOTE),
-        _ => return Err(GONE),
+        "server:icon" => (tr("Icon"), o.has_icon, tr("Best square. PNG, JPEG, WebP, GIF or AVIF.")),
+        "server:banner" => (tr("Banner"), o.banner.clone().flatten().is_some(), tr(so::BANNER_NOTE)),
+        _ => return Err(tr(GONE)),
     };
     let mut pick = edit(value, "picture");
     pick["pick"] = json!("media");
-    let mut foot = vec![act(if has { "Choose another" } else { "Choose a picture or video" }, false, pick, None)];
+    let mut foot = vec![act(if has { tr("Choose another") } else { tr("Choose a picture or video") }, false, pick, None)];
     if has {
         foot.push(act(&format!("Remove {}", label.to_lowercase()), true, edit(value, "remove"), None));
     }
@@ -481,15 +483,15 @@ fn picture_sheet(o: &Overview, value: &str) -> Result<Value, &'static str> {
 fn open(st: &ServerState, d: &mut Drafts, list: &Emojis, value: &str, base: &str) -> Result<Value, &'static str> {
     if value.starts_with("server:") {
         if !st.is_owner {
-            return Err(so::OWNER_ONLY);
+            return Err(tr(so::OWNER_ONLY));
         }
         return if value == "server:invite" { invite_page(st, base) } else { picture_sheet(&st.overview, value) };
     }
     if value.starts_with("emoji") {
-        return if may_emoji(st) { open_emoji(d, list, value) } else { Err(NO_EMOJI) };
+        return if may_emoji(st) { open_emoji(d, list, value) } else { Err(tr(NO_EMOJI)) };
     }
     if !may_roles(st) {
-        return Err(NO_ROLES);
+        return Err(tr(NO_ROLES));
     }
     value.strip_prefix("role:").map_or_else(|| Ok(roles(st)), |id| open_role(st, d, value, id))
 }
@@ -519,7 +521,7 @@ fn said(r: Result<gryt_core::http::Response, impl std::fmt::Display>) -> Result<
     match r {
         Ok(r) if (200..300).contains(&r.status) => Ok(()),
         Ok(r) => Err(so::response_error(r.status, &String::from_utf8_lossy(&r.body))),
-        Err(_) => Err("Couldn\u{2019}t reach the server.".into()),
+        Err(_) => Err(tr("Couldn\u{2019}t reach the server.").into()),
     }
 }
 
@@ -529,12 +531,12 @@ fn server_picture(link: &crate::Link, events: &crate::Events, command: &Value) -
     let shown = {
         let st = link.state.lock().expect("state");
         if !st.is_owner {
-            return Err(so::OWNER_ONLY);
+            return Err(tr(so::OWNER_ONLY));
         }
         // The settings the server sends back draw the page again, so only a sheet has anything to close.
         if key == "colour" || page == "server:invite-background" { Value::Null } else { picture_sheet(&st.overview, &page)? }
     };
-    let (base, token) = link.upload.lock().expect("upload").clone().ok_or("Wait until you\u{2019}re connected.")?;
+    let (base, token) = link.upload.lock().expect("upload").clone().ok_or(tr("Wait until you\u{2019}re connected."))?;
     let (which, value, path, name) = (page.trim_start_matches("server:").to_string(), text("value"), text("path"), text("name"));
     let commands = link.commands.clone();
     ask(events, shown, move |rt| {
@@ -553,7 +555,7 @@ fn server_picture(link: &crate::Link, events: &crate::Events, command: &Value) -
             _ => {
                 let bytes = std::fs::read(&path).map_err(|_| "That file couldn\u{2019}t be read.")?;
                 let _ = std::fs::remove_file(&path);
-                let mime = so::icon_mime(&name).ok_or(so::PICTURE_FORMAT)?;
+                let mime = so::icon_mime(&name).ok_or(tr(so::PICTURE_FORMAT))?;
                 let edge = boundary();
                 let form = multipart(&[], "file", &name, mime, &bytes, &edge);
                 rt.block_on(send("POST", &at(&which), 64 * 1024, token, Some(&Body { content_type: &format!("multipart/form-data; boundary={edge}"), bytes: &form })))
@@ -587,7 +589,7 @@ pub(super) fn run(link: &crate::Link, events: &crate::Events, command: &Value) -
     let mut st = link.state.lock().expect("state");
     if page.starts_with("role:") {
         if !may_roles(&st) {
-            return Some(refused(NO_ROLES));
+            return Some(refused(tr(NO_ROLES)));
         }
         let done = edit_role(&st, &mut d, page, key, text("value"), text("on") == "true");
         if done.as_ref().is_ok_and(|a| a.send.is_some()) {
@@ -596,7 +598,7 @@ pub(super) fn run(link: &crate::Link, events: &crate::Events, command: &Value) -
         return Some(answered(&link.commands, done).unwrap_or_else(|why| refused(&why)));
     }
     if !may_emoji(&st) {
-        return Some(refused(NO_EMOJI));
+        return Some(refused(tr(NO_EMOJI)));
     }
     if key == "files" {
         let picked: Value = serde_json::from_str(text("files")).unwrap_or_default();
@@ -617,7 +619,7 @@ pub(super) fn run(link: &crate::Link, events: &crate::Events, command: &Value) -
     if matches!(wanted, Ask::Nothing) {
         return Some(shown);
     }
-    let Some((base, token)) = link.upload.lock().expect("upload").clone() else { return Some(refused("Wait until you\u{2019}re connected.")) };
+    let Some((base, token)) = link.upload.lock().expect("upload").clone() else { return Some(refused(tr("Wait until you\u{2019}re connected."))) };
     let (emojis, sent_to, commands) = (link.emojis.clone(), events.clone(), link.commands.clone());
     ask(events, shown, move |rt| {
         let at = |name: &str| format!("{base}/api/emojis/{}", crate::previews::escape(name));
@@ -670,7 +672,7 @@ mod tests {
         assert_eq!(list["page"]["sections"][0]["parts"][0]["text"], "Every permission");
         for id in ["owner", "mod"] {
             let page = format!("role:{id}");
-            assert_eq!(open(&st, &mut d, &[], &page, "").unwrap()["page"]["sections"][0]["parts"][0]["text"], BELOW);
+            assert_eq!(open(&st, &mut d, &[], &page, "").unwrap()["page"]["sections"][0]["parts"][0]["text"], tr(BELOW));
             assert!(edited(&st, &mut d, &page, "colour", "#00aea6", false).is_err());
         }
     }

@@ -1,3 +1,5 @@
+use gryt_core::lang::{Msg, msg, tr};
+use gryt_core::trf;
 use std::sync::atomic::Ordering;
 
 use gpui::{div, prelude::*, px, AnyElement, Context, MouseButton};
@@ -11,7 +13,7 @@ use crate::sidebar_edit::Menu;
 use crate::theme::{self as t, rgb};
 use crate::{icons, ui, ChannelRow, Client, Shared};
 
-pub const ICON_SEARCH: &str = "Search icons, like robot or megaphone";
+pub const ICON_SEARCH: Msg = msg("Search icons, like robot or megaphone");
 const ICONS_SHOWN: usize = 60;
 const ICON_ROW: f32 = 36.0;
 
@@ -34,7 +36,7 @@ fn icon_options(query: &str) -> Vec<Option<&'static str>> {
 }
 
 fn icon_label(icon: Option<&str>) -> String {
-    let Some(name) = icon else { return "Default".into() };
+    let Some(name) = icon else { return tr("Default").into() };
     let words = name.replace('-', " ");
     let mut letters = words.chars();
     letters.next().map_or(String::new(), |c| c.to_uppercase().chain(letters).collect())
@@ -165,7 +167,7 @@ fn icon_picker(view: &Shared, channel: Option<&ChannelRow>, search: &gpui::Entit
                 }))
                 .child(div().w_full().overflow_hidden().rounded(px(t::radius_field())).child(search.clone()))
                 .child(ui::with_bar("look-icon-list", list))
-                .when(empty, |d| d.child(div().px_3().py_2().text_size(px(t::TEXT_SM)).text_color(rgb(t::MUTED)).child("No icon matches that."))),
+                .when(empty, |d| d.child(div().px_3().py_2().text_size(px(t::TEXT_SM)).text_color(rgb(t::MUTED)).child(tr("No icon matches that.")))),
         ));
     }
     wrap.into_any_element()
@@ -199,7 +201,7 @@ pub fn choose_media(cx: &mut Context<Client>) {
 }
 
 pub fn upload_media(this: &mut Client, path: &std::path::Path) {
-    let read = std::fs::read(path).map_err(|_| "Couldn't open that file.").and_then(|b| media_mime(&b).map(|m| (b, m)).ok_or("Pick a picture or a video."));
+    let read = std::fs::read(path).map_err(|_| "Couldn't open that file.").and_then(|b| media_mime(&b).map(|m| (b, m)).ok_or(tr("Pick a picture or a video.")));
     let mut st = this.shared.lock().expect("ui state");
     let (bytes, mime) = match read {
         Ok(r) => r,
@@ -284,8 +286,8 @@ pub fn footer(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
             cx.notify();
         }))
     };
-    let cancel = button("look-cancel", "Cancel", ui::Tone::Neutral, cancel, cx);
-    Some(div().flex().flex_none().justify_end().gap_2().px_6().py_2().child(cancel).child(button("look-save", "Save", ui::Tone::Primary, save, cx)).into_any_element())
+    let cancel = button("look-cancel", tr("Cancel"), ui::Tone::Neutral, cancel, cx);
+    Some(div().flex().flex_none().justify_end().gap_2().px_6().py_2().child(cancel).child(button("look-save", tr("Save"), ui::Tone::Primary, save, cx)).into_any_element())
 }
 
 pub fn cancel(this: &mut Client) {
@@ -371,7 +373,7 @@ pub fn swatches(key: &'static str, value: Option<&str>, none: bool, on_pick: fn(
                 .justify_center()
                 .size(px(22.0))
                 .cursor_pointer()
-                .tooltip(crate::ui::tip("Any other colour"))
+                .tooltip(crate::ui::tip(tr("Any other colour")))
                 .child(div().w(px(18.0)).h(px(14.0)).border_1().border_color(gpui::rgb(0x777777)).bg(crate::member_card::css_colour(&live).unwrap_or_else(|| gpui::rgb(0x888888))))
                 .on_mouse_down(MouseButton::Left, {
                     let shown = shown.clone();
@@ -399,7 +401,7 @@ fn pattern_swatch(i: usize, c1: &str, pattern: Option<&'static str>, picked: boo
             .id(("look-pattern", i as u64))
             .cursor_pointer()
             .text_size(px(t::TEXT_XS))
-            .when(pattern.is_none(), |d| d.child(div().relative().child("None")))
+            .when(pattern.is_none(), |d| d.child(div().relative().child(tr("None"))))
             .child(
                 div()
                     .absolute()
@@ -496,7 +498,7 @@ pub fn page(view: &Shared, icon_search: &gpui::Entity<crate::composer::Composer>
     }
     if takes_icon && shows_poster {
         let uploading = UPLOADING.load(Ordering::Relaxed);
-        let label = if uploading { "Uploading\u{2026}" } else if media { "Choose another file" } else { "Upload picture or video" };
+        let label = if uploading { tr("Uploading\u{2026}") } else if media { tr("Choose another file") } else { tr("Upload picture or video") };
         controls = controls.child(ui::button("look-media", ui::Tone::Neutral, ui::Size::Medium).w_full().child(ui::lift(label)).on_release(cx.listener(|_, _, _, cx| {
             if !UPLOADING.load(Ordering::Relaxed) {
                 choose_media(cx);
@@ -505,7 +507,7 @@ pub fn page(view: &Shared, icon_search: &gpui::Entity<crate::composer::Composer>
     }
     if poster.is_some() && !media {
         controls = controls.child(field(
-            if gradient { "First colour" } else { "Colour" },
+            if gradient { tr("First colour") } else { tr("Colour") },
             swatches("look-c1", Some(&c1), false, |this, c| if let Some(c) = c { edit(this, json!({ "c1": c })) }, cx),
         ));
         if gradient && !quiet {
@@ -513,12 +515,12 @@ pub fn page(view: &Shared, icon_search: &gpui::Entity<crate::composer::Composer>
                 "Second colour",
                 swatches("look-c2", c2.as_deref(), false, |this, c| if let Some(c) = c { edit(this, json!({ "c2": c })) }, cx),
             ));
-            controls = controls.child(field(&format!("Angle {angle}\u{b0}"), crate::display::slider("look-angle", angle as u32, 0, 360, 15, |this, v| edit(this, json!({ "angle": v })), cx).into_any_element()));
+            controls = controls.child(field(&trf!("Angle {angle}\u{b0}", angle), crate::display::slider("look-angle", angle as u32, 0, 360, 15, |this, v| edit(this, json!({ "angle": v })), cx).into_any_element()));
         }
     }
     if poster.is_some() && !quiet && takes_icon {
         controls = controls.child(
-            div().flex().items_center().justify_between().child(crate::create_channel::field_label("Text on the banner", false)).child(
+            div().flex().items_center().justify_between().child(crate::create_channel::field_label(tr("Text on the banner"), false)).child(
                 ui::switch("look-words", words).on_release(cx.listener(move |this, _, _, cx| {
                     edit(this, json!({ "words": if words { json!(false) } else { Value::Null } }));
                     cx.notify();
@@ -526,7 +528,7 @@ pub fn page(view: &Shared, icon_search: &gpui::Entity<crate::composer::Composer>
             ),
         );
         if media && words {
-            controls = controls.child(field(&format!("Shade {shade}%"), crate::display::slider("look-shade", shade.into(), 0, 100, 5, |this, v| edit(this, json!({ "shade": v })), cx).into_any_element()));
+            controls = controls.child(field(&trf!("Shade {shade}%", shade), crate::display::slider("look-shade", shade.into(), 0, 100, 5, |this, v| edit(this, json!({ "shade": v })), cx).into_any_element()));
         }
     }
     controls = controls.children(takes_icon.then(|| field("Icon", icon_picker(view, channel, icon_search, cx)))).child(
@@ -534,9 +536,9 @@ pub fn page(view: &Shared, icon_search: &gpui::Entity<crate::composer::Composer>
             .flex()
             .flex_col()
             .gap_2()
-            .child(crate::create_channel::field_label("Channel colour", false))
+            .child(crate::create_channel::field_label(tr("Channel colour"), false))
             .child(swatches("look-colour", view.edit_colour.as_deref(), true, |this, c| change(this, |_, colour| *colour = c), cx))
-            .child(div().text_size(px(t::TEXT_XS)).line_height(px(16.0)).text_color(rgb(t::MUTED)).child(cp::COLOUR_NOTE)),
+            .child(div().text_size(px(t::TEXT_XS)).line_height(px(16.0)).text_color(rgb(t::MUTED)).child(tr(cp::COLOUR_NOTE))),
     );
 
     let patterns = (poster.is_some() && !quiet && !media).then(|| {

@@ -1,3 +1,4 @@
+use gryt_core::lang::tr;
 use crate::{theme as t, ui, Client, Shared};
 use gpui::{div, prelude::*, px, AnyElement, Context};
 use crate::ui::Release;
@@ -22,7 +23,7 @@ pub fn dialog(
         .flex()
         .flex_col()
         .gap_1()
-        .child(div().text_size(px(t::TEXT_XS)).child(ru::FIELD_LABEL))
+        .child(div().text_size(px(t::TEXT_XS)).child(tr(ru::FIELD_LABEL)))
         .child(div().w_full().overflow_hidden().rounded(px(t::radius_field())).child(field.clone()))
         .child(
             div()
@@ -40,7 +41,7 @@ pub fn dialog(
             .text_size(px(t::TEXT_SM))
             .cursor_pointer()
             .child(ui::checkbox("report-user-block-box", also_block))
-            .child(ru::BLOCK_LABEL)
+            .child(tr(ru::BLOCK_LABEL))
             .on_release(
                 cx.listener(|this, _, _, cx| {
                     this.toggle_report_user_block();
@@ -94,7 +95,7 @@ pub fn dialog(
                             .mt_4()
                             .child(
                                 ui::button("report-user-no", ui::Tone::Neutral, ui::Size::Small)
-                                    .child(crate::ui::lift("Cancel"))
+                                    .child(crate::ui::lift(tr("Cancel")))
                                     .on_release(
                                         cx.listener(|this, _, window, cx| {
                                             this.close_report_user(window, cx);
@@ -105,7 +106,7 @@ pub fn dialog(
                             .child(
                                 ui::button("report-user-yes", ui::Tone::Primary, ui::Size::Small)
                                     .map(|b| if !can_submit { crate::ui::off(b) } else { b })
-                                    .child(crate::ui::lift(ru::CONFIRM))
+                                    .child(crate::ui::lift(tr(ru::CONFIRM)))
                                     .on_release(
                                         cx.listener(move |this, _, window, cx| {
                                             if can_submit {

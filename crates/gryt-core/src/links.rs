@@ -1,3 +1,5 @@
+use crate::lang::tr;
+use crate::trf;
 use serde::Deserialize;
 
 #[derive(Debug, Clone, Default, Deserialize, PartialEq)]
@@ -243,10 +245,10 @@ pub fn layout(data: &Preview) -> Layout {
 
 pub fn describe_failure(status: Option<i32>) -> Option<&'static str> {
     match status? {
-        401 => Some("Sign-in only"),
-        403 => Some("The site would not let us look"),
-        404 | 410 => Some("Page not found"),
-        429 => Some("The site is rate limiting us"),
+        401 => Some(tr("Sign-in only")),
+        403 => Some(tr("The site would not let us look")),
+        404 | 410 => Some(tr("Page not found")),
+        429 => Some(tr("The site is rate limiting us")),
         _ => None,
     }
 }
@@ -350,7 +352,7 @@ pub fn provider_detail(url: &str) -> Option<String> {
                 match (seg(2), seg(3)) {
                     (Some("pull"), Some(n)) => Some(format!("{repo} \u{b7} pull request #{n}")),
                     (Some("issues"), Some(n)) => Some(format!("{repo} \u{b7} issue #{n}")),
-                    (Some("releases"), _) => Some(format!("{repo} \u{b7} releases")),
+                    (Some("releases"), _) => Some(trf!("{repo} \u{b7} releases", repo)),
                     (Some("commit"), Some(n)) => {
                         Some(format!("{repo} \u{b7} commit {}", n.chars().take(7).collect::<String>()))
                     }
@@ -360,12 +362,12 @@ pub fn provider_detail(url: &str) -> Option<String> {
         },
         "modrinth" => {
             let kind = match seg(0)? {
-                "mod" => "Mod",
-                "plugin" => "Plugin",
-                "datapack" => "Data pack",
-                "shader" => "Shader",
-                "resourcepack" => "Resource pack",
-                "modpack" => "Modpack",
+                "mod" => tr("Mod"),
+                "plugin" => tr("Plugin"),
+                "datapack" => tr("Data pack"),
+                "shader" => tr("Shader"),
+                "resourcepack" => tr("Resource pack"),
+                "modpack" => tr("Modpack"),
                 "user" => return seg(1).map(|u| format!("@{u}")),
                 _ => return None,
             };
@@ -374,7 +376,7 @@ pub fn provider_detail(url: &str) -> Option<String> {
         "reddit" => match seg(0)? {
             "r" => seg(1).map(|name| {
                 if seg(2) == Some("comments") {
-                    format!("r/{name} \u{b7} post")
+                    trf!("r/{name} \u{b7} post", name)
                 } else {
                     format!("r/{name}")
                 }
@@ -400,7 +402,7 @@ pub fn provider_detail(url: &str) -> Option<String> {
         "printables" => slug_name(&p, "model"),
         "steam" => match (seg(0), seg(1), seg(2)) {
             (Some("app"), _, Some(name)) => Some(name.replace('_', " ")),
-            (Some("app"), Some(id), None) => Some(format!("App {id}")),
+            (Some("app"), Some(id), None) => Some(trf!("App {id}", id)),
             _ => None,
         },
         _ => None,

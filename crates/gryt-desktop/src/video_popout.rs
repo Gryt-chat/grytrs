@@ -1,3 +1,4 @@
+use gryt_core::lang::tr;
 use gpui::{div, prelude::*, px, size, AnyWindowHandle, App, Bounds, Context, Entity, Window, WindowBounds, WindowControlArea, WindowOptions};
 use crate::ui::Release;
 use std::sync::Mutex;
@@ -95,7 +96,7 @@ impl Render for VideoPopout {
                             .rounded(px(4.0))
                             .cursor_pointer()
                             .hover(|s| s.bg(rgba(crate::theme::NEUTRAL_A4)))
-                            .aria_label(if at > 0 { "Mute" } else { "Unmute" })
+                            .aria_label(if at > 0 { tr("Mute") } else { tr("Unmute") })
                             .child(icons::icon(if at > 0 { icons::SPEAKER_HIGH_FILL } else { icons::SPEAKER_SLASH_FILL }, 16.0, TEXT))
                             .on_release(cx.listener(move |this, _, _, cx| {
                                 this.set_share_volume(a, if at > 0 { 0 } else { 100 });
@@ -132,7 +133,7 @@ impl Render for VideoPopout {
             .occlude()
             .hover(|s| s.bg(rgba(crate::theme::NEUTRAL_A4)))
             .child(icons::icon(icons::PUSH_PIN_FILL, 14.0, if pinned { PINNED } else { TEXT }))
-            .child(if pinned { "Pinned" } else { "Pin" })
+            .child(if pinned { tr("Pinned") } else { tr("Pin") })
             .on_release(cx.listener(|this, _, _, cx| {
                 this.pinned = !this.pinned;
                 #[cfg(target_os = "macos")]
@@ -147,7 +148,7 @@ impl Render for VideoPopout {
             .cursor_pointer()
             .occlude()
             .hover(|s| s.bg(rgba(0xff3c3c4d)))
-            .aria_label("Close")
+            .aria_label(tr("Close"))
             .child(icons::icon(icons::X_BOLD, 14.0, TEXT))
             .on_release(cx.listener(|this, _, window, cx| {
                 forget(&this.item);

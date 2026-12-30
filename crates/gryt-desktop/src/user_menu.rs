@@ -1,3 +1,4 @@
+use gryt_core::lang::tr;
 use gpui::{div, prelude::*, px, AnyElement, Context, MouseButton};
 use crate::ui::Release;
 use crate::theme::{rgb};
@@ -168,7 +169,7 @@ fn moderation(view: &Shared, open: &Open, is_self: bool, mut popup: gpui::Div, c
     }
     if !giveable.is_empty() {
         let rows = giveable.into_iter().enumerate().map(|(ix, r)| role_row(ix, theirs.contains(&r.id), r, open, cx)).collect();
-        popup = popup.child(crate::sidebar_menu::submenu("user-menu-roles", crate::sidebar_menu::ROLES, None, "Roles", rows, cx));
+        popup = popup.child(crate::sidebar_menu::submenu("user-menu-roles", crate::sidebar_menu::ROLES, None, tr("Roles"), rows, cx));
     }
     popup = popup.child(rule());
     for (ix, item) in removal.into_iter().enumerate() {
@@ -261,7 +262,7 @@ pub fn menu(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
                         .flex()
                         .items_center()
                         .justify_between()
-                        .child(div().text_size(px(t::TEXT_XS)).text_color(rgb(t::MUTED)).child(um::VOLUME))
+                        .child(div().text_size(px(t::TEXT_XS)).text_color(rgb(t::MUTED)).child(tr(um::VOLUME)))
                         .child(div().text_size(px(t::TEXT_XS)).font_family(t::font_body_medium()).font_weight(gpui::FontWeight::MEDIUM).child(format!("{volume}%"))),
                 )
                 .child(crate::display::slider("user-volume", volume, 0, 200, 1, move |this, v| this.set_user_volume(&who, Some(v)), cx)),
@@ -277,7 +278,7 @@ pub fn menu(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
                     .text_size(px(t::TEXT_SM))
                     .cursor_pointer()
                     .hover(|d| d.bg(rgb(t::SURFACE_RAISED)))
-                    .child(um::RESET_VOLUME)
+                    .child(tr(um::RESET_VOLUME))
                     .on_pick(
                         cx.listener(move |this, _, _, cx| {
                             this.set_user_volume(&who, None);
@@ -297,7 +298,7 @@ pub fn menu(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
                 .text_size(px(t::TEXT_SM))
                 .cursor_pointer()
                 .hover(|d| d.bg(rgb(t::SURFACE_RAISED)))
-                .child("Pop out video")
+                .child(tr("Pop out video"))
                 .on_pick(
                     cx.listener(move |this, _, _, cx| {
                         this.close_row_menu();

@@ -1,3 +1,5 @@
+use crate::lang::{Msg, msg, tr};
+use crate::trf;
 use serde_json::{json, Value};
 
 use crate::identity::Identity;
@@ -1622,7 +1624,7 @@ impl Session {
                 if held.len() <= MAX_HELD_EVENTS {
                     return Vec::new();
                 }
-                let failure = crate::server_pins::Failure::Malformed("Too many events before the identity proof".into());
+                let failure = crate::server_pins::Failure::Malformed(tr("Too many events before the identity proof").into());
                 let pins = self.pins.clone().unwrap_or_default();
                 let p = pins.lock().unwrap_or_else(|e| e.into_inner());
                 return vec![self.refuse_identity(&failure, &p)];
@@ -1700,7 +1702,7 @@ impl Session {
             events::PROFILE_MEDIA_REFUSED => {
                 let what = if first.get("purpose").and_then(Value::as_str) == Some("banner") { "banner" } else { "avatar" };
                 vec![
-                    Action::Event(Event::MediaRefused(format!("That {what} couldn't be processed, so you still have your old one. Try a different file."))),
+                    Action::Event(Event::MediaRefused(trf!("That {what} couldn't be processed, so you still have your old one. Try a different file.", what))),
                     Action::Send(socketio::encode_event(events::AVATAR_UPDATED, &[])),
                 ]
             }
@@ -1820,7 +1822,7 @@ impl Session {
                     .get("message")
                     .and_then(Value::as_str)
                     .or_else(|| first.as_str())
-                    .unwrap_or("Failed to create the topic")
+                    .unwrap_or(tr("Failed to create the topic"))
                     .to_string();
                 vec![Action::Event(Event::ForumError(said))]
             }
@@ -1851,7 +1853,7 @@ impl Session {
                     .get("message")
                     .and_then(Value::as_str)
                     .or_else(|| first.as_str())
-                    .unwrap_or("Thread failed")
+                    .unwrap_or(tr("Thread failed"))
                     .to_string();
                 vec![Action::Event(Event::ThreadError(said))]
             }
@@ -1913,7 +1915,7 @@ impl Session {
                 vec![Action::Event(Event::DoctorRoom(grant))]
             }
             "voice:doctor:error" => vec![Action::Event(Event::DoctorRoom(Err(
-                first["message"].as_str().unwrap_or("The server declined the test room.").to_string()
+                first["message"].as_str().unwrap_or(tr("The server declined the test room.")).to_string()
             )))],
             events::VOICE_ROOM_GRANTED => {
                 match serde_json::from_value::<protocol::VoiceGrant>(first) {
@@ -1967,7 +1969,7 @@ impl Session {
                 Err(_) => Vec::new(),
             },
             events::STORAGE_ERROR => {
-                let why = first.get("message").and_then(Value::as_str).filter(|m| !m.is_empty()).unwrap_or(crate::storage::REFUSED);
+                let why = first.get("message").and_then(Value::as_str).filter(|m| !m.is_empty()).unwrap_or(tr(crate::storage::REFUSED));
                 vec![Action::Event(Event::StorageError(why.to_string()))]
             }
             events::SERVER_ROLES => {
@@ -2455,8 +2457,8 @@ impl Session {
         };
         let takes_account = challenge.identity_tiers.is_empty() || challenge.identity_tiers.iter().any(|t| t == "account");
         if takes_account && self.account.is_none() && self.account_unreadable {
-            let refusal = protocol::Refusal { error: Some("session_expired".into()), message: Some(ACCOUNT_UNREADABLE.into()), ..Default::default() };
-            return self.fail_with(ACCOUNT_UNREADABLE.into(), refusal);
+            let refusal = protocol::Refusal { error: Some("session_expired".into()), message: Some(tr(ACCOUNT_UNREADABLE).into()), ..Default::default() };
+            return self.fail_with(tr(ACCOUNT_UNREADABLE).into(), refusal);
         }
         self.answered_as_guest = self.account.is_none() || !takes_account;
         let mut link = None;
@@ -2551,7 +2553,7 @@ impl Session {
     }
 }
 
-const ACCOUNT_UNREADABLE: &str = "Your saved sign-in couldn't be read. Sign in again to reconnect to this server.";
+const ACCOUNT_UNREADABLE: Msg = msg("Your saved sign-in couldn't be read. Sign in again to reconnect to this server.");
 
 // One heal per 10 s, as the web client: a server refusing every try must not get a loop.
 fn cooled(last: &mut i64, now: i64) -> bool {

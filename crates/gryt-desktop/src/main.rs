@@ -263,6 +263,7 @@ mod contact_store;
 mod message_requests;
 mod device_switch;
 mod doctor;
+use gryt_core::lang::Msg;
 use gryt_core::emoji;
 mod forum;
 mod readme;
@@ -412,7 +413,7 @@ const JUMP_MAX_PAGES: u32 = 20;
 const JUMP_PAGE_GAP_MS: i64 = 750;
 const JUMP_TOAST: &str = "jump-to-message";
 const JUMP_OPEN_TIMEOUT_MS: i64 = 8_000;
-const JUMP_NOT_FOUND: &str = "Couldn\u{2019}t find that message in this conversation\u{2019}s history.";
+const JUMP_NOT_FOUND: Msg = msg("Couldn\u{2019}t find that message in this conversation\u{2019}s history.");
 
 pub fn now_ms() -> i64 {
     std::time::SystemTime::now()
@@ -627,7 +628,7 @@ fn switch_open(st: &mut Shared, next: Option<String>) -> bool {
 
 fn jump_gone(st: &mut Shared) {
     st.pending_jump = None;
-    toasts::push(st, toasts::line(JUMP_TOAST, "That message isn\u{2019}t there any more.", toasts::Tone::Bad, now_ms()));
+    toasts::push(st, toasts::line(JUMP_TOAST, tr("That message isn\u{2019}t there any more."), toasts::Tone::Bad, now_ms()));
 }
 
 // Toasts and the "said no" dialog are app-wide in Gryt, whichever server relayed them.
@@ -675,16 +676,16 @@ fn apply_webhook_answer(st: &mut Shared, then: Hook, answer: Option<serde_json::
         }
         (Hook::Listed, None) => {
             st.webhooks_loading = false;
-            failed(st, wh::LOAD_FAILED);
+            failed(st, tr(wh::LOAD_FAILED));
         }
         (Hook::Created, Some(body)) => match serde_json::from_value::<wh::Webhook>(body) {
             Ok(created) => {
                 st.webhooks.insert(0, created);
-                toasts::push(st, toasts::line("webhooks", wh::CREATED, toasts::Tone::Good, now_ms()));
+                toasts::push(st, toasts::line("webhooks", tr(wh::CREATED), toasts::Tone::Good, now_ms()));
             }
-            Err(_) => failed(st, wh::CREATE_FAILED),
+            Err(_) => failed(st, tr(wh::CREATE_FAILED)),
         },
-        (Hook::Created, None) => failed(st, wh::CREATE_FAILED),
+        (Hook::Created, None) => failed(st, tr(wh::CREATE_FAILED)),
         (Hook::Saved(id), Some(body)) => {
             if let Some(slot) = st.webhooks.iter_mut().find(|w| w.webhook_id == id) {
                 let old = serde_json::to_value(&*slot).unwrap_or_default();
@@ -693,13 +694,13 @@ fn apply_webhook_answer(st: &mut Shared, then: Hook, answer: Option<serde_json::
                 }
             }
         }
-        (Hook::Saved(_), None) => failed(st, wh::SAVE_FAILED),
+        (Hook::Saved(_), None) => failed(st, tr(wh::SAVE_FAILED)),
         (Hook::Deleted(id), Some(_)) => {
             st.webhooks.retain(|w| w.webhook_id != id);
             st.webhook_names.remove(&id);
-            toasts::push(st, toasts::line("webhooks", wh::DELETED, toasts::Tone::Good, now_ms()));
+            toasts::push(st, toasts::line("webhooks", tr(wh::DELETED), toasts::Tone::Good, now_ms()));
         }
-        (Hook::Deleted(_), None) => failed(st, wh::DELETE_FAILED),
+        (Hook::Deleted(_), None) => failed(st, tr(wh::DELETE_FAILED)),
     }
 }
 
@@ -1270,7 +1271,7 @@ impl Shared {
             0 => None,
             1 => Some(format!("{} is typing...", name(&typing[0]))),
             2 => Some(format!("{} and {} are typing...", name(&typing[0]), name(&typing[1]))),
-            _ => Some("Several people are typing...".to_string()),
+            _ => Some(tr("Several people are typing...").to_string()),
         }
     }
 }
@@ -2010,7 +2011,7 @@ impl Client {
                         create_server::press_create(self, cx);
                     } else if rest.trim() == "fail" {
                         if let Some(s) = self.shared.lock().expect("ui state").add_server.as_mut() {
-                            s.draft.error = gryt_core::hosted_servers::CREATE_FAILED.into();
+                            s.draft.error = tr(gryt_core::hosted_servers::CREATE_FAILED).into();
                         }
                     } else if let Some(path) = rest.trim().strip_prefix("picture ") {
                         picture_crop::open(self, std::path::Path::new(path));
@@ -3881,7 +3882,7 @@ impl Client {
                 for _ in st.report_waiting.expired(now_ms()) {
                     let line = toasts::line(
                         "report-user",
-                        gryt_core::report_user::TOO_OLD,
+                        tr(gryt_core::report_user::TOO_OLD),
                         toasts::Tone::Bad,
                         now_ms(),
                     );
@@ -4074,12 +4075,12 @@ impl Client {
                     Some(true) if !self.warned_silent && !crate::prefs::MIC_SILENT_DISMISSED.load(std::sync::atomic::Ordering::Relaxed) => {
                         self.warned_silent = true;
                         let mut st = self.shared.lock().expect("ui state");
-                        let mut toast = toasts::line(ms::TOAST_ID, ms::TOAST_TEXT, toasts::Tone::Plain, now_ms());
+                        let mut toast = toasts::line(ms::TOAST_ID, tr(ms::TOAST_TEXT), toasts::Tone::Plain, now_ms());
                         toast.until = now_ms() + ms::TOAST_MS;
                         toast.stacked = true;
                         toast.icon = Some(icons::MICROPHONE_SLASH_FILL);
-                        toast.action = Some((ms::OPEN_SETTINGS.into(), toasts::Action::SoundSettings));
-                        toast.second = Some((ms::DONT_SHOW_AGAIN.into(), toasts::Action::SilenceMicWarning));
+                        toast.action = Some((tr(ms::OPEN_SETTINGS).into(), toasts::Action::SoundSettings));
+                        toast.second = Some((tr(ms::DONT_SHOW_AGAIN).into(), toasts::Action::SilenceMicWarning));
                         toasts::push(&mut st, toast);
                     }
                     Some(false) => toasts::dismiss(&mut self.shared.lock().expect("ui state"), ms::TOAST_ID),
@@ -4311,7 +4312,7 @@ impl Client {
             if in_dm || (st.exhausted && st.present.is_none()) {
                 st.pending_jump = None;
                 self.jump_search = None;
-                toasts::push(&mut st, toasts::line(JUMP_TOAST, JUMP_NOT_FOUND, toasts::Tone::Bad, now_ms()));
+                toasts::push(&mut st, toasts::line(JUMP_TOAST, tr(JUMP_NOT_FOUND), toasts::Tone::Bad, now_ms()));
                 return;
             }
             st.pending_jump = Some(message_id.to_string());
@@ -4445,7 +4446,7 @@ impl Client {
             return;
         }
         if view.exhausted || pages >= JUMP_MAX_PAGES {
-            return give_up(self, Some(JUMP_NOT_FOUND));
+            return give_up(self, Some(tr(JUMP_NOT_FOUND)));
         }
         ANIMATE_UNTIL.fetch_max(now_ms() + JUMP_PAGE_GAP_MS + 50, std::sync::atomic::Ordering::Relaxed);
         if now_ms() < last_at + JUMP_PAGE_GAP_MS {
@@ -4856,7 +4857,7 @@ impl Client {
             match command {
                 gryt_core::tray::Command::ToggleMute if self.call_server().0.lock().expect("ui state").deafened => {
                     let mut st = self.shared.lock().expect("ui state");
-                    toasts::push(&mut st, toasts::line("tray-deafened", gryt_core::tray::DEAFENED_MUTE, toasts::Tone::Plain, now_ms()));
+                    toasts::push(&mut st, toasts::line("tray-deafened", tr(gryt_core::tray::DEAFENED_MUTE), toasts::Tone::Plain, now_ms()));
                 }
                 gryt_core::tray::Command::ToggleMute => self.press_mic(),
                 gryt_core::tray::Command::ToggleDeafen => self.press_headset(),
@@ -5345,7 +5346,7 @@ impl Client {
         if no_udp && st.in_voice.is_some() {
             st.voice_deadline = None;
             st.voice_retry_at = None;
-            st.voice_error = Some(gryt_core::voice_lifecycle::NO_UDP.into());
+            st.voice_error = Some(tr(gryt_core::voice_lifecycle::NO_UDP).into());
             drop(st);
             self.leave_voice();
             return;
@@ -6279,7 +6280,7 @@ impl Client {
                     &mut st,
                     toasts::line(
                         "moderation-refused",
-                        gryt_core::moderation::NOT_CONNECTED,
+                        tr(gryt_core::moderation::NOT_CONNECTED),
                         toasts::Tone::Bad,
                         now_ms(),
                     ),
@@ -6551,7 +6552,7 @@ impl Client {
         let mut st = self.shared.lock().expect("ui state");
         toasts::push(
             &mut st,
-            toasts::line("webhook-copied", gryt_core::webhooks::COPIED, toasts::Tone::Good, now_ms()),
+            toasts::line("webhook-copied", tr(gryt_core::webhooks::COPIED), toasts::Tone::Good, now_ms()),
         );
     }
 
@@ -6564,7 +6565,7 @@ impl Client {
         let mut st = self.shared.lock().expect("ui state");
         toasts::push(
             &mut st,
-            toasts::line("bot-copied", gryt_core::bots::COPIED, toasts::Tone::Good, now_ms()),
+            toasts::line("bot-copied", tr(gryt_core::bots::COPIED), toasts::Tone::Good, now_ms()),
         );
     }
 
@@ -7134,9 +7135,9 @@ impl Client {
                 Ok(Ok(r)) => br::explain(r.status, r.retry_after.as_deref(), now_ms()),
                 Ok(Err(e)) => {
                     eprintln!("reports  POST {url}: {e}");
-                    Some(br::NETWORK_FAILED.to_string())
+                    Some(tr(br::NETWORK_FAILED).to_string())
                 }
-                Err(_) => Some(br::NETWORK_FAILED.to_string()),
+                Err(_) => Some(tr(br::NETWORK_FAILED).to_string()),
             };
             let mut st = shared.lock().expect("ui state");
             if let Some(form) = st.bug_report.as_mut() {
@@ -7162,11 +7163,11 @@ impl Client {
             st.reports_error = None;
             if st.failed {
                 st.reports_loading = false;
-                st.reports_error = Some(rp::NOT_CONNECTED.to_string());
+                st.reports_error = Some(tr(rp::NOT_CONNECTED).to_string());
                 false
             } else if st.token.is_empty() {
                 st.reports_loading = false;
-                st.reports_error = Some(rp::JOIN_AGAIN.to_string());
+                st.reports_error = Some(tr(rp::JOIN_AGAIN).to_string());
                 false
             } else {
                 st.reports_loading = true;
@@ -7517,9 +7518,9 @@ impl Client {
             inv::Copy::Refused => {
                 let now = now_ms();
                 let mut st = self.shared.lock().expect("ui state");
-                let mut wrong = toasts::line("invite-unreachable", inv::UNREACHABLE, toasts::Tone::Bad, now);
+                let mut wrong = toasts::line("invite-unreachable", tr(inv::UNREACHABLE), toasts::Tone::Bad, now);
                 wrong.until = now + inv::UNREACHABLE_MS;
-                let mut fix = toasts::line("invite-unreachable-fix", inv::UNREACHABLE_FIX, toasts::Tone::Plain, now);
+                let mut fix = toasts::line("invite-unreachable-fix", tr(inv::UNREACHABLE_FIX), toasts::Tone::Plain, now);
                 fix.until = now + inv::UNREACHABLE_FIX_MS;
                 fix.stacked = true;
                 toasts::push(&mut st, wrong);
@@ -7539,14 +7540,14 @@ impl Client {
         match inv::open_server_link(host, invites::hosted(host).as_ref()) {
             inv::OpenLink::Ok(url) => {
                 cx.write_to_clipboard(gpui::ClipboardItem::new_string(url));
-                toasts::push(&mut st, toasts::line("invite-copy", inv::COPIED, toasts::Tone::Good, now_ms()));
+                toasts::push(&mut st, toasts::line("invite-copy", tr(inv::COPIED), toasts::Tone::Good, now_ms()));
             }
             inv::OpenLink::NoPublicAddress { hosted } => {
-                let mut no = toasts::line("invite-no-address", inv::NO_PUBLIC_ADDRESS, toasts::Tone::Bad, now_ms());
+                let mut no = toasts::line("invite-no-address", tr(inv::NO_PUBLIC_ADDRESS), toasts::Tone::Bad, now_ms());
                 no.until = now_ms() + 7_000;
                 toasts::push(&mut st, no);
                 if hosted {
-                    let text = format!("{}, then copy the link again.", inv::ADD_PUBLIC_ADDRESS.trim_end_matches('.'));
+                    let text = format!("{}, then copy the link again.", tr(inv::ADD_PUBLIC_ADDRESS).trim_end_matches('.'));
                     let mut add = toasts::line("invite-add-address", text, toasts::Tone::Plain, now_ms());
                     (add.until, add.icon) = (now_ms() + 10_000, Some(icons::INFO_FILL));
                     toasts::push(&mut st, add);
@@ -7704,7 +7705,7 @@ impl Client {
                     Ban {
                         gryt_user_id: "u-shout".into(),
                         banned_by_server_user_id: "plugin:automod".into(),
-                        reason: Some("Flood: 40 messages in 12 seconds.".into()),
+                        reason: Some(tr("Flood: 40 messages in 12 seconds.").into()),
                         created_at: Some(json!("2026-11-08T21:40:00Z")),
                         expires_at: Some(json!("2026-11-15T21:40:00Z")),
                         nickname: Some("allcaps".into()),
@@ -7738,7 +7739,7 @@ impl Client {
                         actor_server_user_id: Some("plugin:automod".into()),
                         action: "member.ban".into(),
                         target: Some("allcaps".into()),
-                        meta: Some(json!("Flood: 40 messages in 12 seconds.")),
+                        meta: Some(json!(tr("Flood: 40 messages in 12 seconds."))),
                     },
                     AuditEntry {
                         created_at: Some(json!("2026-11-09T06:00:00Z")),
@@ -7755,7 +7756,7 @@ impl Client {
                     JoinRequest {
                         gryt_user_id: "u-ask1".into(),
                         nickname: "Kari".into(),
-                        note: Some("Henrik sent me, we play on Thursdays.".into()),
+                        note: Some(tr("Henrik sent me, we play on Thursdays.").into()),
                         created_at: Some(json!("2026-11-09T07:12:00Z")),
                     },
                     JoinRequest {
@@ -8129,7 +8130,7 @@ impl Client {
     pub fn copy_server_address(&self, host: &str, cx: &mut Context<Self>) {
         cx.write_to_clipboard(gpui::ClipboardItem::new_string(host.to_string()));
         let mut st = self.shared.lock().expect("ui state");
-        toasts::push(&mut st, toasts::line("server-address", "Server address copied", toasts::Tone::Good, now_ms()));
+        toasts::push(&mut st, toasts::line("server-address", tr("Server address copied"), toasts::Tone::Good, now_ms()));
     }
 
     pub fn close_row_menu(&self) {
@@ -8142,7 +8143,7 @@ impl Client {
     pub fn copy_user_id(&self, server_user_id: &str, cx: &mut Context<Self>) {
         cx.write_to_clipboard(gpui::ClipboardItem::new_string(server_user_id.to_string()));
         let mut st = self.shared.lock().expect("ui state");
-        toasts::push(&mut st, toasts::line("copy-id", gryt_core::user_menu::COPIED, toasts::Tone::Good, now_ms()));
+        toasts::push(&mut st, toasts::line("copy-id", tr(gryt_core::user_menu::COPIED), toasts::Tone::Good, now_ms()));
     }
 
     pub fn block(&self, server_user_id: &str, on: bool) {
@@ -8183,7 +8184,7 @@ impl Client {
             &mut st,
             toasts::line(
                 "channel-mention",
-                "Channel mention copied. Paste it into any message.",
+                tr("Channel mention copied. Paste it into any message."),
                 toasts::Tone::Good,
                 now_ms(),
             ),
@@ -8239,7 +8240,7 @@ impl Client {
                 id: format!("hidden:{conversation_id}"),
                 text: gryt_core::hidden::hid_line(title),
                 action: Some((
-                    "Undo".into(),
+                    tr("Undo").into(),
                     toasts::Action::UnhideConversation {
                         conversation_id: conversation_id.to_string(),
                     },
@@ -8501,12 +8502,12 @@ impl Client {
             let mut st = self.shared.lock().expect("ui state");
             st.import_fetching = false;
             let Some((title, emotes, problem)) = got else {
-                st.import_problem = Some("Could not read that listing.".into());
+                st.import_problem = Some(tr("Could not read that listing.").into());
                 return;
             };
             st.import_note = problem;
             if emotes.is_empty() {
-                st.import_problem = Some("No emotes found on that link.".into());
+                st.import_problem = Some(tr("No emotes found on that link.").into());
                 return;
             }
             let existing = existing.unwrap_or_else(|| custom_emoji::cache().get(&st.http_base()).into_iter().map(|c| c.name).collect());
@@ -8515,7 +8516,7 @@ impl Client {
             let single = emotes.len() == 1;
             let fresh: Vec<_> = emotes.into_iter().filter(|e| local || single || !existing.contains(&core::sanitize_name(&e.code))).collect();
             if fresh.is_empty() {
-                st.import_problem = Some("You already have every emote on that link.".into());
+                st.import_problem = Some(tr("You already have every emote on that link.").into());
                 return;
             }
             if fresh.len() > emote_import::FETCH_CAP {
@@ -8802,7 +8803,7 @@ impl Client {
         let notes: Vec<String> = skipped.line().into_iter().chain(zip_notes).collect();
         st.emoji_skipped = (!notes.is_empty()).then(|| notes.join(" "));
         if st.importing {
-            toasts::push(&mut st, toasts::line("emoji-busy", "Wait for the import that's running to finish.", toasts::Tone::Bad, now_ms()));
+            toasts::push(&mut st, toasts::line("emoji-busy", tr("Wait for the import that's running to finish."), toasts::Tone::Bad, now_ms()));
             return;
         }
         let emotes: Vec<gryt_core::emote_import::Emote> = paths
@@ -8942,7 +8943,7 @@ impl Client {
             st.emoji_selecting = false;
             let mut toast = toasts::line("emoji-undo", format!("Deleted {} emoji", picked.len()), toasts::Tone::Plain, now_ms());
             toast.until = now_ms() + 5_000;
-            toast.action = Some(("Undo".into(), toasts::Action::UndoEmojiDelete));
+            toast.action = Some((tr("Undo").into(), toasts::Action::UndoEmojiDelete));
             toasts::push(&mut st, toast);
             st.emoji_doomed = picked;
             st.emoji_doom += 1;
@@ -8974,7 +8975,7 @@ impl Client {
         }
         if token.is_empty() {
             let mut st = self.shared.lock().expect("ui state");
-            toasts::push(&mut st, toasts::line("emoji", emoji_list::NOT_JOINED, toasts::Tone::Bad, now_ms()));
+            toasts::push(&mut st, toasts::line("emoji", tr(emoji_list::NOT_JOINED), toasts::Tone::Bad, now_ms()));
             return;
         }
         let shared = self.shared.clone();
@@ -8986,7 +8987,7 @@ impl Client {
                 match rt.block_on(gryt_core::http::send("DELETE", &url, 64 * 1024, Some(&token), None)) {
                     Ok(r) if (200..300).contains(&r.status) => {}
                     Ok(r) => failed = Some(emoji_list::refusal(r.status, &serde_json::from_slice(&r.body).unwrap_or(serde_json::Value::Null))),
-                    Err(_) => failed = Some("Failed to fetch".to_string()),
+                    Err(_) => failed = Some(tr("Failed to fetch").to_string()),
                 }
             }
             custom_emoji::cache().refresh(&base);
@@ -9030,7 +9031,7 @@ impl Client {
                         Err(emoji_list::refusal(r.status, &said))
                     }
                 }
-                Err(_) => Err("Failed to fetch".to_string()),
+                Err(_) => Err(tr("Failed to fetch").to_string()),
             };
             let _ = done.send(answer);
         });
@@ -10194,7 +10195,7 @@ impl Client {
                 return;
             }
             if let Some(gate) = st.agree_first.clone() {
-                toasts::push(&mut st, toasts::line("agree-first", "Agree to the rules to talk here.", toasts::Tone::Plain, now_ms()));
+                toasts::push(&mut st, toasts::line("agree-first", tr("Agree to the rules to talk here."), toasts::Tone::Plain, now_ms()));
                 drop(st);
                 self.open_page(&gate.channel_id, Some(gate.page_id));
                 return;
@@ -10229,15 +10230,15 @@ impl Client {
         let mut applied = Vec::new();
         if esports {
             self.esports_mode = true;
-            applied.push("eSports mode activated");
+            applied.push(tr("eSports mode activated"));
         } else {
             if ptt {
                 self.push_to_talk = true;
-                applied.push("Push to Talk enabled");
+                applied.push(tr("Push to Talk enabled"));
             }
             if no_rnnoise {
                 self.rnnoise = false;
-                applied.push("Noise suppression off");
+                applied.push(tr("Noise suppression off"));
             }
         }
         self.apply_audio();
@@ -10256,7 +10257,7 @@ impl Client {
         self.esports_mode = esports;
         self.apply_audio();
         let mut st = self.shared.lock().expect("ui state");
-        toasts::push(&mut st, toasts::with_icon(toasts::line("channel-rules", "Settings restored to your defaults", toasts::Tone::Plain, now_ms()), icons::CLOCK_CLOCKWISE_FILL));
+        toasts::push(&mut st, toasts::with_icon(toasts::line("channel-rules", tr("Settings restored to your defaults"), toasts::Tone::Plain, now_ms()), icons::CLOCK_CLOCKWISE_FILL));
     }
 
     pub(crate) fn hang_up(&mut self) {
@@ -10368,11 +10369,11 @@ impl Client {
             Some(Act::Deafen) => {
                 self.deafened_away = Some(call);
                 self.set_deafened(true);
-                toasts::push(&mut self.shared.lock().expect("ui state"), away_toast("away-deafened", "You were away, so you're deafened. Move the mouse or press a key to come back.", i64::MAX));
+                toasts::push(&mut self.shared.lock().expect("ui state"), away_toast("away-deafened", tr("You were away, so you're deafened. Move the mouse or press a key to come back."), i64::MAX));
             }
             Some(Act::Undeafen) => {
                 self.undeafen_after_away();
-                toasts::push(&mut self.shared.lock().expect("ui state"), away_toast("away-back", "You're back, so you're undeafened.", now_ms() + 8000));
+                toasts::push(&mut self.shared.lock().expect("ui state"), away_toast("away-back", tr("You're back, so you're undeafened."), now_ms() + 8000));
             }
             None if !self.truly_away.ours() => toasts::dismiss(&mut self.shared.lock().expect("ui state"), "away-deafened"),
             None => {}
@@ -10506,7 +10507,7 @@ fn unread_pill(above: bool, (mentions, target): (usize, usize), scroll: gpui::Sc
     let label = if mentions > 0 {
         format!("{mentions} {}", if mentions == 1 { "mention" } else { "mentions" })
     } else {
-        "New activity".to_string()
+        tr("New activity").to_string()
     };
     let colour = if mentions > 0 { t::ACCENT_11 } else { t::UNREAD };
     let group = if above { "unread-above" } else { "unread-below" };
@@ -10580,7 +10581,7 @@ fn channel_badges(c: &ChannelRow) -> Option<gpui::AnyElement> {
                         .border_1()
                         .border_color(rgb(t::NEUTRAL_7))
                         .rounded(px(t::radius_sm()))
-                        .child("RAW"),
+                        .child(tr("RAW")),
                 )
             })
             .when(c.max_bitrate.is_some(), |d| d.child(glyph(icons::GAUGE_FILL)))
@@ -10648,7 +10649,7 @@ fn sidebar_row(
         Kind::Folder => {
             let id = row.item.id.clone();
             let label = row.item.label.clone().unwrap_or_default();
-            let label = if label.is_empty() { "Folder".to_string() } else { label };
+            let label = if label.is_empty() { tr("Folder").to_string() } else { label };
             let collapsed = collapsed.iter().any(|c| *c == id);
             let inside = rollup.iter().find(|(f, _)| *f == id).map(|(_, r)| r.clone()).unwrap_or_default();
             let holds_selected = collapsed && inside.holds_selected;
@@ -10753,7 +10754,7 @@ fn sidebar_row(
             })
             .w_full()
             .justify_start()
-            .when(locked, |d| d.tooltip(ui::tip("You cannot join this voice channel.")))
+            .when(locked, |d| d.tooltip(ui::tip(tr("You cannot join this voice channel."))))
             .when(locked, |d| d.opacity(0.55))
             .overflow_hidden()
             // The voice card behind the row carries the in-call fill; a fill here too would stack with it.
@@ -11057,7 +11058,7 @@ fn sidebar(
             div()
                 .id("channels")
                 .role(gpui::Role::Navigation)
-                .aria_label("Channels")
+                .aria_label(tr("Channels"))
                 .track_scroll(&scroll)
                 .on_mouse_down(
                     MouseButton::Right,
@@ -11327,7 +11328,7 @@ fn hidden_muted_line(count: usize, host: String, cx: &mut Context<Client>) -> gp
         .text_color(rgb(t::MUTED))
         .cursor_pointer()
         .hover(|d| d.text_color(rgb(t::TEXT)))
-        .child(div().flex_none().child(ui::lift("Hidden")))
+        .child(div().flex_none().child(ui::lift(tr("Hidden"))))
         .child(div().h(px(1.0)).min_w(px(8.0)).flex_1().bg(rgb(t::BORDER)))
         .child(div().flex_none().child(ui::lift(count.to_string())))
         .on_release(
@@ -11884,7 +11885,7 @@ fn members_pane(view: &Shared, scroll: &gpui::ScrollHandle, cx: &mut Context<Cli
             div()
                 .id("members")
                 .role(gpui::Role::Complementary)
-                .aria_label("Members")
+                .aria_label(tr("Members"))
                 .flex()
                 .flex_col()
                 .flex_1()
@@ -12240,11 +12241,11 @@ fn rail_top(items: &[RailItem], active: usize, dms_open: bool, dms_waiting: usiz
                 .when(items.is_empty(), |d| d.child(dms_later::trigger(cx)))
                 .when(!items.is_empty(), |d| d.child(
                     ui::icon_button("dms", if dms_open { ui::Tone::Primary } else { ui::Tone::Ghost }, ui::Size::Medium)
-                        .aria_label(if dms_waiting > 0 { format!("Direct messages, {dms_waiting} waiting") } else { "Direct messages".into() })
+                        .aria_label(if dms_waiting > 0 { trf!("Direct messages, {dms_waiting} waiting", dms_waiting) } else { tr("Direct messages").into() })
                         .aria_toggled(if dms_open { gpui::Toggled::True } else { gpui::Toggled::False })
                         .relative()
-                        .on_hover(|over, _, _| rail_hover::point(rail_hover::Target::Tip("Direct messages"), *over))
-                        .child(rail_hover::anchor(&rail_hover::Target::Tip("Direct messages")))
+                        .on_hover(|over, _, _| rail_hover::point(rail_hover::Target::Tip(tr("Direct messages")), *over))
+                        .child(rail_hover::anchor(&rail_hover::Target::Tip(tr("Direct messages"))))
                         .child(icons::icon(icons::CHATS_TEARDROP_FILL, 20.0, if dms_open { t::ACCENT_11 } else { t::MUTED }))
                         .children((dms_waiting > 0).then(|| div().absolute().top(px(-4.0)).right(px(-4.0)).child(ui::badge(dms_waiting, false))))
                         .on_release(
@@ -12354,10 +12355,10 @@ fn rail_top(items: &[RailItem], active: usize, dms_open: bool, dms_waiting: usiz
                 )
                 .child(
                     ui::icon_button("add-server", ui::Tone::Neutral, ui::Size::XSmall)
-                        .aria_label("Add new server")
+                        .aria_label(tr("Add new server"))
                         .relative()
-                        .on_hover(|over, _, _| rail_hover::point(rail_hover::Target::Tip("Add new server"), *over))
-                        .child(rail_hover::anchor(&rail_hover::Target::Tip("Add new server")))
+                        .on_hover(|over, _, _| rail_hover::point(rail_hover::Target::Tip(tr("Add new server")), *over))
+                        .child(rail_hover::anchor(&rail_hover::Target::Tip(tr("Add new server"))))
                         .on_release(cx.listener(|this, _, window, cx| {
                             add_server::open(this, window, cx);
                             cx.notify();
@@ -12444,7 +12445,7 @@ fn server_rail(
                     div()
                         .id(account_menu::TRIGGER)
                         .role(gpui::Role::Button)
-                        .aria_label(if whats_new::unread() { "Settings and account, something new" } else { "Settings and account" })
+                        .aria_label(if whats_new::unread() { tr("Settings and account, something new") } else { tr("Settings and account") })
                         .relative()
                         .size(px(40.0))
                         .my(px(-4.0))
@@ -12488,7 +12489,7 @@ fn voice_rail_controls(
             if muted { ui::Tone::Danger } else { ui::Tone::Ghost },
             ui::Size::XSmall,
         )
-        .aria_label(if muted { "Unmute microphone" } else { "Mute microphone" })
+        .aria_label(if muted { tr("Unmute microphone") } else { tr("Mute microphone") })
         .child(icons::icon(
             if muted {
                 icons::MICROPHONE_SLASH_FILL
@@ -12510,7 +12511,7 @@ fn voice_rail_controls(
             if deafened { ui::Tone::Danger } else { ui::Tone::Ghost },
             ui::Size::XSmall,
         )
-        .aria_label(if deafened { "Undeafen" } else { "Deafen" })
+        .aria_label(if deafened { tr("Undeafen") } else { tr("Deafen") })
         .child(icons::icon(
             if deafened {
                 icons::SPEAKER_SLASH_FILL
@@ -12542,7 +12543,7 @@ fn voice_rail_controls(
     })
     .chain(share_ui::rail_button(share_allowed, cx))
     .chain([ui::icon_button("rail-leave", ui::Tone::Danger, ui::Size::XSmall)
-            .aria_label("Leave voice channel")
+            .aria_label(tr("Leave voice channel"))
             .child(icons::icon(icons::PHONE_DISCONNECT_FILL, 16.0, t::DANGER_11))
             .on_release(
                 cx.listener(|this, _, _, cx| {
@@ -13430,7 +13431,7 @@ impl Render for Client {
                                         .font_weight(gpui::FontWeight::SEMIBOLD)
                                         .text_color(rgb(t::ACCENT_11))
                                         .child(icons::icon(icons::CLOUD_ARROW_UP_FILL, 48.0, t::ACCENT_11))
-                                        .child("Drop files here"),
+                                        .child(tr("Drop files here")),
                                 ),
                         )
                         .children({
@@ -13855,7 +13856,7 @@ static SFU_NO_UDP: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool
 fn away_toast(id: &str, text: &str, until: i64) -> toasts::Toast {
     let mut toast = toasts::line(id, text, toasts::Tone::Plain, now_ms());
     (toast.until, toast.close) = (until, true);
-    toast.action = Some(("Settings".into(), toasts::Action::VoiceSettings));
+    toast.action = Some((tr("Settings").into(), toasts::Action::VoiceSettings));
     toast
 }
 
@@ -14135,7 +14136,7 @@ pub fn send_chat(shared: &Arc<Mutex<Shared>>, commands: &UnboundedSender<Command
 fn send_with_files(shared: &Arc<Mutex<Shared>>, commands: &UnboundedSender<Command>, command: Command, files: Vec<composer::Staged>) {
     let Command::Send { thread_id: None, conversation_id, text, reply_to, .. } = &command else {
         if let Err(tokio::sync::mpsc::error::SendError(Command::Send { conversation_id, thread_id, text, reply_to, .. })) = commands.send(command) {
-            attach_upload::restore(shared, attach_upload::Draft { dm: false, conversation_id, thread_id, text, reply_to, files, edit: None }, "Disconnected before sending.".into());
+            attach_upload::restore(shared, attach_upload::Draft { dm: false, conversation_id, thread_id, text, reply_to, files, edit: None }, tr("Disconnected before sending.").into());
         }
         return;
     };
@@ -14235,7 +14236,7 @@ fn show_down(st: &mut Shared, gave_up: bool) {
     st.report_waiting.clear();
     if st.reports_loading {
         st.reports_loading = false;
-        st.reports_error = Some(gryt_core::reports::LOST.to_string());
+        st.reports_error = Some(tr(gryt_core::reports::LOST).to_string());
     }
 }
 
@@ -14297,7 +14298,7 @@ fn spawn_session(
             let pins_broken = seed.is_some() && mls_desktop::pins_unreadable();
             if pins_broken {
                 eprintln!("mls      peer-pins.json doesn't parse, DMs stay off");
-                let toast = toasts::line("dm-pins", "Your saved DM keys couldn't be read, so DMs are off.", toasts::Tone::Bad, now_ms());
+                let toast = toasts::line("dm-pins", tr("Your saved DM keys couldn't be read, so DMs are off."), toasts::Tone::Bad, now_ms());
                 toasts::push(&mut shared.lock().expect("ui state"), toasts::Toast { until: i64::MAX, close: true, ..toast });
             }
             let mls = seed.filter(|_| !pins_broken).map(|seed| mls_desktop::start(seed, gryt_core::mls_driver::Wire::new(mls_requests), shared.clone(), auto_tx.clone()));
@@ -14716,7 +14717,7 @@ fn spawn_session(
                         Event::MessageRequests(list) => let_in::store().asked(&st.host, list),
                         Event::ServerSettings(s) => {
                             if st.state.apply_server_settings(&s) {
-                                let saved = gryt_core::server_overview::SAVED;
+                                let saved = tr(gryt_core::server_overview::SAVED);
                                 toasts::push(&mut st, toasts::line("overview-saved", saved, toasts::Tone::Good, now_ms()));
                             }
                         }
@@ -14845,7 +14846,7 @@ fn spawn_session(
                                 &mut st,
                                 toasts::line(
                                     "invites",
-                                    gryt_core::invites::CREATED,
+                                    tr(gryt_core::invites::CREATED),
                                     toasts::Tone::Good,
                                     now_ms(),
                                 ),
@@ -14921,9 +14922,9 @@ fn spawn_session(
                         }
                         Event::MessageReported { new, .. } => {
                             let (text, tone) = if new {
-                                ("Report submitted", toasts::Tone::Good)
+                                (tr("Report submitted"), toasts::Tone::Good)
                             } else {
-                                ("You\u{2019}ve already reported this message", toasts::Tone::Plain)
+                                (tr("You\u{2019}ve already reported this message"), toasts::Tone::Plain)
                             };
                             let mut line = toasts::line("report-message", text, tone, now_ms());
                             if !new {
@@ -14950,7 +14951,7 @@ fn spawn_session(
                         Event::BotRegistered { nickname, claim_token } => st.state.apply_bot_registered(nickname, claim_token),
                         Event::Bans(bans) => st.state.apply_bans(bans),
                         Event::Unbanned => {
-                            toasts::push(&mut st, toasts::line("moderation", "Unbanned.", toasts::Tone::Good, now_ms()));
+                            toasts::push(&mut st, toasts::line("moderation", tr("Unbanned."), toasts::Tone::Good, now_ms()));
                             let _ = auto_tx.send(Command::ListBans);
                         }
                         Event::Audit(items) => st.state.apply_audit(items),
@@ -14986,7 +14987,7 @@ fn spawn_session(
                                     .nickname
                                     .clone()
                                     .filter(|n| !n.is_empty())
-                                    .unwrap_or_else(|| gryt_core::friend_button::SOMEBODY.to_string());
+                                    .unwrap_or_else(|| tr(gryt_core::friend_button::SOMEBODY).to_string());
                                 friend_button::toast_request(&mut st, &p.server_user_id, &who, now_ms());
                             }
                         }
@@ -15054,7 +15055,7 @@ fn spawn_session(
                             }
                         }
                         Event::Stale => {
-                            st.status = "the server does not recognise this session".into();
+                            st.status = tr("the server does not recognise this session").into();
                             st.failed = true;
                         }
                         Event::Undecodable(what) => st.status = format!("unread: {what}"),
@@ -15150,7 +15151,7 @@ impl gryt_session::connection::Host for Connection {
         let mut st = self.shared.lock().expect("ui state");
         st.sends.lost();
         mark_sends(&mut st);
-        st.status = if gave_up { format!("{e} — gave up") } else { format!("{e} — retrying in {backoff}s") };
+        st.status = if gave_up { trf!("{e} — gave up", e) } else { trf!("{e} — retrying in {backoff}s", e, backoff) };
         if gave_up {
             st.grace.disconnected(false, now_ms());
             show_down(&mut st, true);
@@ -15417,7 +15418,7 @@ fn main() {
                     c
                 });
                 let link_field = cx.new(|cx| {
-                    let mut f = composer::Composer::bare(cx, target.clone(), gryt_core::format_bar::LINK_PLACEHOLDER);
+                    let mut f = composer::Composer::bare(cx, target.clone(), tr(gryt_core::format_bar::LINK_PLACEHOLDER));
                     f.roomy = true;
                     f.height = Some(30.0);
                     f
@@ -15444,13 +15445,13 @@ fn main() {
                     })
                 };
                 let card_pronouns = card_field(cx, gryt_core::card_editor::PRONOUNS.2, gryt_core::card_style::PRONOUNS_MAX);
-                let card_bio = card_field(cx, gryt_core::card_editor::BIO_PLACEHOLDER, gryt_core::card_style::BIO_MAX);
+                let card_bio = card_field(cx, tr(gryt_core::card_editor::BIO_PLACEHOLDER), gryt_core::card_style::BIO_MAX);
                 card_bio.update(cx, |f, _| f.min_rows = 2);
                 let card_status = card_field(cx, gryt_core::card_editor::STATUS.2, gryt_core::card_style::STATUS_LINE_MAX);
                 let card_c1 = card_field(cx, "#7c5cff", 7);
                 let card_c2 = card_field(cx, "#ff7a59", 7);
                 let card_ink = card_field(cx, "#ffffff", 7);
-                let card_icon_search = card_field(cx, gryt_core::card_icons::PLACEHOLDER, 64);
+                let card_icon_search = card_field(cx, tr(gryt_core::card_icons::PLACEHOLDER), 64);
                 let theme_import_input = card_field(cx, theme_import::PLACEHOLDER, 64 * 1024);
                 theme_import_input.update(cx, |f, _| f.min_rows = 2);
                 let masked_field = |cx: &mut App, placeholder: &'static str| {
@@ -15469,13 +15470,13 @@ fn main() {
                         field.update(cx, |f, cx| f.set_text_quietly(stored, cx));
                     }
                 }
-                let theme_import_name = card_field(cx, theme_import::NAME_PLACEHOLDER, gryt_core::theme::document::THEME_NAME_MAX);
+                let theme_import_name = card_field(cx, tr(theme_import::NAME_PLACEHOLDER), gryt_core::theme::document::THEME_NAME_MAX);
                 let theme_fields: Vec<_> = theme_editor::FIELDS
                     .iter()
                     .map(|k| match *k {
-                        "name" => card_field(cx, gryt_core::theme::editor::UNTITLED, gryt_core::theme::document::THEME_NAME_MAX),
+                        "name" => card_field(cx, tr(gryt_core::theme::editor::UNTITLED), gryt_core::theme::document::THEME_NAME_MAX),
                         "load" => card_field(cx, "{ \u{2026}", 64 * 1024),
-                        k if k.starts_with("font:") => card_field(cx, gryt_core::theme::editor::FAMILY_PLACEHOLDER, 120),
+                        k if k.starts_with("font:") => card_field(cx, tr(gryt_core::theme::editor::FAMILY_PLACEHOLDER), 120),
                         _ => card_field(cx, "#000000", 9),
                     })
                     .collect();
@@ -15487,7 +15488,7 @@ fn main() {
                 let create_name =
                     cx.new(|cx| composer::Composer::field(cx, target.clone(), "support"));
                 let discord_query = cx.new(|cx| {
-                    composer::Composer::field(cx, target.clone(), gryt_core::discord_import::SEARCH_PLACEHOLDER)
+                    composer::Composer::field(cx, target.clone(), tr(gryt_core::discord_import::SEARCH_PLACEHOLDER))
                 });
                 let bug_message = cx.new(|cx| {
                     let mut f = composer::Composer::field(
@@ -15500,13 +15501,13 @@ fn main() {
                     f
                 });
                 let search_box = cx.new(|cx| {
-                    let mut f = composer::Composer::bare(cx, target.clone(), "Search");
+                    let mut f = composer::Composer::bare(cx, target.clone(), msg("Search").english());
                     f.keys_pass = true;
                     f.height = Some(24.0);
                     f
                 });
                 let settings_search = cx.new(|cx| {
-                    let mut f = composer::Composer::settings_search(cx, target.clone(), gryt_core::user_settings::SEARCH_PLACEHOLDER);
+                    let mut f = composer::Composer::settings_search(cx, target.clone(), tr(gryt_core::user_settings::SEARCH_PLACEHOLDER));
                     let post = debug_tx.clone();
                     f.on_enter = Some(std::rc::Rc::new(move |query: &str| {
                         let _ = post.send(debug::Request::UserSettings(format!("hit {query}")));
@@ -15514,7 +15515,7 @@ fn main() {
                     f
                 });
                 let nm_find = cx.new(|cx| {
-                    let mut f = composer::Composer::bare(cx, target.clone(), gryt_core::new_message::SEARCH_PLACEHOLDER);
+                    let mut f = composer::Composer::bare(cx, target.clone(), tr(gryt_core::new_message::SEARCH_PLACEHOLDER));
                     f.roomy = true;
                     f.keys_pass = true;
                     f.height = Some(20.0);
@@ -15527,9 +15528,9 @@ fn main() {
                     f.height = Some(26.0);
                     f
                 });
-                let invite_code = cx.new(|cx| composer::Composer::field(cx, target.clone(), gryt_core::invite_dialog::CODE_PLACEHOLDER));
+                let invite_code = cx.new(|cx| composer::Composer::field(cx, target.clone(), tr(gryt_core::invite_dialog::CODE_PLACEHOLDER)));
                 let invite_note = cx.new(|cx| {
-                    let mut f = composer::Composer::field(cx, target.clone(), gryt_core::invite_dialog::NOTE_PLACEHOLDER);
+                    let mut f = composer::Composer::field(cx, target.clone(), tr(gryt_core::invite_dialog::NOTE_PLACEHOLDER));
                     f.max_utf16 = Some(gryt_core::invite_dialog::NOTE_MAX);
                     f
                 });
@@ -15540,12 +15541,12 @@ fn main() {
                     f
                 });
                 let add_note = cx.new(|cx| {
-                    let mut f = composer::Composer::field(cx, target.clone(), gryt_core::add_server::NOTE_PLACEHOLDER);
+                    let mut f = composer::Composer::field(cx, target.clone(), tr(gryt_core::add_server::NOTE_PLACEHOLDER));
                     f.max_utf16 = Some(gryt_core::invite_dialog::NOTE_MAX);
                     f
                 });
                 let host_name = cx.new(|cx| {
-                    let mut f = composer::Composer::field(cx, target.clone(), gryt_core::hosted_servers::DEFAULT_NAME);
+                    let mut f = composer::Composer::field(cx, target.clone(), tr(gryt_core::hosted_servers::DEFAULT_NAME));
                     f.max_utf16 = Some(gryt_core::hosted_servers::NAME_MAX);
                     f
                 });
@@ -15564,15 +15565,15 @@ fn main() {
                         f
                     })
                 };
-                let profile_name = profile_field(gryt_core::profile_settings::NICKNAME_PLACEHOLDER, gryt_core::profile_settings::NICKNAME_MAX, "name", cx);
-                let profile_activity = profile_field(gryt_core::profile_settings::ACTIVITY_PLACEHOLDER, gryt_core::profile_settings::ACTIVITY_MAX, "activity", cx);
+                let profile_name = profile_field(tr(gryt_core::profile_settings::NICKNAME_PLACEHOLDER), gryt_core::profile_settings::NICKNAME_MAX, "name", cx);
+                let profile_activity = profile_field(tr(gryt_core::profile_settings::ACTIVITY_PLACEHOLDER), gryt_core::profile_settings::ACTIVITY_MAX, "activity", cx);
                 let watch_label = cx.new(|cx| {
                     let mut f = composer::Composer::field(cx, target.clone(), gryt_core::watched_programs::CALL_IT_PLACEHOLDER);
                     f.max_utf16 = Some(gryt_core::watched_programs::LABEL_MAX);
                     f
                 });
                 let rp_name = cx.new(|cx| {
-                    let mut f = composer::Composer::field(cx, target.clone(), gryt_core::rich_presence_page::NAME_PLACEHOLDER);
+                    let mut f = composer::Composer::field(cx, target.clone(), tr(gryt_core::rich_presence_page::NAME_PLACEHOLDER));
                     f.max_utf16 = Some(gryt_core::rich_presence_page::NAME_MAX);
                     f
                 });
@@ -15586,7 +15587,7 @@ fn main() {
                     let mut f = composer::Composer::field(
                         cx,
                         target.clone(),
-                        gryt_core::report_user::PLACEHOLDER,
+                        tr(gryt_core::report_user::PLACEHOLDER),
                     );
                     f.max_utf16 = Some(gryt_core::report_user::REASON_MAX);
                     f.min_rows = 3;
@@ -15597,8 +15598,8 @@ fn main() {
                     f.max_utf16 = Some(gryt_core::server_confirm::REASON_MAX);
                     f
                 };
-                let kick_reason = cx.new(|cx| reason_field(cx, gryt_core::server_confirm::KICK_PLACEHOLDER));
-                let ban_reason = cx.new(|cx| reason_field(cx, gryt_core::server_confirm::BAN_PLACEHOLDER));
+                let kick_reason = cx.new(|cx| reason_field(cx, tr(gryt_core::server_confirm::KICK_PLACEHOLDER)));
+                let ban_reason = cx.new(|cx| reason_field(cx, tr(gryt_core::server_confirm::BAN_PLACEHOLDER)));
                 let ban_phrase = cx.new(|cx| composer::Composer::field(cx, target.clone(), ""));
                 let create_desc = cx.new(|cx| {
                     composer::Composer::field(cx, target.clone(), "What's this channel for?")
@@ -15625,13 +15626,13 @@ fn main() {
                     f
                 });
                 let create_tag = cx.new(|cx| {
-                    let mut f = composer::Composer::bare(cx, target.clone(), "Linux, macOS, Voice\u{2026}");
+                    let mut f = composer::Composer::bare(cx, target.clone(), msg("Linux, macOS, Voice\u{2026}").english());
                     f.keys_pass = true;
                     f
                 });
-                let edit_icon_search = card_field(cx, channel_look::ICON_SEARCH, 64);
+                let edit_icon_search = card_field(cx, tr(channel_look::ICON_SEARCH), 64);
                 let edit_tag = cx.new(|cx| {
-                    let mut f = composer::Composer::bare(cx, target.clone(), "Linux, macOS, Voice\u{2026}");
+                    let mut f = composer::Composer::bare(cx, target.clone(), msg("Linux, macOS, Voice\u{2026}").english());
                     f.keys_pass = true;
                     f
                 });
@@ -15673,7 +15674,7 @@ fn main() {
                     )
                 });
                 let import_filter = cx.new(|cx| {
-                    composer::Composer::search(cx, target.clone(), "Filter emotes...")
+                    composer::Composer::search(cx, target.clone(), msg("Filter emotes...").english())
                 });
                 let import_names: Vec<_> = (0..emote_import::START_FIELDS)
                     .map(|_| {
@@ -15691,7 +15692,7 @@ fn main() {
                             let hint = if i < 2 {
                                 format!("Option {}", i + 1)
                             } else {
-                                "Add an option".to_string()
+                                tr("Add an option").to_string()
                             };
                             composer::Composer::bare(cx, target, hint)
                         })
@@ -15789,13 +15790,13 @@ fn main() {
                     })
                 };
                 let overview_fields = server_overview::Fields {
-                    name: on_page(so::DISPLAY_NAME_PLACEHOLDER, 30.0, 0, 48.0, cx),
-                    description: on_page(so::DESCRIPTION_PLACEHOLDER, t::TEXT_SM, 3, 80.0, cx),
+                    name: on_page(tr(so::DISPLAY_NAME_PLACEHOLDER), 30.0, 0, 48.0, cx),
+                    description: on_page(tr(so::DESCRIPTION_PLACEHOLDER), t::TEXT_SM, 3, 80.0, cx),
                     avatar: overview_field("e.g. 5", 0, cx),
                     upload: overview_field("e.g. 25", 0, cx),
                     emoji: overview_field("e.g. 5", 0, cx),
                     role_name: {
-                        let f = overview_field(gryt_core::role_order::NAME_PLACEHOLDER, 0, cx);
+                        let f = overview_field(tr(gryt_core::role_order::NAME_PLACEHOLDER), 0, cx);
                         f.update(cx, |f, _| f.max_utf16 = Some(gryt_core::role_order::MAX_NAME));
                         f
                     },
@@ -15814,25 +15815,25 @@ fn main() {
                         f
                     }),
                     grid_query: cx.new(|cx| {
-                        let mut f = composer::Composer::bare(cx, target.clone(), gryt_core::role_grid::FILTER_PLACEHOLDER);
+                        let mut f = composer::Composer::bare(cx, target.clone(), tr(gryt_core::role_grid::FILTER_PLACEHOLDER));
                         f.roomy = true;
                         f.height = Some(30.0);
                         f
                     }),
                     browser_address: cx.new(|cx| {
-                        let mut f = composer::Composer::bare(cx, target.clone(), shared_browser::SEARCH);
+                        let mut f = composer::Composer::bare(cx, target.clone(), tr(shared_browser::SEARCH));
                         f.height = Some(24.0);
                         f
                     }),
                     bot_name: cx.new(|cx| {
-                        let mut f = composer::Composer::bare(cx, target.clone(), gryt_core::bots::NAME_PLACEHOLDER);
+                        let mut f = composer::Composer::bare(cx, target.clone(), tr(gryt_core::bots::NAME_PLACEHOLDER));
                         f.roomy = true;
                         f.height = Some(21.0);
                         f.max_utf16 = Some(gryt_core::bots::MAX_NICKNAME);
                         f
                     }),
                     tpl_name: cx.new(|cx| {
-                        let mut f = composer::Composer::bare(cx, target.clone(), gryt_core::templates::NAME_PLACEHOLDER);
+                        let mut f = composer::Composer::bare(cx, target.clone(), tr(gryt_core::templates::NAME_PLACEHOLDER));
                         f.roomy = true;
                         f.height = Some(34.0);
                         f
@@ -15850,33 +15851,33 @@ fn main() {
                         f
                     }),
                     invite_code: cx.new(|cx| {
-                        let mut f = composer::Composer::bare(cx, target.clone(), gryt_core::invites::CUSTOM_CODE_PLACEHOLDER);
+                        let mut f = composer::Composer::bare(cx, target.clone(), tr(gryt_core::invites::CUSTOM_CODE_PLACEHOLDER));
                         f.roomy = true;
                         f.height = Some(34.0);
                         f
                     }),
                     invite_note: cx.new(|cx| {
-                        let mut f = composer::Composer::bare(cx, target.clone(), gryt_core::invites::NOTE_PLACEHOLDER);
+                        let mut f = composer::Composer::bare(cx, target.clone(), tr(gryt_core::invites::NOTE_PLACEHOLDER));
                         f.roomy = true;
                         f.height = Some(34.0);
                         f
                     }),
                     replace: [
                         cx.new(|cx| {
-                            let mut f = composer::Composer::bare(cx, target.clone(), gryt_core::user_replace::OLD_PLACEHOLDER);
+                            let mut f = composer::Composer::bare(cx, target.clone(), tr(gryt_core::user_replace::OLD_PLACEHOLDER));
                             f.roomy = true;
                             f.height = Some(34.0);
                             f
                         }),
                         cx.new(|cx| {
-                            let mut f = composer::Composer::bare(cx, target.clone(), gryt_core::user_replace::NEW_PLACEHOLDER);
+                            let mut f = composer::Composer::bare(cx, target.clone(), tr(gryt_core::user_replace::NEW_PLACEHOLDER));
                             f.roomy = true;
                             f.height = Some(34.0);
                             f
                         }),
                     ],
                     webhook_name: cx.new(|cx| {
-                        let mut f = composer::Composer::bare(cx, target.clone(), gryt_core::webhooks::NAME_PLACEHOLDER);
+                        let mut f = composer::Composer::bare(cx, target.clone(), tr(gryt_core::webhooks::NAME_PLACEHOLDER));
                         f.roomy = true;
                         f.height = Some(34.0);
                         f

@@ -1,3 +1,4 @@
+use crate::trf;
 use serde::Deserialize;
 use std::sync::OnceLock;
 
@@ -91,10 +92,10 @@ pub fn banner_svg(svg: &str, w: f64, h: f64, scale: f64, fade: Option<&str>) -> 
         return format!("{open}{svg}</svg>");
     }
     let stops: String = stops.iter().map(|(at, a)| format!("<stop offset='{}' stop-color='white' stop-opacity='{}'/>", n(*at), n(*a))).collect();
-    format!(
+    trf!(
         "{open}<defs><linearGradient id='gryt-fade' x1='0' y1='0' x2='0' y2='1'>{stops}</linearGradient>\
          <mask id='gryt-fade-mask'><rect width='100%' height='100%' fill='url(#gryt-fade)'/></mask></defs>\
-         <g mask='url(#gryt-fade-mask)'>{svg}</g></svg>"
+         <g mask='url(#gryt-fade-mask)'>{svg}</g></svg>", open, stops, svg
     )
 }
 

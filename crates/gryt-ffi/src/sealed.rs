@@ -1,3 +1,4 @@
+use gryt_core::lang::tr;
 use std::collections::HashMap;
 use std::path::Path;
 use std::sync::{Arc, Mutex};
@@ -71,7 +72,7 @@ pub fn open(files: &Files, events: &Events, command: &Value) -> Option<Value> {
     let failed = |message: &str| Some(json!({ "type": "file_opened", "id": id, "error": message }));
     let held = files.lock().expect("sealed files");
     let Some((conversation_id, key)) = held.keys.get(id).cloned() else { return failed("not a sealed file") };
-    let Some((host, secure, access)) = held.access.clone() else { return failed("Wait until you're connected.") };
+    let Some((host, secure, access)) = held.access.clone() else { return failed(tr("Wait until you're connected.")) };
     drop(held);
     let name = key.name.as_deref().and_then(|n| Path::new(n).file_name()).map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| "file".into());
     let path = Path::new(dir).join(id).join(name);

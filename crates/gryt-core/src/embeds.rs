@@ -1,3 +1,5 @@
+use crate::lang::{Msg, msg, tr};
+use crate::trf;
 use crate::links::hostname_of;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -166,9 +168,9 @@ pub fn twitch_last_streamed(game: Option<&str>, at: Option<&str>, now_ms: i64) -
         Some(at.show(if this_year { crate::lang::tr("{day} {mon}") } else { crate::lang::tr("{day} {mon} {year}") }))
     });
     match (game.filter(|g| !g.is_empty()), date) {
-        (Some(g), Some(d)) => Some(format!("last streamed {g}, {d}")),
-        (Some(g), None) => Some(format!("last streamed {g}")),
-        (None, Some(d)) => Some(format!("last streamed {d}")),
+        (Some(g), Some(d)) => Some(trf!("last streamed {g}, {d}", g, d)),
+        (Some(g), None) => Some(trf!("last streamed {g}", g)),
+        (None, Some(d)) => Some(trf!("last streamed {d}", d)),
         (None, None) => None,
     }
 }
@@ -178,7 +180,7 @@ pub fn direct_picture(image: &Option<String>) -> Option<String> {
     image.clone().filter(|i| i.trim().to_ascii_lowercase().starts_with("https://"))
 }
 
-pub const TWITCH_MISSING: &str = "There's no Twitch channel with this name.";
+pub const TWITCH_MISSING: Msg = msg("There's no Twitch channel with this name.");
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct TwitchCard {
@@ -523,26 +525,26 @@ pub struct Provider {
     pub host: String,
 }
 
-pub const LOAD: &str = "Load";
+pub const LOAD: Msg = msg("Load");
 
 pub fn loads_from(host: &str) -> String {
-    format!("Loads from {host}, which can see that you opened it.")
+    trf!("Loads from {host}, which can see that you opened it.", host)
 }
 
 pub fn always_load(host: &str) -> String {
-    format!("Always load from {host}")
+    trf!("Always load from {host}", host)
 }
 
 fn third_party(kind: Embed) -> Option<Provider> {
     let (name, host) = match kind {
-        Embed::YouTube => ("YouTube video", "youtube-nocookie.com"),
-        Embed::Vimeo => ("Vimeo video", "player.vimeo.com"),
+        Embed::YouTube => (tr("YouTube video"), "youtube-nocookie.com"),
+        Embed::Vimeo => (tr("Vimeo video"), "player.vimeo.com"),
         Embed::Twitch => ("Twitch", "twitch.tv"),
-        Embed::SoundCloud => ("SoundCloud track", "soundcloud.com"),
+        Embed::SoundCloud => (tr("SoundCloud track"), "soundcloud.com"),
         Embed::Spotify => ("Spotify", "open.spotify.com"),
         Embed::TikTok => ("TikTok", "tiktok.com"),
-        Embed::Instagram => ("Instagram post", "instagram.com"),
-        Embed::X => ("Post on X", "platform.twitter.com"),
+        Embed::Instagram => (tr("Instagram post"), "instagram.com"),
+        Embed::X => (tr("Post on X"), "platform.twitter.com"),
         _ => return None,
     };
     Some(Provider { name: name.into(), host: host.into() })
@@ -550,9 +552,9 @@ fn third_party(kind: Embed) -> Option<Provider> {
 
 fn file_from_elsewhere(kind: Embed, url: &str, server_host: &str) -> Option<Provider> {
     let name = match kind {
-        Embed::Image => "Picture",
-        Embed::Video => "Video",
-        Embed::Audio => "Audio",
+        Embed::Image => tr("Picture"),
+        Embed::Video => tr("Video"),
+        Embed::Audio => tr("Audio"),
         _ => return None,
     };
     let host = authority(url);

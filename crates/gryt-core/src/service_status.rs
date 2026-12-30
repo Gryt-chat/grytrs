@@ -1,3 +1,5 @@
+use crate::lang::{Msg, msg, tr};
+
 pub const STATUS_API_URL: &str = "https://status.gryt.chat/api/v1/config";
 pub const STATUS_PAGE: &str = "https://status.gryt.chat";
 pub const POLL_INTERVAL_MS: i64 = 60_000;
@@ -113,9 +115,9 @@ pub fn decide_banner(announcement: Option<Announcement>, failures: u32, launch_t
     }
 }
 
-pub const GENERIC: &str = "Can't reach Gryt accounts right now. Servers you're already in still work. You can't sign in or out until accounts are back.";
-pub const OFFLINE: &str = "You're offline, so Gryt couldn't check your account. It'll check again once you're back online.";
-pub const STATUS_LINK: &str = "Status page";
+pub const GENERIC: Msg = msg("Can't reach Gryt accounts right now. Servers you're already in still work. You can't sign in or out until accounts are back.");
+pub const OFFLINE: Msg = msg("You're offline, so Gryt couldn't check your account. It'll check again once you're back online.");
+pub const STATUS_LINK: Msg = msg("Status page");
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Glyph {
@@ -144,8 +146,8 @@ pub fn content(banner: &Banner) -> (&str, Glyph, Tone, bool) {
             };
             (&a.message, glyph, tone, true)
         }
-        Banner::Unreachable => (GENERIC, Glyph::Warning, Tone::Warning, true),
-        Banner::Offline => (OFFLINE, Glyph::Info, Tone::Warning, false),
+        Banner::Unreachable => (tr(GENERIC), Glyph::Warning, Tone::Warning, true),
+        Banner::Offline => (tr(OFFLINE), Glyph::Info, Tone::Warning, false),
     }
 }
 

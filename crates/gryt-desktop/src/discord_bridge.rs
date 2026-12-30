@@ -1,3 +1,4 @@
+use gryt_core::lang::tr;
 use std::cell::RefCell;
 
 use gpui::{div, prelude::*, px, AnyElement, Context, Entity};
@@ -137,13 +138,13 @@ fn token_form(b: &Bridge, label: &'static str, busy: bool, cx: &mut Context<Clie
         .flex()
         .flex_col()
         .gap_3()
-        .when(!b.configured, |d| d.child(field(db::APP_ID, app, None)))
-        .child(field(label, token, Some(db::TOKEN_HELP)))
+        .when(!b.configured, |d| d.child(field(tr(db::APP_ID), app, None)))
+        .child(field(label, token, Some(tr(db::TOKEN_HELP))))
         .child(
             div().flex().child(
                 ui::button("discord-connect", ui::Tone::Primary, ui::Size::Small)
                     .when(busy, ui::off)
-                    .child(if b.configured { db::RECONNECT } else { db::CONNECT })
+                    .child(if b.configured { tr(db::RECONNECT) } else { tr(db::CONNECT) })
                     .on_release(cx.listener(|this, _, _, cx| {
                         this.discord_connect(cx);
                         cx.notify();
@@ -174,7 +175,7 @@ pub fn tab(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
                 .child(icons::icon(icons::DISCORD_LOGO, 20.0, BLURPLE))
                 .child(div().text_size(px(16.0)).font_family(t::font_body_semibold()).font_weight(gpui::FontWeight::SEMIBOLD).child(db::TITLE)),
         )
-        .child(muted(db::INTRO))
+        .child(muted(tr(db::INTRO)))
         .child(step_bar(b.step()));
     let mut col = div().flex().flex_col().gap_5().child(header);
 
@@ -196,34 +197,34 @@ pub fn tab(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
             .text_color(rgb(t::MUTED))
             .child(div().flex().flex_wrap().child("1. ").child(portal[0]).child(link).child(portal[2]))
             .child(div().flex().child("2. ").child(with_bold(&db::INTENTS)))
-            .child(div().child(format!("3. {}", db::STEP_COPY)));
+            .child(div().child(format!("3. {}", tr(db::STEP_COPY))));
         return col
-            .child(surface().gap_2().p_4().child(medium(db::MAKE_APP)).child(steps))
-            .child(token_form(&b, db::BOT_TOKEN, s.busy, cx))
+            .child(surface().gap_2().p_4().child(medium(tr(db::MAKE_APP))).child(steps))
+            .child(token_form(&b, tr(db::BOT_TOKEN), s.busy, cx))
             .into_any_element();
     }
 
     let guild = b.guild_name();
     match b.status.as_str() {
         "connecting" => {
-            col = col.child(div().flex().items_center().gap_2().child(ui::spinner("discord-connecting", 14.0)).child(muted(db::CONNECTING)));
+            col = col.child(div().flex().items_center().gap_2().child(ui::spinner("discord-connecting", 14.0)).child(muted(tr(db::CONNECTING))));
         }
         "token_invalid" => {
-            col = col.child(surface().p_4().child(medium(db::TOKEN_INVALID)).child(muted(db::TOKEN_INVALID_BODY)).child(token_form(&b, db::NEW_BOT_TOKEN, s.busy, cx)));
+            col = col.child(surface().p_4().child(medium(tr(db::TOKEN_INVALID))).child(muted(tr(db::TOKEN_INVALID_BODY))).child(token_form(&b, tr(db::NEW_BOT_TOKEN), s.busy, cx)));
         }
         "intents_missing" => {
             let mut parts = db::INTENTS.to_vec();
-            parts.push(db::THEN_RECONNECT);
-            col = col.child(surface().p_4().child(medium(db::INTENTS_OFF)).child(with_bold(&parts)).child(token_form(&b, db::BOT_TOKEN, s.busy, cx)));
+            parts.push(tr(db::THEN_RECONNECT));
+            col = col.child(surface().p_4().child(medium(tr(db::INTENTS_OFF))).child(with_bold(&parts)).child(token_form(&b, tr(db::BOT_TOKEN), s.busy, cx)));
         }
         "waiting_for_invite" | "removed" => {
-            let title = if b.status == "removed" { db::removed(&guild) } else { db::ADD_BOT.into() };
+            let title = if b.status == "removed" { db::removed(&guild) } else { tr(db::ADD_BOT).into() };
             let (open, copy) = (b.invite_url.clone(), b.invite_url.clone());
             col = col.child(
                 surface()
                     .p_4()
                     .child(medium(title))
-                    .child(muted(db::INVITE_BODY))
+                    .child(muted(tr(db::INVITE_BODY)))
                     .child(
                         div()
                             .flex()
@@ -232,22 +233,22 @@ pub fn tab(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
                             .child(
                                 ui::button("discord-open-invite", ui::Tone::Primary, ui::Size::Small)
                                     .child(icons::icon(icons::DISCORD_LOGO, 16.0, t::ON_ACCENT))
-                                    .child(db::OPEN_INVITE)
+                                    .child(tr(db::OPEN_INVITE))
                                     .on_release(cx.listener(move |_, _, _, cx| {
                                         if gryt_core::links::safe_href(&open) {
                                             cx.open_url(&open);
                                         }
                                     })),
                             )
-                            .child(ui::button("discord-copy-invite", ui::Tone::Ghost, ui::Size::Small).child(db::COPY_LINK).on_release(
+                            .child(ui::button("discord-copy-invite", ui::Tone::Ghost, ui::Size::Small).child(tr(db::COPY_LINK)).on_release(
                                 cx.listener(move |this, _, _, cx| {
                                     cx.write_to_clipboard(gpui::ClipboardItem::new_string(copy.clone()));
                                     let mut st = this.shared.lock().expect("ui state");
-                                    toasts::push(&mut st, toasts::line("discord-invite", db::INVITE_COPIED, toasts::Tone::Good, crate::now_ms()));
+                                    toasts::push(&mut st, toasts::line("discord-invite", tr(db::INVITE_COPIED), toasts::Tone::Good, crate::now_ms()));
                                 }),
                             )),
                     )
-                    .child(div().flex().items_center().gap_2().child(ui::spinner("discord-waiting", 14.0)).child(muted(db::WAITING_FOR_BOT))),
+                    .child(div().flex().items_center().gap_2().child(ui::spinner("discord-waiting", 14.0)).child(muted(tr(db::WAITING_FOR_BOT)))),
             );
         }
         _ => {}
@@ -278,7 +279,7 @@ fn copying(b: &Bridge, guild: &str, busy: bool, cx: &mut Context<Client>) -> Any
                 d.child(
                     ui::button("discord-pause", ui::Tone::Ghost, ui::Size::Small)
                         .map(|b| if busy { crate::ui::off(b) } else { b })
-                        .child(if pause { "Pause" } else { "Resume" })
+                        .child(if pause { tr("Pause") } else { tr("Resume") })
                         .on_release(cx.listener(move |this, _, _, cx| {
                             this.discord_call("POST", "/copy/pause", Some(json!({ "paused": pause })), cx);
                             cx.notify();
@@ -286,7 +287,7 @@ fn copying(b: &Bridge, guild: &str, busy: bool, cx: &mut Context<Client>) -> Any
                 )
             }),
     );
-    card = card.child(muted(db::COPY_BODY));
+    card = card.child(muted(tr(db::COPY_BODY)));
     if let Some(p) = &progress {
         if status == "running" && p.channels_total > 0 {
             card = card.child(crate::server_home::bar(p.channels_done as f32 / p.channels_total as f32 * 100.0, t::ACCENT));
@@ -306,8 +307,8 @@ fn copying(b: &Bridge, guild: &str, busy: bool, cx: &mut Context<Client>) -> Any
     if status == "failed" {
         let direction = b.direction().to_string();
         card = card.child(
-            div().flex().flex_wrap().items_center().gap_2().child(muted(db::COPY_FAILED)).child(
-                ui::button("discord-retry", ui::Tone::Primary, ui::Size::Small).child(db::TRY_AGAIN).on_release(
+            div().flex().flex_wrap().items_center().gap_2().child(muted(tr(db::COPY_FAILED))).child(
+                ui::button("discord-retry", ui::Tone::Primary, ui::Size::Small).child(tr(db::TRY_AGAIN)).on_release(
                     cx.listener(move |this, _, _, cx| {
                         this.discord_call("POST", "/copy", Some(json!({ "direction": direction })), cx);
                         cx.notify();
@@ -375,8 +376,8 @@ fn live(view: &Shared, b: &Bridge, cx: &mut Context<Client>) -> AnyElement {
         .flex_col()
         .gap_5()
         .child(guild_card(b.guild.as_ref(), db::live_line(b, linked, crate::now_ms())))
-        .child(div().flex().flex_col().gap_2().child(medium(db::WHICH_WAY)).child(radios))
-        .child(div().flex().flex_col().gap_2().child(medium(db::WHAT_CROSSES)).child(kinds))
+        .child(div().flex().flex_col().gap_2().child(medium(tr(db::WHICH_WAY))).child(radios))
+        .child(div().flex().flex_col().gap_2().child(medium(tr(db::WHAT_CROSSES))).child(kinds))
         .into_any_element()
 }
 
@@ -385,21 +386,21 @@ fn unlink(s: &State, cx: &mut Context<Client>) -> AnyElement {
         div()
             .flex()
             .gap_2()
-            .child(ui::button("discord-unlink-yes", ui::Tone::Danger, ui::Size::Small).child("Unlink").on_release(
+            .child(ui::button("discord-unlink-yes", ui::Tone::Danger, ui::Size::Small).child(tr("Unlink")).on_release(
                 cx.listener(|this, _, _, cx| {
                     this.shared.lock().expect("ui state").discord.confirm_unlink = false;
                     this.discord_call("DELETE", "", None, cx);
                     cx.notify();
                 }),
             ))
-            .child(ui::button("discord-unlink-no", ui::Tone::Ghost, ui::Size::Small).child("Cancel").on_release(
+            .child(ui::button("discord-unlink-no", ui::Tone::Ghost, ui::Size::Small).child(tr("Cancel")).on_release(
                 cx.listener(|this, _, _, cx| {
                     this.shared.lock().expect("ui state").discord.confirm_unlink = false;
                     cx.notify();
                 }),
             ))
     } else {
-        div().flex().child(ui::button("discord-unlink", ui::Tone::Danger, ui::Size::Small).child("Unlink\u{2026}").on_release(
+        div().flex().child(ui::button("discord-unlink", ui::Tone::Danger, ui::Size::Small).child(tr("Unlink\u{2026}")).on_release(
             cx.listener(|this, _, _, cx| {
                 this.shared.lock().expect("ui state").discord.confirm_unlink = true;
                 cx.notify();
@@ -413,8 +414,8 @@ fn unlink(s: &State, cx: &mut Context<Client>) -> AnyElement {
         .border_t_1()
         .border_color(rgb(t::BORDER))
         .pt_4()
-        .child(medium(db::UNLINK))
-        .child(muted(db::UNLINK_BODY))
+        .child(medium(tr(db::UNLINK)))
+        .child(muted(tr(db::UNLINK_BODY)))
         .child(buttons)
         .into_any_element()
 }
@@ -455,7 +456,7 @@ impl Client {
             let pair = (cx.new(move |cx| Composer::field(cx, a, db::APP_ID_PLACEHOLDER)), cx.new(move |cx| Composer::masked(cx, b, "")));
             FIELDS.with(|f| *f.borrow_mut() = Some(pair));
             let c = self.target.clone();
-            COMBO.with(|f| *f.borrow_mut() = Some(cx.new(move |cx| Composer::bare(cx, c, db::NOT_LINKED))));
+            COMBO.with(|f| *f.borrow_mut() = Some(cx.new(move |cx| Composer::bare(cx, c, tr(db::NOT_LINKED)))));
         }
         self.discord_call("GET", "", None, cx);
     }

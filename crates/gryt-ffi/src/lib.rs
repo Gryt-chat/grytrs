@@ -1,3 +1,5 @@
+use gryt_core::lang::tr;
+use gryt_core::trf;
 use std::collections::{BTreeMap, HashMap, VecDeque};
 use std::ffi::{c_char, c_int, c_uint, c_void, CStr, CString};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -416,7 +418,7 @@ impl GrytSession {
             (Some("discord_plan"), _) => discord::plan(&self.events, &command),
             (Some("discord_stop"), _) => discord::stop(),
             (Some("discord_start"), Some(Link { mls: Some(mls), upload, state, .. })) => discord::start(mls, upload, state.lock().expect("state").me.clone(), &self.events, &command),
-            (Some("discord_start"), _) => Some(json!({ "type": "discord_done", "conversation_id": command.get("conversation_id"), "error": "Wait until you're connected." })),
+            (Some("discord_start"), _) => Some(json!({ "type": "discord_done", "conversation_id": command.get("conversation_id"), "error": tr("Wait until you're connected.") })),
             (Some("planet"), _) => Some(art::planet(&command)),
             (Some("report_form"), _) => Some(feedback::form(self.storage.as_deref().map(|s| s as &dyn Storage), &command)),
             (Some("report_send"), _) => {
@@ -472,7 +474,7 @@ impl GrytSession {
             (Some("scan"), _) => Some(scan::judge(&command)),
             (Some("seed_words" | "seed_restore" | "seed_new"), _) => Some(match self.storage.as_deref() {
                 None => json!({ "type": "error", "message": "that needs a session with storage" }),
-                Some(_) if command["type"] != "seed_words" && link.is_some() => json!({ "type": "seed_restored", "ok": false, "message": "Disconnect before restoring an identity." }),
+                Some(_) if command["type"] != "seed_words" && link.is_some() => json!({ "type": "seed_restored", "ok": false, "message": tr("Disconnect before restoring an identity.") }),
                 Some(store) if command["type"] == "seed_words" => identity::words(store),
                 Some(store) if command["type"] == "seed_new" => identity::start_new(store, &command),
                 Some(store) => identity::restore(store, &command),
@@ -545,7 +547,7 @@ impl GrytSession {
             (Some("video_watch"), _) => video::watch(&self.video, &command),
             (Some("screen"), Some(l)) => {
                 let shares = if command.get("on").and_then(Value::as_bool) == Some(true) {
-                    vec![("gryt-video:1".to_owned(), "Screen".to_owned())]
+                    vec![("gryt-video:1".to_owned(), tr("Screen").to_owned())]
                 } else {
                     Vec::new()
                 };
@@ -557,7 +559,7 @@ impl GrytSession {
                 None
             }
             (Some(kind @ ("call_ring" | "call_decline" | "call_cancel")), Some(l)) => match text("conversation_id") {
-                Some(_) if l.state.lock().expect("state").me.is_empty() => Some(json!({ "type": "call_error", "error": "not_joined", "message": "Not connected to the server yet" })),
+                Some(_) if l.state.lock().expect("state").me.is_empty() => Some(json!({ "type": "call_error", "error": "not_joined", "message": tr("Not connected to the server yet") })),
                 Some(id) => {
                     let _ = l.commands.send(match kind {
                         "call_ring" => Command::RingCall(id),
@@ -987,7 +989,7 @@ fn start(mut phone: Phone, secure: Option<bool>, storage: Option<Arc<HostStorage
             let book = channels.then(|| state.open.as_deref().and_then(|id| state.book(id)).cloned());
             let pages = readme::changes(&event);
             let unsaved = match &event {
-                Event::Ready => Some(Some("The connection dropped. Save again.")),
+                Event::Ready => Some(Some(tr("The connection dropped. Save again."))),
                 Event::Refused(..) => Some(None),
                 _ => None,
             };
@@ -1107,7 +1109,7 @@ fn apply(st: &mut ServerState, host: &str, secure: bool, s: &Session, event: Eve
             Some(json!({ "type": "message_deleted", "conversation_id": d.conversation_id, "message_id": d.message_id }))
         }
         Event::MlsReports(taken) => Some(json!({ "type": "mls_reports", "taken": taken })),
-        Event::MessageReported { new, .. } => Some(json!({ "type": "message_reported", "message": if new { "Report sent. Whoever runs this server can see it." } else { "You have already reported this" } })),
+        Event::MessageReported { new, .. } => Some(json!({ "type": "message_reported", "message": if new { tr("Report sent. Whoever runs this server can see it.") } else { tr("You have already reported this") } })),
         Event::EmojiQueue(q) => {
             st.apply_emoji_queue(q);
             None
@@ -1288,7 +1290,7 @@ fn apply(st: &mut ServerState, host: &str, secure: bool, s: &Session, event: Eve
         Event::ModerationDone(text) => Some(json!({ "type": "moderation_done", "message": text })),
         Event::Unbanned => {
             send(Some(Command::ListBans));
-            Some(json!({ "type": "moderation_done", "message": "Unbanned." }))
+            Some(json!({ "type": "moderation_done", "message": tr("Unbanned.") }))
         }
         Event::RoleSaved => {
             send(st.apply_role_saved());
@@ -1447,8 +1449,8 @@ fn trouble(kind: &str, message: String, st: &ServerState) -> Value {
 fn typing_json(st: &ServerState) -> Value {
     let label = |typers: &[(String, String)]| match typers {
         [] => None,
-        [(_, a)] => Some(format!("{a} is typing…")),
-        [(_, a), (_, b)] => Some(format!("{a} and {b} are typing…")),
+        [(_, a)] => Some(trf!("{a} is typing…", a)),
+        [(_, a), (_, b)] => Some(trf!("{a} and {b} are typing…", a, b)),
         [(_, a), (_, b), rest @ ..] => Some(format!("{a}, {b} and {} more are typing…", rest.len())),
     };
     json!({ "type": "typing", "conversation_id": st.open, "label": label(&st.typing), "thread_id": st.thread_shown(), "thread_label": label(&st.thread_typing) })

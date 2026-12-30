@@ -1,3 +1,5 @@
+use gryt_core::lang::tr;
+use gryt_core::trf;
 use std::ops::Range;
 use std::sync::{Arc, Mutex};
 
@@ -469,7 +471,7 @@ impl Composer {
     pub fn thread(cx: &mut Context<Self>, target: Arc<Mutex<crate::ActiveTarget>>) -> Self {
         let mut it = Self::new(cx, target);
         it.thread = true;
-        it.placeholder = gryt_core::chat_view::THREAD_PLACEHOLDER.into();
+        it.placeholder = tr(gryt_core::chat_view::THREAD_PLACEHOLDER).into();
         it
     }
 
@@ -479,7 +481,7 @@ impl Composer {
             focus_handle: cx.focus_handle(),
             content: "".into(),
             pills: Vec::new(),
-            placeholder: "Message".into(),
+            placeholder: tr("Message").into(),
             selected_range: 0..0,
             selection_reversed: false,
             marked_range: None,
@@ -589,7 +591,7 @@ impl Composer {
                 name: "everyone".into(),
                 id: "everyone".into(),
                 kind: Kind::Everyone,
-                hint: Some(gryt_core::mention_bar::EVERYONE_HINT.into()),
+                hint: Some(tr(gryt_core::mention_bar::EVERYONE_HINT).into()),
                 tag: None,
                 colour: None,
             });
@@ -597,7 +599,7 @@ impl Composer {
                 name: "here".into(),
                 id: "here".into(),
                 kind: Kind::Here,
-                hint: Some(gryt_core::mention_bar::HERE_HINT.into()),
+                hint: Some(tr(gryt_core::mention_bar::HERE_HINT).into()),
                 tag: None,
                 colour: None,
             });
@@ -606,7 +608,7 @@ impl Composer {
             name: r.name.clone(),
             id: r.id.clone(),
             kind: Kind::Role,
-            hint: Some("Role".into()),
+            hint: Some(tr("Role").into()),
             tag: None,
             colour: r.color.as_deref().and_then(|c| u32::from_str_radix(c.trim_start_matches('#'), 16).ok()),
         }));
@@ -1792,11 +1794,11 @@ impl Composer {
             if self.role == Role::Composer && text.encode_utf16().count() > MESSAGE_MAX_LENGTH {
                 let editing = self.target.lock().expect("active target").shared.lock().expect("ui state").editing.is_some();
                 if editing {
-                    return self.toast("Edited messages are limited to 4,000 characters.".into());
+                    return self.toast(tr("Edited messages are limited to 4,000 characters.").into());
                 }
                 match temp_file(LARGE_PASTE_FILE_NAME, text.as_bytes()) {
                     Ok(path) => self.stage(vec![path], cx),
-                    Err(e) => self.toast(format!("Couldn\u{2019}t attach the paste: {e}")),
+                    Err(e) => self.toast(trf!("Couldn\u{2019}t attach the paste: {e}", e)),
                 }
                 return;
             }
@@ -1815,7 +1817,7 @@ impl Composer {
                     let ext = format!("{:?}", image.format).to_lowercase().replace("jpeg", "jpg");
                     match temp_file(&format!("image.{ext}"), &image.bytes) {
                         Ok(path) => paths.push(path),
-                        Err(e) => self.toast(format!("Couldn\u{2019}t attach the picture: {e}")),
+                        Err(e) => self.toast(trf!("Couldn\u{2019}t attach the picture: {e}", e)),
                     }
                 }
                 gpui::ClipboardEntry::String(_) => {}
@@ -2929,7 +2931,7 @@ impl Render for Composer {
             div()
                 .id("composer-emoji")
                 .role(gpui::Role::Button)
-                .aria_label("Insert emoji")
+                .aria_label(tr("Insert emoji"))
                 .relative()
                 .flex()
                 .flex_none()
@@ -2961,7 +2963,7 @@ impl Render for Composer {
                 div()
                     .id("composer-plus")
                     .role(gpui::Role::Button)
-                    .aria_label("Add")
+                    .aria_label(tr("Add"))
                     .relative()
                     .child(crate::probe::probe(if self.thread { "thread-plus" } else { crate::plus_menu::TRIGGER }))
                     .when(live, |d| d.on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, cx| {
@@ -3315,7 +3317,7 @@ pub fn mass_confirm(view: &crate::Shared, cx: &mut Context<crate::Client>) -> Op
     let mut c = Confirm::new(
         "mass-mention",
         ask.title(),
-        "Send and notify",
+        tr("Send and notify"),
         Box::new(move |_, window, cx| {
             let _ = send.update(cx, |this, cx| this.send_mass(thread, window, cx));
         }),

@@ -91,7 +91,7 @@ fn chat_list(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
         .children(asks)
         .when(!pinned.is_empty(), |d| d.child(crate::dm_list::pinned(view, &pinned, cx)))
         .child(crate::dm_list::list(view, &unpinned, cx))
-        .when(none && friends.is_empty(), |d| d.child(div().px_2().py_2().text_size(px(t::TEXT_SM)).text_color(rgb(t::MUTED)).child(dm_rows::EMPTY_NOTE)))
+        .when(none && friends.is_empty(), |d| d.child(div().px_2().py_2().text_size(px(t::TEXT_SM)).text_color(rgb(t::MUTED)).child(tr(dm_rows::EMPTY_NOTE))))
         .when(!friends.is_empty(), |d| d.child(heading(tr("Friends"))).children(friends));
     sheet(view).child(header(view, cx)).child(search(cx)).child(rows).into_any_element()
 }

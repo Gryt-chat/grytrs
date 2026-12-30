@@ -1,3 +1,5 @@
+use crate::lang::{Msg, msg, tr};
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Phase {
     Waiting,
@@ -82,20 +84,20 @@ pub fn next_shown(current: Option<&Shown>, status: &Status) -> Option<Shown> {
     Some(next)
 }
 
-pub const TITLE: &str = "New update available";
-pub const UP_TO_DATE: &str = "Gryt is up to date";
+pub const TITLE: Msg = msg("New update available");
+pub const UP_TO_DATE: Msg = msg("Gryt is up to date");
 
 pub fn subtitle(shown: &Shown) -> (String, Option<&'static str>) {
     match shown.phase {
-        Phase::Store => ("Can take a day or two to reach the Store \u{b7} ".into(), Some("open the Microsoft Store")),
-        Phase::Waiting => ("Automatic updates are off \u{b7} ".into(), Some("download now")),
+        Phase::Store => (tr("Can take a day or two to reach the Store \u{b7} ").into(), Some(tr("open the Microsoft Store"))),
+        Phase::Waiting => (tr("Automatic updates are off \u{b7} ").into(), Some("download now")),
         Phase::Downloading => {
-            let doing = if shown.newer_after_press { "Getting the newer version first\u{2026}" } else { "Downloading\u{2026}" };
+            let doing = if shown.newer_after_press { tr("Getting the newer version first\u{2026}") } else { tr("Downloading\u{2026}") };
             (shown.percent.map_or(doing.to_string(), |p| format!("{doing} {p}%")), None)
         }
-        Phase::Ready => ("Installs when you quit \u{b7} ".into(), Some("restart and update now")),
-        Phase::Installing => ("Installing\u{2026} Gryt will restart on its own.".into(), None),
-        Phase::Failed => ("Download failed \u{b7} ".into(), Some("try again")),
+        Phase::Ready => (tr("Installs when you quit \u{b7} ").into(), Some(tr("restart and update now"))),
+        Phase::Installing => (tr("Installing\u{2026} Gryt will restart on its own.").into(), None),
+        Phase::Failed => (tr("Download failed \u{b7} ").into(), Some("try again")),
     }
 }
 

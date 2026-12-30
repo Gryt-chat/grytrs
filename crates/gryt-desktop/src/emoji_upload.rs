@@ -1,3 +1,5 @@
+use gryt_core::lang::tr;
+use gryt_core::trf;
 use std::path::PathBuf;
 
 use gpui::{div, prelude::*, px, AnyElement, Context};
@@ -31,7 +33,7 @@ pub fn skipped_line(selection: &emoji_files::Skipped, zip_non_image: usize, zip_
     let parts: Vec<String> = [
         (selection.too_large, format!("{} too large (>{mb} MB)", selection.too_large)),
         (selection.unsupported, format!("{} unsupported", selection.unsupported)),
-        (zip_dropped, format!("{zip_dropped} zip entries too large/empty")),
+        (zip_dropped, trf!("{zip_dropped} zip entries too large/empty", zip_dropped)),
     ]
     .into_iter()
     .filter(|(n, _)| *n > 0)
@@ -60,12 +62,12 @@ pub fn unpack_zip(zip: &std::path::Path, max_bytes: u64) -> Unpacked {
         Ok(found) => found,
         Err(e) => {
             eprintln!("emoji    cannot read {label}: {e}");
-            return Unpacked { paths: Vec::new(), non_image: 0, dropped: 0, note: Some(format!("\"{label}\": failed to read archive.")), label };
+            return Unpacked { paths: Vec::new(), non_image: 0, dropped: 0, note: Some(trf!("\"{label}\": failed to read archive.", label)), label };
         }
     };
     let (non_image, dropped) = (found.skipped_non_image, found.skipped_too_large + found.skipped_empty);
     if found.images.is_empty() {
-        return Unpacked { paths: Vec::new(), non_image, dropped, note: Some(format!("\"{label}\": no valid images found in archive.")), label };
+        return Unpacked { paths: Vec::new(), non_image, dropped, note: Some(trf!("\"{label}\": no valid images found in archive.", label)), label };
     }
     static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
     let dir = crate::local_store::private_temp().join(format!(
@@ -75,7 +77,7 @@ pub fn unpack_zip(zip: &std::path::Path, max_bytes: u64) -> Unpacked {
     ));
     if let Err(e) = std::fs::create_dir_all(&dir) {
         eprintln!("emoji    cannot unpack {label}: {e}");
-        return Unpacked { paths: Vec::new(), non_image, dropped, note: Some(format!("\"{label}\": failed to read archive.")), label };
+        return Unpacked { paths: Vec::new(), non_image, dropped, note: Some(trf!("\"{label}\": failed to read archive.", label)), label };
     }
     let paths = found
         .images
@@ -124,11 +126,11 @@ pub fn pane(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
                         .font_family(t::font_body_semibold())
                         .font_weight(gpui::FontWeight::MEDIUM)
                         .text_color(rgb(t::TEXT))
-                        .child("Upload new emojis"),
+                        .child(tr("Upload new emojis")),
                 )
                 .child(
                     ui::button("emoji-choose", Tone::Neutral, Size::XSmall)
-                        .child(crate::ui::lift("Choose files"))
+                        .child(crate::ui::lift(tr("Choose files")))
                         .on_release(cx.listener(|this, _, window, cx| {
                             this.choose_emoji_files(window, cx);
                             cx.notify();
@@ -150,9 +152,9 @@ pub fn pane(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
                 .text_color(rgb(t::MUTED))
                 .flex()
                 .flex_wrap()
-                .child(div().max_w_full().child("Upload custom emojis for this server. Members can use them with\u{a0}"))
+                .child(div().max_w_full().child(tr("Upload custom emojis for this server. Members can use them with\u{a0}")))
                 .child(div().font_family(t::font_mono()).child(":name:"))
-                .child("\u{a0}syntax."),
+                .child(tr("\u{a0}syntax.")),
         )
         .child(box_)
         .into_any_element()

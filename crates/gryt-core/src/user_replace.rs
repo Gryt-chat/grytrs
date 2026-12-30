@@ -1,3 +1,6 @@
+use crate::lang::{Msg, msg, tr};
+use crate::trf;
+
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Member {
     pub server_user_id: String,
@@ -34,19 +37,19 @@ pub fn holds_server_user_id(value: &str, members: &[Member]) -> bool {
 
 pub fn refusal(connected: bool, token: &str, target: &str, new_id: &str, members: &[Member]) -> Option<&'static str> {
     if !connected {
-        return Some(crate::moderation::NOT_CONNECTED);
+        return Some(tr(crate::moderation::NOT_CONNECTED));
     }
     if token.is_empty() {
-        return Some(crate::moderation::JOIN_FIRST);
+        return Some(tr(crate::moderation::JOIN_FIRST));
     }
     if target.is_empty() {
-        return Some(SELECT_USER);
+        return Some(tr(SELECT_USER));
     }
     if new_id.trim().is_empty() {
-        return Some(ENTER_NEW_ID);
+        return Some(tr(ENTER_NEW_ID));
     }
     if holds_server_user_id(new_id, members) {
-        return Some(SERVER_ID);
+        return Some(tr(SERVER_ID));
     }
     None
 }
@@ -56,7 +59,7 @@ pub fn can_submit(submitting: bool, target: &str, new_id: &str) -> bool {
 }
 
 pub fn button_label(submitting: bool) -> &'static str {
-    if submitting { REPLACING } else { REPLACE }
+    if submitting { tr(REPLACING) } else { tr(REPLACE) }
 }
 
 pub const SUBMIT_TIMEOUT_MS: i64 = 10_000;
@@ -68,37 +71,37 @@ pub fn still_submitting(since_ms: Option<i64>, now_ms: i64) -> bool {
 pub fn success_toast(target: &str, owner_updated: bool) -> String {
     format!(
         "Replaced identity for {target}.{}",
-        if owner_updated { " Server ownership was transferred." } else { "" }
+        if owner_updated { tr(" Server ownership was transferred.") } else { "" }
     )
 }
 
-pub const CONFIRM_BEFORE: &str = "This will permanently re-bind ";
-pub const CONFIRM_AFTER: &str = "\u{2019}s server identity to a new Keycloak account. The old account will lose access and any active sessions will be revoked.";
+pub const CONFIRM_BEFORE: Msg = msg("This will permanently re-bind ");
+pub const CONFIRM_AFTER: Msg = msg("\u{2019}s server identity to a new Keycloak account. The old account will lose access and any active sessions will be revoked.");
 
 pub fn confirm_name<'a>(target: &'a str, members: &'a [Member]) -> &'a str {
     display_value(target, members)
 }
 
-pub const INTRO: &str = "Re-map a user\u{2019}s Keycloak identity (gryt_user_id) while keeping their server user ID, messages, roles, and all other data intact. This is useful when a user re-registers and gets a new Keycloak account.";
-pub const OLD_USER: &str = "Old user (current member)";
-pub const OLD_PLACEHOLDER: &str = "Search by name or ID\u{2026}";
-pub const NEW_ID: &str = "New Gryt User ID";
-pub const NEW_PLACEHOLDER: &str = "Paste ID or search for a member\u{2026}";
-pub const NEW_HINT: &str =
-    "The Keycloak subject ID from the new account, or select an existing member.";
-pub const REPLACE: &str = "Replace identity";
-pub const REPLACING: &str = "Replacing\u{2026}";
-pub const CONFIRM_TITLE: &str = "Replace user identity?";
-pub const MENU_ITEM: &str = "Replace with another account";
+pub const INTRO: Msg = msg("Re-map a user\u{2019}s Keycloak identity (gryt_user_id) while keeping their server user ID, messages, roles, and all other data intact. This is useful when a user re-registers and gets a new Keycloak account.");
+pub const OLD_USER: Msg = msg("Old user (current member)");
+pub const OLD_PLACEHOLDER: Msg = msg("Search by name or ID\u{2026}");
+pub const NEW_ID: Msg = msg("New Gryt User ID");
+pub const NEW_PLACEHOLDER: Msg = msg("Paste ID or search for a member\u{2026}");
+pub const NEW_HINT: Msg =
+    msg("The Keycloak subject ID from the new account, or select an existing member.");
+pub const REPLACE: Msg = msg("Replace identity");
+pub const REPLACING: Msg = msg("Replacing\u{2026}");
+pub const CONFIRM_TITLE: Msg = msg("Replace user identity?");
+pub const MENU_ITEM: Msg = msg("Replace with another account");
 
 pub fn dialog_title(nickname: &str) -> String {
-    format!("Replace {nickname}\u{2019}s account")
+    trf!("Replace {nickname}\u{2019}s account", nickname)
 }
-pub const CONFIRM_LABEL: &str = "Confirm replace";
-pub const SELECT_USER: &str = "Select a user to replace.";
-pub const ENTER_NEW_ID: &str = "Enter the new Gryt User ID.";
-pub const SERVER_ID: &str = "That\u{2019}s a member\u{2019}s server ID, not a Gryt User ID. Paste the ID from the new account.";
-pub const UNKNOWN_JOINED: &str = "Unknown";
+pub const CONFIRM_LABEL: Msg = msg("Confirm replace");
+pub const SELECT_USER: Msg = msg("Select a user to replace.");
+pub const ENTER_NEW_ID: Msg = msg("Enter the new Gryt User ID.");
+pub const SERVER_ID: Msg = msg("That\u{2019}s a member\u{2019}s server ID, not a Gryt User ID. Paste the ID from the new account.");
+pub const UNKNOWN_JOINED: Msg = msg("Unknown");
 
 #[cfg(test)]
 mod tests {
@@ -152,11 +155,11 @@ mod tests {
     #[test]
     fn the_guard_checks_in_order() {
         let list = vec![m("u-kari", "Kari")];
-        assert_eq!(refusal(false, "t", "u", "n", &list), Some(crate::moderation::NOT_CONNECTED));
-        assert_eq!(refusal(true, "", "u", "n", &list), Some(crate::moderation::JOIN_FIRST));
-        assert_eq!(refusal(true, "t", "", "n", &list), Some(SELECT_USER));
-        assert_eq!(refusal(true, "t", "u", "   ", &list), Some(ENTER_NEW_ID));
-        assert_eq!(refusal(true, "t", "u", " u-kari", &list), Some(SERVER_ID));
+        assert_eq!(refusal(false, "t", "u", "n", &list), Some(tr(crate::moderation::NOT_CONNECTED)));
+        assert_eq!(refusal(true, "", "u", "n", &list), Some(tr(crate::moderation::JOIN_FIRST)));
+        assert_eq!(refusal(true, "t", "", "n", &list), Some(tr(SELECT_USER)));
+        assert_eq!(refusal(true, "t", "u", "   ", &list), Some(tr(ENTER_NEW_ID)));
+        assert_eq!(refusal(true, "t", "u", " u-kari", &list), Some(tr(SERVER_ID)));
         assert_eq!(refusal(true, "t", "u", "n", &list), None);
     }
 
@@ -166,8 +169,8 @@ mod tests {
         assert!(!can_submit(true, "u", "n"));
         assert!(!can_submit(false, "", "n"));
         assert!(!can_submit(false, "u", "  "));
-        assert_eq!(button_label(true), REPLACING);
-        assert_eq!(button_label(false), REPLACE);
+        assert_eq!(button_label(true), tr(REPLACING));
+        assert_eq!(button_label(false), tr(REPLACE));
     }
 
     #[test]

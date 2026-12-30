@@ -1,3 +1,4 @@
+use gryt_core::lang::tr;
 use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 
 use gpui::{AnyElement, Context, div, prelude::*, px};
@@ -43,7 +44,7 @@ fn audio(b: &ChannelBrowser) -> Option<u32> {
 pub fn mute_button(id: &'static str, b: &ChannelBrowser, cx: &mut Context<Client>) -> Option<AnyElement> {
     let a = audio(b)?;
     let on = voice_view::share_volume(a) > 0;
-    let label = if on { "Mute the browser" } else { "Unmute the browser" };
+    let label = if on { tr("Mute the browser") } else { tr("Unmute the browser") };
     Some(
         sb::round_button(id, if on { icons::SPEAKER_HIGH_FILL } else { icons::SPEAKER_SLASH_FILL }, label)
             .stop_press()
@@ -84,7 +85,7 @@ pub fn tile(b: &ChannelBrowser, w: f32, h: f32, radius: f32, cx: &mut Context<Cl
         .stop_press()
         .children(volume("browser-tile", b, cx).map(|v| div().w(px(90.0)).pl(px(8.0)).child(v)))
         .children(mute_button("browser-tile-mute", b, cx))
-        .child(sb::round_button("browser-tile-leave", icons::X_BOLD, "Leave the browser").stop_press().on_release(cx.listener(move |_, _, _, cx| {
+        .child(sb::round_button("browser-tile-leave", icons::X_BOLD, tr("Leave the browser")).stop_press().on_release(cx.listener(move |_, _, _, cx| {
             cx.stop_propagation();
             sb::leave(&leave);
             cx.notify();
@@ -132,7 +133,7 @@ pub fn tile(b: &ChannelBrowser, w: f32, h: f32, radius: f32, cx: &mut Context<Cl
 fn row_sound(b: &ChannelBrowser, muted: bool, cx: &mut Context<Client>) -> AnyElement {
     let glyph = icons::icon(if muted { icons::SPEAKER_SLASH_FILL } else { icons::SPEAKER_HIGH_FILL }, 14.0, t::TEXT);
     let Some(a) = audio(b) else { return glyph.into_any_element() };
-    let label = if muted { "Unmute the browser" } else { "Mute the browser" };
+    let label = if muted { tr("Unmute the browser") } else { tr("Mute the browser") };
     div()
         .id("browser-row-sound")
         .role(gpui::Role::Button)
@@ -166,7 +167,7 @@ pub fn row(view: &Shared, channel: &str, cx: &mut Context<Client>) -> Option<Any
     let page = inside.then(|| sb::page_in(&b));
     let muted = inside && audio(&b).is_some_and(|a| voice_view::share_volume(a) == 0);
     let playing = page.as_ref().is_some_and(|p| p.playing);
-    let (icon, title) = page.map_or((0, "Shared browser".to_string()), |p| (p.icon, p.title));
+    let (icon, title) = page.map_or((0, tr("Shared browser").to_string()), |p| (p.icon, p.title));
     let channel = channel.to_string();
     let in_call = view.in_voice.as_deref() == Some(channel.as_str());
     Some(

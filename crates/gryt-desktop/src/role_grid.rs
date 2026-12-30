@@ -1,3 +1,4 @@
+use gryt_core::lang::tr;
 use gpui::{div, prelude::*, px, AnyElement, Context, Entity, MouseButton};
 use crate::ui::Release;
 use crate::theme::{rgb, rgba};
@@ -31,7 +32,7 @@ pub fn section(view: &Shared, find: &Entity<Composer>, cx: &mut Context<Client>)
                     .text_size(px(t::TEXT_SM))
                     .font_family(t::font_body_bold())
                     .font_weight(gpui::FontWeight::BOLD)
-                    .child(rg::SECTION_TITLE),
+                    .child(tr(rg::SECTION_TITLE)),
             )
             .child(
                 div()
@@ -39,12 +40,12 @@ pub fn section(view: &Shared, find: &Entity<Composer>, cx: &mut Context<Client>)
                     .text_size(px(t::TEXT_XS))
                     .line_height(px(t::TEXT_XS * 1.5))
                     .text_color(rgb(t::MUTED))
-                    .child(rg::SECTION_NOTE),
+                    .child(tr(rg::SECTION_NOTE)),
             ),
     );
 
     if view.role_defs.is_empty() {
-        body = body.child(muted(gryt_core::role_order::LOADING, t::TEXT_SM));
+        body = body.child(muted(tr(gryt_core::role_order::LOADING), t::TEXT_SM));
         return ui::surface(false).child(body).into_any_element();
     }
 
@@ -162,7 +163,7 @@ fn toolbar(
                             }),
                         ),
                 )
-                .child(div().whitespace_nowrap().child(rg::ONLY_WHERE))
+                .child(div().whitespace_nowrap().child(tr(rg::ONLY_WHERE)))
                 .child(crate::select::select_small("grid-left", name(&left), side(true, &left), cx))
                 .child(div().whitespace_nowrap().child(rg::DIFFERS_FROM))
                 .child(crate::select::select_small("grid-right", name(&right), side(false, &right), cx)),
@@ -206,7 +207,7 @@ fn matrix(
                 .text_size(px(t::TEXT_XS))
                 .font_family(t::font_body_bold())
                 .font_weight(gpui::FontWeight::BOLD)
-                .child(rg::PERMISSION_HEADER),
+                .child(tr(rg::PERMISSION_HEADER)),
         );
     for (i, role) in roles.iter().enumerate() {
         header = header.child(
@@ -268,7 +269,7 @@ fn matrix(
                 .map(|role| Cell {
                     role: role.id.clone(),
                     on: role.permissions.iter().any(|p| *p == permission.id),
-                    locked: gryt_core::role_order::read_only(&role.id) || group.title == gryt_core::role_order::ONLY_OWNERS,
+                    locked: gryt_core::role_order::read_only(&role.id) || group.title == tr(gryt_core::role_order::ONLY_OWNERS),
                     lit: lit(&role.id),
                 })
                 .collect();
@@ -385,7 +386,7 @@ fn ladder(groups: &[rg::Group], roles: &[rg::GridRole], cx: &mut Context<Client>
                     .text_color(rgb(t::MUTED))
                     .child(ui::with_bold(before, &name, after, t::TEXT))
                     .into_any_element(),
-                None => muted(rg::FLOOR, t::TEXT_XS),
+                None => muted(tr(rg::FLOOR), t::TEXT_XS),
             });
 
         if !step.added.is_empty() {
@@ -432,7 +433,7 @@ fn ladder(groups: &[rg::Group], roles: &[rg::GridRole], cx: &mut Context<Client>
                     .w_full()
                     .text_size(px(t::TEXT_XS))
                     .text_color(rgb(t::MUTED))
-                    .child(ui::with_bold(rg::TAKES_AWAY, &names.join(", "), "", t::TEXT)),
+                    .child(ui::with_bold(tr(rg::TAKES_AWAY), &names.join(", "), "", t::TEXT)),
             );
         }
         col = col.child(rung);

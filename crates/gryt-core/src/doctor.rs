@@ -1,3 +1,6 @@
+use crate::lang::tr;
+use crate::trf;
+
 pub const DOCS: &str = "https://docs.gryt.chat/docs/use/troubleshooting";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -39,21 +42,21 @@ pub struct Check {
 }
 
 pub fn help_server() -> (&'static str, String) {
-    ("Server unreachable", format!("{DOCS}#websocket-connection-fails"))
+    (tr("Server unreachable"), format!("{DOCS}#websocket-connection-fails"))
 }
 
 pub fn help_sfu() -> (&'static str, String) {
-    ("SFU connection fails", format!("{DOCS}#sfu-connection-fails"))
+    (tr("SFU connection fails"), format!("{DOCS}#sfu-connection-fails"))
 }
 
 pub fn initial_checks() -> Vec<Check> {
     [
-        (CheckId::ServerHttp, "Server reachable"),
-        (CheckId::ServerSocket, "Server connection"),
-        (CheckId::SfuHttp, "Voice signalling reachable"),
-        (CheckId::SfuWs, "Voice signalling accepts a connection"),
-        (CheckId::Media, "Voice and video path"),
-        (CheckId::Call, "A real call to this server"),
+        (CheckId::ServerHttp, tr("Server reachable")),
+        (CheckId::ServerSocket, tr("Server connection")),
+        (CheckId::SfuHttp, tr("Voice signalling reachable")),
+        (CheckId::SfuWs, tr("Voice signalling accepts a connection")),
+        (CheckId::Media, tr("Voice and video path")),
+        (CheckId::Call, tr("A real call to this server")),
     ]
     .into_iter()
     .map(|(id, label)| Check {
@@ -114,14 +117,14 @@ pub fn is_gryt_server_address(raw: &str, server_host: &str, service: Option<&str
 pub fn signalling_detail(reachable: usize, total: usize) -> String {
     if reachable == total {
         if total == 1 {
-            "The address advertised for voice answers.".into()
+            tr("The address advertised for voice answers.").into()
         } else {
-            format!("All {total} addresses advertised for voice answer.")
+            trf!("All {total} addresses advertised for voice answer.", total)
         }
     } else {
-        format!(
+        trf!(
             "{reachable} of {total} addresses advertised for voice answer from here. \
-             That is normal when a server advertises a LAN address and a public one."
+             That is normal when a server advertises a LAN address and a public one.", reachable, total
         )
     }
 }

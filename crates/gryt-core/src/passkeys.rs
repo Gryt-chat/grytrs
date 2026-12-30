@@ -1,3 +1,4 @@
+use crate::lang::{Msg, msg, tr};
 use serde_json::Value;
 
 use crate::invites::encode_uri_component;
@@ -5,22 +6,22 @@ use crate::invites::encode_uri_component;
 pub const PASSKEY_TYPE: &str = "webauthn-passwordless";
 pub const ADD_ACTION: &str = "webauthn-register-passwordless";
 
-pub const TITLE: &str = "Passkeys";
-pub const TEXT: &str = "Passkeys let you sign in without a password using your fingerprint, face, or device PIN.";
-pub const EMPTY: &str = "No passkeys registered yet";
-pub const UNNAMED: &str = "Unnamed passkey";
-pub const ADD: &str = "Add passkey";
+pub const TITLE: Msg = msg("Passkeys");
+pub const TEXT: Msg = msg("Passkeys let you sign in without a password using your fingerprint, face, or device PIN.");
+pub const EMPTY: Msg = msg("No passkeys registered yet");
+pub const UNNAMED: Msg = msg("Unnamed passkey");
+pub const ADD: Msg = msg("Add passkey");
 pub const ADDING: &str = "Redirecting...";
-pub const RETRY: &str = "Retry";
-pub const RENAME: &str = "Rename";
-pub const REMOVE_TIP: &str = "Remove passkey";
-pub const REMOVE_TITLE: &str = "Remove passkey?";
-pub const REMOVE_TEXT: &str = "This passkey will be removed from your account. You won't be able to use it to sign in anymore.";
-pub const REMOVE: &str = "Remove";
-pub const ADDED: &str = "Passkey added";
-pub const REMOVED: &str = "Passkey removed";
-pub const RENAMED: &str = "Passkey renamed";
-pub const NOT_SIGNED_IN: &str = "Not authenticated";
+pub const RETRY: Msg = msg("Retry");
+pub const RENAME: Msg = msg("Rename");
+pub const REMOVE_TIP: Msg = msg("Remove passkey");
+pub const REMOVE_TITLE: Msg = msg("Remove passkey?");
+pub const REMOVE_TEXT: Msg = msg("This passkey will be removed from your account. You won't be able to use it to sign in anymore.");
+pub const REMOVE: Msg = msg("Remove");
+pub const ADDED: Msg = msg("Passkey added");
+pub const REMOVED: Msg = msg("Passkey removed");
+pub const RENAMED: Msg = msg("Passkey renamed");
+pub const NOT_SIGNED_IN: Msg = msg("Not authenticated");
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Passkey {
@@ -31,7 +32,7 @@ pub struct Passkey {
 
 impl Passkey {
     pub fn name(&self) -> &str {
-        if self.label.is_empty() { UNNAMED } else { &self.label }
+        if self.label.is_empty() { tr(UNNAMED) } else { &self.label }
     }
 
     pub fn added(&self) -> String {
@@ -100,7 +101,7 @@ mod tests {
         let keys = parse(&body).unwrap();
         assert_eq!(keys.iter().map(|k| k.id.as_str()).collect::<Vec<_>>(), ["k1", "k2"]);
         assert_eq!(keys[0].name(), "MacBook");
-        assert_eq!(keys[1].name(), UNNAMED);
+        assert_eq!(keys[1].name(), tr(UNNAMED));
         assert_eq!(keys[0].added(), "Added Dec 10, 2025");
         assert!(parse(&serde_json::json!({"error": "x"})).is_err());
         assert_eq!(parse(&serde_json::json!([{"type": "password"}])).unwrap(), []);

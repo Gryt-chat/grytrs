@@ -1,3 +1,4 @@
+use crate::lang::{Msg, msg, tr};
 use serde_json::{json, Value};
 
 use crate::card_style::{normalize, CardStyle};
@@ -97,7 +98,7 @@ pub const OWL_FALLBACK: &str = "#7c5cff";
 pub const LAYOUTS: [(&str, &str); 4] = [("None", "none"), ("Classic", "classic"), ("Centred", "centred"), ("Quiet", "quiet")];
 pub const FILLS: [(&str, &str); 3] = [("Solid", "solid"), ("Gradient", "gradient"), ("Picture or video", "media")];
 pub const SECOND: &str = "#1a1d24";
-pub const COLOUR_NOTE: &str = "Colours this channel\u{2019}s icon in the list and its header. Everything else keeps each person\u{2019}s theme.";
+pub const COLOUR_NOTE: Msg = msg("Colours this channel\u{2019}s icon in the list and its header. Everything else keeps each person\u{2019}s theme.");
 
 pub fn default_c1() -> &'static str {
     crate::role_order::PRESETS[0].1
@@ -185,12 +186,12 @@ pub fn swatch_patterns() -> Vec<(&'static str, Vec<&'static str>)> {
         .collect()
 }
 
-pub const LABEL_ALONE: &str = "Start of the channel";
+pub const LABEL_ALONE: Msg = msg("Start of the channel");
 
 pub fn label(server: Option<&str>) -> String {
     match server.filter(|s| !s.is_empty()) {
         Some(s) => format!("{s} \u{b7} start of the channel"),
-        None => LABEL_ALONE.to_string(),
+        None => tr(LABEL_ALONE).to_string(),
     }
 }
 
@@ -282,6 +283,6 @@ mod tests {
     #[test]
     fn the_label_names_the_server_when_there_is_one() {
         assert_eq!(label(Some("Camera test")), "Camera test \u{b7} start of the channel");
-        assert_eq!(label(Some("")), LABEL_ALONE);
+        assert_eq!(label(Some("")), tr(LABEL_ALONE));
     }
 }
