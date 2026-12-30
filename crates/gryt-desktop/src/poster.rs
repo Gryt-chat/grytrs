@@ -158,8 +158,7 @@ pub fn preview(view: &Shared, c: &ChannelRow, cx: &App) -> Option<AnyElement> {
     draw_as(view, c, "look", 0.0, cx)
 }
 
-// The channel's own picture or video, filling the box, with a shade that keeps white words readable.
-// Its colours show until it loads. The strip shows a saved frame of a video, so scrolling opens no player.
+// The channel's picture or video over its colours, shaded for white words; the strip draws a saved frame, opening no player.
 fn media_layer(view: &Shared, p: &Poster, size: Option<(f32, f32)>, shade: (f32, f32), strip: bool) -> Option<AnyElement> {
     let (m, (w, h), r) = (p.media.as_ref()?, size?, radius());
     let wash = crate::images::mesh_image(&format!("poster:{}:{:.1}", m.file_id, w / h.max(1.0)), &m.palette, w as u32, h as u32)
