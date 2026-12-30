@@ -20,8 +20,10 @@ struct ChannelEditor: View {
     @State private var kind = "chat"
     @State private var deleting = false
     @State private var tried = false
-    @State private var more = false
+    @State private var more: More?
     @FocusState private var naming: Bool
+
+    private struct More: Identifiable { let id: String }
 
     var body: some View {
         let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -68,7 +70,9 @@ struct ChannelEditor: View {
                     }
                     field("Description") { TextField("", text: $about, axis: .vertical).lineLimit(1 ... 5).accessibilityLabel("Description") }
                     if let channel = editing.channel {
-                        AdminRow(icon: channel.type == "voice" ? .speakerHighFill : .bellFill, label: channel.type == "voice" ? "Voice and notifications" : "Notifications", hint: "Saved as you change them") { more = true }
+                        AdminRow(icon: .paletteFill, label: channel.type == "forum" || channel.type == "readme" ? "Icon and colour" : "Icon, colour and poster", hint: "How it looks to everyone") { more = More(id: "look:\(channel.id)") }
+                        if channel.type == "forum" { AdminRow(icon: .tagFill, label: "Tags", hint: "What people pick from when they post") { more = More(id: "tags:\(channel.id)") } }
+                        AdminRow(icon: channel.type == "voice" ? .speakerHighFill : .bellFill, label: channel.type == "voice" ? "Voice and notifications" : "Notifications", hint: "Saved as you change them") { more = More(id: "channel:\(channel.id)") }
                         Button { deleting = true } label: {
                             Text("Delete channel").font(Theme.font(16, 600)).foregroundStyle(Theme.dangerText).frame(maxWidth: .infinity, minHeight: 48).contentShape(Rectangle())
                         }
@@ -80,7 +84,7 @@ struct ChannelEditor: View {
             .scrollDismissesKeyboard(.interactively)
         }
         .sheetLook([.large])
-        .sheet(isPresented: $more) { if let id = editing.channel?.id { SettingsFormScreen(connection: connection, value: "channel:\(id)").sheetLook([.large]) } }
+        .sheet(item: $more) { page in NavigationStack { SettingsFormScreen(connection: connection, value: page.id) }.sheetLook([.large]) }
         .modifier(DeleteChannel(connection: connection, channel: Binding { deleting ? editing.channel : nil } set: { if $0 == nil { deleting = false } }) { dismiss() })
         .onAppear {
             if let c = editing.channel { (name, about, kind) = (c.name, c.description ?? "", c.type ?? "chat") } else { naming = true }

@@ -292,7 +292,7 @@ private fun BuildRow() {
 }
 
 @Composable
-fun YouHeader(title: String, onBack: () -> Unit) {
+fun YouHeader(title: String, trailing: (@Composable () -> Unit)? = null, onBack: () -> Unit) {
     val c = colors
     Row(
         Modifier.fillMaxWidth().background(c.surface).drawBehind { drawLine(c.border, Offset(0f, size.height), Offset(size.width, size.height), 1.dp.toPx()) }
@@ -305,7 +305,8 @@ fun YouHeader(title: String, onBack: () -> Unit) {
                 .semantics { contentDescription = "Back" }.clickable(role = Role.Button, onClick = onBack),
             contentAlignment = Alignment.Center,
         ) { IconView(Icon.CaretLeftBold, 20.dp, c.text) }
-        Txt(title, c.text, 18.sp, Modifier.semantics { heading() }, weight = FontWeight.W700)
+        Txt(title, c.text, 18.sp, Modifier.weight(1f).semantics { heading() }, weight = FontWeight.W700)
+        trailing?.invoke()
     }
 }
 

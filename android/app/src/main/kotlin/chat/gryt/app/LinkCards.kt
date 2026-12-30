@@ -128,8 +128,8 @@ fun Modifier.cardFrame(): Modifier {
 @Composable
 fun CardButton(label: String, modifier: Modifier = Modifier, tone: Tone = Tone.Primary, icon: Icon? = null, onClick: () -> Unit) {
     val c = colors
-    val ink = when (tone) { Tone.Primary -> c.onAccent; Tone.Neutral -> c.text; Tone.Ghost -> c.muted }
-    val fill = when (tone) { Tone.Primary -> c.accent; Tone.Neutral -> c.surfaceHover; Tone.Ghost -> Color.Transparent }
+    val ink = when (tone) { Tone.Primary -> c.onAccent; Tone.Neutral -> c.text; Tone.Ghost -> c.muted; Tone.Danger -> c.dangerText }
+    val fill = when (tone) { Tone.Primary -> c.accent; Tone.Neutral -> c.surfaceHover; Tone.Ghost, Tone.Danger -> Color.Transparent }
     Row(
         modifier.heightIn(min = 40.dp).clip(RoundedCornerShape(Radius.full)).background(fill).clickable(role = Role.Button, onClick = onClick).padding(horizontal = if (tone == Tone.Ghost) 8.dp else 16.dp),
         horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally), verticalAlignment = Alignment.CenterVertically,

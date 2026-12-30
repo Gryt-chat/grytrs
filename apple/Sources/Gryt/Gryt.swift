@@ -920,6 +920,20 @@ public struct SettingsForm: Decodable, Sendable, Equatable, Identifiable {
         public let title: String
         public let parts: [Part]
         public let cards: [Card]?
+        // Which tab it's under, and whether its parts stand on the page without a card.
+        public let tab: String?
+        public let bare: Bool?
+    }
+    // What's being changed, drawn above everything the way others see it.
+    public struct Preview: Decodable, Sendable, Equatable {
+        public let kind: String
+        public let id: String?
+        public let text: String?
+    }
+    public struct Tab: Decodable, Sendable, Equatable {
+        public let value: String
+        public let label: String
+        public let preview: Preview?
     }
     // Something that waits for an answer, or happened.
     public struct Card: Decodable, Sendable, Equatable, Identifiable {
@@ -964,15 +978,39 @@ public struct SettingsForm: Decodable, Sendable, Equatable, Identifiable {
         public let options: [Option]?
         // Sent with "on" or "value" when this isn't one of the server's own settings.
         public let command: [String: String]?
+        public let confirm: Card.Confirm?
+        public let danger: Bool?
+        public let min: Int?
+        public let max: Int?
+        public let step: Int?
+        public let unit: String?
+        public let columns: Int?
+        public let limit: Int?
+        // Sent on every key, for a page that shows it at once.
+        public let live: Bool?
+        // What picking no colour is called, where that's a choice.
+        public let none: String?
+        public let more: String?
+        public let emoji: String?
+        public let dot: String?
+        public let picture: String?
     }
     public struct Option: Decodable, Sendable, Equatable {
         public let value: String
         public let label: String
+        public let png: String?
+        public let glyph: String?
+        public let emoji: String?
+        public let picture: String?
     }
     public let value: String
     public let label: String
     public let hint: String
     public let sections: [Section]
+    public let tabs: [Tab]?
+    public let preview: Preview?
+    public let top: Card.Action?
+    public let foot: [Card.Action]?
     public var id: String { value }
 }
 
@@ -2070,7 +2108,7 @@ public enum Event: Decodable, Sendable, Equatable {
     case approve(Pairing)
     case rights(Rights)
     case serverSettings(ServerOverview)
-    case settingsPage(SettingsForm, toast: String?)
+    case settingsPage(SettingsForm, toast: String?, done: String? = nil)
     case invites(InviteList)
     case bans(loaded: Bool, bans: [Ban])
     case memberActions(id: String, items: [MemberAction], report: Bool)
@@ -2104,7 +2142,7 @@ public enum Event: Decodable, Sendable, Equatable {
 
     private enum Key: String, CodingKey {
         case type, id, message, error, misses, gaveUp, server, me, channels, members, messages, fatal, reason, conversationId, messageId, pinned, state, host, port, taken, may, draft
-        case page, toast, conversations, pending, content, mode, ids, confirmed, unconfirmed, incoming, outgoing, blocked, hideMuted
+        case page, toast, done, conversations, pending, content, mode, ids, confirmed, unconfirmed, incoming, outgoing, blocked, hideMuted
         case kinds, rows, ok, speaking, micSpeaking, voice, muted, deafened, people, db
         case nickname, kind, key, png, words, devices, deviceId, servers, want, text
         case bans, loaded, items, report, roles, held, mine, requestId
@@ -2334,7 +2372,7 @@ public enum Event: Decodable, Sendable, Equatable {
         case "approve": self = .approve(try Pairing(from: decoder))
         case "rights": self = .rights(try Rights(from: decoder))
         case "storage_overview": self = .settingsPage(try c.decode(SettingsForm.self, forKey: .page), toast: nil)
-        case "settings_page": self = .settingsPage(try c.decode(SettingsForm.self, forKey: .page), toast: try c.decodeIfPresent(String.self, forKey: .toast))
+        case "settings_page": self = .settingsPage(try c.decode(SettingsForm.self, forKey: .page), toast: try c.decodeIfPresent(String.self, forKey: .toast), done: try c.decodeIfPresent(String.self, forKey: .done))
         case "server_settings": self = .serverSettings(try ServerOverview(from: decoder))
         case "invites": self = .invites(try InviteList(from: decoder))
         case "bans": self = .bans(loaded: try c.decode(Bool.self, forKey: .loaded), bans: try c.decode([Ban].self, forKey: .bans))

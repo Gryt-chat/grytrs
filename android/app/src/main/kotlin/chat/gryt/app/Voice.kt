@@ -48,7 +48,6 @@ import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -58,17 +57,10 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.foundation.gestures.awaitEachGesture
-import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.gestures.drag
-import androidx.compose.foundation.layout.offset
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.ProgressBarRangeInfo
-import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.role
-import androidx.compose.ui.semantics.setProgress
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -80,7 +72,6 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import chat.gryt.core.tr
-import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
 
 data class CallPerson(val id: String, val name: String, val muted: Boolean, val deafened: Boolean, val speaking: Boolean, val picture: String? = null, val camera: Boolean = false, val shares: Int = 0)
@@ -381,39 +372,9 @@ private fun VolumeSheet(connection: ServerConnection, person: CallPerson, close:
                 Txt(tr("Volume"), c.muted, 15.sp, Modifier.weight(1f), weight = FontWeight.W600)
                 Txt("$percent%", c.text, 15.sp, weight = FontWeight.W600)
             }
-            VolumeSlider(percent) { if (it != percent) connection.askVolumes(person.id, it) }
+            GrytSlider(percent, 0..200, 5, tr("Volume")) { if (it != percent) connection.askVolumes(person.id, it) }
             GrytButton(tr("Reset volume"), Tone.Neutral, Modifier.fillMaxWidth()) { connection.askVolumes(person.id) }
         }
-    }
-}
-
-@Composable
-private fun VolumeSlider(percent: Int, set: (Int) -> Unit) {
-    val c = colors
-    val pick by rememberUpdatedState(set)
-    val said = tr("Volume")
-    BoxWithConstraints(
-        Modifier.fillMaxWidth().height(48.dp)
-            .semantics {
-                contentDescription = said
-                progressBarRangeInfo = ProgressBarRangeInfo(percent.toFloat(), 0f..200f, 39)
-                setProgress { pick((it / 5).roundToInt() * 5); true }
-            }
-            .pointerInput(Unit) {
-                awaitEachGesture {
-                    val at = { x: Float -> pick(((x / size.width).coerceIn(0f, 1f) * 40).roundToInt() * 5) }
-                    val down = awaitFirstDown()
-                    down.consume()
-                    at(down.position.x)
-                    drag(down.id) { it.consume(); at(it.position.x) }
-                }
-            },
-        contentAlignment = Alignment.CenterStart,
-    ) {
-        val done = percent / 200f
-        Box(Modifier.fillMaxWidth().height(6.dp).clip(CircleShape).background(c.surfaceHover))
-        Box(Modifier.fillMaxWidth(done).height(6.dp).clip(CircleShape).background(c.accent))
-        Box(Modifier.offset(x = (maxWidth - 24.dp) * done).size(24.dp).clip(CircleShape).background(c.accent))
     }
 }
 

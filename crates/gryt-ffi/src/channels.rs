@@ -144,8 +144,12 @@ pub fn set(st: &ServerState, commands: &UnboundedSender<Command>, command: &Valu
         "level" => c.level = Some(LEVELS.iter().find(|(_, l)| l.wire() == value).ok_or("Pick one of the levels.")?.1.wire().into()),
         _ => return Err("That setting isn\u{2019}t known."),
     }
-    let _ = commands.send(save(&c, c.name.clone(), kind(&c), c.description.clone(), level(&c)));
+    let _ = commands.send(saved(&c));
     Ok(page(&c))
+}
+
+pub fn saved(c: &ChannelRow) -> Command {
+    save(c, c.name.clone(), kind(c), c.description.clone(), level(c))
 }
 
 fn save(c: &ChannelRow, name: String, want: Kind, description: String, level: String) -> Command {

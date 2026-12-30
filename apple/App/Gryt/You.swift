@@ -290,6 +290,7 @@ struct YouHeader: View {
     @Environment(\.dismiss) private var dismiss
     let title: String
     var back: (() -> Void)?
+    var trailing: (label: String, act: () -> Void)?
 
     var body: some View {
         HStack(spacing: 8) {
@@ -301,6 +302,7 @@ struct YouHeader: View {
             .accessibilityLabel("Back")
             Text(title).font(Theme.font(18, 700)).foregroundStyle(Theme.text).accessibilityAddTraits(.isHeader)
             Spacer()
+            if let trailing { GrytButton(title: trailing.label, size: .small, action: trailing.act) }
         }
         .padding(.horizontal, 8).padding(.vertical, 8)
         .background(Theme.surface)

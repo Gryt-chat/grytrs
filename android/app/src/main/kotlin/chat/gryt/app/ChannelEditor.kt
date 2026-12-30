@@ -83,7 +83,10 @@ fun ChannelEditor(shell: Shell, connection: ServerConnection, editing: ChannelEd
             TopicField(about, "Description", single = true) { about = it }
             if (channel != null) {
                 val voice = channel.look.type == "voice"
-                AdminRow(if (voice) Icon.SpeakerHighFill else Icon.BellFill, if (voice) "Voice and notifications" else "Notifications", "Saved as you change them") { shell.channelSettings = channel.id }
+                val plain = channel.look.type == "forum" || channel.look.type == "readme"
+                AdminRow(Icon.PaletteFill, if (plain) "Icon and colour" else "Icon, colour and poster", "How it looks to everyone") { shell.channelSettings = "look:${channel.id}" }
+                if (channel.look.type == "forum") AdminRow(Icon.TagFill, "Tags", "What people pick from when they post") { shell.channelSettings = "tags:${channel.id}" }
+                AdminRow(if (voice) Icon.SpeakerHighFill else Icon.BellFill, if (voice) "Voice and notifications" else "Notifications", "Saved as you change them") { shell.channelSettings = "channel:${channel.id}" }
             }
             GrytButton(if (channel == null) "Create channel" else "Save", modifier = Modifier.fillMaxWidth()) {
                 if (name.isBlank()) return@GrytButton shell.show("Give the channel a name.")
