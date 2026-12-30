@@ -502,6 +502,7 @@ msgstr ""
 #: crates/gryt-desktop/src/first_run.rs
 #: crates/gryt-desktop/src/forum.rs
 #: crates/gryt-desktop/src/invite_accept.rs
+#: crates/gryt-desktop/src/language_add.rs
 #: crates/gryt-desktop/src/linking.rs
 #: crates/gryt-desktop/src/new_message.rs
 #: crates/gryt-desktop/src/plan_mode.rs
@@ -1660,7 +1661,6 @@ msgstr ""
 #: crates/gryt-core/src/whats_new.rs
 #: crates/gryt-desktop/src/bug_report.rs
 #: crates/gryt-desktop/src/emote_import.rs
-#: crates/gryt-desktop/src/language_add.rs
 #: crates/gryt-desktop/src/share_ui.rs
 msgid "Done"
 msgstr ""
@@ -3414,7 +3414,6 @@ msgstr ""
 #: crates/gryt-desktop/src/chat.rs
 #: crates/gryt-desktop/src/cloud_away.rs
 #: crates/gryt-desktop/src/discord_import.rs
-#: crates/gryt-desktop/src/language_add.rs
 #: crates/gryt-desktop/src/media_player.rs
 #: crates/gryt-desktop/src/noise_model.rs
 #: crates/gryt-desktop/src/pairing.rs
@@ -6543,7 +6542,6 @@ msgstr ""
 #: android/app/src/main/kotlin/chat/gryt/app/You.kt
 #: apple/App/Gryt/You.swift
 #: crates/gryt-desktop/src/language.rs
-#: crates/gryt-desktop/src/language_add.rs
 #: crates/gryt-desktop/src/noise_model.rs
 msgid "Couldn't download it. Check your connection and try again."
 msgstr ""
@@ -12749,6 +12747,11 @@ msgstr ""
 
 #. Everywhere
 #: crates/gryt-core/src/lang/download.rs
+msgid "{size} KB"
+msgstr ""
+
+#. Everywhere
+#: crates/gryt-core/src/lang/download.rs
 msgid "{size} MB"
 msgstr ""
 
@@ -15567,7 +15570,6 @@ msgstr ""
 
 #. Everywhere, Desktop
 #: crates/gryt-core/src/plan_mode.rs
-#: crates/gryt-desktop/src/language_add.rs
 #: crates/gryt-desktop/src/media_player.rs
 msgid "Download"
 msgstr ""
@@ -23860,12 +23862,22 @@ msgstr ""
 
 #. Desktop
 #: crates/gryt-desktop/src/language_add.rs
+msgid "Be the one who translates it"
+msgstr ""
+
+#. Desktop
+#: crates/gryt-desktop/src/language_add.rs
+msgid "Couldn't download it. Try again."
+msgstr ""
+
+#. Desktop
+#: crates/gryt-desktop/src/language_add.rs
 msgid "Delete {language}"
 msgstr ""
 
 #. Desktop
 #: crates/gryt-desktop/src/language_add.rs
-msgid "Download {language}"
+msgid "Download {language}, {size}"
 msgstr ""
 
 #. Desktop
@@ -23875,12 +23887,32 @@ msgstr ""
 
 #. Desktop
 #: crates/gryt-desktop/src/language_add.rs
-msgid "Nobody has translated Gryt into that language yet."
+msgid "Not translated yet"
 msgstr ""
 
 #. Desktop
 #: crates/gryt-desktop/src/language_add.rs
 msgid "Search languages"
+msgstr ""
+
+#. Desktop
+#: crates/gryt-desktop/src/language_add.rs
+msgid "Use {language}"
+msgstr ""
+
+#. Desktop
+#: crates/gryt-desktop/src/language_add.rs
+msgid "Yours isn't here?"
+msgstr ""
+
+#. Desktop
+#: crates/gryt-desktop/src/language_add.rs
+msgid "{language} · In use"
+msgstr ""
+
+#. Desktop
+#: crates/gryt-desktop/src/language_add.rs
+msgid "{percent}%"
 msgstr ""
 
 #. Desktop
