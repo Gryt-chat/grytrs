@@ -49,6 +49,8 @@ pub const SHOW_VIDEO_OVERLAY_TEXT: &str = "A floating overlay with the live vide
 pub const VIDEO_TITLE: &str = "Video Debug";
 pub const SHOW_BROWSER_OVERLAY: &str = "Show shared browser debug overlay";
 pub const SHOW_BROWSER_OVERLAY_TEXT: &str = "A floating overlay with what the server draws and sends, and what arrives here.";
+pub const DRAW_BROWSER_PAGES: &str = "Draw shared pages in Gryt";
+pub const DRAW_BROWSER_PAGES_TEXT: &str = "Sharp text, and no video of the page. Still being built, so videos and some pages look wrong.";
 pub const BROWSER_TITLE: &str = "Browser Debug";
 
 // Where the picture is held up, from the server's figures and what arrives here. In the order the picture takes.
