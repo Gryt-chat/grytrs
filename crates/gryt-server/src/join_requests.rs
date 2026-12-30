@@ -52,6 +52,7 @@ pub(crate) fn clear(db: &Connection, gryt: &str) -> rusqlite::Result<()> {
     db.execute("DELETE FROM join_requests WHERE gryt_user_id = ?", [gryt]).map(drop)
 }
 
+#[track_caller]
 fn fail(conn: &Conn, error: &str, message: &str) {
     conn.emit("server:error", json!({ "error": error, "message": message }));
 }

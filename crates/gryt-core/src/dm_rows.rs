@@ -1,3 +1,5 @@
+use crate::lang::{Msg, msg, tr};
+use crate::trf;
 use std::collections::{BTreeMap, BTreeSet};
 
 use crate::dm::{conversation_title, Entry};
@@ -106,12 +108,12 @@ pub fn pin_for(entry: &Entry, own_server_user_id: &str) -> Pin {
 
 pub fn one_to_one_preview(sender_id: &str, text: &str, has_attachments: bool, own_id: Option<&str>) -> String {
     let body: String = text.split_whitespace().collect::<Vec<_>>().join(" ");
-    let body = if body.is_empty() && has_attachments { "Sent a file".to_string() } else { body };
+    let body = if body.is_empty() && has_attachments { tr("Sent a file").to_string() } else { body };
     if body.is_empty() {
         return body;
     }
     if own_id.is_some_and(|id| id == sender_id) {
-        return format!("You: {body}");
+        return trf!("You: {body}", body);
     }
     body
 }
@@ -184,15 +186,11 @@ pub fn split_pinned(
     (pinned.into_iter().map(|(_, e)| e).collect(), unpinned)
 }
 
-pub fn hidden_label(n: usize) -> String {
-    format!("Hidden, {n} {}", if n == 1 { "conversation" } else { "conversations" })
-}
+pub const PREVIEW_NOTE: Msg = msg("Previews come from this device\u{2019}s history");
+pub const EMPTY_NOTE: Msg = msg("No conversations yet.");
 
-pub const PREVIEW_NOTE: &str = "Previews come from this device\u{2019}s history";
-pub const EMPTY_NOTE: &str = "No conversations yet.";
-
-pub const HIDE_LABEL: &str = "Hide this conversation";
-pub const HIDE_NOTE: &str = "Only on this device. Comes back if they write.";
+pub const HIDE_LABEL: Msg = msg("Hide this conversation");
+pub const HIDE_NOTE: Msg = msg("Only on this device. Comes back if they write.");
 
 #[cfg(test)]
 mod tests {
@@ -264,12 +262,6 @@ mod tests {
         let (pinned, unpinned) = split_pinned(&[a], &pins, "me");
         assert!(pinned.is_empty());
         assert_eq!(unpinned.len(), 1);
-    }
-
-    #[test]
-    fn the_hidden_group_counts_in_words() {
-        assert_eq!(hidden_label(1), "Hidden, 1 conversation");
-        assert_eq!(hidden_label(3), "Hidden, 3 conversations");
     }
 
     #[test]

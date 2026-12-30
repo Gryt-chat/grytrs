@@ -115,7 +115,7 @@ class DeviceStorage(
     @Suppress("unused")
     private fun putSeed(seed: ByteArray): Unit = synchronized(LOCK) {
         check(held == null) { "this storage holds the app's own seed" }
-        val restoring = seedFile.exists()
+        val restoring = opened != null || AtomicFile(seedFile).readOrNull()?.let(::unseal) != null
         if (restoring) synchronized(BACKUP) { storeSynced(seed) }
         opened = null
         seal(seed)
@@ -142,10 +142,11 @@ class DeviceStorage(
         write(AtomicFile(seedFile), cipher.iv + cipher.doFinal(seed))
     }
 
+    // Fills a missing or damaged backup, and leaves a good one or one that can't be read now alone.
     private fun copyUpOnce(seed: ByteArray) {
         if (blockstore == null || !synchronized(COPIED) { COPIED.add(seedFile.path) }) return
         thread(isDaemon = true, name = "gryt-seed-copy") {
-            runCatching { synchronized(BACKUP) { if (readSynced() == null) storeSynced(seed) } }
+            runCatching { synchronized(BACKUP) { if (readSynced()?.let(::fromHex) == null) storeSynced(seed) } }
         }
     }
 

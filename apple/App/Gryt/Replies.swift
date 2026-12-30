@@ -6,7 +6,7 @@ private let maxPull: CGFloat = 96
 
 extension Message {
     var canReply: Bool { senderId != "system" }
-    var author: String { senderId == "system" ? "System" : nickname ?? senderId ?? "Someone" }
+    var author: String { senderId == "system" ? tr("System") : nickname ?? senderId ?? tr("Someone") }
     func replying(_ to: String?, _ quote: String?) -> Message {
         var m = self
         (m.replyTo, m.quote) = (to, quote)
@@ -55,8 +55,8 @@ struct ReplyStub: View {
     var jump: (() -> Void)?
 
     var body: some View {
-        let author = parent?.author ?? "Someone"
-        let quote = parent?.quote.flatMap { $0.isEmpty ? nil : $0 } ?? "a message"
+        let author = parent?.author ?? tr("Someone")
+        let quote = parent?.quote.flatMap { $0.isEmpty ? nil : $0 } ?? tr("a message")
         HStack(spacing: 6) {
             IconView(.arrowBendUpLeftBold, size: 12, color: Theme.muted)
             EmojiText(author, size: 12.5).font(Theme.font(12.5, 600)).foregroundStyle(Theme.text).lineLimit(1).layoutPriority(1)
@@ -66,7 +66,7 @@ struct ReplyStub: View {
         .contentShape(Rectangle())
         .onTapGesture { jump?() }
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Replying to \(author): \(quote)")
+        .accessibilityLabel(trf("Replying to {author}: {quote}", ["author": author, "quote": quote]))
     }
 }
 
@@ -76,7 +76,7 @@ struct ReplyBar: View {
     let cancel: () -> Void
 
     var body: some View {
-        ComposerContext(label: mine ? "Replying to yourself" : "Replying to \(parent.author)", quote: parent.quote, picture: parent.files?.first { $0.state == "image" }?.url.flatMap(URL.init(string:)), cancelLabel: "Cancel reply", cancel: cancel)
+        ComposerContext(label: mine ? tr("Replying to yourself") : trf("Replying to {author}", ["author": parent.author]), quote: parent.quote, picture: parent.files?.first { $0.state == "image" }?.url.flatMap(URL.init(string:)), cancelLabel: tr("Cancel reply"), cancel: cancel)
     }
 }
 

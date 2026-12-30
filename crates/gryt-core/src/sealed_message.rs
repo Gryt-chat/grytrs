@@ -1,3 +1,4 @@
+use crate::lang::{Msg, msg, tr};
 use std::collections::BTreeMap;
 
 use ring::aead::{Aad, LessSafeKey, Nonce, UnboundKey, AES_256_GCM};
@@ -72,13 +73,13 @@ fn encrypt(key: &[u8], iv: &[u8; 12], aad: &[u8], plain: &[u8]) -> Vec<u8> {
     buf
 }
 
-const NO_OPEN: &str = "That sealed message doesn't open with this key.";
+const NO_OPEN: Msg = msg("That sealed message doesn't open with this key.");
 
 fn decrypt(key: &[u8], iv: &str, aad: &[u8], sealed: &str) -> Result<Vec<u8>, String> {
-    let iv: [u8; 12] = base64url_decode(iv).and_then(|v| v.try_into().ok()).ok_or(NO_OPEN)?;
-    let mut buf = base64url_decode(sealed).ok_or(NO_OPEN)?;
-    let key = UnboundKey::new(&AES_256_GCM, key).map_err(|_| NO_OPEN)?;
-    let plain = LessSafeKey::new(key).open_in_place(Nonce::assume_unique_for_key(iv), Aad::from(aad), &mut buf).map_err(|_| NO_OPEN)?;
+    let iv: [u8; 12] = base64url_decode(iv).and_then(|v| v.try_into().ok()).ok_or(tr(NO_OPEN))?;
+    let mut buf = base64url_decode(sealed).ok_or(tr(NO_OPEN))?;
+    let key = UnboundKey::new(&AES_256_GCM, key).map_err(|_| tr(NO_OPEN))?;
+    let plain = LessSafeKey::new(key).open_in_place(Nonce::assume_unique_for_key(iv), Aad::from(aad), &mut buf).map_err(|_| tr(NO_OPEN))?;
     Ok(plain.to_vec())
 }
 
@@ -90,7 +91,7 @@ pub fn seal(
     attachments: &BTreeMap<String, Value>,
 ) -> Result<SealedMessage, String> {
     if recipients.is_empty() {
-        return Err("A message with no recipients cannot be read by anybody.".into());
+        return Err(tr("A message with no recipients cannot be read by anybody.").into());
     }
     let mut seen = std::collections::HashSet::new();
     for r in recipients {
@@ -100,7 +101,7 @@ pub fn seal(
     }
     let sender = b64url(&sender_keys.public_key);
     if !recipients.iter().any(|r| r.public_key == sender_keys.public_key) {
-        return Err("The sender is not among the recipients, so they could not read this back.".into());
+        return Err(tr("The sender is not among the recipients, so they could not read this back.").into());
     }
     let content_key: [u8; 32] = random();
     let iv: [u8; 12] = random();
@@ -136,24 +137,24 @@ pub fn seal(
 pub fn open(sealed: &str, conversation: &str, member: &str, keys: &DmKeyPair) -> Result<Option<Opened>, String> {
     let mut value: Value = serde_json::from_str(sealed).map_err(|_| "That message is not a sealed envelope.".to_string())?;
     if value.get("type").and_then(Value::as_str) != Some(SEALED_MESSAGE_TYPE) || value.get("version").and_then(Value::as_f64) != Some(1.0) {
-        return Err("That is not a sealed message this version can read.".into());
+        return Err(tr("That is not a sealed message this version can read.").into());
     }
     match value.get("keys") {
-        None | Some(Value::Null) => return Err(NO_OPEN.into()),
+        None | Some(Value::Null) => return Err(tr(NO_OPEN).into()),
         Some(k) if !k.get(member).is_some_and(crate::js::truthy) => return Ok(None),
         _ => {}
     }
     value["version"] = 1.into();
-    let envelope: SealedMessage = serde_json::from_value(value).map_err(|_| NO_OPEN.to_string())?;
+    let envelope: SealedMessage = serde_json::from_value(value).map_err(|_| tr(NO_OPEN).to_string())?;
     let Some(mine) = envelope.keys.get(member) else { return Ok(None) };
-    let sender: [u8; 32] = base64url_decode(&envelope.sender).and_then(|v| v.try_into().ok()).ok_or(NO_OPEN)?;
+    let sender: [u8; 32] = base64url_decode(&envelope.sender).and_then(|v| v.try_into().ok()).ok_or(tr(NO_OPEN))?;
     let secret = dm_shared_secret(&keys.private_key, &sender, conversation)?;
     let content_key = decrypt(&secret, &mine.iv, &context(conversation, &envelope.sender, &format!("/{member}")), &mine.key)?;
     let plain = decrypt(&content_key, &envelope.iv, &context(conversation, &envelope.sender, ""), &envelope.body)?;
     let mut attachments = BTreeMap::new();
     for (id, entry) in envelope.files.iter().flatten() {
         let meta = decrypt(&content_key, &entry.iv, &context(conversation, &envelope.sender, &format!("/file/{id}")), &entry.meta)?;
-        attachments.insert(id.clone(), serde_json::from_str(&crate::js::text_decode(&meta)).map_err(|_| NO_OPEN)?);
+        attachments.insert(id.clone(), serde_json::from_str(&crate::js::text_decode(&meta)).map_err(|_| tr(NO_OPEN))?);
     }
     Ok(Some(Opened { text: crate::js::text_decode(&plain), attachments, sender }))
 }
@@ -233,9 +234,9 @@ pub enum SealedState {
 pub fn placeholder(state: SealedState) -> Option<&'static str> {
     match state {
         SealedState::Open => None,
-        SealedState::Locked => Some("Sent before you joined this conversation."),
-        SealedState::Broken => Some("This message could not be opened."),
-        SealedState::Opening => Some("Decrypting\u{2026}"),
+        SealedState::Locked => Some(tr("Sent before you joined this conversation.")),
+        SealedState::Broken => Some(tr("This message could not be opened.")),
+        SealedState::Opening => Some(tr("Decrypting\u{2026}")),
     }
 }
 

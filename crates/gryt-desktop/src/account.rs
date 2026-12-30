@@ -1,3 +1,5 @@
+use gryt_core::lang::{Msg, msg, tr};
+use gryt_core::trf;
 use std::io::{Read, Write};
 use std::net::TcpListener;
 use std::sync::{Arc, Mutex};
@@ -91,7 +93,7 @@ fn read_raw(item: &str) -> Result<Option<Vec<u8>>, String> {
 }
 
 fn write_raw(item: &str, bytes: Option<&[u8]>) -> Result<(), String> {
-    let fail = |e: String| format!("Couldn't save your sign-in: {e}");
+    let fail = |e: String| trf!("Couldn't save your sign-in: {e}", e);
     if let Some(p) = dev_path(item) {
         return match bytes {
             Some(b) => write_private(&p, b).map_err(|e| fail(e.to_string())),
@@ -171,6 +173,7 @@ pub fn identity_service() -> String {
     crate::local_store::get_item(CUSTOM_IDENTITY_KEY).filter(|s| !s.is_empty()).unwrap_or_else(|| oidc::IDENTITY_SERVICE.to_string())
 }
 
+#[track_caller]
 fn toast(shared: &Arc<Mutex<Shared>>, text: String) {
     let mut st = shared.lock().expect("ui state");
     crate::toasts::push(&mut st, crate::toasts::line("account", text, crate::toasts::Tone::Bad, crate::now_ms()));
@@ -195,7 +198,7 @@ fn post_form(url: &str, body: &str) -> Result<(u16, Value), String> {
 
 type Pending = (Tokens, Option<i64>);
 static PENDING: Mutex<Option<Option<Pending>>> = Mutex::new(None);
-const APPROVAL: &str = "This sign-in needs approving from one of your devices.";
+const APPROVAL: Msg = msg("This sign-in needs approving from one of your devices.");
 
 pub fn pending() -> Option<Pending> {
     let read = || {
@@ -212,7 +215,7 @@ fn set_pending(p: Option<Pending>) {
 }
 
 pub fn fresh_pending() -> Result<Tokens, String> {
-    let (tokens, at) = pending().ok_or(EXPIRED)?;
+    let (tokens, at) = pending().ok_or(tr(EXPIRED))?;
     if !oidc::needs_refresh(&tokens, crate::now_ms()) {
         return Ok(tokens);
     }
@@ -223,9 +226,9 @@ pub fn fresh_pending() -> Result<Tokens, String> {
         }
         Err(oidc::RefreshFailure::Rejected) => {
             set_pending(None);
-            Err(EXPIRED.into())
+            Err(tr(EXPIRED).into())
         }
-        Err(oidc::RefreshFailure::Unavailable) => Err(gryt_core::pairing::TRY_AGAIN.into()),
+        Err(oidc::RefreshFailure::Unavailable) => Err(tr(gryt_core::pairing::TRY_AGAIN).into()),
     }
 }
 
@@ -242,7 +245,7 @@ pub fn finish_pending(seed: &[u8; 32]) -> Result<(), String> {
 
 fn certify(tokens: &Tokens, seed: &[u8; 32]) -> Result<(String, Certificate), String> {
     let proof_key = gryt_core::seed::local_identity(seed, account_cert::PROOF_SCOPE)?;
-    let sub = oidc::claims(&tokens.access_token).and_then(|c| c["sub"].as_str().map(str::to_string)).ok_or("The sign-in gave no account id.")?;
+    let sub = oidc::claims(&tokens.access_token).and_then(|c| c["sub"].as_str().map(str::to_string)).ok_or(tr("The sign-in gave no account id."))?;
     let key = Identity::generate();
     let proof = account_cert::proof(&proof_key, &sub, key.public_jwk(), now_secs());
     let body = account_cert::request_body(key.public_jwk(), &proof, &crate::account_key::sealed_name(seed), &crate::pairing_run::this_device().name).to_string();
@@ -252,14 +255,14 @@ fn certify(tokens: &Tokens, seed: &[u8; 32]) -> Result<(String, Certificate), St
     if r.status == 403 && answer["error"] == "approval_required" {
         set_pending(Some((tokens.clone(), answer["resetAt"].as_i64())));
         crate::approve_ask::set_ticket(answer["ticket"].as_str().map(str::to_string));
-        return Err(APPROVAL.into());
+        return Err(tr(APPROVAL).into());
     }
     if !(200..300).contains(&r.status) {
         return Err(format!("The identity service said no ({}).{}", r.status, reason(&answer)));
     }
     let certificate = Certificate::from_response(&answer)?;
     if certificate.sub != sub {
-        return Err("The certificate named another account.".into());
+        return Err(tr("The certificate named another account.").into());
     }
     Ok((hex(&key.secret_bytes()), certificate))
 }
@@ -298,7 +301,7 @@ fn wait_for_callback(listener: TcpListener, flow: u64) -> Result<String, String>
         let _ = stream.write_all(reply.as_bytes());
         return Ok(query.to_string());
     }
-    Err("The sign-in took too long. Try again.".into())
+    Err(tr("The sign-in took too long. Try again.").into())
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -345,7 +348,7 @@ pub fn start(shared: Arc<Mutex<Shared>>, flow: Flow, cx: &mut gpui::App) {
         Ok(l) => l,
         Err(e) => {
             let _ = WAITING.compare_exchange(id, 0, std::sync::atomic::Ordering::Relaxed, std::sync::atomic::Ordering::Relaxed);
-            return toast(&shared, format!("Couldn't start signing in: {e}"));
+            return toast(&shared, trf!("Couldn't start signing in: {e}", e));
         }
     };
     let port = listener.local_addr().map(|a| a.port()).unwrap_or_default();
@@ -366,9 +369,9 @@ pub fn start(shared: Arc<Mutex<Shared>>, flow: Flow, cx: &mut gpui::App) {
                     crate::guest_claim::clear_decisions();
                     save(None).map(|()| true)
                 }
-                (Some("delete_account"), _) => Err("The account wasn't deleted.".into()),
+                (Some("delete_account"), _) => Err(tr("The account wasn't deleted.").into()),
                 (Some(a), _) => {
-                    let old = stored().ok_or("You're not signed in any more.")?;
+                    let old = stored().ok_or(tr("You're not signed in any more."))?;
                     let tokens = exchange(&query, &pkce.state, &redirect, &pkce.verifier, Some(&old.tokens.refresh_token))?;
                     save(Some(Stored { tokens, ..old }))?;
                     if a == gryt_core::passkeys::ADD_ACTION {
@@ -452,7 +455,7 @@ pub fn sign_out(shared: Arc<Mutex<Shared>>) {
 }
 
 pub fn adopt(tokens: &gryt_core::pairing_new_device::Tokens) -> Result<(), String> {
-    let refresh_token = tokens.refresh_token.clone().ok_or("The sign-in gave no refresh token.")?;
+    let refresh_token = tokens.refresh_token.clone().ok_or(tr("The sign-in gave no refresh token."))?;
     let expires_at_ms = crate::now_ms() + (tokens.expires_in.unwrap_or(300.0) * 1000.0) as i64;
     let tokens = Tokens { access_token: tokens.access_token.clone(), refresh_token, id_token: tokens.id_token.clone(), expires_at_ms };
     let (key, certificate) = certify(&tokens, &crate::seed_store::seed()?)?;
@@ -462,7 +465,7 @@ pub fn adopt(tokens: &gryt_core::pairing_new_device::Tokens) -> Result<(), Strin
 }
 
 static UI: std::sync::OnceLock<Arc<Mutex<Shared>>> = std::sync::OnceLock::new();
-const EXPIRED: &str = "Your session has expired. Sign in again on the Account page.";
+const EXPIRED: Msg = msg("Your session has expired. Sign in again on the Account page.");
 
 async fn refresh(tokens: &Tokens, token_url: &str) -> Result<Tokens, oidc::RefreshFailure> {
     let body = oidc::refresh_body(&tokens.refresh_token);
@@ -485,7 +488,7 @@ async fn refresh_stored(s: &Stored, token_url: &str) -> Result<Tokens, oidc::Ref
         (Err(oidc::RefreshFailure::Rejected), Some(_)) => {
             let _ = save(None);
             if let Some(shared) = UI.get() {
-                toast(shared, EXPIRED.into());
+                toast(shared, tr(EXPIRED).into());
             }
         }
         _ => {}
@@ -542,8 +545,8 @@ pub fn resume_pending(shared: Arc<Mutex<Shared>>) {
         let certified = fresh_pending().and_then(|tokens| certify(&tokens, &crate::seed_store::seed()?).map(|(key, certificate)| Stored { tokens, key, certificate }));
         match certified.and_then(|s| save(Some(s))) {
             Ok(()) => crate::crash::relaunch(),
-            Err(e) if e == EXPIRED => toast(&shared, e),
-            Err(_) => approval_or_toast(&shared, APPROVAL.into()),
+            Err(e) if e == tr(EXPIRED) => toast(&shared, e),
+            Err(_) => approval_or_toast(&shared, tr(APPROVAL).into()),
         }
     });
 }
@@ -574,7 +577,7 @@ pub fn recertify(shared: &Arc<Mutex<Shared>>) {
         Ok((key, certificate)) => {
             let _ = save(Some(Stored { tokens, key, certificate }));
         }
-        Err(e) if e == APPROVAL => {
+        Err(e) if e == tr(APPROVAL) => {
             let _ = save(None);
             approval_or_toast(shared, e);
         }
@@ -583,7 +586,7 @@ pub fn recertify(shared: &Arc<Mutex<Shared>>) {
 }
 
 fn approval_or_toast(shared: &Arc<Mutex<Shared>>, e: String) {
-    if e != APPROVAL {
+    if e != tr(APPROVAL) {
         return toast(shared, e);
     }
     shared.lock().expect("ui state").pairing.sign_in = Some(pending().and_then(|(_, at)| at));
@@ -700,9 +703,9 @@ pub fn check_legacy_copy(shared: Arc<Mutex<Shared>>) {
         });
         if issuer() != realm || !stored().is_some_and(|s| s.certificate.sub == profile.sub) { return; }
         let message = match status {
-            Some(true) => "An older message key backup is on your account. Keep it until you verify that your recovery words restore the same key.",
-            Some(false) => "The account reports an empty legacy backup.",
-            None => "Could not confirm backup status. Your account may hide the legacy field.",
+            Some(true) => tr("An older message key backup is on your account. Keep it until you verify that your recovery words restore the same key."),
+            Some(false) => tr("The account reports an empty legacy backup."),
+            None => tr("Could not confirm backup status. Your account may hide the legacy field."),
         };
         let mut st = shared.lock().expect("ui state");
         crate::toasts::push(&mut st, crate::toasts::line("legacy-backup", message, crate::toasts::Tone::Plain, crate::now_ms()));

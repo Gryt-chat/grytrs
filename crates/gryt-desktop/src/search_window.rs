@@ -64,6 +64,23 @@ impl Client {
         self.ask_reachable(|st| st.search_window = Some(State::default()));
     }
 
+    pub fn open_message(&mut self, host: &str, conversation: &str, message: Option<&str>, channel: bool) {
+        if let Some(ix) = self.servers.iter().position(|s| s.host == host) {
+            self.leave_dms();
+            self.switch_to(ix);
+        }
+        if channel {
+            self.leave_dms();
+            self.open_channel(conversation);
+        } else {
+            self.shared.lock().expect("ui state").panel = Panel::Messages;
+            self.open_dm(conversation);
+        }
+        if let Some(id) = message {
+            self.jump_to_message(id);
+        }
+    }
+
     pub fn close_search_window(&self) {
         for server in &self.servers {
             let mut st = server.shared.lock().expect("ui state");
@@ -77,15 +94,11 @@ impl Client {
     }
 }
 
-fn joined(st: &Shared) -> bool {
-    st.status == "joined" && !st.failed
-}
-
 fn found(st: &Shared, hit: SearchHit, channel: Option<String>) -> Found {
     let member = st.members.iter().find(|m| m.id == hit.sender_server_id);
     Found {
         host: st.host.clone(),
-        who: member.map(|m| m.name.clone()).or_else(|| hit.sender_display_name.clone().filter(|n| !n.is_empty())).unwrap_or_else(|| tr("Someone").into()),
+        who: member.map(|m| m.name.clone()).or_else(|| hit.sender_display_name.clone().filter(|n| !n.is_empty())).unwrap_or_else(|| if hit.sender_server_id == "system" { tr("System").into() } else { tr("Someone").into() }),
         worn: member.and_then(|m| m.worn.clone()),
         file: member.and_then(|m| m.avatar.clone()),
         mine: hit.sender_server_id == st.me,
@@ -147,7 +160,7 @@ pub fn ask_servers(this: &Client) {
     }
     for server in &this.servers {
         let mut st = server.shared.lock().expect("ui state");
-        if joined(&st) {
+        if st.connected() {
             let ask = st.state.ask_search(SearchRequest { query: query.clone(), limit: PER_SERVER, ..Default::default() }, false);
             let _ = server.commands.send(ask);
         }
@@ -175,7 +188,7 @@ fn results(this: &Client, view: &Shared, query: &str) -> Results {
         let st = server.shared.lock().expect("ui state");
         let tab = &st.search_answers.tabs[0];
         searching |= tab.loading;
-        if !joined(&st) || tab.error.is_some() {
+        if !st.connected() || tab.error.is_some() {
             missed.push(crate::dm_feeds::store().name(&server.host));
         }
         messages.extend(tab.items.iter().filter(|h| h.sender_server_id != "system").filter_map(|h| {
@@ -217,20 +230,7 @@ fn go(this: &mut Client, hit: Hit) {
             return this.start_direct_message(&c.host, &c.server_user_id);
         }
     };
-    if let Some(ix) = this.servers.iter().position(|s| s.host == host) {
-        this.leave_dms();
-        this.switch_to(ix);
-    }
-    if channel {
-        this.leave_dms();
-        this.open_channel(&conversation);
-    } else {
-        this.shared.lock().expect("ui state").panel = Panel::Messages;
-        this.open_dm(&conversation);
-    }
-    if let Some(id) = message {
-        this.jump_to_message(&id);
-    }
+    this.open_message(&host, &conversation, message.as_deref(), channel);
 }
 
 fn key_down(this: &mut Client, e: &gpui::KeyDownEvent, cx: &mut Context<Client>) -> bool {
@@ -416,16 +416,10 @@ pub fn dialog(this: &Client, view: &Shared, cx: &mut Context<Client>) -> Option<
         .child(field)
         .child(div().relative().flex().flex_col().min_h_0().child(list.track_scroll(&scroll)).children(ui::scrollbar("search-window-bar", &scroll)));
     Some(
-        ui::backdrop("search-window-backdrop")
-            .flex()
-            .flex_col()
-            .items_center()
+        ui::scrim("search-window-backdrop")
+            .items_start()
             .when(!tiny, |d| d.px_4().pt(px(TOP)).pb(px(48.0)))
-            .child(ui::backdrop_fill(0x06070ab8).into_any_element())
-            .child(div().id("search-window").min_h_0().max_w_full().flex().flex_col().when(tiny, |d| d.size_full()).occlude().on_mouse_down_out(cx.listener(|this, _, _, cx| {
-                this.close_search_window();
-                cx.notify();
-            })).child(card))
+            .child(div().id("search-window").min_h_0().max_w_full().max_h_full().flex().flex_col().when(tiny, |d| d.size_full()).child(card))
             .into_any_element(),
     )
 }

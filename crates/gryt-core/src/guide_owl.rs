@@ -120,7 +120,7 @@ const I: M = [1.0, 0.0, 0.0, 1.0, 0.0, 0.0];
 fn mul(a: M, b: M) -> M {
     [a[0] * b[0] + a[2] * b[1], a[1] * b[0] + a[3] * b[1], a[0] * b[2] + a[2] * b[3], a[1] * b[2] + a[3] * b[3], a[0] * b[4] + a[2] * b[5] + a[4], a[1] * b[4] + a[3] * b[5] + a[5]]
 }
-fn tr(x: f64, y: f64) -> M {
+fn shift(x: f64, y: f64) -> M {
     [1.0, 0.0, 0.0, 1.0, x, y]
 }
 fn sc(x: f64, y: f64) -> M {
@@ -128,7 +128,7 @@ fn sc(x: f64, y: f64) -> M {
 }
 fn rot(deg: f64, cx: f64, cy: f64) -> M {
     let (s, c) = deg.to_radians().sin_cos();
-    mul(tr(cx, cy), mul([c, s, -s, c, 0.0, 0.0], tr(-cx, -cy)))
+    mul(shift(cx, cy), mul([c, s, -s, c, 0.0, 0.0], shift(-cx, -cy)))
 }
 
 // Shut for 140ms every 4.3s, and every third time a double blink.
@@ -166,13 +166,13 @@ pub fn scene(p: &Pose) -> Vec<Value> {
     let turn = (aim.clamp(-100.0, 80.0) - ARM_ANGLE) * p.arm + (120.0 - ARM_ANGLE) * (1.0 - p.arm);
     let blink = if p.still { 0.0 } else { blink_at(p.now) };
     let beak = if p.talking && !p.still { ((p.now / 55.0).sin() * 0.6 + (p.now / 37.0).sin() * 0.4).max(0.0) } else { 0.0 };
-    let inner = tr(70.0 * p.shift, dy);
-    let eyes = mul(inner, tr(ex, ey));
+    let inner = shift(70.0 * p.shift, dy);
+    let eyes = mul(inner, shift(ex, ey));
     let mut s = vec![fill(json!("disc"), "#2E2D5F", 1.0, I, false)];
     s.push(fill(json!("body"), "#A495E3", 1.0, inner, true));
     s.push(fill(json!("side_r"), "#7C6EC3", if p.left { 1.0 } else { 1.0 - out }, inner, true));
     s.push(fill(json!("side_l"), "#7C6EC3", if p.left { 1.0 - out } else { 1.0 }, inner, true));
-    s.push(fill(json!("face"), "#B5A8E6", 1.0, mul(inner, tr(44.0 * p.look_x, 44.0 * p.look_y)), true));
+    s.push(fill(json!("face"), "#B5A8E6", 1.0, mul(inner, shift(44.0 * p.look_x, 44.0 * p.look_y)), true));
     for (i, c) in EYES.iter().enumerate() {
         let shut = p.mood == Mood::Happy || (p.mood == Mood::Wink && i == 1);
         if shut || p.mood == Mood::Focus {
@@ -181,18 +181,18 @@ pub fn scene(p: &Pose) -> Vec<Value> {
         }
         let sy = (1.0 - 0.9 * blink) * if p.mood == Mood::Squint { 0.4 } else { 1.0 };
         let big = if p.mood == Mood::Scared { 1.35 } else { 1.0 };
-        let m = mul(eyes, mul(tr(c.0 * (1.0 - big), c.1 * (1.0 - sy * big)), sc(big, sy * big)));
+        let m = mul(eyes, mul(shift(c.0 * (1.0 - big), c.1 * (1.0 - sy * big)), sc(big, sy * big)));
         s.push(fill(json!(if i == 0 { "eye_l" } else { "eye_r" }), "#2E2D5F", 1.0, m, true));
     }
-    s.push(fill(json!("beak"), "#2E2D5F", 1.0, mul(eyes, mul(tr(0.0, 822.0 * -0.22 * beak + 12.0 * beak), sc(1.0, 1.0 + 0.22 * beak))), true));
+    s.push(fill(json!("beak"), "#2E2D5F", 1.0, mul(eyes, mul(shift(0.0, 822.0 * -0.22 * beak + 12.0 * beak), sc(1.0, 1.0 + 0.22 * beak))), true));
     s.push(stroke(json!("ring"), "#16162F", 64.0, I, false));
     if p.paws > 0.01 {
-        let paws = tr(0.0, (1.0 - p.paws) * 90.0);
-        let lift = mul(paws, tr(0.0, -shadow_units(p.px)));
+        let paws = shift(0.0, (1.0 - p.paws) * 90.0);
+        let lift = mul(paws, shift(0.0, -shadow_units(p.px)));
         let (left_a, right_a) = (p.paws * if p.left { 1.0 - out } else { 1.0 }, p.paws * if p.left { 1.0 } else { 1.0 - out });
         let arm = (p.arm > 0.01).then(|| {
-            let mirror = if p.left { mul(tr(VIEWBOX, 0.0), sc(-1.0, 1.0)) } else { I };
-            let turned = mul(mirror, mul(tr(70.0 * p.shift * if p.left { -1.0 } else { 1.0 }, dy), rot(turn, PIVOT.0, PIVOT.1)));
+            let mirror = if p.left { mul(shift(VIEWBOX, 0.0), sc(-1.0, 1.0)) } else { I };
+            let turned = mul(mirror, mul(shift(70.0 * p.shift * if p.left { -1.0 } else { 1.0 }, dy), rot(turn, PIVOT.0, PIVOT.1)));
             (turned, p.paws * out)
         });
         // The 4px shadow above the edge that the web's paw filter draws, under all three shapes.

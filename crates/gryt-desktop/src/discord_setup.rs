@@ -1,3 +1,4 @@
+use gryt_core::lang::tr;
 use std::collections::BTreeMap;
 use std::rc::Rc;
 
@@ -120,13 +121,13 @@ pub fn channel_matches(s: &Setup, cx: &mut Context<Client>) -> Option<AnyElement
                 .child(ui::surface(false).p_1().flex().flex_col().children(rows)),
         );
     }
-    Some(col.children(db::only_here(c, &s.picks).map(muted)).child(muted(db::VOICE_NOTE)).into_any_element())
+    Some(col.children(db::only_here(c, &s.picks).map(muted)).child(muted(tr(db::VOICE_NOTE))).into_any_element())
 }
 
 pub fn people(view: &Shared, s: &Setup, cx: &mut Context<Client>) -> Option<AnyElement> {
     let people = s.people.as_ref()?;
     if people.is_empty() {
-        return Some(muted(db::NOBODY).into_any_element());
+        return Some(muted(tr(db::NOBODY)).into_any_element());
     }
     let all = members(view);
     let taken: Vec<&str> = people.iter().filter_map(|p| p.linked_to.as_deref()).collect();
@@ -136,7 +137,7 @@ pub fn people(view: &Shared, s: &Setup, cx: &mut Context<Client>) -> Option<AnyE
         let picture = p.avatar_id.as_deref().and_then(|id| view.preview_image_url(id)).and_then(|u| crate::images::cache().get(&u));
         let mut options: Vec<(String, bool, Pick)> = vec![{
             let id = id.clone();
-            (db::NOT_LINKED.to_string(), p.linked_to.is_none(), Rc::new(move |c: &mut Client| c.discord_link_person(&id, None)) as Pick)
+            (tr(db::NOT_LINKED).to_string(), p.linked_to.is_none(), Rc::new(move |c: &mut Client| c.discord_link_person(&id, None)) as Pick)
         }];
         for (mid, nick) in all.iter().filter(|(mid, _)| p.linked_to.as_deref() == Some(mid.as_str()) || !taken.contains(&mid.as_str())) {
             let (id, mid2) = (id.clone(), mid.clone());
@@ -174,7 +175,7 @@ pub fn people(view: &Shared, s: &Setup, cx: &mut Context<Client>) -> Option<AnyE
                     .child(div().text_size(px(t::TEXT_XS)).text_color(rgb(t::MUTED)).child(db::person_line(p))),
             )
             .child(div().w(px(224.0)).flex_none().child(match crate::discord_bridge::combo() {
-                Some(q) => crate::select::combobox_small(key, current, &q, db::NO_MEMBER, options, cx),
+                Some(q) => crate::select::combobox_small(key, current, &q, tr(db::NO_MEMBER), options, cx),
                 None => crate::select::select_small(key, current, options, cx),
             }));
         if s.confirm_off.as_deref() == Some(id.as_str()) {
@@ -188,9 +189,9 @@ pub fn people(view: &Shared, s: &Setup, cx: &mut Context<Client>) -> Option<AnyE
                     .w_full()
                     .pl(px(48.0))
                     .child(muted(db::stop_syncing(p.name.as_deref())))
-                    .child(button(format!("discord-stop-keep-{id}"), ui::Tone::Ghost, "Stop, keep what\u{2019}s here", move |c, cx| c.discord_sync_person(&a, false, false, cx), cx))
-                    .child(button(format!("discord-stop-remove-{id}"), ui::Tone::Danger, "Stop and remove their messages", move |c, cx| c.discord_sync_person(&b, false, true, cx), cx))
-                    .child(button(format!("discord-stop-cancel-{id}"), ui::Tone::Ghost, "Cancel", |c, _| c.shared.lock().expect("ui state").discord.setup.confirm_off = None, cx)),
+                    .child(button(format!("discord-stop-keep-{id}"), ui::Tone::Ghost, tr("Stop, keep what\u{2019}s here"), move |c, cx| c.discord_sync_person(&a, false, false, cx), cx))
+                    .child(button(format!("discord-stop-remove-{id}"), ui::Tone::Danger, tr("Stop and remove their messages"), move |c, cx| c.discord_sync_person(&b, false, true, cx), cx))
+                    .child(button(format!("discord-stop-cancel-{id}"), ui::Tone::Ghost, tr("Cancel"), |c, _| c.shared.lock().expect("ui state").discord.setup.confirm_off = None, cx)),
             );
         }
         row
@@ -227,8 +228,8 @@ pub fn members_to_discord(view: &Shared, b: &Bridge, cx: &mut Context<Client>) -
             .flex()
             .flex_col()
             .gap_2()
-            .child(medium(db::TO_DISCORD_TITLE))
-            .child(muted(db::TO_DISCORD_BODY))
+            .child(medium(tr(db::TO_DISCORD_TITLE)))
+            .child(muted(tr(db::TO_DISCORD_BODY)))
             .child(ui::surface(false).p_2().flex().flex_col().gap_1().children(rows))
             .into_any_element(),
     )
@@ -244,7 +245,7 @@ fn sync_new(b: &Bridge, cx: &mut Context<Client>) -> AnyElement {
         .cursor_pointer()
         .text_size(px(t::TEXT_SM))
         .child(ui::switch("discord-setup-sync-new-switch", on))
-        .child(div().flex().flex_col().child(medium(db::SYNC_NEW)).child(div().text_color(rgb(t::MUTED)).child(db::SYNC_NEW_HINT)))
+        .child(div().flex().flex_col().child(medium(tr(db::SYNC_NEW))).child(div().text_color(rgb(t::MUTED)).child(tr(db::SYNC_NEW_HINT))))
         .on_release(cx.listener(move |this, _, _, cx| {
             this.discord_settings(json!({ "syncNewChannels": !on }), cx);
             cx.notify();
@@ -260,7 +261,7 @@ pub fn setup(view: &Shared, b: &Bridge, cx: &mut Context<Client>) -> AnyElement 
     let index = pages.iter().position(|p| *p == s.page).unwrap_or(0);
     let back = (index > 0).then(|| {
         let to = pages[index - 1];
-        button("discord-back", ui::Tone::Ghost, "Back", move |c, _| c.shared.lock().expect("ui state").discord.setup.page = to, cx)
+        button("discord-back", ui::Tone::Ghost, tr("Back"), move |c, _| c.shared.lock().expect("ui state").discord.setup.page = to, cx)
     });
     let next = |label: &'static str, cx: &mut Context<Client>| {
         let to = pages.get(index + 1).copied().unwrap_or("start");
@@ -274,22 +275,22 @@ pub fn setup(view: &Shared, b: &Bridge, cx: &mut Context<Client>) -> AnyElement 
                 radio_row(format!("discord-setup-{value}"), s.direction == value, label, Some(hint), move |c, _| c.shared.lock().expect("ui state").discord.setup.direction = value, cx)
             });
             col = col
-                .child(div().flex().flex_col().gap_2().child(medium(db::WHICH_WAY)).children(radios).child(div().text_size(px(t::TEXT_XS)).text_color(rgb(t::MUTED)).child(db::LATER)))
-                .child(div().flex().gap_2().child(next(if empty { "Next: people" } else { "Next: channels" }, cx)));
+                .child(div().flex().flex_col().gap_2().child(medium(tr(db::WHICH_WAY))).children(radios).child(div().text_size(px(t::TEXT_XS)).text_color(rgb(t::MUTED)).child(tr(db::LATER))))
+                .child(div().flex().gap_2().child(next(if empty { tr("Next: people") } else { tr("Next: channels") }, cx)));
         }
         "channels" => {
             col = col
-                .child(div().flex().flex_col().gap_1().child(medium(db::MATCH_TITLE)).child(muted(db::MATCH_BODY)))
+                .child(div().flex().flex_col().gap_1().child(medium(tr(db::MATCH_TITLE))).child(muted(tr(db::MATCH_BODY))))
                 .children(channel_matches(s, cx))
                 .child(sync_new(b, cx))
-                .child(div().flex().gap_2().children(back).child(next("Next: people", cx)));
+                .child(div().flex().gap_2().children(back).child(next(tr("Next: people"), cx)));
         }
         "members" => {
             col = col
-                .child(div().flex().flex_col().gap_1().child(medium(db::LINK_TITLE)).child(muted(db::LINK_BODY)))
+                .child(div().flex().flex_col().gap_1().child(medium(tr(db::LINK_TITLE))).child(muted(tr(db::LINK_BODY))))
                 .children(people(view, s, cx))
                 .children((s.direction != "to_gryt").then(|| members_to_discord(view, b, cx)).flatten())
-                .child(div().flex().gap_2().children(back).child(next("Next", cx)));
+                .child(div().flex().gap_2().children(back).child(next(tr("Next"), cx)));
         }
         _ => {
             let linked = s.channels.as_ref().map_or(0, |c| db::linked(&c.discord, &s.picks));
@@ -300,7 +301,7 @@ pub fn setup(view: &Shared, b: &Bridge, cx: &mut Context<Client>) -> AnyElement 
                     .flex_col()
                     .gap_2()
                     .text_size(px(t::TEXT_SM))
-                    .child(medium("What comes over"))
+                    .child(medium(tr("What comes over")))
                     .child(muted(db::becomes_copy(guild.as_deref())))
                     .children(db::comes_over(&preview, guild.as_deref(), linked).into_iter().map(|l| div().child(l)))
             } else {
@@ -311,26 +312,26 @@ pub fn setup(view: &Shared, b: &Bridge, cx: &mut Context<Client>) -> AnyElement 
                     .flex_col()
                     .gap_3()
                     .text_size(px(t::TEXT_SM))
-                    .child(medium("Before you start"))
+                    .child(medium(tr("Before you start")))
                     .child(
                         div()
                             .flex()
                             .flex_col()
                             .gap_2()
-                            .child(medium("Name and icon"))
+                            .child(medium(tr("Name and icon")))
                             .child(muted(db::keep_or_take(&preview, guild.as_deref())))
-                            .child(radio_row("discord-keep-mine".into(), !theirs, "Keep mine", None, |c, _| c.shared.lock().expect("ui state").discord.setup.identity = Some(false), cx))
-                            .child(radio_row("discord-use-theirs".into(), theirs, "Use Discord\u{2019}s", None, |c, _| c.shared.lock().expect("ui state").discord.setup.identity = Some(true), cx)),
+                            .child(radio_row("discord-keep-mine".into(), !theirs, tr("Keep mine"), None, |c, _| c.shared.lock().expect("ui state").discord.setup.identity = Some(false), cx))
+                            .child(radio_row("discord-use-theirs".into(), theirs, tr("Use Discord\u{2019}s"), None, |c, _| c.shared.lock().expect("ui state").discord.setup.identity = Some(true), cx)),
                     )
-                    .child(div().flex().flex_col().gap_1().child(medium("Copy the history")).child(muted(db::HISTORY_BODY)))
-                    .child(div().flex().flex_col().gap_1().child(medium("Custom emoji")).child(muted(db::emoji_line(&preview))))
+                    .child(div().flex().flex_col().gap_1().child(medium(tr("Copy the history"))).child(muted(tr(db::HISTORY_BODY))))
+                    .child(div().flex().flex_col().gap_1().child(medium(tr("Custom emoji"))).child(muted(db::emoji_line(&preview))))
             };
-            col = col.child(card).child(muted(db::WAIT_BIG)).child(
+            col = col.child(card).child(muted(tr(db::WAIT_BIG))).child(
                 div()
                     .flex()
                     .gap_2()
                     .children(back)
-                    .child(button("discord-start", ui::Tone::Primary, if empty { "Start copying" } else { "Start linking" }, |c, cx| c.discord_start(cx), cx)),
+                    .child(button("discord-start", ui::Tone::Primary, if empty { tr("Start copying") } else { tr("Start linking") }, |c, cx| c.discord_start(cx), cx)),
             );
         }
     }
@@ -350,12 +351,12 @@ pub fn live_sections(view: &Shared, b: &Bridge, cx: &mut Context<Client>) -> Any
                 .flex()
                 .items_center()
                 .gap_2()
-                .child(div().flex_1().flex().text_size(px(t::TEXT_SM)).child(medium("Channels")).child(div().text_color(rgb(t::MUTED)).child(db::channels_summary(linked, total - linked))))
-                .child(button("discord-edit-matches", ui::Tone::Ghost, if editing { "Close" } else { "Edit matches" }, move |c, _| c.shared.lock().expect("ui state").discord.setup.editing = !editing, cx)),
+                .child(div().flex_1().flex().text_size(px(t::TEXT_SM)).child(medium(tr("Channels"))).child(div().text_color(rgb(t::MUTED)).child(db::channels_summary(linked, total - linked))))
+                .child(button("discord-edit-matches", ui::Tone::Ghost, if editing { tr("Close") } else { tr("Edit matches") }, move |c, _| c.shared.lock().expect("ui state").discord.setup.editing = !editing, cx)),
         )
-        .child(muted(db::CHANNELS_BODY))
+        .child(muted(tr(db::CHANNELS_BODY)))
         .when(editing, |d| {
-            d.children(channel_matches(s, cx)).child(div().flex().child(button("discord-save-matches", ui::Tone::Primary, "Save matches", |c, cx| c.discord_save_matches(false, cx), cx)))
+            d.children(channel_matches(s, cx)).child(div().flex().child(button("discord-save-matches", ui::Tone::Primary, tr("Save matches"), |c, cx| c.discord_save_matches(false, cx), cx)))
         })
         .child(sync_new(b, cx));
     div()
@@ -363,7 +364,7 @@ pub fn live_sections(view: &Shared, b: &Bridge, cx: &mut Context<Client>) -> Any
         .flex_col()
         .gap_5()
         .child(channels)
-        .child(div().flex().flex_col().gap_2().child(medium("People")).child(muted(db::PEOPLE_BODY)).children(people(view, s, cx)))
+        .child(div().flex().flex_col().gap_2().child(medium(tr("People"))).child(muted(tr(db::PEOPLE_BODY))).children(people(view, s, cx)))
         .children((b.direction() != "to_gryt").then(|| members_to_discord(view, b, cx)).flatten())
         .into_any_element()
 }
@@ -424,7 +425,7 @@ impl Client {
             return;
         };
         crate::discord_bridge::fetch(self, "PUT", "/bridge/channels".into(), Some(body), cx, move |c, status, body, cx| {
-            if failed(c, status, &body, Some(db::MATCHES_REFUSED)) {
+            if failed(c, status, &body, Some(tr(db::MATCHES_REFUSED))) {
                 return;
             }
             if then_start {
@@ -432,7 +433,7 @@ impl Client {
             } else {
                 let mut st = c.shared.lock().expect("ui state");
                 st.discord.setup.editing = false;
-                toasts::push(&mut st, toasts::line("discord-matches", db::MATCHES_SAVED, toasts::Tone::Good, crate::now_ms()));
+                toasts::push(&mut st, toasts::line("discord-matches", tr(db::MATCHES_SAVED), toasts::Tone::Good, crate::now_ms()));
             }
         });
     }
@@ -473,7 +474,7 @@ impl Client {
         self.shared.lock().expect("ui state").discord.setup.confirm_off = None;
         let body = json!({ "kind": "discord", "id": discord_id, "sync": sync, "removeCopied": remove });
         crate::discord_bridge::fetch(self, "PUT", "/bridge/sync".into(), Some(body), cx, |c, status, body, cx| {
-            failed(c, status, &body, Some(db::FAILED));
+            failed(c, status, &body, Some(tr(db::FAILED)));
             c.discord_load_people(cx);
         });
     }
@@ -481,7 +482,7 @@ impl Client {
     fn discord_sync_member(&mut self, member: &str, sync: bool, cx: &mut Context<Client>) {
         let body = json!({ "kind": "gryt", "id": member, "sync": sync });
         crate::discord_bridge::fetch(self, "PUT", "/bridge/sync".into(), Some(body), cx, |c, status, body, cx| {
-            failed(c, status, &body, Some(db::FAILED));
+            failed(c, status, &body, Some(tr(db::FAILED)));
             c.discord_call("GET", "", None, cx);
         });
     }

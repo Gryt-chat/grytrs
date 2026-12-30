@@ -662,7 +662,7 @@ pub fn revealing(src: Option<&str>, picture: Option<Arc<Image>>, palette: &[Pale
     under.into_iter().chain(over).collect()
 }
 
-fn mesh_image(key: &str, points: &[PalettePoint], w: u32, h: u32) -> Option<Arc<RenderImage>> {
+pub(crate) fn mesh_image(key: &str, points: &[PalettePoint], w: u32, h: u32) -> Option<Arc<RenderImage>> {
     if points.is_empty() {
         return None;
     }

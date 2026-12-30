@@ -12,11 +12,11 @@ struct ThemeEditorScreen: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            YouHeader(title: "Edit colours")
+            YouHeader(title: tr("Edit colours"))
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
                     if let editor = shell.themeEditor {
-                        Text("Editing the \(editor.appearance) half of \(editor.name). A change here saves right away.")
+                        Text(editor.appearance == "dark" ? trf("Editing the dark half of {name}. A change here saves right away.", ["name": editor.name]) : trf("Editing the light half of {name}. A change here saves right away.", ["name": editor.name]))
                             .font(Theme.font(15)).foregroundStyle(Theme.muted).lineSpacing(4)
                         ForEach(editor.groups, id: \.title) { group in
                             VStack(alignment: .leading, spacing: 8) {
@@ -42,7 +42,7 @@ struct ThemeEditorScreen: View {
         .toolbar(.hidden, for: .navigationBar)
         .onAppear { shell.openThemeEditor(appearance) }
         .sheet(item: $field) { row in
-            ColourSheet(row: row, appearance: appearance)
+            ColourSheet(label: row.label, value: row.value) { shell.editColour(row, $0, appearance: appearance) }
         }
     }
 }
@@ -63,7 +63,7 @@ private struct ColourRow: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(PressScale())
-        .accessibilityLabel("\(row.label), colour picker")
+        .accessibilityLabel(trf("{label}, colour picker", ["label": row.label]))
     }
 }
 
@@ -79,16 +79,16 @@ private struct Swatch: View {
     }
 }
 
-private struct ColourSheet: View {
-    @Environment(Shell.self) private var shell
-    let row: ThemeEditor.Row
-    let appearance: String
+struct ColourSheet: View {
+    let label: String
+    let value: String?
+    let set: (String) -> Void
     @State private var hsv = HSV(h: 0, s: 0, v: 0)
     @State private var text = ""
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
-            Text(row.label).font(Theme.font(19, 700)).foregroundStyle(Theme.text)
+            Text(label).font(Theme.font(19, 700)).foregroundStyle(Theme.text)
             SvSquare(hsv: $hsv, moved: { text = hsv.hex }, done: commit)
             HueStrip(hsv: $hsv, moved: { text = hsv.hex }, done: commit)
             HStack(spacing: 12) {
@@ -101,7 +101,7 @@ private struct ColourSheet: View {
                     .padding(10)
                     .background(Theme.surfaceRaised, in: RoundedRectangle(cornerRadius: Theme.radiusMd))
                     .overlay(RoundedRectangle(cornerRadius: Theme.radiusMd).strokeBorder(Theme.border))
-                    .accessibilityLabel("Hex value")
+                    .accessibilityLabel(tr("Hex value"))
                     .onChange(of: text) {
                         guard let typed = HSV(hex: text), typed.hex != hsv.hex else { return }
                         hsv = typed
@@ -113,12 +113,12 @@ private struct ColourSheet: View {
         .padding(20).padding(.top, 8)
         .sheetLook([.medium])
         .onAppear {
-            hsv = HSV(hex: row.value ?? "") ?? hsv
+            hsv = HSV(hex: value ?? "") ?? hsv
             text = hsv.hex
         }
     }
 
-    private func commit() { shell.editColour(row, hsv.hex, appearance: appearance) }
+    private func commit() { set(hsv.hex) }
 }
 
 private struct SvSquare: View {
@@ -144,7 +144,7 @@ private struct SvSquare: View {
                 .onEnded { _ in done() })
         }
         .frame(height: 160)
-        .accessibilityLabel("Saturation and brightness")
+        .accessibilityLabel(tr("Saturation and brightness"))
     }
 }
 
@@ -168,7 +168,7 @@ private struct HueStrip: View {
                 .onEnded { _ in done() })
         }
         .frame(height: 28)
-        .accessibilityLabel("Hue")
+        .accessibilityLabel(tr("Hue"))
     }
 }
 

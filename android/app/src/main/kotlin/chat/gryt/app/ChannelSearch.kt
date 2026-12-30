@@ -51,6 +51,8 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import chat.gryt.core.tr
+import chat.gryt.core.trn
 import kotlinx.coroutines.delay
 import org.json.JSONObject
 import java.time.ZoneId
@@ -62,10 +64,10 @@ import java.time.format.DateTimeFormatter
 fun channelSheet(shell: Shell, connection: ServerConnection, channel: Channel) = Sheet(
     channel.name, channel.description?.trim(),
     listOf(
-        SheetOption("Pinned messages") { connection.pins.remove(channel.id); connection.fetchPins(channel.id); shell.pinsOpen = true },
-        SheetOption("Search this channel") { connection.searchAnswer = null; shell.searchingChannel = true },
-        SheetOption("Notifications") { connection.ask(JSONObject(mapOf("type" to "notify_menu", "conversation_id" to channel.id))) },
-        SheetOption("Mark as read") { connection.markRead(channel.id) },
+        SheetOption(tr("Pinned messages")) { connection.pins.remove(channel.id); connection.fetchPins(channel.id); shell.pinsOpen = true },
+        SheetOption(tr("Search this channel")) { connection.searchAnswer = null; shell.searchingChannel = true },
+        SheetOption(tr("Notifications")) { connection.ask(JSONObject(mapOf("type" to "notify_menu", "conversation_id" to channel.id))) },
+        SheetOption(tr("Mark as read")) { connection.markRead(channel.id) },
     ),
 )
 
@@ -77,7 +79,7 @@ fun NotifyMenu(shell: Shell, connection: ServerConnection) {
         val host = menu.getString("host")
         val id = menu.getString("conversation_id")
         val choices = menu.getJSONArray("choices").objects()
-        shell.sheet = Sheet("Notifications", menu.getString("message"), choices.map { ch ->
+        shell.sheet = Sheet(tr("Notifications"), menu.getString("message"), choices.map { ch ->
             val level = ch.optString("level").takeIf { !ch.isNull("level") }
             SheetOption(ch.getString("label")) { shell.setNotify(mapOf("host" to host, "conversation_id" to id) + (level?.let { mapOf("level" to it) } ?: emptyMap())) }
         })
@@ -100,7 +102,7 @@ fun ChannelSearch(shell: Shell, connection: ServerConnection, channel: Channel) 
         // Asked once typing pauses: the server rate-limits search.
         delay(300)
         asked = term
-        connection.ask(JSONObject(mapOf("type" to "search", "query" to term, "conversation_id" to channel.id)))
+        connection.search(term, channel.id)
     }
     val answer = connection.searchAnswer?.takeIf { term.isNotEmpty() && asked == term && !it.optBoolean("loading") }
     val hits = answer?.optJSONArray("hits")?.objects().orEmpty()
@@ -108,19 +110,19 @@ fun ChannelSearch(shell: Shell, connection: ServerConnection, channel: Channel) 
         Row(Modifier.padding(start = space(2), end = space(4), top = space(1), bottom = space(2)), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(space(2))) {
             Box(
                 Modifier.size(40.dp).clip(CircleShape).background(c.surfaceRaised).border(1.dp, c.border, CircleShape)
-                    .semantics { contentDescription = "Back" }.clickable(role = Role.Button, onClick = close),
+                    .semantics { contentDescription = tr("Back") }.clickable(role = Role.Button, onClick = close),
                 contentAlignment = Alignment.Center,
             ) { IconView(Icon.CaretLeftBold, 20.dp, c.text) }
             val field = RoundedCornerShape(Radius.md)
             BasicTextField(
-                query, { query = it }, Modifier.weight(1f).height(44.dp).focusRequester(focus).semantics { contentDescription = "Search this channel" },
+                query, { query = it }, Modifier.weight(1f).height(44.dp).focusRequester(focus).semantics { contentDescription = tr("Search this channel") },
                 textStyle = TextStyle(color = c.text, fontSize = 16.sp, fontFamily = Atkinson),
                 singleLine = true,
                 cursorBrush = SolidColor(c.accent),
                 keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.None, autoCorrectEnabled = false, imeAction = ImeAction.Search),
                 decorationBox = { inner ->
                     Box(Modifier.fillMaxSize().clip(field).background(c.bg).border(1.dp, c.accent, field).padding(horizontal = 14.dp), contentAlignment = Alignment.CenterStart) {
-                        if (query.isEmpty()) Txt("Search #${channel.name}", c.muted, 16.sp, oneLine = true)
+                        if (query.isEmpty()) Txt(trf("Search #{channel}", "channel" to channel.name), c.muted, 16.sp, oneLine = true)
                         inner()
                     }
                 },
@@ -128,13 +130,13 @@ fun ChannelSearch(shell: Shell, connection: ServerConnection, channel: Channel) 
         }
         if (hits.isNotEmpty()) {
             val total = answer?.optInt("total") ?: 0
-            Txt("${if (total == 1) "1 result" else "$total results"} in #${channel.name}", c.muted, 13.sp, Modifier.padding(start = 20.dp, end = 20.dp, bottom = space(2)))
+            Txt(trn(total, "{count} result in #{channel}", "{count} results in #{channel}", "channel" to channel.name), c.muted, 13.sp, Modifier.padding(start = 20.dp, end = 20.dp, bottom = space(2)))
         }
         when {
             term.isEmpty() -> {}
-            answer == null -> Txt("Loading…", c.muted, 15.sp, Modifier.fillMaxWidth().padding(top = space(6)), align = TextAlign.Center)
+            answer == null -> Txt(tr("Loading…"), c.muted, 15.sp, Modifier.fillMaxWidth().padding(top = space(6)), align = TextAlign.Center)
             hits.isEmpty() -> Txt(
-                if (answer.isNull("error")) "Nothing here matches." else "Search didn’t work this time. Try again in a moment.",
+                if (answer.isNull("error")) tr("Nothing here matches.") else tr("Search didn’t work this time. Try again in a moment."),
                 c.muted, 14.sp, Modifier.fillMaxWidth().padding(32.dp), align = TextAlign.Center,
             )
         }
@@ -148,7 +150,7 @@ fun ChannelSearch(shell: Shell, connection: ServerConnection, channel: Channel) 
 private fun HitRow(shell: Shell, connection: ServerConnection, hit: JSONObject) {
     val c = colors
     val sender = hit.optString("sender_id")
-    val name = connection.member(sender)?.name ?: hit.optString("name").ifEmpty { "Someone" }
+    val name = connection.member(sender)?.name ?: hit.optString("name").ifEmpty { tr("Someone") }
     val at = messageInstant(hit.optString("created_at").ifEmpty { null }).atZone(ZoneId.systemDefault())
     val shape = RoundedCornerShape(16.dp)
     Row(
@@ -174,7 +176,7 @@ private fun open(shell: Shell, connection: ServerConnection, conversation: Strin
 
 // The server marks a hit with \u0002 before it and \u0003 after.
 private fun snippet(text: String, accent: androidx.compose.ui.graphics.Color): AnnotatedString {
-    if (text.isEmpty()) return AnnotatedString("Attachment")
+    if (text.isEmpty()) return AnnotatedString(tr("Attachment"))
     return buildAnnotatedString {
         var hit = false
         val run = StringBuilder()

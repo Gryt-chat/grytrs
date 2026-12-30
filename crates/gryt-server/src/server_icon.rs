@@ -15,7 +15,7 @@ const MAX_ICON_FRAMES: u64 = 480;
 pub(crate) const INVALID: &str = "Could not process image. Please upload a valid PNG/JPEG/WebP/GIF/AVIF under the size limit.";
 pub(crate) const INVALID_VIDEO: &str = "Could not process video. Please upload a valid MP4 or WebM under the size limit.";
 
-const NOT_OWNER: &str = "Only the server owner can change the icon";
+const NOT_OWNER: &str = "Only an owner can change the icon";
 
 pub(crate) fn max_bytes() -> i64 {
     let raw = ["GRYT_SERVER_ICON_MAX_MB", "SERVER_ICON_MAX_MB"].iter().filter_map(|k| std::env::var(k).ok()).find(|v| !v.is_empty()).unwrap_or("25".into());
@@ -34,7 +34,7 @@ pub(crate) async fn post(state: Arc<State>, req: Request<Incoming>, host: String
         let db = db.lock().unwrap();
         crate::api::bearer(&state, &db, auth.as_deref(), &host).and_then(|p| {
             let cfg = crate::db::members::server_config(&db).ok().flatten();
-            if cfg.as_ref().and_then(|c| c.owner_gryt_user_id.as_deref()).is_some_and(|o| !o.is_empty() && o != p.gryt_user_id) {
+            if cfg.as_ref().and_then(|c| c.owner_gryt_user_id.as_deref()).is_some_and(|o| !o.is_empty()) && !crate::permissions::owns(&db, &p) {
                 return Err(refuse(StatusCode::FORBIDDEN, "forbidden", NOT_OWNER));
             }
             let mode = cfg.map_or("active", |c| c.plan_mode);
@@ -67,9 +67,9 @@ async fn store(state: &State, p: &crate::auth::tokens::TokenPayload, host: &str,
         return refuse(StatusCode::UNSUPPORTED_MEDIA_TYPE, "video_unsupported", "This server can't take a video here. Use a picture instead.");
     }
     let Some(db) = &state.db else { return refuse(StatusCode::INTERNAL_SERVER_ERROR, "internal_error", "Internal Server Error") };
-    let cfg = {
+    let (cfg, owns) = {
         let db = db.lock().unwrap();
-        crate::db::members::create_server_config_if_not_exists(&db, crate::time::now_ms())
+        (crate::db::members::create_server_config_if_not_exists(&db, crate::time::now_ms()), crate::permissions::owns(&db, p))
     };
     let cfg = match cfg {
         Ok(c) => c,
@@ -78,7 +78,7 @@ async fn store(state: &State, p: &crate::auth::tokens::TokenPayload, host: &str,
     if cfg.owner_gryt_user_id.as_deref().is_none_or(str::is_empty) {
         return refuse(StatusCode::CONFLICT, "no_owner", "Server has no owner configured");
     }
-    if cfg.owner_gryt_user_id.as_deref() != Some(p.gryt_user_id.as_str()) {
+    if !owns {
         return refuse(StatusCode::FORBIDDEN, "forbidden", NOT_OWNER);
     }
     let Some(file) = file else { return refuse(StatusCode::BAD_REQUEST, "file_required", "file is required") };
@@ -235,7 +235,7 @@ pub(crate) fn delete(state: &State, auth: Option<&str>, host: &str) -> Res {
         let Some(cfg) = cfg.filter(|c| c.owner_gryt_user_id.as_deref().is_some_and(|o| !o.is_empty())) else {
             return refuse(StatusCode::CONFLICT, "no_owner", "Server has no owner configured");
         };
-        if cfg.owner_gryt_user_id.as_deref() != Some(p.gryt_user_id.as_str()) {
+        if !crate::permissions::owns(&db, &p) {
             return refuse(StatusCode::FORBIDDEN, "forbidden", NOT_OWNER);
         }
         let Some(prev) = cfg.icon_url.filter(|k| !k.is_empty()) else { return json(StatusCode::OK, &json!({ "ok": true, "cleared": false })) };

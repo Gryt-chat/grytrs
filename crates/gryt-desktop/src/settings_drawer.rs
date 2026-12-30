@@ -1,3 +1,4 @@
+use gryt_core::lang::tr;
 use gpui::{div, prelude::*, px, AnyElement, Context, MouseButton};
 use crate::ui::Release;
 
@@ -9,7 +10,7 @@ fn width(body: f32) -> f32 {
 
 pub fn header(title: gpui::Div, here: &str, cx: &mut Context<Client>) -> AnyElement {
     let button = ui::icon_button("settings-menu", ui::Tone::Ghost, ui::Size::Medium)
-        .aria_label("Settings pages")
+        .aria_label(tr("Settings pages"))
         .child(icons::icon(icons::LIST_BOLD, 18.0, t::TEXT))
         .on_release(cx.listener(|this, _, _, cx| {
             this.shared.lock().expect("ui state").settings_drawer_open = true;
@@ -34,7 +35,7 @@ pub fn layer(open: bool, page: AnyElement, rail: AnyElement, body_w: f32, cx: &m
     if a > 0.001 {
         let w = width(body_w);
         let close = ui::icon_button("settings-menu-close", ui::Tone::Primary, ui::Size::Medium)
-            .aria_label("Close menu")
+            .aria_label(tr("Close menu"))
             .child(icons::icon(icons::LIST_BOLD, 18.0, t::ACCENT_11))
             .on_release(cx.listener(|this, _, _, cx| {
                 this.shared.lock().expect("ui state").settings_drawer_open = false;
@@ -60,7 +61,7 @@ pub fn layer(open: bool, page: AnyElement, rail: AnyElement, body_w: f32, cx: &m
                     .border_color(t::rgba(t::NEUTRAL_A4))
                     .shadow_lg()
                     .occlude()
-                    .child(div().flex().items_center().gap_2().child(close).child(div().text_size(px(t::TEXT_LG)).font_family(t::font_body_bold()).font_weight(gpui::FontWeight::BOLD).child("Settings")))
+                    .child(div().flex().items_center().gap_2().child(close).child(div().text_size(px(t::TEXT_LG)).font_family(t::font_body_bold()).font_weight(gpui::FontWeight::BOLD).child(tr("Settings"))))
                     .child(rail),
             );
     }

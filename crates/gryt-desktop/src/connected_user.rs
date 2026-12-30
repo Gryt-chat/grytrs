@@ -1,3 +1,4 @@
+use gryt_core::lang::tr;
 use gpui::{div, img, prelude::*, px, AnyElement, AnimationExt, Context, MouseButton};
 use crate::ui::Release;
 use crate::{icons, images, skeletons, theme as t, theme::{rgb, rgba}, Client, Shared};
@@ -87,12 +88,11 @@ pub fn tint(channel: &str, in_call: bool) -> f32 {
     crate::call_motion::fade(&format!("voice-card-{channel}"), in_call, ENTER_MS as f32, crate::now_ms(), t::motion_ease_in_out)
 }
 
-fn edge(drawer: bool) -> gpui::Div {
-    div().absolute().inset_0().rounded(px(if drawer { t::radius_md() } else { 20.0 }))
+fn edge() -> gpui::Div {
+    div().absolute().inset_0().rounded(px(20.0))
 }
 
 pub fn card(view: &Shared, channel: &str, row: AnyElement, cx: &mut Context<Client>) -> AnyElement {
-    let drawer = view.drawer_rows();
     let here = with_leavers(channel, &seats(&view.roster, channel));
     let shown = tint(channel, view.in_voice.as_deref() == Some(channel));
     if here.is_empty() && shown <= 0.0 {
@@ -110,12 +110,12 @@ pub fn card(view: &Shared, channel: &str, row: AnyElement, cx: &mut Context<Clie
         .flex_col()
         .items_start()
         .w_full()
-        .when(shown < 1.0 && !here.is_empty(), |d| d.child(edge(drawer).border_1().border_color(rgba(t::ACCENT_A3))))
-        .when(shown > 0.0, |d| d.child(edge(drawer).bg(gpui::Rgba { a: shown, ..rgb(t::ACCENT_3) })))
+        .when(shown < 1.0 && !here.is_empty(), |d| d.child(edge().border_1().border_color(rgba(t::ACCENT_A3))))
+        .when(shown > 0.0, |d| d.child(edge().bg(gpui::Rgba { a: shown, ..rgb(t::ACCENT_3) })))
         .child(row)
         // The edge goes over the row, or the row's pill softens it at the top corners.
-        .when(shown > 0.0, |d| d.child(edge(drawer).border_1().border_color(rgb(t::ACCENT_6)).opacity(shown)))
-        .child(div().flex().flex_col().w_full().children(people))
+        .when(shown > 0.0, |d| d.child(edge().border_1().border_color(rgb(t::ACCENT_6)).opacity(shown)))
+        .child(div().flex().flex_col().w_full().children(people).children(crate::browser_tile::row(view, channel, cx)))
         .into_any_element()
 }
 
@@ -132,7 +132,7 @@ pub fn row(view: &Shared, seat: &Seat, channel: &str, leaving: bool, gap: f32, c
         seat.connecting
     };
     let hue = gryt_core::tile_tint::tile_tint(&seat.name, None, Some((Some(&seat.name), worn.as_deref()))).hue;
-    let speaking = level > 0.25;
+    let speaking = crate::member_card::speaking(&seat.user, level);
     let picture = crate::owls::designed_for(&seat.name, worn.as_deref())
         .or_else(|| view.avatar_url(&seat.user).and_then(|url| images::cache().get(&url)));
     let hidden = view.in_voice.as_deref() == Some(channel) && view.open.as_deref() != Some(channel);
@@ -183,7 +183,7 @@ pub fn row(view: &Shared, seat: &Seat, channel: &str, leaving: bool, gap: f32, c
                     .font_family(t::font_body_bold())
                     .font_weight(gpui::FontWeight::BOLD)
                     .text_color(rgb(t::WARNING_11))
-                    .child(crate::ui::lift("AFK")),
+                    .child(crate::ui::lift(tr("AFK"))),
             )
         });
     let motion = gpui::Animation::new(t::once(std::time::Duration::from_millis(ENTER_MS))).with_easing(t::motion_ease_in_out);
@@ -375,7 +375,7 @@ fn live_card(client: &str, name: &str, channel: &str, underlay: u64, row: gpui::
                                 .font_family(t::font_body_bold())
                                 .font_weight(gpui::FontWeight::BOLD)
                                 .text_color(rgb(t::NEUTRAL_12))
-                                .child(crate::ui::lift("Open the call"))
+                                .child(crate::ui::lift(tr("Open the call")))
                                 .on_release(cx.listener(move |this, _, _, cx| {
                                     this.open_channel(&channel);
                                     cx.notify();

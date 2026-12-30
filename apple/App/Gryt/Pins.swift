@@ -10,12 +10,12 @@ struct PinsSheet: View {
     var body: some View {
         Color.clear.allowsHitTesting(false).sheet(isPresented: $open) {
             VStack(alignment: .leading, spacing: 0) {
-                Text("Pinned messages").font(Theme.font(16, 700)).foregroundStyle(Theme.text)
+                Text(tr("Pinned messages")).font(Theme.font(16, 700)).foregroundStyle(Theme.text)
                     .padding(.horizontal, 16).padding(.top, 28).padding(.bottom, 8)
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: 0) {
                         if pins?.isEmpty != false {
-                            Text(pins == nil ? "Loading…" : "Nothing pinned yet. Hold a message and pick Pin.")
+                            Text(pins == nil ? tr("Loading…") : tr("Nothing pinned yet. Hold a message and pick Pin."))
                                 .font(Theme.font(15)).foregroundStyle(Theme.muted).multilineTextAlignment(.center)
                                 .frame(maxWidth: .infinity).padding(.top, 24)
                         }
@@ -36,7 +36,7 @@ struct PinsSheet: View {
         } label: {
             VStack(alignment: .leading, spacing: 2) {
                 EmojiText(message.nickname ?? message.senderId ?? "", size: 14).font(Theme.font(14, 600)).foregroundStyle(Theme.text)
-                EmojiText(message.text.isEmpty ? (message.sealed != nil ? "Encrypted message" : message.files?.isEmpty == false ? "Attachment" : "") : message.text, size: 15)
+                EmojiText(message.text.isEmpty ? (message.sealed != nil ? tr("Encrypted message") : message.files?.isEmpty == false ? tr("Attachment") : "") : message.text, size: 15)
                     .font(Theme.font(15)).foregroundStyle(Theme.text).lineLimit(3)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -70,7 +70,7 @@ struct MessageActions: View {
             ZStack(alignment: .top) {
                 Color(red: 5 / 255, green: 6 / 255, blue: 10 / 255).opacity(0.62).ignoresSafeArea()
                     .onTapGesture(perform: close)
-                    .accessibilityLabel("Close")
+                    .accessibilityLabel(tr("Close"))
                 VStack(spacing: 10) {
                     if let react, !quick.isEmpty { QuickReactions(list: quick, pick: { close(); react($0) }, more: more.map { m in { close(); m() } }, emoji: emoji) }
                     HStack(alignment: .top, spacing: 12) {
@@ -86,14 +86,14 @@ struct MessageActions: View {
                     .overlay(RoundedRectangle(cornerRadius: 18).strokeBorder(Theme.border))
                     .allowsHitTesting(false)
                     VStack(spacing: 0) {
-                        if let reply { action(.arrowBendUpLeftBold, "Reply", first: true, run: reply) }
+                        if let reply { action(.arrowBendUpLeftBold, tr("Reply"), first: true, run: reply) }
                         if let thread { action(.chatsTeardropFill, thread.label, first: reply == nil, run: thread.run) }
-                        if !message.text.isEmpty { action(.copy, "Copy text", first: reply == nil && thread == nil) { UIPasteboard.general.string = message.text } }
+                        if !message.text.isEmpty { action(.copy, tr("Copy text"), first: reply == nil && thread == nil) { UIPasteboard.general.string = message.text } }
                         ForEach(pictures, id: \.label) { action($0.icon, $0.label, run: $0.run) }
-                        if let setPinned { action(pinned ? .pushPinSlashFill : .pushPin, pinned ? "Unpin" : "Pin") { setPinned(!pinned) } }
-                        if let edit { action(.pencilSimpleFill, "Edit", run: edit) }
-                        if let report { action(.flagFill, "Report", danger: true, run: report) }
-                        if let delete { action(.trashSimpleFill, "Delete", danger: true, run: delete) }
+                        if let setPinned { action(pinned ? .pushPinSlashFill : .pushPin, pinned ? tr("Unpin") : tr("Pin")) { setPinned(!pinned) } }
+                        if let edit { action(.pencilSimpleFill, tr("Edit"), run: edit) }
+                        if let report { action(.flagFill, tr("Report"), danger: true, run: report) }
+                        if let delete { action(.trashSimpleFill, tr("Delete"), danger: true, run: delete) }
                     }
                     .background(Theme.surfaceRaised, in: RoundedRectangle(cornerRadius: Theme.radiusLg))
                     .clipShape(RoundedRectangle(cornerRadius: Theme.radiusLg))

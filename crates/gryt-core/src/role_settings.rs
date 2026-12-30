@@ -1,11 +1,14 @@
+use crate::lang::{Msg, msg, tr};
+use crate::trf;
+
 pub fn shows_mention(mentionable: Option<bool>) -> bool {
     mentionable.is_some()
 }
 
 pub fn mention_note(name: &str) -> String {
     let who = if name.is_empty() { "this role" } else { name };
-    format!(
-        "Anyone who can post in a channel can ping @{who} there. When it\u{2019}s off, only people with Mention everyone can, and anyone else\u{2019}s mention goes out as plain text."
+    trf!(
+        "Anyone who can post in a channel can ping @{who} there. When it\u{2019}s off, only people with Mention everyone can, and anyone else\u{2019}s mention goes out as plain text.", who
     )
 }
 
@@ -14,8 +17,8 @@ pub fn shows_invite_and_auto(is_system: bool) -> bool {
 }
 
 pub fn invite_note(is_system: bool) -> String {
-    let tail = if is_system { INVITE_BUILT_IN } else { INVITE_NEVER };
-    format!("{INVITE_NOTE} {tail}")
+    let tail = if is_system { tr(INVITE_BUILT_IN) } else { tr(INVITE_NEVER) };
+    format!("{} {tail}", tr(INVITE_NOTE))
 }
 
 pub fn parse_count(typed: &str) -> Option<i64> {
@@ -31,7 +34,7 @@ pub fn count_text(value: Option<i64>) -> String {
 }
 
 pub fn create_hint(name: &str) -> &'static str {
-    if crate::role_order::slugify(name).is_empty() { NAME_FIRST } else { SAVES_AS_YOU_GO }
+    if crate::role_order::slugify(name).is_empty() { tr(NAME_FIRST) } else { tr(SAVES_AS_YOU_GO) }
 }
 
 pub fn can_create(name: &str, saving: bool) -> bool {
@@ -43,7 +46,7 @@ pub fn create_refusal(name: &str, existing_ids: &[String]) -> Option<String> {
     existing_ids
         .iter()
         .any(|e| *e == id)
-        .then(|| format!("There is already a role called \"{name}\"."))
+        .then(|| trf!("There is already a role called \"{name}\".", name))
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, serde::Deserialize)]
@@ -70,28 +73,28 @@ pub fn defaults_payload(account: bool, role_id: &str) -> serde_json::Value {
     }
 }
 
-pub const MENTION_LABEL: &str = "Anyone can mention this role";
-pub const INVITE_LABEL: &str = "Can be given out by an invite";
-pub const INVITE_NOTE: &str = "Off unless you turn it on, for every role. With it on, an invite can be bound to this role and whoever joins on that link arrives holding it \u{2014} which is only as private as the link is.";
-pub const INVITE_BUILT_IN: &str = "Built-in roles cannot be given out this way.";
-pub const INVITE_NEVER: &str = "Admin and owner can never be given out this way, and neither can a role that can hand out permissions. Those are given by hand.";
-pub const AUTO_TITLE: &str = "Given out automatically";
-pub const AUTO_NOTE_BEFORE: &str = "Leave both blank and this role is only ever handed out by hand. Fill both in and somebody gets it once they have been here that long ";
+pub const MENTION_LABEL: Msg = msg("Anyone can mention this role");
+pub const INVITE_LABEL: Msg = msg("Can be given out by an invite");
+pub const INVITE_NOTE: Msg = msg("Off unless you turn it on, for every role. With it on, an invite can be bound to this role and whoever joins on that link arrives holding it \u{2014} which is only as private as the link is.");
+pub const INVITE_BUILT_IN: Msg = msg("Built-in roles cannot be given out this way.");
+pub const INVITE_NEVER: Msg = msg("Admin and owner can never be given out this way, and neither can a role that can hand out permissions. Those are given by hand.");
+pub const AUTO_TITLE: Msg = msg("Given out automatically");
+pub const AUTO_NOTE_BEFORE: Msg = msg("Leave both blank and this role is only ever handed out by hand. Fill both in and somebody gets it once they have been here that long ");
 pub const AUTO_NOTE_AND: &str = "and";
-pub const AUTO_NOTE_AFTER: &str = " posted that many messages \u{2014} both, not either, because time on its own is something a patient stranger also has.";
-pub const AFTER_DAYS: &str = "After days";
-pub const AFTER_MESSAGES: &str = "After messages";
+pub const AUTO_NOTE_AFTER: Msg = msg(" posted that many messages \u{2014} both, not either, because time on its own is something a patient stranger also has.");
+pub const AFTER_DAYS: Msg = msg("After days");
+pub const AFTER_MESSAGES: Msg = msg("After messages");
 pub const COUNT_PLACEHOLDER: &str = "\u{2014}";
-pub const AUTO_PROMOTES: &str = "It only ever promotes. Nobody is moved down for going quiet, and anyone already holding a higher role is left where they are. Checked when somebody joins and after they post, so a role earned while they were away arrives the next time they turn up.";
-pub const CREATE: &str = "Create role";
-pub const SAVES_AS_YOU_GO: &str = "Everything after this saves as you edit it.";
-pub const NAME_FIRST: &str = "Give it a name first.";
-pub const JOINS_TITLE: &str = "When somebody joins";
-pub const JOINS_NOTE: &str = "Split by how they proved who they are. An account is a durable identity a certificate authority vouched for; a guest is a key generated in the browser, which anybody can throw away and mint again. Only new members are affected \u{2014} changing this never re-sorts the people already here.";
-pub const WITH_ACCOUNT: &str = "With an account";
-pub const AS_GUEST: &str = "As a guest";
-pub const NO_GUESTS: &str = "No guests are allowed on this server, so this is never used.";
-pub const TIER_NOTE: &str = "Guests only reach this server at all if it accepts self-signed identities \u{2014} GRYT_IDENTITY_TIERS on the server. Where it does not, the guest default is never used.";
+pub const AUTO_PROMOTES: Msg = msg("It only ever promotes. Nobody is moved down for going quiet, and anyone already holding a higher role is left where they are. Checked when somebody joins and after they post, so a role earned while they were away arrives the next time they turn up.");
+pub const CREATE: Msg = msg("Create role");
+pub const SAVES_AS_YOU_GO: Msg = msg("Everything after this saves as you edit it.");
+pub const NAME_FIRST: Msg = msg("Give it a name first.");
+pub const JOINS_TITLE: Msg = msg("When somebody joins");
+pub const JOINS_NOTE: Msg = msg("Split by how they proved who they are. An account is a durable identity a certificate authority vouched for; a guest is a key generated in the browser, which anybody can throw away and mint again. Only new members are affected \u{2014} changing this never re-sorts the people already here.");
+pub const WITH_ACCOUNT: Msg = msg("With an account");
+pub const AS_GUEST: Msg = msg("As a guest");
+pub const NO_GUESTS: Msg = msg("No guests are allowed on this server, so this is never used.");
+pub const TIER_NOTE: Msg = msg("Guests only reach this server at all if it accepts self-signed identities \u{2014} GRYT_IDENTITY_TIERS on the server. Where it does not, the guest default is never used.");
 
 #[cfg(test)]
 mod tests {
@@ -122,8 +125,8 @@ mod tests {
 
     #[test]
     fn the_invite_note_ends_by_role_kind() {
-        assert!(invite_note(false).ends_with(INVITE_NEVER));
-        assert!(invite_note(true).ends_with(INVITE_BUILT_IN));
+        assert!(invite_note(false).ends_with(tr(INVITE_NEVER)));
+        assert!(invite_note(true).ends_with(tr(INVITE_BUILT_IN)));
     }
 
     #[test]
@@ -138,9 +141,9 @@ mod tests {
 
     #[test]
     fn creating_needs_a_name_that_makes_an_id() {
-        assert_eq!(create_hint(""), NAME_FIRST);
-        assert_eq!(create_hint("!!!"), NAME_FIRST);
-        assert_eq!(create_hint("Trial Mod"), SAVES_AS_YOU_GO);
+        assert_eq!(create_hint(""), tr(NAME_FIRST));
+        assert_eq!(create_hint("!!!"), tr(NAME_FIRST));
+        assert_eq!(create_hint("Trial Mod"), tr(SAVES_AS_YOU_GO));
         assert!(!can_create("!!!", false));
         assert!(!can_create("Trial Mod", true));
         assert!(can_create("Trial Mod", false));

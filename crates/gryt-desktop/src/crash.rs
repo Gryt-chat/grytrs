@@ -1,3 +1,4 @@
+use gryt_core::lang::tr;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
 
@@ -12,7 +13,7 @@ fn log_path() -> Option<std::path::PathBuf> {
 fn message_of(info: &std::panic::PanicHookInfo) -> String {
     let text = info.payload().downcast_ref::<&str>().map(|s| s.to_string()).or_else(|| info.payload().downcast_ref::<String>().cloned()).unwrap_or_default();
     let text: String = text.chars().take(300).collect();
-    if text.trim().is_empty() { "An unexpected error occurred.".into() } else { text }
+    if text.trim().is_empty() { tr("An unexpected error occurred.").into() } else { text }
 }
 
 pub fn crashed(message: String) {
@@ -32,11 +33,13 @@ pub fn watch(died: bool) {
         let now = crate::now_ms();
         let tail: Vec<_> = read(&log).into_iter().map(|l| (now, l)).collect();
         *DIED_WITH.lock().expect("crash") = Some([read(&native), gryt_core::bug_report::recent_log(&tail, now)].concat());
-        crashed("The app closed without quitting.".into());
+        crashed(tr("The app closed without quitting.").into());
     }
     if let Ok(out) = std::fs::File::create(native) {
         crate::native_crash::install(out, &note);
     }
+    // One run back too, so a bad call is still there after the restart that follows it.
+    let _ = std::fs::rename(&log, log.with_file_name("previous-run.log"));
     crate::log_capture::keep(&log);
 }
 
@@ -107,7 +110,7 @@ pub fn restart_from_tray() {
     let Ok(exe) = std::env::current_exe() else { return };
     let mut args = launch_args();
     args.push("--crashed".into());
-    args.push(gryt_core::bug_report::TRAY_RESTART_NOTE.into());
+    args.push(gryt_core::bug_report::TRAY_RESTART_NOTE.english().into());
     if std::process::Command::new(exe).args(args).env(RESTARTED, "1").spawn().is_ok() {
         leave(0);
     }
@@ -139,7 +142,7 @@ pub fn leave(code: i32) -> ! {
 pub fn ask(c: &crate::Client, window: &mut gpui::Window, cx: &mut gpui::Context<crate::Client>) {
     let Some(message) = MESSAGE.lock().expect("crash").take() else { return };
     eprintln!("crash    reopened after: {message}");
-    let restarted = message == gryt_core::bug_report::TRAY_RESTART_NOTE;
+    let restarted = message == gryt_core::bug_report::TRAY_RESTART_NOTE.english();
     let died_with = DIED_WITH.lock().expect("crash").take();
     let logs = died_with.unwrap_or_else(|| log_path()
         .and_then(|path| std::fs::read_to_string(path).ok())

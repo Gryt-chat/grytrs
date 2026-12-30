@@ -182,16 +182,16 @@ struct VoiceBar: View {
         HStack(spacing: 0) {
             Button(action: drop) { IconView(.trashSimpleFill, size: 20, color: Theme.accent).frame(width: 34, height: 34).background(Theme.onAccent, in: Circle()) }
                 .padding(.leading, 5)
-                .accessibilityLabel("Throw away")
+                .accessibilityLabel(tr("Throw away"))
             VoiceWave(levels: recorder.levels, ink: Theme.onAccent, tail: true).frame(height: 34).padding(.leading, 9).padding(.trailing, 8)
             Text(voiceTime(recorder.seconds)).font(Theme.font(14, 600)).monospacedDigit().foregroundStyle(Theme.onAccent)
-                .accessibilityLabel(recorder.recording ? "Recording, \(voiceTime(recorder.seconds))" : "Recorded, \(voiceTime(recorder.seconds))")
+                .accessibilityLabel(recorder.recording ? trf("Recording, {time}", ["time": voiceTime(recorder.seconds)]) : trf("Recorded, {time}", ["time": voiceTime(recorder.seconds)]))
             Button(action: send) {
                 Group { if sending { ProgressView().tint(Theme.accent) } else { IconView(.paperPlaneTiltFill, size: 19, color: Theme.accent) } }
                     .frame(width: 50, height: 34).background(Theme.onAccent, in: Capsule())
             }
             .padding(.leading, 9).padding(.trailing, 5)
-            .accessibilityLabel(sending ? "Sending" : "Send voice message")
+            .accessibilityLabel(sending ? tr("Sending") : tr("Send voice message"))
         }
         .buttonStyle(PressScale())
         .frame(height: 43)
@@ -210,11 +210,11 @@ struct VoiceNoteView: View {
         let player = shell.voicePlayer
         let (on, at) = (player.current == file.id, player.times[file.id] ?? 0)
         HStack(spacing: 10) {
-            Button { if !player.toggle(file) { shell.show(file.url == nil ? "Still getting it" : "That voice message couldn’t be played") } } label: {
+            Button { if !player.toggle(file) { shell.show(file.url == nil ? tr("Still getting it") : tr("That voice message couldn’t be played")) } } label: {
                 IconView(on ? .pauseFill : .playFill, size: 17, color: ink).frame(width: 36, height: 36).background(ink.opacity(0.14), in: Circle())
             }
             .buttonStyle(TapOnly())
-            .accessibilityLabel(on ? "Pause" : "Play voice message, \(voiceTime(Double(note.seconds)))")
+            .accessibilityLabel(on ? tr("Pause") : trf("Play voice message, {time}", ["time": voiceTime(Double(note.seconds))]))
             let bars = Self.fitted(note.wave, 24)
             VoiceWave(levels: bars, ink: ink, step: 5, played: at / Double(note.seconds))
                 .frame(width: 118, height: 26).contentShape(Rectangle())
@@ -223,7 +223,7 @@ struct VoiceNoteView: View {
                 Button { player.faster() } label: {
                     Text(player.rate == 1.5 ? "1.5x" : "\(Int(player.rate))x").font(Theme.font(13, 700)).foregroundStyle(ink).frame(width: 38, height: 26).background(ink.opacity(0.14), in: Capsule())
                 }
-                .buttonStyle(TapOnly()).accessibilityLabel("Speed")
+                .buttonStyle(TapOnly()).accessibilityLabel(tr("Speed"))
             } else {
                 Text(voiceTime(at > 0 ? at : Double(note.seconds))).font(Theme.font(13)).monospacedDigit().foregroundStyle(ink).frame(width: 38, alignment: .trailing)
             }

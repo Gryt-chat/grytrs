@@ -1,3 +1,5 @@
+use crate::lang::{Msg, msg, tr};
+use crate::trf;
 use std::collections::BTreeSet;
 
 pub const ANSWER_MS: i64 = 10_000;
@@ -149,13 +151,13 @@ pub fn no_one_text(
     query: &str,
 ) -> String {
     if !can_message_somewhere {
-        return "None of your servers let you start a conversation.".into();
+        return tr("None of your servers let you start a conversation.").into();
     }
     if group_blocked {
-        return "None of your servers let you start a group.".into();
+        return tr("None of your servers let you start a group.").into();
     }
     if nobody {
-        "There\u{2019}s nobody else on your servers yet.".into()
+        tr("There\u{2019}s nobody else on your servers yet.").into()
     } else {
         format!("Nobody matches \u{201c}{}\u{201d}.", query.trim())
     }
@@ -173,7 +175,7 @@ pub fn status_line(
         && let Some(group_host) = group_host
         && candidate_host != group_host
     {
-        return format!("{server_name} \u{b7} not on {group_host_name}");
+        return trf!("{server_name} \u{b7} not on {group_host_name}", server_name, group_host_name);
     }
     match status {
         Some(s @ ("afk" | "offline")) => format!("{server_name} \u{b7} {}", quiet_label(s)),
@@ -184,15 +186,15 @@ pub fn status_line(
 fn quiet_label(status: &str) -> &'static str {
     match status {
         "afk" => "AFK",
-        _ => "Offline",
+        _ => tr("Offline"),
     }
 }
 
 pub fn group_hint(picked: usize) -> &'static str {
     if picked == 1 {
-        "Pick one more. With only two of you, it\u{2019}s a direct message."
+        tr("Pick one more. With only two of you, it\u{2019}s a direct message.")
     } else {
-        "Everybody in a group has to be on the same server, so people from other servers can\u{2019}t be added to this one."
+        tr("Everybody in a group has to be on the same server, so people from other servers can\u{2019}t be added to this one.")
     }
 }
 
@@ -201,28 +203,28 @@ pub fn can_create_group(picked: usize, waiting: bool) -> bool {
 }
 
 pub fn no_answer(server_name: &str) -> String {
-    format!("{server_name} didn\u{2019}t answer. Try again in a moment.")
+    trf!("{server_name} didn\u{2019}t answer. Try again in a moment.", server_name)
 }
 
 pub fn not_signed_in(server_name: &str) -> String {
-    format!("You\u{2019}re not signed in to {server_name}.")
+    trf!("You\u{2019}re not signed in to {server_name}.", server_name)
 }
 
 pub fn title(mode: Mode) -> &'static str {
     match mode {
-        Mode::Group => "New group",
-        Mode::Message => "New message",
+        Mode::Group => tr("New group"),
+        Mode::Message => tr("New message"),
     }
 }
 
-pub const SEARCH_PLACEHOLDER: &str = "Search people";
-pub const CREATE_LABEL: &str = "Create group";
-pub const CREATING_LABEL: &str = "Creating\u{2026}";
-pub const NAME_AND_PICTURE: &str = "Name and picture";
-pub const OPTIONAL: &str = "Optional";
-pub const NAME_STEP_NOTE: &str =
-    "Both are optional, and you can change them later in Group settings.";
-pub const DONE_LABEL: &str = "Done";
+pub const SEARCH_PLACEHOLDER: Msg = msg("Search people");
+pub const CREATE_LABEL: Msg = msg("Create group");
+pub const CREATING_LABEL: Msg = msg("Creating\u{2026}");
+pub const NAME_AND_PICTURE: Msg = msg("Name and picture");
+pub const OPTIONAL: Msg = msg("Optional");
+pub const NAME_STEP_NOTE: Msg =
+    msg("Both are optional, and you can change them later in Group settings.");
+pub const DONE_LABEL: Msg = msg("Done");
 
 pub fn toggle(picked: &[String], host: &str, server_user_id: &str) -> (Vec<String>, Option<String>) {
     let next: Vec<String> = if picked.iter().any(|id| id == server_user_id) {

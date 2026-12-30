@@ -52,7 +52,7 @@ fn usage(state: &State, db: &Connection) -> rusqlite::Result<Value> {
     let mut people: Vec<String> = Vec::new();
     for (id, c) in state.clients.lock().unwrap().iter() {
         let who = c.server_user_id.clone().unwrap_or_else(|| id.clone());
-        if c.voice.has_joined_channel && !people.contains(&who) {
+        if c.voice.has_joined_channel && !c.browser && !people.contains(&who) {
             people.push(who);
         }
     }

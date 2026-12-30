@@ -1,3 +1,4 @@
+use gryt_core::lang::tr;
 use std::collections::HashMap;
 use std::sync::{Arc, LazyLock, Mutex};
 
@@ -31,9 +32,9 @@ pub fn twitch(files: &Files, url: &str, data: Option<&Preview>) -> Option<Value>
     let (meta, watching) = if s.live { (s.meta(false), s.watching()) } else { (s.offline.clone(), None) };
     Some(json!({
         "state": state,
-        "tag": match state { "missing" => Some("Not found"), "offline" => Some("Offline"), _ => None },
+        "tag": match state { "missing" => Some(tr("Not found")), "offline" => Some(tr("Offline")), _ => None },
         "title": s.title,
-        "text": if s.missing { Some(embeds::TWITCH_MISSING.to_string()) } else { s.bio.clone() },
+        "text": if s.missing { Some(tr(embeds::TWITCH_MISSING).to_string()) } else { s.bio.clone() },
         "meta": meta,
         "meta_playing": s.meta(true),
         "watching": watching,
@@ -49,7 +50,7 @@ fn invite_json(host: &str, code: &str, held: Option<(&Lookup, &Sent)>, member: b
     let now = crate::now_ms();
     let view = |mine| {
         let c = id::card(host, held, member, mine, now);
-        json!({ "line": c.line, "main": c.main, "go": member, "open": c.main == Some(id::OPEN_INVITE) })
+        json!({ "line": c.line, "main": c.main, "go": member, "open": c.main == Some(tr(id::OPEN_INVITE)) })
     };
     let c = id::card(host, held, member, false, now);
     let info = held.and_then(|(l, _)| if let Lookup::Info(i) = l { Some(i) } else { None });
@@ -73,7 +74,7 @@ fn invite_json(host: &str, code: &str, held: Option<(&Lookup, &Sent)>, member: b
 }
 
 fn look_up(host: &str, code: &str, store: Option<&dyn Storage>) -> (Lookup, Sent) {
-    let Ok(rt) = tokio::runtime::Builder::new_current_thread().enable_all().build() else { return (Lookup::Error(id::NOTHING_ANSWERED.into()), Sent::Unknown) };
+    let Ok(rt) = tokio::runtime::Builder::new_current_thread().enable_all().build() else { return (Lookup::Error(tr(id::NOTHING_ANSWERED).into()), Sent::Unknown) };
     let kept = || store.and_then(|s| s.get(scheme::KEY).ok().flatten()).and_then(|b| String::from_utf8(b).ok());
     let remembered = scheme::remembered(kept().as_deref(), host);
     let (lookup, served) = rt.block_on(id::fetch_info_from(host, remembered));
@@ -163,17 +164,17 @@ fn drawing(theme: &GrytTheme, appearance: Appearance) -> Value {
 }
 
 fn theme(store: Option<&dyn Storage>, url: &str, command: &Value) -> Value {
-    let Some(theme) = lib::theme_in(url) else { return wrap("theme", "theme", json!({ "name": lib::NO_THEME_TITLE, "mine": lib::NO_THEME, "theirs": lib::NO_THEME, "anyone": lib::NO_THEME })) };
+    let Some(theme) = lib::theme_in(url) else { return wrap("theme", "theme", json!({ "name": tr(lib::NO_THEME_TITLE), "mine": tr(lib::NO_THEME), "theirs": tr(lib::NO_THEME), "anyone": tr(lib::NO_THEME) })) };
     let saved = lib::saved_id(&crate::theme::saved(store), &theme);
     let using = saved.is_some() && saved.as_deref() == command["theme"].as_str();
-    let state = if using { lib::IN_USE } else if saved.is_some() { lib::SAVED } else { "" };
+    let state = if using { tr(lib::IN_USE) } else if saved.is_some() { tr(lib::SAVED) } else { "" };
     wrap("theme", "theme", json!({
         "name": lib::name_of(&theme),
         // {who} is filled in by the app, which knows who posted this link.
         "mine": lib::shared_line(None, true, state),
         "theirs": lib::shared_line(Some("{who}"), false, state),
         "anyone": lib::shared_line(None, false, state),
-        "main": if using { lib::APPLIED } else if saved.is_some() { lib::APPLY } else { lib::SAVE },
+        "main": if using { tr(lib::APPLIED) } else if saved.is_some() { tr(lib::APPLY) } else { tr(lib::SAVE) },
         "using": using,
         "saved": saved,
         "dark": drawing(&theme, Appearance::Dark),
@@ -204,12 +205,12 @@ mod tests {
         let store = crate::test_store::Memory::default();
         let s: Option<&dyn Storage> = Some(&store);
         let fresh = theme(s, THEME, &json!({}))["theme"].clone();
-        assert_eq!((fresh["name"].as_str(), fresh["main"].as_str(), fresh["theirs"].as_str()), (Some("Dusk"), Some(lib::SAVE), Some("{who} shared a theme")));
+        assert_eq!((fresh["name"].as_str(), fresh["main"].as_str(), fresh["theirs"].as_str()), (Some("Dusk"), Some(tr(lib::SAVE)), Some("{who} shared a theme")));
         let id = crate::theme::save(s, &json!({ "input": THEME, "name": "Mine" }))["id"].clone();
         let kept = theme(s, THEME, &json!({}))["theme"].clone();
-        assert_eq!((kept["main"].as_str(), kept["mine"].as_str(), &kept["saved"]), (Some(lib::APPLY), Some("Your theme \u{b7} Saved"), &id));
+        assert_eq!((kept["main"].as_str(), kept["mine"].as_str(), &kept["saved"]), (Some(tr(lib::APPLY)), Some("Your theme \u{b7} Saved"), &id));
         assert_eq!(theme(s, THEME, &json!({ "theme": id }))["theme"]["using"], true);
-        assert_eq!(theme(s, lib::GENERATOR, &json!({}))["theme"]["name"], lib::NO_THEME_TITLE);
+        assert_eq!(theme(s, tr(lib::GENERATOR), &json!({}))["theme"]["name"], tr(lib::NO_THEME_TITLE));
     }
 
     #[test]
@@ -228,7 +229,7 @@ mod tests {
     #[test]
     fn a_strangers_server_is_not_asked_until_the_invite_is_tapped() {
         let card = own("https://gryt.chat/invite?host=finches.example&code=abc", None, &Events::default(), &json!({ "hosts": ["other.example"] })).unwrap();
-        assert_eq!((card["kind"].as_str(), card["invite"]["theirs"]["line"].as_str(), card["invite"]["theirs"]["open"].as_bool()), (Some("invite"), Some(id::NEVER_SEEN), Some(true)));
+        assert_eq!((card["kind"].as_str(), card["invite"]["theirs"]["line"].as_str(), card["invite"]["theirs"]["open"].as_bool()), (Some("invite"), Some(tr(id::NEVER_SEEN)), Some(true)));
         assert!(card["invite"]["icon"].is_null());
         assert!(INVITES.lock().unwrap().is_empty());
         assert!(own("https://example.com/x", None, &Events::default(), &json!({})).is_none());
@@ -241,6 +242,6 @@ mod tests {
         assert!(twitch(&files, "https://clips.twitch.tv/Abc", None).is_none());
         let p = Preview { twitch: Some(serde_json::from_value(json!({ "name": "Finch", "missing": true })).unwrap()), ..Default::default() };
         let gone = twitch(&files, "https://www.twitch.tv/finch", Some(&p)).unwrap();
-        assert_eq!((gone["tag"].as_str(), gone["text"].as_str()), (Some("Not found"), Some(embeds::TWITCH_MISSING)));
+        assert_eq!((gone["tag"].as_str(), gone["text"].as_str()), (Some("Not found"), Some(tr(embeds::TWITCH_MISSING))));
     }
 }

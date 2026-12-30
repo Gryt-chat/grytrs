@@ -1,3 +1,4 @@
+use gryt_core::lang::tr;
 use gpui::{div, prelude::*, px, AnyElement, Context, MouseButton};
 use crate::ui::Release;
 use gryt_core::protocol::Message;
@@ -416,8 +417,10 @@ pub fn row(
     let attachments = m.attachment_count();
     let bar = super::hover_bar(ix, &id, held, p.toolbar, if sent { super::BarAt::Right } else { super::BarAt::Left });
 
+    let hover_id = super::row_key(&id);
     let column = div()
         .id(("msg-box", ix))
+        .on_hover(move |on: &bool, _, _| crate::chat_motion::set_hovered(&hover_id, 1, *on))
         .relative()
         .opacity(dim)
         .child(crate::probe::probe(format!("msg-box:{}", super::row_key(&id))))
@@ -441,12 +444,12 @@ pub fn row(
         .children(edited.then(|| {
             caption(("edited", ix))
                 .when_some(m.edited_at_ms(), |d, ms| d.tooltip(crate::ui::tip(format!("Edited {}", crate::locale_stamp(ms)))))
-                .child("Edited")
+                .child(tr("Edited"))
         }))
-        .children(m.pinned_at.is_some().then(|| caption(("pinned", ix)).child(icons::icon(icons::PUSH_PIN_FILL, CAPTION, t::NEUTRAL_9)).child("Pinned")))
+        .children(m.pinned_at.is_some().then(|| caption(("pinned", ix)).child(icons::icon(icons::PUSH_PIN_FILL, CAPTION, t::NEUTRAL_9)).child(tr("Pinned"))))
         .children(replies(m, view, cx))
         .children(m.failed.then(|| super::failed_line(m)))
-        .children(m.waiting.then(|| caption(("waiting", ix)).child(gryt_core::chat_view::WAITING_LINE)))
+        .children(m.waiting.then(|| caption(("waiting", ix)).child(tr(gryt_core::chat_view::WAITING_LINE))))
         .children(reactions.map(|r| div().absolute().top(px(14.0)).left_0().right_0().h(px(0.0)).child(r)))
         .when(marked, |d| d.child(div().absolute().top(px(-4.0)).left(px(-4.0)).right(px(-4.0)).bottom(px(-4.0)).rounded(px(19.0)).border_2().border_color(rgb(t::ACCENT_9))));
 
@@ -488,12 +491,10 @@ pub fn row(
         .when(!sent, |d| d.child(time()));
 
     let menu_for = id.clone();
-    let hover_id = super::row_key(&id);
     div()
         .id(ix)
         .role(gpui::Role::ListItem)
         .group(group)
-        .on_hover(move |on: &bool, _, _| crate::chat_motion::set_hovered(&hover_id, 1, *on))
         .relative()
         .child(crate::probe::probe(format!("msg-row:{id}")))
         .flex()

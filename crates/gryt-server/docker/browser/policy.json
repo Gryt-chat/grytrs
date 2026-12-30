@@ -1,0 +1,13 @@
+{
+  "URLBlocklist": ["file://*", "chrome://*", "view-source:*", "chromewebstore.google.com", "chrome.google.com/webstore"],
+  "WebRtcIPHandling": "disable_non_proxied_udp",
+  "DownloadRestrictions": 3,
+  "PasswordManagerEnabled": false,
+  "BrowserSignin": 0,
+  "ExtensionSettings": { "update_url:https://clients2.google.com/service/update2/crx": { "installation_mode": "blocked" } },
+  "PrintingEnabled": false,
+  "DefaultGeolocationSetting": 2,
+  "DefaultNotificationsSetting": 2,
+  "MetricsReportingEnabled": false,
+  "CommandLineFlagSecurityWarningsEnabled": false
+}

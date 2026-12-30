@@ -23,7 +23,7 @@ struct Attachments: View {
                 case "video": Clip(file: file).id(file.full)
                 case "image_deleted", "deleted": DeletedFile(file: file)
                 case "checking": Checking(file: file)
-                case "refused": FileCard(file: file, note: "Couldn't be used")
+                case "refused": FileCard(file: file, note: tr("Couldn't be used"))
                 default: FileCard(file: file)
                 }
             }
@@ -55,7 +55,7 @@ private struct Clip: View {
     var body: some View {
         let known = (file.width ?? 0) > 0 && (file.height ?? 0) > 0
         let size = known ? box(file) : still.map { fit($0.size) } ?? CGSize(width: 300, height: 169)
-        if failed { FileCard(file: file, note: "This phone can’t play it") } else {
+        if failed { FileCard(file: file, note: tr("This phone can’t play it")) } else {
             Group {
                 if let player { Player(player: player) } else {
                     ZStack {
@@ -66,7 +66,7 @@ private struct Clip: View {
                     }
                     .contentShape(Rectangle())
                     .onTapGesture { Task { await play() } }
-                    .accessibilityElement(children: .ignore).accessibilityLabel("Play \(file.name)").accessibilityAddTraits(.isButton)
+                    .accessibilityElement(children: .ignore).accessibilityLabel(trf("Play {name}", ["name": file.name])).accessibilityAddTraits(.isButton)
                 }
             }
             .frame(width: size.width, height: size.height)
@@ -95,7 +95,7 @@ private struct Clip: View {
     }
 
     private func play() async {
-        guard let url = await link() else { return shell.show("Still getting it") }
+        guard let url = await link() else { return shell.show(tr("Still getting it")) }
         let asset = AVURLAsset(url: url)
         guard (try? await asset.load(.isPlayable)) == true else { return failed = true }
         // In a call the call owns the audio session. Otherwise it plays with the silent switch on, as in other apps.
@@ -130,7 +130,7 @@ struct Picture: View {
                 .buttonStyle(TapOnly())
                 .accessibilityLabel(file.name)
         } waiting: { failed in
-            if failed { FileCard(file: file, note: "Could not load") } else { Blur(png: file.blur).frame(width: size.width, height: size.height).clipShape(shape) }
+            if failed { FileCard(file: file, note: tr("Could not load")) } else { Blur(png: file.blur).frame(width: size.width, height: size.height).clipShape(shape) }
         }
     }
 }
@@ -184,13 +184,13 @@ private struct Checking: View {
     var body: some View {
         HStack(spacing: 8) {
             ProgressView().tint(Theme.muted)
-            Text("Checking…").font(Theme.font(13)).foregroundStyle(Theme.muted)
+            Text(tr("Checking…")).font(Theme.font(13)).foregroundStyle(Theme.muted)
         }
         .padding(8)
         .frame(minHeight: 56)
         .background(Theme.surfaceRaised, in: RoundedRectangle(cornerRadius: Theme.radiusMd))
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("\(file.name), still being checked")
+        .accessibilityLabel(trf("{name}, still being checked", ["name": file.name]))
     }
 }
 
@@ -223,13 +223,13 @@ private struct DeletedFile: View {
             if file.state == "image_deleted" {
                 VStack(spacing: 4) {
                     IconView(.imageFill, size: 20, color: Theme.muted)
-                    Text(verbatim: "Image deleted").font(Theme.font(12)).foregroundStyle(Theme.muted)
+                    Text(tr("Image deleted")).font(Theme.font(12)).foregroundStyle(Theme.muted)
                 }
                 .frame(width: 240, height: 140)
             } else {
                 HStack(spacing: 8) {
                     IconView(.fileFill, size: 18, color: Theme.muted)
-                    (Text(verbatim: file.name).strikethrough() + Text(verbatim: " · Deleted")).font(Theme.font(13)).foregroundStyle(Theme.muted).lineLimit(1)
+                    (Text(verbatim: file.name).strikethrough() + Text(verbatim: " · \(tr("Deleted"))")).font(Theme.font(13)).foregroundStyle(Theme.muted).lineLimit(1)
                 }
                 .padding(8)
             }
@@ -274,19 +274,19 @@ private struct Lightbox: View {
             .scrollDisabled(zoomed)
             .ignoresSafeArea()
             HStack {
-                chrome(.xBold, "Close") { dismiss() }
+                chrome(.xBold, tr("Close")) { dismiss() }
                 Spacer()
                 if files.count > 1 {
-                    Text(verbatim: "\(page + 1) of \(files.count)").font(Theme.font(12)).foregroundStyle(.white.opacity(0.6))
+                    Text(trf("{number} of {total}", ["number": page + 1, "total": files.count])).font(Theme.font(12)).foregroundStyle(.white.opacity(0.6))
                 }
                 Spacer()
                 Menu {
-                    Button("Copy image") { shell.copyPicture(files[page]) }
-                    Button("Save image") { shell.savePictures([files[page]]) }
-                    Button("Share") { Task { shared = await downloaded(files[page]) } }
-                    if let report { Button("Report", role: .destructive) { dismiss(); report() } }
+                    Button(tr("Copy image")) { shell.copyPicture(files[page]) }
+                    Button(tr("Save image")) { shell.savePictures([files[page]]) }
+                    Button(tr("Share")) { Task { shared = await downloaded(files[page]) } }
+                    if let report { Button(tr("Report"), role: .destructive) { dismiss(); report() } }
                 } label: { round(.dotsThreeVerticalBold) }
-                .accessibilityLabel("More for this picture")
+                .accessibilityLabel(tr("More for this picture"))
             }
             .padding(16)
             .opacity(fallen > 0 ? 0 : 1)
@@ -314,26 +314,26 @@ private struct Lightbox: View {
 extension Shell {
     func copyPicture(_ file: MessageFile) {
         Task {
-            guard let url = await downloaded(file), url.isFileURL, let data = try? Data(contentsOf: url), let image = UIImage(data: data) else { return show("Couldn’t copy the image") }
+            guard let url = await downloaded(file), url.isFileURL, let data = try? Data(contentsOf: url), let image = UIImage(data: data) else { return show(tr("Couldn’t copy the image")) }
             // Other apps read these as they are, and a GIF keeps moving. The rest go over as pixels.
             let known: [UTType] = [.gif, .png, .jpeg]
             if let type = CGImageSourceCreateWithData(data as CFData, nil).flatMap(CGImageSourceGetType).flatMap({ UTType($0 as String) }), known.contains(type) {
                 UIPasteboard.general.setData(data, forPasteboardType: type.identifier)
             } else { UIPasteboard.general.image = image }
-            show("Image copied")
+            show(tr("Image copied"))
         }
     }
 
     func savePictures(_ files: [MessageFile]) {
         Task {
-            guard await PHPhotoLibrary.requestAuthorization(for: .addOnly) == .authorized else { return show("Gryt can’t save to your photos", "Turn it on for Gryt in Settings.") }
+            guard await PHPhotoLibrary.requestAuthorization(for: .addOnly) == .authorized else { return show(tr("Gryt can’t save to your photos"), tr("Turn it on for Gryt in Settings.")) }
             var saved = 0
             for file in files {
                 guard let url = await downloaded(file), url.isFileURL else { continue }
                 let done: Void? = try? await PHPhotoLibrary.shared().performChanges { PHAssetCreationRequest.forAsset().addResource(with: .photo, fileURL: url, options: nil) }
                 if done != nil { saved += 1 }
             }
-            show(saved == 0 ? "Couldn’t save the image" : saved < files.count ? "Saved \(saved) of \(files.count) images" : saved == 1 ? "Image saved" : "\(saved) images saved")
+            show(saved == 0 ? tr("Couldn’t save the image") : saved < files.count ? trf("Saved {count} of {total} images", ["count": saved, "total": files.count]) : saved == 1 ? tr("Image saved") : trn(saved, "{count} image saved", "{count} images saved"))
         }
     }
 }
@@ -380,7 +380,7 @@ private struct Zoomable: View {
                         }
                     }
             } waiting: { failed in
-                if failed { Text("Could not load").font(Theme.font(15)).foregroundStyle(.white) } else { ProgressView().tint(.white) }
+                if failed { Text(tr("Could not load")).font(Theme.font(15)).foregroundStyle(.white) } else { ProgressView().tint(.white) }
             }
             .scaleEffect(zoom)
             .offset(bounded(pan, zoom, page.size))

@@ -1,3 +1,4 @@
+import Gryt
 import SwiftUI
 
 @Observable final class MicCheck {
@@ -36,7 +37,7 @@ struct MicTestScreen: View {
         let check = shell.micCheck
         let verdict = check.verdict
         VStack(spacing: 0) {
-            YouHeader(title: "Microphone test")
+            YouHeader(title: tr("Microphone test"))
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
                     HStack(alignment: .bottom, spacing: 3) {
@@ -52,17 +53,17 @@ struct MicTestScreen: View {
                     .background(Theme.surfaceRaised, in: RoundedRectangle(cornerRadius: Theme.radiusLg))
                     .overlay(RoundedRectangle(cornerRadius: Theme.radiusLg).strokeBorder(Theme.border))
                     .accessibilityElement()
-                    .accessibilityLabel("Microphone level")
+                    .accessibilityLabel(tr("Microphone level"))
                     HStack(spacing: 8) {
                         Circle().fill(tone(verdict)).frame(width: 10, height: 10)
                         Text(message(verdict)).font(Theme.font(15)).foregroundStyle(Theme.text).lineSpacing(3)
                     }
-                    GrytButton(title: running ? "Stop" : "Start again", tone: .neutral, wide: true) {
+                    GrytButton(title: running ? tr("Stop") : tr("Start again"), tone: .neutral, wide: true) {
                         running.toggle()
                         shell.micTest(running)
                     }
                     VStack(alignment: .leading, spacing: 8) {
-                        Text("WHAT THIS IS").font(Theme.font(13, 600)).foregroundStyle(Theme.muted)
+                        Text(tr("WHAT THIS IS")).font(Theme.font(13, 600)).foregroundStyle(Theme.muted)
                         ForEach(about, id: \.self) { line in
                             Text(line).font(Theme.font(13)).foregroundStyle(Theme.muted).lineSpacing(4).fixedSize(horizontal: false, vertical: true)
                         }
@@ -79,9 +80,9 @@ struct MicTestScreen: View {
     }
 
     private let about = [
-        "The bars show how loud the microphone is over the last couple of seconds. It’s a level, not an equaliser.",
-        "Nothing is recorded, and nothing leaves the phone.",
-        "If this says the microphone works and calls are still silent, the problem is in Gryt rather than in the phone or the permission. Put that in the bug report.",
+        tr("The bars show how loud the microphone is over the last couple of seconds. It’s a level, not an equaliser."),
+        tr("Nothing is recorded, and nothing leaves the phone."),
+        tr("If this says the microphone works and calls are still silent, the problem is in Gryt rather than in the phone or the permission. Put that in the bug report."),
     ]
 
     private func tone(_ verdict: MicCheck.Verdict) -> Color {
@@ -95,11 +96,11 @@ struct MicTestScreen: View {
 
     private func message(_ verdict: MicCheck.Verdict) -> String {
         switch verdict {
-        case .working: "The microphone works."
-        case .blocked: "Gryt needs the microphone for voice."
-        case .silent: "The microphone is open and completely silent. Not even room noise."
-        case .starting: "Say something."
-        case .stopped: "Stopped."
+        case .working: tr("The microphone works.")
+        case .blocked: tr("Gryt needs the microphone for voice.")
+        case .silent: tr("The microphone is open and completely silent. Not even room noise.")
+        case .starting: tr("Say something.")
+        case .stopped: tr("Stopped.")
         }
     }
 }
