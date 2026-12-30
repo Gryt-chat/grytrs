@@ -4,8 +4,6 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -117,7 +115,7 @@ fun SettingsFormScreen(shell: Shell, connection: ServerConnection, value: String
         }
     }
     if (sheet) BottomSheet(back) {
-        Column(Modifier.verticalScroll(rememberScrollState()).padding(SheetPadding), verticalArrangement = Arrangement.spacedBy(space(4))) {
+        Column(Modifier.padding(SheetPadding), verticalArrangement = Arrangement.spacedBy(space(4))) {
             Txt(form?.getString("label").orEmpty(), colors.text, 21.sp, Modifier.semantics { heading() }, weight = FontWeight.W700)
             preview?.let { SettingsPreview(shell, connection, it) }
             body()
