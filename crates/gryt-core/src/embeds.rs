@@ -1,3 +1,4 @@
+use crate::trn;
 use crate::lang::{Msg, msg, tr};
 use crate::trf;
 use crate::links::hostname_of;
@@ -152,8 +153,8 @@ pub fn twitch_uptime(started_at: &str, now_ms: i64) -> Option<String> {
     let mins = (now_ms - crate::protocol::iso_to_ms(started_at)?) / 60_000;
     match mins {
         ..0 => None,
-        0..60 => Some(format!("live for {} min", mins.max(1))),
-        _ => Some(format!("live for {} h", mins / 60)),
+        0..60 => Some(trf!("live for {minutes} min", minutes = mins.max(1))),
+        _ => Some(trf!("live for {hours} h", hours = mins / 60)),
     }
 }
 
@@ -168,9 +169,9 @@ pub fn twitch_last_streamed(game: Option<&str>, at: Option<&str>, now_ms: i64) -
         Some(at.show(if this_year { crate::lang::tr("{day} {mon}") } else { crate::lang::tr("{day} {mon} {year}") }))
     });
     match (game.filter(|g| !g.is_empty()), date) {
-        (Some(g), Some(d)) => Some(trf!("last streamed {g}, {d}", g, d)),
-        (Some(g), None) => Some(trf!("last streamed {g}", g)),
-        (None, Some(d)) => Some(trf!("last streamed {d}", d)),
+        (Some(g), Some(d)) => Some(trf!("last streamed {game}, {date}", game = g, date = d)),
+        (Some(g), None) => Some(trf!("last streamed {game}", game = g)),
+        (None, Some(d)) => Some(trf!("last streamed {date}", date = d)),
         (None, None) => None,
     }
 }
@@ -201,7 +202,7 @@ pub struct TwitchCard {
 
 impl TwitchCard {
     pub fn watching(&self) -> Option<String> {
-        self.viewers.as_ref().map(|v| format!("{v} watching"))
+        self.viewers.as_ref().map(|v| trf!("{viewers} watching", viewers = v))
     }
 
     pub fn meta(&self, playing: bool) -> Option<String> {
@@ -219,7 +220,7 @@ fn capitalised(s: String) -> Option<String> {
 pub fn twitch_card(login: &str, data: Option<&crate::links::Preview>, direct: bool, now_ms: i64, served: impl Fn(&str) -> Option<String>) -> TwitchCard {
     let own = |id: Option<&String>| id.and_then(|id| served(id));
     if let Some(info) = data.and_then(|d| d.twitch.as_ref()) {
-        let followers = info.followers.map(|f| format!("{} {}", compact_count(f), if f == 1 { "follower" } else { "followers" }));
+        let followers = info.followers.map(|f| trn!(f, "{count} follower", "{count} followers", count = compact_count(f)));
         let last = twitch_last_streamed(info.last_game.as_deref(), info.last_streamed_at.as_deref(), now_ms);
         return TwitchCard {
             name: Some(info.name.clone()).filter(|n| !n.is_empty()).unwrap_or_else(|| login.to_string()),

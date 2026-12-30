@@ -324,7 +324,7 @@ fn upload(c: &Client, conversation_id: String, path: std::path::PathBuf) {
     };
     std::thread::spawn(move || {
         let sent = (|| -> Result<String, String> {
-            let bytes = std::fs::read(&path).map_err(|_| "That file couldn't be read.".to_string())?;
+            let bytes = std::fs::read(&path).map_err(|_| tr("That file couldn't be read.").to_string())?;
             let mime = crate::avatar_change::mime_of(&bytes).ok_or(tr("That isn't a picture the server takes."))?;
             let boundary = gryt_core::http::boundary();
             let form = gryt_core::http::multipart(&[], "file", "group.png", mime, &bytes, &boundary);
@@ -340,7 +340,7 @@ fn upload(c: &Client, conversation_id: String, path: std::path::PathBuf) {
             let data: serde_json::Value = serde_json::from_slice(&r.body).unwrap_or_default();
             match data["fileId"].as_str() {
                 Some(id) if (200..300).contains(&r.status) => Ok(id.to_string()),
-                _ => Err(data["message"].as_str().unwrap_or(tr("The server would not take that picture")).to_string()),
+                _ => Err(data["message"].as_str().map_or_else(|| tr("The server would not take that picture").into(), gryt_core::lang::server)),
             }
         })();
         match sent {

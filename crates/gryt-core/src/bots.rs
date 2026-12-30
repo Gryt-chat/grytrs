@@ -1,3 +1,4 @@
+use crate::trn;
 use crate::lang::{Msg, msg, tr};
 use crate::trf;
 use std::collections::BTreeSet;
@@ -109,22 +110,23 @@ pub fn approve_more(granted: &[String], more: &[String], chosen: &BTreeSet<Strin
 }
 
 pub fn asking_for(count: usize) -> String {
-    format!(
-        "It is asking for {count}{}. Untick anything you would rather it did not have \u{2014} you cannot add to this list.",
-        if count == 1 { " permission" } else { " permissions" }
+    trn!(
+        count,
+        "It is asking for {count} permission. Untick anything you would rather it did not have \u{2014} you cannot add to this list.",
+        "It is asking for {count} permissions. Untick anything you would rather it did not have \u{2014} you cannot add to this list."
     )
 }
 
 pub fn settled_state(status: Status, awaiting_claim: bool) -> String {
     let answer = if status == Status::Approved {
-        tr("\u{b7} allowed")
+        tr("allowed")
     } else {
-        tr("\u{b7} turned away")
+        tr("turned away")
     };
     if awaiting_claim {
-        trf!("{answer} \u{b7} waiting to be deployed", answer)
+        format!("\u{b7} {answer} \u{b7} {}", tr("waiting to be deployed"))
     } else {
-        answer.to_string()
+        format!("\u{b7} {answer}")
     }
 }
 
@@ -140,12 +142,12 @@ pub fn short_id(bot_id: Option<&str>) -> Option<String> {
 }
 
 pub fn settled_when(knocked: &str, status: Status, decided: Option<&str>) -> String {
-    let mut out = format!("knocked {knocked}");
-    if let Some(decided) = decided.filter(|d| !d.is_empty()) {
-        let word = if status == Status::Approved { "allowed" } else { "turned away" };
-        out.push_str(&format!(" \u{b7} {word} {decided}"));
+    let asked = trf!("knocked {when}", when = knocked);
+    match decided.filter(|d| !d.is_empty()) {
+        Some(when) if status == Status::Approved => format!("{asked} \u{b7} {}", trf!("allowed {when}", when)),
+        Some(when) => format!("{asked} \u{b7} {}", trf!("turned away {when}", when)),
+        None => asked,
     }
-    out
 }
 
 pub fn granted_line(granted: &[String]) -> String {
@@ -184,20 +186,16 @@ pub const NO_BOTS: Msg = msg("No bots yet.");
 pub const CAN_DO_NOTHING: Msg = msg("Can do nothing");
 pub const DECLINE: Msg = msg("Decline");
 pub const APPROVE: Msg = msg("Approve");
-pub const WANTS_MORE: &str = " wants new permissions";
+pub const WANTS_MORE: Msg = msg("{name} wants new permissions");
 
-pub const TOKEN_READY: Msg = msg(" is ready to be deployed");
-pub const TOKEN_BODY_BEFORE: Msg =
-    msg("This is the only time you will see this token. Put it in the container\u{2019}s environment as ");
+pub const TOKEN_READY: Msg = msg("{name} is ready to be deployed");
 pub const TOKEN_ENV: &str = "GRYT_BOT_TOKEN";
-pub const TOKEN_BODY_AFTER: &str =
-    ". The first bot to use it becomes this registration; after that it stops working.";
 pub const TOKEN_DISMISS: Msg = msg("I have it");
 pub const COPIED: Msg = msg("Copied");
 pub const COPY_FAILED: Msg = msg("Could not copy");
 
 pub fn token_body() -> String {
-    format!("{}{TOKEN_ENV}{TOKEN_BODY_AFTER}", tr(TOKEN_BODY_BEFORE))
+    trf!("This is the only time you will see this token. Put it in the container\u{2019}s environment as {variable}. The first bot to use it becomes this registration; after that it stops working.", variable = TOKEN_ENV)
 }
 
 #[cfg(test)]

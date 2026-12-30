@@ -1,3 +1,4 @@
+use crate::lang::{Msg, msg};
 use serde_json::{json, Value};
 
 pub const CONSENT_KEY: &str = "processScanConsent";
@@ -6,27 +7,27 @@ pub const LIST_KEY: &str = "watchedPrograms";
 pub const INTERVAL_MS: u64 = 10_000;
 pub const MAX_WATCHED: usize = 32;
 
-pub const SECTION_TITLE: &str = "What you\u{2019}re playing";
-pub const TITLE: &str = "Programs you add";
-pub const ASK: &str = "For games that don\u{2019}t report themselves, like CS2. Allow it, then add the game.";
-pub const HOW_IT_WORKS: &str = "How this works";
-pub const HOW_1: &str = "Gryt reads which programs are running on this machine, every ten seconds, and checks them against a list you pick.";
-pub const HOW_2: &str = "That list of running programs never leaves this machine. Other people only ever see the name of something you added yourself. If you add nothing, Gryt doesn\u{2019}t look at all.";
-pub const ALLOW: &str = "Allow";
-pub const ON_TEXT: &str = "List a program and Gryt says its name under yours while it\u{2019}s running, instead of the line above. Nothing else you have open is looked at or sent anywhere.";
-pub const RUNNING: &str = "running";
-pub const REMOVE: &str = "Remove";
-pub const PICK_LABEL: &str = "Something you have open";
-pub const PICK_PLACEHOLDER: &str = "Pick a program";
-pub const LOOKING: &str = "Looking\u{2026}";
-pub const CALL_IT: &str = "Call it";
+pub const SECTION_TITLE: Msg = msg("What you\u{2019}re playing");
+pub const TITLE: Msg = msg("Programs you add");
+pub const ASK: Msg = msg("For games that don\u{2019}t report themselves, like CS2. Allow it, then add the game.");
+pub const HOW_IT_WORKS: Msg = msg("How this works");
+pub const HOW_1: Msg = msg("Gryt reads which programs are running on this machine, every ten seconds, and checks them against a list you pick.");
+pub const HOW_2: Msg = msg("That list of running programs never leaves this machine. Other people only ever see the name of something you added yourself. If you add nothing, Gryt doesn\u{2019}t look at all.");
+pub const ALLOW: Msg = msg("Allow");
+pub const ON_TEXT: Msg = msg("List a program and Gryt says its name under yours while it\u{2019}s running, instead of the line above. Nothing else you have open is looked at or sent anywhere.");
+pub const RUNNING: Msg = msg("running");
+pub const REMOVE: Msg = msg("Remove");
+pub const PICK_LABEL: Msg = msg("Something you have open");
+pub const PICK_PLACEHOLDER: Msg = msg("Pick a program");
+pub const LOOKING: Msg = msg("Looking\u{2026}");
+pub const CALL_IT: Msg = msg("Call it");
 pub const CALL_IT_PLACEHOLDER: &str = "Factorio";
 pub const LABEL_MAX: usize = 80;
-pub const ADD: &str = "Add";
-pub const REFRESH: &str = "Refresh";
-pub const NOTHING: &str = "Nothing came back. Start the program first, then Refresh.";
-pub const STOP: &str = "Stop and forget";
-pub const STOP_TEXT: &str = "Stops the checking and clears the list.";
+pub const ADD: Msg = msg("Add");
+pub const REFRESH: Msg = msg("Refresh");
+pub const NOTHING: Msg = msg("Nothing came back. Start the program first, then Refresh.");
+pub const STOP: Msg = msg("Stop and forget");
+pub const STOP_TEXT: Msg = msg("Stops the checking and clears the list.");
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Watched {

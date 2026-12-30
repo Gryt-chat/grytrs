@@ -660,7 +660,7 @@ fn settings(view: &Shared, id: &str, is_system: bool, auto: &[Entity<Composer>; 
                                 .text_size(px(t::TEXT_XS))
                                 .line_height(px(t::TEXT_XS * 1.5))
                                 .text_color(rgb(t::MUTED))
-                                .child(ui::with_italic(tr(rs::AUTO_NOTE_BEFORE), rs::AUTO_NOTE_AND, tr(rs::AUTO_NOTE_AFTER))),
+                                .child(ui::italic_in(gryt_core::spans!(rs::AUTO_NOTE, and = tr(rs::AUTO_NOTE_AND)))),
                         ),
                 )
                 .child(
@@ -822,7 +822,7 @@ fn swatches(current: Option<&str>, cx: &mut Context<Client>) -> AnyElement {
                 .map(|(name, value)| {
                     let on = held.as_deref() == Some(&value.to_lowercase());
                     div()
-                        .id(gpui::SharedString::from(format!("swatch-{name}")))
+                        .id(gpui::SharedString::from(format!("swatch-{}", name.english())))
                         .flex_none()
                         .size(px(24.0))
                         .rounded(px(12.0))

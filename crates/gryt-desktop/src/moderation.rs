@@ -178,12 +178,7 @@ pub fn requests(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
                 .text_size(px(t::TEXT_XS))
                 .line_height(px(t::TEXT_XS * 1.4))
                 .text_color(rgb(t::MUTED))
-                .child(ui::with_bold(
-                    tr(md::REQUESTS_NOTE_BEFORE),
-                    tr(md::REQUESTS_NOTE_BOLD),
-                    tr(md::REQUESTS_NOTE_AFTER),
-                    t::MUTED,
-                )),
+                .child(ui::bold_in(md::requests_note(), t::MUTED)),
         );
 
     if view.join_requests_loaded && view.join_requests.is_empty() {
