@@ -70,6 +70,20 @@ fn framing(id: u64) -> (f64, f64) {
     FRAMING.lock().unwrap().as_mut().and_then(|m| m.get_mut(&id)).map_or((0.5, 0.5), Glide::now)
 }
 
+// Tiles that changed size since their last picture. A still page sends no next one, so its surface is redrawn here.
+static RESIZED: Mutex<Vec<u64>> = Mutex::new(vec![]);
+
+fn refit() {
+    let ids = std::mem::take(&mut *RESIZED.lock().unwrap());
+    if let Some(surfaces) = SURFACES.lock().unwrap().as_mut().filter(|_| !ids.is_empty()) {
+        for id in ids {
+            if let Some(s) = surfaces.get_mut(&id) {
+                let _ = s.refit().inspect_err(|e| eprintln!("video    refit: {e}"));
+            }
+        }
+    }
+}
+
 fn gliding() -> Vec<u64> {
     FRAMING.lock().unwrap().as_ref().map(|m| m.iter().filter(|(_, g)| g.moving()).map(|(id, _)| *id).collect()).unwrap_or_default()
 }
@@ -86,10 +100,11 @@ fn start_gliding() {
 
 fn glide_loop() {
     loop {
+        refit();
         let ids = gliding();
         if ids.is_empty() {
             let mut on = GLIDING.0.lock().unwrap();
-            if gliding().is_empty() {
+            if gliding().is_empty() && RESIZED.lock().unwrap().is_empty() {
                 *on = false;
                 return;
             }
@@ -146,7 +161,11 @@ pub fn video_tile(id: u64, radius: f32) -> impl IntoElement {
                         ((f32::from(bounds.size.width) * scale) as u32 & !1).max(2),
                         ((f32::from(bounds.size.height) * scale) as u32 & !1).max(2),
                     );
-                    TILES.lock().unwrap().get_or_insert_with(Default::default).insert(id, size);
+                    let was = TILES.lock().unwrap().get_or_insert_with(Default::default).insert(id, size);
+                    if was.is_some_and(|w| w != size) {
+                        RESIZED.lock().unwrap().push(id);
+                        start_gliding();
+                    }
                 },
                 |_, _, _, _| {},
             )
@@ -312,6 +331,16 @@ impl Surface {
             self.input = Some(self.input_for(size).inspect_err(|e| eprintln!("video    processor for {size:?} to {:?}: {e}", self.out))?);
         }
         Ok(())
+    }
+
+    fn refit(&mut self) -> windows::core::Result<()> {
+        let Some((texture, size)) = self.input.as_ref().map(|i| (i.texture.clone(), i.size)) else { return Ok(()) };
+        if tile_size(self.id).is_none_or(|t| t == self.out) {
+            return Ok(());
+        }
+        self.ready(size)?;
+        unsafe { self.context.CopyResource(&self.input.as_ref().unwrap().texture, &texture) };
+        self.draw()
     }
 
     fn draw(&mut self) -> windows::core::Result<()> {
