@@ -85,6 +85,9 @@ pub struct Run {
     pub recorded: HashSet<String>,
     pub visited: HashSet<String>,
     pub resize: Box<dyn Fn((u32, u32)) + Send>,
+    // For whoever reads the page: which one is shown, and that somebody did something in it.
+    pub shown: tokio::sync::watch::Sender<Option<String>>,
+    pub poked: Arc<tokio::sync::Notify>,
 }
 
 impl Run {
@@ -167,6 +170,7 @@ pub async fn drive(socket: &str, run: &mut Run) -> Result<(), String> {
             let undo = driver.let_go();
             queue.extend(undo);
             tabs.shown = id;
+            run.shown.send_replace(tabs.shown().map(|t| t.target.clone()));
             if let Some(t) = tabs.all.iter_mut().find(|t| t.id == id) {
                 t.by = by;
             }
@@ -352,6 +356,7 @@ pub async fn drive(socket: &str, run: &mut Run) -> Result<(), String> {
                         fit.left(who);
                     }
                     queue.extend(driver.take(e, Instant::now()));
+                    run.poked.notify_one();
                 }
                 let used = driver.acted.filter(|(_, at)| at.elapsed() < Duration::from_millis(50)).and_then(|(who, at)| fit.used(who, at));
                 let mut resized = used;

@@ -197,7 +197,14 @@ fn open_browser(s: &Setup, room: &HostRoom, hub: Arc<Hub>, out: UnboundedSender<
             s.resize(size);
         }
     });
-    let mut run = Run { hub, out, first, front, saved: String::new(), size, inbox: profile.join(INBOX), profile, sound, looks, recorded: HashSet::new(), visited, resize };
+    let (shown, watching) = tokio::sync::watch::channel(None);
+    let poked = Arc::new(tokio::sync::Notify::new());
+    let source = crate::pages::Source { socket: socket.clone(), room: room.profile.clone().unwrap_or("public".into()), shown: watching, poked: poked.clone() };
+    std::thread::Builder::new()
+        .name("browser-pages".into())
+        .spawn(move || tokio::runtime::Builder::new_current_thread().enable_all().build().expect("runtime").block_on(source.run()))
+        .map_err(|e| e.to_string())?;
+    let mut run = Run { hub, out, first, front, saved: String::new(), size, inbox: profile.join(INBOX), profile, sound, looks, recorded: HashSet::new(), visited, resize, shown, poked };
     std::thread::Builder::new()
         .name("browser-drive".into())
         .spawn(move || {

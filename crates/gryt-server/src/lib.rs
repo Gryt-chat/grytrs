@@ -6,6 +6,7 @@ mod auto_roles;
 mod bots;
 mod browser;
 mod browser_files;
+mod browser_page;
 pub mod browser_process;
 pub mod card;
 pub mod cli;
