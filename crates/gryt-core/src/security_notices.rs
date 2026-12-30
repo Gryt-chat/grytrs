@@ -187,10 +187,10 @@ pub fn notice_for_server(
 pub fn notice_text(fixed_in: &str, hosted_here: bool) -> String {
     if hosted_here {
         trf!(
-            "This server has a known security issue. Update Gryt and it\u{2019}ll run {fixed_in} or later.", fixed_in
+            "This server has a known security issue. Update Gryt and it\u{2019}ll run {version} or later.", version = fixed_in
         )
     } else {
-        trf!("This server has a known security issue. Update it to {fixed_in} or later.", fixed_in)
+        trf!("This server has a known security issue. Update it to {version} or later.", version = fixed_in)
     }
 }
 

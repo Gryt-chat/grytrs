@@ -29,8 +29,8 @@ pub const DETECT_TITLE: Msg = msg("Spot games and apps");
 pub const DETECT_TEXT: Msg = msg("For games like CS2 and apps like Figma. Gryt asks once for each before it shows anything.");
 pub const DETECT_HOW_1: Msg = msg("Every ten seconds Gryt checks which programs are running against a public list of about 10,000 games and a few apps. The list of what you have running never leaves this computer.");
 pub const DETECT_HOW_2: Msg = msg("The first time it spots a game it asks whether to show it. Say no and it never shows or asks again. A game that reports for itself always wins, since it says more.");
-pub const SHOWN: &str = "shown";
-pub const NEVER_SHOWN: &str = "never shown";
+pub const SHOWN: Msg = msg("shown");
+pub const NEVER_SHOWN: Msg = msg("never shown");
 pub const DONT_SHOW: Msg = msg("Don\u{2019}t show");
 pub const REMOVE: Msg = msg("Remove");
 pub const HELPER_KEY: &str = "presenceHelper";
@@ -78,7 +78,7 @@ pub fn socket_line(state: Socket, holder: Option<(&str, bool)>) -> SocketLine {
 
 pub fn helper_state_line(enabled: bool, needs_approval: bool, error: Option<&str>) -> Option<(String, bool)> {
     if let Some(error) = error {
-        return Some((trf!("The helper couldn\u{2019}t be set up: {error}", error), true));
+        return Some((trf!("The helper couldn\u{2019}t be set up: {why}", why = error), true));
     }
     if enabled && needs_approval {
         return Some((tr(HELPER_NEEDS_APPROVAL).to_string(), true));

@@ -1,3 +1,4 @@
+use crate::trn;
 use std::collections::HashMap;
 
 use serde_json::{Map, Value};
@@ -67,7 +68,7 @@ impl Summaries {
 }
 
 pub fn replies_label(n: u64) -> String {
-    format!("{n} {}", if n == 1 { "reply" } else { "replies" })
+    trn!(n, "{count} reply", "{count} replies")
 }
 
 #[cfg(test)]

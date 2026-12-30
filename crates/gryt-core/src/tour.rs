@@ -14,17 +14,17 @@ pub enum Enter {
 pub struct Step {
     pub id: &'static str,
     pub target: &'static str,
-    pub title: &'static str,
-    pub body: &'static str,
+    pub title: Msg,
+    pub body: Msg,
     pub mood: Mood,
     pub point: bool,
     pub enter: Option<Enter>,
     pub via: &'static [&'static str],
     pub via_if_hidden: bool,
-    pub points: &'static [(&'static str, &'static str)],
+    pub points: &'static [(&'static str, Msg)],
 }
 
-const fn step(id: &'static str, target: &'static str, title: &'static str, body: &'static str) -> Step {
+const fn step(id: &'static str, target: &'static str, title: Msg, body: Msg) -> Step {
     Step { id, target, title, body, mood: Mood::Open, point: true, enter: None, via: &[], via_if_hidden: false, points: &[] }
 }
 
@@ -33,23 +33,23 @@ pub const STEPS: [Step; 6] = [
         enter: Some(Enter::Reset),
         via: &["profile"],
         points: &[
-            ("menu-settings", "Your settings"),
-            ("menu-feedback", "Ideas and feedback go here"),
-            ("menu-bug", "Report anything that breaks"),
-            ("menu-sign-in", "Sign in whenever you want"),
+            ("menu-settings", msg("Your settings")),
+            ("menu-feedback", msg("Ideas and feedback go here")),
+            ("menu-bug", msg("Report anything that breaks")),
+            ("menu-sign-in", msg("Sign in whenever you want")),
         ],
         ..step(
             "menu",
             "profile-menu",
-            "Everything about you is here",
-            "Your profile, your settings, and signing in when you want to. If something breaks or you have an idea, you can tell us from here too.",
+            msg("Everything about you is here"),
+            msg("Your profile, your settings, and signing in when you want to. If something breaks or you have an idea, you can tell us from here too."),
         )
     },
     Step {
         mood: Mood::Wink,
         via: &["profile", "menu-settings"],
         enter: Some(Enter::Settings("profile")),
-        ..step("profile", "profile-editor", "Pick a name and a face", "A nickname, and a picture if you want one. Neither is permanent, and you can change them whenever.")
+        ..step("profile", "profile-editor", msg("Pick a name and a face"), msg("A nickname, and a picture if you want one. Neither is permanent, and you can change them whenever."))
     },
     Step {
         via: &["settings-account"],
@@ -57,14 +57,14 @@ pub const STEPS: [Step; 6] = [
         ..step(
             "account",
             "account-signin",
-            "An account, if you want one",
-            "Gryt works without one. An account gives you a way back in if you lose this device, and makes you the same person on every server. Some servers only let in people who have one.",
+            msg("An account, if you want one"),
+            msg("Gryt works without one. An account gives you a way back in if you lose this device, and makes you the same person on every server. Some servers only let in people who have one."),
         )
     },
     Step {
         via: &["settings-close"],
         enter: Some(Enter::CloseAddServer),
-        ..step("server", "add-server", "Your servers live here", "Every server you join shows up in this rail, and the + adds another, a friend's or your own.")
+        ..step("server", "add-server", msg("Your servers live here"), msg("Every server you join shows up in this rail, and the + adds another, a friend's or your own."))
     },
     Step {
         via: &["add-server", "choose-join"],
@@ -72,34 +72,34 @@ pub const STEPS: [Step; 6] = [
         ..step(
             "join",
             "join-address",
-            "Paste an invite to join",
-            "A friend's invite link goes in here, and a plain address works too. Before you join, you'll see the server and whether it needs an account.",
+            msg("Paste an invite to join"),
+            msg("A friend's invite link goes in here, and a plain address works too. Before you join, you'll see the server and whether it needs an account."),
         )
     },
     Step {
         mood: Mood::Happy,
-        ..step("community", "official-server", "Or join our official server \u{1f44b}", "Gryt Chat is the server we host. Come say hi, ask anything, or tell us what's broken.")
+        ..step("community", "official-server", msg("Or join our official server \u{1f44b}"), msg("Gryt Chat is the server we host. Come say hi, ask anything, or tell us what's broken."))
     },
 ];
 
 pub const OWNER_STEPS: [Step; 4] = [
     Step {
         enter: Some(Enter::ServerSettings("settings", "profile")),
-        ..step("owner-name", "server-name", "This is your server", "Give it a name, an icon and a line about what it's for. It's the first thing people see when they join.")
+        ..step("owner-name", "server-name", msg("This is your server"), msg("Give it a name, an icon and a line about what it's for. It's the first thing people see when they join."))
     },
     Step {
         enter: Some(Enter::ServerSettings("settings", "joining")),
-        ..step("owner-join", "server-join", "Decide who gets in", "With an invite, after you let them in, or anyone who has the address. You can change it whenever.")
+        ..step("owner-join", "server-join", msg("Decide who gets in"), msg("With an invite, after you let them in, or anyone who has the address. You can change it whenever."))
     },
     Step {
         via: &["server-settings-roles"],
         enter: Some(Enter::ServerSettings("roles", "")),
-        ..step("owner-roles", "server-settings-roles", "Roles decide who can do what", "Give your moderators what they need here, and keep the rest for yourself.")
+        ..step("owner-roles", "server-settings-roles", msg("Roles decide who can do what"), msg("Give your moderators what they need here, and keep the rest for yourself."))
     },
     Step {
         mood: Mood::Wink,
         enter: Some(Enter::ServerSettings("settings", "uploads")),
-        ..step("owner-uploads", "server-uploads", "Pictures and videos", "How big uploads may be, and how videos in chat are stored. Higher quality fills your storage faster.")
+        ..step("owner-uploads", "server-uploads", msg("Pictures and videos"), msg("How big uploads may be, and how videos in chat are stored. Higher quality fills your storage faster."))
     },
 ];
 

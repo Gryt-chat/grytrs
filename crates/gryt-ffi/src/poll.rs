@@ -1,10 +1,12 @@
+use gryt_core::trn;
+use gryt_core::trf;
 use gryt_core::lang::tr;
 use gryt_core::polls::{self, PublicPoll};
 use gryt_session::state::ServerState;
 use serde_json::{json, Value};
 
 fn votes(n: u32) -> String {
-    format!("{n} vote{}", if n == 1 { "" } else { "s" })
+    trn!(n, "{count} vote", "{count} votes")
 }
 
 pub fn view(st: &ServerState, conversation_id: &str, p: &PublicPoll, now_ms: i64) -> Value {
@@ -24,16 +26,17 @@ pub fn view(st: &ServerState, conversation_id: &str, p: &PublicPoll, now_ms: i64
             "text": o.text, "picked": mine.contains(&i), "pct": pct, "votes": votes(o.count),
             "winner": ended && o.count > 0 && o.count == top, "voters": voters,
             "choices": polls::next_picks(p.multi, &mine, i),
-            "label": if results { format!("{}, {pct} percent, {} votes", o.text, o.count) } else { o.text.clone() },
+            "label": if results { trn!(o.count, "{answer}, {percent} percent, {count} vote", "{answer}, {percent} percent, {count} votes", answer = o.text, percent = pct) } else { o.text.clone() },
         })
     }).collect();
     let mut footer = match (ended, polls::ends_in_text(p.ends_at.as_deref(), now_ms)) {
-        (true, _) => format!("Final results · {}", votes(p.voter_count)),
+        (true, _) => trf!("Final results · {votes}", votes = votes(p.voter_count)),
         (false, Some(ends)) => format!("{} · {ends}", votes(p.voter_count)),
         (false, None) => votes(p.voter_count),
     };
     if p.anonymous {
-        footer.push_str(tr(" · anonymous"));
+        footer.push_str(" · ");
+        footer.push_str(tr("anonymous"));
     }
     let roles: Vec<String> = p.allowed_roles.iter().flatten().map(|id| st.roles.iter().find(|r| &r.id == id).map_or(id.clone(), |r| r.name.clone())).collect();
     let deadline = p.ends_at.as_deref().and_then(gryt_core::protocol::iso_to_ms).filter(|_| !ended);
@@ -43,7 +46,7 @@ pub fn view(st: &ServerState, conversation_id: &str, p: &PublicPoll, now_ms: i64
         "question": p.question, "multi": p.multi, "results": results, "vote": vote,
         "hint": (!results).then_some(if p.multi { tr("Pick one or more") } else { tr("Pick one") }),
         "options": options, "footer": footer, "take_back": !ended && !mine.is_empty() && vote,
-        "roles": (!roles.is_empty()).then(|| format!("Only {} can answer", polls::list_of(&roles))),
+        "roles": (!roles.is_empty()).then(|| trf!("Only {roles} can answer", roles = polls::list_of(&roles))),
     })
 }
 

@@ -165,7 +165,7 @@ pub fn view(st: &ServerState, url: FileUrl) -> Option<Value> {
 fn switches(book: &Book, page: Option<&Page>, channel: &str) -> Value {
     let one = |key: &str, label: &str, on: bool| json!({ "kind": "switch", "key": key, "label": label, "on": on });
     let parts: Vec<Value> = match page {
-        Some(p) => p.is_rules().then(|| one("gate", tr("Agree before writing"), p.gate)).into_iter().chain(core::PAGE_SWITCHES.map(|(k, l)| one(k, l, book.on(Some(p), k)))).collect(),
+        Some(p) => p.is_rules().then(|| one("gate", tr("Agree before writing"), p.gate)).into_iter().chain(core::PAGE_SWITCHES.map(|(k, l)| one(k, tr(l), book.on(Some(p), k)))).collect(),
         None => core::channel_switches().map(|(k, l)| one(k, l, book.on(None, k))).chain([crate::settings_form::note(&trf!("Only in {channel}. Pages with their own choice keep it.", channel))]).collect(),
     };
     crate::settings_form::section(if page.is_some() { tr("This page") } else { tr("All pages") }, parts)
@@ -417,7 +417,7 @@ pub fn add_file(state: &Arc<Mutex<ServerState>>, commands: &Commands, upload: &U
     std::thread::spawn(move || {
         let size = file["path"].as_str().and_then(|p| std::fs::metadata(p).ok()).map(|m| m.len());
         let access = upload.lock().expect("upload").clone();
-        let sent = access.ok_or_else(|| "Wait until you\u{2019}re connected to add a file.".to_string()).and_then(|(base, token)| crate::attach::one(&base, &token, &file));
+        let sent = access.ok_or_else(|| tr("Wait until you\u{2019}re connected to add a file.").to_string()).and_then(|(base, token)| crate::attach::one(&base, &token, &file));
         let mut st = state.lock().expect("state");
         let shared = st.readme.edit.as_ref().is_some_and(|e| together(&st, e));
         let Some(edit) = st.readme.edit.as_mut().filter(|e| e.page_id == page_id) else { return };

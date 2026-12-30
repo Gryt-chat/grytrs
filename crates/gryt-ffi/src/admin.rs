@@ -123,7 +123,7 @@ pub fn rights(st: &ServerState) -> Value {
     let has = |p: &str| holds(st, p);
     let tabs: Vec<Value> = ss::visible(st.permissions_known, &has, false)
         .iter()
-        .map(|t| json!({ "value": t.value, "label": t.label, "pages": ss::pages(st.permissions_known, &has, t).iter().map(|p| json!({ "value": p.value, "label": p.label })).collect::<Vec<_>>() }))
+        .map(|t| json!({ "value": t.value, "label": tr(t.label), "pages": ss::pages(st.permissions_known, &has, t).iter().map(|p| json!({ "value": p.value, "label": tr(p.label) })).collect::<Vec<_>>() }))
         .collect();
     json!({ "type": "rights", "role": st.role, "owner": st.is_owner, "permissions": st.permissions_known.then_some(&st.permissions), "tabs": tabs, "forms": crate::moderation_pages::rows(st), "agree_first": st.agree_first.as_ref().map(|g| json!({ "channel_id": g.channel_id, "page_id": g.page_id })) })
 }

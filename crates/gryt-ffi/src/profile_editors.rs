@@ -20,7 +20,7 @@ use crate::settings_form::{choose, colour, range, section, segment, typed};
 const NOT_IN: Msg = msg("Join a server first. Your card lives on the servers you\u{2019}re on.");
 const GONE: Msg = msg("Open the page again to change that.");
 const MARKS: [&str; 5] = ["\u{1f989}", "\u{2728}", "\u{2764}\u{fe0f}", "\u{1f3ae}", "\u{1f3b5}"];
-const BOWTIE: Msg = msg("M104 96 44 66a14 14 0 0 0-20 12v100a14 14 0 0 0 20 12l60-30ZM152 96 212 66a14 14 0 0 1 20 12v100a14 14 0 0 1-20 12l-60-30ZM116 96h24a16 16 0 0 1 16 16v32a16 16 0 0 1-16 16h-24a16 16 0 0 1-16-16v-32a16 16 0 0 1 16-16Z");
+const BOWTIE: &str = "M104 96 44 66a14 14 0 0 0-20 12v100a14 14 0 0 0 20 12l60-30ZM152 96 212 66a14 14 0 0 1 20 12v100a14 14 0 0 1-20 12l-60-30ZM116 96h24a16 16 0 0 1 16 16v32a16 16 0 0 1-16 16h-24a16 16 0 0 1-16-16v-32a16 16 0 0 1 16-16Z";
 
 // The app draws the card again when this moves on.
 static TURN: AtomicU32 = AtomicU32::new(0);
@@ -116,14 +116,14 @@ pub fn swatch_png(pattern: &str, rest: &str) -> Option<String> {
     crate::art::png_sized(&gryt_core::card_look::fill_xml(&fill, over.as_deref(), 110.0, 68.0), 220, 136)
 }
 
-fn words(list: &[(&'static str, &'static str)]) -> Vec<(&'static str, &'static str)> {
+fn words(list: &[(&'static str, Msg)]) -> Vec<(Msg, &'static str)> {
     list.iter().map(|(v, l)| (*l, *v)).collect()
 }
 
 fn colours(d: &CardDraft, m: &MemberRow) -> Vec<Value> {
     let s = &d.card.card_style;
     let fill = match s.fill { Fill::Owl => "owl", Fill::Solid => "solid", Fill::Gradient => "gradient" };
-    let mut first = vec![segment("fill", "", fill, &[(tr("Owl colour"), "owl"), (tr("Solid"), "solid"), (tr("Gradient"), "gradient")])];
+    let mut first = vec![segment("fill", "", fill, &[(msg("Owl colour"), "owl"), (msg("Solid"), "solid"), (msg("Gradient"), "gradient")])];
     let two = s.fill == Fill::Gradient;
     if s.fill != Fill::Owl {
         first.push(colour("c1", if two { tr("First colour") } else { tr("Colour") }, s.c1.as_deref(), None));
@@ -131,20 +131,20 @@ fn colours(d: &CardDraft, m: &MemberRow) -> Vec<Value> {
     if two {
         first.extend([colour("c2", tr("Second colour"), s.c2.as_deref(), None), range("angle", tr("Angle"), s.angle, (0, 360, 15), "\u{b0}")]);
     }
-    first.push(segment("fills", ce::FILLS.0, if s.colours_banner { "banner" } else { "card" }, &words(&ce::FILL_CHOICES)));
-    first.push(range("edge", ce::OUTLINE.0, s.edge.unwrap_or(EDGE.2), (EDGE.0, EDGE.1, 1), " px"));
+    first.push(segment("fills", tr(ce::FILLS.0), if s.colours_banner { "banner" } else { "card" }, &words(&ce::FILL_CHOICES)));
+    first.push(range("edge", tr(ce::OUTLINE.0), s.edge.unwrap_or(EDGE.2), (EDGE.0, EDGE.1, 1), " px"));
     let has = d.has_banner(m);
     let mut pick = edit("banner");
     pick["pick"] = json!("media");
     let mut banner = vec![json!({ "kind": "button", "label": if has { tr(ce::CHANGE_BANNER) } else { tr(ce::UPLOAD_BANNER) }, "command": pick })];
     if has {
-        banner.push(segment("fade", ce::FADE.0, ce::fade_value(s.fade), &words(&ce::FADES)));
+        banner.push(segment("fade", tr(ce::FADE.0), ce::fade_value(s.fade), &words(&ce::FADES)));
     }
     banner.push(segment("height", tr("Height"), if s.banner_short { "short" } else { "tall" }, &words(&ce::HEIGHTS)));
     if has {
         banner.push(json!({ "kind": "button", "label": tr(ce::REMOVE_BANNER), "danger": true, "command": edit("no_banner") }));
     }
-    vec![section(ce::CARD_COLOUR.0, first), section(tr(ce::BANNER), banner)]
+    vec![section(tr(ce::CARD_COLOUR.0), first), section(tr(ce::BANNER), banner)]
 }
 
 fn patterns(d: &CardDraft, m: &MemberRow) -> Vec<Value> {
@@ -156,14 +156,14 @@ fn patterns(d: &CardDraft, m: &MemberRow) -> Vec<Value> {
             chosen.push(json!({ "kind": "link", "label": name, "text": tr("Size, rotation and strength"), "picture": swatch(s, &s.pattern, m), "command": { "type": "sheet", "value": "card:adjust" } }));
         }
         if !s.colours_banner {
-            chosen.push(segment("covers", ce::PATTERN_COVERS.0, if s.cover_card { "card" } else { "banner" }, &words(&ce::COVERS)));
+            chosen.push(segment("covers", tr(ce::PATTERN_COVERS.0), if s.cover_card { "card" } else { "banner" }, &words(&ce::COVERS)));
         }
         if d.has_banner(m) {
-            chosen.push(segment("sits", ce::PATTERN_SITS.0, if s.p_layer_front { "front" } else { "behind" }, &[(tr("Behind the banner"), "behind"), (tr("In front"), "front")]));
+            chosen.push(segment("sits", tr(ce::PATTERN_SITS.0), if s.p_layer_front { "front" } else { "behind" }, &[(msg("Behind the banner"), "behind"), (msg("In front"), "front")]));
         }
     }
     let all = ce::patterns();
-    let kinds: Vec<(&str, Vec<&str>)> = ce::PATTERN_GROUPS.iter().map(|g| (*g, all.iter().filter(|p| p.2 == *g).map(|p| p.0).collect())).collect();
+    let kinds: Vec<(&str, Vec<&str>)> = ce::PATTERN_GROUPS.iter().map(|g| (tr(*g), all.iter().filter(|p| *g == p.2).map(|p| p.0).collect())).collect();
     let list = catalogue("pattern", &s.pattern, &kinds, |id| swatch(s, id, m));
     (!chosen.is_empty()).then(|| on("pattern", false, section("", chosen))).into_iter().chain(list).collect()
 }
@@ -171,8 +171,8 @@ fn patterns(d: &CardDraft, m: &MemberRow) -> Vec<Value> {
 fn about(d: &CardDraft) -> Vec<Value> {
     let text = |v: &Option<String>| v.clone().unwrap_or_default();
     vec![section("", vec![
-        live(typed("text", "pronouns", ce::PRONOUNS.0, &text(&d.card.pronouns), ce::PRONOUNS.2), PRONOUNS_MAX),
-        live(typed("text", "status", ce::STATUS.0, &text(&d.card.status_line), ce::STATUS.2), STATUS_LINE_MAX),
+        live(typed("text", "pronouns", tr(ce::PRONOUNS.0), &text(&d.card.pronouns), tr(ce::PRONOUNS.2)), PRONOUNS_MAX),
+        live(typed("text", "status", tr(ce::STATUS.0), &text(&d.card.status_line), tr(ce::STATUS.2)), STATUS_LINE_MAX),
         live(typed("lines", "bio", tr("Bio"), &text(&d.card.bio), tr(ce::BIO_PLACEHOLDER)), BIO_MAX),
     ])]
 }
@@ -180,7 +180,7 @@ fn about(d: &CardDraft) -> Vec<Value> {
 fn card_page(d: &CardDraft, m: &MemberRow) -> Value {
     let under = |tab: &str, s: Vec<Value>| -> Vec<Value> { s.into_iter().map(|s| { let bare = s["bare"] == true; on(tab, bare, s) }).collect() };
     let sections = [under("colour", colours(d, m)), patterns(d, m), under("about", about(d))].concat();
-    let tabs: Vec<Value> = [("colour", tr(ce::COLOUR_PANE)), ("pattern", tr(ce::PATTERN_PANE)), ("about", tr(ce::ABOUT_PANE))].map(|(v, l)| json!({ "value": v, "label": l, "jump": (v == "pattern").then_some(ce::PATTERN_GROUPS) })).to_vec();
+    let tabs: Vec<Value> = [("colour", tr(ce::COLOUR_PANE)), ("pattern", tr(ce::PATTERN_PANE)), ("about", tr(ce::ABOUT_PANE))].map(|(v, l)| json!({ "value": v, "label": l, "jump": (v == "pattern").then_some(ce::PATTERN_GROUPS.map(tr)) })).to_vec();
     let mut menu = vec![
         act(tr(ce::SURPRISE), false, edit("surprise"), None),
         act(tr(ce::COPY_LINK), false, json!({ "type": "copy", "text": ce::link(&d.card.card_style), "toast": tr("Card link copied") }), None),
@@ -220,7 +220,7 @@ fn adjust_page(d: &CardDraft) -> Value {
 }
 
 fn number(value: &str, (min, max): (i64, i64)) -> Result<i64, &'static str> {
-    value.parse::<i64>().map(|v| v.clamp(min, max)).map_err(|_| "That isn\u{2019}t a number.")
+    value.parse::<i64>().map(|v| v.clamp(min, max)).map_err(|_| tr("That isn\u{2019}t a number."))
 }
 
 fn change_card(d: &mut CardDraft, key: &str, value: &str, random: &mut dyn FnMut() -> f64) -> Result<(), &'static str> {
@@ -279,7 +279,7 @@ fn owl_page(d: &OwlDraft, m: &MemberRow) -> Value {
         "expression" => card_icons::path("eyes"),
         "eyewear" => card_icons::path("eyeglasses"),
         "head" => card_icons::path("baseball-cap"),
-        "neck" => Some(tr(BOWTIE).to_string()),
+        "neck" => Some(BOWTIE.to_string()),
         "body" => card_icons::path("hoodie"),
         _ => card_icons::path("palette"),
     };
@@ -288,9 +288,9 @@ fn owl_page(d: &OwlDraft, m: &MemberRow) -> Value {
     let tile = |value: &str, label: String, look: &Options| json!({ "value": value, "label": capital(&label), "png": owl_png(&m.name, look, 160) });
     let mut sections = Vec::new();
     if d.slot == od::COLOUR {
-        let owls = PALETTE_NAMES.iter().map(|n| tile(n, n.to_string(), &Options { palette: Some(n.to_string()), ..d.look.clone() })).collect();
+        let owls = PALETTE_NAMES.iter().map(|n| tile(n, od::look_label(n).to_string(), &Options { palette: Some(n.to_string()), ..d.look.clone() })).collect();
         sections.push(section("", vec![chips, tiles("palette", tr("Colour"), d.look.palette.as_deref().unwrap_or_default(), 4, owls)]));
-        let row = |key: &str, label: &str, now: &Option<String>, all: &[&str]| choose("segment", key, label, now.as_deref().unwrap_or_default(), all.iter().map(|v| (v.to_string(), capital(v))));
+        let row = |key: &str, label: &str, now: &Option<String>, all: &[&'static str]| choose("segment", key, label, now.as_deref().unwrap_or_default(), all.iter().map(|v| (v.to_string(), capital(od::look_label(v)))));
         sections.push(section("", vec![row("scheme", tr(od::TIME_OF_DAY), &d.look.scheme, &SCHEMES), row("ears", tr(od::EARS), &d.look.ears, &EAR_STYLES)]));
     } else {
         let slot = od::PANES.iter().map(|p| p.0).find(|s| *s == d.slot).unwrap_or(od::PANES[0].0);
@@ -307,11 +307,8 @@ fn owl_page(d: &OwlDraft, m: &MemberRow) -> Value {
 }
 
 fn capital(text: &str) -> String {
-    let mut out = text.to_string();
-    if let Some(first) = out.get_mut(..1) {
-        first.make_ascii_uppercase();
-    }
-    out
+    let mut chars = text.chars();
+    chars.next().map_or(String::new(), |c| c.to_uppercase().chain(chars).collect())
 }
 
 fn change_owl(d: &mut OwlDraft, key: &str, value: &str, random: &mut dyn FnMut() -> f64) -> Result<(), &'static str> {

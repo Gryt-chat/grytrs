@@ -93,7 +93,7 @@ fn read_raw(item: &str) -> Result<Option<Vec<u8>>, String> {
 }
 
 fn write_raw(item: &str, bytes: Option<&[u8]>) -> Result<(), String> {
-    let fail = |e: String| trf!("Couldn't save your sign-in: {e}", e);
+    let fail = |e: String| trf!("Couldn't save your sign-in: {why}", why = e);
     if let Some(p) = dev_path(item) {
         return match bytes {
             Some(b) => write_private(&p, b).map_err(|e| fail(e.to_string())),
@@ -258,7 +258,7 @@ fn certify(tokens: &Tokens, seed: &[u8; 32]) -> Result<(String, Certificate), St
         return Err(tr(APPROVAL).into());
     }
     if !(200..300).contains(&r.status) {
-        return Err(format!("The identity service said no ({}).{}", r.status, reason(&answer)));
+        return Err(trf!("The identity service said no ({status}).", status = r.status) + &reason(&answer));
     }
     let certificate = Certificate::from_response(&answer)?;
     if certificate.sub != sub {
@@ -295,7 +295,7 @@ fn wait_for_callback(listener: TcpListener, flow: u64) -> Result<String, String>
         let reply = if issuer() == oidc::DEFAULT_ISSUER {
             "HTTP/1.1 302 Found\r\nLocation: https://gryt.chat/auth/callback?signed_in=1\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".to_string()
         } else {
-            let page = "<!doctype html><meta charset=utf-8><title>Gryt</title><body style=\"font-family:system-ui;background:#0f1117;color:#e0e0e6;display:grid;place-items:center;height:100vh;margin:0\"><p>You can close this tab and go back to Gryt.</p>";
+            let page = format!("<!doctype html><meta charset=utf-8><title>Gryt</title><body style=\"font-family:system-ui;background:#0f1117;color:#e0e0e6;display:grid;place-items:center;height:100vh;margin:0\"><p>{}</p>", tr("You can close this tab and go back to Gryt."));
             format!("HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{page}", page.len())
         };
         let _ = stream.write_all(reply.as_bytes());
@@ -336,7 +336,7 @@ fn exchange(query: &str, state: &str, redirect: &str, verifier: &str, old_refres
     let code = oidc::callback_code(query, state)?;
     let (status, body) = post_form(&oidc::token_url(&issuer()), &oidc::code_body(&code, redirect, verifier))?;
     if !(200..300).contains(&status) {
-        return Err(format!("Signing in failed ({status}).{}", reason(&body)));
+        return Err(trf!("Signing in failed ({status}).", status) + &reason(&body));
     }
     oidc::tokens_from(&body, crate::now_ms(), old_refresh)
 }
@@ -348,7 +348,7 @@ pub fn start(shared: Arc<Mutex<Shared>>, flow: Flow, cx: &mut gpui::App) {
         Ok(l) => l,
         Err(e) => {
             let _ = WAITING.compare_exchange(id, 0, std::sync::atomic::Ordering::Relaxed, std::sync::atomic::Ordering::Relaxed);
-            return toast(&shared, trf!("Couldn't start signing in: {e}", e));
+            return toast(&shared, trf!("Couldn't start signing in: {why}", why = e));
         }
     };
     let port = listener.local_addr().map(|a| a.port()).unwrap_or_default();
@@ -404,7 +404,7 @@ fn add_account(tokens: Tokens) -> Result<bool, String> {
     let mail = oidc::claims(&tokens.id_token).and_then(|c| c["email"].as_str().map(str::to_string));
     if let Some(known) = crate::accounts::all().into_iter().find(|e| e.mail.is_some() && e.mail == mail) {
         log_out(&tokens.refresh_token);
-        return Err(format!("{} is already here.", known.name));
+        return Err(trf!("{name} is already here.", name = known.name));
     }
     let (id, name) = crate::accounts::make()?;
     let waiting = serde_json::json!({ "tokens": tokens, "resetAt": null }).to_string();

@@ -90,7 +90,7 @@ pub fn kind_picker(
                     pair.into_iter()
                         .enumerate()
                         .map(|(col, (kind, label, desc))| {
-                            card(row * 2 + col, kind, label, desc, picked.clone(), cx)
+                            card(row * 2 + col, kind, tr(label), tr(desc), picked.clone(), cx)
                         }),
                 )
         }))
@@ -113,7 +113,7 @@ pub fn field_label(text: &str, optional: bool) -> AnyElement {
                 .font_family(t::font_body())
                 .font_weight(gpui::FontWeight::NORMAL)
                 .text_color(rgb(t::NEUTRAL_10))
-                .child("(optional)")
+                .child(tr("(optional)"))
         }))
         .into_any_element()
 }
@@ -378,7 +378,7 @@ pub fn dialog(
     let level_label = kinds::LEVELS
         .iter()
         .find(|(_, l)| *l == level)
-        .map(|(text, _)| (*text).to_string())
+        .map(|(text, _)| tr(*text).to_string())
         .unwrap_or_default();
     card = card
         .child(
@@ -392,7 +392,7 @@ pub fn dialog(
                     level_label,
                     kinds::LEVELS
                         .iter()
-                        .map(|(text, l)| ((*text).to_string(), Some(l.wire().to_string())))
+                        .map(|(text, l)| (tr(*text).to_string(), Some(l.wire().to_string())))
                         .collect(),
                     view.create_menu == Some(Menu::Level),
                     std::rc::Rc::new(|this, open| {

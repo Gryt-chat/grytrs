@@ -1,4 +1,4 @@
-use gryt_core::lang::tr;
+use gryt_core::lang::{Msg, msg, tr};
 use std::sync::{Arc, Mutex};
 
 use gpui::{div, prelude::*, px, AnyElement, Context, MouseButton, RenderImage};
@@ -102,9 +102,9 @@ fn swatch(key: &'static str, name: &'static str, value: &str, cx: &mut Context<C
         .into_any_element()
 }
 
-fn chips<T: Copy + PartialEq + 'static>(id: &'static str, items: &[(&'static str, T)], on: T, set: fn(&mut Spec, T)) -> gpui::Div {
+fn chips<T: Copy + PartialEq + 'static>(id: &'static str, items: &[(Msg, T)], on: T, set: fn(&mut Spec, T)) -> gpui::Div {
     ui::toggle_group().children(items.iter().map(|&(name, v)| {
-        ui::toggle(gpui::SharedString::from(format!("{id}-{name}")), name, v == on, false).on_release(move |_, window, _| {
+        ui::toggle(gpui::SharedString::from(format!("{id}-{}", name.english())), tr(name), v == on, false).on_release(move |_, window, _| {
             edit(|s| set(s, v));
             window.refresh();
         })
@@ -161,10 +161,10 @@ pub fn panel(cx: &mut Context<Client>) -> Option<AnyElement> {
     let swatches = div().flex().flex_wrap().gap_3().children(
         art::SWATCHES
             .iter()
-            .chain(std::iter::once(&("ink", tr("Pattern colour"))))
+            .chain(std::iter::once(&("ink", msg("Pattern colour"))))
             .map(|(k, name)| {
                 let key = SWATCH_KEYS.iter().find(|s| s.trim_start_matches("icon-") == *k).copied().unwrap_or("icon-body");
-                swatch(key, name, spec.swatch(k), cx)
+                swatch(key, tr(*name), spec.swatch(k), cx)
             })
             .collect::<Vec<_>>(),
     );
@@ -182,7 +182,7 @@ pub fn panel(cx: &mut Context<Client>) -> Option<AnyElement> {
         .items_end()
         .gap_4()
         .child(control(tr("Corners"), if apple { tr("Apple").into() } else { format!("{}%", pct(spec.corners)) }, "icon-corners", pct(spec.corners), |s, v| s.corners = v, cx))
-        .child(chips("icon-corners-preset", &[("0%", 0.0), (tr("Apple"), art::APPLE_CORNERS), ("100%", 1.0)], if apple { art::APPLE_CORNERS } else { spec.corners }, |s, v| s.corners = v));
+        .child(chips("icon-corners-preset", &[("0%".into(), 0.0), (msg("Apple"), art::APPLE_CORNERS), ("100%".into(), 1.0)], if apple { art::APPLE_CORNERS } else { spec.corners }, |s, v| s.corners = v));
     let glass_sliders = (spec.owl == Owl::Glass).then(|| {
         div()
             .flex()

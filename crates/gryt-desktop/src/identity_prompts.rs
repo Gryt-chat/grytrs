@@ -44,7 +44,7 @@ pub(crate) fn button(
 
 pub fn claim(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
     let (server, last_used) = view.claim_ask.clone()?;
-    let (before, name, after) = ip::claim_description(&server, last_used, crate::now_ms());
+    let (text, at) = ip::claim_description(&server, last_used, crate::now_ms());
     let host = view.host.clone();
     let p = popup(576.0)
         .child(title(tr(ip::CLAIM_TITLE)))
@@ -55,8 +55,8 @@ pub fn claim(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
                 .text_size(px(t::TEXT_SM))
                 .text_color(rgb(t::MUTED))
                 .child(
-                    gpui::StyledText::new(format!("{before}{name}{after}")).with_highlights(vec![(
-                        before.len()..before.len() + name.len(),
+                    gpui::StyledText::new(text).with_highlights(vec![(
+                        at[0].clone(),
                         gpui::HighlightStyle { color: Some(rgb(t::TEXT).into()), ..Default::default() },
                     )]),
                 ),
@@ -134,8 +134,7 @@ fn file_text(words: &str) -> String {
         "",
         words.trim(),
         "",
-        tr("These 24 words are your encryption key. On a new device, sign in to Gryt and choose"),
-        tr("\"My phone isn't here\" and type them in, or scan the QR code from Your devices on a device that has your key."),
+        tr("These 24 words are your encryption key. On a new device, sign in to Gryt and choose\n\"My phone isn't here\" and type them in, or scan the QR code from Your devices on a device that has your key."),
         "",
         tr("Keep this file private. Anyone with these words can read your encrypted messages and act as you."),
         "",
@@ -150,7 +149,7 @@ fn save_file(words: String, cx: &mut Context<Client>) {
         if let Ok(Ok(Some(path))) = picked.await {
             if let Err(e) = write_private(&path, file_text(&words).as_bytes()) {
                 let _ = this.update(cx, |c, cx| {
-                    let text = trf!("Couldn't save your recovery key: {e}", e);
+                    let text = trf!("Couldn't save your recovery key: {why}", why = e);
                     crate::toasts::push(&mut c.shared.lock().expect("ui state"), crate::toasts::line("recovery-key-file", text, crate::toasts::Tone::Bad, crate::now_ms()));
                     cx.notify();
                 });
