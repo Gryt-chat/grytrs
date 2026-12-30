@@ -1072,6 +1072,7 @@ fn focused(view: &Shared, here: &[Tile], shares: &[ShareTile], f: Focus, padding
                     cx.notify();
                 }))),
         ));
+    let strip_shown = here.iter().any(|m| m.camera.is_some()) || shares.iter().any(|s| !s.browser);
     let strip = div()
         .id("focused-strip")
         .flex()
@@ -1081,14 +1082,15 @@ fn focused(view: &Shared, here: &[Tile], shares: &[ShareTile], f: Focus, padding
         .px(px(3.0))
         .pb(px(3.0))
         .overflow_x_scroll()
-        .children(here.iter().map(|m| {
+        // The browser takes that room: who's in the call is in the channel list, so only pictures are worth a tile.
+        .children(here.iter().filter(|m| browser.is_none() || m.camera.is_some()).map(|m| {
             if camera_focus_id(&m.id) != focus_id {
                 return tile(view, m, STRIP_W, STRIP_H, None, cx);
             }
             let second = Tile { camera: m.camera.and_then(crate::video_presenter::second_view), ..m.clone() };
             tile(view, &second, STRIP_W, STRIP_H, None, cx)
         }))
-        .children(shares.iter().map(|s| match (s.id == focus_id, share_underlay(s).and_then(crate::video_presenter::second_view)) {
+        .children(shares.iter().filter(|s| !s.browser).map(|s| match (s.id == focus_id, share_underlay(s).and_then(crate::video_presenter::second_view)) {
             (true, None) => focused_card(s, STRIP_W, STRIP_H, cx),
             (focused, _) => share_tile_view(s, STRIP_W, STRIP_H, focused, cx),
         }));
@@ -1112,7 +1114,7 @@ fn focused(view: &Shared, here: &[Tile], shares: &[ShareTile], f: Focus, padding
             .min_h(px(0.0))
             .when(!on, |d| d.pt(px(padding)).px(px(padding)).pb(px(controls)))
             .child(card)
-            .children((!on).then_some(strip))
+            .children((!on && strip_shown).then_some(strip))
             .children(panel)
             .into_any_element();
     }

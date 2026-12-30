@@ -15820,7 +15820,7 @@ fn main() {
                         f
                     }),
                     browser_address: cx.new(|cx| {
-                        let mut f = composer::Composer::bare(cx, target.clone(), "Search Google or type an address");
+                        let mut f = composer::Composer::bare(cx, target.clone(), shared_browser::SEARCH);
                         f.height = Some(24.0);
                         f
                     }),
