@@ -160,7 +160,7 @@ fn open_browser(s: &Setup, room: &HostRoom, hub: Arc<Hub>, out: UnboundedSender<
     let title = sound::new_title();
     let mut extra = launch::through(start_gate(s.allowed.clone())?);
     extra.push(sound::pick_tab(&title));
-    let opening = Opening { exe: s.exe.clone(), profile: profile.clone(), url: sound::start_page(&title), size: s.size, fps: s.fps, gpu: s.gpu.clone(), mute: false, extra };
+    let opening = Opening { exe: s.exe.clone(), profile: profile.clone(), url: sound::start_page(&title), size: s.size, fps: s.fps, gpu: s.gpu.clone(), mute: false, extra, capped: true };
     let screen = crate::open(&opening)?;
     let (socket, size) = (screen.browser_socket().to_string(), screen.size());
     println!("browser  {}x{} at {} fps, {}", size.0, size.1, screen.fps(), screen.gpu().map_or("no GPU".into(), |g| g.display().to_string()));

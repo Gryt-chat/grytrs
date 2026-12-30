@@ -117,7 +117,7 @@ fn command(o: &Opening, size: (u32, u32), node: Option<&Path>, dir: &Path) -> Co
 pub fn open(o: &Opening) -> Result<Screen, String> {
     let node = node_for(&o.gpu)?;
     let cpus = std::thread::available_parallelism().map_or(1, usize::from);
-    let (size, fps) = if node.is_some() { ((o.size.0 & !1, o.size.1 & !1), o.fps.clamp(1, 240)) } else { without_gpu(o.size, o.fps, cpus) };
+    let (size, fps) = if node.is_some() { ((o.size.0 & !1, o.size.1 & !1), o.fps.clamp(1, 240)) } else if o.capped { without_gpu(o.size, o.fps, cpus) } else { ((o.size.0 & !1, o.size.1 & !1), o.fps.clamp(1, 240)) };
     let say = |what: &str, e: std::io::Error| format!("{what}: {e}");
     std::fs::create_dir_all(&o.profile).map_err(|e| say("the browser's profile", e))?;
     for name in STALE {

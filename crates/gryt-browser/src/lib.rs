@@ -40,6 +40,8 @@ pub struct Opening {
     pub gpu: Gpu,
     pub mute: bool,
     pub extra: Vec<String>,
+    // Without a GPU, keep to what a processor manages.
+    pub capped: bool,
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
