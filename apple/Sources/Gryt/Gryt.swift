@@ -28,7 +28,7 @@ public enum Command: Encodable, Sendable {
     case forumFilter(filter: String? = nil, tags: [String]? = nil)
     case forumCreate(title: String, text: String, tagIds: [String])
     case readmeEdit(pageId: String?)
-    case readmeSave(title: String, text: String)
+    case readmeSave(title: String, text: String, rules: Bool)
     case readmeCancel
     case readmeAgree(pageId: String)
     case readmeBanner(pageId: String?, file: OutgoingFile?)
@@ -36,6 +36,7 @@ public enum Command: Encodable, Sendable {
     case readmeApplyAll(pageId: String)
     case readmeMove(pageId: String, up: Bool)
     case readmeDelete(pageId: String)
+    case readmeFile(OutgoingFile)
     case pin(conversationId: String, messageId: String, pinned: Bool)
     case pollVote(conversationId: String, messageId: String, choices: [Int])
     case react(conversationId: String, messageId: String, src: String, record: Bool)
@@ -172,7 +173,7 @@ public enum Command: Encodable, Sendable {
     case memberCard(memberId: String, width: Double, cardHeight: Double?, scale: Double, light: Bool, surface: String)
 
     private enum Key: String, CodingKey {
-        case dir, saving, previews, from, older, through, pictures, accept, up
+        case dir, saving, previews, from, older, through, pictures, accept, up, rules
         case replyTo = "reply_to"
         case threadId = "thread_id"
         case rootMessageId = "root_message_id"
@@ -327,10 +328,11 @@ public enum Command: Encodable, Sendable {
         case let .readmeEdit(pageId):
             try c.encode("readme_edit", forKey: .type)
             try c.encodeIfPresent(pageId, forKey: .pageId)
-        case let .readmeSave(title, text):
+        case let .readmeSave(title, text, rules):
             try c.encode("readme_save", forKey: .type)
             try c.encode(title, forKey: .title)
             try c.encode(text, forKey: .text)
+            try c.encode(rules, forKey: .rules)
         case .readmeCancel:
             try c.encode("readme_cancel", forKey: .type)
         case let .readmeAgree(pageId):
@@ -348,6 +350,9 @@ public enum Command: Encodable, Sendable {
             try c.encode("readme_move", forKey: .type)
             try c.encode(pageId, forKey: .pageId)
             try c.encode(up, forKey: .up)
+        case let .readmeFile(file):
+            try file.encode(to: encoder)
+            try c.encode("readme_file", forKey: .type)
         case let .readmeDelete(pageId):
             try c.encode("readme_delete", forKey: .type)
             try c.encode(pageId, forKey: .pageId)
@@ -1319,6 +1324,8 @@ public struct ReadmeNews: Decodable, Sendable, Equatable {
     public var others: [String]? = nil
     public var names: [String]? = nil
     public var message: String? = nil
+    public var rules: Bool? = nil
+    public var mayChangeKind: Bool? = nil
 }
 
 extension ForumView.Topic {
@@ -2269,7 +2276,7 @@ public enum Event: Decodable, Sendable, Equatable {
         case "thread_error": self = .threadError(try c.decode(String.self, forKey: .message))
         case "forum": self = .forum(try ForumView(from: decoder))
         case "readme": self = .readme(try ReadmeView(from: decoder))
-        case "readme_editor", "readme_others", "readme_refused", "readme_saved", "readme_closed", "readme_note": self = .readmeNews(try ReadmeNews(from: decoder))
+        case "readme_editor", "readme_others", "readme_refused", "readme_saved", "readme_closed", "readme_note", "readme_mark": self = .readmeNews(try ReadmeNews(from: decoder))
         case "discord_dms": self = .discordDms(try c.decodeIfPresent([DiscordDm].self, forKey: .dms) ?? [], error: try c.decodeIfPresent(String.self, forKey: .error))
         case "discord_plan":
             self = .discordPlan(messages: try c.decodeIfPresent(Int.self, forKey: .messages) ?? 0, withFiles: try c.decodeIfPresent(Int.self, forKey: .withFiles) ?? 0, error: try c.decodeIfPresent(String.self, forKey: .error))

@@ -11,6 +11,11 @@ struct ReadmeEdit: Identifiable {
     var came: [String]?
     var others: [String] = []
     var saving = false
+    var rules = false
+    var mayChangeKind = false
+    // A file that came up, to be written in where the caret is.
+    var mark: String?
+    var uploading = 0
 
     mutating func fill(_ title: String, _ text: String) { (self.title, self.text, came) = (title, text, [title, text]) }
 }
@@ -27,6 +32,11 @@ extension ServerConnection {
         case "readme_editor":
             readmeEdit?.fill(news.title ?? "", news.text ?? "")
             readmeEdit?.others = news.others ?? []
+            readmeEdit?.rules = news.rules ?? false
+            readmeEdit?.mayChangeKind = news.mayChangeKind ?? false
+        case "readme_mark":
+            readmeEdit?.uploading -= 1
+            readmeEdit?.mark = news.text
         case "readme_others": readmeEdit?.others = news.names ?? []
         case "readme_refused":
             guard readmeEdit?.came != nil else { return readmeEdit = nil }
@@ -378,6 +388,9 @@ private struct ReadmeEditor: View {
     @State private var selection = NSRange(location: 0, length: 0)
     @State private var writing = false
     @State private var leaving = false
+    @State private var photosOpen = false
+    @State private var filesOpen = false
+    @State private var photos: [PhotosPickerItem] = []
 
     var body: some View {
         let edit = connection.readmeEdit ?? ReadmeEdit(pageId: nil)
@@ -388,7 +401,7 @@ private struct ReadmeEditor: View {
                 GrytButton(title: edit.saving ? "Saving…" : "Save", size: .small) {
                     guard edit.came != nil, !edit.saving else { return }
                     connection.readmeEdit?.saving = true
-                    connection.ask(.readmeSave(title: edit.title, text: edit.text))
+                    connection.ask(.readmeSave(title: edit.title, text: edit.text, rules: edit.rules))
                 }
             }
             .padding(.horizontal, 16).padding(.vertical, 8)
@@ -402,16 +415,61 @@ private struct ReadmeEditor: View {
                 }
                 TextField("", text: field(\.title), prompt: Text("Title").foregroundStyle(Theme.muted))
                     .font(Theme.font(24, 800)).foregroundStyle(Theme.text).padding(.horizontal, 20).padding(.vertical, 14)
+                if edit.mayChangeKind {
+                    Picker("Kind of page", selection: Binding { edit.rules } set: { setRules($0) }) { Text("Page").tag(false); Text("Rules").tag(true) }
+                        .pickerStyle(.segmented).padding(.horizontal, 20).padding(.bottom, 12)
+                }
                 ComposerField(text: field(\.text), selection: $selection, focused: $writing, label: "Page text", connection: connection, page: true).padding(.horizontal, 20)
-                ComposerTools(text: field(\.text), selection: $selection, connection: connection, conversationId: conversationId)
+                HStack(spacing: 4) {
+                    Menu {
+                        Button("Photos") { photosOpen = true }
+                        Button("Files") { filesOpen = true }
+                    } label: { Group { if edit.uploading > 0 { ProgressView().tint(Theme.muted) } else { IconView(.imageFill, size: 22, color: Theme.muted) } }.frame(width: 44, height: 44) }
+                        .accessibilityLabel("Add a picture or a file")
+                    ComposerTools(text: field(\.text), selection: $selection, connection: connection, conversationId: conversationId).frame(maxWidth: .infinity, alignment: .leading)
+                }
                     .padding(.horizontal, 8).overlay(alignment: .top) { Rectangle().fill(Theme.border).frame(height: 1) }
             }
         }
         .background(Theme.bg.ignoresSafeArea())
+        .photosPicker(isPresented: $photosOpen, selection: $photos, maxSelectionCount: 10, matching: .any(of: [.images, .videos]), preferredItemEncoding: .compatible)
+        .onChange(of: photos) { _, items in
+            guard !items.isEmpty else { return }
+            photos = []
+            Task { for item in items { add(await stagedPhoto(item)) } }
+        }
+        .fileImporter(isPresented: $filesOpen, allowedContentTypes: [.item], allowsMultipleSelection: true) { result in
+            ((try? result.get()) ?? []).forEach { add(stagedFile($0)) }
+        }
+        .onChange(of: connection.readmeEdit?.came == nil, initial: true) { _, waiting in
+            if !waiting { selection = NSRange(location: ((connection.readmeEdit?.text ?? "") as NSString).length, length: 0) }
+        }
+        .onChange(of: connection.readmeEdit?.mark) { _, mark in
+            guard let mark else { return }
+            connection.readmeEdit?.mark = nil
+            let text = connection.readmeEdit?.text ?? ""
+            var next = ComposerEdit(text: text, selection: selection)
+            let at = min(selection.location, (text as NSString).length)
+            next.replace(NSRange(location: at, length: 0), with: (at == 0 || (text as NSString).character(at: at - 1) == 10 ? "" : "\n") + mark + "\n")
+            connection.readmeEdit?.text = next.text
+            selection = next.selection
+        }
         .alert("Leave without saving?", isPresented: $leaving) {
             Button("Leave", role: .destructive, action: close)
             Button("Keep writing", role: .cancel) {}
         }
+    }
+
+    private func add(_ file: StagedFile?) {
+        guard let file else { return connection.onChatError("Couldn’t read that file.") }
+        connection.readmeEdit?.uploading += 1
+        connection.ask(.readmeFile(file.file))
+    }
+
+    // Each numbered line of a rules page is one rule.
+    private func setRules(_ on: Bool) {
+        connection.readmeEdit?.rules = on
+        if on, connection.readmeEdit?.text.isEmpty == true { connection.readmeEdit?.text = "1. " }
     }
 
     private func field(_ key: WritableKeyPath<ReadmeEdit, String>) -> Binding<String> {

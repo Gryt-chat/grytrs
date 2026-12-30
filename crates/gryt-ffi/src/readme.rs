@@ -1,3 +1,5 @@
+use std::sync::{Arc, Mutex};
+
 use gryt_core::protocol::{events as ev, Attachment, Message};
 use gryt_core::readme::{self as core, Banner, Book, Page, Part};
 use gryt_core::session::{Command, Event};
@@ -11,7 +13,7 @@ use crate::{message_json, push, Events, FileUrl};
 
 type Commands = UnboundedSender<Command>;
 
-pub const COMMANDS: &[&str] = &["readme_edit", "readme_save", "readme_cancel", "readme_agree", "readme_banner", "readme_switch", "readme_apply_all", "readme_move", "readme_delete"];
+pub const COMMANDS: &[&str] = &["readme_edit", "readme_save", "readme_cancel", "readme_agree", "readme_banner", "readme_switch", "readme_apply_all", "readme_move", "readme_delete", "readme_file"];
 pub const SCENE_URL: &str = "gryt-scene:/";
 
 fn send(commands: &Commands, event: &'static str, data: Value) {
@@ -209,7 +211,7 @@ fn others(edit: &PageEdit) -> Value {
 
 // Mentions are shown by name while writing, as in an edited message.
 fn editor(st: &ServerState, edit: &PageEdit) -> Value {
-    json!({ "type": "readme_editor", "page_id": edit.page_id, "title": edit.base.0, "text": crate::markdown::edit_draft(st, &edit.base.1).text, "others": edit.others.values().collect::<Vec<_>>() })
+    json!({ "type": "readme_editor", "page_id": edit.page_id, "title": edit.base.0, "text": crate::markdown::edit_draft(st, &edit.base.1).text, "others": edit.others.values().collect::<Vec<_>>(), "rules": edit.rules, "may_change_kind": !together(st, edit) })
 }
 
 fn body(st: &ServerState, page_id: &str) -> Option<String> {
@@ -261,8 +263,14 @@ fn cancel(st: &mut ServerState, commands: &Commands) {
 }
 
 // The draft is read again right before saving, and what changed here goes in as an edit of it. So nobody's work is written over, however long this took.
-fn save(st: &mut ServerState, commands: &Commands, title: &str, text: &str) -> Option<Value> {
+fn save(st: &mut ServerState, commands: &Commands, title: &str, text: &str, rules: Option<bool>) -> Option<Value> {
     let mut edit = st.readme.edit.clone().filter(|e| !e.saving)?;
+    if edit.uploading > 0 {
+        return refused("Wait until the file is up.");
+    }
+    if let Some(rules) = rules.filter(|_| !together(st, &edit)) {
+        edit.rules = rules;
+    }
     if title.trim().is_empty() {
         return refused("Give the page a title first.");
     }
@@ -395,11 +403,46 @@ fn set_banner(st: &ServerState, commands: &Commands, upload: &Upload, events: &E
     None
 }
 
+// Uploads a file for the page being edited, and gives back the mark that shows it there.
+pub fn add_file(state: &Arc<Mutex<ServerState>>, commands: &Commands, upload: &Upload, events: &Events, command: &Value) -> Option<Value> {
+    let page_id = {
+        let mut st = state.lock().expect("state");
+        let edit = st.readme.edit.as_mut()?;
+        edit.uploading += 1;
+        edit.page_id.clone()
+    };
+    let (state, commands, upload, events, file) = (state.clone(), commands.clone(), upload.clone(), events.clone(), command.clone());
+    std::thread::spawn(move || {
+        let size = file["path"].as_str().and_then(|p| std::fs::metadata(p).ok()).map(|m| m.len());
+        let access = upload.lock().expect("upload").clone();
+        let sent = access.ok_or_else(|| "Wait until you\u{2019}re connected to add a file.".to_string()).and_then(|(base, token)| crate::attach::one(&base, &token, &file));
+        let mut st = state.lock().expect("state");
+        let shared = st.readme.edit.as_ref().is_some_and(|e| together(&st, e));
+        let Some(edit) = st.readme.edit.as_mut().filter(|e| e.page_id == page_id) else { return };
+        edit.uploading = edit.uploading.saturating_sub(1);
+        let event = match sent {
+            Ok(id) => {
+                let name = file["name"].as_str().unwrap_or("file");
+                let one = json!({ "fileId": id, "mime": file["mime"], "size": size, "originalName": name, "width": file["width"], "height": file["height"], "hasThumbnail": false });
+                edit.files.extend(serde_json::from_value::<Attachment>(one.clone()).ok());
+                if shared {
+                    draft(&commands, ev::README_DRAFT_FILES, edit, json!({ "files": [one] }));
+                }
+                json!({ "type": "readme_mark", "text": core::file_mark(name, &id) })
+            }
+            Err(why) => json!({ "type": "readme_mark", "message": why }),
+        };
+        drop(st);
+        push(&events, event);
+    });
+    None
+}
+
 pub fn handle(st: &mut ServerState, commands: &Commands, upload: &Upload, events: &Events, command: &Value) -> Option<Value> {
     let text = |key: &str| command[key].as_str().map(str::to_string);
     match command["type"].as_str() {
         Some("readme_edit") => edit(st, commands, text("page_id")),
-        Some("readme_save") => save(st, commands, &text("title").unwrap_or_default(), &text("text").unwrap_or_default()),
+        Some("readme_save") => save(st, commands, &text("title").unwrap_or_default(), &text("text").unwrap_or_default(), command["rules"].as_bool()),
         Some("readme_switch" | "readme_apply_all" | "readme_move" | "readme_delete") => set(st, commands, command),
         Some("readme_banner") => set_banner(st, commands, upload, events, command),
         Some("readme_agree") => {
@@ -485,8 +528,8 @@ mod tests {
         };
         let opened = event(&mut st, "state", json!({ "text": "one\ntwo\nthree", "title": "Page a", "rev": 0, "you": "me", "editors": [{ "connId": "me", "name": "Me" }, { "connId": "k", "name": "Kari" }] })).unwrap();
         assert_eq!((opened["text"].clone(), opened["others"].clone()), (json!("one\ntwo\nthree"), json!(["Kari"])));
-        assert_eq!(save(&mut st, &tx, " ", "x").unwrap()["message"], "Give the page a title first.");
-        assert!(save(&mut st, &tx, "Page a", "1\ntwo\nthree \n").is_none());
+        assert_eq!(save(&mut st, &tx, " ", "x", None).unwrap()["message"], "Give the page a title first.");
+        assert!(save(&mut st, &tx, "Page a", "1\ntwo\nthree \n", None).is_none());
         event(&mut st, "state", json!({ "text": "one\ntwo\nthree\n[b.png](file:f2)", "title": "New name", "rev": 4, "you": "me" }));
         event(&mut st, "ack", json!({ "rev": 5 }));
         let out = sent(&mut rx);
@@ -506,20 +549,23 @@ mod tests {
         let mut st = state(vec![page("a", None)], &[("a", "one\ntwo\nthree")]);
         st.readme.messages[0].text = Some("See [#channel](channel:c)".into());
         assert_eq!(edit(&mut st, &tx, Some("a".into())).unwrap()["text"], "See #guide");
-        save(&mut st, &tx, "Page a", "Now see #guide");
+        save(&mut st, &tx, "Page a", "Now see #guide", None);
         assert_eq!(sent(&mut rx)[0].1["text"], "Now see [#channel](channel:c)");
         st.readme.messages[0].text = Some("one\ntwo\nthree".into());
         assert_eq!(edit(&mut st, &tx, Some("a".into())).unwrap()["text"], "one\ntwo\nthree");
         st.readme.messages[0].text = Some("one\ntwo\n3".into());
-        save(&mut st, &tx, "Page a", "1\ntwo\nthree");
+        save(&mut st, &tx, "Page a", "1\ntwo\nthree", None);
         assert_eq!(sent(&mut rx)[0].1["text"], "1\ntwo\n3");
-        assert!(save(&mut st, &tx, "Page a", "again").is_none(), "one save at a time");
+        assert!(save(&mut st, &tx, "Page a", "again", None).is_none(), "one save at a time");
         assert!(save_failed(&mut st, None).unwrap()["text"].is_null());
         assert_eq!(edit(&mut st, &tx, None).unwrap()["title"], "");
         let events = Events::default();
         handle(&mut st, &tx, &Upload::default(), &events, &json!({ "type": "readme_banner", "page_id": "a" }));
         assert_eq!(sent(&mut rx)[0].1, json!({ "channelId": "c", "banner": { "pageId": "a", "value": null }, "own": { "a": { "pic": false } } }));
-        save(&mut st, &tx, "New", "text");
+        st.readme.edit.as_mut().unwrap().uploading = 1;
+        assert!(save(&mut st, &tx, "New", "text", Some(true)).is_some(), "a file is still going up");
+        st.readme.edit.as_mut().unwrap().uploading = 0;
+        save(&mut st, &tx, "New", "text", Some(true));
         assert_eq!(sent(&mut rx)[0].1["id"], Value::Null);
     }
 }
