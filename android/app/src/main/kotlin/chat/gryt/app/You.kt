@@ -171,7 +171,8 @@ private fun YouHome(shell: Shell) {
                 val hint = if (it.state == "getting") tr("Downloading…") else if (it.state == "failed") tr("Couldn't download it. Check your connection and try again.") else null
                 ChoiceRow(it.name, hint, true) { shell.pickLanguage(it.code) }
             }
-            YouRow(tr("Add a language…"), icon = Icon.GlobeFill) { shell.addingLanguage = true }
+            Box(Modifier.fillMaxWidth().height(1.dp).background(colors.border))
+            YouRow(tr("Add a language…"), icon = Icon.PlusBold) { shell.addingLanguage = true }
         }
         if (GrytEmoji.supported) YouGroup(tr("Emoji style")) {
             ChoiceRow("Gryt", tr("The same on every computer and phone."), GrytEmoji.on, { EmojiChoicePreview(true) }) { shell.pickEmojiStyle(true) }
