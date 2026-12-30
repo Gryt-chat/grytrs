@@ -129,6 +129,33 @@ pub fn tile(b: &ChannelBrowser, w: f32, h: f32, radius: f32, cx: &mut Context<Cl
         .into_any_element()
 }
 
+fn row_sound(b: &ChannelBrowser, muted: bool, cx: &mut Context<Client>) -> AnyElement {
+    let glyph = icons::icon(if muted { icons::SPEAKER_SLASH_FILL } else { icons::SPEAKER_HIGH_FILL }, 14.0, t::TEXT);
+    let Some(a) = audio(b) else { return glyph.into_any_element() };
+    let label = if muted { "Unmute the browser" } else { "Mute the browser" };
+    div()
+        .id("browser-row-sound")
+        .role(gpui::Role::Button)
+        .aria_label(label)
+        .tooltip(ui::tip(label.to_string()))
+        .flex()
+        .flex_none()
+        .items_center()
+        .justify_center()
+        .size(px(24.0))
+        .rounded_full()
+        .cursor_pointer()
+        .hover(|s| s.bg(rgb(t::NEUTRAL_6)))
+        .child(glyph)
+        .stop_press()
+        .on_release(cx.listener(move |this, _, _, cx| {
+            cx.stop_propagation();
+            this.set_share_volume(a, if muted { 100 } else { 0 });
+            cx.notify();
+        }))
+        .into_any_element()
+}
+
 // Only those in the browser see which page it's on. To anyone else it's just open.
 pub fn row(view: &Shared, channel: &str, cx: &mut Context<Client>) -> Option<AnyElement> {
     let b = view.browser.clone();
@@ -159,7 +186,7 @@ pub fn row(view: &Shared, channel: &str, cx: &mut Context<Client>) -> Option<Any
             .hover(|s| s.bg(rgb(t::NEUTRAL_4)))
             .child(div().flex().flex_none().items_center().justify_center().size(px(24.0)).child(sb::site_icon(icon, 20.0)))
             .child(div().flex_1().min_w(px(0.0)).truncate().text_size(px(t::TEXT_SM)).child(title))
-            .children((playing || muted).then(|| icons::icon(if muted { icons::SPEAKER_SLASH_FILL } else { icons::SPEAKER_HIGH_FILL }, 14.0, t::TEXT)))
+            .children((playing || muted).then(|| row_sound(&b, muted, cx)))
             .on_release(cx.listener(move |this, _, _, cx| {
                 this.open_channel(&channel);
                 if inside {
