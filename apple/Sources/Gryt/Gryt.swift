@@ -934,6 +934,7 @@ public struct SettingsForm: Decodable, Sendable, Equatable, Identifiable {
         public let at: String?
         public let chips: [String]
         public let lines: [Line]
+        public let parts: [Part]?
         public let files: [MessageFile]?
         public let actions: [Action]
     }
@@ -946,6 +947,8 @@ public struct SettingsForm: Decodable, Sendable, Equatable, Identifiable {
         public let value: String?
         public let placeholder: String?
         public let options: [Option]?
+        // Sent with "on" or "value" when this isn't one of the server's own settings.
+        public let command: [String: String]?
     }
     public struct Option: Decodable, Sendable, Equatable {
         public let value: String

@@ -6317,38 +6317,11 @@ impl Client {
     }
 
     pub fn toggle_bot_permission(&self, registration_id: &str, permission: &str) {
-        let mut st = self.shared.lock().expect("ui state");
-        let held = st.bot_ticked.entry(registration_id.to_string()).or_default();
-        if !held.remove(permission) {
-            held.insert(permission.to_string());
-        }
+        self.shared.lock().expect("ui state").tick_bot(registration_id, permission);
     }
 
     pub fn decide_bot(&self, registration_id: &str, approved: bool) {
-        let command = {
-            let st = self.shared.lock().expect("ui state");
-            let Some(bot) = st
-                .bots
-                .as_ref()
-                .and_then(|list| list.iter().find(|b| b.registration_id == registration_id))
-            else {
-                return;
-            };
-            let empty = std::collections::BTreeSet::new();
-            let chosen = st.bot_ticked.get(registration_id).unwrap_or(&empty);
-            let status = gryt_core::bots::Status::parse(&bot.status);
-            let wants_more = status == gryt_core::bots::Status::Approved && !bot.more.is_empty();
-            Command::DecideBot {
-                bot_id: bot.bot_id.clone(),
-                approved,
-                permissions: if wants_more {
-                    gryt_core::bots::approve_more(&bot.granted, &bot.more, chosen)
-                } else {
-                    gryt_core::bots::approve_pending(chosen)
-                },
-                rank: wants_more.then_some(bot.rank),
-            }
-        };
+        let Some(command) = self.shared.lock().expect("ui state").answer_bot(registration_id, approved) else { return };
         self.bot_emit(command);
     }
 

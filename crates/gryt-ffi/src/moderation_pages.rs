@@ -1,4 +1,5 @@
-use gryt_core::protocol::{ms_to_iso, stamp_ms, Attachment};
+use gryt_core::bots::{self as b, Policy, Status};
+use gryt_core::protocol::{ms_to_iso, stamp_ms, Attachment, BotEntry};
 use gryt_core::reports::{self as rp, MessageAction, UserAction};
 use gryt_core::session::Command;
 use gryt_core::{moderation as md, server_settings as ss};
@@ -8,10 +9,12 @@ use serde_json::{json, Value};
 use crate::settings_form::{note, section};
 
 // The pages that ask the server for their contents, where the phones have a row for them.
-const PAGES: [(&str, &str, &str); 3] = [
+const PAGES: [(&str, &str, &str); 5] = [
     ("reports", rp::TITLE, "Messages and people somebody reported"),
     ("waiting", "Waiting", "People asking to be let in"),
     ("audit", "Audit log", "What moderators and admins have done"),
+    ("bots", "Bots", "Which bots are here, and what they may do"),
+    ("webhooks", "Webhooks", "Links that let other services post here"),
 ];
 
 pub fn rows(st: &ServerState) -> Vec<Value> {
@@ -25,20 +28,21 @@ pub fn load(value: &str) -> Option<Command> {
         "reports" => Some(Command::ListReports),
         "waiting" => Some(Command::ListJoinRequests),
         "audit" => Some(Command::ListAudit),
+        "bots" => Some(Command::ListBots),
         _ => None,
     }
 }
 
-fn page(value: &str, sections: Vec<Value>, toast: Option<String>) -> Value {
+pub fn page(value: &str, sections: Vec<Value>, toast: Option<String>) -> Value {
     let (value, label, hint) = PAGES.iter().find(|(v, ..)| *v == value).expect("a page of ours");
     json!({ "type": "settings_page", "toast": toast, "page": { "value": value, "label": label, "hint": hint, "sections": sections } })
 }
 
-fn cards(title: &str, cards: Vec<Value>) -> Value {
+pub fn cards(title: &str, cards: Vec<Value>) -> Value {
     json!({ "title": title, "parts": [], "cards": cards })
 }
 
-fn act(label: &str, danger: bool, command: Value, confirm: Option<(String, String, &str)>) -> Value {
+pub fn act(label: &str, danger: bool, command: Value, confirm: Option<(String, String, &str)>) -> Value {
     json!({ "label": label, "danger": danger, "command": command, "confirm": confirm.map(|(title, text, label)| json!({ "title": title, "text": text, "label": label })) })
 }
 
@@ -136,10 +140,64 @@ pub fn audit(st: &ServerState) -> Value {
     page("audit", if rows.is_empty() { vec![section("", vec![note(md::NO_AUDIT)])] } else { vec![cards("", rows)] }, None)
 }
 
+fn permission(bot: &BotEntry, id: &str, on: bool) -> Value {
+    let (label, text) = gryt_core::permission_labels::describe(id);
+    json!({ "kind": "switch", "key": id, "label": label, "text": text, "on": on, "command": { "type": "bot_tick", "id": bot.registration_id, "permission": id } })
+}
+
+pub fn bots(st: &ServerState, toast: Option<String>) -> Value {
+    let list = st.bots.as_deref().unwrap_or_default();
+    let ask = |kind: &str, bot: &BotEntry| json!({ "type": kind, "id": bot.registration_id });
+    let policy = json!({ "kind": "switch", "key": "policy", "label": b::POLICY_TITLE, "on": st.bot_policy.is_on(), "command": { "type": "bot_policy" } });
+    let mut sections = vec![section("", vec![note(b::INTRO)]), section("", vec![policy, note(b::POLICY_BODY)])];
+    let waiting: Vec<Value> = list
+        .iter()
+        .filter(|bot| b::is_waiting(Status::parse(&bot.status), &bot.more))
+        .map(|bot| {
+            let more = Status::parse(&bot.status) == Status::Approved;
+            let wanted = if more { &bot.more } else { &bot.requested };
+            let ticked = st.bot_ticked.get(&bot.registration_id);
+            let mut lines = vec![json!({ "text": null, "note": if wanted.is_empty() { b::NOTHING_AT_ALL.to_string() } else { b::asking_for(wanted.len()) } })];
+            lines.extend(more.then(|| json!({ "text": null, "note": format!("It keeps: {}", b::granted_line(&bot.granted)) })));
+            let switches: Vec<Value> = wanted.iter().map(|p| permission(bot, p, ticked.is_some_and(|t| t.contains(p)))).collect();
+            let title = if more { format!("{}{}", bot.nickname, b::WANTS_MORE) } else { bot.nickname.clone() };
+            json!({ "id": format!("ask-{}", bot.registration_id), "title": title, "chips": [], "lines": lines, "parts": switches, "actions": [act(b::APPROVE, false, ask("bot_approve", bot), None), act(b::DECLINE, true, ask("bot_decline", bot), None)] })
+        })
+        .collect();
+    let answered: Vec<Value> = list
+        .iter()
+        .filter(|bot| Status::parse(&bot.status) != Status::Pending)
+        .map(|bot| {
+            let state = b::settled_state(Status::parse(&bot.status), bot.awaiting_claim);
+            let confirm = (format!("Remove {}?", bot.nickname), "It leaves the server and has to ask again to come back.".to_string(), "Remove");
+            json!({ "id": bot.registration_id, "title": bot.nickname, "by": state.trim_start_matches("\u{b7} "), "at": stamp_ms(bot.decided_at.as_ref()).map(ms_to_iso), "chips": [], "lines": [{ "text": null, "note": b::granted_line(&bot.granted) }], "actions": [act("Remove", true, ask("bot_revoke", bot), Some(confirm))] })
+        })
+        .collect();
+    sections.push(if waiting.is_empty() { section(b::WAITING_TITLE, vec![note(b::NOTHING_WAITING)]) } else { cards(b::WAITING_TITLE, waiting) });
+    sections.push(if answered.is_empty() { section(b::ANSWERED, vec![note(b::NO_BOTS)]) } else { cards(b::ANSWERED, answered) });
+    page("bots", sections, toast)
+}
+
+pub fn tick(st: &mut ServerState, command: &Value) -> Option<Value> {
+    let (id, permission) = (command["id"].as_str()?, command["permission"].as_str()?);
+    let bot = st.bots.as_ref()?.iter().find(|b| b.registration_id == id)?;
+    if !bot.requested.iter().chain(&bot.more).any(|p| p == permission) {
+        return None;
+    }
+    st.tick_bot(id, permission);
+    Some(bots(st, None))
+}
+
 // What a button on one of the cards asked for, checked against what the server sent.
 pub fn decide(st: &ServerState, command: &Value) -> Option<Command> {
+    if command["type"] == "bot_policy" {
+        return Some(Command::BotPolicy(if command["on"] == "true" { Policy::Request } else { Policy::Disabled }));
+    }
     let id = command["id"].as_str()?;
     match command["type"].as_str()? {
+        "bot_approve" => st.answer_bot(id, true),
+        "bot_decline" => st.answer_bot(id, false),
+        "bot_revoke" => st.bots.as_ref()?.iter().any(|b| b.registration_id == id).then(|| Command::RevokeBot(id.into())),
         "report_resolve" => {
             let report = st.reports.iter().find(|r| r.message_id == id)?;
             Some(Command::ResolveReport(rp::resolve_payload(report, MessageAction::parse(command["action"].as_str()?)?)))
@@ -190,6 +248,23 @@ mod tests {
         assert_eq!((sent["action"].as_str(), sent["senderServerUserId"].as_str()), (Some("delete_all_and_ban"), Some("spam")));
         assert!(decide(&st, &json!({ "type": "report_resolve", "id": "gone", "action": "delete" })).is_none());
         assert!(decide(&st, &json!({ "type": "user_report_resolve", "id": "rude", "action": "promote" })).is_none());
+    }
+
+    #[test]
+    fn a_bot_gets_only_what_it_asked_for_and_you_ticked() {
+        let mut st = ServerState::default();
+        let bot = |id: &str, status: &str, requested: Value, granted: Value, more: Value| serde_json::from_value(json!({ "registrationId": id, "botId": format!("bot-{id}"), "nickname": id, "status": status, "requested": requested, "granted": granted, "more": more, "rank": 5 })).unwrap();
+        st.apply_bots(vec![bot("new", "pending", json!(["read_messages", "send_messages"]), json!([]), json!([])), bot("old", "approved", json!([]), json!(["read_messages"]), json!(["kick_members"]))], Policy::Request);
+        let shown = bots(&st, None)["page"]["sections"].clone();
+        assert_eq!((shown[2]["cards"].as_array().unwrap().len(), shown[3]["cards"].as_array().unwrap().len()), (2, 1));
+        assert_eq!(shown[2]["cards"][0]["parts"][1]["on"], true);
+        assert!(tick(&mut st, &shown[2]["cards"][0]["parts"][1]["command"]).is_some());
+        assert!(tick(&mut st, &json!({ "id": "new", "permission": "manage_server" })).is_none());
+        let sent = |st: &ServerState, c: &Value| match decide(st, c) { Some(Command::DecideBot { permissions, rank, approved, .. }) => (permissions, rank, approved), _ => panic!("an answer") };
+        assert_eq!(sent(&st, &shown[2]["cards"][0]["actions"][0]["command"]), (vec!["read_messages".to_string()], None, true));
+        assert_eq!(sent(&st, &shown[2]["cards"][1]["actions"][0]["command"]), (vec!["read_messages".to_string(), "kick_members".into()], Some(5), true));
+        assert!(matches!(decide(&st, &json!({ "type": "bot_policy", "on": "false" })), Some(Command::BotPolicy(Policy::Disabled))));
+        assert!(decide(&st, &json!({ "type": "bot_revoke", "id": "gone" })).is_none());
     }
 
     #[test]
