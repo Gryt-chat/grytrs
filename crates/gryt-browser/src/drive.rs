@@ -247,6 +247,7 @@ pub async fn drive(socket: &str, run: &mut Run) -> Result<(), String> {
                                     ("Page.enable", json!({})),
                                     ("Runtime.enable", json!({})),
                                     ("Runtime.addBinding", json!({ "name": "grytCopy" })),
+                                    ("Runtime.addBinding", json!({ "name": "grytPage" })),
                                     ("Page.setInterceptFileChooserDialog", json!({ "enabled": true })),
                                     ("Page.addScriptToEvaluateOnNewDocument", json!({ "source": PAGE_SCRIPT, "runImmediately": true })),
                                     ("Target.setAutoAttach", auto_attach()),
@@ -302,6 +303,21 @@ pub async fn drive(socket: &str, run: &mut Run) -> Result<(), String> {
                             }
                         }
                         (Some("Runtime.bindingCalled"), Some(who)) if p["name"] == "grytCopy" => copied(&hub, who, p["payload"].as_str().unwrap_or_default()),
+                        (Some("Runtime.bindingCalled"), _) if p["name"] == "grytPage" => {
+                            let Ok(said) = serde_json::from_str::<Value>(p["payload"].as_str().unwrap_or_default()) else { continue };
+                            if said["menu"].is_object()
+                                && let Some(who) = driver.menu_for().filter(|w| hub.may(*w))
+                            {
+                                hub.give(who, Blob::Menu, said["menu"].to_string().as_bytes());
+                            }
+                            // The pointer is only ever on the page that's shown.
+                            let shown = tabs.shown().is_some_and(|t| t.session == session || frames.get(&session) == Some(&t.session));
+                            if let (true, Some(kind)) = (shown, said["over"][0].as_str()) {
+                                let kind = si::POINTERS.iter().position(|p| *p == kind).unwrap_or(0) as u8;
+                                tabs.over = (driver.mover.unwrap_or(0), kind, said["over"][1].as_str().unwrap_or_default().into());
+                                run.tell(&tabs);
+                            }
+                        }
                         (Some("Page.fileChooserOpened"), Some(who)) => {
                             choosers += 1;
                             choosing.retain(|_, (w, ..)| *w != who);
@@ -343,6 +359,13 @@ pub async fn drive(socket: &str, run: &mut Run) -> Result<(), String> {
                     match action {
                         Action::NewTab if tabs.all.len() >= MAX_TABS => note(&hub, who, "Too many tabs. Close one first."),
                         Action::NewTab => queue.push_back(("Target.createTarget", json!({ "url": blank }))),
+                        Action::Open(_) if tabs.all.len() >= MAX_TABS => note(&hub, who, "Too many tabs. Close one first."),
+                        Action::Open(url) => {
+                            if let Some(url) = si::address(&url).filter(|u| *u == url) {
+                                driver.quiet = Some(Instant::now());
+                                queue.push_back(("Target.createTarget", json!({ "url": url, "background": true })));
+                            }
+                        }
                         Action::ShowTab(id) => show = Some(id),
                         Action::CloseTab(id) => {
                             if let Some(tab) = tabs.all.iter().find(|t| t.id == id) {
@@ -396,7 +419,7 @@ pub async fn drive(socket: &str, run: &mut Run) -> Result<(), String> {
                                 }
                             });
                         }
-                        Blob::Copied | Blob::Note => {}
+                        Blob::Copied | Blob::Note | Blob::Menu => {}
                     }
                 }
                 if QUIT.load(Ordering::Relaxed) {

@@ -131,6 +131,9 @@ pub const ICONS: &[(&str, &[u8])] = &[
     ("icons/users-three-bold.svg", include_bytes!("../assets/icons/users-three-bold.svg")),
     ("icons/house-line-fill.svg", include_bytes!("../assets/icons/house-line-fill.svg")),
     ("icons/image-fill.svg", include_bytes!("../assets/icons/image-fill.svg")),
+    ("icons/scissors-fill.svg", include_bytes!("../assets/icons/scissors-fill.svg")),
+    ("icons/clipboard-text-fill.svg", include_bytes!("../assets/icons/clipboard-text-fill.svg")),
+    ("icons/selection-all-fill.svg", include_bytes!("../assets/icons/selection-all-fill.svg")),
     ("icons/info-bold.svg", include_bytes!("../assets/icons/info-bold.svg")),
     ("icons/info-fill.svg", include_bytes!("../assets/icons/info-fill.svg")),
     ("icons/lightbulb-bold.svg", include_bytes!("../assets/icons/lightbulb-bold.svg")),
@@ -341,6 +344,9 @@ pub const CHAT_TEARDROP_TEXT: &str = "icons/chat-teardrop-text.svg";
 pub const USERS_THREE_BOLD: &str = "icons/users-three-bold.svg";
 pub const HOUSE_LINE_FILL: &str = "icons/house-line-fill.svg";
 pub const IMAGE_FILL: &str = "icons/image-fill.svg";
+pub const SCISSORS_FILL: &str = "icons/scissors-fill.svg";
+pub const CLIPBOARD_TEXT_FILL: &str = "icons/clipboard-text-fill.svg";
+pub const SELECTION_ALL_FILL: &str = "icons/selection-all-fill.svg";
 pub const INFO_BOLD: &str = "icons/info-bold.svg";
 pub const INFO_FILL: &str = "icons/info-fill.svg";
 pub const LIGHTBULB_BOLD: &str = "icons/lightbulb-bold.svg";
