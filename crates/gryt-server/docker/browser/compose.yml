@@ -1,0 +1,15 @@
+# What the server's service needs on top for the shared browser. Run seccomp.sh next to this first.
+services:
+  server:
+    init: true
+    environment:
+      GRYT_BROWSER: "on"
+    # Chromium's own sandbox needs these calls. Never swap this for --no-sandbox.
+    security_opt: ["no-new-privileges:true", "seccomp:./seccomp.json"]
+    shm_size: 1gb
+    # Chromium counts towards the same limit as the server.
+    mem_limit: 2gb
+    stop_grace_period: 15s
+    # For a GPU, which 1440p at 120 fps needs. RENDER_GID is the group that owns /dev/dri/renderD128.
+    # devices: ["/dev/dri:/dev/dri"]
+    # group_add: ["${RENDER_GID}"]

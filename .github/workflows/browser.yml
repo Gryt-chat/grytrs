@@ -1,0 +1,47 @@
+name: Shared browser
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - "crates/gryt-browser/**"
+      - "crates/gryt-server/Dockerfile"
+      - "crates/gryt-server/docker/**"
+      - "crates/gryt-server/src/browser*"
+      - "scripts/browser-together.sh"
+      - ".github/workflows/browser.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: browser-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  together:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - uses: docker/setup-buildx-action@v3
+      - name: Build both images and the test client
+        shell: bash
+        run: |
+          set -euo pipefail
+          sed -i 's|"crates/gryt-desktop", ||' Cargo.toml
+          cargo build -q -p gryt-browser --example together & client=$!
+          # Only this test's images: the ones that ship are built in full by images.yml.
+          printf '\n[profile.release]\nopt-level = 1\n[profile.release.package]\ngryt-core = { opt-level = 3 }\n' >> Cargo.toml
+          docker buildx build --load -t gryt-sfu:try -f crates/gryt-sfu/Dockerfile --cache-from type=gha,scope=sfu-amd64 . & sfu=$!
+          docker buildx build --load -t gryt-server:try -f crates/gryt-server/Dockerfile --cache-from type=gha,scope=server-amd64 .
+          wait "$client"
+          wait "$sfu"
+          docker images --format '{{.Repository}} {{.Size}}'
+      # Ubuntu 24.04 forbids unprivileged user namespaces, which Chromium's sandbox is made of.
+      - run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+      - run: bash scripts/browser-together.sh
+      - if: always()
+        run: bash scripts/browser-measure.sh
