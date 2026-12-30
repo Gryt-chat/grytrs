@@ -32,6 +32,8 @@ jobs:
         run: |
           set -euo pipefail
           sed -i 's|"crates/gryt-desktop", ||' Cargo.toml
+          # Writes the lockfile before the images copy it.
+          cargo fetch -q
           cargo build -q -p gryt-browser --example together & client=$!
           # Only this test's images: the ones that ship are built in full by images.yml.
           printf '\n[profile.release]\nopt-level = 1\n[profile.release.package]\ngryt-core = { opt-level = 3 }\n' >> Cargo.toml
