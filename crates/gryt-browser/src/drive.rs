@@ -222,7 +222,7 @@ pub async fn drive(socket: &str, run: &mut Run) -> Result<(), String> {
                     let Ok(v) = serde_json::from_str::<Value>(&t) else { continue };
                     let actor = driver.acted.filter(|(_, at)| at.elapsed() < ACTED).map(|(who, _)| who);
                     if let Some(who) = v["id"].as_u64().and_then(|id| copying.remove(&id)) {
-                        if let Some(text) = v["result"]["result"]["value"].as_str().filter(|t| !t.is_empty()) {
+                        if let Some(text) = v["result"]["result"]["value"].as_str().filter(|t| !t.is_empty() && hub.may(who)) {
                             copied(&hub, who, text);
                         }
                         continue;
@@ -395,6 +395,9 @@ pub async fn drive(socket: &str, run: &mut Run) -> Result<(), String> {
                 }
             }
             Some(f) = fetched.recv() => {
+                if !hub.may(f.who) {
+                    continue;
+                }
                 if f.choose == 0 {
                     if f.files.iter().map(|(_, b)| b.len()).sum::<usize>() <= MAX_PASTED_FILES {
                         queue.push_back(("Runtime.evaluate", json!({ "expression": paste_files_script(&f.files), "userGesture": true })));
