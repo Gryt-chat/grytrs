@@ -156,8 +156,7 @@ fn show() -> Option<Follow> {
         return Some(f);
     }
     *getting = Getting::Nothing;
-    let built_in = super::FILES.iter().any(|b| b.0 == code);
-    if let Some(language) = listed().iter().find(|l| l.code == code && !built_in && !l.held()) {
+    if let Some(language) = listed().iter().find(|l| l.code == code && !l.held()) {
         *getting = Getting::Now;
         std::thread::spawn(move || fetch(language));
     }
