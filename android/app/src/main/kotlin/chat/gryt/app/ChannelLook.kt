@@ -102,7 +102,7 @@ fun sidebarRow(o: JSONObject) = SidebarRow(
 )
 
 fun channelPoster(o: JSONObject): ChannelPoster {
-    val art = o.text("png")?.let { Base64.decode(it, Base64.DEFAULT) }?.let { android.graphics.BitmapFactory.decodeByteArray(it, 0, it.size) }?.asImageBitmap()
+    val art = pngOf(o.text("png"))
     return ChannelPoster(o.optString("layout"), o.optString("label"), o.optBoolean("words", true), o.text("ink")?.let(::parseHex) ?: Color.White, o.optDouble("shade", 0.0).toFloat(), art, o.text("picture"), o.text("mark")?.let(::parseHex))
 }
 
@@ -176,14 +176,14 @@ private fun Modifier.posterArt(shell: Shell, poster: ChannelPoster): Modifier {
 
 // The start of a channel that has a poster: its name and description over the picture.
 @Composable
-fun PosterView(shell: Shell, channel: Channel, poster: ChannelPoster) {
+fun PosterView(shell: Shell, channel: Channel, poster: ChannelPoster, around: Dp = space(4)) {
     val c = colors
     val (centred, quiet) = (poster.layout == "centred") to (poster.layout == "quiet")
     val ink = if (quiet) c.text else poster.ink
     val align = if (centred) TextAlign.Center else TextAlign.Start
     val black = Color.Black.copy(alpha = poster.shade)
     Box(
-        Modifier.padding(start = space(4), end = space(4), bottom = space(4)).fillMaxWidth().heightIn(min = if (quiet) 0.dp else POSTER_HEIGHT).clip(RoundedCornerShape(Radius.lg))
+        Modifier.padding(start = around, end = around, bottom = around).fillMaxWidth().heightIn(min = if (quiet) 0.dp else POSTER_HEIGHT).clip(RoundedCornerShape(Radius.lg))
             .then(if (quiet) Modifier.background(c.surface) else Modifier.posterArt(shell, poster))
             .then(if (centred && poster.words) Modifier.background(black) else Modifier).semantics(mergeDescendants = true) { heading() },
         contentAlignment = if (centred) Alignment.Center else Alignment.BottomStart,

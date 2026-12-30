@@ -101,17 +101,22 @@ private fun Swatch(color: Color?, size: Int) {
 
 @Composable
 fun ColourSheet(shell: Shell, row: ColourRow) {
-    val c = colors
     val appearance = shell.themeEditor?.appearance ?: "dark"
-    val start = remember(row) { hsvOf(row.value.orEmpty()) ?: floatArrayOf(0f, 0f, 0f) }
-    var h by remember(row) { mutableFloatStateOf(start[0]) }
-    var s by remember(row) { mutableFloatStateOf(start[1]) }
-    var v by remember(row) { mutableFloatStateOf(start[2]) }
-    var text by remember(row) { mutableStateOf(hexOf(h, s, v)) }
-    fun commit() = shell.editColour(row, hexOf(h, s, v), appearance)
-    BottomSheet({ shell.editingColour = null }) {
+    ColourSheet(row.label, row.value, { shell.editingColour = null }) { shell.editColour(row, it, appearance) }
+}
+
+@Composable
+fun ColourSheet(label: String, value: String?, close: () -> Unit, set: (String) -> Unit) {
+    val c = colors
+    val start = remember { hsvOf(value.orEmpty()) ?: floatArrayOf(0f, 0f, 0f) }
+    var h by remember { mutableFloatStateOf(start[0]) }
+    var s by remember { mutableFloatStateOf(start[1]) }
+    var v by remember { mutableFloatStateOf(start[2]) }
+    var text by remember { mutableStateOf(hexOf(h, s, v)) }
+    fun commit() = set(hexOf(h, s, v))
+    BottomSheet(close) {
         Column(Modifier.padding(SheetPadding), verticalArrangement = Arrangement.spacedBy(space(4))) {
-            Txt(row.label, c.text, 19.sp, weight = FontWeight.W700)
+            Txt(label, c.text, 19.sp, weight = FontWeight.W700)
             Box(
                 Modifier.fillMaxWidth().height(160.dp).clip(RoundedCornerShape(Radius.md)).semantics { contentDescription = "Saturation and brightness" }
                     .drawBehind {
@@ -120,7 +125,7 @@ fun ColourSheet(shell: Shell, row: ColourRow) {
                         drawRect(Brush.verticalGradient(listOf(Color.Transparent, Color.Black)))
                         thumb(Offset(s * size.width, (1 - v) * size.height))
                     }
-                    .pointerInput(row) {
+                    .pointerInput(Unit) {
                         track({ p ->
                             s = (p.x / size.width).coerceIn(0f, 1f)
                             v = 1 - (p.y / size.height).coerceIn(0f, 1f)
@@ -134,7 +139,7 @@ fun ColourSheet(shell: Shell, row: ColourRow) {
                         drawRect(Brush.horizontalGradient((0..6).map { Color.hsv(it * 60f, 1f, 1f) }))
                         thumb(Offset(h / 360f * size.width, size.height / 2))
                     }
-                    .pointerInput(row) {
+                    .pointerInput(Unit) {
                         track({ p ->
                             h = (p.x / size.width).coerceIn(0f, 1f) * 359.9f
                             text = hexOf(h, s, v)

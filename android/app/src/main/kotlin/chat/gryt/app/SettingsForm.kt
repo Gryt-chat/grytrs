@@ -4,6 +4,13 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
@@ -45,25 +52,93 @@ fun Modifier.leaving(done: () -> Unit) = composed {
     }
 }
 
-// One page of server settings, as the core describes it. Every change saves itself.
+// One page of settings, as the core describes it. Every change saves itself.
 @Composable
-fun SettingsFormScreen(shell: Shell, connection: ServerConnection, value: String, back: () -> Unit) {
-    val channel = value.startsWith("channel:")
+fun SettingsFormScreen(shell: Shell, connection: ServerConnection, value: String, sheet: Boolean = false, back: () -> Unit) {
     val loads = connection.settingsForms.firstOrNull { it.getString("value") == value }
     val form = connection.settingsPages[value] ?: connection.overview?.pages?.firstOrNull { it.getString("value") == value }
-    LaunchedEffect(value, connection.sidebar.takeIf { value == "folders" }, connection.refusals.takeIf { channel }) { if (loads != null || channel) connection.ask(JSONObject(mapOf("type" to "settings_page", "value" to value))) }
-    AdminPageFrame((form ?: loads)?.getString("label") ?: if (channel) "" else "Server settings", back) {
+    val loading = loads != null || ':' in value
+    val again = value.startsWith("channel:")
+    var page by remember(value) { mutableStateOf<String?>(null) }
+    var over by remember(value) { mutableStateOf<String?>(null) }
+    var picking by remember(value) { mutableStateOf<String?>(null) }
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val photo = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+        val command = picking?.let(::JSONObject)
+        if (uri != null && command != null) scope.launch {
+            val file = withContext(Dispatchers.IO) { stage(context, uri, true) }
+            if (file == null) shell.show("Couldn’t read that picture.") else connection.ask(file.json.also { j -> command.keys().forEach { j.put(it, command.get(it)) } })
+        }
+    }
+    val run: (JSONObject) -> Unit = { command ->
+        val type = command.optString("type")
+        when {
+            command.has("pick") -> {
+                picking = command.toString()
+                photo.launch(PickVisualMediaRequest(if (command.getString("pick") == "media") ActivityResultContracts.PickVisualMedia.ImageAndVideo else ActivityResultContracts.PickVisualMedia.ImageOnly))
+            }
+            type == "copy" -> shell.copy(command.getString("text"), command.getString("toast"))
+            type == "scope" -> connection.openScope(Channel(command.getString("id"), command.getString("label"), "folder"))
+            type == "page" -> page = command.getString("value")
+            type == "sheet" -> over = command.getString("value")
+            else -> connection.ask(command)
+        }
+    }
+    LaunchedEffect(value) { connection.settingsDone = null }
+    LaunchedEffect(connection.settingsDone) { if (connection.settingsDone == value) back() }
+    LaunchedEffect(value, connection.sidebar.takeIf { value == "folders" }, connection.refusals.takeIf { again }) { if (loading) connection.ask(JSONObject(mapOf("type" to "settings_page", "value" to value))) }
+    val tabs = form?.optJSONArray("tabs")?.objects().orEmpty()
+    var tab by remember(value) { mutableStateOf("") }
+    val open = tabs.firstOrNull { it.getString("value") == tab } ?: tabs.firstOrNull()
+    val preview = open?.optJSONObject("preview") ?: form?.optJSONObject("preview")
+    val body = @Composable {
         if (form == null) Txt("Loading…", colors.muted, 14.sp)
         form?.getJSONArray("sections")?.objects()?.forEachIndexed { i, section ->
-            key(i) {
+            if (section.text("tab").let { it == null || it == open?.getString("value") }) key(i) {
+                val parts = section.getJSONArray("parts").objects()
+                val draw = @Composable {
+                    parts.forEachIndexed { n, p ->
+                        if (n > 0 && p.getString("kind") == "link") Box(Modifier.fillMaxWidth().height(1.dp).background(colors.border))
+                        key(p.optString("key"), p.optString("text"), p.optString("label")) { Part(shell, connection, p, section.getString("title"), run) }
+                    }
+                }
                 Column(verticalArrangement = Arrangement.spacedBy(space(2))) {
                     section.getString("title").takeIf { it.isNotEmpty() }?.let { Txt(it, colors.text, 15.sp, Modifier.semantics { heading() }, weight = FontWeight.W600) }
-                    if (section.getJSONArray("parts").length() > 0) AdminCard { section.getJSONArray("parts").objects().forEach { p -> key(p.optString("key"), p.optString("text")) { Part(shell, connection, p, section.getString("title")) } } }
-                    section.optJSONArray("cards")?.objects()?.forEach { key(it.getString("id")) { Card(shell, connection, it) } }
+                    if (section.optBoolean("bare")) Column(verticalArrangement = Arrangement.spacedBy(14.dp)) { draw() } else if (parts.isNotEmpty()) AdminCard { draw() }
+                    section.optJSONArray("cards")?.objects()?.forEach { key(it.getString("id")) { Card(shell, connection, it, run) } }
                 }
             }
         }
+        form?.optJSONArray("foot")?.objects()?.let { foot ->
+            Column(verticalArrangement = Arrangement.spacedBy(space(2))) {
+                foot.forEach { a -> GrytButton(a.getString("label"), if (a.getBoolean("danger")) Tone.Danger else Tone.Primary, Modifier.fillMaxWidth()) { act(shell, a, run) } }
+            }
+        }
     }
+    if (sheet) BottomSheet(back) {
+        Column(Modifier.verticalScroll(rememberScrollState()).padding(SheetPadding), verticalArrangement = Arrangement.spacedBy(space(4))) {
+            Txt(form?.getString("label").orEmpty(), colors.text, 21.sp, Modifier.semantics { heading() }, weight = FontWeight.W700)
+            preview?.let { SettingsPreview(shell, connection, it) }
+            body()
+        }
+    } else {
+        val top = form?.optJSONObject("top")
+        AdminPageFrame((form ?: loads)?.getString("label") ?: if (loading) "" else "Server settings", back, top?.let { a -> { GrytButton(a.getString("label"), size = ButtonSize.Small) { act(shell, a, run) } } }, {
+            if (preview != null || tabs.size > 1) Column(Modifier.padding(start = space(4), end = space(4), top = space(3)), verticalArrangement = Arrangement.spacedBy(space(3))) {
+                preview?.let { SettingsPreview(shell, connection, it) }
+                if (tabs.size > 1) SettingsSegment(tabs, open?.getString("value").orEmpty()) { tab = it }
+            }
+        }) { body() }
+    }
+    SlidePage(page, { it }, { page = null }, shell.bare) { SettingsFormScreen(shell, connection, it) { page = null } }
+    over?.let { SettingsFormScreen(shell, connection, it, sheet = true) { over = null } }
+}
+
+private fun act(shell: Shell, a: JSONObject, run: (JSONObject) -> Unit) {
+    val send = { run(a.getJSONObject("command")) }
+    val ask = a.optJSONObject("confirm") ?: return send()
+    shell.sheet = Sheet(ask.getString("title"), ask.getString("text"), listOf(SheetOption(ask.getString("label"), destructive = true) { send() }))
 }
 
 // Moves at once, and falls back to what the server says when it answers or refuses.
@@ -87,16 +162,8 @@ fun SettingsSwitches(connection: ServerConnection, section: JSONObject, set: (St
 
 // Something that waits for an answer, or happened.
 @Composable
-private fun Card(shell: Shell, connection: ServerConnection, card: JSONObject) {
+private fun Card(shell: Shell, connection: ServerConnection, card: JSONObject, run: (JSONObject) -> Unit) {
     val c = colors
-    val context = LocalContext.current
-    val scope = rememberCoroutineScope()
-    val photo = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
-        if (uri != null) scope.launch {
-            val file = withContext(Dispatchers.IO) { stage(context, uri, true) }
-            if (file == null) shell.show("Couldn’t read that picture.") else connection.ask(file.json.put("type", "webhook_picture").put("id", card.getString("id")))
-        }
-    }
     AdminCard {
         Row(horizontalArrangement = Arrangement.spacedBy(space(3)), verticalAlignment = Alignment.CenterVertically) {
             card.optJSONObject("face")?.let { Avatar(40.dp, picture = shell.image(it.text("url"), FACE), initial = it.getString("letter")) }
@@ -112,32 +179,18 @@ private fun Card(shell: Shell, connection: ServerConnection, card: JSONObject) {
                 line.text("note")?.let { Txt(it, c.muted, 12.sp, lineHeight = 17.sp) }
             }
         }
-        card.optJSONArray("parts")?.objects()?.forEach { key(it.getString("key")) { Part(shell, connection, it, "") } }
+        card.optJSONArray("parts")?.objects()?.forEach { key(it.getString("key")) { Part(shell, connection, it, "", run) } }
         val files = card.optJSONArray("files")?.objects()?.map(::messageFile).orEmpty()
         if (files.isNotEmpty()) Attachments(shell, files)
         val actions = card.getJSONArray("actions").objects()
         if (actions.isNotEmpty()) Row(horizontalArrangement = Arrangement.spacedBy(space(2))) {
-            actions.forEach { a ->
-                val command = a.getJSONObject("command")
-                val send = {
-                    when (command.optString("type")) {
-                        "copy" -> shell.copy(command.getString("text"), command.getString("toast"))
-                        "webhook_picture" -> photo.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
-                        "scope" -> connection.openScope(Channel(command.getString("id"), command.getString("label"), "folder"))
-                        else -> connection.ask(command)
-                    }
-                }
-                GrytButton(a.getString("label"), if (a.getBoolean("danger")) Tone.Ghost else Tone.Neutral, size = ButtonSize.Small) {
-                    val ask = a.optJSONObject("confirm") ?: return@GrytButton send()
-                    shell.sheet = Sheet(ask.getString("title"), ask.getString("text"), listOf(SheetOption(ask.getString("label"), destructive = true) { send() }))
-                }
-            }
+            actions.forEach { a -> GrytButton(a.getString("label"), if (a.getBoolean("danger")) Tone.Ghost else Tone.Neutral, size = ButtonSize.Small) { act(shell, a, run) } }
         }
     }
 }
 
 @Composable
-private fun Part(shell: Shell, connection: ServerConnection, p: JSONObject, title: String) {
+private fun Part(shell: Shell, connection: ServerConnection, p: JSONObject, title: String, run: (JSONObject) -> Unit) {
     val label = p.optString("label")
     val save = { v: Any ->
         connection.ask(p.optJSONObject("command")?.let { JSONObject(it.toString()).put(if (v is Boolean) "on" else "value", "$v") } ?: JSONObject(mapOf("type" to "server_setting", "key" to p.getString("key"), "value" to v)))
@@ -151,6 +204,23 @@ private fun Part(shell: Shell, connection: ServerConnection, p: JSONObject, titl
                 shell.sheet = Sheet(label, null, options.map { o -> SheetOption(o.getString("label")) { save(o.getString("value")) } })
             }
         }
+        "segment" -> Column(verticalArrangement = Arrangement.spacedBy(space(2))) {
+            if (label.isNotEmpty()) SettingsLabel(label)
+            SettingsSegment(p.getJSONArray("options").objects(), p.getString("value")) { save(it) }
+        }
+        "chips" -> SettingsChips(p) { save(it) }
+        "tiles" -> SettingsTiles(shell, connection, p) { save(it) }
+        "colour" -> SettingsColours(p) { save(it) }
+        "range" -> {
+            val now = p.getString("value").toInt()
+            var at by remember(now) { mutableStateOf(now) }
+            Column {
+                SettingsLabel(label, "$at${p.getString("unit")}")
+                GrytSlider(at, p.getInt("min")..p.getInt("max"), p.getInt("step"), label, { if (at != now) save("$at") }) { at = it }
+            }
+        }
+        "link" -> SettingsLink(shell, p) { run(p.getJSONObject("command")) }
+        "button" -> GrytButton(label, if (p.optBoolean("danger")) Tone.Danger else Tone.Neutral, Modifier.fillMaxWidth(), ButtonSize.Medium) { run(p.getJSONObject("command")) }
         // Typed first, then sent with a button, for what can't be undone by typing again.
         "form" -> {
             var text by remember { mutableStateOf("") }
@@ -158,14 +228,19 @@ private fun Part(shell: Shell, connection: ServerConnection, p: JSONObject, titl
             GrytButton(p.getString("text"), size = ButtonSize.Small) { save(text); text = "" }
         }
         "text", "lines", "number" -> {
-            val before = p.getString("value")
+            val live = p.optBoolean("live")
+            // An echo of an earlier key would take back what was typed since.
+            val before = if (live) remember { p.getString("value") } else p.getString("value")
             var text by remember(before) { mutableStateOf(before) }
-            val done by rememberUpdatedState { if (text != before) save(text) }
+            val done by rememberUpdatedState { if (!live && text != before) save(text) }
             DisposableEffect(Unit) { onDispose { done() } }
             // Closing the keyboard leaves the field focused, so that counts as done too.
             val typing = WindowInsets.ime.getBottom(LocalDensity.current) > 0
             LaunchedEffect(typing) { if (!typing) done() }
-            AdminField(label, text, p.optString("placeholder"), number = p.getString("kind") == "number", lines = p.getString("kind") == "lines", done = { done() }) { text = it }
+            AdminField(label, text, p.optString("placeholder"), number = p.getString("kind") == "number", lines = p.getString("kind") == "lines", done = { done() }) {
+                text = it.take(p.optInt("limit", Int.MAX_VALUE))
+                if (live) save(text)
+            }
         }
         else -> Txt(p.getString("text"), colors.muted, 12.sp, lineHeight = 17.sp)
     }
