@@ -37,11 +37,11 @@ async fn write_ways(link: VideoLink, offered: Vec<String>) {
     let _ = link.ask_all().await;
     tokio::time::sleep(Duration::from_secs(1)).await;
     let Some(ways) = link.ways() else {
-        return eprintln!("connection  pictures: through the web server, because none of these answered: {}", offered.join(", "));
+        return eprintln!("console  pictures: through the web server, because none of these answered: {}", offered.join(", "));
     };
     for (addr, took, used) in ways {
         let took = took.map_or("no answer".to_string(), |t| format!("{:.1} ms", t.as_secs_f64() * 1000.0));
-        eprintln!("connection  pictures: {addr}  {took}{}", if used { "  in use" } else { "" });
+        eprintln!("console  pictures: {addr}  {took}{}", if used { "  in use" } else { "" });
     }
 }
 
