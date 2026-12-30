@@ -1196,13 +1196,19 @@ impl Shared {
 
     pub fn voice_full(&self) -> bool {
         use gryt_core::voice_grip::{forced_full, Stop};
-        self.voice_stop != Stop::Hidden && (self.voice_stop == Stop::Full || forced_full(self.voice_room()))
+        self.voice_stop != Stop::Hidden && (self.voice_stop == Stop::Full || forced_full(self.voice_room()) || self.call_without_chat())
+    }
+
+    // Beside a voice channel whose text chat is off there is nothing to read, so the call takes the room.
+    fn call_without_chat(&self) -> bool {
+        let open = self.open.as_deref().filter(|id| self.in_voice.as_deref() == Some(*id));
+        open.is_some_and(|id| self.channels.iter().any(|c| c.id == id && c.kind == "voice" && !c.text_in_voice))
     }
 
     // Mid-drag past the chat's floor: the chat steps aside and the members fold as at Full, while the panel follows the mouse.
     pub fn dragged_past_chat(&self) -> bool {
-        use gryt_core::voice_grip::{Stop, MIN_CHAT_WIDTH};
-        self.grip_target.is_some() && matches!(self.voice_stop, Stop::At(px) if px + 16 > self.grip_room() - MIN_CHAT_WIDTH)
+        use gryt_core::voice_grip::{Stop, CHAT_FADES_UNDER};
+        self.grip_target.is_some() && matches!(self.voice_stop, Stop::At(px) if px + 16 > self.grip_room() - CHAT_FADES_UNDER)
     }
 
     pub fn file_url(&self, file_id: &str, thumb: bool) -> Option<String> {
@@ -13379,11 +13385,11 @@ impl Render for Client {
                 .into_iter()
                 .chain([{
                     let voice_panel = voice_panel.filter(|_| !view.tiny());
-                    // The chat never lays out under its floor: past it, the voice panel covers it while it fades and shrinks behind.
-                    let floor = gryt_core::voice_grip::MIN_CHAT_WIDTH as f32;
+                    // Past Preset 3 the chat keeps its width and fades out behind the panel, gone by the time half of it is covered.
+                    let floor = gryt_core::voice_grip::CHAT_FADES_UNDER as f32;
                     let (chat_left, covered) = if voice_panel.is_some() {
                         let left = voice_drawn.min((room as f32 - floor).max(0.0));
-                        (left, ((voice_drawn - left) / floor).clamp(0.0, 1.0))
+                        (left, ((voice_drawn - left) / (floor * 0.5)).clamp(0.0, 1.0))
                     } else {
                         (0.0, 0.0)
                     };
