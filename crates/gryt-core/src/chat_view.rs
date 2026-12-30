@@ -1,3 +1,4 @@
+use crate::trn;
 use crate::lang::{Msg, msg, tr};
 use crate::trf;
 
@@ -60,12 +61,13 @@ pub fn placeholder_for(s: &Placeholder) -> String {
         return tr(READ_ONLY_LINE).into();
     }
     if s.wait_seconds > 0 {
-        return format!("Please wait {} seconds...", s.wait_seconds);
+        return trn!(s.wait_seconds, "Please wait {count} second...", "Please wait {count} seconds...");
     }
     match s.channel_name.filter(|n| !n.is_empty()) {
         None => tr("Chat with your friends!").into(),
-        Some(name) if !s.dm => format!("Message #{}", without_emoji_codes(name)),
-        Some(name) => format!("Message {name}{}", if s.in_clear { tr(" (not encrypted)") } else { "" }),
+        Some(name) if !s.dm => trf!("Message #{channel}", channel = without_emoji_codes(name)),
+        Some(name) if s.in_clear => trf!("Message {name} (not encrypted)", name),
+        Some(name) => trf!("Message {name}", name),
     }
 }
 
@@ -268,7 +270,7 @@ pub const DM_COPY_MISSING: Msg = msg("Your older messages aren\u{2019}t on this 
 pub const DM_EMPTY_CLEAR_LINE: Msg = msg("Nothing here yet. This one isn\u{2019}t encrypted, so whoever runs the server can read it.");
 
 pub fn dm_history_line(server_name: &str) -> String {
-    let server = if server_name.is_empty() { "this server" } else { server_name };
+    let server = if server_name.is_empty() { tr("this server") } else { server_name };
     trf!("This conversation is on {server}. Messaging them on another server starts a separate one.", server)
 }
 
@@ -309,13 +311,14 @@ pub fn archive_page(len: usize, shown: usize) -> (usize, bool) {
 // Above a reply in Bubbles: who answered whom, the way the phones say it.
 pub fn replied(sender: Option<&str>, name: &str, to: Option<(Option<&str>, &str)>, me: &str, group: bool) -> String {
     let mine = sender == Some(me);
-    let who = if mine { tr("You replied").to_string() } else if group { format!("{name} replied") } else { tr("Replied").into() };
+    let say = |you: Msg, them: Msg, short: Msg| if mine { tr(you).to_string() } else if group { trf!(them, name) } else { tr(short).to_string() };
     match to {
-        None => trf!("{who} to a message", who),
-        Some((to, _)) if to == sender => format!("{who} to {}", if mine { "yourself" } else { "themself" }),
-        Some((to, _)) if to == Some(me) => trf!("{who} to you", who),
-        Some((_, author)) if group => format!("{who} to {author}"),
-        Some(_) => who,
+        None => say(msg("You replied to a message"), msg("{name} replied to a message"), msg("Replied to a message")),
+        Some((to, _)) if to == sender => say(msg("You replied to yourself"), msg("{name} replied to themself"), msg("Replied to themself")),
+        Some((to, _)) if to == Some(me) => say(msg("You replied to you"), msg("{name} replied to you"), msg("Replied to you")),
+        Some((_, author)) if group && mine => trf!("You replied to {author}", author),
+        Some((_, author)) if group => trf!("{name} replied to {author}", name, author),
+        Some(_) => say(msg("You replied"), msg("{name} replied"), msg("Replied")),
     }
 }
 
@@ -325,7 +328,7 @@ pub fn delete_description(replies: u64) -> String {
     if replies == 0 {
         return tr("This deletes the message for everyone. You can't undo it.").into();
     }
-    format!("This deletes the message and the {replies} {} in its thread. You can't undo it.", if replies == 1 { "reply" } else { "replies" })
+    trn!(replies, "This deletes the message and the {count} reply in its thread. You can't undo it.", "This deletes the message and the {count} replies in its thread. You can't undo it.")
 }
 
 pub fn reacted_by(users: &[String], me: &str, name_of: impl Fn(&str) -> Option<String>) -> String {

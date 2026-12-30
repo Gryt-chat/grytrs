@@ -1,3 +1,4 @@
+use gryt_core::trn;
 use gryt_core::lang::{Msg, msg, tr};
 use gryt_core::trf;
 use std::sync::atomic::{AtomicU32, Ordering};
@@ -93,7 +94,7 @@ pub fn roles(st: &ServerState) -> Value {
     let rows = defs
         .into_iter()
         .map(|d| {
-            let text = if ro::read_only(&d.id) { tr("Every permission").to_string() } else { format!("{} of {total} permissions", d.permissions.len()) };
+            let text = if ro::read_only(&d.id) { tr("Every permission").to_string() } else { trn!(total, "{percent} of {count} permission", "{percent} of {count} permissions", percent = d.permissions.len()) };
             json!({ "kind": "link", "label": d.name, "text": text, "dot": d.color, "command": go("page", &format!("role:{}", d.id)) })
         })
         .collect();
@@ -120,7 +121,7 @@ fn role_page(st: &ServerState, value: &str, d: &Definition) -> Value {
     }
     if owner {
         sections.push(bare(vec![note(tr("Owners can do everything, and that can\u{2019}t be changed."))]));
-        sections.push(section(tr(ro::ONLY_OWNERS), ro::owner_only(st.is_main_owner.is_some()).iter().map(|l| note(l)).collect()));
+        sections.push(section(tr(ro::ONLY_OWNERS), ro::owner_only(st.is_main_owner.is_some()).iter().map(|l| note(tr(*l))).collect()));
         return root(value, label, sections, Value::Null);
     }
     let groups = rg::group_permissions(&st.role_catalogue)
@@ -216,7 +217,7 @@ fn emoji_page(list: &Emojis, search: &str) -> Value {
 fn emoji_sheet(list: &Emojis, d: &EmojiDraft) -> Value {
     let value = format!("emoji:{}", d.old);
     let name = live(typed("text", "name", tr("Name"), &d.name, tr("Name the emoji")), 32);
-    let gone = (format!("Delete :{}:?", d.old), tr("Messages that use it show its name instead.").to_string(), tr("Delete"));
+    let gone = (trf!("Delete {name}?", name = format!(":{}:", d.old)), tr("Messages that use it show its name instead.").to_string(), tr("Delete"));
     let mut page = root(&value, tr("Edit emoji"), vec![bare(vec![name])], Value::Null);
     page["page"]["foot"] = json!([act(tr("Save"), false, edit(&value, "save"), None), act(tr("Delete emoji"), true, edit(&value, "delete"), Some(gone))]);
     let url = list.iter().find(|(n, _)| *n == d.old).map(|(_, u)| u);
@@ -245,8 +246,8 @@ fn coming_sheet(list: &Emojis, coming: &[Coming]) -> Value {
         })
         .collect();
     let many = match coming.len() {
-        1 => tr("Add emoji").to_string(),
-        n => format!("Add {n} emoji"),
+        1 => tr("Add emoji").into(),
+        n => trn!(n, "Add {count} emoji", "Add {count} emoji"),
     };
     let mut page = root("emoji:", tr("New emoji"), vec![bare(rows)], Value::Null);
     page["page"]["foot"] = json!([act(&many, false, edit("emoji:", "add"), None)]);
@@ -309,7 +310,7 @@ fn take_files(picked: &Value, list: &Emojis) -> Result<(Vec<Coming>, Option<Stri
     if coming.is_empty() {
         return Err(tr("There were no pictures in that. Emoji can be PNG, JPEG, GIF, WebP or AVIF, up to 5 MB.").into());
     }
-    let line = (left_out > 0).then(|| format!("Left out {left_out} that {} a picture up to 5 MB.", if left_out == 1 { "isn\u{2019}t" } else { "aren\u{2019}t" }));
+    let line = (left_out > 0).then(|| trn!(left_out, "Left out {count} that isn\u{2019}t a picture up to 5 MB.", "Left out {count} that aren\u{2019}t a picture up to 5 MB."));
     Ok((coming, line))
 }
 
@@ -394,9 +395,9 @@ fn add_all(rt: &tokio::runtime::Runtime, base: &str, token: &str, all: Vec<(Stri
     }
     match failed {
         0 if total == 1 => Ok(tr("It shows up here when the server has made it ready.").into()),
-        0 => Ok(trf!("{total} on their way. They show up here as the server gets them ready.", total)),
+        0 => Ok(trn!(total, "{count} on its way. It shows up here as the server gets it ready.", "{count} on their way. They show up here as the server gets them ready.")),
         n if n == total => Err(why),
-        n => Ok(format!("{n} of {total} couldn\u{2019}t be added: {why}")),
+        n => Ok(trf!("{failed} of {total} couldn\u{2019}t be added: {why}", failed = n, total, why)),
     }
 }
 
@@ -448,7 +449,7 @@ fn invite_page(st: &ServerState, root_url: &str) -> Result<Value, &'static str> 
     // A scene or a colour takes the place of their picture on the server, so those come back when it's gone.
     let mut sections = Vec::new();
     if !own {
-        let options = scenes::SCENES.iter().map(|s| json!({ "value": s.name, "label": s.label, "picture": scene_url(st, s.name) })).collect();
+        let options = scenes::SCENES.iter().map(|s| json!({ "value": s.name, "label": tr(s.label), "picture": scene_url(st, s.name) })).collect();
         let mut grid = tiles("scene", tr("Drawn"), scene(o), 3, options);
         grid["command"] = edit("server:invite-background", "scene");
         let mut tint = colour("colour", "", o.invite_colour.clone().flatten().as_deref(), Some(tr(so::BANNER_COLOUR)));
@@ -464,16 +465,16 @@ fn invite_page(st: &ServerState, root_url: &str) -> Result<Value, &'static str> 
 }
 
 fn picture_sheet(o: &Overview, value: &str) -> Result<Value, &'static str> {
-    let (label, has, hint) = match value {
-        "server:icon" => (tr("Icon"), o.has_icon, tr("Best square. PNG, JPEG, WebP, GIF or AVIF.")),
-        "server:banner" => (tr("Banner"), o.banner.clone().flatten().is_some(), tr(so::BANNER_NOTE)),
+    let (label, remove, has, hint) = match value {
+        "server:icon" => (tr("Icon"), tr("Remove icon"), o.has_icon, tr("Best square. PNG, JPEG, WebP, GIF or AVIF.")),
+        "server:banner" => (tr("Banner"), tr("Remove banner"), o.banner.clone().flatten().is_some(), tr(so::BANNER_NOTE)),
         _ => return Err(tr(GONE)),
     };
     let mut pick = edit(value, "picture");
     pick["pick"] = json!("media");
     let mut foot = vec![act(if has { tr("Choose another") } else { tr("Choose a picture or video") }, false, pick, None)];
     if has {
-        foot.push(act(&format!("Remove {}", label.to_lowercase()), true, edit(value, "remove"), None));
+        foot.push(act(remove, true, edit(value, "remove"), None));
     }
     let mut page = root(value, label, vec![bare(vec![note(hint)])], Value::Null);
     page["page"]["foot"] = json!(foot);
@@ -553,7 +554,7 @@ fn server_picture(link: &crate::Link, events: &crate::Events, command: &Value) -
             }
             "remove" => rt.block_on(send("DELETE", &at(&which), 64 * 1024, token, None)),
             _ => {
-                let bytes = std::fs::read(&path).map_err(|_| "That file couldn\u{2019}t be read.")?;
+                let bytes = std::fs::read(&path).map_err(|_| tr("That file couldn\u{2019}t be read."))?;
                 let _ = std::fs::remove_file(&path);
                 let mime = so::icon_mime(&name).ok_or(tr(so::PICTURE_FORMAT))?;
                 let edge = boundary();

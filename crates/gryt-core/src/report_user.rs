@@ -18,12 +18,12 @@ pub const ALREADY: Msg = msg("You already have an open report about them");
 pub const TOO_OLD: Msg = msg("This server is too old to take reports about a person");
 
 pub fn title(nickname: &str) -> String {
-    trf!("Report {nickname}?", nickname)
+    trf!("Report {name}?", name = nickname)
 }
 
 pub fn description(nickname: &str) -> String {
     trf!(
-        "This goes to the moderators of this server, who can see that it came from you. {nickname} is told nothing.", nickname
+        "This goes to the moderators of this server, who can see that it came from you. {name} is told nothing.", name = nickname
     )
 }
 

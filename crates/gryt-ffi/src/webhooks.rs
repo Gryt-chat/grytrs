@@ -1,3 +1,4 @@
+use gryt_core::trf;
 use gryt_core::lang::tr;
 use std::sync::{Arc, Mutex};
 
@@ -29,7 +30,7 @@ fn view(hooks: &[wh::Webhook], channels: &[(String, String)], base: &str, link: 
             let mut picture = act(tr("Change picture"), false, own("webhook_picture", h), None);
             picture["command"]["pick"] = json!("image");
             let face = json!({ "url": h.avatar_file_id.as_deref().map(|id| link(id, true)), "letter": wh::fallback_letter(&h.display_name) });
-            let confirm = (format!("Delete {}?", h.display_name), tr("Whatever posts with its URL stops working.").to_string(), tr("Delete"));
+            let confirm = (trf!("Delete {name}?", name = h.display_name), tr("Whatever posts with its URL stops working.").to_string(), tr("Delete"));
             json!({ "id": h.webhook_id, "title": h.display_name, "face": face, "chips": [], "lines": [], "parts": [name, channel], "actions": [copy, picture, act(tr("Delete"), true, own("webhook_delete", h), Some(confirm))] })
         })
         .collect();

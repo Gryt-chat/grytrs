@@ -249,7 +249,7 @@ pub fn scene_grid(picked: Option<&str>, tint: u32, cx: &mut Context<Client>) -> 
                 .border_2()
                 .border_color(if picked == Some(s.name) { rgb(t::TEXT) } else { gpui::transparent_black().into() })
                 .cursor_pointer()
-                .tooltip(ui::tip(s.label))
+                .tooltip(ui::tip(tr(s.label)))
                 .children(drawn(s.name, tint, 124).map(|p| gpui::img(p).size_full().rounded(px(t::radius_sm())).object_fit(gpui::ObjectFit::Cover)))
                 .on_release(cx.listener(move |this, _, _, cx| {
                     this.stage_picture(Which::InviteBackground, Change::Scene(s.name));

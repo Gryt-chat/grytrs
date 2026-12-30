@@ -103,9 +103,9 @@ pub fn view(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
 
     let kinds: Vec<(String, bool, Pick)> = sg::KINDS
         .iter()
-        .map(|&(l, k)| (l.to_string(), f.kind == k, Rc::new(move |c: &mut Client| c.files_change(|f| f.kind = k)) as Pick))
+        .map(|&(l, k)| (tr(l).to_string(), f.kind == k, Rc::new(move |c: &mut Client| c.files_change(|f| f.kind = k)) as Pick))
         .collect();
-    let kind_label = sg::KINDS.iter().find(|(_, k)| *k == f.kind).map(|(l, _)| l.to_string()).unwrap_or_default();
+    let kind_label = sg::KINDS.iter().find(|(_, k)| *k == f.kind).map(|(l, _)| tr(*l).to_string()).unwrap_or_default();
     let filters = div()
         .flex()
         .flex_wrap()
@@ -237,7 +237,7 @@ fn row(view: &Shared, f: &Files, file: &sg::File, i: usize, media: &[String], cx
     let at = media.iter().position(|m| *m == id);
     let gallery = media.to_vec();
     let under = match (&file.thread_title, &file.channel_name) {
-        (Some(t), _) => Some(trf!("Thread: {t}", t)),
+        (Some(t), _) => Some(trf!("Thread: {title}", title = t)),
         (None, Some(c)) if f.conversation.is_none() => Some(format!("#{c}")),
         _ => None,
     };
@@ -394,7 +394,7 @@ impl Client {
         st.storage_ui.view.menu = None;
         drop(st);
         let target = self.target.clone();
-        let field = cx.new(move |cx| Composer::field(cx, target, tr(sg::SEARCH)));
+        let field = cx.new(move |cx| Composer::field(cx, target, sg::SEARCH.english()));
         SEARCH.with(|s| *s.borrow_mut() = Some(field));
     }
 

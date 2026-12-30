@@ -198,7 +198,7 @@ impl Engine {
         match rx.recv() {
             Ok(Ok(())) => Ok(Engine { stop, done, db }),
             Ok(Err(why)) => Err(why),
-            Err(_) => Err("the recorder stopped".into()),
+            Err(_) => Err(gryt_core::lang::tr("the recorder stopped").into()),
         }
     }
 

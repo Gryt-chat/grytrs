@@ -61,15 +61,15 @@ pub fn why(changed: Option<&str>, first: Option<Blocked>, who: Option<&str>, ser
     let readable = trf!("Whoever runs {server} can read what you send here.", server);
     let name = who.unwrap_or(tr("Somebody here"));
     match first {
-        Some(Blocked::OwnKey) => return trf!("{readable} This device has no DM key yet.", readable),
-        Some(Blocked::Claimed) => return trf!("{readable} Another member here had {name}\u{2019}s key first, so messages stay with them.", readable, name),
-        Some(Blocked::Conflict) => return trf!("{readable} {name} and another member here have the same key, so neither can be used.", readable, name),
+        Some(Blocked::OwnKey) => return format!("{readable} {}", tr("This device has no DM key yet.")),
+        Some(Blocked::Claimed) => return format!("{readable} {}", trf!("Another member here had {name}\u{2019}s key first, so messages stay with them.", name)),
+        Some(Blocked::Conflict) => return format!("{readable} {}", trf!("{name} and another member here have the same key, so neither can be used.", name)),
         _ => {}
     }
     let unusable = first == Some(Blocked::Unusable);
     match who {
-        Some(name) if unusable => trf!("{readable} {name}\u{2019}s key didn\u{2019}t check out, which usually means their app is too old for this.", readable, name),
-        Some(name) => trf!("{readable} {name}\u{2019}s app hasn\u{2019}t set up a key for this server yet.", readable, name),
+        Some(name) if unusable => format!("{readable} {}", trf!("{name}\u{2019}s key didn\u{2019}t check out, which usually means their app is too old for this.", name)),
+        Some(name) => format!("{readable} {}", trf!("{name}\u{2019}s app hasn\u{2019}t set up a key for this server yet.", name)),
         None => readable,
     }
 }
@@ -101,7 +101,7 @@ fn popover(view: &Shared, c: &gryt_core::dm::Conversation, server: &str, cx: &mu
         SealDecision::Plaintext(b) => b,
         SealDecision::Seal(_) => Vec::new(),
     };
-    let name = |id: &str| view.members.iter().find(|m| m.id == id).map(|m| m.name.clone()).unwrap_or_else(|| "Somebody here".into());
+    let name = |id: &str| view.members.iter().find(|m| m.id == id).map(|m| m.name.clone()).unwrap_or_else(|| tr("Somebody here").into());
     let who = blocked.first().map(|(id, _)| name(id));
     let changed = blocked.iter().find(|(_, r)| *r == Blocked::Changed).map(|(id, _)| (id.clone(), name(id)));
     let first = blocked.first().map(|(_, r)| *r);
@@ -112,7 +112,7 @@ fn popover(view: &Shared, c: &gryt_core::dm::Conversation, server: &str, cx: &mu
     let para = |text: String| div().text_size(px(13.0)).line_height(px(19.5)).text_color(rgb(t::NEUTRAL_11)).child(text);
     let note = |text: &'static str| div().text_size(px(11.0)).line_height(px(15.4)).text_color(rgb(t::NEUTRAL_10)).child(text);
     let title = match &changed {
-        Some((_, n)) => format!("Not encrypted: {n}\u{2019}s key changed"),
+        Some((_, n)) => trf!("Not encrypted: {name}\u{2019}s key changed", name = n),
         None => tr("Not encrypted").to_string(),
     };
 
@@ -120,7 +120,7 @@ fn popover(view: &Shared, c: &gryt_core::dm::Conversation, server: &str, cx: &mu
         let mut col = div().flex().flex_col().gap(px(10.0)).child(div().mt_1().text_size(px(t::TEXT_XS)).font_family(t::font_body_bold()).font_weight(gpui::FontWeight::BOLD).child(tr("What can I do?")));
         match changed.clone() {
             Some((peer, n)) => {
-                col = col.child(para(format!("Compare codes with {n} on a call or in person. If they match, the key is theirs."))).child(
+                col = col.child(para(trf!("Compare codes with {name} on a call or in person. If they match, the key is theirs.", name = n))).child(
                     div().flex().child(crate::ui::button("not-encrypted-compare", crate::ui::Tone::Primary, crate::ui::Size::Small).child(tr("Compare codes")).on_release(
                         cx.listener(move |this, _, _, cx| {
                             close();

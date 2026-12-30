@@ -89,7 +89,7 @@ mod win {
     pub fn set(on: bool, exe: &Path, root: &Path) -> Result<(), String> {
         let line = format!("\"{}\" host \"{}\"", exe.display(), root.display());
         let done = if on { reg(&["add", RUN, "/v", super::NAME, "/d", &line, "/f"]) } else { reg(&["delete", RUN, "/v", super::NAME, "/f"]) || !enabled() };
-        done.then_some(()).ok_or_else(|| "Windows refused it".into())
+        done.then_some(()).ok_or_else(|| crate::lang::tr("Windows refused it").into())
     }
 }
 

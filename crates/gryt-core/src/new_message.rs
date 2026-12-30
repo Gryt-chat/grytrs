@@ -159,7 +159,7 @@ pub fn no_one_text(
     if nobody {
         tr("There\u{2019}s nobody else on your servers yet.").into()
     } else {
-        format!("Nobody matches \u{201c}{}\u{201d}.", query.trim())
+        trf!("Nobody matches \u{201c}{query}\u{201d}.", query = query.trim())
     }
 }
 
@@ -175,7 +175,7 @@ pub fn status_line(
         && let Some(group_host) = group_host
         && candidate_host != group_host
     {
-        return trf!("{server_name} \u{b7} not on {group_host_name}", server_name, group_host_name);
+        return trf!("{server} \u{b7} not on {group_server}", server = server_name, group_server = group_host_name);
     }
     match status {
         Some(s @ ("afk" | "offline")) => format!("{server_name} \u{b7} {}", quiet_label(s)),
@@ -203,11 +203,11 @@ pub fn can_create_group(picked: usize, waiting: bool) -> bool {
 }
 
 pub fn no_answer(server_name: &str) -> String {
-    trf!("{server_name} didn\u{2019}t answer. Try again in a moment.", server_name)
+    trf!("{server} didn\u{2019}t answer. Try again in a moment.", server = server_name)
 }
 
 pub fn not_signed_in(server_name: &str) -> String {
-    trf!("You\u{2019}re not signed in to {server_name}.", server_name)
+    trf!("You\u{2019}re not signed in to {server}.", server = server_name)
 }
 
 pub fn title(mode: Mode) -> &'static str {

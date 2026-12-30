@@ -332,7 +332,7 @@ fn unpack(dir: &Path, name: &str, package: &[u8], version: &str) -> Result<PathB
     use std::os::windows::process::CommandExt as _;
     let root = install_root().ok_or(tr("GrytRS isn't installed"))?;
     if !folder_safe(version) || !installable(version, Some(version), current(), leaving_beta()) {
-        return Err(format!("{version} can't be installed over {}", current()));
+        return Err(trf!("{version} can't be installed over {current}", version, current = current()));
     }
     let file = dir.join(name);
     write_archive(&file, package)?;
@@ -378,13 +378,13 @@ fn unpack(dir: &Path, _name: &str, bytes: &[u8], version: &str) -> Result<PathBu
     let _ = std::fs::remove_dir(dir);
     let image = appimage().ok_or(tr("GrytRS isn't running from an AppImage it can replace"))?;
     if !installable(version, Some(version), current(), leaving_beta()) {
-        return Err(format!("{version} can't be installed over {}", current()));
+        return Err(trf!("{version} can't be installed over {current}", version, current = current()));
     }
     let staged = staged_beside(&image);
     let written = std::fs::OpenOptions::new().write(true).create(true).truncate(true).mode(0o755).open(&staged).and_then(|mut f| f.write_all(bytes).and_then(|_| f.sync_all()));
     if let Err(e) = written {
         let _ = std::fs::remove_file(&staged);
-        return Err(trf!("{version} couldn't be saved: {e}", version, e));
+        return Err(trf!("{version} couldn't be saved: {why}", version, why = e));
     }
     *STAGED.lock().unwrap() = Some((version.to_string(), staged.clone()));
     Ok(staged)
@@ -692,10 +692,10 @@ fn put_in_place() -> Option<(String, PathBuf)> {
 fn replace_bundle(app: &Path, new_app: &Path) -> Result<(), String> {
     let old = app.with_file_name("GrytRS.old.app");
     let _ = std::fs::remove_dir_all(&old);
-    std::fs::rename(app, &old).map_err(|e| trf!("couldn't move the old app aside: {e}", e))?;
+    std::fs::rename(app, &old).map_err(|e| trf!("couldn't move the old app aside: {why}", why = e))?;
     if let Err(e) = std::fs::rename(new_app, app) {
         let _ = std::fs::rename(&old, app);
-        return Err(trf!("couldn't put it in place: {e}", e));
+        return Err(trf!("couldn't put it in place: {why}", why = e));
     }
     let _ = std::fs::remove_dir_all(&old);
     Ok(())

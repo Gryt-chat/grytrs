@@ -8,7 +8,7 @@ pub fn judge(command: &Value) -> Value {
     let text = command.get("text").and_then(Value::as_str).unwrap_or_default();
     let want = if command.get("want").and_then(Value::as_str) == Some("words") { "words" } else { "link" };
     let refused = match want {
-        "words" => words_to_seed(text).err().map(|_| "That isn't a Gryt recovery code."),
+        "words" => words_to_seed(text).err().map(|_| tr("That isn't a Gryt recovery code.")),
         _ => match parse_qr(&qr_from_link(text)) {
             Ok(_) => None,
             Err(QrRefusal::NewerVersion) => Some(tr("This code comes from a newer version of Gryt. Update this app to link that device.")),

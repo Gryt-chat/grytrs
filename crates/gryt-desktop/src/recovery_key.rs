@@ -1,3 +1,4 @@
+use gryt_core::trn;
 use gryt_core::lang::{Msg, msg, tr};
 use std::sync::Mutex;
 
@@ -69,7 +70,7 @@ fn apply_backup(c: &mut Client, text: &str) {
         Ok(n) => {
             close(c);
             let mut st = c.shared.lock().expect("ui state");
-            let text = format!("Restored {n} identit{}. Reloading\u{2026}", if n == 1 { "y" } else { "ies" });
+            let text = trn!(n, "Restored {count} identity. Reloading\u{2026}", "Restored {count} identities. Reloading\u{2026}");
             crate::toasts::push(&mut st, crate::toasts::line("recovery-key", text, crate::toasts::Tone::Good, crate::now_ms()));
             std::thread::spawn(|| {
                 std::thread::sleep(std::time::Duration::from_millis(1500));
