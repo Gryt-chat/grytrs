@@ -183,7 +183,8 @@ fn open_browser(s: &Setup, room: &HostRoom, hub: Arc<Hub>, out: UnboundedSender<
     println!("browser  {}x{} at {} fps, {}", size.0, size.1, screen.fps(), screen.gpu().map_or("no GPU".into(), |g| g.display().to_string()));
     *SCREEN.lock().unwrap() = Some(screen);
     let packets = out.clone();
-    let sound = sound::start(socket.clone(), move |seq, opus| {
+    let looks = sound::Looks::default();
+    let sound = sound::start(socket.clone(), looks.clone(), move |seq, opus| {
         if opus.len() <= MAX_PIECE {
             let _ = packets.send(Out::Frame(packet_head(seq), opus));
         }
@@ -191,7 +192,7 @@ fn open_browser(s: &Setup, room: &HostRoom, hub: Arc<Hub>, out: UnboundedSender<
     let sound = sound.inspect_err(|e| eprintln!("browser  no sound: {e}")).ok();
     let visited = std::fs::read_to_string(profile.join(VISITED)).unwrap_or_default().lines().map(String::from).collect();
     let (first, front) = page::saved_tabs(&std::fs::read_to_string(profile.join(TABS)).unwrap_or_default(), "about:blank");
-    let mut run = Run { hub, out, first, front, saved: String::new(), size, inbox: profile.join(INBOX), profile, sound, recorded: HashSet::new(), visited };
+    let mut run = Run { hub, out, first, front, saved: String::new(), size, inbox: profile.join(INBOX), profile, sound, looks, recorded: HashSet::new(), visited };
     std::thread::Builder::new()
         .name("browser-drive".into())
         .spawn(move || {

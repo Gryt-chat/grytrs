@@ -5,6 +5,7 @@ use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+use gryt_core::browser_icons::Icons;
 use gryt_core::channel_browser::{ChannelBrowser, TRACK};
 use gryt_core::identity::Identity;
 use gryt_core::session::{Command, Event, Session};
@@ -14,7 +15,7 @@ use gryt_core::video_wire::{AUDIO_TRACK, Header, keyframe_request};
 use serde_json::{Value, json};
 use tokio::sync::mpsc::{UnboundedSender, unbounded_channel};
 
-const PAGE: &str = r#"<!doctype html><meta charset=utf-8><body style="margin:0;height:100vh;background:#223"><div id=b style="width:200px;height:200px;background:#e64"></div><script>
+const PAGE: &str = r#"<!doctype html><meta charset=utf-8><link rel=icon href='data:image/svg+xml,<svg xmlns="http://www.w3.org/2000/svg"><circle cx="8" cy="8" r="8"/></svg>'><body style="margin:0;height:100vh;background:#223"><div id=b style="width:200px;height:200px;background:#e64"></div><script>
 const n=+(document.cookie.match(/n=(\d+)/)?.[1]??0)+1;document.cookie='n='+n+';max-age=99999';let c=0,k=0,u=0;
 const say=()=>document.title=(innerHeight===outerHeight?'':'BAR ')+'visits='+n+' clicks='+c+' k='+k+'/'+u;say();onkeydown=()=>{k++;say()};onkeyup=()=>{u++;say()};
 fetch('http://site.test:8098/',{mode:'no-cors'}).catch(()=>{});new Image().src='http://site.test:8098/i.png';
@@ -47,6 +48,7 @@ struct Seen {
     invite: Option<String>,
     in_call: bool,
     page: Value,
+    icons: Icons,
     host: u32,
     out: Outbox,
     inbox: Inbox,
@@ -90,7 +92,8 @@ async fn media(grant: gryt_core::protocol::VoiceGrant, seen: Arc<Mutex<Seen>>, s
                                 if s.host != sender {
                                     (s.out, s.inbox) = Default::default();
                                 }
-                                (s.host, s.page) = (sender, serde_json::from_slice(body).unwrap_or_default());
+                                s.icons.take(&head, body);
+                                (s.host, s.page) = (sender, serde_json::from_slice(body).unwrap_or(s.page.take()));
                             }
                             si::ACK => s.out.acked(head.seq),
                             si::EVENT => {
@@ -347,6 +350,7 @@ fn main() {
     check(!mia.see(|s| title(&s.page)).contains("BAR"), "the page fills the whole picture");
     mia.click();
     mia.title("visits=1 clicks=1");
+    leo.wait("the site's icon, and that it plays", 10, |s| s.icons.get(s.page["tabs"][0][2].as_u64().unwrap_or(0) as u16).is_some_and(|i| i.starts_with(b"\x89PNG")) && s.page["tabs"][0][3] == 1);
 
     let (at, before, sound) = leo.see(|s| (Instant::now(), std::mem::take(&mut s.frames).len(), std::mem::take(&mut s.sound)));
     std::thread::sleep(Duration::from_secs(5));

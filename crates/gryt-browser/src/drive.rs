@@ -81,6 +81,7 @@ pub struct Run {
     pub profile: PathBuf,
     pub inbox: PathBuf,
     pub sound: Option<Sound>,
+    pub looks: crate::sound::Looks,
     pub recorded: HashSet<String>,
     pub visited: HashSet<String>,
 }
@@ -152,6 +153,7 @@ pub async fn drive(socket: &str, run: &mut Run) -> Result<(), String> {
     let mut state = tokio::time::interval(Duration::from_millis(500));
     let mut asked_titles = 0u64;
     let mut show: Option<u32> = None;
+    let mut by = 0;
     let ended = loop {
         if let Some(tab) = show.take().and_then(|id| tabs.all.iter().find(|t| t.id == id)) {
             if let Some(old) = tabs.shown().filter(|t| t.id != tab.id) {
@@ -163,6 +165,9 @@ pub async fn drive(socket: &str, run: &mut Run) -> Result<(), String> {
             let undo = driver.let_go();
             queue.extend(undo);
             tabs.shown = id;
+            if let Some(t) = tabs.all.iter_mut().find(|t| t.id == id) {
+                t.by = by;
+            }
             run.tell(&tabs);
         }
         let mut lines = vec![];
@@ -258,6 +263,7 @@ pub async fn drive(socket: &str, run: &mut Run) -> Result<(), String> {
                                 let restoring = !run.first.is_empty();
                                 let made = tabs.open(target, child, restoring);
                                 if made == 1 || !(restoring || driver.quiet_click()) {
+                                    by = actor.unwrap_or(by);
                                     show = Some(made);
                                 }
                                 if tabs.all.len() > MAX_TABS {
@@ -324,6 +330,9 @@ pub async fn drive(socket: &str, run: &mut Run) -> Result<(), String> {
                 queue.extend(driver.flush());
                 for (who, action) in std::mem::take(&mut driver.asked) {
                     let shown = tabs.shown().map(|t| t.session.clone()).unwrap_or_default();
+                    if matches!(action, Action::NewTab | Action::ShowTab(_)) {
+                        by = who;
+                    }
                     match action {
                         Action::NewTab if tabs.all.len() >= MAX_TABS => note(&hub, who, "Too many tabs. Close one first."),
                         Action::NewTab => queue.push_back(("Target.createTarget", json!({ "url": blank }))),
@@ -408,7 +417,11 @@ pub async fn drive(socket: &str, run: &mut Run) -> Result<(), String> {
                 run.save(&tabs);
                 // A page naming itself later sends no event.
                 queue.push_back(("Target.getTargets", json!({})));
+                tabs.wear(&run.looks.lock().unwrap());
                 run.tell(&tabs);
+                for piece in tabs.icon_pieces(2) {
+                    let _ = run.out.send(Out::Request(piece));
+                }
             }
         }
     };

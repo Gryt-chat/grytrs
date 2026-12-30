@@ -1,11 +1,13 @@
 use std::collections::VecDeque;
 use std::time::{Duration, Instant};
 
+use gryt_core::browser_icons;
 use gryt_core::channel_browser::TRACK;
 use gryt_core::shared_input::{self as si, Action, Blob, Button, Head, Joiner, Turn};
 use serde_json::{Value, json};
 
 use crate::hub::HostEvent;
+use crate::sound::Look;
 
 pub const MAX_TABS: usize = 20;
 
@@ -275,6 +277,10 @@ pub struct Tab {
     pub session: String,
     pub url: String,
     pub title: String,
+    pub icon: Vec<u8>,
+    pub playing: bool,
+    // Whoever brought it to the front last.
+    pub by: u32,
 }
 
 #[derive(Default)]
@@ -282,6 +288,7 @@ pub struct Tabs {
     pub all: Vec<Tab>,
     pub shown: u32,
     pub made: u32,
+    next_icon: usize,
 }
 
 impl Tabs {
@@ -296,7 +303,7 @@ impl Tabs {
     pub fn open(&mut self, target: &str, session: &str, last: bool) -> u32 {
         self.made += 1;
         let at = if last { self.all.len() } else { self.all.iter().position(|t| t.id == self.shown).map_or(self.all.len(), |i| i + 1) };
-        self.all.insert(at, Tab { id: self.made, target: target.into(), session: session.into(), url: String::new(), title: String::new() });
+        self.all.insert(at, Tab { id: self.made, target: target.into(), session: session.into(), url: String::new(), title: String::new(), icon: vec![], playing: false, by: 0 });
         self.made
     }
 
@@ -307,11 +314,32 @@ impl Tabs {
         (gone.id == self.shown).then_some(next)
     }
 
+    // Returns whether anything looks different.
+    pub fn wear(&mut self, looks: &[Look]) -> bool {
+        let mut new = false;
+        for l in looks {
+            let Some(t) = self.all.iter_mut().find(|t| t.target == l.target).filter(|t| (&t.icon, t.playing) != (&l.icon, l.playing)) else { continue };
+            (t.icon, t.playing, new) = (l.icon.clone(), l.playing, true);
+        }
+        new
+    }
+
+    // A few pieces at a time, round and round, so whoever comes later gets every icon too.
+    pub fn icon_pieces(&mut self, n: usize) -> Vec<Vec<u8>> {
+        let mut icons: Vec<&Vec<u8>> = self.all.iter().map(|t| &t.icon).collect();
+        icons.sort();
+        icons.dedup();
+        let all: Vec<Vec<u8>> = icons.into_iter().flat_map(|i| browser_icons::pieces(i)).collect();
+        let from = self.next_icon;
+        self.next_icon = (from + n) % all.len().max(1);
+        (0..n.min(all.len())).map(|i| all[(from + i) % all.len()].clone()).collect()
+    }
+
     pub fn datagram(&self) -> Vec<u8> {
         let cut = |s: &str, n: usize| s.chars().take(n).collect::<String>();
         let title = |t: &Tab, n: usize| if t.url.starts_with("about:") || t.url.starts_with("data:") { String::new() } else { cut(&t.title, n) };
         let url = self.shown().map(|t| t.url.as_str()).filter(|u| !u.starts_with("about:") && !u.starts_with("data:")).unwrap_or_default();
-        let body = |n: usize| json!({ "url": cut(url, 160), "at": self.shown, "tabs": self.all.iter().map(|t| json!([t.id, title(t, n)])).collect::<Vec<_>>() }).to_string();
+        let body = |n: usize| json!({ "url": cut(url, 160), "at": self.shown, "tabs": self.all.iter().map(|t| json!([t.id, title(t, n), if t.icon.is_empty() { 0 } else { browser_icons::key_of(&t.icon) }, u8::from(t.playing), t.by])).collect::<Vec<_>>() }).to_string();
         let body = [32, 16, 8, 0].into_iter().map(body).find(|b| b.len() <= si::MAX_PAYLOAD).unwrap_or_default();
         si::write(Head { kind: si::STATE, track: TRACK, to: 0, seq: 0, x: 0, y: 0 }, body.as_bytes())
     }
@@ -430,5 +458,21 @@ mod tests {
     fn site_data_is_kept_by_origin() {
         assert_eq!(origin_of("https://a.example:8443/x?y#z").as_deref(), Some("https://a.example:8443"));
         assert_eq!((origin_of("about:blank"), origin_of("data:text/html,x")), (None, None));
+    }
+
+    #[test]
+    fn tabs_wear_their_icons_and_send_each_one_round() {
+        let mut tabs = Tabs::default();
+        tabs.shown = tabs.open("a", "sa", false);
+        tabs.open("b", "sb", false);
+        let looks = [Look { target: "a".into(), icon: vec![1; 1500], playing: true }, Look { target: "b".into(), icon: vec![2; 10], playing: false }, Look { target: "gone".into(), ..Default::default() }];
+        assert!(tabs.wear(&looks) && !tabs.wear(&looks));
+        let mut icons = browser_icons::Icons::default();
+        let whole: usize = (0..3).flat_map(|_| tabs.icon_pieces(1)).filter(|b| si::parse(b).is_some_and(|(h, body)| icons.take(&h, body))).count();
+        assert_eq!(whole, 2);
+        let b = tabs.datagram();
+        let v: Value = serde_json::from_slice(si::parse(&b).unwrap().1).unwrap();
+        assert_eq!((&v["tabs"][0][3], icons.get(v["tabs"][0][2].as_u64().unwrap() as u16)), (&json!(1), Some(&[1u8; 1500][..])));
+        assert!(Tabs::default().icon_pieces(2).is_empty());
     }
 }
