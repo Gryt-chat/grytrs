@@ -79,6 +79,7 @@ fn restore_with(state: &State, conn: &Conn, db: &Connection, token: &str, p: Tok
     state.clients.lock().unwrap().insert(
         conn.id.clone(),
         Client {
+            browser: state.cfg.is_browser(&p.gryt_user_id),
             gryt_user_id: Some(p.gryt_user_id.clone()),
             server_user_id: Some(p.server_user_id.clone()),
             nickname: Some(p.nickname.clone()),

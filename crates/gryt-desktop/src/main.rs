@@ -14778,6 +14778,7 @@ fn spawn_session(
                             st.state.call_members = gryt_core::call_members::remember_call_members(&st.state.call_members, &conversation_id, &server_user_ids);
                             rehold_roster(&mut st);
                         }
+                        Event::Browser(_) | Event::BrowserError(_) | Event::BrowserRoom(_) => {}
                         Event::Framing { client_id, x, y } => st.state.apply_framing(&client_id, x, y),
                         Event::OwnClient(me) => {
                             let host = st.host.clone();

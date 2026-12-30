@@ -42,6 +42,8 @@ pub(crate) async fn next_frame<B: hyper::body::Body<Data = Bytes> + Unpin>(body:
 const WRITE_PROBE_INTERVAL: Duration = Duration::from_secs(30);
 
 pub(crate) struct State {
+    pub(crate) browser_files: crate::browser_files::Handoffs,
+    pub(crate) browser: crate::browser::Shared,
     pub cfg: Config,
     pub db: Option<Mutex<rusqlite::Connection>>,
     probed: Mutex<(Option<Instant>, bool)>,
@@ -101,6 +103,7 @@ pub(crate) struct Client {
     pub message_requests: bool,
     pub activity: Option<String>,
     pub rich_activity: Option<Value>,
+    pub browser: bool,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -122,7 +125,7 @@ pub(crate) struct Voice {
 
 impl State {
     pub(crate) fn new(cfg: Config, db: Option<rusqlite::Connection>) -> State {
-        State { cfg, db: db.map(Mutex::new), probed: Mutex::new((None, true)), challenges: Challenges::default(), clients: Mutex::default(), sockets: Mutex::default(), last_clients: Mutex::default(), last_members: Mutex::default(), clients_paced: Mutex::default(), members_paced: Mutex::default(), limiter: Mutex::default(), invite_cooldowns: Mutex::default(), push_sent: Mutex::default(), server_key: Mutex::default(), spam: Mutex::default(), typing: Mutex::default(), drafts: Mutex::default(), approve_asks: Mutex::default(), rings: Mutex::default(), sfu: OnceLock::new(), rooms: Mutex::default(), last_call_members: Mutex::default(), stash: Mutex::default(), grace: Mutex::default(), caps_sent: Mutex::default(), unrecognised: Mutex::default(), add_asks: Mutex::default(), messages: Mutex::default(), theme_art: Arc::new(tokio::sync::Semaphore::new(crate::theme_art::AT_ONCE)), this: Default::default() }
+        State { browser_files: Default::default(), browser: Default::default(), cfg, db: db.map(Mutex::new), probed: Mutex::new((None, true)), challenges: Challenges::default(), clients: Mutex::default(), sockets: Mutex::default(), last_clients: Mutex::default(), last_members: Mutex::default(), clients_paced: Mutex::default(), members_paced: Mutex::default(), limiter: Mutex::default(), invite_cooldowns: Mutex::default(), push_sent: Mutex::default(), server_key: Mutex::default(), spam: Mutex::default(), typing: Mutex::default(), drafts: Mutex::default(), approve_asks: Mutex::default(), rings: Mutex::default(), sfu: OnceLock::new(), rooms: Mutex::default(), last_call_members: Mutex::default(), stash: Mutex::default(), grace: Mutex::default(), caps_sent: Mutex::default(), unrecognised: Mutex::default(), add_asks: Mutex::default(), messages: Mutex::default(), theme_art: Arc::new(tokio::sync::Semaphore::new(crate::theme_art::AT_ONCE)), this: Default::default() }
     }
 }
 
@@ -417,6 +420,19 @@ async fn route_inner(req: Request<Incoming>, state: &Arc<State>, peer: std::net:
         cors::apply(res.headers_mut(), origin.as_deref(), &state.cfg.cors_origins, host.as_deref());
         return res;
     }
+    if let Some(rest) = mounted(req.uri().path(), "/api/browser/files") {
+        let id = rest.trim_matches('/').to_string();
+        let origin = header(&req, "origin").map(String::from);
+        let host = header(&req, "host").map(String::from);
+        let at = host.clone().unwrap_or("unknown".into());
+        let mut res = match (req.method(), id.is_empty()) {
+            (&Method::POST, true) => crate::browser_files::post(state.clone(), req, at).await,
+            (&Method::GET, false) => crate::browser_files::get(&state, &req, &id, &at),
+            _ => return handle(req, state, peer),
+        };
+        cors::apply(res.headers_mut(), origin.as_deref(), &state.cfg.cors_origins, host.as_deref());
+        return res;
+    }
     let upload = (req.method() == Method::POST).then(|| mounted(req.uri().path(), "/api/uploads")).flatten().map(|rest| rest.trim_end_matches('/').to_ascii_lowercase());
     if let Some(rest) = upload {
         use crate::upload_media::Purpose;
@@ -474,7 +490,7 @@ fn limit_by_mount(req: &Request<Incoming>, state: &State, peer: std::net::Socket
     {
         return Some(res);
     }
-    if mounted(path, "/api/uploads").is_some_and(|rest| !rest.starts_with("/files")) {
+    if mounted(path, "/api/browser/files").is_some() || mounted(path, "/api/uploads").is_some_and(|rest| !rest.starts_with("/files")) {
         return crate::api::limited(state, &ip(), "http:upload", &crate::api::CHAT_UPLOAD);
     }
     if mounted(path, "/api/messages").is_some() || mounted(path, "/api/members").is_some() || mounted(path, "/api/imports/discord").is_some() || mounted(path, "/api/discord/bridge").is_some() || mounted(path, "/api/discord/link").is_some() || mounted(path, "/api/discord/people").is_some() {
