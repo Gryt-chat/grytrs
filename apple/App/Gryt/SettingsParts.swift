@@ -62,7 +62,7 @@ struct SettingsTiles: View {
             LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: part.columns ?? 3), spacing: 8) {
                 ForEach(options, id: \.value) { tile($0) }
                 if part.more != nil {
-                    Button { more = true } label: { box(on: false) { IconView(.plusBold, size: 18, color: Theme.text) } }
+                    Button { connection.ask(.emojiPicker); more = true } label: { box(on: false) { IconView(.plusBold, size: 18, color: Theme.text) } }
                         .buttonStyle(PressScale()).accessibilityLabel("More emoji")
                 }
             }

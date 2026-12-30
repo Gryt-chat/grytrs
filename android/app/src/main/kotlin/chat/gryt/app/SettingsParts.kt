@@ -117,7 +117,11 @@ fun SettingsTiles(shell: Shell, connection: ServerConnection, p: JSONObject, pic
                 row.forEach { o ->
                     val add = !o.has("value")
                     val on = !add && o.getString("value") == value
-                    val tap = Modifier.weight(1f).clip(square).selectable(on, role = if (add) Role.Button else Role.RadioButton) { if (add) more = true else pick(o.getString("value")) }
+                    val tap = Modifier.weight(1f).clip(square).selectable(on, role = if (add) Role.Button else Role.RadioButton) {
+                            if (!add) return@selectable pick(o.getString("value"))
+                            connection.ask(JSONObject(mapOf("type" to "emoji_picker")))
+                            more = true
+                        }
                         .semantics { contentDescription = if (add) "More emoji" else o.getString("label") }
                     val (glyph, emoji) = o.text("glyph") to o.text("emoji")
                     if (add || glyph != null || emoji != null) Box(tap.aspectRatio(1f).background(if (on) c.accent else c.surfaceRaised), contentAlignment = Alignment.Center) {

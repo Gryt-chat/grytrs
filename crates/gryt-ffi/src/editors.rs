@@ -270,6 +270,8 @@ fn change_tag(c: &ChannelRow, d: &mut TagDraft, key: &str, value: &str) -> Resul
     let text = |v: &str| Some(v.to_string()).filter(|v| !v.is_empty());
     match key {
         "name" => d.tag.name = value.chars().take(ft::MAX_NAME).collect(),
+        // Drawn as plain text beside the tag's name, where a server's own emoji is only its name.
+        "emoji" if value.starts_with(':') => return Err("Pick one that isn\u{2019}t this server\u{2019}s own."),
         // Tapping the chosen one again takes it off.
         "emoji" => d.tag.emoji = text(value).filter(|v| Some(v) != d.tag.emoji.as_ref()),
         "colour" => d.tag.color = text(value),
