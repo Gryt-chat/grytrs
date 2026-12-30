@@ -150,6 +150,24 @@ msgid "Your reactions"
 msgstr ""
 
 #. Android, iPhone
+#: android/app/src/main/kotlin/chat/gryt/app/Feedback.kt
+#: apple/App/Gryt/Feedback.swift
+msgid "Done"
+msgstr ""
+
+#. Android, iPhone
+#: android/app/src/main/kotlin/chat/gryt/app/Feedback.kt
+#: apple/App/Gryt/Feedback.swift
+msgid "Sending…"
+msgstr ""
+
+#. Android, iPhone
+#: android/app/src/main/kotlin/chat/gryt/app/Feedback.kt
+#: apple/App/Gryt/Feedback.swift
+msgid "Write something first."
+msgstr ""
+
+#. Android, iPhone
 #: android/app/src/main/kotlin/chat/gryt/app/Friends.kt
 #: apple/App/Gryt/Friends.swift
 msgid "AFK"
@@ -449,8 +467,22 @@ msgstr ""
 #. Android, iPhone, Desktop
 #: android/app/src/main/kotlin/chat/gryt/app/You.kt
 #: apple/App/Gryt/You.swift
+#: crates/gryt-desktop/src/you.rs
+msgid "Give feedback"
+msgstr ""
+
+#. Android, iPhone, Desktop
+#: android/app/src/main/kotlin/chat/gryt/app/You.kt
+#: apple/App/Gryt/You.swift
 #: crates/gryt-desktop/src/language.rs
 msgid "Language"
+msgstr ""
+
+#. Android, iPhone, Desktop
+#: android/app/src/main/kotlin/chat/gryt/app/You.kt
+#: apple/App/Gryt/You.swift
+#: crates/gryt-desktop/src/you.rs
+msgid "Report a bug"
 msgstr ""
 
 #. Android, iPhone, Desktop
@@ -1308,17 +1340,7 @@ msgstr ""
 
 #. Desktop
 #: crates/gryt-desktop/src/you.rs
-msgid "Give feedback"
-msgstr ""
-
-#. Desktop
-#: crates/gryt-desktop/src/you.rs
 msgid "Profile"
-msgstr ""
-
-#. Desktop
-#: crates/gryt-desktop/src/you.rs
-msgid "Report a bug"
 msgstr ""
 
 #. Desktop

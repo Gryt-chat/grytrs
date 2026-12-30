@@ -151,6 +151,7 @@ public enum Command: Encodable, Sendable {
     case notifyDmText(Bool)
     case notifySound(ringtone: Bool, id: String?)
     case micTest(Bool, mic: String? = nil)
+    case report(send: Bool, ReportDraft)
     case linkPreview(url: String, conversationId: String, hosts: [String], theme: String?, open: Bool)
     case openFile(id: String, dir: String)
     case fileLink(url: String)
@@ -776,6 +777,9 @@ public enum Command: Encodable, Sendable {
         case let .notifySound(ringtone, id):
             try c.encode("notify_set", forKey: .type)
             try c.encode(id, forKey: ringtone ? .ringtone : .messageSound)
+        case let .report(send, draft):
+            try c.encode(send ? "report_send" : "report_form", forKey: .type)
+            try draft.encode(to: encoder)
         case let .micTest(on, mic):
             try c.encode("mic_test", forKey: .type)
             try c.encode(on, forKey: .on)
@@ -1350,6 +1354,49 @@ extension ThreadSummary {
     public init(root: String) { self.init(threadId: root, rootMessageId: root) }
 }
 
+public struct ReportDraft: Encodable, Sendable {
+    public let kind: String
+    public var message = ""
+    public let version: String?
+    public let build: String?
+    public let osVersion: String
+    public let emulator: Bool
+    public let width: Int
+    public let height: Int
+    public let scale: Double
+    public let locale: String
+    public let timezone: String
+    public let connected: Bool?
+    public let voice: Bool
+    public let url: String?
+
+    private enum CodingKeys: String, CodingKey {
+        case kind, message, version, build, osVersion = "os_version", emulator, width, height, scale, locale, timezone, connected, voice, url
+    }
+
+    public init(kind: String, version: String?, build: String?, osVersion: String, emulator: Bool, width: Int, height: Int, scale: Double, locale: String, timezone: String, connected: Bool?, voice: Bool, url: String?) {
+        (self.kind, self.version, self.build, self.osVersion, self.emulator, self.width, self.height) = (kind, version, build, osVersion, emulator, width, height)
+        (self.scale, self.locale, self.timezone, self.connected, self.voice, self.url) = (scale, locale, timezone, connected, voice, url)
+    }
+}
+
+public struct ReportForm: Decodable, Sendable, Equatable {
+    public struct Line: Decodable, Sendable, Equatable {
+        public let label: String
+        public let value: String
+    }
+    public let title: String
+    public let description: String
+    public let placeholder: String
+    public let send: String
+    public let privacy: String
+    public let attached: String
+    public let lines: [Line]
+    public let max: Int
+    public let sentTitle: String
+    public let sentBody: String
+}
+
 public struct OutgoingFile: Encodable, Sendable, Equatable {
     public let path: String
     public let name: String
@@ -1862,6 +1909,8 @@ public enum Event: Decodable, Sendable, Equatable {
     case themeSaved(id: String?, error: String?)
     case themeEditor(ThemeEditor, edited: Bool)
     case account(signedIn: Bool, email: String?, error: String?)
+    case reportForm(ReportForm)
+    case reportSent(error: String?)
     case accountSignIn(url: URL)
     case art(kind: String, key: String, png: Data?)
     case dmThemes([DmThemeSection], prompt: String)
@@ -2034,6 +2083,8 @@ public enum Event: Decodable, Sendable, Equatable {
             self = .groupPlaintext(conversationId: try c.decode(String.self, forKey: .conversationId), id: try c.decode(String.self, forKey: .id), blocked: try c.decode([Blocked].self, forKey: .blocked))
         case "mls_ready": self = .mlsReady(deviceId: try c.decodeIfPresent(String.self, forKey: .deviceId))
         case "message_requests": self = .messageRequests(try c.decode([MessageRequest].self, forKey: .requests))
+        case "report_form": self = .reportForm(try ReportForm(from: decoder))
+        case "report_sent": self = .reportSent(error: try c.decodeIfPresent(String.self, forKey: .error))
         case "blocks": self = .blocks(try c.decode([Person].self, forKey: .blocked))
         case "friends":
             self = .friends(
