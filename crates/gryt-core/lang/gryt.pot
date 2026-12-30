@@ -525,6 +525,36 @@ msgstr ""
 msgid "{seconds} sec"
 msgstr ""
 
+#. Everywhere
+#: crates/gryt-core/src/channel_browser.rs
+msgid "Continue"
+msgstr ""
+
+#. Everywhere
+#: crates/gryt-core/src/channel_browser.rs
+msgid "Don't sign in to private accounts here, and don't type in passwords, codes, or card or bank details."
+msgstr ""
+
+#. Everywhere
+#: crates/gryt-core/src/channel_browser.rs
+msgid "Not now"
+msgstr ""
+
+#. Everywhere
+#: crates/gryt-core/src/channel_browser.rs
+msgid "Only use this with people you trust"
+msgstr ""
+
+#. Everywhere
+#: crates/gryt-core/src/channel_browser.rs
+msgid "They can keep using an account you sign in to, even after you've been shut out."
+msgstr ""
+
+#. Everywhere
+#: crates/gryt-core/src/channel_browser.rs
+msgid "Whoever runs this server can see what you type, and so can the person who opened a private browser."
+msgstr ""
+
 #. Everywhere, Desktop, Phones
 #: crates/gryt-core/src/chat_view.rs
 #: crates/gryt-desktop/src/chat.rs

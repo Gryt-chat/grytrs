@@ -13538,6 +13538,7 @@ impl Render for Client {
             .children(stack! {
                 "device_switch_dialog" => pop("device_switch_dialog", &view, |view| device_switch::dialog(&view, cx)),
                 "browser_dialog" => pop("browser_dialog", &view, |v| shared_browser::dialog(v, cx)),
+                "browser_warning" => pop("browser_warning", &view, |v| shared_browser::warning(v, cx)),
                 "sidebar_menu_menu" => pop("sidebar_menu_menu", &view, |view| sidebar_menu::menu(&view, cx)),
                 "server_menu_menu" => pop("server_menu_menu", &view, |view| server_menu::menu(&view, cx)),
                 "plus_menu" => pop("plus_menu", &view, |view| plus_menu::menu(&view, cx)),
