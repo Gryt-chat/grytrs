@@ -73,8 +73,8 @@ struct ServerSettingsScreen: View {
             if let count = connection.overview?.messageCount { stat("Messages", count.formatted(.number.locale(Lang.locale))) }
             stat("Online", "\(connection.members.filter { $0.presence != "offline" }.count)")
         }
-        let tabs = (connection.rights?.tabs ?? []).compactMap { tab in AdminPage.entry(tab).map { (tab.label, $0, tab.value) } }
-        let forms = connection.overview?.pages ?? []
+        let tabs = (connection.rights?.tabs ?? []).compactMap { tab in AdminPage.entry(tab).map { (tab.value == "moderation" ? "Bans" : tab.label, $0, tab.value) } }
+        let forms = (connection.overview?.pages ?? []) + (connection.rights?.forms ?? [])
         if tabs.isEmpty && forms.isEmpty {
             Text("Your role does not include any of the permissions these settings need.").font(Theme.font(14)).foregroundStyle(Theme.muted)
         }

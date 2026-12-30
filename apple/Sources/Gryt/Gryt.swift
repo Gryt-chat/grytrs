@@ -130,6 +130,9 @@ public enum Command: Encodable, Sendable {
     case serverSettings
     case serverSetting(key: String, text: String)
     case serverSwitch(key: String, on: Bool)
+    case settingsPage(String)
+    // A button on a card, which carries its own command.
+    case answer([String: String])
     case invites
     case inviteCreate(InviteDraft)
     case inviteRevoke(code: String)
@@ -689,6 +692,12 @@ public enum Command: Encodable, Sendable {
             try c.encode("server_setting", forKey: .type)
             try c.encode(key, forKey: .key)
             try c.encode(text, forKey: .value)
+        case let .settingsPage(value):
+            try c.encode("settings_page", forKey: .type)
+            try c.encode(value, forKey: .value)
+        case let .answer(command):
+            var plain = encoder.container(keyedBy: AnyKey.self)
+            for (key, value) in command { try plain.encode(value, forKey: AnyKey(stringValue: key)) }
         case let .serverSwitch(key, on):
             try c.encode("server_setting", forKey: .type)
             try c.encode(key, forKey: .key)
@@ -850,6 +859,7 @@ public struct Rights: Decodable, Sendable, Equatable {
     public let owner: Bool
     public let permissions: [String]?
     public let tabs: [SettingsTab]
+    public let forms: [SettingsForm]
 }
 
 public struct ServerOverview: Decodable, Sendable, Equatable {
@@ -861,11 +871,45 @@ public struct ServerOverview: Decodable, Sendable, Equatable {
     public let pages: [SettingsForm]
 }
 
+private struct AnyKey: CodingKey {
+    let stringValue: String
+    var intValue: Int? { nil }
+    init(stringValue: String) { self.stringValue = stringValue }
+    init?(intValue: Int) { nil }
+}
+
 // A page of settings as the core describes it, so both phones draw the same one.
 public struct SettingsForm: Decodable, Sendable, Equatable, Identifiable {
     public struct Section: Decodable, Sendable, Equatable {
         public let title: String
         public let parts: [Part]
+        public let cards: [Card]?
+    }
+    // Something that waits for an answer, or happened.
+    public struct Card: Decodable, Sendable, Equatable, Identifiable {
+        public struct Line: Decodable, Sendable, Equatable {
+            public let text: String?
+            public let note: String?
+        }
+        public struct Confirm: Decodable, Sendable, Equatable {
+            public let title: String
+            public let text: String
+            public let label: String
+        }
+        public struct Action: Decodable, Sendable, Equatable {
+            public let label: String
+            public let danger: Bool
+            public let command: [String: String]
+            public let confirm: Confirm?
+        }
+        public let id: String
+        public let title: String
+        public let by: String?
+        public let at: String?
+        public let chips: [String]
+        public let lines: [Line]
+        public let files: [MessageFile]?
+        public let actions: [Action]
     }
     public struct Part: Decodable, Sendable, Equatable {
         public let kind: String
@@ -1978,6 +2022,7 @@ public enum Event: Decodable, Sendable, Equatable {
     case approve(Pairing)
     case rights(Rights)
     case serverSettings(ServerOverview)
+    case settingsPage(SettingsForm, toast: String?)
     case invites(InviteList)
     case bans(loaded: Bool, bans: [Ban])
     case memberActions(id: String, items: [MemberAction], report: Bool)
@@ -2011,7 +2056,7 @@ public enum Event: Decodable, Sendable, Equatable {
 
     private enum Key: String, CodingKey {
         case type, id, message, error, misses, gaveUp, server, me, channels, members, messages, fatal, reason, conversationId, messageId, pinned, state, host, port, taken, may, draft
-        case conversations, pending, content, mode, ids, confirmed, unconfirmed, incoming, outgoing, blocked, hideMuted
+        case page, toast, conversations, pending, content, mode, ids, confirmed, unconfirmed, incoming, outgoing, blocked, hideMuted
         case kinds, rows, ok, speaking, micSpeaking, voice, muted, deafened, people, db
         case nickname, kind, key, png, words, devices, deviceId, servers, want, text
         case bans, loaded, items, report, roles, held, mine, requestId
@@ -2240,6 +2285,7 @@ public enum Event: Decodable, Sendable, Equatable {
         case "link_history": self = .linkHistory
         case "approve": self = .approve(try Pairing(from: decoder))
         case "rights": self = .rights(try Rights(from: decoder))
+        case "settings_page": self = .settingsPage(try c.decode(SettingsForm.self, forKey: .page), toast: try c.decodeIfPresent(String.self, forKey: .toast))
         case "server_settings": self = .serverSettings(try ServerOverview(from: decoder))
         case "invites": self = .invites(try InviteList(from: decoder))
         case "bans": self = .bans(loaded: try c.decode(Bool.self, forKey: .loaded), bans: try c.decode([Ban].self, forKey: .bans))

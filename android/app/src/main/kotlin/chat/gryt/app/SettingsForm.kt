@@ -2,8 +2,10 @@ package chat.gryt.app
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -20,7 +22,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import org.json.JSONObject
 
-val SETTINGS_ICONS = mapOf("profile" to Icon.PencilSimpleFill, "uploads" to Icon.UploadSimpleFill, "chat" to Icon.ChatTeardropTextFill, "joining" to Icon.DoorOpenFill)
+val SETTINGS_ICONS = mapOf("profile" to Icon.PencilSimpleFill, "uploads" to Icon.UploadSimpleFill, "chat" to Icon.ChatTeardropTextFill, "joining" to Icon.DoorOpenFill, "reports" to Icon.ShieldWarningFill, "waiting" to Icon.UserPlusFill, "audit" to Icon.ListChecksFill)
 
 // Runs when a field that was being typed in is left.
 fun Modifier.leaving(done: () -> Unit) = composed {
@@ -34,13 +36,48 @@ fun Modifier.leaving(done: () -> Unit) = composed {
 // One page of server settings, as the core describes it. Every change saves itself.
 @Composable
 fun SettingsFormScreen(shell: Shell, connection: ServerConnection, value: String) {
-    val form = connection.overview?.pages?.firstOrNull { it.getString("value") == value }
-    AdminPageFrame(form?.getString("label") ?: "Server settings", { shell.settingsForm = null }) {
-        form?.getJSONArray("sections")?.objects()?.forEach { section ->
-            key(section.getString("title")) {
+    val loads = connection.settingsForms.firstOrNull { it.getString("value") == value }
+    val form = connection.settingsPages[value] ?: connection.overview?.pages?.firstOrNull { it.getString("value") == value }
+    LaunchedEffect(value) { if (loads != null) connection.ask(JSONObject(mapOf("type" to "settings_page", "value" to value))) }
+    AdminPageFrame((form ?: loads)?.getString("label") ?: "Server settings", { shell.settingsForm = null }) {
+        if (form == null) Txt("Loading…", colors.muted, 14.sp)
+        form?.getJSONArray("sections")?.objects()?.forEachIndexed { i, section ->
+            key(i) {
                 Column(verticalArrangement = Arrangement.spacedBy(space(2))) {
                     section.getString("title").takeIf { it.isNotEmpty() }?.let { Txt(it, colors.text, 15.sp, Modifier.semantics { heading() }, weight = FontWeight.W600) }
-                    AdminCard { section.getJSONArray("parts").objects().forEach { p -> key(p.optString("key"), p.optString("text")) { Part(shell, connection, p, section.getString("title")) } } }
+                    if (section.getJSONArray("parts").length() > 0) AdminCard { section.getJSONArray("parts").objects().forEach { p -> key(p.optString("key"), p.optString("text")) { Part(shell, connection, p, section.getString("title")) } } }
+                    section.optJSONArray("cards")?.objects()?.forEach { key(it.getString("id")) { Card(shell, connection, it) } }
+                }
+            }
+        }
+    }
+}
+
+// Something that waits for an answer, or happened.
+@Composable
+private fun Card(shell: Shell, connection: ServerConnection, card: JSONObject) {
+    val c = colors
+    AdminCard {
+        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Txt(card.getString("title"), c.text, 15.sp, weight = FontWeight.W700)
+            val under = (listOf(shortAgo(card.text("at")), card.text("by").orEmpty()) + card.strings("chips")).filter { it.isNotEmpty() }
+            if (under.isNotEmpty()) Txt(under.joinToString(" · "), c.muted, 12.sp)
+        }
+        card.getJSONArray("lines").objects().forEach { line ->
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                line.text("text")?.let { Txt(it, c.text, 14.sp, lineHeight = 20.sp) }
+                line.text("note")?.let { Txt(it, c.muted, 12.sp, lineHeight = 17.sp) }
+            }
+        }
+        val files = card.optJSONArray("files")?.objects()?.map(::messageFile).orEmpty()
+        if (files.isNotEmpty()) Attachments(shell, files)
+        val actions = card.getJSONArray("actions").objects()
+        if (actions.isNotEmpty()) Row(horizontalArrangement = Arrangement.spacedBy(space(2))) {
+            actions.forEach { a ->
+                val send = { connection.ask(a.getJSONObject("command")) }
+                GrytButton(a.getString("label"), if (a.getBoolean("danger")) Tone.Ghost else Tone.Neutral, size = ButtonSize.Small) {
+                    val ask = a.optJSONObject("confirm") ?: return@GrytButton send()
+                    shell.sheet = Sheet(ask.getString("title"), ask.getString("text"), listOf(SheetOption(ask.getString("label"), destructive = true) { send() }))
                 }
             }
         }

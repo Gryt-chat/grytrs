@@ -3,7 +3,7 @@ use gryt_core::session::Command;
 use gryt_session::state::{Overview, ServerState};
 use serde_json::{json, Value};
 
-fn note(text: &str) -> Value {
+pub fn note(text: &str) -> Value {
     json!({ "kind": "note", "text": text })
 }
 
@@ -20,7 +20,7 @@ fn pick(key: &str, label: &str, value: &str, options: impl IntoIterator<Item = (
     json!({ "kind": "pick", "key": key, "label": label, "value": value, "options": options })
 }
 
-fn section(title: &str, parts: Vec<Value>) -> Value {
+pub fn section(title: &str, parts: Vec<Value>) -> Value {
     json!({ "title": title, "parts": parts })
 }
 

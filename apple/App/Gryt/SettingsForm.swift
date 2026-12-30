@@ -6,19 +6,23 @@ struct SettingsFormScreen: View {
     let connection: ServerConnection
     let value: String
     @State private var changed: [String: Bool] = [:]
+    @State private var asking: SettingsForm.Card.Action?
 
-    static let icons: [String: Icon] = ["profile": .pencilSimpleFill, "uploads": .uploadSimpleFill, "chat": .chatTeardropTextFill, "joining": .doorOpenFill]
+    static let icons: [String: Icon] = ["profile": .pencilSimpleFill, "uploads": .uploadSimpleFill, "chat": .chatTeardropTextFill, "joining": .doorOpenFill, "reports": .shieldWarningFill, "waiting": .userPlusFill, "audit": .listChecksFill]
 
     var body: some View {
-        let form = connection.overview?.pages.first { $0.value == value }
+        let loads = connection.rights?.forms.first { $0.value == value }
+        let form = connection.settingsPages[value] ?? connection.overview?.pages.first { $0.value == value }
         VStack(spacing: 0) {
-            YouHeader(title: form?.label ?? "Server settings")
+            YouHeader(title: form?.label ?? loads?.label ?? "Server settings")
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
-                    ForEach(form?.sections ?? [], id: \.title) { section in
+                    if form == nil { ProgressView().tint(Theme.muted).frame(maxWidth: .infinity).padding(.top, 24) }
+                    ForEach(Array((form?.sections ?? []).enumerated()), id: \.offset) { _, section in
                         VStack(alignment: .leading, spacing: 8) {
                             if !section.title.isEmpty { Text(section.title).font(Theme.font(15, 600)).foregroundStyle(Theme.text).accessibilityAddTraits(.isHeader) }
-                            AdminCard { ForEach(Array(section.parts.enumerated()), id: \.offset) { part($0.element, in: section.title) } }
+                            if !section.parts.isEmpty { AdminCard { ForEach(Array(section.parts.enumerated()), id: \.offset) { part($0.element, in: section.title) } } }
+                            ForEach(section.cards ?? []) { card($0) }
                         }
                     }
                 }
@@ -28,8 +32,39 @@ struct SettingsFormScreen: View {
         }
         .background(Theme.bg.ignoresSafeArea())
         .toolbar(.hidden, for: .navigationBar)
+        .task { if loads != nil { connection.ask(.settingsPage(value)) } }
+        .alert(asking?.confirm?.title ?? "", isPresented: Binding(get: { asking != nil }, set: { if !$0 { asking = nil } }), presenting: asking) { action in
+            Button(action.confirm?.label ?? action.label, role: .destructive) { connection.ask(.answer(action.command)) }
+            Button("Cancel", role: .cancel) {}
+        } message: { Text($0.confirm?.text ?? "") }
         .onChange(of: connection.overview) { changed = [:] }
         .onChange(of: connection.refusals) { changed = [:] }
+    }
+
+    private func card(_ card: SettingsForm.Card) -> some View {
+        AdminCard {
+            VStack(alignment: .leading, spacing: 4) {
+                Text(card.title).font(Theme.font(15, 700)).foregroundStyle(Theme.text)
+                let under = ([shortAgo(card.at), card.by ?? ""] + card.chips).filter { !$0.isEmpty }
+                if !under.isEmpty { Text(under.joined(separator: " · ")).font(Theme.font(12)).foregroundStyle(Theme.muted) }
+            }
+            ForEach(Array(card.lines.enumerated()), id: \.offset) { _, line in
+                VStack(alignment: .leading, spacing: 4) {
+                    if let text = line.text { Text(text).font(Theme.font(14)).foregroundStyle(Theme.text) }
+                    if let note = line.note { Text(note).font(Theme.font(12)).foregroundStyle(Theme.muted) }
+                }
+            }
+            if let files = card.files, !files.isEmpty { Attachments(files: files) }
+            if !card.actions.isEmpty {
+                HStack(spacing: 8) {
+                    ForEach(card.actions, id: \.label) { action in
+                        GrytButton(title: action.label, tone: action.danger ? .ghost : .neutral, size: .small) {
+                            if action.confirm == nil { connection.ask(.answer(action.command)) } else { asking = action }
+                        }
+                    }
+                }
+            }
+        }
     }
 
     @ViewBuilder private func part(_ p: SettingsForm.Part, in title: String) -> some View {

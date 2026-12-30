@@ -92,7 +92,7 @@ fun inviteListOf(e: JSONObject) = InviteList(
     e.getJSONArray("roles").objects().map { RoleName(it.getString("id"), it.getString("name")) },
 )
 
-fun pagesFor(tabs: List<SettingsTab>) = tabs.filter { it.value != "moderation" || "bans" in it.pages }.mapNotNull { tab -> AdminPage.entries.firstOrNull { it.tab == tab.value }?.let { tab.label to it } }
+fun pagesFor(tabs: List<SettingsTab>) = tabs.filter { it.value != "moderation" || "bans" in it.pages }.mapNotNull { tab -> AdminPage.entries.firstOrNull { it.tab == tab.value }?.let { (if (it == AdminPage.Bans) "Bans" else tab.label) to it } }
 
 @Composable
 fun ServerSettingsScreen(shell: Shell, server: JoinedServer, connection: ServerConnection) {
@@ -147,7 +147,7 @@ private fun Overview(shell: Shell, server: JoinedServer, connection: ServerConne
         Stat("Online", "${connection.members.count { it.presence != "offline" }}")
     }
     val pages = pagesFor(connection.rights).filter { (it.second != AdminPage.Roles || connection.canManageRoles) && (it.second != AdminPage.Emoji || connection.canManageEmoji) } + if (connection.canManageFolders) listOf("Folders" to AdminPage.Folders) else emptyList()
-    val forms = connection.overview?.pages.orEmpty()
+    val forms = connection.overview?.pages.orEmpty() + connection.settingsForms
     if (pages.isEmpty() && forms.isEmpty()) Txt("Your role does not include any of the permissions these settings need.", c.muted, 14.sp)
     forms.forEach { f ->
         val value = f.getString("value")

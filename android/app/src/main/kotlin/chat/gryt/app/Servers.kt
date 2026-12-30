@@ -306,6 +306,8 @@ class ServerConnection(val server: JoinedServer, private val scope: CoroutineSco
     var cloudUsage by mutableStateOf<JSONObject?>(null)
     var storageSummary by mutableStateOf<JSONObject?>(null)
     var overview by mutableStateOf<ServerOverview?>(null)
+    var settingsForms by mutableStateOf(emptyList<JSONObject>())
+    val settingsPages = mutableStateMapOf<String, JSONObject>()
     var inviteList by mutableStateOf<InviteList?>(null)
     var refusals by mutableStateOf(0)
     var bans by mutableStateOf<BanList?>(null)
@@ -911,6 +913,7 @@ class ServerConnection(val server: JoinedServer, private val scope: CoroutineSco
             "theme_worn" -> onThemeWorn(event.text("error"))
             "chat_error" -> event.text("message")?.let(onToast)
             "rights" -> {
+                settingsForms = event.optJSONArray("forms")?.objects().orEmpty()
                 canManageEmoji = event.optBoolean("owner") || "manage_emojis" in event.strings("permissions")
                 if (!canManageEmoji) emojiJobs = emptyList()
                 canManageRoles = event.optBoolean("owner") || "manage_roles" in event.strings("permissions")
@@ -930,6 +933,11 @@ class ServerConnection(val server: JoinedServer, private val scope: CoroutineSco
             "definition_error" -> onToast(event.optString("message"))
             "cloud_usage" -> if (owner && server.host == event.optString("host")) cloudUsage = event
             "storage_overview", "storage_error" -> if (canViewStorage) storageSummary = event
+            "settings_page" -> {
+                val page = event.getJSONObject("page")
+                settingsPages[page.getString("value")] = page
+                event.text("toast")?.let(onToast)
+            }
             "server_settings" -> {
                 overview = serverOverview(event)
                 event.optJSONObject("look")?.let { onLook(ServerLook(it)) }
