@@ -143,8 +143,9 @@ fn merge_in_transaction(db: &Connection, guest_gryt: &str, account_gryt: &str) -
     db.execute("UPDATE mls_welcomes SET server_user_id = ? WHERE server_user_id = ?", [to, from])?;
     let at = crate::time::iso(now);
     let owner_moved = db.execute("UPDATE server_config SET owner_gryt_user_id = ?, updated_at = ? WHERE owner_gryt_user_id = ?", [account_gryt, &at, guest_gryt])? > 0;
+    let owned = crate::db::members::member_roles(db, from)?.iter().any(|r| r == "owner");
     db.execute("DELETE FROM roles WHERE server_user_id = ?", [from])?;
-    if owner_moved {
+    if owner_moved || owned {
         db.execute("INSERT INTO roles (server_user_id, role, created_at, updated_at) VALUES (?, 'owner', ?, ?) ON CONFLICT(server_user_id, role) DO NOTHING", [to, &at, &at])?;
     }
     let (muted, expires) = stronger_mute(&account, &guest, now);
