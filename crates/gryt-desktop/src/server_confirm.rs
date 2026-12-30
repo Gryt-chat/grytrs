@@ -11,6 +11,7 @@ use crate::{icons, theme as t, ui, Client, Shared};
 #[derive(Clone, Debug, PartialEq)]
 pub enum Pending {
     Disconnect { id: String, name: String },
+    MakeOwner { id: String, name: String },
     DeleteItem { item_id: String, channel: Option<(String, String)> },
     Kick { id: String, name: String, roles: bool },
     Ban { id: String, name: String, duration: usize, delete_content: bool, choosing: bool, roles: bool },
@@ -145,6 +146,12 @@ pub fn dialog(view: &Shared, fields: Fields, cx: &mut Context<Client>) -> Option
         Pending::Disconnect { name, .. } => {
             let mut c = Confirm::new("server-confirm", sc::disconnect_title(name), sc::DISCONNECT, on_confirm, on_cancel);
             c.description = Some(div().child(sc::disconnect_text(name)).into_any_element());
+            c
+        }
+        Pending::MakeOwner { name, .. } => {
+            let mut c = Confirm::new("server-confirm", sc::owner_title(name), sc::MAKE_OWNER, on_confirm, on_cancel);
+            c.description = Some(div().child(sc::MAKE_OWNER_TEXT).into_any_element());
+            c.tone = ui::Tone::Primary;
             c
         }
         Pending::Kick { name, roles, .. } => {

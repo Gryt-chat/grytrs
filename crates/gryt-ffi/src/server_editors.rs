@@ -117,7 +117,8 @@ fn role_page(st: &ServerState, value: &str, d: &Definition) -> Value {
         return page;
     }
     if owner {
-        sections.push(bare(vec![note("The owner can do everything, and that can\u{2019}t be changed.")]));
+        sections.push(bare(vec![note("Owners can do everything, and that can\u{2019}t be changed.")]));
+        sections.push(section(ro::ONLY_OWNERS, ro::owner_only(st.is_main_owner.is_some()).iter().map(|l| note(l)).collect()));
         return root(value, label, sections, Value::Null);
     }
     let groups = rg::group_permissions(&st.role_catalogue)

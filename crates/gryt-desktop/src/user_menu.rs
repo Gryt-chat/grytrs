@@ -147,8 +147,9 @@ pub fn moderation_of(view: &Shared, id: &str, role: &str, is_self: bool) -> Mode
         their_roles: &theirs,
     });
     let over = !is_self && gryt_core::server_roles::outranked(&roles, my_role, &theirs);
-    let can_assign = over && view.permissions.iter().any(|p| p == "manage_roles");
-    let giveable = if can_assign { gryt_core::server_roles::assignable(&roles, my_role) } else { Vec::new() };
+    let main_owner = view.chooses_owners() && !is_self;
+    let can_assign = (over || main_owner) && view.permissions.iter().any(|p| p == "manage_roles");
+    let giveable = if can_assign { gryt_core::server_roles::assignable(&roles, my_role, main_owner) } else { Vec::new() };
     Moderation { disconnect, voice, removal, giveable, theirs, over, in_voice }
 }
 

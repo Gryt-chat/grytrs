@@ -1,4 +1,5 @@
 use crate::permission_labels::{describe, GROUPS};
+use crate::role_order::{ONLY_OWNERS, OWNER_ROLE, owner_only};
 
 pub const PERMISSION_COLUMN: f32 = 220.0;
 pub const ROLE_COLUMN: f32 = 76.0;
@@ -42,6 +43,15 @@ pub struct Group {
 pub const NEWER_TITLE: &str = "Newer than this client";
 pub const NEWER_DESCRIPTION: &str =
     "This server knows about these and this build does not. They still save.";
+
+// What only owners can do, as a last group that nobody can switch on for another role.
+pub fn owner_group(roles: &mut [GridRole], several_owners: bool) -> Group {
+    let permissions: Vec<Meta> = owner_only(several_owners).iter().enumerate().map(|(i, line)| Meta { id: format!("owner-only-{i}"), label: (*line).into(), description: String::new() }).collect();
+    for r in roles.iter_mut().filter(|r| r.id == OWNER_ROLE) {
+        r.permissions.extend(permissions.iter().map(|p| p.id.clone()));
+    }
+    Group { title: ONLY_OWNERS.into(), description: String::new(), permissions }
+}
 
 pub fn group_permissions(available: &[String]) -> Vec<Group> {
     let mut groups: Vec<Group> = GROUPS
@@ -242,6 +252,15 @@ pub const SECTION_NOTE: &str = "Every role at once. A column is a role, a row is
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_the_owner_has_the_last_group() {
+        assert!(owner_only(true).last().unwrap().contains("owners") && owner_only(false).len() + 1 == owner_only(true).len());
+        let mut roles = vec![role("owner", 100, &["speak"]), role("admin", 80, &["speak"])];
+        let group = owner_group(&mut roles, true);
+        assert!(group.permissions.iter().all(|p| roles[0].permissions.contains(&p.id) && !roles[1].permissions.contains(&p.id)));
+        assert_eq!((group.permissions.len(), roles[1].permissions.len()), (owner_only(true).len(), 1));
+    }
 
     fn role(id: &str, rank: i64, perms: &[&str]) -> GridRole {
         GridRole {

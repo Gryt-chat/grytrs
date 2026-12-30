@@ -111,6 +111,19 @@ pub const UNSAVED: &str = "unsaved";
 pub const BUILT_IN: &str = " \u{b7} built in";
 pub const GIVEN_AUTOMATICALLY: &str = "Given out automatically";
 pub const OWNER_NOTE: &str = "The owner holds every permission, and its name, rank and permissions cannot be changed. It is what the server falls back to if anything else here goes wrong, which is the only reason a mistake on this screen is recoverable.";
+// What no permission covers, so no other role can have it.
+pub const ONLY_OWNERS: &str = "Only owners can";
+const OWNER_ONLY: [&str; 5] = [
+    "Change the server\u{2019}s icon, banner and invite background",
+    "Import from Discord",
+    "See how many messages the server has",
+    "See every channel, whatever its permissions say",
+    "Add or remove owners. Only the main owner can do that",
+];
+pub fn owner_only(several_owners: bool) -> &'static [&'static str] {
+    &OWNER_ONLY[..OWNER_ONLY.len() - usize::from(!several_owners)]
+}
+
 pub const OWNER_COLOUR_NOTE: &str = "Colours the owner\u{2019}s name in the member list and in chat. It is the one thing here that changes nothing about what the owner can do.";
 
 pub fn id_line(creating: bool, id: &str, name: &str, is_system: bool) -> String {
