@@ -1,3 +1,4 @@
+use gryt_core::lang::tr;
 use std::sync::Mutex;
 
 use gpui::{div, prelude::*, px, AnyElement, Context, MouseButton};
@@ -40,7 +41,7 @@ pub fn button(which: Which, shown: u32, held: Option<&str>, cx: &mut Context<Cli
     let trigger = ui::button(("server-colour", which as u64), ui::Tone::Neutral, ui::Size::Small)
         .gap_2()
         .child(dot(14.0, Some(shown)))
-        .child(ui::lift(so::COLOUR))
+        .child(ui::lift(tr(so::COLOUR)))
         .on_mouse_down(MouseButton::Left, cx.listener(move |_, _, window, cx| {
             cx.stop_propagation();
             *OPEN.lock().expect("colour menu") = (!open).then_some(which);
@@ -86,7 +87,7 @@ fn menu(which: Which, held: Option<&str>, hex: &str, cx: &mut Context<Client>) -
             .child(div().flex_1().child(label.to_string()))
             .children(on.then(|| icons::icon(icons::CHECK_BOLD, 14.0, t::TEXT)))
     };
-    let automatic = if which == Which::Banner { so::AUTOMATIC_COLOUR } else { so::BANNER_COLOUR };
+    let automatic = if which == Which::Banner { tr(so::AUTOMATIC_COLOUR) } else { tr(so::BANNER_COLOUR) };
     let hex = hex.to_string();
     gpui::deferred(
         gpui::anchored().snap_to_window_with_margin(px(8.0)).child(
@@ -96,11 +97,11 @@ fn menu(which: Which, held: Option<&str>, hex: &str, cx: &mut Context<Client>) -
                 .gap_2()
                 .occlude()
                 .child(div().flex().gap_2().p_1().children(swatches))
-                .child(row("server-colour-auto", dot(14.0, None).into_any_element(), automatic, held.is_none()).on_release(cx.listener(move |this, _, _, cx| {
+                .child(row("server-colour-auto", dot(14.0, None).into_any_element(), tr(automatic), held.is_none()).on_release(cx.listener(move |this, _, _, cx| {
                     pick(this, which, None);
                     cx.notify();
                 })))
-                .child(row("server-colour-custom", icons::icon(icons::EYEDROPPER_BOLD, 14.0, t::TEXT).into_any_element(), so::CUSTOM_COLOUR, false).on_release(cx.listener(move |_, _, window, cx| {
+                .child(row("server-colour-custom", icons::icon(icons::EYEDROPPER_BOLD, 14.0, t::TEXT).into_any_element(), tr(so::CUSTOM_COLOUR), false).on_release(cx.listener(move |_, _, window, cx| {
                     *OPEN.lock().expect("colour menu") = None;
                     crate::colour_picker::toggle(key(which), &hex, custom);
                     window.refresh();

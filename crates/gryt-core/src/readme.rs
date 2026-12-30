@@ -1,3 +1,4 @@
+use crate::lang::tr;
 use std::collections::BTreeMap;
 
 use serde::Deserialize;
@@ -60,6 +61,11 @@ pub struct Gate {
 
 pub const PAGE_SWITCHES: [(&str, &str); 4] = [("pic", "Banner"), ("toc", "Contents"), ("next", "Next and previous"), ("by", "Who changed it last")];
 
+// What every page follows unless it chose for itself.
+pub fn channel_switches() -> impl Iterator<Item = (&'static str, &'static str)> {
+    [("front", tr("Front page")), ("cover", tr("Banner on the front page"))].into_iter().chain(PAGE_SWITCHES.map(|(k, l)| (k, if k == "pic" { tr("Banner on pages") } else { l })))
+}
+
 impl Book {
     // The page's own choice, else the channel's, else ours: everything but a banner on each page.
     pub fn on(&self, page: Option<&Page>, key: &str) -> bool {
@@ -85,6 +91,16 @@ impl Book {
 
     pub fn banner_of<'a>(&'a self, page: Option<&'a Page>) -> Option<&'a Banner> {
         page.and_then(|p| p.banner.as_ref()).or(self.banner.as_ref())
+    }
+
+    // The pages in the order they get when one moves a step. The first page is never nested.
+    pub fn moved(&self, page_id: &str, up: bool) -> Option<Vec<(String, bool)>> {
+        let at = self.pages.iter().position(|p| p.id == page_id)?;
+        let to = if up { at.checked_sub(1)? } else { (at + 1 < self.pages.len()).then_some(at + 1)? };
+        let mut order: Vec<(String, bool)> = self.pages.iter().map(|p| (p.id.clone(), p.nested)).collect();
+        order.swap(at, to);
+        order[0].1 = false;
+        Some(order)
     }
 
     // Every page as it looks now, on every page. For undo, each page's own choices before.

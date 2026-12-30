@@ -473,8 +473,8 @@ impl Worker {
             "inFlight": self.in_flight.load(Ordering::Relaxed),
             "capabilities": match (clears, self.ffmpeg_jail_works.load(Ordering::Relaxed)) {
                 (false, _) => vec![],
-                (true, false) => vec!["quarantine-v1", "preview-v1"],
-                (true, true) => vec!["quarantine-v1", "preview-v1", "video-v1", "emojivideo-v1", "chatvideo-v1"],
+                (true, false) => vec!["quarantine-v1", "preview-v1", "background-v1"],
+                (true, true) => vec!["quarantine-v1", "preview-v1", "background-v1", "video-v1", "emojivideo-v1", "chatvideo-v1"],
             },
         })
         .to_string()

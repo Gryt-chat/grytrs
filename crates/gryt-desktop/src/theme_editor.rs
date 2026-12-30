@@ -1,3 +1,4 @@
+use gryt_core::lang::{msg, tr};
 use std::collections::BTreeMap;
 use std::sync::Mutex;
 
@@ -243,7 +244,7 @@ fn font_field(c: &Client, role: &'static str, label: &'static str, hint: &'stati
         })
         .collect();
     options.push((
-        ed::SOMETHING_ELSE.into(),
+        tr(ed::SOMETHING_ELSE).into(),
         listed.is_none(),
         std::rc::Rc::new(move |_: &mut Client| {
             if let Some(stack) = with(|e| e.families.get(role).cloned()).flatten().and_then(|f| ed::family_stack(role, &f)) {
@@ -251,7 +252,7 @@ fn font_field(c: &Client, role: &'static str, label: &'static str, hint: &'stati
             }
         }),
     ));
-    let current = listed.map_or(ed::SOMETHING_ELSE.to_string(), |l| if l.remote { format!("{} \u{b7} fetched", l.label) } else { l.label.to_string() });
+    let current = listed.map_or(tr(ed::SOMETHING_ELSE).to_string(), |l| if l.remote { format!("{} \u{b7} fetched", l.label) } else { l.label.to_string() });
     let id: &'static str = Box::leak(format!("theme-font-{role}").into_boxed_str());
     let family = FIELDS.iter().position(|k| *k == format!("font:{role}")).map(|i| c.theme_fields[i].clone());
     let blocked = listed.is_some_and(|l| l.remote) && !crate::appearance::GOOGLE_FONTS.load(std::sync::atomic::Ordering::Relaxed);
@@ -262,10 +263,10 @@ fn font_field(c: &Client, role: &'static str, label: &'static str, hint: &'stati
         .gap(px(6.0))
         .child(small_label(label))
         .child(crate::select::select(id, current, options, cx))
-        .when(listed.is_none(), |d| d.child(small_label(ed::FAMILY)).children(family))
+        .when(listed.is_none(), |d| d.child(small_label(tr(ed::FAMILY))).children(family))
         .child(div().text_size(px(11.0)).line_height(px(16.0)).text_color(rgb(t::MUTED)).child(listed.map_or(hint, |l| l.note)))
-        .when(blocked, |d| d.child(div().text_size(px(11.0)).line_height(px(16.0)).text_color(rgb(t::WARNING_11)).child(ed::FETCH_BLOCKED)))
-        .child(div().truncate().text_size(px(t::TEXT_SM)).text_color(rgb(t::TEXT)).font_family(gpui::SharedString::from(primary_family(&stack))).child(ed::SAMPLE))
+        .when(blocked, |d| d.child(div().text_size(px(11.0)).line_height(px(16.0)).text_color(rgb(t::WARNING_11)).child(tr(ed::FETCH_BLOCKED))))
+        .child(div().truncate().text_size(px(t::TEXT_SM)).text_color(rgb(t::TEXT)).font_family(gpui::SharedString::from(primary_family(&stack))).child(tr(ed::SAMPLE)))
         .into_any_element()
 }
 
@@ -381,8 +382,8 @@ fn glass_field(draft: &GrytTheme, cx: &mut Context<Client>) -> Vec<AnyElement> {
     let dim = crate::display::slider("theme-glass-dim", (g.opacity * 100.0).round() as u32, 0, 100, 5, move |_: &mut Client, v| set(Glass { opacity: v as f64 / 100.0, ..g }), cx);
     let note = |text: &'static str| div().pt_1().text_size(px(11.0)).line_height(px(16.0)).text_color(rgb(t::MUTED)).child(text);
     let mut out = vec![
-        row(ed::BACKDROP_BLUR, format!("{}px", gryt_core::js::number_to_string(g.blur)), blur).into_any_element(),
-        row(ed::BACKDROP_DIM, format!("{}%", (g.opacity * 100.0).round()), dim).child(note(ed::BACKDROP_NOTE)).into_any_element(),
+        row(tr(ed::BACKDROP_BLUR), format!("{}px", gryt_core::js::number_to_string(g.blur)), blur).into_any_element(),
+        row(tr(ed::BACKDROP_DIM), format!("{}%", (g.opacity * 100.0).round()), dim).child(note(tr(ed::BACKDROP_NOTE))).into_any_element(),
     ];
     let on = draft.glass.contains_key("dialog");
     let toggle = ui::switch("theme-liquid-glass", on).on_release(move |_, _, _| {
@@ -392,7 +393,7 @@ fn glass_field(draft: &GrytTheme, cx: &mut Context<Client>) -> Vec<AnyElement> {
             }
         })
     });
-    out.push(div().flex().items_center().justify_between().gap_2().child(small_label(ed::LIQUID_GLASS)).child(toggle).into_any_element());
+    out.push(div().flex().items_center().justify_between().gap_2().child(small_label(tr(ed::LIQUID_GLASS))).child(toggle).into_any_element());
     if !on {
         return out;
     }
@@ -405,12 +406,12 @@ fn glass_field(draft: &GrytTheme, cx: &mut Context<Client>) -> Vec<AnyElement> {
     let px_text = |v: f64| format!("{}px", gryt_core::js::number_to_string(v));
     let pct = |v: f64| format!("{}%", (v * 100.0).round());
     let fields: [(&'static str, &'static str, f64, u32, u32, fn(Glass, f64) -> Glass, bool); 6] = [
-        ("theme-dialog-blur", ed::DIALOG_BLUR, d.blur, GLASS_BLUR_MAX as u32, 1, |g, v| Glass { blur: v, ..g }, false),
-        ("theme-dialog-opacity", ed::DIALOG_OPACITY, d.opacity, 100, 5, |g, v| Glass { opacity: v, ..g }, true),
-        ("theme-dialog-bend", ed::DIALOG_BEND, d.refraction, 64, 1, |g, v| Glass { refraction: v, ..g }, false),
-        ("theme-dialog-edge", ed::DIALOG_EDGE, d.edge, 64, 1, |g, v| Glass { edge: v, ..g }, false),
-        ("theme-dialog-rim", ed::DIALOG_RIM, d.rim, 100, 5, |g, v| Glass { rim: v, ..g }, true),
-        ("theme-dialog-split", ed::DIALOG_SPLIT, d.dispersion, 30, 1, |g, v| Glass { dispersion: v, ..g }, true),
+        ("theme-dialog-blur", tr(ed::DIALOG_BLUR), d.blur, GLASS_BLUR_MAX as u32, 1, |g, v| Glass { blur: v, ..g }, false),
+        ("theme-dialog-opacity", tr(ed::DIALOG_OPACITY), d.opacity, 100, 5, |g, v| Glass { opacity: v, ..g }, true),
+        ("theme-dialog-bend", tr(ed::DIALOG_BEND), d.refraction, 64, 1, |g, v| Glass { refraction: v, ..g }, false),
+        ("theme-dialog-edge", tr(ed::DIALOG_EDGE), d.edge, 64, 1, |g, v| Glass { edge: v, ..g }, false),
+        ("theme-dialog-rim", tr(ed::DIALOG_RIM), d.rim, 100, 5, |g, v| Glass { rim: v, ..g }, true),
+        ("theme-dialog-split", tr(ed::DIALOG_SPLIT), d.dispersion, 30, 1, |g, v| Glass { dispersion: v, ..g }, true),
     ];
     for (id, label, value, max, step, apply, fraction) in fields {
         let at = if fraction { (value * 100.0).round() as u32 } else { value as u32 };
@@ -419,7 +420,7 @@ fn glass_field(draft: &GrytTheme, cx: &mut Context<Client>) -> Vec<AnyElement> {
         out.push(row(label, text, slider).into_any_element());
     }
     if let Some(last) = out.pop() {
-        out.push(div().child(last).child(note(ed::DIALOG_NOTE)).into_any_element());
+        out.push(div().child(last).child(note(tr(ed::DIALOG_NOTE))).into_any_element());
     }
     out
 }
@@ -439,13 +440,13 @@ fn motion_field(draft: &GrytTheme, window: &mut Window, cx: &mut Context<Client>
                 .items_baseline()
                 .justify_between()
                 .gap_2()
-                .child(small_label(ed::SPEED))
+                .child(small_label(tr(ed::SPEED)))
                 .child(div().text_size(px(11.0)).font_family(t::font_mono()).text_color(rgb(t::MUTED)).child(ed::speed_value(m.scale))),
         )
         .child(crate::display::slider("theme-motion-speed", (m.scale * 100.0).round() as u32, 0, (gryt_core::theme::document::MOTION_SCALE_MAX * 100.0) as u32, 5, move |_: &mut Client, v| {
             set_motion(Motion { scale: v as f64 / 100.0, ..m });
         }, cx))
-        .child(div().pt_1().text_size(px(11.0)).line_height(px(16.0)).text_color(rgb(t::MUTED)).child(if stopped { ed::SPEED_OFF } else { ed::SPEED_ON }))
+        .child(div().pt_1().text_size(px(11.0)).line_height(px(16.0)).text_color(rgb(t::MUTED)).child(if stopped { tr(ed::SPEED_OFF) } else { tr(ed::SPEED_ON) }))
         .into_any_element();
     let current = match m.curve {
         Curve::Spring => "spring",
@@ -466,7 +467,7 @@ fn motion_field(draft: &GrytTheme, window: &mut Window, cx: &mut Context<Client>
         })
         .collect();
     let label = ed::CURVES.iter().find(|(v, _)| *v == current).map_or("", |(_, l)| *l);
-    let curve = div().min_w(px(0.0)).flex().flex_col().gap_1().child(small_label(ed::CURVE)).child(crate::select::select("theme-motion-curve", label, options, cx)).into_any_element();
+    let curve = div().min_w(px(0.0)).flex().flex_col().gap_1().child(small_label(tr(ed::CURVE))).child(crate::select::select("theme-motion-curve", label, options, cx)).into_any_element();
     let shown = match m.curve {
         Curve::Bezier(b) => div()
             .flex()
@@ -474,7 +475,7 @@ fn motion_field(draft: &GrytTheme, window: &mut Window, cx: &mut Context<Client>
             .gap(px(6.0))
             .child(graph(Some(b), &[], Some(&SPRING_SAMPLES), handle, cx))
             .child(div().text_size(px(11.0)).font_family(t::font_mono()).text_color(rgb(t::MUTED)).child(ed::bezier_text(b)))
-            .child(div().text_size(px(11.0)).line_height(px(16.0)).text_color(rgb(t::MUTED)).child(ed::CURVE_NOTE))
+            .child(div().text_size(px(11.0)).line_height(px(16.0)).text_color(rgb(t::MUTED)).child(tr(ed::CURVE_NOTE)))
             .into_any_element(),
         Curve::Smooth => graph(None, &SPRING_TIGHT_SAMPLES, None, None, cx),
         Curve::Linear => graph(None, &[0.0, 1.0], None, None, cx),
@@ -490,7 +491,7 @@ fn motion_field(draft: &GrytTheme, window: &mut Window, cx: &mut Context<Client>
     };
     let preview = div()
         .min_w(px(0.0))
-        .child(small_label(ed::MOTION_PREVIEW))
+        .child(small_label(tr(ed::MOTION_PREVIEW)))
         .child(
             div()
                 .mt_1()
@@ -532,7 +533,7 @@ fn contrast_report(checks: &[ed::ContrastCheck], cx: &mut Context<Client>) -> An
                     .text_color(rgb(t::MUTED))
                     .child(div().text_color(rgb(if level == ed::Level::Pass { t::TEXT } else { tone })).child(format!("{:.1}", c.ratio)))
                     .child(format!(" / {}", gryt_core::js::number_to_string(c.min)))
-                    .children((!c.advisory && c.ratio >= 7.0).then(|| div().pl(px(6.0)).text_size(px(10.0)).text_color(rgb(t::SUCCESS_11)).child("AAA"))),
+                    .children((!c.advisory && c.ratio >= 7.0).then(|| div().pl(px(6.0)).text_size(px(10.0)).text_color(rgb(t::SUCCESS_11)).child(tr("AAA")))),
             )
     });
     div()
@@ -544,12 +545,12 @@ fn contrast_report(checks: &[ed::ContrastCheck], cx: &mut Context<Client>) -> An
                 .justify_between()
                 .gap_2()
                 .pb_2()
-                .child(div().text_size(px(11.0)).font_family(t::font_body_semibold()).font_weight(gpui::FontWeight::SEMIBOLD).text_color(rgb(t::MUTED)).child(ed::CONTRAST.to_uppercase()))
+                .child(div().text_size(px(11.0)).font_family(t::font_body_semibold()).font_weight(gpui::FontWeight::SEMIBOLD).text_color(rgb(t::MUTED)).child(tr(ed::CONTRAST).to_uppercase()))
                 .child(div().text_size(px(t::TEXT_XS)).text_color(rgb(if failing { t::DANGER_11 } else { t::MUTED })).child(count)),
         )
         .child(div().flex().flex_col().gap_1().children(rows))
         .when(failing, |d| {
-            d.child(div().pt_3().child(ui::button("theme-editor-fix", ui::Tone::Neutral, ui::Size::Small).child(ed::FIX_TEXT).on_release(cx.listener(|_, _, _, cx| {
+            d.child(div().pt_3().child(ui::button("theme-editor-fix", ui::Tone::Neutral, ui::Size::Small).child(tr(ed::FIX_TEXT)).on_release(cx.listener(|_, _, _, cx| {
                 if let Some(d) = with(|e| e.draft.clone()) {
                     let fixed = ed::repair_draft(&d);
                     commit(move |d| *d = fixed);
@@ -689,9 +690,9 @@ fn body(c: &Client, draft: &GrytTheme, auto_labels: bool, window: &mut Window, c
         })
         .collect();
     if active.is_none() {
-        options.push(("Custom".into(), true, std::rc::Rc::new(|_: &mut Client| {})));
+        options.push((tr("Custom").into(), true, std::rc::Rc::new(|_: &mut Client| {})));
     }
-    let current = active.map_or("Custom".to_string(), |p| p.name.clone());
+    let current = active.map_or(tr("Custom").to_string(), |p| p.name.clone());
     let mode = |id: &'static str, label: &'static str, to: &'static str, on: bool, cx: &mut Context<Client>| {
         ui::toggle(id, label, on, false).on_release(cx.listener(move |_, _, _, cx| {
             crate::appearance::set_mode(to);
@@ -707,9 +708,9 @@ fn body(c: &Client, draft: &GrytTheme, auto_labels: bool, window: &mut Window, c
         .border_t_1()
         .border_b_1()
         .border_color(rgb(t::BORDER))
-        .child(div().w(px(208.0)).flex().flex_col().gap_1().child(small_label("Preset")).child(crate::select::select("theme-editor-preset", current, options, cx)))
-        .child(div().w(px(192.0)).flex().flex_col().gap_1().child(small_label("Name")).child(c.theme_fields[0].clone()))
-        .child(ui::button("theme-editor-generate", ui::Tone::Neutral, ui::Size::Small).child(icons::icon(icons::ARROWS_CLOCKWISE_REGULAR, 15.0, t::TEXT)).child(ed::GENERATE).on_release(
+        .child(div().w(px(208.0)).flex().flex_col().gap_1().child(small_label(tr("Preset"))).child(crate::select::select("theme-editor-preset", current, options, cx)))
+        .child(div().w(px(192.0)).flex().flex_col().gap_1().child(small_label(tr("Name"))).child(c.theme_fields[0].clone()))
+        .child(ui::button("theme-editor-generate", ui::Tone::Neutral, ui::Size::Small).child(icons::icon(icons::ARROWS_CLOCKWISE_REGULAR, 15.0, t::TEXT)).child(tr(ed::GENERATE)).on_release(
             cx.listener(|_, _, _, cx| {
                 let mut seed = crate::now_ms() as u64 | 1;
                 let mut random = move || {
@@ -722,15 +723,15 @@ fn body(c: &Client, draft: &GrytTheme, auto_labels: bool, window: &mut Window, c
                 cx.refresh_windows();
             }),
         ))
-        .child(div().ml_auto().child(ui::toggle_group().child(mode("theme-editor-dark", "Dark", "dark", !light, cx)).child(mode("theme-editor-light", "Light", "light", light, cx))));
+        .child(div().ml_auto().child(ui::toggle_group().child(mode("theme-editor-dark", tr("Dark"), "dark", !light, cx)).child(mode("theme-editor-light", tr("Light"), "light", light, cx))));
     let mut boxes = Vec::new();
     if light {
-        boxes.push(checkbox_row("theme-editor-split", draft.light_hue.is_some(), ed::OWN_HUES, |on| commit(|d| d.light_hue = on.then(|| d.hue.clone())), cx));
+        boxes.push(checkbox_row("theme-editor-split", draft.light_hue.is_some(), tr(ed::OWN_HUES), |on| commit(|d| d.light_hue = on.then(|| d.hue.clone())), cx));
     }
     boxes.push(checkbox_row(
         "theme-editor-auto",
         auto_labels,
-        ed::AUTO_LABELS,
+        tr(ed::AUTO_LABELS),
         |on| {
             with(|e| e.auto_labels = on);
             if on {
@@ -741,8 +742,8 @@ fn body(c: &Client, draft: &GrytTheme, auto_labels: bool, window: &mut Window, c
     ));
     let strip = |family: &str| scale_strip(family, ed::scale_from(&theme, family));
     let mut groups = vec![
-        group("Surfaces", ed::SURFACE_KEYS.iter().map(|k| neutral_field(k, cx)).chain([strip("neutral")]).collect()),
-        group("Text", ed::TEXT_KEYS.iter().map(|k| neutral_field(k, cx)).collect()),
+        group(msg("Surfaces").english(), ed::SURFACE_KEYS.iter().map(|k| neutral_field(k, cx)).chain([strip("neutral")]).collect()),
+        group(msg("Text").english(), ed::TEXT_KEYS.iter().map(|k| neutral_field(k, cx)).collect()),
     ];
     for (title, keys, strips) in ed::HUE_GROUPS {
         groups.push(group(title, keys.iter().map(|k| hue_field(k, cx)).chain(strips.iter().map(|f| strip(f))).collect()));
@@ -774,26 +775,26 @@ fn body(c: &Client, draft: &GrytTheme, auto_labels: bool, window: &mut Window, c
         .collect();
     groups.insert(
         groups.len(),
-        group("Type", gryt_core::theme::fonts::FONT_ROLES.iter().map(|&(role, label, hint)| font_field(c, role, label, hint, draft, cx)).collect()),
+        group(msg("Type").english(), gryt_core::theme::fonts::FONT_ROLES.iter().map(|&(role, label, hint)| font_field(c, role, label, hint, draft, cx)).collect()),
     );
-    groups.push(group("Motion", motion_field(draft, window, cx)));
-    groups.push(group(ed::GLASS, glass_field(draft, cx)));
-    groups.push(group("Radius", radius));
+    groups.push(group(msg("Motion").english(), motion_field(draft, window, cx)));
+    groups.push(group(tr(ed::GLASS), glass_field(draft, cx)));
+    groups.push(group(msg("Radius").english(), radius));
     let checks = ed::contrast_checks(draft, &theme, a);
     groups.push(contrast_report(&checks, cx));
     let load_error = with(|e| e.load_error).flatten();
     groups.push(
         div()
             .min_w(px(0.0))
-            .child(div().pb_2().text_size(px(11.0)).font_family(t::font_body_semibold()).font_weight(gpui::FontWeight::SEMIBOLD).text_color(rgb(t::MUTED)).child(ed::LOAD_TITLE.to_uppercase()))
-            .child(div().pb_2().text_size(px(t::TEXT_SM)).text_color(rgb(t::MUTED)).child(ed::LOAD_TEXT))
+            .child(div().pb_2().text_size(px(11.0)).font_family(t::font_body_semibold()).font_weight(gpui::FontWeight::SEMIBOLD).text_color(rgb(t::MUTED)).child(tr(ed::LOAD_TITLE).to_uppercase()))
+            .child(div().pb_2().text_size(px(t::TEXT_SM)).text_color(rgb(t::MUTED)).child(tr(ed::LOAD_TEXT)))
             .child(
                 div()
                     .flex()
                     .flex_col()
                     .gap_2()
                     .child(div().w_full().overflow_hidden().rounded(px(t::radius_field())).font_family(t::font_mono()).child(c.theme_fields[FIELDS.iter().position(|k| *k == "load").expect("load field")].clone()))
-                    .child(div().flex().child(ui::button("theme-editor-load", ui::Tone::Neutral, ui::Size::Medium).child(ed::LOAD).on_release(cx.listener(|this, _, _, cx| {
+                    .child(div().flex().child(ui::button("theme-editor-load", ui::Tone::Neutral, ui::Size::Medium).child(tr(ed::LOAD)).on_release(cx.listener(|this, _, _, cx| {
                         load(this, cx);
                         cx.refresh_windows();
                     })))),
@@ -829,7 +830,7 @@ pub fn save(cx: &mut Context<Client>) {
     let Some(draft) = with(|e| e.draft.clone()) else { return };
     let now = crate::now_ms() as u64;
     let mut saved = crate::theme_library::saved();
-    let name = draft.name.clone().unwrap_or_else(|| ed::CUSTOM_NAME.into());
+    let name = draft.name.clone().unwrap_or_else(|| tr(ed::CUSTOM_NAME).into());
     saved.save(gryt_core::theme::saved::new_id(now, (now % 9973) as f64 / 9973.0), &name, &draft, now as f64);
     close();
     crate::theme_library::store(&saved);
@@ -868,7 +869,7 @@ pub fn panel(c: &Client, window: &mut Window, cx: &mut Context<Client>) -> Optio
             with(|ed| ed.grab = Some((mx - x, my - y)));
             cx.notify();
         }))
-        .child(div().text_size(px(t::TEXT_XS)).font_family(t::font_body_semibold()).font_weight(gpui::FontWeight::SEMIBOLD).text_color(rgb(t::MUTED)).child(ed::EDITOR_TITLE.to_uppercase()))
+        .child(div().text_size(px(t::TEXT_XS)).font_family(t::font_body_semibold()).font_weight(gpui::FontWeight::SEMIBOLD).text_color(rgb(t::MUTED)).child(tr(ed::EDITOR_TITLE).to_uppercase()))
         .child(
             div()
                 .ml_auto()
@@ -877,7 +878,7 @@ pub fn panel(c: &Client, window: &mut Window, cx: &mut Context<Client>) -> Optio
                 .gap_1()
                 .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                 .child({
-                    let b = ghost("theme-editor-revert").child(icons::icon(icons::ARROW_COUNTER_CLOCKWISE_REGULAR, 14.0, t::TEXT)).child(ed::REVERT);
+                    let b = ghost("theme-editor-revert").child(icons::icon(icons::ARROW_COUNTER_CLOCKWISE_REGULAR, 14.0, t::TEXT)).child(tr(ed::REVERT));
                     if dirty {
                         b.on_release(cx.listener(|_, _, _, cx| {
                             revert();
@@ -887,7 +888,7 @@ pub fn panel(c: &Client, window: &mut Window, cx: &mut Context<Client>) -> Optio
                         b.opacity(0.5).cursor_default()
                     }
                 })
-                .child(ghost("theme-editor-link").child(icons::icon(icons::LINK_REGULAR, 14.0, t::TEXT)).child(if copied { ed::COPIED } else { ed::LINK }).on_release(cx.listener(|_, _, _, cx| {
+                .child(ghost("theme-editor-link").child(icons::icon(icons::LINK_REGULAR, 14.0, t::TEXT)).child(if copied { tr(ed::COPIED) } else { tr(ed::LINK) }).on_release(cx.listener(|_, _, _, cx| {
                     copy_link(cx);
                     cx.notify();
                 })))
@@ -896,7 +897,7 @@ pub fn panel(c: &Client, window: &mut Window, cx: &mut Context<Client>) -> Optio
                     cx.refresh_windows();
                 }))),
         );
-    let save_button = ui::button("theme-editor-save", ui::Tone::Primary, ui::Size::Small).child(ed::SAVE_NEW);
+    let save_button = ui::button("theme-editor-save", ui::Tone::Primary, ui::Size::Small).child(tr(ed::SAVE_NEW));
     let footer = div()
         .flex()
         .items_center()
@@ -907,13 +908,13 @@ pub fn panel(c: &Client, window: &mut Window, cx: &mut Context<Client>) -> Optio
         .rounded_b(t::inner(t::radius_lg()))
         .px_3()
         .py_2()
-        .child(div().text_size(px(t::TEXT_XS)).text_color(rgb(t::MUTED)).child(if dirty { ed::NOT_SAVED } else { ed::SAVED }))
+        .child(div().text_size(px(t::TEXT_XS)).text_color(rgb(t::MUTED)).child(if dirty { tr(ed::NOT_SAVED) } else { tr(ed::SAVED) }))
         .child(
             div()
                 .ml_auto()
                 .flex()
                 .gap_2()
-                .child(ui::button("theme-editor-close", ui::Tone::Neutral, ui::Size::Small).child("Close").on_release(cx.listener(|_, _, _, cx| {
+                .child(ui::button("theme-editor-close", ui::Tone::Neutral, ui::Size::Small).child(tr("Close")).on_release(cx.listener(|_, _, _, cx| {
                     close();
                     cx.refresh_windows();
                 })))

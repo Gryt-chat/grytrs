@@ -1,3 +1,4 @@
+use crate::lang::tr;
 use serde::Deserialize;
 
 pub const NEST_THRESHOLD_PX: f32 = 24.0;
@@ -451,11 +452,11 @@ pub fn order_below(items: &[Item], new_id: &str, after_id: &str) -> Option<Vec<R
 
 pub fn settings_title(kind: Option<Kind>) -> &'static str {
     match kind {
-        Some(Kind::Channel) => "Channel settings",
-        Some(Kind::Folder) => "Folder settings",
-        Some(Kind::Separator) => "Separator settings",
-        Some(Kind::Spacer) => "Spacer settings",
-        None => "Settings",
+        Some(Kind::Channel) => tr("Channel settings"),
+        Some(Kind::Folder) => tr("Folder settings"),
+        Some(Kind::Separator) => tr("Separator settings"),
+        Some(Kind::Spacer) => tr("Spacer settings"),
+        None => tr("Settings"),
     }
 }
 

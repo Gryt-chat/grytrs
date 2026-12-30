@@ -1,3 +1,5 @@
+use crate::lang::{Msg, msg};
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Style {
     Cozy,
@@ -11,11 +13,11 @@ pub enum Side {
     Right,
 }
 
-pub const TITLE: &str = "Messages";
-pub const STYLE_GROUP: &str = "Message style";
-pub const STYLE_TEXT: &str = "How messages look in channels and direct messages, on this device only.";
-pub const SIDE_GROUP: &str = "Your messages";
-pub const SIDE_TEXT: &str = "Where the messages you send sit. Everyone else's stay on the left.";
+pub const TITLE: Msg = msg("Messages");
+pub const STYLE_GROUP: Msg = msg("Message style");
+pub const STYLE_TEXT: Msg = msg("How messages look in channels and direct messages, on this device only.");
+pub const SIDE_GROUP: Msg = msg("Your messages");
+pub const SIDE_TEXT: Msg = msg("Where the messages you send sit. Everyone else's stay on the left.");
 
 pub const STYLES: [(Style, &str, &str); 3] = [
     (Style::Cozy, "Cozy", "Pictures and names, like it's always been."),

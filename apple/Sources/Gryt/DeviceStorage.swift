@@ -115,7 +115,7 @@ public final class DeviceStorage: @unchecked Sendable {
     private func readSeed() -> (OSStatus, Data?) {
         let (status, local) = read(synced: false)
         if let local {
-            if !synced { synced = [errSecSuccess, errSecDuplicateItem].contains(add(local, synced: true)) }
+            if !synced { synced = backUp(local) }
             return (status, local)
         }
         guard status == errSecItemNotFound else { return (status, nil) }
@@ -126,7 +126,7 @@ public final class DeviceStorage: @unchecked Sendable {
             guard let seed = DeviceStorage.bytes(old) else { return (errSecDecode, nil) }
             let added = add(seed, synced: false)
             guard added == errSecSuccess else { return (added, nil) }
-            synced = [errSecSuccess, errSecDuplicateItem].contains(add(seed, synced: true))
+            synced = backUp(seed)
             return (added, seed)
         }
         let (backup, hex) = read(synced: true)
@@ -165,8 +165,16 @@ public final class DeviceStorage: @unchecked Sendable {
         }
         guard status == errSecItemNotFound else { return status }
         let added = add(seed, synced: false)
-        if added == errSecSuccess { _ = add(seed, synced: true) }
+        if added == errSecSuccess { synced = backUp(seed) }
         return added
+    }
+
+    // Fills a missing or damaged backup, and leaves a good one or one that can't be read now alone.
+    private func backUp(_ seed: Data) -> Bool {
+        let (status, kept) = read(synced: true)
+        if let kept, DeviceStorage.bytes(kept) != nil { return true }
+        guard [errSecSuccess, errSecItemNotFound, errSecDecode].contains(status) else { return false }
+        return replace(seed, synced: true) == errSecSuccess
     }
 
     private static func hex(_ seed: Data) -> Data {
@@ -194,7 +202,8 @@ public final class DeviceStorage: @unchecked Sendable {
             get_seed: { ctx, out in
                 let (status, seed) = DeviceStorage.from(ctx).seed()
                 if let seed { DeviceStorage.set(out, seed) }
-                return status
+                // A phone that hasn't been unlocked yet isn't a backup problem.
+                return [errSecSuccess, errSecInteractionNotAllowed].contains(status) ? status : GRYT_SEED_UNREACHABLE
             },
             put_seed: { ctx, bytes, len in
                 DeviceStorage.from(ctx).putSeed(Data(bytes: bytes!, count: len))

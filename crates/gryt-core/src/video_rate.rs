@@ -172,6 +172,9 @@ const OUTAGE_LOSS: f64 = 0.5;
 const BACK_OFF: f64 = 0.85;
 const GROW: f64 = 0.16;
 const GROW_STEP: f64 = 100_000.0;
+const GROW_FAR: f64 = 0.5;
+const FAR_SHARE: f64 = 0.5;
+const CALM_MS: f64 = 5000.0;
 const HOLD_MS: f64 = 1500.0;
 const KNEE: (f64, f64) = (0.85, 1.0);
 const GROW_NEAR: f64 = 0.08;
@@ -184,6 +187,7 @@ const STRAINED_SHARE: f64 = 0.6;
 const AUTO_STEPS: [u32; 5] = [360, 480, 720, 1080, 1440];
 const AUTO_DOWN_MS: f64 = 2000.0;
 const AUTO_UP_MS: f64 = 10_000.0;
+const AUTO_ROOMY_MS: f64 = 3000.0;
 const AUTO_DOWN_SHARE: f64 = 0.5;
 const AUTO_UP_SHARE: f64 = 0.8;
 const UNCAPPED_SHARE: f64 = 0.7;
@@ -195,12 +199,13 @@ pub struct AutoSize {
     now: u32,
     low: Option<f64>,
     high: Option<f64>,
+    roomy: Option<f64>,
     content: Option<f64>,
 }
 
 impl AutoSize {
     pub fn new(chosen: u32, chosen_bps: f64) -> AutoSize {
-        AutoSize { chosen, chosen_bps, now: chosen, low: None, high: None, content: None }
+        AutoSize { chosen, chosen_bps, now: chosen, low: None, high: None, roomy: None, content: None }
     }
 
     pub fn height(&self) -> u32 {
@@ -226,17 +231,22 @@ impl AutoSize {
         let up = self.lowered().then(|| AUTO_STEPS.iter().copied().find(|h| *h > self.now && *h < self.chosen).unwrap_or(self.chosen));
         let low = down.is_some() && target < need(self.now) * AUTO_DOWN_SHARE;
         let high = up.is_some_and(|h| target >= need(h) * AUTO_UP_SHARE);
+        // Each size is a new encoder, so with room for the chosen one it goes straight there.
+        let roomy = up.is_some() && target >= need(self.chosen);
         self.low = if low { self.low.or(Some(at)) } else { None };
         self.high = if high { self.high.or(Some(at)) } else { None };
+        self.roomy = if roomy { self.roomy.or(Some(at)) } else { None };
         let next = if self.low.is_some_and(|t| at - t >= AUTO_DOWN_MS) {
             down
+        } else if self.roomy.is_some_and(|t| at - t >= AUTO_ROOMY_MS) {
+            Some(self.chosen)
         } else if self.high.is_some_and(|t| at - t >= AUTO_UP_MS) {
             up
         } else {
             None
         }?;
         self.content = self.content.map(|c| c * table(next) / table(self.now));
-        (self.now, self.low, self.high) = (next, None, None);
+        (self.now, self.low, self.high, self.roomy) = (next, None, None, None);
         Some(next)
     }
 }
@@ -258,12 +268,13 @@ pub struct RateControl {
     hold_until: f64,
     bad: bool,
     delay: f64,
+    risen: bool,
     ceiling: Option<f64>,
 }
 
 impl RateControl {
     pub fn new(target: f64, min: f64, max: f64) -> RateControl {
-        RateControl { target, sent: 0.0, min, max, last: None, hold_until: 0.0, bad: false, delay: 0.0, ceiling: None }
+        RateControl { target, sent: 0.0, min, max, last: None, hold_until: 0.0, bad: false, delay: 0.0, risen: false, ceiling: None }
     }
 
     pub fn update(&mut self, at: f64, bytes_sent: u64, viewer: Option<(f64, f64, f64)>) -> f64 {
@@ -275,26 +286,37 @@ impl RateControl {
         self.sent = rate;
         let (viewer_loss, delay, received) = viewer.unwrap_or((0.0, 0.0, 0.0));
         let rising = viewer.is_some() && delay >= DELAY_FLOOR_MS && delay >= self.delay + DELAY_RISE_MS;
+        // Wi-Fi holds packets back for a moment with nothing queued, so a rise has to be there in the next report too.
+        let stayed = self.risen && viewer.is_some() && delay >= DELAY_FLOOR_MS;
         if viewer.is_some() {
             self.delay = delay;
+            self.risen = rising;
         }
-        let queued = rising || delay >= QUEUE_DELAY_MS || (viewer_loss > LOSS_LIMIT && delay >= DELAY_FLOOR_MS);
+        let queued = stayed || delay >= QUEUE_DELAY_MS || (viewer_loss > LOSS_LIMIT && delay >= DELAY_FLOOR_MS);
         if queued || viewer_loss > OUTAGE_LOSS {
             let went = if rate > 0.0 { rate } else { self.target };
             let deeper = if !self.bad && viewer_loss > HEAVY_LOSS { 1.0 - viewer_loss / 2.0 } else { 1.0 };
-            let from = if received > 0.0 { self.target.min(went).min(received) } else { self.target.min(went) };
+            // A quiet picture sends next to nothing, so its rate says nothing about what the link carries.
+            let quiet = rate < self.target * UNCAPPED_SHARE && viewer_loss <= LOSS_LIMIT && delay < QUEUE_DELAY_MS;
+            let from = match received {
+                _ if quiet => self.target,
+                r if r > 0.0 => self.target.min(went).min(r),
+                _ => self.target.min(went),
+            };
             let drain = 1.0 - (delay / 1000.0).min(0.5);
             self.target = self.min.max(from * BACK_OFF * deeper * drain);
             self.ceiling = Some(self.ceiling.filter(|_| at < self.hold_until).map_or(from, |c| c.max(from)));
             self.hold_until = at + HOLD_MS;
-            self.bad = true;
+            (self.bad, self.risen) = (true, false);
             return self.target;
         }
         self.bad = false;
-        if at >= self.hold_until {
+        if at >= self.hold_until && !self.risen {
             let secs = (at - p_at) / 1000.0;
             let near = self.ceiling.is_some_and(|c| self.target >= c * KNEE.0);
-            self.target = self.max.min(if near { self.target * (1.0 + GROW_NEAR * secs) } else { self.target * (1.0 + GROW * secs) + GROW_STEP * secs });
+            let far = self.ceiling.is_none() && self.target < self.max * FAR_SHARE && at >= self.hold_until + CALM_MS;
+            let grow = if far { GROW_FAR } else { GROW };
+            self.target = self.max.min(if near { self.target * (1.0 + GROW_NEAR * secs) } else { self.target * (1.0 + grow * secs) + GROW_STEP * secs });
             if self.ceiling.is_some_and(|c| self.target >= c * KNEE.1) {
                 self.ceiling = None;
             }
@@ -329,6 +351,17 @@ mod tests {
     }
 
     use super::*;
+
+    #[test]
+    fn a_short_delay_on_a_quiet_share_does_not_cut_to_what_it_sent() {
+        let quiet = |delay| {
+            let mut c = RateControl::new(40e6, MIN_BITRATE, 40e6);
+            c.update(0.0, 0, None);
+            c.update(250.0, 3_000, Some((0.0, delay, 100_000.0)))
+        };
+        assert!(quiet(32.0) > 30e6, "{}", quiet(32.0));
+        assert_eq!(quiet(QUEUE_DELAY_MS), MIN_BITRATE, "a real queue still cuts to what went through");
+    }
 
     #[test]
     fn a_tally_gives_resends_and_queueing_once_a_second() {
@@ -379,12 +412,13 @@ mod tests {
             (250.0, None, 4_185_000.0, "grew 16% and 100 kbit/s a second"),
             (500.0, Some((0.15, 4.0, 0.0)), 4_377_400.0, "cut on loss with no queueing"),
             (750.0, Some((0.0, 20.0, 0.0)), 4_577_496.0, "cut on jitter"),
-            (1000.0, Some((0.0, 40.0, 0.0)), 3_735_236.736, "didn't cut on a rising delay, by its share of a second"),
-            (1250.0, Some((0.0, 45.0, 0.0)), 3_735_236.736, "grew inside the hold, or cut on a steady delay"),
-            (1500.0, Some((0.2, 45.0, 0.0)), 2_728_870.5784032, "didn't cut deeper on loss with a queue"),
-            (3000.0, None, 3_533_799.517219968, "didn't grow by the time since the last reading"),
-            (3250.0, Some((0.0, 120.0, 0.0)), 2_643_282.038880536, "didn't cut on a long queue"),
-            (3500.0, Some((0.6, 0.0, 0.0)), 2_246_789.7330484553, "didn't cut on a link going out"),
+            (1000.0, Some((0.0, 40.0, 0.0)), 4_577_496.0, "cut or grew on the first report of a rising delay"),
+            (1250.0, Some((0.0, 45.0, 0.0)), 3_715_782.378, "didn't cut when the delay was still there"),
+            (1375.0, Some((0.0, 45.0, 0.0)), 3_715_782.378, "grew inside the hold, or cut on a steady delay"),
+            (1500.0, Some((0.2, 45.0, 0.0)), 2_714_657.71080735, "didn't cut deeper on loss with a queue"),
+            (3000.0, None, 3_516_175.561401114, "didn't grow by the time since the last reading"),
+            (3250.0, Some((0.0, 120.0, 0.0)), 2_630_099.3199280333, "didn't cut on a long queue"),
+            (3500.0, Some((0.6, 0.0, 0.0)), 2_235_584.421938828, "didn't cut on a link going out"),
         ]);
         assert_eq!((keyframe_bitrate(6e6), keyframe_bitrate(8e5)), (1.5e6, 3e5), "a keyframe's share, over the floor");
         run(&mut RateControl::new(4e5, 3e5, 8e6), &[(0.0, None, 4e5, "first reading"), (250.0, Some((0.9, 0.0, 0.0)), 3e5, "went under the floor")]);
@@ -404,6 +438,24 @@ mod tests {
     }
 
     #[test]
+    fn a_moment_of_delay_costs_nothing_and_one_that_stays_cuts_within_half_a_second() {
+        let report = |delay| Some((0.0, delay, 0.0));
+        let run = |rc: &mut RateControl, delays: &[f64]| delays.iter().enumerate().map(|(i, d)| rc.update(250.0 * i as f64, 40_000_000 / 32 * i as u64, report(*d))).collect::<Vec<_>>();
+        let calm = run(&mut RateControl::new(4e7, MIN_BITRATE, 4e7), &[0.0, 40.0, 5.0, 0.0, 35.0, 10.0, 0.0]);
+        assert!(calm.iter().all(|t| *t == 4e7), "{calm:?}");
+        let growing = run(&mut RateControl::new(4e7, MIN_BITRATE, 4e7), &[0.0, 0.0, 30.0, 60.0]);
+        assert!(growing[2] == 4e7 && growing[3] < 3.3e7, "{growing:?}");
+    }
+
+    #[test]
+    fn a_share_far_under_its_rate_climbs_fast_once_things_are_calm() {
+        let mut rc = RateControl::new(3e6, MIN_BITRATE, 3e7);
+        let at = |rc: &mut RateControl, secs: f64| rc.update(secs * 1000.0, 0, None);
+        assert!((0..=20).map(|i| at(&mut rc, f64::from(i) / 4.0)).all(|t| t < 8e6), "not in the first five seconds");
+        assert!((21..=40).map(|i| at(&mut rc, f64::from(i) / 4.0)).last().unwrap() > 2e7);
+    }
+
+    #[test]
     fn a_starved_share_steps_down_a_size_and_back_up_when_it_can() {
         let mut a = AutoSize::new(1080, 8e6);
         assert_eq!(a.update(0.0, 1e9, 0.0, 60), None, "plenty, and nowhere to go up");
@@ -413,15 +465,21 @@ mod tests {
         assert_eq!(a.update(6100.0, 1.0, 0.0, 60), Some(480));
         assert!(a.lowered());
         assert_eq!(a.update(7000.0, 1e9, 0.0, 60), None);
-        assert_eq!(a.update(17_000.0, 1e9, 0.0, 60), Some(720));
-        assert_eq!(a.update(27_100.0, 1e9, 0.0, 60), None);
-        assert_eq!(a.update(37_100.0, 1e9, 0.0, 60), Some(1080), "back to the chosen size");
+        assert_eq!(a.update(9900.0, 1e9, 0.0, 60), None);
+        assert_eq!(a.update(10_000.0, 1e9, 0.0, 60), Some(1080), "straight back to the chosen size with room for it");
         assert!(!a.lowered());
+        let mut steps = AutoSize::new(1080, 8e6);
+        for at in [0.0, 2000.0, 2100.0, 4100.0] {
+            steps.update(at, 1.0, 0.0, 60);
+        }
+        assert_eq!((steps.height(), steps.update(5000.0, 5e6, 0.0, 60)), (480, None));
+        assert_eq!(steps.update(14_900.0, 5e6, 0.0, 60), None);
+        assert_eq!(steps.update(15_000.0, 5e6, 0.0, 60), Some(720), "one size at a time without");
         let mut b = AutoSize::new(901, 8e6);
         b.update(0.0, 1.0, 0.0, 60);
         assert_eq!(b.update(2000.0, 1.0, 0.0, 60), Some(720));
         b.update(3000.0, 1e9, 0.0, 60);
-        assert_eq!(b.update(13_000.0, 1e9, 0.0, 60), Some(901), "up to an odd chosen size");
+        assert_eq!(b.update(6000.0, 1e9, 0.0, 60), Some(901), "up to an odd chosen size");
         let mut c = AutoSize::new(360, 8e6);
         assert_eq!(c.update(5000.0, 1.0, 0.0, 60), None, "nothing under the smallest size");
         let mut d = AutoSize::new(2160, 40e6);

@@ -21,6 +21,39 @@ pub fn ease(current: f32, level: f32, dt: f32) -> f32 {
     current + (level - current) * (1.0 - (1.0 - rate).powf(dt * 60.0))
 }
 
+pub const TALK_ON: f32 = 0.25;
+pub const TALK_OFF: f32 = 0.15;
+pub const TALK_HOLD_MS: i64 = 300;
+
+// On above TALK_ON, off only after TALK_HOLD_MS under TALK_OFF, so the ring doesn't blink between syllables.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Talk {
+    on: bool,
+    quiet_since: Option<i64>,
+    seen: i64,
+}
+
+impl Talk {
+    pub fn step(&mut self, level: f32, now: i64) -> bool {
+        if now - self.seen > 1000 {
+            (self.on, self.quiet_since) = (level > TALK_ON, None);
+        }
+        self.seen = now;
+        if level > TALK_ON {
+            (self.on, self.quiet_since) = (true, None);
+        } else if level >= TALK_OFF {
+            self.quiet_since = None;
+        } else if self.on && now - *self.quiet_since.get_or_insert(now) >= TALK_HOLD_MS {
+            (self.on, self.quiet_since) = (false, None);
+        }
+        self.on
+    }
+
+    pub fn ends_at(&self) -> Option<i64> {
+        self.quiet_since.filter(|_| self.on).map(|q| q + TALK_HOLD_MS)
+    }
+}
+
 pub fn halo_scale(level: f32) -> f32 {
     1.0 + level * (HALO_MAX_SCALE - 1.0)
 }
@@ -59,6 +92,28 @@ mod tests {
         assert!((smooth(0.0, 1.0) - 0.45).abs() < 1e-6);
         assert!((smooth(1.0, 0.0) - 0.9).abs() < 1e-6);
         assert!((smooth(0.5, 0.5) - 0.5).abs() < 1e-6);
+    }
+
+    #[test]
+    fn talking_holds_through_a_dip_and_ends_after_the_hold() {
+        let mut t = Talk::default();
+        assert!(!t.step(0.2, 10_000));
+        assert!(t.step(0.3, 10_050));
+        assert!(t.step(0.2, 10_100), "between the two lines it stays on");
+        assert!(t.step(0.1, 10_150), "a dip under the line is held");
+        assert_eq!(t.ends_at(), Some(10_150 + TALK_HOLD_MS));
+        assert!(t.step(0.3, 10_300), "a word inside the hold keeps it on");
+        assert!(t.step(0.1, 10_350));
+        assert!(t.step(0.1, 10_350 + TALK_HOLD_MS - 1));
+        assert!(!t.step(0.1, 10_350 + TALK_HOLD_MS));
+        assert_eq!(t.ends_at(), None);
+    }
+
+    #[test]
+    fn a_stale_talk_starts_over_from_the_level() {
+        let mut t = Talk::default();
+        assert!(t.step(0.5, 1_000));
+        assert!(!t.step(0.0, 5_000), "not drawn for a while, so no hold to finish");
     }
 
     #[test]

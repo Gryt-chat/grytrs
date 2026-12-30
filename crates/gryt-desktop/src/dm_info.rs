@@ -1,3 +1,4 @@
+use gryt_core::lang::msg;
 use gpui::{div, img, prelude::*, px, AnyElement, Context};
 use crate::ui::Release;
 use crate::theme::{rgb};
@@ -5,6 +6,9 @@ use crate::theme::{rgb};
 use gryt_core::dm::{conversation_title, Conversation, Participant};
 use gryt_core::dm_info as info;
 
+use gryt_core::lang::tr;
+
+use crate::side_fold::{edge, hovered, Side};
 use crate::{emoji, icons, images, theme as t, ui, Client, Shared};
 
 pub const PANEL_WIDTH: f32 = 336.0;
@@ -34,7 +38,8 @@ pub fn toggle(st: &mut Shared) {
     if !fits(st) {
         // The press that reached this button already shut the drawer as a press outside it.
         if crate::now_ms() - DRAWER_CLOSED.load(std::sync::atomic::Ordering::Relaxed) >= 100 {
-            st.dm_info_drawer = !st.dm_info_drawer || st.dm_search;
+            let now = crate::now_ms();
+            if st.dm_info_drawer.open() && !st.dm_search { st.dm_info_drawer.shut(now) } else { st.dm_info_drawer.show(now) }
         }
     } else {
         st.dm_info_shut = !st.dm_info_shut && !st.dm_search;
@@ -49,19 +54,28 @@ pub fn fits(view: &Shared) -> bool {
 }
 
 pub fn drawer_amount(view: &Shared) -> f32 {
-    let open = view.panel == crate::Panel::Messages && view.dm_info_drawer && !view.tiny() && !fits(view);
-    crate::chat_motion::amount("dm-info-drawer", open, gryt_core::spring::PANEL)
+    let shown = view.panel == crate::Panel::Messages && !view.tiny() && !fits(view);
+    if shown { view.dm_info_drawer.drawer(crate::now_ms()) } else { 0.0 }
 }
 
 pub fn slot(view: &Shared, cx: &mut Context<Client>) -> (AnyElement, Option<AnyElement>) {
-    if !fits(view) {
-        let placeholder = div().flex_none().h_full().ml(px(-16.0)).child(crate::probe::probe("dm-info-drawer")).into_any_element();
-        return (placeholder, drawer(view, cx));
-    }
-    let open = !view.dm_info_shut;
+    // Losing room shrinks the panel out of the row rather than dropping it, and getting room back grows it in.
+    let open = fits(view) && !view.dm_info_shut;
     let a = crate::chat_motion::follow("dm-info", open, gryt_core::spring::PANEL);
-    // A zero-width clip still lets the card's edge pixel through, so a shut panel draws nothing.
     if !open && a <= 0.0 {
+        if !fits(view) {
+            let placeholder = div()
+                .id("dm-info-edge")
+                .relative()
+                .flex_none()
+                .h_full()
+                .ml(px(-16.0))
+                .child(crate::probe::probe("dm-info-drawer"))
+                .when(!view.tiny(), |d| d.child(edge(Side::Info, tr("Conversation info"), false, cx).absolute().top_0().left_0().on_hover(hovered(Side::Info, cx))))
+                .into_any_element();
+            return (placeholder, drawer(view, cx));
+        }
+        // A zero-width clip still lets the card's edge pixel through, so a shut panel draws nothing.
         return (div().flex_none().ml(px(-16.0)).into_any_element(), None);
     }
     let slot = match panel(view, cx) {
@@ -89,30 +103,25 @@ fn drawer(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
     let x = at.right() - px(PANEL_WIDTH - 16.0 * (1.0 - a));
     let shut = cx.listener(|this, _: &gpui::MouseDownEvent, _, cx| {
         DRAWER_CLOSED.store(crate::now_ms(), std::sync::atomic::Ordering::Relaxed);
-        this.shared.lock().expect("ui state").dm_info_drawer = false;
+        this.shared.lock().expect("ui state").dm_info_drawer.shut(crate::now_ms());
         cx.notify();
     });
-    let drawer = crate::side_fold::drawer_box(at.size.height, PANEL_WIDTH, a, panel).id("dm-info-drawer-box").on_mouse_down_out(shut);
+    let drawer = crate::side_fold::drawer_box(at.size.height, PANEL_WIDTH, a, panel).id("dm-info-drawer-box").on_hover(hovered(Side::Info, cx)).on_mouse_down_out(shut);
     Some(gpui::anchored().position(gpui::point(x, at.top())).child(drawer).into_any_element())
 }
 
 fn aside() -> gpui::Stateful<gpui::Div> {
-    div()
-        .id("dm-info")
-        .flex()
-        .flex_none()
-        .flex_col()
-        .w(px(PANEL_WIDTH))
-        .h_full()
-        .overflow_y_scroll()
-        .rounded(px(t::radius_lg()))
-        .bg(rgb(t::NEUTRAL_2))
+    crate::phone_pages::column(div(), PANEL_WIDTH).id("dm-info").overflow_y_scroll().bg(rgb(t::NEUTRAL_2))
+}
+
+fn phone_header(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
+    view.tiny().then(|| crate::pages::header("dm-info-back", tr("Conversation info"), |c, _, _| crate::phone_pages::close(c), cx))
 }
 
 fn person_panel(view: &Shared, c: &Conversation, cx: &mut Context<Client>) -> AnyElement {
     let themes = |cx: &mut Context<Client>| {
-        let back = |_: &mut Client| crate::dm_theme_sheet::close();
-        aside().id("dm-info-themes").gap_3().p_2().child(crate::pages::header("dm-theme-back", crate::dm_theme_sheet::TITLE, back, cx)).child(crate::dm_theme_sheet::sheet(c, cx)).into_any_element()
+        let back = |_: &mut Client, _: &mut gpui::Window, _: &mut Context<Client>| crate::dm_theme_sheet::close();
+        aside().id("dm-info-themes").gap_3().p_2().child(crate::pages::header("dm-theme-back", tr(crate::dm_theme_sheet::TITLE), back, cx)).child(crate::dm_theme_sheet::sheet(c, cx)).into_any_element()
     };
     let p = crate::pages::slide("dm-themes", crate::dm_theme_sheet::is_open(&c.conversation_id));
     crate::pages::over(p, |cx| person_info(view, c, cx), themes, cx)
@@ -131,6 +140,7 @@ fn person_info(view: &Shared, c: &Conversation, cx: &mut Context<Client>) -> Any
     aside()
         .gap_3()
         .p_2()
+        .children(phone_header(view, cx))
         .child(match member {
             Some(m) if view.dm_full_card => div()
                 .flex_none()
@@ -150,10 +160,11 @@ fn person_info(view: &Shared, c: &Conversation, cx: &mut Context<Client>) -> Any
                         .flex()
                         .flex_col()
                         .gap(px(2.0))
+                        .children(friend_options(view, &who.server_user_id, &name, cx))
                         .child(option(
                             "dm-info-search",
                             icons::MAGNIFYING_GLASS_BOLD,
-                            info::SEARCH_LABEL,
+                            tr(info::SEARCH_LABEL),
                             None,
                             true,
                             cx,
@@ -161,7 +172,7 @@ fn person_info(view: &Shared, c: &Conversation, cx: &mut Context<Client>) -> Any
                         .child(option(
                             "dm-info-import",
                             icons::ARCHIVE_FILL,
-                            info::IMPORT_LABEL,
+                            tr(info::IMPORT_LABEL),
                             None,
                             true,
                             cx,
@@ -169,8 +180,8 @@ fn person_info(view: &Shared, c: &Conversation, cx: &mut Context<Client>) -> Any
                         .child(option(
                             "dm-info-codes",
                             icons::SHIELD_CHECK_FILL,
-                            info::CODES_LABEL,
-                            crate::compare_codes::code(view, &who.server_user_id).and_then(|(_, at)| at).map(|_| info::CODES_COMPARED.to_string()),
+                            tr(info::CODES_LABEL),
+                            crate::compare_codes::code(view, &who.server_user_id).and_then(|(_, at)| at).map(|_| tr(info::CODES_COMPARED).to_string()),
                             true,
                             cx,
                         ))
@@ -178,7 +189,7 @@ fn person_info(view: &Shared, c: &Conversation, cx: &mut Context<Client>) -> Any
                             option(
                                 "dm-info-reencrypt",
                                 icons::LOCK_FILL,
-                                info::ENCRYPTING_LABEL,
+                                tr(info::ENCRYPTING_LABEL),
                                 Some(info::encrypting_detail(done, total)),
                                 false,
                                 cx,
@@ -206,7 +217,7 @@ fn person_info(view: &Shared, c: &Conversation, cx: &mut Context<Client>) -> Any
                 .text_color(rgb(t::NEUTRAL_11))
                 .hover(|d| d.text_color(rgb(t::TEXT)))
                 .child(icons::icon(icons::EYE_SLASH_FILL, 16.0, t::NEUTRAL_11))
-                .child(info::HIDE_LABEL)
+                .child(tr(info::HIDE_LABEL))
                 .on_release(
                     cx.listener(move |this, _, _, cx| {
                         this.hide_dm(&conversation_id);
@@ -316,7 +327,7 @@ fn mini_card_on(view: &Shared, m: &crate::Row, layers: Vec<AnyElement>, cx: &mut
                         .text_size(px(t::TEXT_XS))
                         .text_color(rgb(t::TEXT))
                         .underline()
-                        .child(info::FULL_CARD_LABEL)
+                        .child(tr(info::FULL_CARD_LABEL))
                         .on_release(
                             cx.listener(|this, _, _, cx| {
                                 this.shared.lock().expect("ui state").dm_full_card = true;
@@ -401,6 +412,24 @@ fn heading(title: &str, detail: Option<String>) -> AnyElement {
         .into_any_element()
 }
 
+fn friend_options(view: &Shared, id: &str, name: &str, cx: &mut Context<Client>) -> Vec<AnyElement> {
+    if view.host.is_empty() || id.is_empty() {
+        return Vec::new();
+    }
+    gryt_core::friend_button::steps(crate::friend_button::state_of(&view.host, id), name)
+        .into_iter()
+        .map(|step| {
+            let (host, id) = (view.host.clone(), id.to_string());
+            option_row(match step.action { "decline" => "dm-info-friend-no", _ => "dm-info-friend" }, crate::friend_button::glyph(step.icon), step.label, None, true)
+                .on_release(cx.listener(move |this, _, _, cx| {
+                    this.friend_step(&host, &id, &step);
+                    cx.notify();
+                }))
+                .into_any_element()
+        })
+        .collect()
+}
+
 fn option(
     id: &'static str,
     icon: &'static str,
@@ -410,6 +439,31 @@ fn option(
     cx: &mut Context<Client>,
 ) -> AnyElement {
     let what = label.to_string();
+    option_row(id, icon, label, detail, enabled)
+        .when(enabled, |d| {
+            d.on_release(
+                cx.listener(move |this, _, _, cx| {
+                    if what == tr(info::IMPORT_LABEL) {
+                        this.open_discord_dialog();
+                    } else if what == tr(info::CODES_LABEL) {
+                        let (peer, name) = {
+                            let st = this.shared.lock().expect("ui state");
+                            (crate::chat::dm_peer(&st), crate::chat::open_dm_title(&st))
+                        };
+                        if let (Some(peer), Some(name)) = (peer, name) {
+                            crate::compare_codes::open(this, &peer, &name);
+                        }
+                    } else {
+                        crate::search_panel::toggle_dm(this);
+                    }
+                    cx.notify();
+                }),
+            )
+        })
+        .into_any_element()
+}
+
+fn option_row(id: &'static str, icon: &'static str, label: &str, detail: Option<String>, enabled: bool) -> gpui::Stateful<gpui::Div> {
     div()
         .flex()
         .w_full()
@@ -435,27 +489,6 @@ fn option(
                 .child(d)
         }))
         .id(id)
-        .when(enabled, |d| {
-            d.on_release(
-                cx.listener(move |this, _, _, cx| {
-                    if what == info::IMPORT_LABEL {
-                        this.open_discord_dialog();
-                    } else if what == info::CODES_LABEL {
-                        let (peer, name) = {
-                            let st = this.shared.lock().expect("ui state");
-                            (crate::chat::dm_peer(&st), crate::chat::open_dm_title(&st))
-                        };
-                        if let (Some(peer), Some(name)) = (peer, name) {
-                            crate::compare_codes::open(this, &peer, &name);
-                        }
-                    } else {
-                        crate::search_panel::toggle_dm(this);
-                    }
-                    cx.notify();
-                }),
-            )
-        })
-        .into_any_element()
 }
 
 fn pinned(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
@@ -468,7 +501,7 @@ fn pinned(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
             .flex()
             .flex_col()
             .gap_2()
-            .child(heading("Pinned", Some(list.len().to_string())))
+            .child(heading(msg("Pinned").english(), Some(list.len().to_string())))
             .children(
                 list.iter()
                     .take(info::PINNED_SHOWN)
@@ -515,7 +548,7 @@ fn shared_files(view: &Shared, room: f32, cx: &mut Context<Client>) -> AnyElemen
         .flex_col()
         .gap_2()
         .child(heading(
-            "Shared files",
+            msg("Shared files").english(),
             Some(info::shared_files_detail(files.len())),
         ))
         .child(if files.is_empty() {
@@ -523,7 +556,7 @@ fn shared_files(view: &Shared, room: f32, cx: &mut Context<Client>) -> AnyElemen
                 .px(px(2.0))
                 .text_size(px(t::TEXT_XS))
                 .text_color(rgb(t::MUTED))
-                .child(info::NO_FILES)
+                .child(tr(info::NO_FILES))
                 .into_any_element()
         } else {
             div()
@@ -578,6 +611,7 @@ fn group_panel(view: &Shared, c: &Conversation, cx: &mut Context<Client>) -> Any
         .px_4()
         .pb_2()
         .pt_5()
+        .children(phone_header(view, cx))
         .child(
             div()
                 .flex()
@@ -598,12 +632,12 @@ fn group_panel(view: &Shared, c: &Conversation, cx: &mut Context<Client>) -> Any
                     div()
                         .text_size(px(13.0))
                         .text_color(rgb(t::MUTED))
-                        .child(info::GROUP_NOTE),
+                        .child(tr(info::GROUP_NOTE)),
                 )
                 .child(
                     ui::button("dm-info-edit-group", ui::Tone::Neutral, ui::Size::Small)
                         .flex_none()
-                        .child(crate::ui::lift(info::EDIT_GROUP_LABEL))
+                        .child(crate::ui::lift(tr(info::EDIT_GROUP_LABEL)))
                         .on_release(
                             cx.listener({
                                 let id = c.conversation_id.clone();
@@ -621,7 +655,7 @@ fn group_panel(view: &Shared, c: &Conversation, cx: &mut Context<Client>) -> Any
                 .flex_col()
                 .gap_1()
                 .child(heading(
-                    "Members",
+                    msg("Members").english(),
                     Some(info::members_detail(c.members.len())),
                 ))
                 .children(
@@ -645,7 +679,7 @@ fn group_panel(view: &Shared, c: &Conversation, cx: &mut Context<Client>) -> Any
                         .text_color(rgb(t::ink(t::ACCENT_LIGHT)))
                         .hover(|d| d.text_color(rgb(t::TEXT)))
                         .child(icons::icon(icons::PLUS_REGULAR, 16.0, t::ACCENT_LIGHT))
-                        .child(info::ADD_LABEL)
+                        .child(tr(info::ADD_LABEL))
                         .on_release(
                             cx.listener({
                                 let id = c.conversation_id.clone();
@@ -673,7 +707,7 @@ fn group_panel(view: &Shared, c: &Conversation, cx: &mut Context<Client>) -> Any
                 .text_color(rgb(t::DANGER_11))
                 .hover(|d| d.opacity(0.8))
                 .child(icons::icon(icons::DOOR_OPEN_BOLD, 16.0, t::DANGER))
-                .child(info::LEAVE_LABEL)
+                .child(tr(info::LEAVE_LABEL))
                 .on_release(
                     cx.listener({
                         let id = c.conversation_id.clone();

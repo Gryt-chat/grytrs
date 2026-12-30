@@ -43,6 +43,22 @@ struct ServerIcon: View {
     }
 }
 
+struct ServerBanner: View {
+    let look: ServerLook?
+
+    var body: some View {
+        if let look, let art = look.banner.flatMap(URL.init(string:)) {
+            Theme.surfaceRaised
+                .overlay { ServerImage(url: art) { $0.resizable().scaledToFill() } waiting: { _ in Color.clear } }
+                .overlay { if let video = look.video.flatMap(URL.init(string:)) { BannerVideo(url: video).id(video) } }
+                .overlay { LinearGradient(stops: [.init(color: .black.opacity(0.06), location: 0.3), .init(color: .black.opacity(0.72), location: 1)], startPoint: .top, endPoint: .bottom) }
+                .allowsHitTesting(false).accessibilityHidden(true)
+        } else if let look, let fill = color(look.colour) {
+            fill
+        }
+    }
+}
+
 private struct ServerHeader: View {
     @Environment(Shell.self) private var shell
     @Environment(\.twoPane) private var twoPane
@@ -51,50 +67,46 @@ private struct ServerHeader: View {
     let connection: ServerConnection
 
     var body: some View {
+        let look = server.look, art = look?.banner != nil
+        let ink = art ? Color.white : color(look?.ink)
         HStack(spacing: 8) {
-            Button { if twoPane { shell.menuFor = server } else { shell.switcherOpen = true } } label: {
-                HStack(spacing: 8) {
-                    if !twoPane { ServerIcon(server: server, size: 44).opacity(isError ? 0.6 : 1) }
-                    VStack(alignment: .leading, spacing: 0) {
-                        HStack(spacing: 6) {
-                            Text(server.name).font(Theme.font(24, 700)).tracking(-0.4).foregroundStyle(Theme.text).lineLimit(1)
-                            if !twoPane { IconView(.caretDownBold, size: 18, color: Theme.muted) }
-                        }
-                        if let line {
-                            HStack(spacing: 6) {
-                                Circle().fill(line.colour).frame(width: 8, height: 8)
-                                Text(line.text).font(Theme.font(13, 500)).foregroundStyle(line.colour).lineLimit(1)
-                            }
-                        } else if online > 0 {
-                            Text("\(online) online").font(Theme.font(13)).foregroundStyle(Theme.muted).lineLimit(1)
-                        }
+            if !twoPane {
+                Button { shell.switcherOpen = true } label: { ServerIcon(server: server, size: 44).opacity(isError ? 0.6 : 1) }
+                    .buttonStyle(PressScale())
+                    .accessibilityLabel(tr("Switch server"))
+                    .tourTarget("server-switcher")
+            }
+            Menu { ServerActions(server: server) } label: {
+                VStack(alignment: .leading, spacing: 0) {
+                    HStack(spacing: 6) {
+                        Text(server.name).font(Theme.font(24, 700)).tracking(-0.4).foregroundStyle(ink ?? Theme.text).lineLimit(1)
+                        IconView(.caretDownBold, size: 18, color: ink ?? Theme.muted)
                     }
-                    Spacer(minLength: 0)
+                    if let line {
+                        HStack(spacing: 6) {
+                            Circle().fill(line.colour).frame(width: 8, height: 8)
+                            Text(line.text).font(Theme.font(13, 500)).foregroundStyle(ink ?? line.colour).lineLimit(1)
+                        }
+                    } else if online > 0 {
+                        Text(trf("{count} online", ["count": online])).font(Theme.font(13)).foregroundStyle(ink ?? Theme.muted).lineLimit(1)
+                    }
                 }
-                .padding(4)
-                .frame(minHeight: 44)
+                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
                 .contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
-            .holds { shell.menuFor = server }
-            .accessibilityLabel("\(server.name). Switch server, or hold for more")
-            .tourTarget("server-switcher")
+            .accessibilityLabel(trf("{name}. Server menu", ["name": server.name]))
+            .tourTarget("server-menu")
 
             if !membersColumn {
-                Button { shell.membersOpen = true } label: {
-                    IconView(.usersThreeBold, size: 20)
-                        .frame(width: 42, height: 42)
-                        .background(Theme.surface, in: Circle())
-                        .overlay(Circle().strokeBorder(Theme.border))
-                }
-                .buttonStyle(PressScale())
-                .opacity(connection.status == .ready ? 1 : 0.35)
-                .accessibilityLabel("Who's about")
+                HeaderButton(icon: .usersThreeBold, label: tr("Who's about"), filled: ink != nil) { shell.membersOpen = true }
+                    .opacity(connection.status == .ready ? 1 : 0.35)
             }
         }
-        .padding(.top, 6)
-        .padding(.bottom, 8)
-        .padding(.horizontal, 12)
+        // With or without a banner it's the same size, and the button is where the other tabs have theirs.
+        .padding(.horizontal, 8).frame(height: TabHeader.height)
+        .background { ServerBanner(look: look).clipShape(RoundedRectangle(cornerRadius: Theme.radiusLg)) }
+        .animation(.easeOut(duration: 0.25), value: look)
+        .padding(.bottom, 8).padding(.horizontal, 8)
     }
 
     private var isError: Bool {
@@ -107,9 +119,9 @@ private struct ServerHeader: View {
 
     private var line: (text: String, colour: Color)? {
         switch connection.status {
-        case let .error(code, _): (code != nil ? "Couldn’t join" : "Can’t reach it", Theme.warning)
-        case .ready where !connection.online: ("Reconnecting…", Theme.warning)
-        case .connecting: ("Connecting…", Theme.muted)
+        case let .error(code, _): (code != nil ? tr("Couldn’t join") : tr("Can’t reach it"), Theme.warning)
+        case .ready where !connection.online: (tr("Reconnecting…"), Theme.warning)
+        case .connecting: (tr("Connecting…"), Theme.muted)
         default: nil
         }
     }
@@ -129,7 +141,7 @@ private struct Status: View {
             Text(title).font(Theme.font(18, 600)).foregroundStyle(isRefused ? Theme.danger : Theme.text).multilineTextAlignment(.center)
             Text(detail).font(Theme.font(15)).lineSpacing(3).foregroundStyle(Theme.muted).multilineTextAlignment(.center)
             if case .error = status {
-                GrytButton(title: "Sign in to join", size: .large) { shell.signIn() }
+                GrytButton(title: tr("Sign in to join"), size: .large) { shell.signIn() }
             }
         }
         .padding(32)
@@ -142,19 +154,19 @@ private struct Status: View {
 
     private var title: String {
         switch status {
-        case .connecting: "Connecting"
-        case .refused: "This is not the same server"
-        case .error: "Could not join"
-        case .ready: "Not connected"
+        case .connecting: tr("Connecting")
+        case .refused: tr("This is not the same server")
+        case .error: tr("Could not join")
+        case .ready: tr("Not connected")
         }
     }
 
     private var detail: String {
         switch status {
-        case .connecting: "Opening a socket to the server."
+        case .connecting: tr("Opening a socket to the server.")
         case let .refused(detail): detail
         case let .error(_, message): message
-        case .ready: "No server selected."
+        case .ready: tr("No server selected.")
         }
     }
 }
@@ -172,16 +184,16 @@ private struct Unreachable: View {
             IconView(.plugs, size: 28, color: Theme.muted)
                 .frame(width: 64, height: 64)
                 .background(Theme.surface, in: Circle())
-            Text(coded ? "Couldn’t join \(server.name)" : "\(server.name) isn’t answering")
+            Text(coded ? trf("Couldn’t join {name}", ["name": server.name]) : trf("{name} isn’t answering", ["name": server.name]))
                 .font(Theme.font(19, 700)).foregroundStyle(Theme.text).multilineTextAlignment(.center).padding(.top, 4)
             Text(message).font(Theme.font(15)).lineSpacing(3).foregroundStyle(Theme.muted).multilineTextAlignment(.center)
             HStack(spacing: 10) {
-                GrytButton(title: "Try now", icon: .arrowClockwiseBold) {
+                GrytButton(title: tr("Try now"), icon: .arrowClockwiseBold) {
                     guard !trying else { return }
                     trying = true
                     retry()
                 }
-                GrytButton(title: "Switch server", tone: .neutral) { shell.switcherOpen = true }
+                GrytButton(title: tr("Switch server"), tone: .neutral) { shell.switcherOpen = true }
             }
             .padding(.top, 8)
             if server.name != server.host {
@@ -209,7 +221,7 @@ struct ListBlock: Identifiable {
 extension ServerConnection {
     func blocks(closed: [String]) -> [ListBlock] {
         let byId = Dictionary(channels.map { ($0.id, $0) }) { a, _ in a }
-        let rows = sidebar.isEmpty ? channels.map { SidebarRow(id: $0.id, channelId: $0.id) } : sidebar
+        let rows = sidebar.isEmpty && !hideMuted ? channels.map { SidebarRow(id: $0.id, channelId: $0.id) } : sidebar
         var out: [ListBlock] = []
         for row in rows {
             if row.depth > 0, let parent = row.parent, closed.contains(parent) { continue }
@@ -240,7 +252,7 @@ private struct FolderRow: View {
             shell.closedFolders[host] = closed ? shell.closedFolders[host]?.filter { $0 != row.id } : (shell.closedFolders[host] ?? []) + [row.id]
         } label: {
             HStack(spacing: 8) {
-                EmojiText(row.label?.isEmpty == false ? row.label! : "Folder", size: 13).font(Theme.font(13, 600)).lineLimit(1)
+                EmojiText(row.label?.isEmpty == false ? row.label! : tr("Folder"), size: 13).font(Theme.font(13, 600)).lineLimit(1)
                     .foregroundStyle(closed && unread + mentions > 0 ? Theme.text : Theme.muted)
                 Rectangle().fill(Theme.border).frame(height: 1).frame(minWidth: 8)
                 if closed {
@@ -253,10 +265,21 @@ private struct FolderRow: View {
         }
         .buttonStyle(.plain)
         .contextMenu {
-            if unread + mentions > 0 { Button("Mark as read") { inside.forEach { connection.markRead($0) } } }
-            if connection.managesChannels { Button("Create channel in this folder") { shell.channelEditing = ChannelEditing(folder: row.id) } }
+            if unread + mentions > 0 { Button(tr("Mark as read")) { inside.forEach { connection.markRead($0) } } }
+            if connection.managesChannels { Button(tr("Create channel in this folder")) { shell.channelEditing = ChannelEditing(folder: row.id) } }
+            MoveButtons(connection: connection, row: row)
         }
-        .accessibilityLabel("\(row.label ?? "Folder"), folder").accessibilityValue(closed ? "Closed" : "Open")
+        .accessibilityLabel(trf("{name}, folder", ["name": row.label ?? tr("Folder")])).accessibilityValue(closed ? tr("Closed") : tr("Open"))
+    }
+}
+
+private struct MoveButtons: View {
+    let connection: ServerConnection
+    let row: SidebarRow?
+
+    var body: some View {
+        if let row, row.up == true { Button(tr("Move up")) { connection.ask(.sidebarMove(id: row.id, up: true)) } }
+        if let row, row.down == true { Button(tr("Move down")) { connection.ask(.sidebarMove(id: row.id, up: false)) } }
     }
 }
 
@@ -300,27 +323,30 @@ private struct ChannelList: View {
 
     var body: some View {
         if connection.channels.isEmpty {
-            Text("This server has no channels yet.")
+            Text(tr("This server has no channels yet."))
                 .font(Theme.font(15)).foregroundStyle(Theme.muted).multilineTextAlignment(.center)
                 .padding(32).frame(maxWidth: .infinity, maxHeight: .infinity)
         } else {
             ScrollView {
-                VStack(spacing: 10) { ForEach(connection.blocks(closed: closed)) { block($0) } }
+                VStack(spacing: 10) {
+                    ForEach(connection.blocks(closed: closed)) { block($0) }
+                    if connection.hideMuted, !connection.sidebar.contains(where: { $0.kind == "channel" }) {
+                        GrytButton(title: tr("Show muted channels"), tone: .neutral) { connection.ask(.hideMuted(false)) }.padding(.top, 24)
+                    }
+                }
                 .padding(.horizontal, 16)
                 .padding(.top, 16)
                 .padding(.bottom, 8 + TabBar.space)
                 .opacity(connection.online ? 1 : 0.45)
                 if !connection.online {
-                    Text("The connection dropped a moment ago. The channels stay as they were until it’s back.")
+                    Text(tr("The connection dropped a moment ago. The channels stay as they were until it’s back."))
                         .font(Theme.font(13)).lineSpacing(6).foregroundStyle(Theme.muted)
                         .padding(.horizontal, 26).padding(.top, 14)
                 }
             }
             .modifier(NotifyMenuDialog(connection: connection, fromChannel: false))
             .modifier(DeleteChannel(connection: connection, channel: $deleting))
-            .fullScreenCover(isPresented: Binding(get: { connection.scopeChannel != nil }, set: { if !$0 { connection.scopeChannel = nil } })) {
-                if let channel = connection.scopeChannel { ChannelPermissions(connection: connection, channel: channel) }
-            }
+            .modifier(PermissionsCover(connection: connection, inSettings: false))
         }
     }
 }
@@ -362,14 +388,15 @@ private struct ChannelRow: View {
         .buttonStyle(RowPress())
         .contextMenu {
             if loud {
-                Button("Mark as read") { shell.connection?.markRead(channel.id) }
+                Button(tr("Mark as read")) { shell.connection?.markRead(channel.id) }
             }
-            if live, channel.textInVoice == true, let connection = shell.connection { Button("Open the chat") { shell.openVoiceChat(connection, channel) } }
-            Button("Notifications") { shell.connection?.ask(.notifyMenu(conversationId: channel.id)) }
+            if live, channel.textInVoice == true, let connection = shell.connection { Button(tr("Open the chat")) { shell.openVoiceChat(connection, channel) } }
+            Button(tr("Notifications")) { shell.connection?.ask(.notifyMenu(conversationId: channel.id)) }
             if shell.connection?.managesChannels == true {
-                Button("Edit channel") { shell.channelEditing = ChannelEditing(channel: channel) }
-                Button("Channel permissions") { shell.connection?.openScope(channel) }
-                Button("Delete channel", role: .destructive, action: delete)
+                Button(tr("Edit channel")) { shell.channelEditing = ChannelEditing(channel: channel) }
+                Button(tr("Channel permissions")) { shell.connection?.openScope(channel) }
+                if let connection = shell.connection { MoveButtons(connection: connection, row: connection.sidebar.first { $0.channel?.id == channel.id }) }
+                Button(tr("Delete channel"), role: .destructive, action: delete)
             }
         }
         .accessibilityLabel(channel.name)
@@ -393,14 +420,14 @@ private struct NoServers: View {
                 .frame(width: 88, height: 88)
                 .background(Theme.surfaceRaised, in: Circle())
             VStack(spacing: 8) {
-                Text("No servers yet").font(Theme.font(24, 700)).foregroundStyle(Theme.text)
-                Text("Every Gryt server is run by somebody who uses it. Join one with an invite, or with its address if you know it.")
+                Text(tr("No servers yet")).font(Theme.font(24, 700)).foregroundStyle(Theme.text)
+                Text(tr("Every Gryt server is run by somebody who uses it. Join one with an invite, or with its address if you know it."))
                     .font(Theme.font(16)).lineSpacing(6).foregroundStyle(Theme.muted)
             }
             .multilineTextAlignment(.center)
             VStack(spacing: 4) {
-                GrytButton(title: "Add a server", size: .large) { shell.addServerOpen = true }
-                GrytButton(title: "Link this device", tone: .ghost, size: .large) {
+                GrytButton(title: tr("Add a server"), size: .large) { shell.addServerOpen = true }
+                GrytButton(title: tr("Link this device"), tone: .ghost, size: .large) {
                     shell.tab = .you
                     shell.youPath = [.linkThis]
                 }

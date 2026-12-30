@@ -27,6 +27,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import chat.gryt.core.tr
 
 data class IncomingShare(val text: String?, val files: List<SharedFile>, val dropped: Int = 0)
 
@@ -65,19 +66,19 @@ fun ShareSheet(shell: Shell, share: IncomingShare) {
     BottomSheet({ shell.share = null }, 0.6f) {
         Column(Modifier.padding(SheetPadding), verticalArrangement = Arrangement.spacedBy(space(3))) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Txt("Share to", c.text, 21.sp, Modifier.weight(1f), weight = FontWeight.W700)
-                Box(Modifier.size(34.dp).semantics { contentDescription = "Close" }.clickable(role = Role.Button) { shell.share = null }, contentAlignment = Alignment.Center) {
+                Txt(tr("Share to"), c.text, 21.sp, Modifier.weight(1f), weight = FontWeight.W700)
+                Box(Modifier.size(34.dp).semantics { contentDescription = tr("Close") }.clickable(role = Role.Button) { shell.share = null }, contentAlignment = Alignment.Center) {
                     IconView(Icon.XBold, 18.dp, c.muted)
                 }
             }
             Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(Radius.md)).background(c.surfaceRaised).padding(space(3)), verticalArrangement = Arrangement.spacedBy(space(1.5f))) {
                 share.text?.let { Txt(it, c.text, 14.sp, maxLines = 4) }
-                share.files.forEach { Txt(it.name ?: "A file", c.muted, 13.sp, oneLine = true) }
+                share.files.forEach { Txt(it.name ?: tr("A file"), c.muted, 13.sp, oneLine = true) }
             }
             val ready = shell.servers.mapNotNull { s -> shell.connections[s.host]?.let { s to it } }
             LazyColumn(Modifier.fillMaxWidth().weight(1f)) {
                 if (ready.all { (_, conn) -> conn.channels.isEmpty() }) {
-                    item { Txt(if (shell.servers.isEmpty()) "Add a server first, then share again." else "Waiting for your servers to connect…", c.muted, 13.sp, Modifier.padding(vertical = space(2))) }
+                    item { Txt(if (shell.servers.isEmpty()) tr("Add a server first, then share again.") else tr("Waiting for your servers to connect…"), c.muted, 13.sp, Modifier.padding(vertical = space(2))) }
                 }
                 ready.forEach { (server, conn) ->
                     item(key = server.host) { SectionLabel(server.name) }

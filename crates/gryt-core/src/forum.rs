@@ -19,11 +19,11 @@ pub enum Filter {
 impl Filter {
     pub fn label(self) -> &'static str {
         match self {
-            Filter::All => "All",
-            Filter::Unanswered => "Unanswered",
-            Filter::Solved => "Solved",
-            Filter::Closed => "Closed",
-            Filter::Mine => "Mine",
+            Filter::All => tr("All"),
+            Filter::Unanswered => tr("Unanswered"),
+            Filter::Solved => tr("Solved"),
+            Filter::Closed => tr("Closed"),
+            Filter::Mine => tr("Mine"),
         }
     }
 }
@@ -114,7 +114,7 @@ pub fn row_title(topic: &Topic) -> String {
     if !preview.is_empty() {
         return preview;
     }
-    "Untitled topic".to_string()
+    tr("Untitled topic").to_string()
 }
 
 pub fn relative_time(then_ms: i64, now_ms: i64) -> Option<String> {

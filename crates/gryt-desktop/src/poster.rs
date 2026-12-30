@@ -158,21 +158,27 @@ pub fn preview(view: &Shared, c: &ChannelRow, cx: &App) -> Option<AnyElement> {
     draw_as(view, c, "look", 0.0, cx)
 }
 
-// The channel's own picture or video, filling the box, with a shade that keeps white words readable.
-fn media_layer(view: &Shared, p: &Poster, size: Option<(f32, f32)>, shade: (f32, f32)) -> Option<AnyElement> {
+// The channel's picture or video over its colours, shaded for white words; the strip draws a saved frame, opening no player.
+fn media_layer(view: &Shared, p: &Poster, size: Option<(f32, f32)>, shade: (f32, f32), strip: bool) -> Option<AnyElement> {
     let (m, (w, h), r) = (p.media.as_ref()?, size?, radius());
+    let wash = crate::images::mesh_image(&format!("poster:{}:{:.1}", m.file_id, w / h.max(1.0)), &m.palette, w as u32, h as u32)
+        .map(|mesh| gpui::img(gpui::ImageSource::Render(mesh)).object_fit(gpui::ObjectFit::Fill).absolute().inset_0().size_full().rounded(px(r)));
     // Cut to the box first: GPUI rounds the picture's own corners, and a covering picture's lie outside the box.
-    let drawn = if m.video {
-        let url = view.file_url(&m.file_id, false)?;
-        crate::member_card::card_video_faded(&url, w / h.max(1.0), "none", move |i| i.rounded(px(r)))
-    } else {
-        let picture = crate::banner::picture(&m.file_id, || Some((view.file_url(&m.file_id, false)?, view.token.clone())))?;
-        let at = |v: f32| (v * 2.0).round().max(1.0) as u32;
-        gpui::img(gpui::ImageSource::Render(crate::banner::drawn(&m.file_id, &picture, at(w), at(h), None))).size_full().rounded(px(r)).into_any_element()
+    let drawn = match view.file_url(&m.file_id, false) {
+        Some(url) if m.video && strip => crate::media_player::still_for(&url, w / h.max(1.0))
+            .map(|f| gpui::img(gpui::ImageSource::Render(f)).object_fit(gpui::ObjectFit::Cover).size_full().rounded(px(r)).into_any_element()),
+        Some(url) if m.video => Some(crate::member_card::card_video_faded(&url, w / h.max(1.0), "none", move |i| i.rounded(px(r)))),
+        _ => crate::banner::picture(&m.file_id, || Some((view.file_url(&m.file_id, false)?, view.token.clone()))).map(|picture| {
+            let at = |v: f32| (v * 2.0).round().max(1.0) as u32;
+            gpui::img(gpui::ImageSource::Render(crate::banner::drawn(&m.file_id, &picture, at(w), at(h), None))).size_full().rounded(px(r)).into_any_element()
+        }),
     };
+    if wash.is_none() && drawn.is_none() {
+        return None;
+    }
     let dark = |a: f32| gpui::black().opacity(a);
     let over = div().absolute().inset_0().rounded(px(r)).bg(gpui::linear_gradient(0.0, gpui::linear_color_stop(dark(shade.0), 0.0), gpui::linear_color_stop(dark(shade.1), 1.0)));
-    Some(div().absolute().inset_0().child(drawn).child(over).into_any_element())
+    Some(div().absolute().inset_0().children(wash).children(drawn).child(over).into_any_element())
 }
 
 fn draw_as(view: &Shared, c: &ChannelRow, key: &str, gone: f32, cx: &App) -> Option<AnyElement> {
@@ -186,7 +192,7 @@ fn draw_as(view: &Shared, c: &ChannelRow, key: &str, gone: f32, cx: &App) -> Opt
     let mut look = look(p, &c.name);
     let size = crate::probe::bounds(&format!("{key}:{}", c.id)).map(|b| (f32::from(b.size.width), f32::from(b.size.height)));
     let dark = if p.words { f32::from(p.shade) / 100.0 } else { 0.0 };
-    let media = media_layer(view, p, size, if centred { (0.45 * dark, 0.45 * dark) } else { (0.7 * dark, 0.15 * dark) });
+    let media = media_layer(view, p, size, if centred { (0.45 * dark, 0.45 * dark) } else { (0.7 * dark, 0.15 * dark) }, false);
     if media.is_some() {
         (look.ink, look.pattern) = (gpui::white().into(), None);
     }
@@ -252,7 +258,7 @@ pub fn strip(view: &Shared, c: &ChannelRow, lead: AnyElement, buttons: AnyElemen
     let gone = progress();
     let shown = span(gone, 0.1, 0.9);
     let size = crate::probe::bounds(&format!("strip:{}", c.id)).map(|b| (f32::from(b.size.width), f32::from(b.size.height)));
-    let media = media_layer(view, p, size.filter(|_| shown > 0.0), (0.0, 0.0));
+    let media = media_layer(view, p, size.filter(|_| shown > 0.0), (0.0, 0.0), true);
     let pill = |child: AnyElement| {
         div()
             .relative()

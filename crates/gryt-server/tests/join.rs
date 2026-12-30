@@ -110,9 +110,10 @@ async fn the_first_person_owns_the_server_and_the_next_needs_an_invite() {
     let keys: Vec<&str> = joined.as_object().unwrap().keys().map(String::as_str).collect();
     assert_eq!(keys, ["accessToken", "fileToken", "fileKey", "refreshToken", "nickname", "avatarFileId", "avatarWorn", "cardStyle", "bio", "pronouns", "statusLine", "isOwner", "setupRequired"]);
     let after = until(&mut ws, "chat:new").await;
-    assert_eq!(names(&after), ["server:setup_required", "server:details", "server:info", "server:clients", "members:list", "chat:new"]);
-    assert_eq!(after[5].1["sender_server_id"], "system");
-    let list = after[4].1.as_array().unwrap();
+    assert_eq!(names(&after), ["server:setup_required", "server:details", "browser:backgrounds", "server:info", "server:clients", "members:list", "chat:new"]);
+    assert_eq!(after[2].1, json!([]));
+    assert_eq!(after[6].1["sender_server_id"], "system");
+    let list = after[5].1.as_array().unwrap();
     assert_eq!((list.len(), &list[0]["nickname"], &list[0]["role"], &list[0]["status"]), (1, &json!("Kari"), &json!("owner"), &json!("online")));
     let access = gryt_server::auth::tokens::verify_access_token(joined["accessToken"].as_str().unwrap(), "s", now_s(), false);
     assert_eq!(access.unwrap().server_host, addr);
@@ -171,8 +172,8 @@ async fn a_saved_token_restores_the_session_and_info_shows_the_version() {
     assert_eq!(key["user"], joined["fileKey"]["user"]);
     let mut after = until(&mut other, "server:info").await;
     after.retain(|(e, _)| e != "server:clients");
-    assert_eq!(names(&after), ["server:details", "server:info"]);
-    assert_eq!(after[1].1["version"], "9.9.9");
+    assert_eq!(names(&after), ["server:details", "browser:backgrounds", "server:info"]);
+    assert_eq!(after[2].1["version"], "9.9.9");
     assert_eq!(after[0].1["server_info"]["engine"], "rust");
     let (event, both) = until(&mut ws, "server:clients").await.pop().unwrap();
     assert_eq!((event.as_str(), both.as_object().unwrap().len()), ("server:clients", 2));
@@ -265,6 +266,7 @@ async fn details_seed_the_sidebar_and_a_paused_plan_keeps_only_the_owner() {
     until(&mut ws, "chat:new").await;
     let (event, d) = emit(&mut ws, "server:details", json!(null)).await;
     assert_eq!(event, "server:details");
+    assert_eq!(emit_reply(&mut ws).await.0, "browser:backgrounds");
     let ids: Vec<&str> = d["channels"].as_array().unwrap().iter().map(|c| c["id"].as_str().unwrap()).collect();
     assert_eq!(ids, ["general", "random", "voice"]);
     assert_eq!(d["sidebar_items"][0], json!({ "id": "sb_ch_general", "kind": "channel", "position": 10, "channelId": "general" }));
@@ -279,7 +281,8 @@ async fn details_seed_the_sidebar_and_a_paused_plan_keeps_only_the_owner() {
     assert_eq!((event.as_str(), &data["error"], &data["event"]), ("server:plan_mode", &json!("paused"), &json!("server:join")));
     other.send(Message::text(format!("42{}", json!(["chat:send", { "conversationId": "general", "accessToken": "x", "text": "hi", "nonce": "n-1" }])))).await.unwrap();
     let refused: Value = serde_json::from_str(next(&mut other).await.strip_prefix("42").unwrap()).unwrap();
-    assert_eq!((&refused[0], &refused[1]["error"], &refused[2]), (&json!("chat:error"), &json!("paused"), &json!({ "nonce": "n-1" })));
+    assert_eq!((&refused[0], &refused[1]["error"], &refused[2]["nonce"]), (&json!("chat:error"), &json!("paused"), &json!("n-1")));
+    assert!(refused[2]["at"].as_str().unwrap().starts_with("details.rs:"), "{refused}");
     assert_eq!(emit(&mut ws, "server:details", json!(null)).await.0, "server:details");
 }
 
@@ -357,7 +360,7 @@ async fn a_send_reaches_readers_once_and_a_resend_only_echoes() {
     let poll = json!({ "conversationId": "general", "accessToken": token, "poll": { "question": "q" }, "nonce": "n2" });
     ws.send(Message::text(format!("42{}", json!(["chat:send", poll])))).await.unwrap();
     let refusal: Value = serde_json::from_str(next(&mut ws).await.strip_prefix("42").unwrap()).unwrap();
-    assert_eq!((&refusal[0], &refusal[1]["error"], &refusal[2]), (&json!("chat:error"), &json!("poll_options"), &json!({ "nonce": "n2" })));
+    assert_eq!((&refusal[0], &refusal[1]["error"], &refusal[2]["nonce"]), (&json!("chat:error"), &json!("poll_options"), &json!("n2")));
 }
 
 fn frames(out: &[gryt_core::session::Action]) -> Vec<String> {
@@ -796,7 +799,7 @@ async fn only_so_many_requests_a_day_and_the_setting_decides() {
     let id = mia.ask("dm:open", to(&old), "dm:opened").await["conversation_id"].clone();
     old.heard().await;
     mia.write(&id, "hi", "chat:new").await;
-    assert_eq!(old.heard().await, ["contact:prefs"], "an old app hears nothing");
+    assert!(!old.heard().await.iter().any(|e| e.starts_with("dm:") || e.starts_with("chat:")), "an old app hears nothing");
     assert!(old.chats().await.is_empty());
     let reach = |a: &Person, b: &Person| json!({ "ids": [a.sid, b.sid] });
     let ids = reach(&nils, &old);
@@ -954,4 +957,45 @@ async fn moving_a_channel_is_checked_however_its_id_is_written() {
     assert_eq!(status(&db), "approved");
     act(&mut ws, "server:bots:decide", json!({ "accessToken": owner["accessToken"], "botId": "bot:x", "decision": "denied" }), "server:bots").await;
     assert_eq!(status(&db), "denied");
+}
+
+#[tokio::test]
+async fn only_the_main_owner_adds_owners_and_nobody_acts_on_them() {
+    let (dir, url, mut main) = open_server().await;
+    let (mut mia, mut leo) = (Person::join(&url, "Mia", true).await, Person::join(&url, "Leo", true).await);
+    let owner = |sid: &str| json!({ "serverUserId": sid, "role": "owner" });
+    let target = |sid: &str| json!({ "targetServerUserId": sid });
+    let db = gryt_server::db::open(&dir).unwrap();
+    let owns = |sid: &str| {
+        let st = gryt_server::permissions::effective_standing(&db, sid, None);
+        (st.is_owner, st.is_main_owner)
+    };
+    assert_eq!(leo.ask("server:roles:add", owner(&leo.sid.clone()), "server:error").await["error"], "forbidden");
+    main.ask("server:roles:add", json!({ "serverUserId": leo.sid, "role": "admin" }), "server:role:updated").await;
+    assert_eq!(leo.ask("server:roles:add", owner(&mia.sid), "server:error").await["error"], "forbidden");
+    assert_eq!(main.ask("server:roles:set", owner(&mia.sid), "server:error").await["error"], "forbidden");
+    let made = main.ask("server:roles:add", owner(&mia.sid), "server:role:updated").await;
+    assert!(made["roles"].as_array().unwrap().contains(&json!("owner")));
+    assert_eq!((owns(&main.sid), owns(&mia.sid), owns(&leo.sid)), ((true, true), (true, false), (false, false)));
+
+    mia.heard().await;
+    let details = mia.ask("server:details", json!({}), "server:details").await["server_info"].clone();
+    assert_eq!((&details["is_owner"], &details["is_main_owner"]), (&json!(true), &json!(false)));
+    for (event, data) in [("server:roles:add", owner(&leo.sid)), ("server:roles:remove", owner(&main.sid)), ("server:roles:set", json!({ "serverUserId": main.sid, "role": "member" })), ("server:kick", target(&main.sid)), ("server:ban", target(&main.sid)), ("server:user:replace", json!({ "targetServerUserId": main.sid, "newGrytUserId": "local:x" }))] {
+        assert_eq!(mia.ask(event, data, "server:error").await["error"], "forbidden", "{event}");
+    }
+    main.ask("server:roles:add", owner(&leo.sid), "server:role:updated").await;
+    assert_eq!(leo.ask("server:roles:remove", owner(&mia.sid), "server:error").await["error"], "forbidden");
+    assert_eq!(leo.ask("server:kick", target(&mia.sid), "server:error").await["error"], "forbidden");
+    assert_eq!((owns(&main.sid), owns(&mia.sid)), ((true, true), (true, false)));
+
+    main.ask("server:roles:remove", owner(&mia.sid), "server:role:updated").await;
+    assert_eq!(owns(&mia.sid), (false, false));
+    main.ask("server:roles:add", owner(&mia.sid), "server:role:updated").await;
+    main.ask("server:kick", target(&mia.sid), "server:kick:success").await;
+    assert_eq!(owns(&mia.sid), (false, false), "nor does someone who was thrown out");
+    leo.ws.send(Message::text("42[\"server:leave\",{}]")).await.unwrap();
+    until(&mut leo.ws, "server:left").await;
+    assert_eq!(owns(&leo.sid), (false, false), "someone who leaves doesn't come back as an owner");
+    assert_eq!(main.ask("server:roles:remove", owner(&main.sid.clone()), "server:error").await["error"], "forbidden");
 }

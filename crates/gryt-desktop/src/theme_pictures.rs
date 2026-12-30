@@ -1,3 +1,4 @@
+use gryt_core::lang::{Msg, msg, tr};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
@@ -10,9 +11,9 @@ use crate::theme::{self as t, rgb};
 use crate::ui::Release;
 use crate::{icons, ui, Client, Shared};
 
-const NOT_READ: &str = "That picture couldn\u{2019}t be read.";
-const NEEDS_ONE: &str = "Add a picture first";
-pub const USE: &str = "Use this theme";
+const NOT_READ: Msg = msg("That picture couldn\u{2019}t be read.");
+const NEEDS_ONE: Msg = msg("Add a picture first");
+pub const USE: Msg = msg("Use this theme");
 // As sharp as the biggest screens need, and never scaled up.
 const MAX_SIDE: u32 = 2560;
 // A picture made from the other one is worked out pixel by pixel, so it's kept smaller.
@@ -84,7 +85,7 @@ pub fn add(shared: &Arc<Mutex<Shared>>, mode: Mode, path: PathBuf) {
                     held.shots[slot(other)] = made;
                 }
             }
-            None => crate::toasts::push(&mut shared.lock().expect("ui state"), crate::toasts::line("theme", NOT_READ, crate::toasts::Tone::Bad, crate::now_ms())),
+            None => crate::toasts::push(&mut shared.lock().expect("ui state"), crate::toasts::line("theme", tr(NOT_READ), crate::toasts::Tone::Bad, crate::now_ms())),
         }
         drop(held);
         crate::wake();
@@ -115,7 +116,7 @@ pub fn preview(mode: Mode) -> Option<(DmTheme, Arc<gpui::Image>, f32)> {
 pub fn wear(c: &mut Client, cx: &mut Context<Client>) {
     let Some((shots, looks)) = pair(None) else {
         let mut st = c.shared.lock().expect("ui state");
-        return crate::toasts::push(&mut st, crate::toasts::line("theme", NEEDS_ONE, crate::toasts::Tone::Plain, crate::now_ms()));
+        return crate::toasts::push(&mut st, crate::toasts::line("theme", tr(NEEDS_ONE), crate::toasts::Tone::Plain, crate::now_ms()));
     };
     if std::mem::replace(&mut PICTURES.lock().expect("theme pictures").busy, true) {
         return;
@@ -167,7 +168,7 @@ fn well(mode: Mode, label: &'static str, cx: &mut Context<Client>) -> AnyElement
                 .bg(rgb(t::SURFACE_RAISED))
                 .child(icons::icon(icons::IMAGE_FILL, 24.0, t::MUTED))
                 .children(held.map(cover))
-                .children(made.then(|| div().absolute().left(px(10.0)).bottom(px(10.0)).px(px(10.0)).py(px(2.0)).rounded_full().bg(gpui::black().opacity(0.7)).text_color(gpui::white()).text_size(px(t::TEXT_XS)).child("Made for you"))),
+                .children(made.then(|| div().absolute().left(px(10.0)).bottom(px(10.0)).px(px(10.0)).py(px(2.0)).rounded_full().bg(gpui::black().opacity(0.7)).text_color(gpui::white()).text_size(px(t::TEXT_XS)).child(tr("Made for you")))),
         )
         .on_drop(cx.listener(move |this, paths: &gpui::ExternalPaths, _, _| {
             if let Some(path) = paths.paths().first() {
@@ -220,17 +221,17 @@ fn swatches(cx: &mut Context<Client>) -> Option<AnyElement> {
 pub fn pane(server: bool, cx: &mut Context<Client>) -> Vec<AnyElement> {
     let busy = PICTURES.lock().expect("theme pictures").busy;
     let small = |s: &'static str| div().text_size(px(t::TEXT_XS)).text_color(rgb(t::MUTED)).child(s);
-    let go = ui::button("theme-pictures-use", ui::Tone::Primary, ui::Size::Medium).child(if busy { "One moment\u{2026}" } else { USE }).on_release(cx.listener(|this, _, _, cx| {
+    let go = ui::button("theme-pictures-use", ui::Tone::Primary, ui::Size::Medium).child(if busy { tr("One moment\u{2026}") } else { tr(USE) }).on_release(cx.listener(|this, _, _, cx| {
         wear(this, cx);
         cx.notify();
     }));
-    let prompt = ui::button("theme-prompt", ui::Tone::Neutral, ui::Size::Small).child(icons::icon(icons::COPY_FILL, 14.0, t::TEXT)).child("Copy prompt").on_release(cx.listener(|this, _, _, cx| {
+    let prompt = ui::button("theme-prompt", ui::Tone::Neutral, ui::Size::Small).child(icons::icon(icons::COPY_FILL, 14.0, t::TEXT)).child(tr("Copy prompt")).on_release(cx.listener(|this, _, _, cx| {
         cx.write_to_clipboard(gpui::ClipboardItem::new_string(tp::PROMPT.into()));
-        crate::toasts::push(&mut this.shared.lock().expect("ui state"), crate::toasts::line("theme", "Copied", crate::toasts::Tone::Good, crate::now_ms()));
+        crate::toasts::push(&mut this.shared.lock().expect("ui state"), crate::toasts::line("theme", tr("Copied"), crate::toasts::Tone::Good, crate::now_ms()));
     }));
     let mut out = vec![
-        div().flex().gap_4().child(well(Mode::Light, "Light picture", cx)).child(well(Mode::Dark, "Dark picture", cx)).into_any_element(),
-        div().flex().items_center().justify_between().gap_4().child(swatches(cx).unwrap_or_else(|| small("One picture is enough. The other one is made from it.").into_any_element())).child(go).into_any_element(),
+        div().flex().gap_4().child(well(Mode::Light, tr("Light picture"), cx)).child(well(Mode::Dark, tr("Dark picture"), cx)).into_any_element(),
+        div().flex().items_center().justify_between().gap_4().child(swatches(cx).unwrap_or_else(|| small(tr("One picture is enough. The other one is made from it.")).into_any_element())).child(go).into_any_element(),
         div()
             .flex()
             .flex_col()
@@ -238,12 +239,12 @@ pub fn pane(server: bool, cx: &mut Context<Client>) -> Vec<AnyElement> {
             .pt_4()
             .border_t_1()
             .border_color(rgb(t::BORDER))
-            .child(div().flex().items_center().justify_between().child(div().text_size(px(t::TEXT_SM)).font_family(t::font_body_bold()).font_weight(gpui::FontWeight::BOLD).child("Let an AI draw them")).child(prompt))
-            .child(small("Paste the prompt into an image generator and add what it should show. You get a day and a night picture to put here."))
+            .child(div().flex().items_center().justify_between().child(div().text_size(px(t::TEXT_SM)).font_family(t::font_body_bold()).font_weight(gpui::FontWeight::BOLD).child(tr("Let an AI draw them"))).child(prompt))
+            .child(small(tr("Paste the prompt into an image generator and add what it should show. You get a day and a night picture to put here.")))
             .into_any_element(),
     ];
     if !server {
-        out.push(small(crate::dm_theme_sheet::NOT_ENCRYPTED).into_any_element());
+        out.push(small(tr(crate::dm_theme_sheet::NOT_ENCRYPTED)).into_any_element());
     }
     out
 }

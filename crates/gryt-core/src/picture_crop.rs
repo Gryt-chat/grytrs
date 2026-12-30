@@ -1,3 +1,5 @@
+use crate::lang::{Msg, msg};
+
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Box {
     pub x: f64,
@@ -53,12 +55,12 @@ pub const CARD_BANNER: Shape = Shape { hint: "Drag the box to move it, pull a co
 
 pub const MAX_PICTURE_BYTES: u64 = 25 * 1024 * 1024;
 pub const MAX_PICTURE_PIXELS: u64 = 100_000_000;
-pub const TOO_LARGE: &str = "That picture is too large (max 25 MB).";
-pub const TOO_MANY_PIXELS: &str = "That picture has too many pixels to open.";
-pub const TOO_NARROW: &str = "That picture is too narrow to frame.";
-pub const CANT_OPEN: &str = "Couldn't open that picture";
-pub const CANT_CROP: &str = "Couldn't crop the picture";
-pub const ICON_FAILED: &str = "Couldn't set the server picture. You can set it in Server settings.";
+pub const TOO_LARGE: Msg = msg("That picture is too large (max 25 MB).");
+pub const TOO_MANY_PIXELS: Msg = msg("That picture has too many pixels to open.");
+pub const TOO_NARROW: Msg = msg("That picture is too narrow to frame.");
+pub const CANT_OPEN: Msg = msg("Couldn't open that picture");
+pub const CANT_CROP: Msg = msg("Couldn't crop the picture");
+pub const ICON_FAILED: Msg = msg("Couldn't set the server picture. You can set it in Server settings.");
 
 pub fn best_size(s: &Shape) -> String {
     format!("Best at {} × {} px or bigger.", s.out_w, (s.out_w as f64 / s.aspect).round())
