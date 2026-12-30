@@ -248,11 +248,7 @@ pub fn done_counts(mine: u64, theirs: Option<u64>, peer: &str) -> String {
 }
 
 pub fn too_large_line(n: u64) -> String {
-    format!(
-        "{} {} too big for this server, and their messages say so.",
-        fmt_count(n),
-        if n == 1 { "file was" } else { "files were" }
-    )
+    trn!(n, "{count} file was too big for this server, and their messages say so.", "{count} files were too big for this server, and their messages say so.", count = fmt_count(n))
 }
 
 pub fn done_span(files: u64, first_at: i64, last_at: i64, dates: &dyn Dates) -> String {
@@ -268,7 +264,7 @@ pub fn stopped_text(name: &str, done: u64, total: u64) -> String {
 }
 
 pub fn asked_title(by: &str) -> String {
-    trf!("{by} is bringing your Discord chat over", by)
+    trf!("{name} is bringing your Discord chat over", name = by)
 }
 
 pub const ASKED_TEXT: Msg = msg("Their messages from Discord are coming in. Yours aren\u{2019}t in their package, so add them from your own Discord data.");
@@ -331,10 +327,11 @@ pub fn receipt_summary(left_out: usize) -> String {
     if left_out == 0 {
         tr("Everything came over.").into()
     } else {
-        format!(
-            "{} {} didn\u{2019}t come over. All your messages did, and those messages say a file is missing.",
-            fmt_count(left_out as u64),
-            if left_out == 1 { "file" } else { "files" }
+        trn!(
+            left_out,
+            "{count} file didn\u{2019}t come over. All your messages did, and those messages say a file is missing.",
+            "{count} files didn\u{2019}t come over. All your messages did, and those messages say a file is missing.",
+            count = fmt_count(left_out as u64)
         )
     }
 }

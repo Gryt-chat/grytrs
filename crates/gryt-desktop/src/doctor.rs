@@ -216,7 +216,7 @@ pub fn run(results: Results, host: String, connected: bool, sfu_hosts: Vec<Strin
                         Err(e) => {
                             c.status = Status::Fail;
                             c.detail = Some(trf!(
-                                "{url} answers over http but refused the upgrade: {e}", url, e
+                                "{url} answers over http but refused the upgrade: {why}", url, why = e
                             ));
                             c.help = Some(doctor::help_sfu());
                         }

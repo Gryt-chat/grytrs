@@ -1798,7 +1798,7 @@ impl Composer {
                 }
                 match temp_file(LARGE_PASTE_FILE_NAME, text.as_bytes()) {
                     Ok(path) => self.stage(vec![path], cx),
-                    Err(e) => self.toast(trf!("Couldn\u{2019}t attach the paste: {e}", e)),
+                    Err(e) => self.toast(trf!("Couldn\u{2019}t attach the paste: {why}", why = e)),
                 }
                 return;
             }
@@ -1817,7 +1817,7 @@ impl Composer {
                     let ext = format!("{:?}", image.format).to_lowercase().replace("jpeg", "jpg");
                     match temp_file(&format!("image.{ext}"), &image.bytes) {
                         Ok(path) => paths.push(path),
-                        Err(e) => self.toast(trf!("Couldn\u{2019}t attach the picture: {e}", e)),
+                        Err(e) => self.toast(trf!("Couldn\u{2019}t attach the picture: {why}", why = e)),
                     }
                 }
                 gpui::ClipboardEntry::String(_) => {}

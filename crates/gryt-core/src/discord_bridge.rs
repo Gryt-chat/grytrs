@@ -176,7 +176,7 @@ pub const SYNC_NEW: Msg = msg("Sync new Discord channels");
 pub const SYNC_NEW_HINT: Msg = msg("Off, and a channel made on Discord later is left out until you add it here.");
 
 pub fn removed(guild: &str) -> String {
-    trf!("The bot was removed from {guild}", guild)
+    trf!("The bot was removed from {server}", server = guild)
 }
 
 pub fn guild_line(g: Option<&Guild>) -> String {
@@ -209,7 +209,7 @@ pub fn ago(iso: Option<&str>, now_ms: i64) -> String {
 }
 
 pub fn copying_title(guild: &str, paused: bool) -> String {
-    if paused { trf!("Copying {guild} is paused", guild) } else { trf!("Copying {guild}", guild) }
+    if paused { trf!("Copying {server} is paused", server = guild) } else { trf!("Copying {server}", server = guild) }
 }
 
 pub fn channel_state(c: &ChannelProgress, current: Option<&str>) -> String {
@@ -357,7 +357,7 @@ pub struct Person {
 
 pub fn person_line(p: &Person) -> String {
     let base = if p.messages > 0 { format!("{} messages", count(p.messages)) } else { tr("No messages copied yet").into() };
-    if p.proof.as_deref() == Some("code") { trf!("{base} \u{b7} proved with /link", base) } else { base }
+    if p.proof.as_deref() == Some("code") { trf!("{name} \u{b7} proved with /link", name = base) } else { base }
 }
 
 #[derive(Debug, Clone, Default, Deserialize, PartialEq)]

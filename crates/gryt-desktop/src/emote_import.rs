@@ -610,9 +610,9 @@ pub fn dialog(
     let finished = running && !busy;
     let summary = match (finished, failed) {
         (true, 0) => format!("{done} imported"),
-        (true, f) => trf!("{done} imported \u{b7} {f} failed", done, f),
+        (true, f) => trf!("{done} imported \u{b7} {failed} failed", done, failed = f),
         (false, 0) => trf!("{done} of {total} imported", done, total),
-        (false, f) => trf!("{done} of {total} imported \u{b7} {f} failed", done, total, f),
+        (false, f) => trf!("{done} of {total} imported \u{b7} {failed} failed", done, total, failed = f),
     };
     let share = (done + failed) as f32 / total.max(1) as f32;
 
@@ -944,7 +944,7 @@ pub fn take_one(
             return false;
         }
         Err(e) => {
-            fail(shared, at, trf!("Failed to fetch emote file: {e}", e));
+            fail(shared, at, trf!("Failed to fetch emote file: {why}", why = e));
             return false;
         }
     };
@@ -1032,7 +1032,7 @@ pub fn take_one(
             false
         }
         Err(e) => {
-            fail(shared, at, trf!("Staging failed: {e}", e));
+            fail(shared, at, trf!("Staging failed: {why}", why = e));
             false
         }
     }

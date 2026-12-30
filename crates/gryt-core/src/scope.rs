@@ -212,7 +212,7 @@ pub fn following_folder_description(
     };
     let lead = trf!("{folder} decides who can use this channel.", folder);
     match template_name {
-        Some(name) => trf!("{lead} It uses the {name} template.", lead, name),
+        Some(name) => format!("{lead} {}", trf!("It uses the {template} template.", template = name)),
         None => format!("{lead} {}", describe_folder_rules(rules, role_names)),
     }
 }

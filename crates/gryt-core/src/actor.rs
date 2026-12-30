@@ -28,7 +28,7 @@ pub fn describe(actor_id: Option<&str>, nickname: Option<&str>) -> Actor {
         }
         return Actor {
             kind: Kind::Plugin,
-            label: trf!("the {plugin_id} plugin", plugin_id),
+            label: trf!("the {plugin} plugin", plugin = plugin_id),
             plugin_id: Some(plugin_id.to_string()),
         };
     }

@@ -138,7 +138,7 @@ pub fn start(mls: &UnboundedSender<Input>, upload: &crate::picture::Upload, me: 
                 let left_out: Vec<Value> = p.left_out.iter().map(|f| json!({ "name": f.name, "size": f.size })).collect();
                 json!({ "type": "discord_done", "conversation_id": conversation_id, "messages": p.messages.done, "too_large": p.too_large, "missing": p.missing, "left_out": left_out })
             }
-            Err(e) => json!({ "type": "discord_done", "conversation_id": conversation_id, "error": trf!("The import stopped: {e}", e) }),
+            Err(e) => json!({ "type": "discord_done", "conversation_id": conversation_id, "error": trf!("The import stopped: {why}", why = e) }),
         });
     });
     None

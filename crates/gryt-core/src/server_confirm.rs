@@ -26,10 +26,10 @@ pub const FOLLOW_FOLDER: Msg = msg("Follow folder");
 pub const KEEP_ITS_OWN: Msg = msg("Keep its own");
 
 pub fn folder_move_text(channel: &str, folder: Option<&str>) -> String {
-    let channel = if channel.is_empty() { "channel" } else { channel };
+    let channel = if channel.is_empty() { tr("channel") } else { channel };
     match folder.filter(|f| !f.is_empty()) {
-        Some(f) => format!("#{channel} has its own permissions. Replace them with the {f} folder's?"),
-        None => format!("#{channel} has its own permissions. Replace them with the folder's?"),
+        Some(f) => trf!("#{channel} has its own permissions. Replace them with the {folder} folder's?", channel, folder = f),
+        None => trf!("#{channel} has its own permissions. Replace them with the folder's?", channel),
     }
 }
 

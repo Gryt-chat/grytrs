@@ -46,7 +46,7 @@ fn status_line(state: &State) -> (String, Option<(&'static str, u32)>) {
         State::Downloading(v, pct) => (trf!("Downloading v{version}\u{2026} {percent}", version = v, percent = pct.map_or(String::new(), |p| format!("{p}%"))), None),
         State::Ready(v) => (trf!("v{version} is ready to install", version = v), Some((icons::CLOCK_CLOCKWISE_FILL, t::SUCCESS_9))),
         State::UpToDate => (tr("Gryt is up to date").into(), Some((icons::CHECK_CIRCLE_FILL, t::SUCCESS_9))),
-        State::Failed(e) => (trf!("Update error: {e}", e), Some((icons::XCIRCLE_FILL, t::DANGER_9))),
+        State::Failed(e) => (trf!("Update error: {why}", why = e), Some((icons::XCIRCLE_FILL, t::DANGER_9))),
     }
 }
 
@@ -114,7 +114,7 @@ pub fn page(cx: &mut Context<Client>) -> AnyElement {
     let button = match offer {
         Some(v) => success_button("updates-restart")
             .child(icons::icon(icons::CLOCK_CLOCKWISE_FILL, 16.0, t::BG))
-            .child(trf!("Restart and update to v{v}", v))
+            .child(trf!("Restart and update to v{version}", version = v))
             .on_release(cx.listener(|_, _, _, cx| {
                 updater::restart_now();
                 cx.notify();

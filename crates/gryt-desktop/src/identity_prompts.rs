@@ -150,7 +150,7 @@ fn save_file(words: String, cx: &mut Context<Client>) {
         if let Ok(Ok(Some(path))) = picked.await {
             if let Err(e) = write_private(&path, file_text(&words).as_bytes()) {
                 let _ = this.update(cx, |c, cx| {
-                    let text = trf!("Couldn't save your recovery key: {e}", e);
+                    let text = trf!("Couldn't save your recovery key: {why}", why = e);
                     crate::toasts::push(&mut c.shared.lock().expect("ui state"), crate::toasts::line("recovery-key-file", text, crate::toasts::Tone::Bad, crate::now_ms()));
                     cx.notify();
                 });

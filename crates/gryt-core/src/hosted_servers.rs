@@ -77,7 +77,7 @@ pub const SIGN_IN: Msg = msg("Start at sign-in");
 pub const REMOVE_PROGRAM: Msg = msg("Remove server program");
 
 pub fn version_line(version: Option<&str>) -> String {
-    version.map_or_else(|| "Not on this computer".into(), |v| trf!("Version {v}", v))
+    version.map_or_else(|| "Not on this computer".into(), |v| trf!("Version {version}", version = v))
 }
 
 pub fn update_line(version: &str) -> String {
@@ -92,11 +92,11 @@ pub fn waits_line(in_calls: u64) -> String {
 }
 
 pub fn removed(data: &str) -> String {
-    trf!("Server program removed. Your servers are still in {data}", data)
+    trf!("Server program removed. Your servers are still in {folder}", folder = data)
 }
 
 pub fn not_removed(dir: &str) -> String {
-    trf!("Couldn't remove everything in {dir}", dir)
+    trf!("Couldn't remove everything in {folder}", folder = dir)
 }
 
 pub const DISMISS: Msg = msg("Dismiss");

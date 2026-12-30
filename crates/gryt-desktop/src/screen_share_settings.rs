@@ -79,7 +79,7 @@ pub fn page(cx: &mut Context<Client>) -> AnyElement {
     let qualities = sq::QUALITIES.iter().map(|(q, _, _)| (sq::quality_label(q), *q == quality, store("screenShareQuality", json!(q)))).collect();
     let mut rates: Vec<u32> = sq::SCREEN_FPS.iter().chain(experimental.then_some(&sq::EXPERIMENTAL_SCREEN_FPS[..]).unwrap_or(&[])).copied().collect();
     rates.sort_unstable();
-    let fps_label = |f: u32| format!("{f} FPS{}", if f > 60 { " (Native)" } else { "" });
+    let fps_label = |f: u32| if f > 60 { trf!("{fps} FPS (Native)", fps = f) } else { trf!("{fps} FPS", fps = f) };
     let rate_options = rates.iter().map(|f| (fps_label(*f), f64::from(*f) == fps, store("screenShareFps", json!(f)))).collect();
     let codecs: &[(&str, &str)] = if cfg!(any(windows, target_os = "macos")) {
         &[("auto", tr("Auto")), ("h264", tr("H.264 only"))]

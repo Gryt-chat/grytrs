@@ -395,7 +395,7 @@ fn pattern_pane(c: &Custom, cx: &mut Context<Client>) -> Vec<AnyElement> {
             .child(crate::card_page::range("dm-p-rotate", tr("Rotation"), (dt::ROTATE.0 as u32, dt::ROTATE.1 as u32, 1), c.p.rotate.unwrap_or(0) as u32, "\u{b0}", |_, v| edit(|c| c.p.rotate = Some(i64::from(v))), cx))
             .child(crate::card_page::range("dm-p-stroke", tr("Line weight"), (dt::STROKE.0 as u32, dt::STROKE.1 as u32, 1), c.p.stroke.unwrap_or(100) as u32, "%", |_, v| edit(|c| c.p.stroke = Some(i64::from(v))), cx))
             .child(crate::card_page::range("dm-p-opacity", tr("Strength"), (dt::OPACITY.0 as u32, dt::OPACITY.1 as u32, 1), opacity.min(held).max(0) as u32, "%", |_, v| edit(|c| c.p.opacity = Some(i64::from(v))), cx))
-            .children((opacity > held && held > 0).then(|| div().text_size(px(t::TEXT_XS)).text_color(rgb(t::MUTED)).child(trf!("Held at {held}% so small text stays readable.", held))))
+            .children((opacity > held && held > 0).then(|| div().text_size(px(t::TEXT_XS)).text_color(rgb(t::MUTED)).child(trf!("Held at {percent}% so small text stays readable.", percent = held))))
             .children((held == 0).then(|| {
                 div().flex().flex_wrap().items_center().gap(px(10.0)).child(div().text_size(px(t::TEXT_XS)).text_color(rgb(t::MUTED)).child(tr(NO_ROOM))).child(button("dm-darken", tr(DARKEN)).on_release(cx.listener(|_, _, _, cx| {
                     edit(|c| match c.bg {

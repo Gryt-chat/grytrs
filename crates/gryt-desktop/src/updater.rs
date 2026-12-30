@@ -384,7 +384,7 @@ fn unpack(dir: &Path, _name: &str, bytes: &[u8], version: &str) -> Result<PathBu
     let written = std::fs::OpenOptions::new().write(true).create(true).truncate(true).mode(0o755).open(&staged).and_then(|mut f| f.write_all(bytes).and_then(|_| f.sync_all()));
     if let Err(e) = written {
         let _ = std::fs::remove_file(&staged);
-        return Err(trf!("{version} couldn't be saved: {e}", version, e));
+        return Err(trf!("{version} couldn't be saved: {why}", version, why = e));
     }
     *STAGED.lock().unwrap() = Some((version.to_string(), staged.clone()));
     Ok(staged)
@@ -692,10 +692,10 @@ fn put_in_place() -> Option<(String, PathBuf)> {
 fn replace_bundle(app: &Path, new_app: &Path) -> Result<(), String> {
     let old = app.with_file_name("GrytRS.old.app");
     let _ = std::fs::remove_dir_all(&old);
-    std::fs::rename(app, &old).map_err(|e| trf!("couldn't move the old app aside: {e}", e))?;
+    std::fs::rename(app, &old).map_err(|e| trf!("couldn't move the old app aside: {why}", why = e))?;
     if let Err(e) = std::fs::rename(new_app, app) {
         let _ = std::fs::rename(&old, app);
-        return Err(trf!("couldn't put it in place: {e}", e));
+        return Err(trf!("couldn't put it in place: {why}", why = e));
     }
     let _ = std::fs::remove_dir_all(&old);
     Ok(())

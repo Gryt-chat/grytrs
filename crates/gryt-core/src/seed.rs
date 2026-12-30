@@ -1,3 +1,5 @@
+use crate::lang::tr;
+use crate::trn;
 use hmac::{Hmac, Mac};
 use p256::elliptic_curve::bigint::{Encoding, NonZero, U384};
 use sha2::{Digest, Sha256};
@@ -54,10 +56,10 @@ pub fn words_to_seed(phrase: &str) -> Result<[u8; SEED_BYTES], String> {
     let lower = Zeroizing::new(crate::js::trim(phrase).to_lowercase());
     let words: Vec<&str> = lower.split(crate::js::is_space).filter(|w| !w.is_empty()).collect();
     if words.is_empty() {
-        return Err("Enter your identity words.".into());
+        return Err(tr("Enter your identity words.").into());
     }
     if words.len() != BACKUP_WORDS {
-        return Err(format!("That is {} words — an identity backup is {BACKUP_WORDS}.", words.len()));
+        return Err(trn!(words.len(), "That is {count} word — an identity backup is {total}.", "That is {count} words — an identity backup is {total}.", total = BACKUP_WORDS));
     }
     let invalid = || "Those words aren't a valid identity backup. Check for a mistyped or swapped word.".to_string();
     let mut bits = Zeroizing::new([0u8; SEED_BYTES + 1]);

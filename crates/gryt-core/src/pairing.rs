@@ -384,11 +384,11 @@ pub fn qr_from_link(text: &str) -> String {
 }
 
 pub fn seconds_left_text(seconds: i64) -> String {
-    if seconds > 0 { trf!("{seconds} seconds left to approve.", seconds) } else { tr("Time's up.").into() }
+    if seconds > 0 { trn!(seconds, "{count} second left to approve.", "{count} seconds left to approve.") } else { tr("Time's up.").into() }
 }
 
 pub fn signing_in_as(username: &str) -> String {
-    trf!("Signing in as {username}\u{2026}", username)
+    trf!("Signing in as {name}\u{2026}", name = username)
 }
 
 pub fn joining(servers: usize) -> String {
@@ -396,7 +396,7 @@ pub fn joining(servers: usize) -> String {
 }
 
 pub fn linked_to(from: &str, still_adding: bool) -> String {
-    let mut s = trf!("This device is linked to {from}.", from);
+    let mut s = trf!("This device is linked to {device}.", device = from);
     if still_adding {
         s.push_str(&format!(" {}", tr("Your other device is adding it to your conversations. You can use Gryt while that finishes.")));
     }
@@ -483,7 +483,7 @@ pub fn approver_done(name: &str, sent: Option<&str>, failed: usize) -> String {
 }
 
 pub fn nothing_sent(failure: &str) -> String {
-    trf!("Nothing was sent. {failure}", failure)
+    trf!("Nothing was sent. {why}", why = failure)
 }
 
 #[cfg(test)]

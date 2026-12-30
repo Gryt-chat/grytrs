@@ -1,3 +1,4 @@
+use crate::trn;
 use crate::lang::{Msg, msg, tr};
 use crate::trf;
 use serde::Deserialize;
@@ -89,7 +90,7 @@ pub fn reported_by(reporters: &[String], members: &[(String, String)]) -> String
 }
 
 pub fn count_chip(n: i64) -> String {
-    format!("{n} {}", if n == 1 { "report" } else { "reports" })
+    trn!(n, "{count} report", "{count} reports")
 }
 
 pub fn section_label(people: bool, n: usize) -> String {
@@ -194,7 +195,7 @@ pub fn apply_resolved(list: &mut Vec<MessageReport>, message_id: &str, action: O
 
 pub fn resolved_toast(action: Option<MessageAction>, was_unverified: bool, deleted: i64) -> Option<String> {
     match action? {
-        MessageAction::DeleteAllAndBan => Some(trf!("User banned & {deleted} messages deleted", deleted)),
+        MessageAction::DeleteAllAndBan => Some(trn!(deleted, "User banned & {count} message deleted", "User banned & {count} messages deleted")),
         MessageAction::Approve => Some(tr("Report dismissed").to_string()),
         MessageAction::Delete => Some(if was_unverified { tr("Report closed") } else { tr("Message deleted") }.to_string()),
     }
@@ -259,7 +260,7 @@ pub fn user_confirm_description(action: UserAction) -> String {
     } else {
         tr("They are removed now and can rejoin. Their messages stay where they are.")
     };
-    trf!("{first} Every open report about them is closed either way.", first)
+    format!("{first} {}", tr("Every open report about them is closed either way."))
 }
 
 pub fn delete_tooltip(unverified: bool) -> &'static str {

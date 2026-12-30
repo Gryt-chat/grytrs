@@ -1,3 +1,4 @@
+use crate::lang::tr;
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::atomic::{AtomicUsize, Ordering::SeqCst};
 use std::sync::{Arc, Mutex};
@@ -86,11 +87,11 @@ impl Wire {
         let (reply, rx) = oneshot::channel();
         let request = Request { name: name.into(), payload, attachments, reply };
         if self.tx.send(request).is_err() {
-            return Err(Refusal::new("offline", "Not connected."));
+            return Err(Refusal::new("offline", tr("Not connected.")));
         }
         let reply = match tokio::time::timeout(WIRE_TIMEOUT, rx).await {
-            Err(_) => return Err(Refusal::new("timeout", "The server didn't answer in time.")),
-            Ok(Err(_)) => return Err(Refusal::new("offline", "The connection closed.")),
+            Err(_) => return Err(Refusal::new("timeout", tr("The server didn't answer in time."))),
+            Ok(Err(_)) => return Err(Refusal::new("offline", tr("The connection closed."))),
             Ok(Ok(r)) => r,
         };
         let body = reply.data.into_iter().next().unwrap_or(Value::Null);
@@ -405,7 +406,7 @@ impl Driver {
         let wire = {
             let d = d.lock().expect("mls driver");
             if d.removed {
-                return Err(Refusal::new("device_removed", "This device was removed from encrypted messages on this server."));
+                return Err(Refusal::new("device_removed", tr("This device was removed from encrypted messages on this server.")));
             }
             d.wire.clone()
         };
@@ -1350,10 +1351,10 @@ impl Driver {
 
     pub async fn fly(&mut self, f: &mut Flight) -> Result<u64, DriverError> {
         if f.attachment_ids.len() > MAX_ATTACHMENT_IDS {
-            return Err(DriverError::new("too_many_attachments", "At most 10 files go with one message."));
+            return Err(DriverError::new("too_many_attachments", tr("At most 10 files go with one message.")));
         }
         if self.removed {
-            return Err(DriverError::new("device_removed", "This device was removed from encrypted messages on this server."));
+            return Err(DriverError::new("device_removed", tr("This device was removed from encrypted messages on this server.")));
         }
         if !self.registered {
             return Err(DriverError::new("no_device", "This device isn't registered for MLS here. Call start() first."));
@@ -1361,7 +1362,7 @@ impl Driver {
         let mut rejoined = false;
         loop {
             if std::time::Instant::now() >= f.give_up {
-                return Err(DriverError::new("gave_up", "The server didn't answer in time, so the message wasn't sent."));
+                return Err(DriverError::new("gave_up", tr("The server didn't answer in time, so the message wasn't sent.")));
             }
             match self.send_once(f).await {
                 Ok(seq) => return Ok(seq),

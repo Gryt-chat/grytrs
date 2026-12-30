@@ -94,7 +94,7 @@ pub fn roles(st: &ServerState) -> Value {
     let rows = defs
         .into_iter()
         .map(|d| {
-            let text = if ro::read_only(&d.id) { tr("Every permission").to_string() } else { trn!(total, "{held} of {count} permission", "{held} of {count} permissions", held = d.permissions.len()) };
+            let text = if ro::read_only(&d.id) { tr("Every permission").to_string() } else { trn!(total, "{percent} of {count} permission", "{percent} of {count} permissions", percent = d.permissions.len()) };
             json!({ "kind": "link", "label": d.name, "text": text, "dot": d.color, "command": go("page", &format!("role:{}", d.id)) })
         })
         .collect();
@@ -246,7 +246,8 @@ fn coming_sheet(list: &Emojis, coming: &[Coming]) -> Value {
         })
         .collect();
     let many = match coming.len() {
-        n => trn!(n, "Add emoji", "Add {count} emoji"),
+        1 => tr("Add emoji").into(),
+        n => trn!(n, "Add {count} emoji", "Add {count} emoji"),
     };
     let mut page = root("emoji:", tr("New emoji"), vec![bare(rows)], Value::Null);
     page["page"]["foot"] = json!([act(&many, false, edit("emoji:", "add"), None)]);

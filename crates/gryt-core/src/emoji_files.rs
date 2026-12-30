@@ -1,3 +1,4 @@
+use crate::trn;
 use crate::lang::tr;
 use crate::trf;
 
@@ -137,14 +138,11 @@ impl Skipped {
                 files = self.unsupported_examples.join(", ")
             ));
         }
-        let tail = if parts.is_empty() {
-            String::new()
+        Some(if parts.is_empty() {
+            trn!(total, "Skipped {count} item from your selection.", "Skipped {count} items from your selection.")
         } else {
-            format!(" ({})", parts.join(" \u{b7} "))
-        };
-        Some(trf!(
-            "Skipped {total} item(s) from your selection{tail}.", total, tail
-        ))
+            trn!(total, "Skipped {count} item from your selection ({reasons}).", "Skipped {count} items from your selection ({reasons}).", reasons = parts.join(" \u{b7} "))
+        })
     }
 }
 
@@ -280,7 +278,7 @@ mod tests {
         assert_eq!(skipped.too_large, 1);
         assert_eq!(skipped.unsupported, 1);
         let line = skipped.line().expect("two were skipped");
-        assert!(line.starts_with("Skipped 2 item(s) from your selection ("));
+        assert!(line.starts_with("Skipped 2 items from your selection ("));
         assert!(line.contains("Too large: big.gif"));
         assert!(line.contains("Unsupported: notes.txt"));
     }

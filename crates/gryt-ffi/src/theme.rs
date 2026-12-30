@@ -65,7 +65,7 @@ pub fn save(store: Option<&dyn Storage>, command: &Value) -> Value {
     let id = add(&mut themes, command["name"].as_str().unwrap_or_default(), &theme);
     match keep(store, &themes) {
         Ok(()) => json!({ "type": "theme_saved", "id": id }),
-        Err(e) => json!({ "type": "theme_saved", "error": trf!("Couldn't save the theme: {e}", e) }),
+        Err(e) => json!({ "type": "theme_saved", "error": trf!("Couldn't save the theme: {why}", why = e) }),
     }
 }
 
@@ -74,7 +74,7 @@ pub fn delete(store: Option<&dyn Storage>, command: &Value) -> Value {
     themes.delete(command["id"].as_str().unwrap_or_default());
     match keep(store, &themes) {
         Ok(()) => presets(store),
-        Err(e) => json!({ "type": "error", "message": trf!("Couldn't delete the theme: {e}", e) }),
+        Err(e) => json!({ "type": "error", "message": trf!("Couldn't delete the theme: {why}", why = e) }),
     }
 }
 
@@ -155,7 +155,7 @@ pub fn edit(store: Option<&dyn Storage>, command: &Value) -> Value {
     };
     match keep(store, &themes) {
         Ok(()) => json!({ "type": "theme_edited", "editor": editor_view(Some(&id), &name, &theme, a) }),
-        Err(e) => json!({ "type": "error", "message": trf!("Couldn't save the colour: {e}", e) }),
+        Err(e) => json!({ "type": "error", "message": trf!("Couldn't save the colour: {why}", why = e) }),
     }
 }
 

@@ -185,7 +185,7 @@ fn combobox(
                             .child(
                                 div()
                                     .text_size(px(t::TEXT_XS))
-                                    .child(trf!("Joined {joined}", joined)),
+                                    .child(trf!("Joined {date}", date = joined)),
                             ),
                     )
                     .on_release(

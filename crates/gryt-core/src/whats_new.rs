@@ -272,11 +272,11 @@ pub fn readable_date(iso: &str) -> String {
 
 pub fn ahead_line(count: usize, capped: bool, latest: &str) -> String {
     if count == 0 {
-        trf!("The newest is {latest}", latest)
+        trf!("The newest is {version}", version = latest)
     } else if capped {
-        trn!(count, "The newest {count} release, up to {latest}", "The newest {count} releases, up to {latest}", latest)
+        trn!(count, "The newest {count} release, up to {version}", "The newest {count} releases, up to {version}", version = latest)
     } else {
-        trn!(count, "{count} newer release, up to {latest}", "{count} newer releases, up to {latest}", latest)
+        trn!(count, "{count} newer release, up to {version}", "{count} newer releases, up to {version}", version = latest)
     }
 }
 
@@ -340,11 +340,11 @@ pub fn chip(latest: &str) -> String {
 }
 
 pub fn server_runs(running: &str) -> String {
-    trf!("This server runs {running}", running)
+    trf!("This server runs {version}", version = running)
 }
 
 pub fn ahead_lead(latest: &str) -> String {
-    trf!("None of this is on the server yet. Updating to {latest} adds all of it.", latest)
+    trf!("None of this is on the server yet. Updating to {version} adds all of it.", version = latest)
 }
 
 #[cfg(test)]

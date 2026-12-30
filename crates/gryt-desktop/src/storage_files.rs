@@ -237,7 +237,7 @@ fn row(view: &Shared, f: &Files, file: &sg::File, i: usize, media: &[String], cx
     let at = media.iter().position(|m| *m == id);
     let gallery = media.to_vec();
     let under = match (&file.thread_title, &file.channel_name) {
-        (Some(t), _) => Some(trf!("Thread: {t}", t)),
+        (Some(t), _) => Some(trf!("Thread: {title}", title = t)),
         (None, Some(c)) if f.conversation.is_none() => Some(format!("#{c}")),
         _ => None,
     };

@@ -313,7 +313,7 @@ pub fn blocked_on(date: &str) -> String {
 
 pub fn expected(first_seen: Option<&str>) -> String {
     match first_seen {
-        Some(d) => trf!("Expected, first seen {d}", d),
+        Some(d) => trf!("Expected, first seen {date}", date = d),
         None => tr("Expected").into(),
     }
 }

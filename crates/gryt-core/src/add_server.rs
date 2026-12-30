@@ -149,13 +149,13 @@ pub fn describe_join_error(error: &str, message: Option<&str>) -> (Refused, Stri
         "invite_rate_limited" | "rate_limited" => (Refused::Error, or(tr("Too many attempts. Please wait and try again."))),
         "connect_error" => (Refused::Error, or(tr("Could not connect to the server. Check the address and your network."))),
         "timeout" => (Refused::Error, or(tr("Connection timed out. The server may be down or unreachable."))),
-        other => (Refused::Error, message.filter(|m| !m.is_empty()).map(str::to_string).unwrap_or_else(|| trf!("Failed to join server: {other}", other))),
+        other => (Refused::Error, message.filter(|m| !m.is_empty()).map(str::to_string).unwrap_or_else(|| trf!("Failed to join server: {why}", why = other))),
     }
 }
 
 pub fn wrong_host_message(claimed: Option<&str>, dialled: &str) -> String {
     let claimed = claimed.unwrap_or("undefined");
-    trf!("This server identified itself as \"{claimed}\" but you connected to \"{dialled}\". Not signing in.", claimed, dialled)
+    trf!("This server identified itself as \"{identity}\" but you connected to \"{address}\". Not signing in.", identity = claimed, address = dialled)
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

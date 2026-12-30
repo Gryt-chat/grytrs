@@ -146,7 +146,6 @@ macro_rules! trf {
     };
 }
 
-// {count} is the number itself unless you pass your own, such as count = lang::number(n).
 // A trf! that also says where each value landed.
 #[macro_export]
 macro_rules! spans {
@@ -155,6 +154,7 @@ macro_rules! spans {
     };
 }
 
+// {count} is the number itself unless you pass your own, such as count = lang::number(n).
 #[macro_export]
 macro_rules! trn {
     ($n:expr, $one:expr, $other:expr $(, $gap:ident $(= $value:expr)?)* $(,)?) => {{

@@ -26,7 +26,7 @@ pub fn asked(store: Arc<HostStorage>, events: &Events, ask_id: String, ticket: S
         let keys = at::keys_from(&r.body);
         let device = at::check(&ticket, &a.certificate.sub, gryt_core::pairing_relay::now_ms(), &keys, SHOWN.lock().expect("shown").get_or_insert_with(Default::default));
         let Some(device) = device else { return };
-        let ask = json!({ "type": "approve_ask", "ask_id": ask_id, "title": at::prompt_title(&device), "body": at::PROMPT_BODY, "approve": at::APPROVE, "not_me": at::NOT_ME, "not_me_title": at::NOT_ME_TITLE, "not_me_body": at::NOT_ME_BODY });
+        let ask = json!({ "type": "approve_ask", "ask_id": ask_id, "title": at::prompt_title(&device), "body": tr(at::PROMPT_BODY), "approve": tr(at::APPROVE), "not_me": tr(at::NOT_ME), "not_me_title": tr(at::NOT_ME_TITLE), "not_me_body": tr(at::NOT_ME_BODY) });
         push(&events, ask);
     });
 }

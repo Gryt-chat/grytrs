@@ -67,7 +67,7 @@ pub fn no_video_taken(hosts: usize) -> &'static str {
 }
 
 pub fn video_goes_to(takes: usize, of: usize) -> String {
-    trf!("Your video goes to the {takes} of {of} servers that take one. The others keep your current avatar.", takes, of)
+    trf!("Your video goes to the {some} of {total} servers that take one. The others keep your current avatar.", some = takes, total = of)
 }
 
 pub fn video_mime(bytes: &[u8]) -> Option<&'static str> {
@@ -114,7 +114,7 @@ pub fn upload_failed(failed: usize, of: usize) -> String {
     if of == 1 {
         tr("Your avatar didn't upload. Try again in a moment.").into()
     } else {
-        trf!("Your avatar didn't upload to {failed} of your {of} servers. Try again in a moment.", failed, of)
+        trf!("Your avatar didn't upload to {failed} of your {total} servers. Try again in a moment.", failed, total = of)
     }
 }
 
@@ -141,7 +141,7 @@ pub fn sync_failed(picture: bool, failed: usize, of: usize) -> String {
 }
 
 pub fn removed_with_failures(failed: usize, of: usize) -> String {
-    trf!("Avatar removed, but {failed} of your {of} servers still show the old one.", failed, of)
+    trf!("Avatar removed, but {failed} of your {total} servers still show the old one.", failed, total = of)
 }
 
 pub fn seen_on(server: &str) -> String {

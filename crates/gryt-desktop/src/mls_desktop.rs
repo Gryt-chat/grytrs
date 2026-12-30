@@ -378,8 +378,8 @@ impl Store {
             let text = if voice { tr(gryt_core::voice_note::LINE) } else { &last.text };
             let mut line = gryt_core::dm_rows::one_to_one_preview(&last.sender_id, text, has_files, Some(&st.me));
             if let Some(by) = last.shared_by.as_ref().filter(|by| **by != last.sender_id && !line.is_empty()) {
-                let by = Some(name(by)).filter(|n| !n.is_empty()).unwrap_or_else(|| "them".into());
-                line = trf!("{line} (shared by {by})", line, by);
+                let by = Some(name(by)).filter(|n| !n.is_empty()).unwrap_or_else(|| tr("them").into());
+                line = format!("{line} ({})", trf!("shared by {name}", name = by));
             }
             crate::dm_feeds::store().set_preview(gryt_core::dm_rows::preview_key(&st.host, conversation_id), line);
         }
@@ -818,7 +818,7 @@ pub fn start(seed: [u8; 32], wire: Wire, shared: Arc<Mutex<Shared>>, session: Un
                                 store = Some(s);
                             }
                             Err(e) => {
-                                status(&shared, trf!("Encrypted messages: {e}", e));
+                                status(&shared, trf!("Encrypted messages: {why}", why = e));
                                 shared.lock().expect("ui state").dm_archive_failed = true;
                                 unopened = Some((scope.clone(), me.clone()));
                                 crate::wake();
@@ -833,7 +833,7 @@ pub fn start(seed: [u8; 32], wire: Wire, shared: Arc<Mutex<Shared>>, session: Un
                     if let Ok(identity) = crate::seed_store::identity_for(&seed, &scope) {
                         let mut ids = own_ids();
                         match member_keys::id_to_sign(&mut ids, &scope, &identity.public_jwk().thumbprint(), &me) {
-                            Err(e) => status(&shared, trf!("Encrypted messages: {e}", e)),
+                            Err(e) => status(&shared, trf!("Encrypted messages: {why}", why = e)),
                             Ok(member) => {
                                 save_own_ids(&ids);
                                 let now = now_ms() / 1000;

@@ -68,7 +68,7 @@ pub fn row(id: &'static str, spec: &'static Spec, label: &'static str, descripti
             .gap_2()
             .child(div().flex().items_center().justify_between().child(small_label(tr("Volume"))).child(reset_button(
                 (id, 2),
-                trf!("Reset to default ({reset_to}%)", reset_to),
+                trf!("Reset to default ({percent}%)", percent = reset_to),
                 volume != reset_to,
                 move |_| store(spec.volume, serde_json::json!(reset_to)),
                 cx,
@@ -168,7 +168,7 @@ fn choose(spec: &'static Spec, label: &'static str, volume: u32, cx: &mut Contex
             let url = format!("data:{mime};base64,{}", base64::engine::general_purpose::STANDARD.encode(&bytes));
             store(spec.file, serde_json::Value::String(url.clone()));
             crate::sounds::preview(spec, Some(&url), volume);
-            notice(tr("Sound File Saved"), trf!("{label} sound file saved successfully", label));
+            notice(tr("Sound File Saved"), trf!("{sound} sound file saved successfully", sound = label));
             cx.notify();
         });
     })
