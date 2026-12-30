@@ -23,6 +23,7 @@ pub struct ServerState {
     pub held_voice: HeldPresence,
     pub raw_roster: Roster,
     pub framing: HashMap<String, (f64, f64)>,
+    pub browser: gryt_core::channel_browser::ChannelBrowser,
     pub member_roles: HashMap<String, Vec<String>>,
     pub channels: Vec<ChannelRow>,
     pub sidebar: Vec<gryt_core::sidebar::Item>,

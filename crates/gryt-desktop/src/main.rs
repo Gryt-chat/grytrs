@@ -71,6 +71,7 @@ mod screen_capture;
 mod capture_sources;
 #[cfg_attr(not(any(windows, target_os = "macos", target_os = "linux")), path = "share_ui_off.rs")]
 mod share_ui;
+mod shared_browser;
 mod banner;
 mod search_panel;
 mod search_window;
@@ -13518,6 +13519,7 @@ impl Render for Client {
             .children(call_capsule::card(&view, cx))
             .children(stack! {
                 "device_switch_dialog" => pop("device_switch_dialog", &view, |view| device_switch::dialog(&view, cx)),
+                "browser_dialog" => pop("browser_dialog", &view, |_| shared_browser::dialog(cx)),
                 "sidebar_menu_menu" => pop("sidebar_menu_menu", &view, |view| sidebar_menu::menu(&view, cx)),
                 "server_menu_menu" => pop("server_menu_menu", &view, |view| server_menu::menu(&view, cx)),
                 "plus_menu" => pop("plus_menu", &view, |view| plus_menu::menu(&view, cx)),
@@ -14767,7 +14769,9 @@ fn spawn_session(
                             st.state.call_members = gryt_core::call_members::remember_call_members(&st.state.call_members, &conversation_id, &server_user_ids);
                             rehold_roster(&mut st);
                         }
-                        Event::Browser(_) | Event::BrowserError(_) | Event::BrowserRoom(_) => {}
+                        Event::Browser(b) => shared_browser::changed(&mut st, b, &auto_tx),
+                        Event::BrowserError(text) => toasts::push(&mut st, toasts::line("shared-browser", text, toasts::Tone::Bad, now_ms())),
+                        Event::BrowserRoom(_) => {}
                         Event::Framing { client_id, x, y } => st.state.apply_framing(&client_id, x, y),
                         Event::OwnClient(me) => {
                             let host = st.host.clone();
@@ -15800,6 +15804,7 @@ fn main() {
                         f.height = Some(30.0);
                         f
                     }),
+                    browser_address: cx.new(|cx| composer::Composer::small_field(cx, target.clone(), "Search or enter an address")),
                     bot_name: cx.new(|cx| {
                         let mut f = composer::Composer::bare(cx, target.clone(), gryt_core::bots::NAME_PLACEHOLDER);
                         f.roomy = true;
@@ -15860,6 +15865,7 @@ fn main() {
                     seen: Default::default(),
                     filled_with: Default::default(),
                 };
+                shared_browser::keep_field(overview_fields.browser_address.clone());
                 let role_focus = overview_fields.role_name.read(cx).focus_handle.clone();
                 let role_blur = cx.on_blur(&role_focus, window, |this: &mut Client, _, cx| this.commit_role_name(cx));
                 let mut _overview_blur: Vec<gpui::Subscription> = vec![role_blur];
