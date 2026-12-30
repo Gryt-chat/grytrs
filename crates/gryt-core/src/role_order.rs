@@ -46,17 +46,17 @@ pub fn ranks_after_move(roles: &[Ranked], active: &str, over: &str) -> Vec<Ranke
         .collect()
 }
 
-pub const PRESETS: [(&str, &str); 10] = [
-    ("Ember", "#df6862"),
-    ("Amber", "#d67523"),
-    ("Moss", "#af8f00"),
-    ("Fern", "#4ea954"),
-    ("Teal", "#00aea6"),
-    ("Sky", "#00a1db"),
-    ("Iris", "#648eed"),
-    ("Violet", "#a17adf"),
-    ("Plum", "#c46dbd"),
-    ("Rose", "#d76797"),
+pub const PRESETS: [(Msg, &str); 10] = [
+    (msg("Ember"), "#df6862"),
+    (msg("Amber"), "#d67523"),
+    (msg("Moss"), "#af8f00"),
+    (msg("Fern"), "#4ea954"),
+    (msg("Teal"), "#00aea6"),
+    (msg("Sky"), "#00a1db"),
+    (msg("Iris"), "#648eed"),
+    (msg("Violet"), "#a17adf"),
+    (msg("Plum"), "#c46dbd"),
+    (msg("Rose"), "#d76797"),
 ];
 
 pub fn next_unused_preset(taken: &[Option<String>]) -> &'static str {
@@ -116,14 +116,14 @@ pub const GIVEN_AUTOMATICALLY: Msg = msg("Given out automatically");
 pub const OWNER_NOTE: Msg = msg("The owner holds every permission, and its name, rank and permissions cannot be changed. It is what the server falls back to if anything else here goes wrong, which is the only reason a mistake on this screen is recoverable.");
 // What no permission covers, so no other role can have it.
 pub const ONLY_OWNERS: Msg = msg("Only owners can");
-const OWNER_ONLY: [&str; 5] = [
-    "Change the server\u{2019}s icon, banner and invite background",
-    "Import from Discord",
-    "See how many messages the server has",
-    "See every channel, whatever its permissions say",
-    "Add or remove owners. Only the main owner can do that",
+const OWNER_ONLY: [Msg; 5] = [
+    msg("Change the server\u{2019}s icon, banner and invite background"),
+    msg("Import from Discord"),
+    msg("See how many messages the server has"),
+    msg("See every channel, whatever its permissions say"),
+    msg("Add or remove owners. Only the main owner can do that"),
 ];
-pub fn owner_only(several_owners: bool) -> &'static [&'static str] {
+pub fn owner_only(several_owners: bool) -> &'static [Msg] {
     &OWNER_ONLY[..OWNER_ONLY.len() - usize::from(!several_owners)]
 }
 

@@ -15447,7 +15447,7 @@ fn main() {
                 let card_pronouns = card_field(cx, gryt_core::card_editor::PRONOUNS.2, gryt_core::card_style::PRONOUNS_MAX);
                 let card_bio = card_field(cx, tr(gryt_core::card_editor::BIO_PLACEHOLDER), gryt_core::card_style::BIO_MAX);
                 card_bio.update(cx, |f, _| f.min_rows = 2);
-                let card_status = card_field(cx, gryt_core::card_editor::STATUS.2, gryt_core::card_style::STATUS_LINE_MAX);
+                let card_status = card_field(cx, tr(gryt_core::card_editor::STATUS.2), gryt_core::card_style::STATUS_LINE_MAX);
                 let card_c1 = card_field(cx, "#7c5cff", 7);
                 let card_c2 = card_field(cx, "#ff7a59", 7);
                 let card_ink = card_field(cx, "#ffffff", 7);

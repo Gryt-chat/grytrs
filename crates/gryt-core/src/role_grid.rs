@@ -47,7 +47,7 @@ pub const NEWER_DESCRIPTION: Msg =
 
 // What only owners can do, as a last group that nobody can switch on for another role.
 pub fn owner_group(roles: &mut [GridRole], several_owners: bool) -> Group {
-    let permissions: Vec<Meta> = owner_only(several_owners).iter().enumerate().map(|(i, line)| Meta { id: format!("owner-only-{i}"), label: (*line).into(), description: String::new() }).collect();
+    let permissions: Vec<Meta> = owner_only(several_owners).iter().enumerate().map(|(i, line)| Meta { id: format!("owner-only-{i}"), label: tr(*line).into(), description: String::new() }).collect();
     for r in roles.iter_mut().filter(|r| r.id == OWNER_ROLE) {
         r.permissions.extend(permissions.iter().map(|p| p.id.clone()));
     }
@@ -256,7 +256,7 @@ mod tests {
 
     #[test]
     fn only_the_owner_has_the_last_group() {
-        assert!(owner_only(true).last().unwrap().contains("owners") && owner_only(false).len() + 1 == owner_only(true).len());
+        assert!(owner_only(true).last().unwrap().english().contains("owners") && owner_only(false).len() + 1 == owner_only(true).len());
         let mut roles = vec![role("owner", 100, &["speak"]), role("admin", 80, &["speak"])];
         let group = owner_group(&mut roles, true);
         assert!(group.permissions.iter().all(|p| roles[0].permissions.contains(&p.id) && !roles[1].permissions.contains(&p.id)));

@@ -636,7 +636,7 @@ fn designer(c: &Client, d: &Designer, saving: bool, cx: &mut Context<Client>) ->
                     .text_size(px(t::TEXT_SM))
                     .hover(|s| s.bg(rgb(t::SURFACE_HOVER)))
                     .child(div().font_family(t::font_body_medium()).font_weight(gpui::FontWeight::MEDIUM).child(label))
-                    .child(div().ml_auto().pl_4().text_size(px(t::TEXT_XS)).text_color(rgb(t::MUTED)).child(hint))
+                    .child(div().ml_auto().pl_4().text_size(px(t::TEXT_XS)).text_color(rgb(t::MUTED)).child(tr(hint)))
                     .on_pick(cx.listener(move |this, _, _, cx| {
                         save_as(this, id, None, cx);
                         cx.notify();

@@ -272,7 +272,7 @@ pub fn setup(view: &Shared, b: &Bridge, cx: &mut Context<Client>) -> AnyElement 
     match pages[index] {
         "which" => {
             let radios = db::DIRECTIONS.iter().map(|&(value, label, hint)| {
-                radio_row(format!("discord-setup-{value}"), s.direction == value, label, Some(hint), move |c, _| c.shared.lock().expect("ui state").discord.setup.direction = value, cx)
+                radio_row(format!("discord-setup-{value}"), s.direction == value, tr(label), Some(tr(hint)), move |c, _| c.shared.lock().expect("ui state").discord.setup.direction = value, cx)
             });
             col = col
                 .child(div().flex().flex_col().gap_2().child(medium(tr(db::WHICH_WAY))).children(radios).child(div().text_size(px(t::TEXT_XS)).text_color(rgb(t::MUTED)).child(tr(db::LATER))))

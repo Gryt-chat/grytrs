@@ -56,8 +56,8 @@ fn decision(d: &Decision) -> Value {
     match d {
         Decision::None => json!({ "kind": "none" }),
         Decision::Unusable(reason) => json!({ "kind": "unusable", "reason": reason }),
-        Decision::Claimed { held_by } => json!({ "kind": "unusable", "reason": peer_pins::SEEN_FIRST, "heldBy": held_by }),
-        Decision::Conflict { conflict_with, verified } => json!({ "kind": "conflict", "reason": peer_pins::SAME_TIME, "conflictWith": conflict_with, "verified": verified_dm(verified) }),
+        Decision::Claimed { held_by } => json!({ "kind": "unusable", "reason": peer_pins::SEEN_FIRST.english(), "heldBy": held_by }),
+        Decision::Conflict { conflict_with, verified } => json!({ "kind": "conflict", "reason": peer_pins::SAME_TIME.english(), "conflictWith": conflict_with, "verified": verified_dm(verified) }),
         Decision::First(v) => json!({ "kind": "first", "verified": verified_dm(v) }),
         Decision::Known { verified, pin } => json!({ "kind": "known", "verified": verified_dm(verified), "pin": pin }),
         Decision::Changed { verified, pin, changed_identity, changed_key } => {
@@ -70,8 +70,8 @@ fn person_decision(d: &PersonDecision) -> Value {
     match d {
         PersonDecision::None => json!({ "kind": "none" }),
         PersonDecision::Unusable(reason) => json!({ "kind": "unusable", "reason": reason }),
-        PersonDecision::Claimed { held_by } => json!({ "kind": "unusable", "reason": peer_pins::SEEN_FIRST, "heldBy": held_by }),
-        PersonDecision::Conflict { conflict_with, verified } => json!({ "kind": "conflict", "reason": peer_pins::SAME_TIME, "conflictWith": conflict_with, "verified": verified_person(verified) }),
+        PersonDecision::Claimed { held_by } => json!({ "kind": "unusable", "reason": peer_pins::SEEN_FIRST.english(), "heldBy": held_by }),
+        PersonDecision::Conflict { conflict_with, verified } => json!({ "kind": "conflict", "reason": peer_pins::SAME_TIME.english(), "conflictWith": conflict_with, "verified": verified_person(verified) }),
         PersonDecision::Unpinned(v) => json!({ "kind": "unpinned", "verified": verified_person(v) }),
         PersonDecision::First { verified, pin } => json!({ "kind": "first", "verified": verified_person(verified), "pin": pin }),
         PersonDecision::Known { verified, pin } => json!({ "kind": "known", "verified": verified_person(verified), "pin": pin }),

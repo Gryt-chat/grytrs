@@ -177,7 +177,7 @@ pub fn page(view: &Shared, group: impl Fn(&'static str, &'static str) -> gpui::D
     let p = prefs().clone();
     let levels = ui::toggle_group().children(np::GLOBAL_LEVELS.iter().map(|(label, level)| {
         let level = *level;
-        ui::toggle(gpui::SharedString::from(format!("global-{}", level.as_str())), *label, p.global == level, false).on_release(
+        ui::toggle(gpui::SharedString::from(format!("global-{}", level.as_str())), tr(*label), p.global == level, false).on_release(
             cx.listener(move |_, _, _, cx| {
                 prefs().global = level;
                 save();

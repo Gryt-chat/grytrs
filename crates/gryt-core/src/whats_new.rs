@@ -220,14 +220,14 @@ pub fn ordered(changes: &[Change]) -> Vec<Change> {
     order.into_iter().flat_map(|k| changes.iter().filter(move |c| c.kind == k).cloned()).collect()
 }
 
-pub const AREAS: [(&str, &str); 7] = [
-    ("voice", "Voice & video"),
-    ("chat", "Chat"),
-    ("notifications", "Notifications"),
-    ("servers", "Servers & invites"),
-    ("settings", "Settings & app"),
-    ("phone", "Phone"),
-    ("self-hosting", "Self-hosting"),
+pub const AREAS: [(&str, Msg); 7] = [
+    ("voice", msg("Voice & video")),
+    ("chat", msg("Chat")),
+    ("notifications", msg("Notifications")),
+    ("servers", msg("Servers & invites")),
+    ("settings", msg("Settings & app")),
+    ("phone", msg("Phone")),
+    ("self-hosting", msg("Self-hosting")),
 ];
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -254,7 +254,7 @@ pub fn grouped(changes: &[Change]) -> Vec<AreaGroup> {
         .chain(unknown)
         .chain(none)
         .map(|area| AreaGroup {
-            label: AREAS.iter().find(|(k, _)| *k == area).map(|(_, l)| l.to_string()).unwrap_or_else(|| if area.is_empty() { tr("Other").into() } else { area.clone() }),
+            label: AREAS.iter().find(|(k, _)| *k == area).map(|(_, l)| tr(*l).to_string()).unwrap_or_else(|| if area.is_empty() { tr("Other").into() } else { area.clone() }),
             changes: changes.iter().filter(|c| area_of(c) == area).cloned().collect(),
             area,
         })
@@ -324,10 +324,10 @@ pub const NOT_YET: Msg = msg("Not on this server yet");
 pub const HOW_TO_UPDATE: Msg = msg("How to update");
 pub const HOSTED_HERE: Msg = msg("This app hosts the server, so there\u{2019}s nothing to do. It updates by itself.");
 pub const DEPENDS: Msg = msg("It depends on how the server is run.");
-pub const ROUTES: &[(&str, Option<&str>, &str, Option<&str>)] = &[
+pub const ROUTES: &[(&str, Option<Msg>, &str, Option<&str>)] = &[
     ("Gryt CLI", None, "gryt pull <server>", Some("gryt list")),
-    ("Docker Compose", Some("In the folder with the compose file:"), "docker compose pull\ndocker compose up -d", None),
-    ("Gryt desktop app", Some("Nothing to do. It updates by itself."), "", None),
+    ("Docker Compose", Some(msg("In the folder with the compose file:")), "docker compose pull\ndocker compose up -d", None),
+    ("Gryt desktop app", Some(msg("Nothing to do. It updates by itself.")), "", None),
 ];
 pub const SHOWS_THE_NAME: Msg = msg(" shows the name.");
 pub const UPDATED: Msg = msg("Gryt updated");

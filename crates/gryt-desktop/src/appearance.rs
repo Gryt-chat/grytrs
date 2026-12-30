@@ -124,19 +124,19 @@ pub fn dm_look() -> Option<gryt_core::dm_theme::Look> {
 
 pub static GOOGLE_FONTS: AtomicBool = AtomicBool::new(false);
 
-pub const MODES: [(&str, &str); 3] = [("system", "System"), ("light", "Light"), ("dark", "Dark")];
-pub const THEME_GROUP: (&str, &str) = (
-    "Theme",
-    "Pick one, or open the editor and change it while you use the app. A theme is a couple of dozen hex values, so a link is the whole thing \u{2014} paste one somebody sent you, or send yours.",
+pub const MODES: [(&str, Msg); 3] = [("system", msg("System")), ("light", msg("Light")), ("dark", msg("Dark"))];
+pub const THEME_GROUP: (Msg, Msg) = (
+    msg("Theme"),
+    msg("Pick one, or open the editor and change it while you use the app. A theme is a couple of dozen hex values, so a link is the whole thing \u{2014} paste one somebody sent you, or send yours."),
 );
-pub const EMOJI_GROUP: (&str, &str) = (
-    "Emoji style",
-    "Gryt draws emoji the same on every computer and phone. System uses the emoji that come with your device.",
+pub const EMOJI_GROUP: (Msg, Msg) = (
+    msg("Emoji style"),
+    msg("Gryt draws emoji the same on every computer and phone. System uses the emoji that come with your device."),
 );
 pub const EMOJI_CREDIT: Msg = msg("Emoji from Microsoft Fluent Emoji (MIT). Flags from Twemoji, \u{a9} Twitter, Inc and other contributors, CC-BY 4.0.");
-pub const GOOGLE_GROUP: (&str, &str) = (
-    "Typefaces from Google",
-    "A theme can name any typeface. Turning this on lets Gryt fetch the ones that are not already on this machine from fonts.google.com, which means Google sees your address and that you are running Gryt. Off, a theme that names one of those falls back to a face you already have.",
+pub const GOOGLE_GROUP: (Msg, Msg) = (
+    msg("Typefaces from Google"),
+    msg("A theme can name any typeface. Turning this on lets Gryt fetch the ones that are not already on this machine from fonts.google.com, which means Google sees your address and that you are running Gryt. Off, a theme that names one of those falls back to a face you already have."),
 );
 
 pub fn is_dark() -> bool {
@@ -199,7 +199,7 @@ pub fn page(cx: &mut Context<Client>) -> AnyElement {
             .text_size(px(t::TEXT_SM)).line_height(px(20.0))
             .cursor_pointer()
             .child(crate::ui::radio(gpui::SharedString::from(format!("theme-mode-{value}-dot")), mode == value))
-            .child(label)
+            .child(tr(label))
             .on_release(cx.listener(move |_, _, _, cx| {
                 set_mode(value);
                 cx.refresh_windows();

@@ -1,4 +1,4 @@
-use gryt_core::lang::tr;
+use gryt_core::lang::{Msg, msg, tr};
 use gryt_core::bots::{self as b, Policy, Status};
 use gryt_core::protocol::{ms_to_iso, stamp_ms, Attachment, BotEntry};
 use gryt_core::reports::{self as rp, MessageAction, UserAction};
@@ -10,16 +10,16 @@ use serde_json::{json, Value};
 use crate::settings_form::{note, section};
 
 // The pages that ask the server for their contents, where the phones have a row for them.
-const PAGES: [(&str, &str, &str); 9] = [
-    ("roles", "Roles", "Who may do what"),
-    ("emoji", "Emoji", "This server\u{2019}s own emoji"),
-    ("reports", rp::TITLE.english(), "Messages and people somebody reported"),
-    ("waiting", "Waiting", "People asking to be let in"),
-    ("audit", "Audit log", "What moderators and admins have done"),
-    ("bots", "Bots", "Which bots are here, and what they may do"),
-    ("webhooks", "Webhooks", "Links that let other services post here"),
-    ("storage", "Storage", "What the files here take up"),
-    ("folders", "Folders", "Group channels, and who may see them"),
+const PAGES: [(&str, Msg, Msg); 9] = [
+    ("roles", msg("Roles"), msg("Who may do what")),
+    ("emoji", msg("Emoji"), msg("This server\u{2019}s own emoji")),
+    ("reports", rp::TITLE.english(), msg("Messages and people somebody reported")),
+    ("waiting", msg("Waiting"), msg("People asking to be let in")),
+    ("audit", msg("Audit log"), msg("What moderators and admins have done")),
+    ("bots", msg("Bots"), msg("Which bots are here, and what they may do")),
+    ("webhooks", msg("Webhooks"), msg("Links that let other services post here")),
+    ("storage", msg("Storage"), msg("What the files here take up")),
+    ("folders", msg("Folders"), msg("Group channels, and who may see them")),
 ];
 
 pub fn rows(st: &ServerState) -> Vec<Value> {

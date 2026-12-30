@@ -184,7 +184,7 @@ fn body(
                 .flex_wrap()
                 .text_size(px(t::TEXT_XS))
                 .text_color(rgb(t::MUTED))
-                .child(before)
+                .child(tr(before))
                 .child(
                     div()
                         .id("bug-report-issue")
@@ -193,7 +193,7 @@ fn body(
                         .underline()
                         .text_decoration_color(gpui::Hsla::from(rgb(t::ACCENT_11)).opacity(0.42))
                         .hover(|d| d.text_decoration_color(rgb(t::ACCENT_11)))
-                        .child(link)
+                        .child(tr(link))
                         .on_release(move |_, _, cx| cx.open_url(&url)),
                 )
                 .child(after)

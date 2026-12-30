@@ -165,7 +165,7 @@ pub fn view(st: &ServerState, url: FileUrl) -> Option<Value> {
 fn switches(book: &Book, page: Option<&Page>, channel: &str) -> Value {
     let one = |key: &str, label: &str, on: bool| json!({ "kind": "switch", "key": key, "label": label, "on": on });
     let parts: Vec<Value> = match page {
-        Some(p) => p.is_rules().then(|| one("gate", tr("Agree before writing"), p.gate)).into_iter().chain(core::PAGE_SWITCHES.map(|(k, l)| one(k, l, book.on(Some(p), k)))).collect(),
+        Some(p) => p.is_rules().then(|| one("gate", tr("Agree before writing"), p.gate)).into_iter().chain(core::PAGE_SWITCHES.map(|(k, l)| one(k, tr(l), book.on(Some(p), k)))).collect(),
         None => core::channel_switches().map(|(k, l)| one(k, l, book.on(None, k))).chain([crate::settings_form::note(&trf!("Only in {channel}. Pages with their own choice keep it.", channel))]).collect(),
     };
     crate::settings_form::section(if page.is_some() { tr("This page") } else { tr("All pages") }, parts)

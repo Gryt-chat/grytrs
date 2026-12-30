@@ -215,11 +215,11 @@ pub fn new_in(slot: &str, fresh: &BTreeSet<String>) -> usize {
 pub const EXPORT_SIZE: u32 = 1024;
 pub const AVATAR_SIZE: u32 = 512;
 
-pub const EXPORT_FORMATS: [(&str, &str, &str, &str); 4] = [
-    ("svg", "SVG", "Any size, a few kB", "svg"),
-    ("png", "PNG", "1024px, transparent", "png"),
-    ("webp", "WebP", "1024px, smaller", "webp"),
-    ("jpeg", "JPEG", "1024px, no transparency", "jpg"),
+pub const EXPORT_FORMATS: [(&str, &str, Msg, &str); 4] = [
+    ("svg", "SVG", msg("Any size, a few kB"), "svg"),
+    ("png", "PNG", msg("1024px, transparent"), "png"),
+    ("webp", "WebP", msg("1024px, smaller"), "webp"),
+    ("jpeg", "JPEG", msg("1024px, no transparency"), "jpg"),
 ];
 
 pub fn export_filename(nickname: &str, extension: &str) -> String {

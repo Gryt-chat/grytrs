@@ -101,7 +101,7 @@ pub const STILL_COUNTING: Msg = msg("Still counting the files. Try again in a se
 pub const NONE_MATCH: Msg = msg("No files match these filters. Try a shorter time or a smaller size.");
 
 pub const AGES: &[(&str, u64)] = &[("Any age", 0), ("1 month", 30), ("6 months", 182), ("1 year", 365)];
-pub const SIZES: &[(&str, u64)] = &[("Any size", 0), ("10 MB", 10 << 20), ("50 MB", 50 << 20), ("200 MB", 200 << 20)];
+pub const SIZES: &[(Msg, u64)] = &[(msg("Any size"), 0), (msg("10 MB"), 10 << 20), (msg("50 MB"), 50 << 20), (msg("200 MB"), 200 << 20)];
 pub const DEFAULT_AGE: u64 = 182;
 pub const DEFAULT_SIZE: u64 = 50 << 20;
 
