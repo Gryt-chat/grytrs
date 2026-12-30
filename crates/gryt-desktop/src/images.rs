@@ -650,6 +650,7 @@ pub fn revealing(src: Option<&str>, picture: Option<Arc<Image>>, palette: &[Pale
         .and_then(|(w, h)| mesh_image(&mesh_key, points, w, h))
         .map(|mesh| shape(gpui::img(mesh)).absolute().top_0().left_0().opacity(strength * loading_pulse()).into_any_element());
     let over = picture.map(|image| {
+        let id = gpui::ElementId::Name(format!("picture:{key}").into());
         let source = gpui::ImageSource::Custom(Arc::new(move |window: &mut gpui::Window, cx: &mut gpui::App| {
             let got = window.use_asset::<Decoded>(&image, cx);
             if matches!(got, Some(Ok(_))) {
@@ -657,7 +658,8 @@ pub fn revealing(src: Option<&str>, picture: Option<Arc<Image>>, palette: &[Pale
             }
             got
         }));
-        shape(gpui::img(source)).opacity(shown).into_any_element()
+        // An img without an id keeps no frame index, so an animated picture would never move.
+        shape(gpui::img(source)).id(id).opacity(shown).into_any_element()
     });
     under.into_iter().chain(over).collect()
 }
