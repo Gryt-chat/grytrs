@@ -1,4 +1,5 @@
 // Languages from Gryt-chat/languages, which publishes them again each time a translation is merged.
+use std::collections::BTreeMap;
 use std::path::Path;
 use std::sync::{Arc, Mutex, RwLock};
 use std::time::{Duration, SystemTime};
@@ -16,6 +17,8 @@ const LANGUAGE_MAX: usize = 4 * 1024 * 1024;
 pub struct Language {
     pub code: String,
     pub name: String,
+    #[serde(default)]
+    pub english: String,
     sha256: String,
     size: usize,
 }
@@ -23,20 +26,17 @@ pub struct Language {
 impl Language {
     fn sound(&self) -> bool {
         let code = (2..=16).contains(&self.code.len()) && self.code.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-');
-        let name = (1..=40).contains(&self.name.chars().count()) && !self.name.chars().any(char::is_control);
-        code && name && packs::is_sha(&self.sha256) && (1..=LANGUAGE_MAX).contains(&self.size)
+        let name = |n: &str| n.chars().count() <= 40 && !n.chars().any(char::is_control);
+        code && !self.name.is_empty() && name(&self.name) && name(&self.english) && packs::is_sha(&self.sha256) && (1..=LANGUAGE_MAX).contains(&self.size)
     }
 
     fn matches(&self, bytes: &[u8]) -> bool {
         bytes.len() == self.size && packs::sha256(bytes) == self.sha256
     }
 
-    fn held(&self) -> bool {
-        DIR.get().and_then(|dir| std::fs::read(dir.join(format!("{}.po", self.code))).ok()).is_some_and(|b| self.matches(&b))
-    }
-
-    async fn fetch(&self, host: &str, dir: &Path) -> Result<(), String> {
-        let bytes = packs::download(host, &format!("{}.po", self.sha256), self.size).await?;
+    async fn fetch(&self, host: &str, dir: &Path, reading: impl Fn(u8) + Sync) -> Result<(), String> {
+        let watch = |got: u64, _| reading((got * 100 / self.size as u64).min(100) as u8);
+        let bytes = packs::download_watched(host, &format!("{}.po", self.sha256), self.size, Some(&watch)).await?;
         if !self.matches(&bytes) {
             return Err("not the file in the list".into());
         }
@@ -78,47 +78,98 @@ fn block_on<T>(work: impl Future<Output = Result<T, String>>) -> Result<T, Strin
     tokio::runtime::Builder::new_current_thread().enable_all().build().map_err(|e| e.to_string())?.block_on(work)
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Change {
+    // Another language is on screen, so everything has to be drawn again.
+    Text,
+    // What offers() says.
+    Offers,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum State {
+    Away,
+    Getting(u8),
+    Failed,
+    Here,
+}
+
+pub struct Offer {
+    pub language: &'static Language,
+    pub state: State,
+}
+
 #[derive(Clone)]
 struct Follow {
     choice: String,
     system: Vec<String>,
     unfinished: bool,
-    changed: Arc<dyn Fn() + Send + Sync>,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Getting {
-    Nothing,
-    Now,
-    Failed,
+    changed: Arc<dyn Fn(Change) + Send + Sync>,
 }
 
 static FOLLOW: Mutex<Option<Follow>> = Mutex::new(None);
-static GETTING: Mutex<Getting> = Mutex::new(Getting::Nothing);
+// The hash of every language in the folder, by its code.
+static HERE: Mutex<BTreeMap<String, String>> = Mutex::new(BTreeMap::new());
+// What's on its way, in percent, or None when it didn't make it.
+static JOBS: Mutex<BTreeMap<String, Option<u8>>> = Mutex::new(BTreeMap::new());
+
+fn tell(change: Change) {
+    let follow = FOLLOW.lock().expect("language").clone();
+    if let Some(f) = follow {
+        (f.changed)(change);
+    }
+}
 
 // Shows the language if it's here and fetches it if it isn't, or if there's a newer one. changed comes on another thread.
-pub fn follow(choice: &str, system: &[String], unfinished: bool, changed: impl Fn() + Send + Sync + 'static) -> &'static str {
+pub fn follow(choice: &str, system: &[String], unfinished: bool, changed: impl Fn(Change) + Send + Sync + 'static) -> &'static str {
     *FOLLOW.lock().expect("language") = Some(Follow { choice: choice.into(), system: system.to_vec(), unfinished, changed: Arc::new(changed) });
     look_soon(packs::HOUR);
     show();
     super::code()
 }
 
-pub fn getting() -> Getting {
-    *GETTING.lock().expect("language")
+pub fn offers() -> Vec<Offer> {
+    listed().iter().map(|language| Offer { language, state: state(&language.code) }).collect()
+}
+
+pub fn state(code: &str) -> State {
+    match JOBS.lock().expect("languages").get(code) {
+        Some(Some(percent)) => State::Getting(*percent),
+        _ if is_here(code) => State::Here,
+        Some(None) => State::Failed,
+        None => State::Away,
+    }
+}
+
+pub(super) fn is_here(code: &str) -> bool {
+    HERE.lock().expect("languages").contains_key(code)
+}
+
+// "0.5 MB", with the marks the language uses.
+pub fn size_text(language: &Language) -> String {
+    crate::trf!("{size} MB", size = super::decimal(format!("{:.1}", (language.size as f64 / 1_000_000.0).max(0.1))))
+}
+
+// By its own name, its English one or its code.
+pub fn found(language: &Language, typed: &str) -> bool {
+    let typed = typed.trim().to_lowercase();
+    [&language.name, &language.english, &language.code].iter().any(|n| n.to_lowercase().contains(&typed))
 }
 
 // The folder is known, so the list from last time and the languages in it can be used.
 pub fn opened() {
-    let Some(file) = DIR.get().map(|dir| dir.join(LIST)) else { return };
+    let Some(dir) = DIR.get() else { return };
+    let file = dir.join(LIST);
     if let Some(list) = std::fs::read(&file).ok().and_then(|b| read(&b)) {
         *LOOKED.lock().expect("languages") = std::fs::metadata(&file).and_then(|m| m.modified()).ok();
+        let here = list.iter().filter_map(|l| Some((l.code.clone(), packs::sha256(&std::fs::read(dir.join(format!("{}.po", l.code))).ok()?))));
+        *HERE.lock().expect("languages") = here.collect();
         take(list);
         again();
     }
 }
 
-// Asks for the list when it's been longer than gap. A new one brings the language in use up to date.
+// Asks for the list when it's been longer than gap. A new one brings the languages that are here up to date.
 pub fn look_soon(gap: Duration) {
     let Some(dir) = DIR.get() else { return };
     {
@@ -134,48 +185,83 @@ pub fn look_soon(gap: Duration) {
                 eprintln!("languages: {e}");
             }
             take(list);
+            for language in listed().iter().filter(|l| is_here(&l.code)) {
+                bring(language);
+            }
             again();
         }
         Err(e) => eprintln!("languages: {e}"),
     });
 }
 
+pub fn get(code: &str) {
+    if let Some(language) = listed().iter().find(|l| l.code == code) {
+        bring(language);
+    }
+    tell(Change::Offers);
+}
+
+pub fn remove(code: &str) {
+    if let Some(dir) = DIR.get().filter(|_| listed().iter().any(|l| l.code == code)) {
+        let _ = std::fs::remove_file(dir.join(format!("{code}.po")));
+    }
+    HERE.lock().expect("languages").remove(code);
+    super::forget(code);
+    show();
+    tell(Change::Text);
+}
+
 fn again() {
-    let (before, offered) = (super::code(), super::available(false).len());
-    if let Some(f) = show().filter(|_| offered > 1 || super::code() != before) {
-        (f.changed)();
+    let before = super::code();
+    show();
+    tell(if super::code() == before { Change::Offers } else { Change::Text });
+}
+
+fn show() {
+    let Some(f) = FOLLOW.lock().expect("language").clone() else { return };
+    super::set(&f.choice, &f.system, f.unfinished);
+    let code = super::resolve(&f.choice, &f.system, f.unfinished);
+    if let Some(language) = listed().iter().find(|l| l.code == code) {
+        bring(language);
     }
 }
 
-fn show() -> Option<Follow> {
-    let f = FOLLOW.lock().expect("language").clone()?;
-    super::set(&f.choice, &f.system, f.unfinished);
-    let code = super::resolve(&f.choice, &f.system, f.unfinished);
-    let mut getting = GETTING.lock().expect("language");
-    if *getting == Getting::Now {
-        return Some(f);
+// Does nothing when the newest one is here or on its way.
+fn bring(language: &'static Language) {
+    if HERE.lock().expect("languages").get(&language.code) == Some(&language.sha256) {
+        return;
     }
-    *getting = Getting::Nothing;
-    if let Some(language) = listed().iter().find(|l| l.code == code && !l.held()) {
-        *getting = Getting::Now;
+    let mut jobs = JOBS.lock().expect("languages");
+    if !matches!(jobs.get(&language.code), Some(Some(_))) {
+        jobs.insert(language.code.clone(), Some(0));
         std::thread::spawn(move || fetch(language));
     }
-    Some(f)
 }
 
 fn fetch(language: &'static Language) {
-    let got = DIR.get().ok_or("nowhere to keep it".to_string()).and_then(|dir| block_on(language.fetch(&host(), dir)));
-    if let Err(e) = &got {
-        eprintln!("language {}: {e}", language.code);
-    }
-    super::forget(&language.code);
-    *GETTING.lock().expect("language") = Getting::Nothing;
-    let follow = if got.is_ok() { show() } else { FOLLOW.lock().expect("language").clone() };
-    if got.is_err() {
-        *GETTING.lock().expect("language") = Getting::Failed;
-    }
-    if let Some(f) = follow {
-        (f.changed)();
+    let code = &language.code;
+    let reading = |percent: u8| {
+        let mut jobs = JOBS.lock().expect("languages");
+        if jobs.get(code).is_some_and(|p| p.is_some_and(|p| percent >= p + 5)) {
+            jobs.insert(code.clone(), Some(percent));
+            drop(jobs);
+            tell(Change::Offers);
+        }
+    };
+    let got = DIR.get().ok_or("nowhere to keep it".to_string()).and_then(|dir| block_on(language.fetch(&host(), dir, reading)));
+    match got {
+        Ok(()) => {
+            HERE.lock().expect("languages").insert(code.clone(), language.sha256.clone());
+            JOBS.lock().expect("languages").remove(code);
+            super::forget(code);
+            show();
+            tell(Change::Text);
+        }
+        Err(e) => {
+            eprintln!("language {code}: {e}");
+            JOBS.lock().expect("languages").insert(code.clone(), None);
+            tell(Change::Offers);
+        }
     }
 }
 
@@ -213,8 +299,8 @@ mod tests {
 
         let dir = std::env::temp_dir().join(format!("gryt-language-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
-        assert!(found[0].fetch(&serve(b"msgid \"Search\"\nmsgstr \"Finden\"\n".to_vec()).await, &dir).await.is_err() && !dir.join("de.po").exists());
-        found[0].fetch(&serve(po.to_vec()).await, &dir).await.unwrap();
+        assert!(found[0].fetch(&serve(b"msgid \"Search\"\nmsgstr \"Finden\"\n".to_vec()).await, &dir, |_| ()).await.is_err() && !dir.join("de.po").exists());
+        found[0].fetch(&serve(po.to_vec()).await, &dir, |_| ()).await.unwrap();
         assert_eq!(std::fs::read(dir.join("de.po")).unwrap(), po);
         let _ = std::fs::remove_dir_all(&dir);
     }

@@ -330,6 +330,7 @@ mod report_user;
 mod away;
 mod call_stats;
 mod language;
+mod language_add;
 mod last_channels;
 mod last_view;
 mod rail_order;
@@ -1423,6 +1424,7 @@ struct Client {
     invite_code: gpui::Entity<composer::Composer>,
     search_box: gpui::Entity<composer::Composer>,
     settings_search: gpui::Entity<composer::Composer>,
+    language_search: gpui::Entity<composer::Composer>,
     nm_find: gpui::Entity<composer::Composer>,
     search_window_field: gpui::Entity<composer::Composer>,
     invite_note: gpui::Entity<composer::Composer>,
@@ -1908,6 +1910,8 @@ impl Client {
                     "card light" => self.card_edit.stage = Some(true),
                     "card dark" => self.card_edit.stage = Some(false),
                     "mode system" | "mode light" | "mode dark" => appearance::set_mode(&rest.trim()[5..]),
+                    "language add" => language_add::open(),
+                    other if other.starts_with("language remove ") => language::remove(&other[16..]),
                     other if other.starts_with("language ") => language::set(&other[9..]),
                     "theme gryt" => theme_library::use_theme(None),
                     "import open" => theme_import::open(self, window, cx),
@@ -3737,7 +3741,7 @@ impl Client {
                         let st = self.shared.lock().expect("ui state");
                         (st.picking_for.is_some(), st.user_settings.is_some() || you::is_open(), st.pairing.words)
                     };
-                    let focused = [self.recovery_input.clone(), self.backup_password_input.clone(), self.theme_import_input.clone(), self.auth_issuer_input.clone(), self.auth_identity_input.clone(), self.add_address.clone(), self.profile_name.clone(), self.profile_activity.clone(), self.overview_fields.name.clone(), self.overview_fields.upload.clone(), self.overview_fields.role_name.clone()].into_iter().chain(self.composer.read(cx).link_field.clone()).find(|f| f.read(cx).focus_handle.is_focused(window));
+                    let focused = [self.recovery_input.clone(), self.backup_password_input.clone(), self.theme_import_input.clone(), self.language_search.clone(), self.auth_issuer_input.clone(), self.auth_identity_input.clone(), self.add_address.clone(), self.profile_name.clone(), self.profile_activity.clone(), self.overview_fields.name.clone(), self.overview_fields.upload.clone(), self.overview_fields.role_name.clone()].into_iter().chain(self.composer.read(cx).link_field.clone()).find(|f| f.read(cx).focus_handle.is_focused(window));
                     let field = if let Some(f) = focused {
                         f
                     } else if words {
@@ -13726,6 +13730,10 @@ impl Render for Client {
                 "profile_remove_confirm" => profile::remove_confirm(self, cx),
                 "profile_discard" => profile::discard_confirm(self, cx),
                 "theme_library_delete_dialog" => pop("theme_library_delete_dialog", &view, |_view| theme_library::delete_dialog(cx)),
+                "language_add_dialog" => {
+                language_add::clear_search(self, window, cx);
+                pop("language_add_dialog", &view, |_view| language_add::dialog(self, cx))
+            },
                 "theme_import_dialog" => pop("theme_import_dialog", &view, |_view| theme_import::dialog(self, cx)),
                 "server_theme_prompt" => pop("server_theme_prompt", &view, |view| server_theme_ui::prompt(view, cx)),
                 "server_theme_chooser" => pop("server_theme_chooser", &view, |_view| server_theme_ui::chooser(cx)),
@@ -15550,6 +15558,7 @@ fn main() {
                     f.height = Some(24.0);
                     f
                 });
+                let language_search = cx.new(|cx| composer::Composer::settings_search(cx, target.clone(), language_add::SEARCH.english()));
                 let settings_search = cx.new(|cx| {
                     let mut f = composer::Composer::settings_search(cx, target.clone(), gryt_core::user_settings::SEARCH_PLACEHOLDER.english());
                     let post = debug_tx.clone();
@@ -16059,6 +16068,7 @@ fn main() {
                     approve_code,
                     invite_code,
                     settings_search,
+                    language_search,
                     nm_find,
                     search_window_field,
                     search_box,

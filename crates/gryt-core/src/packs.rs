@@ -262,7 +262,7 @@ pub(crate) async fn download(host: &str, at: &str, max: usize) -> Result<Vec<u8>
     download_watched(host, at, max, None).await
 }
 
-async fn download_watched(host: &str, at: &str, max: usize, watch: Option<http::Watcher<'_>>) -> Result<Vec<u8>, String> {
+pub(crate) async fn download_watched(host: &str, at: &str, max: usize, watch: Option<http::Watcher<'_>>) -> Result<Vec<u8>, String> {
     let mut url = format!("{host}/{at}");
     for _ in 0..4 {
         let get = async {
