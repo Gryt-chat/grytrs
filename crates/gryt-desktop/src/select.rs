@@ -21,6 +21,10 @@ pub fn open(id: &'static str) {
     *OPEN.lock().expect("select") = Some(id);
 }
 
+pub fn any_open() -> bool {
+    OPEN.lock().expect("select").is_some()
+}
+
 pub fn close() {
     *OPEN.lock().expect("select") = None;
 }

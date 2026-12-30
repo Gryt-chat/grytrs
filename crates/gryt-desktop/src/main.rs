@@ -10,6 +10,7 @@ mod fade;
 mod mini_motion;
 mod dms_later;
 mod lazy;
+mod tab_motion;
 mod reduced_motion;
 mod pages;
 mod phone_pages;
@@ -4112,6 +4113,7 @@ impl Client {
                     _ => {}
                 }
             }
+            log_console::voices_on(r.route);
             if r.route >= 0 && self.real_voice && !self.routed {
                 self.routed = true;
                 println!("routed   address {} answered, mic {:.1} dBFS", r.route, r.mic_db);
@@ -13743,8 +13745,8 @@ impl Render for Client {
                 "linking_still" => pop("linking_still", &view, |view| linking::still_linking(&view, cx)),
             })
             .children(lightbox::render(&view, window, cx))
-            .children(debug_overlay::mic(&view, self, window))
-            .children(debug_overlay::video(&view, window))
+            .children(debug_overlay::mic(&view, self))
+            .children(debug_overlay::video(&view))
             .children(toasts::stack(&view, cx))
             .children(log_console::panel(&self.console_field, window, cx))
             .children(incoming_call::card(&view, cx))
@@ -14049,6 +14051,7 @@ fn spawn_voice_joiner(mut grants: tokio::sync::mpsc::UnboundedReceiver<Granted>)
                         *SFU_ALONE_SECONDS.lock().expect("alone") = link.alone_seconds;
                         while still_here.try_recv().is_ok() {}
                         let line = udp.start_line(gryt_core::sfu::PERIOD_FRAMES);
+                        log_console::voices_offered(&udp.addrs);
                         println!(
                             "engine   session {} to {}",
                             udp.session,
