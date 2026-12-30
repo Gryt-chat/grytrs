@@ -12,11 +12,12 @@ public struct Language: Decodable, Sendable, Equatable {
 }
 
 public struct LanguageOffer: Decodable, Sendable, Equatable {
-    public enum State: String, Decodable, Sendable { case away, getting, failed, here }
+    public enum State: String, Decodable, Sendable { case away, getting, failed, here, wanted }
     public let code: String
     public let name: String
     public let english: String
     public let hello: String
+    public let done: Int
     public let size: String
     public let state: State
     public let percent: Int?

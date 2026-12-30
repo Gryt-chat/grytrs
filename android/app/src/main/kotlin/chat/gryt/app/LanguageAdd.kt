@@ -1,5 +1,6 @@
 package chat.gryt.app
 
+import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import androidx.compose.foundation.Image
@@ -38,6 +39,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
@@ -58,6 +60,8 @@ fun LanguageAddSheet(shell: Shell) {
     var query by remember { mutableStateOf("") }
     val list = rememberLazyListState()
     LaunchedEffect(Unit) { shell.speak() }
+    // A new search starts at the top of its list.
+    LaunchedEffect(query) { list.scrollToItem(0) }
     BottomSheet({ shell.addingLanguage = false }, 0.94f) {
         key(shell.languageCame) {
             val c = colors
@@ -70,7 +74,12 @@ fun LanguageAddSheet(shell: Shell) {
                 SearchPill(query, tr("Search languages"), Modifier.padding(start = 20.dp, end = 20.dp, top = 16.dp, bottom = 12.dp)) { query = it }
                 if (found.isEmpty()) Nothing(Modifier.weight(1f)) else {
                     LazyColumn(Modifier.weight(1f).fillMaxWidth(), list, contentPadding = PaddingValues(horizontal = 8.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        items(found, { it.code }) { LanguageRow(shell, it) }
+                        val (wanted, ready) = found.partition { it.state == "wanted" }
+                        items(ready, { it.code }) { LanguageRow(shell, it) }
+                        if (wanted.isNotEmpty()) item {
+                            Txt(tr("Needs translators"), c.muted, 13.sp, Modifier.padding(start = 12.dp, end = 12.dp, top = if (ready.isEmpty()) 4.dp else 16.dp, bottom = 4.dp).semantics { heading() }, weight = FontWeight.W600)
+                        }
+                        items(wanted, { it.code }) { LanguageRow(shell, it) }
                     }
                     Box(Modifier.padding(horizontal = 20.dp).fillMaxWidth().height(1.dp).background(c.border))
                     Row(Modifier.padding(horizontal = 20.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -92,10 +101,12 @@ private fun Nothing(modifier: Modifier) = Column(modifier.fillMaxWidth(), Arrang
     }
 }
 
+private fun openGuide(context: Context) = context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(GUIDE)))
+
 @Composable
 private fun Help(label: String) {
     val context = LocalContext.current
-    Box(Modifier.heightIn(min = 48.dp).clickable(role = Role.Button) { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(GUIDE))) }, contentAlignment = Alignment.Center) {
+    Box(Modifier.heightIn(min = 48.dp).clickable(role = Role.Button) { openGuide(context) }, contentAlignment = Alignment.Center) {
         BasicText(label, style = TextStyle(color = colors.accentText, fontSize = 14.sp, fontFamily = Atkinson, textDecoration = TextDecoration.Underline))
     }
 }
@@ -106,15 +117,17 @@ private fun LanguageRow(shell: Shell, offer: LanguageOffer) {
     val used = Lang.code == offer.code
     val getting = offer.state == "getting"
     val here = offer.state == "here"
+    val wanted = offer.state == "wanted"
+    val context = LocalContext.current
     val percent = trf("{percent}%", "percent" to offer.percent)
-    val says = if (here) trf("Use {language}", "language" to offer.name) else trf("Download {language}, {size}", "language" to offer.name, "size" to offer.size)
+    val says = if (here) trf("Use {language}", "language" to offer.name) else if (wanted) trf("Help translate Gryt into {language}", "language" to offer.english) else trf("Download {language}, {size}", "language" to offer.name, "size" to offer.size)
     Row(
         Modifier.fillMaxWidth().heightIn(min = 64.dp).clip(RoundedCornerShape(Radius.md))
             .semantics { contentDescription = says; selected = used; if (getting) stateDescription = percent }
-            .clickable(role = Role.Button) { shell.pickLanguage(offer.code) }.padding(horizontal = space(3), vertical = space(2)),
+            .clickable(role = Role.Button) { if (wanted) openGuide(context) else shell.pickLanguage(offer.code) }.padding(horizontal = space(3), vertical = space(2)),
         horizontalArrangement = Arrangement.spacedBy(space(3)), verticalAlignment = Alignment.CenterVertically,
     ) {
-        Hello(offer.hello.ifEmpty { offer.code }, used || (shell.language == offer.code && getting))
+        Hello(offer.hello.ifEmpty { offer.code }, used || (shell.language == offer.code && getting), wanted)
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Txt(offer.name, c.text, 16.sp, weight = FontWeight.W600, oneLine = true)
             when {
@@ -123,16 +136,18 @@ private fun LanguageRow(shell: Shell, offer: LanguageOffer) {
                 }
                 offer.state == "failed" -> Txt(tr("Couldn't download it. Try again."), c.dangerText, 13.sp, maxLines = 2)
                 used -> Txt(trf("{language} · In use", "language" to offer.english), c.accentText, 13.sp, maxLines = 2)
+                offer.done < 100 -> Txt(trf("{language} · {percent}% translated", "language" to offer.english, "percent" to offer.done), c.muted, 13.sp, maxLines = 2)
                 else -> Txt(offer.english, c.muted, 13.sp, maxLines = 2)
             }
         }
         if (here) Box(
             Modifier.size(48.dp).clip(CircleShape).semantics { contentDescription = trf("Delete {language}", "language" to offer.name) }.clickable(role = Role.Button) { shell.removeLanguage(offer.code) },
             contentAlignment = Alignment.Center,
-        ) { IconView(Icon.TrashFill, 20.dp, c.muted) } else Txt(if (getting) percent else offer.size, c.muted, 13.sp, oneLine = true)
+        ) { IconView(Icon.TrashFill, 20.dp, c.muted) } else if (!wanted) Txt(if (getting) percent else offer.size, c.muted, 13.sp, oneLine = true)
         when (offer.state) {
             "here" -> IconView(Icon.CheckCircleFill, 24.dp, c.success)
             "getting" -> IconView(Icon.ArrowCircleDownFill, 24.dp, c.accentText)
+            "wanted" -> IconView(Icon.ArrowCircleUpRightFill, 24.dp, c.muted)
             "failed" -> IconView(Icon.WarningCircleFill, 24.dp, c.dangerText)
             else -> IconView(Icon.ArrowCircleDownFill, 24.dp, c.muted)
         }
@@ -141,10 +156,10 @@ private fun LanguageRow(shell: Shell, offer: LanguageOffer) {
 
 // A chat bubble from the language itself. It's yours, and coloured like yours, once you use it.
 @Composable
-private fun Hello(text: String, mine: Boolean) {
+private fun Hello(text: String, mine: Boolean, quiet: Boolean) {
     val c = colors
     val shape = RoundedCornerShape(16.dp, 16.dp, if (mine) 4.dp else 16.dp, if (mine) 16.dp else 4.dp)
-    Box(Modifier.width(72.dp).height(36.dp).clip(shape).background(if (mine) c.accent else c.surfaceHover).padding(horizontal = 6.dp), contentAlignment = Alignment.Center) {
-        Txt(text, if (mine) c.onAccent else c.text, 14.sp, weight = FontWeight.W600, oneLine = true)
+    Box(Modifier.width(72.dp).height(36.dp).clip(shape).background(if (mine) c.accent else if (quiet) c.surfaceRaised else c.surfaceHover).padding(horizontal = 6.dp), contentAlignment = Alignment.Center) {
+        Txt(text, if (mine) c.onAccent else if (quiet) c.muted else c.text, 14.sp, weight = FontWeight.W600, oneLine = true)
     }
 }

@@ -164,7 +164,7 @@ private fun YouHome(shell: Shell) {
             for ((value, label, hint) in APPEARANCES) ChoiceRow(tr(label), tr(hint), shell.appearance == value) { shell.pickAppearance(value) }
         }
         if (shell.languageOffers.isNotEmpty()) YouGroup(tr("Language")) {
-            val coming = shell.languageOffers.firstOrNull { it.code == shell.language && it.state != "here" }
+            val coming = shell.languageOffers.firstOrNull { it.code == shell.language && it.state != "here" && it.state != "wanted" }
             val here = Lang.languages.filter { it.code != coming?.code }
             for ((code, name) in listOf(Language("system", tr("System"))) + here) ChoiceRow(name, null, shell.language == code) { shell.pickLanguage(code) }
             coming?.let {

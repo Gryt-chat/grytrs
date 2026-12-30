@@ -5,7 +5,7 @@ struct LanguageAdd: View {
     @Environment(Shell.self) private var shell
     @State private var query = ""
 
-    private static let guide = URL(string: "https://github.com/Gryt-chat/languages")!
+    fileprivate static let guide = URL(string: "https://github.com/Gryt-chat/languages")!
 
     // The phone's own language first, then by name.
     private var found: [LanguageOffer] {
@@ -25,8 +25,19 @@ struct LanguageAdd: View {
                 nothing
             } else {
                 ScrollView {
-                    LazyVStack(spacing: 2) { ForEach(found, id: \.code) { LanguageRow(offer: $0) } }.padding(.horizontal, 8)
+                    LazyVStack(alignment: .leading, spacing: 2) {
+                        let ready = found.filter { $0.state != .wanted }, wanted = found.filter { $0.state == .wanted }
+                        ForEach(ready, id: \.code) { LanguageRow(offer: $0) }
+                        if !wanted.isEmpty {
+                            Text(tr("Needs translators")).font(Theme.font(13, 600)).foregroundStyle(Theme.muted).accessibilityAddTraits(.isHeader)
+                                .padding(.horizontal, 12).padding(.top, ready.isEmpty ? 4 : 16).padding(.bottom, 4)
+                        }
+                        ForEach(wanted, id: \.code) { LanguageRow(offer: $0) }
+                    }
+                    .padding(.horizontal, 8)
                 }
+                // A new search starts at the top of its list.
+                .id(query)
                 .scrollDismissesKeyboard(.interactively)
                 Theme.border.frame(height: 1).padding(.horizontal, 20)
                 HStack(spacing: 6) {
@@ -61,12 +72,14 @@ struct LanguageAdd: View {
 
 private struct LanguageRow: View {
     @Environment(Shell.self) private var shell
+    @Environment(\.openURL) private var openURL
     let offer: LanguageOffer
 
+    private var wanted: Bool { offer.state == .wanted }
     private var used: Bool { Lang.code == offer.code }
 
     var body: some View {
-        Button { shell.language = offer.code } label: {
+        Button { if wanted { openURL(LanguageAdd.guide) } else { shell.language = offer.code } } label: {
             HStack(spacing: 12) {
                 hello
                 VStack(alignment: .leading, spacing: 2) {
@@ -76,7 +89,7 @@ private struct LanguageRow: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 if offer.state == .here {
                     Color.clear.frame(width: 44, height: 44)
-                } else {
+                } else if !wanted {
                     Text(offer.state == .getting ? trf("{percent}%", ["percent": offer.percent ?? 0]) : offer.size).font(Theme.font(13)).foregroundStyle(Theme.muted).monospacedDigit().fixedSize()
                 }
                 glyph
@@ -85,7 +98,7 @@ private struct LanguageRow: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(RowPress()).clipShape(RoundedRectangle(cornerRadius: Theme.radiusMd))
-        .accessibilityLabel(offer.state == .here ? trf("Use {language}", ["language": offer.name]) : trf("Download {language}, {size}", ["language": offer.name, "size": offer.size]))
+        .accessibilityLabel(offer.state == .here ? trf("Use {language}", ["language": offer.name]) : wanted ? trf("Help translate Gryt into {language}", ["language": offer.english]) : trf("Download {language}, {size}", ["language": offer.name, "size": offer.size]))
         .accessibilityValue(offer.state == .getting ? trf("{percent}%", ["percent": offer.percent ?? 0]) : "")
         .accessibilityAddTraits(used ? .isSelected : [])
         .overlay(alignment: .trailing) {
@@ -103,9 +116,9 @@ private struct LanguageRow: View {
     private var hello: some View {
         let mine = used || (shell.language == offer.code && offer.state == .getting)
         return Text(offer.hello.isEmpty ? offer.code : offer.hello)
-            .font(Theme.font(14, 600)).foregroundStyle(mine ? Theme.onAccent : Theme.text).lineLimit(1).minimumScaleFactor(0.7)
+            .font(Theme.font(14, 600)).foregroundStyle(mine ? Theme.onAccent : wanted ? Theme.muted : Theme.text).lineLimit(1).minimumScaleFactor(0.7)
             .padding(.horizontal, 6).frame(width: 72, height: 36)
-            .background(mine ? Theme.accent : Theme.surfaceHover, in: UnevenRoundedRectangle(topLeadingRadius: 16, bottomLeadingRadius: mine ? 16 : 4, bottomTrailingRadius: mine ? 4 : 16, topTrailingRadius: 16))
+            .background(mine ? Theme.accent : wanted ? Theme.surfaceRaised : Theme.surfaceHover, in: UnevenRoundedRectangle(topLeadingRadius: 16, bottomLeadingRadius: mine ? 16 : 4, bottomTrailingRadius: mine ? 4 : 16, topTrailingRadius: 16))
     }
 
     @ViewBuilder private var under: some View {
@@ -117,7 +130,9 @@ private struct LanguageRow: View {
             }
             .frame(height: 6).padding(.vertical, 6)
         case .failed: line(tr("Couldn't download it. Try again."), Theme.dangerText)
-        default: line(used ? trf("{language} · In use", ["language": offer.english]) : offer.english, used ? Theme.accentText : Theme.muted)
+        default:
+            if used { line(trf("{language} · In use", ["language": offer.english]), Theme.accentText) }
+            else { line(offer.done < 100 ? trf("{language} · {percent}% translated", ["language": offer.english, "percent": offer.done]) : offer.english, Theme.muted) }
         }
     }
 
@@ -130,6 +145,7 @@ private struct LanguageRow: View {
         case .here: (.checkCircleFill, Theme.success)
         case .getting: (.arrowCircleDownFill, Theme.accentText)
         case .failed: (.warningCircleFill, Theme.dangerText)
+        case .wanted: (.arrowCircleUpRightFill, Theme.muted)
         case .away: (.arrowCircleDownFill, Theme.muted)
         }
         return IconView(icon, size: 24, color: colour)
