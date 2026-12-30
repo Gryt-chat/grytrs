@@ -8413,8 +8413,13 @@ impl Client {
             st.poll = poll_dialog::Draft::default();
         }
         self.poll_question.update(cx, |f, cx| f.clear(window, cx));
-        for field in &self.poll_options {
-            field.update(cx, |f, cx| f.clear(window, cx));
+        for (i, field) in self.poll_options.iter().enumerate() {
+            field.update(cx, |f, cx| {
+                f.clear(window, cx);
+                if i < 2 {
+                    f.set_placeholder(trf!("Option {number}", number = i + 1));
+                }
+            });
         }
         let handle = self.poll_question.read(cx).focus_handle.clone();
         window.focus(&handle, cx);
@@ -15748,11 +15753,7 @@ fn main() {
                     .map(|i| {
                         let target = target.clone();
                         cx.new(move |cx| {
-                            let hint = if i < 2 {
-                                trf!("Option {number}", number = i + 1)
-                            } else {
-                                tr("Add an option").to_string()
-                            };
+                            let hint = if i < 2 { "" } else { msg("Add an option").english() };
                             composer::Composer::bare(cx, target, hint)
                         })
                     })
@@ -15851,9 +15852,9 @@ fn main() {
                 let overview_fields = server_overview::Fields {
                     name: on_page(so::DISPLAY_NAME_PLACEHOLDER.english(), 30.0, 0, 48.0, cx),
                     description: on_page(so::DESCRIPTION_PLACEHOLDER.english(), t::TEXT_SM, 3, 80.0, cx),
-                    avatar: overview_field("e.g. 5", 0, cx),
-                    upload: overview_field("e.g. 25", 0, cx),
-                    emoji: overview_field("e.g. 5", 0, cx),
+                    avatar: overview_field(msg("e.g. 5").english(), 0, cx),
+                    upload: overview_field(msg("e.g. 25").english(), 0, cx),
+                    emoji: overview_field(msg("e.g. 5").english(), 0, cx),
                     role_name: {
                         let f = overview_field(gryt_core::role_order::NAME_PLACEHOLDER.english(), 0, cx);
                         f.update(cx, |f, _| f.max_utf16 = Some(gryt_core::role_order::MAX_NAME));
@@ -15904,7 +15905,7 @@ fn main() {
                         f
                     }),
                     invite_hours: cx.new(|cx| {
-                        let mut f = composer::Composer::bare(cx, target.clone(), gryt_core::invites::EXPIRES_PLACEHOLDER);
+                        let mut f = composer::Composer::bare(cx, target.clone(), gryt_core::invites::EXPIRES_PLACEHOLDER.english());
                         f.roomy = true;
                         f.height = Some(34.0);
                         f

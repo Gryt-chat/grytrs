@@ -431,6 +431,13 @@ msgstr ""
 msgid "deny"
 msgstr ""
 
+#. Android, iPhone, Everywhere
+#: android/app/src/main/kotlin/chat/gryt/app/Admin.kt
+#: apple/App/Gryt/Admin.swift
+#: crates/gryt-core/src/invites.rs
+msgid "e.g. 24"
+msgstr ""
+
 #. Android
 #: android/app/src/main/kotlin/chat/gryt/app/Admin.kt
 msgid "inherit"
@@ -24492,6 +24499,18 @@ msgstr ""
 #. Desktop
 #: crates/gryt-desktop/src/main.rs
 msgid "You’ve already reported this message"
+msgstr ""
+
+#. Desktop
+#: crates/gryt-desktop/src/main.rs
+#: crates/gryt-desktop/src/server_overview.rs
+msgid "e.g. 25"
+msgstr ""
+
+#. Desktop
+#: crates/gryt-desktop/src/main.rs
+#: crates/gryt-desktop/src/server_overview.rs
+msgid "e.g. 5"
 msgstr ""
 
 #. Desktop
