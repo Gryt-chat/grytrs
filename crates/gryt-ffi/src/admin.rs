@@ -13,7 +13,7 @@ use tokio::sync::mpsc::UnboundedSender;
 
 use crate::now_ms;
 
-pub const COMMANDS: &[&str] = &["folder_save", "folder_move", "sidebar_move", "storage_overview", "server_settings", "invites", "invite_create", "invite_revoke", "bans", "unban", "member_actions", "kick", "ban", "server_mute", "server_deafen", "voice_disconnect", "report_user", "member_roles", "member_role"];
+pub const COMMANDS: &[&str] = &["folder_save", "folder_move", "sidebar_move", "storage_overview", "server_settings", "server_setting", "invites", "invite_create", "invite_revoke", "bans", "unban", "member_actions", "kick", "ban", "server_mute", "server_deafen", "voice_disconnect", "report_user", "member_roles", "member_role"];
 
 pub fn handle(commands: &UnboundedSender<Command>, state: &Mutex<ServerState>, command: &Value) -> Option<Value> {
     let text = |key: &str| command.get(key).and_then(Value::as_str).map(str::trim).filter(|s| !s.is_empty()).map(str::to_string);
@@ -40,6 +40,11 @@ pub fn handle(commands: &UnboundedSender<Command>, state: &Mutex<ServerState>, c
                 Some(json!({ "type": "storage_error", "message": "Manage server permission required." }))
             }
         }
+        ("server_setting", _) => match crate::settings_form::save(&mut state.lock().expect("state"), command["key"].as_str().unwrap_or_default(), &command["value"]) {
+            Ok(Some(save)) => send(save),
+            Ok(None) => None,
+            Err(message) => Some(json!({ "type": "chat_error", "message": message })),
+        },
         ("server_settings", _) => send(Command::GetServerSettings),
         ("invites", _) => {
             let _ = commands.send(Command::ListRoleDefinitions);
@@ -87,7 +92,7 @@ pub fn handle(commands: &UnboundedSender<Command>, state: &Mutex<ServerState>, c
     }
 }
 
-fn holds(st: &ServerState, permission: &str) -> bool {
+pub fn holds(st: &ServerState, permission: &str) -> bool {
     st.permissions.iter().any(|p| p == permission)
 }
 
@@ -125,7 +130,7 @@ fn look(o: &gryt_session::state::Overview, host: &str, secure: bool) -> Value {
 
 pub fn settings(st: &ServerState, host: &str, secure: bool, saved: bool) -> Value {
     let o = &st.overview;
-    json!({ "type": "server_settings", "saved": saved, "name": o.display_name, "description": o.description, "system_channel": o.system_channel, "message_count": o.message_count, "join": o.join.as_str(), "link": inv::invite_link(host, None), "look": look(o, host, secure) })
+    json!({ "type": "server_settings", "saved": saved, "name": o.display_name, "description": o.description, "system_channel": o.system_channel, "message_count": o.message_count, "join": o.join.as_str(), "link": inv::invite_link(host, None), "look": look(o, host, secure), "pages": crate::settings_form::pages(st) })
 }
 
 pub fn invites(st: &ServerState, host: &str) -> Value {

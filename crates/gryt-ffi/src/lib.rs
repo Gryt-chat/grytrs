@@ -54,6 +54,7 @@ mod video;
 mod scan;
 mod sealed;
 mod custom_emoji;
+mod settings_form;
 mod sidebar;
 #[cfg(test)]
 mod test_store;

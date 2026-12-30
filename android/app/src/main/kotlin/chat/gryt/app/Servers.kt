@@ -933,6 +933,7 @@ class ServerConnection(val server: JoinedServer, private val scope: CoroutineSco
             "server_settings" -> {
                 overview = serverOverview(event)
                 event.optJSONObject("look")?.let { onLook(ServerLook(it)) }
+                event.text("name")?.takeIf { it.isNotEmpty() }?.let(onName)
             }
             "invites" -> inviteList = inviteListOf(event)
             "bans" -> bans = banListOf(event)
@@ -1705,6 +1706,7 @@ class Shell(private val context: Context, intent: Intent, internal val scope: Co
     var youPage by mutableStateOf<YouPage?>(null)
     var settingsOpen by mutableStateOf(false)
     var settingsPage by mutableStateOf<AdminPage?>(null)
+    var settingsForm by mutableStateOf<String?>(null)
     var moderating by mutableStateOf<Moderating?>(null)
     private var sheetMember: Member? = null
     private var you = GrytSession(storage = storage)
@@ -2415,6 +2417,7 @@ class Shell(private val context: Context, intent: Intent, internal val scope: Co
 
     fun openSettings(page: AdminPage? = null) {
         settingsPage = page
+        settingsForm = null
         settingsOpen = true
         switcherOpen = false
     }

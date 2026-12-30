@@ -128,6 +128,8 @@ public enum Command: Encodable, Sendable {
     case approve(servers: [ApprovedServer], name: String)
     case approveStop(reason: String)
     case serverSettings
+    case serverSetting(key: String, text: String)
+    case serverSwitch(key: String, on: Bool)
     case invites
     case inviteCreate(InviteDraft)
     case inviteRevoke(code: String)
@@ -683,6 +685,14 @@ public enum Command: Encodable, Sendable {
         case let .approveStop(reason):
             try c.encode("approve_stop", forKey: .type)
             try c.encode(reason, forKey: .reason)
+        case let .serverSetting(key, text):
+            try c.encode("server_setting", forKey: .type)
+            try c.encode(key, forKey: .key)
+            try c.encode(text, forKey: .value)
+        case let .serverSwitch(key, on):
+            try c.encode("server_setting", forKey: .type)
+            try c.encode(key, forKey: .key)
+            try c.encode(on, forKey: .value)
         case .serverSettings:
             try c.encode("server_settings", forKey: .type)
         case .invites:
@@ -848,6 +858,34 @@ public struct ServerOverview: Decodable, Sendable, Equatable {
     public let join: String
     public let link: String
     public let look: ServerLook
+    public let pages: [SettingsForm]
+}
+
+// A page of settings as the core describes it, so both phones draw the same one.
+public struct SettingsForm: Decodable, Sendable, Equatable, Identifiable {
+    public struct Section: Decodable, Sendable, Equatable {
+        public let title: String
+        public let parts: [Part]
+    }
+    public struct Part: Decodable, Sendable, Equatable {
+        public let kind: String
+        public let key: String?
+        public let label: String?
+        public let text: String?
+        public let on: Bool?
+        public let value: String?
+        public let placeholder: String?
+        public let options: [Option]?
+    }
+    public struct Option: Decodable, Sendable, Equatable {
+        public let value: String
+        public let label: String
+    }
+    public let value: String
+    public let label: String
+    public let hint: String
+    public let sections: [Section]
+    public var id: String { value }
 }
 
 public struct ServerLook: Codable, Sendable, Equatable {
