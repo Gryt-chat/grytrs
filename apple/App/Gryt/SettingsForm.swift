@@ -7,7 +7,7 @@ struct SettingsFormScreen: View {
     let value: String
     @State private var asking: SettingsForm.Card.Action?
 
-    static let icons: [String: Icon] = ["profile": .pencilSimpleFill, "uploads": .uploadSimpleFill, "chat": .chatTeardropTextFill, "joining": .doorOpenFill, "reports": .shieldWarningFill, "waiting": .userPlusFill, "audit": .listChecksFill, "bots": .robotFill, "webhooks": .linkFill]
+    static let icons: [String: Icon] = ["profile": .pencilSimpleFill, "uploads": .uploadSimpleFill, "chat": .chatTeardropTextFill, "joining": .doorOpenFill, "reports": .shieldWarningFill, "waiting": .userPlusFill, "audit": .listChecksFill, "bots": .robotFill, "webhooks": .linkFill, "storage": .archiveFill, "folders": .listChecksFill]
 
     var body: some View {
         let loads = connection.rights?.forms.first { $0.value == value }
@@ -31,6 +31,7 @@ struct SettingsFormScreen: View {
         }
         .background(Theme.bg.ignoresSafeArea())
         .toolbar(.hidden, for: .navigationBar)
+        .onChange(of: connection.sidebar) { if value == "folders" { connection.ask(.settingsPage(value)) } }
         .task { if loads != nil { connection.ask(.settingsPage(value)) } }
         .alert(asking?.confirm?.title ?? "", isPresented: Binding(get: { asking != nil }, set: { if !$0 { asking = nil } }), presenting: asking) { action in
             Button(action.confirm?.label ?? action.label, role: .destructive) { connection.ask(.answer(action.command)) }
@@ -43,6 +44,7 @@ struct SettingsFormScreen: View {
     }
 
     private func run(_ command: [String: String]) {
+        if command["type"] == "scope", let id = command["id"] { return connection.openScope(Channel(folder: id, name: command["label"] ?? "Folder")) }
         guard command["type"] == "copy" else { return connection.ask(.answer(command)) }
         UIPasteboard.general.string = command["text"]
         connection.onChatError(command["toast"] ?? "")
