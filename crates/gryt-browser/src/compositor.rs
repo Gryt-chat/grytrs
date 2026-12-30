@@ -144,6 +144,8 @@ pub struct Compositor<F> {
     feedbacks: Vec<u32>,
     odd_sizes: HashSet<(u32, u32)>,
     front: Option<u32>,
+    showing: Option<u32>,
+    pub replaced: bool,
     pub out: Vec<u8>,
     pub pictures: VecDeque<Picture<F>>,
 }
@@ -166,6 +168,8 @@ impl<F> Compositor<F> {
             feedbacks: vec![],
             odd_sizes: HashSet::new(),
             front: None,
+            showing: None,
+            replaced: false,
             out: vec![],
             pictures: VecDeque::new(),
         }
@@ -334,8 +338,13 @@ impl<F> Compositor<F> {
         eprintln!("wl  commit {id} role {role:?} buffer {}x{} crop {crop:?} want {}x{}", b.width, b.height, self.output.width, self.output.height);
         let whole = picture.filter(|p| shown && (p.width, p.height) == (self.output.width, self.output.height));
         match whole {
-            Some(p) => self.pictures.push_back(p),
+            Some(p) => {
+                self.pictures.push_back(p);
+                (self.showing, self.replaced) = (Some(id), false);
+            }
             None => {
+                // Chromium waits for its last buffer back before it draws again, even when this one isn't shown.
+                self.replaced |= self.showing == Some(id);
                 let size = (b.width, b.height);
                 if shown && size > (1, 1) && self.odd_sizes.len() < 8 && self.odd_sizes.insert(size) {
                     eprintln!("screen   left out a {}x{} surface, only {}x{} ones are shown", size.0, size.1, self.output.width, self.output.height);
@@ -725,9 +734,24 @@ mod tests {
         assert!(is(&sent, 11, 0) && is(&sent, 6, 2) && !is(&sent, 10, 0), "it's on that screen already");
         c.draw(21, 30);
         assert!(c.c.pictures.is_empty());
+        assert!(!c.c.replaced, "nothing was up yet");
         c.shm_buffer(22, 23, (48, 40));
         c.draw(23, 34);
         assert_eq!(c.c.pictures.pop_front().map(|p| (p.width, p.height)), Some((48, 40)));
+    }
+
+    #[test]
+    fn a_picture_left_out_still_takes_the_place_of_the_last_one() {
+        let mut c = Client::window(false);
+        c.shm_buffer(20, 21, (64, 32));
+        c.draw(21, 30);
+        c.c.resize(Output { width: 48, height: 40, ..c.c.output });
+        c.shm_buffer(22, 23, (64, 32));
+        c.draw(23, 34);
+        assert!(c.c.replaced && c.c.pictures.len() == 1);
+        c.shm_buffer(24, 25, (48, 40));
+        c.draw(25, 38);
+        assert!(!c.c.replaced, "the new picture sends the old one back itself");
     }
 
     #[test]

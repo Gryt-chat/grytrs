@@ -195,6 +195,10 @@ fn serve(listener: UnixListener, mut output: Output, shared: &Shared) {
                     c.screen.release(back);
                 }
             }
+            if std::mem::take(&mut c.screen.replaced) {
+                let back = shared.shelf.lock().unwrap().clear();
+                back.into_iter().for_each(|k| c.screen.release(k));
+            }
             true
         });
         let now = monotonic();

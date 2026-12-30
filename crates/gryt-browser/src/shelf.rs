@@ -25,6 +25,10 @@ impl<P: Keyed + Clone> Shelf<P> {
         (old.filter(|k| *k != new && self.using != Some(*k)), skipped)
     }
 
+    pub fn clear(&mut self) -> Option<u64> {
+        self.current.take().map(|o| o.key()).filter(|k| self.using != Some(*k))
+    }
+
     pub fn fresh(&self) -> bool {
         self.current.is_some() && self.taken != self.seq
     }
@@ -77,6 +81,17 @@ mod tests {
         s.take();
         assert_eq!(s.done(), None, "the newest one stays");
         assert_eq!(s.put(3), (Some(2), false));
+    }
+
+    #[test]
+    fn a_cleared_shelf_gives_its_picture_back_once() {
+        let mut s = Shelf::default();
+        s.put(1);
+        assert_eq!((s.clear(), s.clear(), s.take()), (Some(1), None, None));
+        s.put(2);
+        s.take();
+        assert_eq!(s.clear(), None, "it's still being read");
+        assert_eq!(s.done(), Some(2));
     }
 
     #[test]
