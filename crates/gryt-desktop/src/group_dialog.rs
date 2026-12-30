@@ -340,7 +340,7 @@ fn upload(c: &Client, conversation_id: String, path: std::path::PathBuf) {
             let data: serde_json::Value = serde_json::from_slice(&r.body).unwrap_or_default();
             match data["fileId"].as_str() {
                 Some(id) if (200..300).contains(&r.status) => Ok(id.to_string()),
-                _ => Err(data["message"].as_str().unwrap_or(tr("The server would not take that picture")).to_string()),
+                _ => Err(data["message"].as_str().map_or_else(|| tr("The server would not take that picture").into(), gryt_core::lang::server)),
             }
         })();
         match sent {

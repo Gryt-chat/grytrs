@@ -136,7 +136,7 @@ fn outcome(row: &Row, jobs: &[EmojiJob]) -> Option<(Status, Option<String>)> {
     let job = jobs.iter().find(|j| row.status == Status::Processing && row.job.as_ref() == Some(&j.job_id))?;
     match job.status.as_str() {
         "done" => Some((Status::Done, None)),
-        "error" => Some((Status::Error, Some(job.error_message.clone().unwrap_or_else(|| tr("Processing failed").into())))),
+        "error" => Some((Status::Error, Some(job.error_message.as_deref().map(gryt_core::lang::server).unwrap_or_else(|| tr("Processing failed").into())))),
         "superseded" => Some((Status::Error, Some(tr("Replaced by a newer upload").into()))),
         _ => None,
     }
@@ -1043,7 +1043,7 @@ fn staged_job(body: &[u8]) -> Result<Option<String>, String> {
     let answer: serde_json::Value = serde_json::from_slice(body).unwrap_or_default();
     let Some(job) = answer["jobs"].get(0) else { return Ok(None) };
     if job["ok"] == false {
-        return Err(job["message"].as_str().unwrap_or(tr("Failed to stage emoji.")).to_string());
+        return Err(job["message"].as_str().map_or_else(|| tr("Failed to stage emoji.").into(), gryt_core::lang::server));
     }
     Ok(job["job_id"].as_str().filter(|_| job["status"] == "queued").map(str::to_string))
 }

@@ -14585,7 +14585,7 @@ fn spawn_session(
                             if st.leaving.is_some() && (refusal.plain || refusal.error.as_deref().is_some_and(|e| ["owner_cannot_leave", "leave_failed", "not_registered"].contains(&e))) =>
                         {
                             st.leaving = None;
-                            let text = refusal.message.clone().or_else(|| refusal.error.clone().filter(|_| refusal.plain)).unwrap_or_else(|| tr("The server refused.").into());
+                            let text = refusal.message.clone().or_else(|| refusal.error.as_deref().filter(|_| refusal.plain).map(gryt_core::lang::server)).unwrap_or_else(|| tr("The server refused.").into());
                             toasts::push(&mut st, toasts::line("leave-refused", text, toasts::Tone::Bad, now_ms()));
                         }
                         Event::Refused(why, refusal) => {

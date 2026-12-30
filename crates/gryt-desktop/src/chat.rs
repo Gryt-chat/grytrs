@@ -3176,7 +3176,7 @@ fn note_divider(icon: &'static str, text: &'static str) -> AnyElement {
 fn you_first(body: &str, me: &str) -> String {
     let tail = format!("](mention:{me})");
     match body.find(&tail).filter(|_| body.starts_with("[@") && !me.is_empty()) {
-        Some(at) if !body[..at].contains(']') => format!("You{}", &body[at + tail.len()..]),
+        Some(at) if !body[..at].contains(']') => format!("{}{}", tr("You"), &body[at + tail.len()..]),
         _ => body.to_string(),
     }
 }
@@ -3416,7 +3416,7 @@ fn row_inner(
         m.profanity_matches.as_deref().unwrap_or_default().iter().map(|r| (r.start, r.end)).collect()
     };
     let marked = crate::smiley_prefs::convert(&markdown::with_profanity(m.body(), &flagged));
-    let marked = if system { you_first(&marked, &view.me) } else { marked };
+    let marked = if system { you_first(&gryt_core::lang::server(&marked), &view.me) } else { marked };
     let seen: Vec<(String, String)> = view
         .channels
         .iter()

@@ -99,7 +99,7 @@ impl Wire {
             return Ok(Answer { body, binary: reply.binary });
         }
         let text = |k: &str| body[k].as_str().unwrap_or_default().to_string();
-        Err(Refusal { error: text("error"), message: text("message"), body })
+        Err(Refusal { error: text("error"), message: crate::lang::server(&text("message")), body })
     }
 }
 

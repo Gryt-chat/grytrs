@@ -1054,6 +1054,11 @@ impl Refusal {
         serde_json::from_value(v.clone()).unwrap_or_default()
     }
 
+    // In your language, for what's shown. The log and the codes keep what the server sent.
+    pub fn shown(self) -> Self {
+        Self { message: self.message.map(|m| crate::lang::server(&m)), ..self }
+    }
+
     // A "too fast" refusal also carries retryAfterMs, but retrying only earns another one.
     pub fn voice_retries(&self) -> bool {
         (self.plain || self.retry_after_ms.is_some()) && !self.rate_limited()
