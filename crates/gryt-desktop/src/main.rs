@@ -11,6 +11,7 @@ mod mini_motion;
 mod dms_later;
 mod lazy;
 mod browser_tab_menu;
+mod float_window;
 mod tab_motion;
 mod reduced_motion;
 mod pages;
@@ -13748,6 +13749,7 @@ impl Render for Client {
             .children(lightbox::render(&view, window, cx))
             .children(debug_overlay::mic(&view, self))
             .children(debug_overlay::video(&view))
+            .children(debug_overlay::browser(&view))
             .children(toasts::stack(&view, cx))
             .children(log_console::panel(&self.console_field, window, cx))
             .children(incoming_call::card(&view, cx))
@@ -15694,7 +15696,7 @@ fn main() {
                     f
                 });
                 let console_field = cx.new(|cx| {
-                    let mut f = composer::Composer::small_field(cx, target.clone(), log_console::PLACEHOLDER);
+                    let mut f = composer::Composer::bare(cx, target.clone(), log_console::PLACEHOLDER);
                     f.keys_pass = true;
                     let post = debug_tx.clone();
                     f.on_enter = Some(std::rc::Rc::new(move |text: &str| {
