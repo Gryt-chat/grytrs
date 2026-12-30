@@ -26,6 +26,7 @@ struct Inner {
 
 struct Open {
     channel: String,
+    opened: i64,
     opener: String,
     here: BTreeSet<String>,
     empty: Option<Instant>,
@@ -204,7 +205,7 @@ pub(crate) fn settle(state: &State) {
     let here: Vec<&String> = inner.open.iter().flat_map(|o| &o.here).collect();
     let kept_out: BTreeSet<&String> = if channel.is_some() { people.difference(&joiners).collect() } else { BTreeSet::new() };
     let away = json!({ "available": host.is_some() }).to_string();
-    let shown = json!({ "available": host.is_some(), "channelId": channel, "hostId": host.as_ref().map(|(_, c)| &c.server_user_id), "live": live, "here": here, "ownerId": owner_id, "users": users, "keptOut": kept_out, "everyone": everyone }).to_string();
+    let shown = json!({ "available": host.is_some(), "channelId": channel, "openedAt": inner.open.as_ref().map(|o| o.opened), "hostId": host.as_ref().map(|(_, c)| &c.server_user_id), "live": live, "here": here, "ownerId": owner_id, "users": users, "keptOut": kept_out, "everyone": everyone }).to_string();
     let mut out = vec![];
     {
         let db = state.db.as_ref().map(|d| d.lock().unwrap());
@@ -279,7 +280,7 @@ pub(crate) fn open(state: &State, conn: &Conn, p: &Value) {
                 }
                 o.here.insert(sid);
             }
-            _ => inner.open = Some(Open { channel, opener: sid.clone(), here: BTreeSet::from([sid]), empty: None, owner, everyone: false, let_in: BTreeSet::new() }),
+            _ => inner.open = Some(Open { channel, opened: crate::time::now_ms(), opener: sid.clone(), here: BTreeSet::from([sid]), empty: None, owner, everyone: false, let_in: BTreeSet::new() }),
         }
     }
     settle(state);
@@ -360,7 +361,7 @@ mod tests {
     const LINGER: Duration = Duration::from_secs(300);
 
     fn opened() -> Inner {
-        Inner { open: Some(Open { channel: "voice".into(), opener: "mia".into(), here: BTreeSet::from(["mia".into(), "leo".into()]), empty: None, owner: None, everyone: false, let_in: BTreeSet::new() }), ..Default::default() }
+        Inner { open: Some(Open { channel: "voice".into(), opened: 1, opener: "mia".into(), here: BTreeSet::from(["mia".into(), "leo".into()]), empty: None, owner: None, everyone: false, let_in: BTreeSet::new() }), ..Default::default() }
     }
 
     fn private() -> Inner {
