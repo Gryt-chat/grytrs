@@ -1,6 +1,5 @@
 const SIDEBAR_WIDTH: i64 = 200;
 const VOICE_SIDEBAR_WIDTH: i64 = 600;
-const VOICE_PRESET_1: i64 = 352;
 const MIN_CHAT_WIDTH: i64 = 200;
 
 const RAIL_WIDTH: i64 = 32;
@@ -53,7 +52,7 @@ pub fn has_room_for_member_list(
 }
 
 pub const AVATAR_COLUMN_WIDTH: i64 = 40;
-const MIN_CHAT_BESIDE_CALL: i64 = 440;
+pub const MIN_CHAT_BESIDE_CALL: i64 = 440;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum MemberListMode {
@@ -122,7 +121,7 @@ pub fn has_room_for_voice_panel(window_width: i64) -> bool {
         + GAP
         + SIDEBAR_WIDTH
         + GAP
-        + VOICE_PRESET_1
+        + crate::voice_grip::PRESET_1
         + 16
         + MIN_CHAT_WIDTH
         + GAP

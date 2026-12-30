@@ -1,3 +1,4 @@
+use gryt_core::lang::tr;
 use gpui::{div, prelude::*, px, AnyElement};
 use crate::ui::Release;
 use crate::theme::{rgb};
@@ -45,7 +46,7 @@ pub fn notice(view: &Shared) -> AnyElement {
                         .cursor_pointer()
                         .text_color(rgb(t::NEUTRAL_12))
                         .on_release(move |_, _, cx| cx.open_url(dp::doc_link(shape)))
-                        .child(dp::READ_MORE),
+                        .child(tr(dp::READ_MORE)),
                 ),
         )
         .into_any_element()

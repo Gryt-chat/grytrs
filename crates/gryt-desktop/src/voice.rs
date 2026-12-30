@@ -1,3 +1,4 @@
+use gryt_core::lang::tr;
 use std::sync::mpsc::{channel, Receiver};
 use std::thread;
 
@@ -90,7 +91,7 @@ impl Engine {
             }
             if let Some(loaded) = line.strip_prefix("denoiser ") {
                 if loaded.trim() != "1" {
-                    crate::noise_model::broken("the voice helper couldn't load it");
+                    crate::noise_model::broken(tr("the voice helper couldn't load it"));
                 }
                 return;
             }

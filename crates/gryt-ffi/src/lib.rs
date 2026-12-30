@@ -1,3 +1,5 @@
+use gryt_core::lang::tr;
+use gryt_core::trf;
 use std::collections::{BTreeMap, HashMap, VecDeque};
 use std::ffi::{c_char, c_int, c_uint, c_void, CStr, CString};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -13,7 +15,7 @@ use gryt_core::session::{Command, Event, Session, State};
 use gryt_session::connection::{self, Attempt, Dropped};
 use gryt_session::{dm_feeds, friends, let_in};
 use gryt_session::state::ServerState;
-use gryt_session::storage::{imported_keys, try_load_pins, nickname, save_pin_changes, seed_or_create, set_nickname, Storage};
+use gryt_session::storage::{imported_keys, try_load_pins, nickname, save_pin_changes, seed_or_create, set_nickname, Storage, BACKUP_UNREACHABLE};
 use serde_json::{json, Value};
 use tokio::sync::mpsc::{unbounded_channel, UnboundedSender};
 use tokio::sync::Notify;
@@ -33,6 +35,8 @@ mod history;
 mod dm;
 mod dm_theme;
 mod editor;
+mod editors;
+mod feedback;
 mod identity;
 mod inbox;
 mod lan;
@@ -40,6 +44,8 @@ mod lookup;
 mod markdown;
 mod notify;
 mod scope;
+mod profile_editors;
+mod server_editors;
 mod pairing;
 mod picture;
 mod poll;
@@ -53,6 +59,10 @@ mod video;
 mod scan;
 mod sealed;
 mod custom_emoji;
+mod moderation_pages;
+mod folders;
+mod settings_form;
+mod webhooks;
 mod sidebar;
 #[cfg(test)]
 mod test_store;
@@ -119,7 +129,9 @@ struct Callbacks {
 // SAFETY: the header asks for callbacks any thread may call; the Mutex keeps them to one at a time.
 unsafe impl Send for Callbacks {}
 
-struct HostStorage(Mutex<Option<Callbacks>>);
+struct HostStorage(Mutex<Option<Callbacks>>, Events);
+
+const SEED_UNREACHABLE: c_int = 1;
 
 impl HostStorage {
     fn with<T>(&self, call: impl FnOnce(&Callbacks) -> Result<T, String>) -> Result<T, String> {
@@ -164,11 +176,14 @@ impl Storage for HostStorage {
         self.with(|c| done("delete", (c.delete)(c.ctx, c_key(key)?.as_ptr())))
     }
     fn seed(&self) -> Result<Option<[u8; SEED_BYTES]>, String> {
-        self.with(|c| {
-            let mut out = GrytValue(None);
-            done("unlock your identity", (c.get_seed)(c.ctx, &mut out))?;
-            out.0.map(|b| b.try_into().map_err(|_| "the saved identity isn't 32 bytes".to_string())).transpose()
-        })
+        let mut out = GrytValue(None);
+        let status = self.with(|c| Ok((c.get_seed)(c.ctx, &mut out)))?;
+        if status == SEED_UNREACHABLE {
+            push(&self.1, json!({ "type": "backup_unreachable" }));
+            return Err(BACKUP_UNREACHABLE.into());
+        }
+        done("unlock your identity", status)?;
+        out.0.map(|b| b.try_into().map_err(|_| "the saved identity isn't 32 bytes".to_string())).transpose()
     }
     fn put_seed(&self, seed: &[u8; SEED_BYTES]) -> Result<(), String> {
         self.with(|c| done("save your identity", (c.put_seed)(c.ctx, seed.as_ptr(), seed.len())))
@@ -351,6 +366,10 @@ impl GrytSession {
         Ok((secret, Some(seed), imported))
     }
 
+    fn side(&self, l: &Link, st: &ServerState) -> Value {
+        sidebar::json(st, notify::hidden_rows(self.storage.as_deref().map(|s| s as &dyn Storage), &l.host, st).as_ref())
+    }
+
     fn handle(&self, command: Value) {
         let text = |key: &str| command.get(key).and_then(Value::as_str).map(str::to_string);
         let reply_to = || text("reply_to");
@@ -385,6 +404,11 @@ impl GrytSession {
             (Some("file_link"), Some(l)) => text("url").map(|url| json!({ "type": "file_link", "url": url, "fresh": sealed::relink(&l.files, &url) })),
             (Some("member_card"), Some(l)) => Some(card::answer(&l.state, &l.files, &l.emojis, &self.events, &command)),
             (Some("channel_poster"), Some(l)) => channels::poster(&l.state.lock().expect("state"), &text("server").unwrap_or_default(), &|id, thumb| sealed::link(&l.files, id, thumb), &command),
+            (Some("settings_page" | "edit"), Some(l)) if [("settings_page", "value"), ("edit", "page")].iter().any(|(t, k)| command["type"] == *t && text(k).is_some_and(|v| profile_editors::holds(&v))) => profile_editors::run(l, &self.events, &command),
+            (Some("settings_page" | "edit"), Some(l)) if ["value", "page"].iter().any(|k| text(k).is_some_and(|v| server_editors::holds(&v))) => server_editors::run(l, &self.events, &command),
+            (Some("settings_page" | "edit"), Some(l)) if ["value", "page"].iter().any(|k| text(k).is_some_and(|v| editors::holds(&v))) => editors::run(l, &self.events, &command),
+            (Some("settings_page"), Some(l)) if text("value").is_some_and(|v| v.starts_with("channel:")) => channels::settings(&l.state.lock().expect("state"), &text("value").unwrap_or_default()),
+            (Some("channel_set"), Some(l)) => Some(channels::set(&l.state.lock().expect("state"), &l.commands, &command).unwrap_or_else(|message| json!({ "type": "refused", "message": message, "fatal": false }))),
             (Some(kind), Some(l)) if channels::COMMANDS.contains(&kind) => {
                 let made = channels::edit(&l.state.lock().expect("state"), &l.commands, &discord::new_id, &command);
                 made.err().map(|message| json!({ "type": "refused", "message": message, "fatal": false }))
@@ -394,9 +418,15 @@ impl GrytSession {
             (Some("discord_plan"), _) => discord::plan(&self.events, &command),
             (Some("discord_stop"), _) => discord::stop(),
             (Some("discord_start"), Some(Link { mls: Some(mls), upload, state, .. })) => discord::start(mls, upload, state.lock().expect("state").me.clone(), &self.events, &command),
-            (Some("discord_start"), _) => Some(json!({ "type": "discord_done", "conversation_id": command.get("conversation_id"), "error": "Wait until you're connected." })),
+            (Some("discord_start"), _) => Some(json!({ "type": "discord_done", "conversation_id": command.get("conversation_id"), "error": tr("Wait until you're connected.") })),
             (Some("planet"), _) => Some(art::planet(&command)),
+            (Some("report_form"), _) => Some(feedback::form(self.storage.as_deref().map(|s| s as &dyn Storage), &command)),
+            (Some("report_send"), _) => {
+                feedback::send(self.storage.as_deref().map(|s| s as &dyn Storage), &self.events, &command);
+                None
+            }
             (Some("mic_test"), _) => voice::mic_test(&self.mic_test, &self.events, &command),
+            (Some("user_volumes"), l) => voice::volume(l.as_ref().map(|l| &l.call), self.storage.as_deref().map(|s| s as &dyn Storage), &command),
             (Some("notify_prefs"), _) => Some(notify::view(self.storage.as_deref().map(|s| s as &dyn Storage))),
             (Some("notify_set"), _) => Some(notify::set(self.storage.as_deref().map(|s| s as &dyn Storage), &command)),
             (Some("editor_format"), _) => Some(editor::format(&command)),
@@ -407,7 +437,10 @@ impl GrytSession {
             (Some("guide_owl"), _) => Some(tour::owl(&command)),
             (Some("tour_place"), _) => Some(tour::placed(&command)),
             (Some("dm_themes"), _) => Some(dm_theme::open(&self.events)),
-            (Some("theme_store"), _) => dm_theme::store(&command),
+            (Some("theme_store"), _) => {
+                *LANG_EVENTS.lock().expect("language events") = Some(self.events.clone());
+                dm_theme::store(&command)
+            }
             (Some("dm_art"), _) => dm_theme::art(&self.events, &command),
             (Some("theme_make"), _) => Some(dm_theme::make(&command)),
             (Some("theme_turn"), _) => dm_theme::turn(&self.events, &command),
@@ -442,10 +475,11 @@ impl GrytSession {
             }),
             (Some("qr"), _) => Some(art::qr(&command)),
             (Some("scan"), _) => Some(scan::judge(&command)),
-            (Some("seed_words" | "seed_restore"), _) => Some(match self.storage.as_deref() {
+            (Some("seed_words" | "seed_restore" | "seed_new"), _) => Some(match self.storage.as_deref() {
                 None => json!({ "type": "error", "message": "that needs a session with storage" }),
-                Some(_) if command["type"] == "seed_restore" && link.is_some() => json!({ "type": "seed_restored", "ok": false, "message": "Disconnect before restoring an identity." }),
+                Some(_) if command["type"] != "seed_words" && link.is_some() => json!({ "type": "seed_restored", "ok": false, "message": tr("Disconnect before restoring an identity.") }),
                 Some(store) if command["type"] == "seed_words" => identity::words(store),
+                Some(store) if command["type"] == "seed_new" => identity::start_new(store, &command),
                 Some(store) => identity::restore(store, &command),
             }),
             (Some("old_app"), _) => Some(match self.storage.as_deref() {
@@ -464,8 +498,8 @@ impl GrytSession {
                 Some(store) => dm::push_open(store, &command),
                 None => json!({ "type": "error", "message": "push_open needs a session with storage" }),
             }),
-            (Some("join" | "channel_close" | "reconnect" | "send" | "dms" | "dm_open" | "friends" | "friend" | "friend_confirm" | "block" | "unblock" | "message_request" | "reachable" | "group_create" | "group_update" | "group_add" | "group_leave" | "dm_send" | "group_send" | "dm_mode" | "dm_history" | "dm_devices" | "dm_device_remove" | "dm_diagnose" | "dm_preview_sign" | "dm_ask" | "approve_deny" | "push_register" | "push_unregister" | "contact_prefs" | "edit" | "delete" | "report_message" | "pin" | "pins" | "history_older" | "history_newer" | "history_around" | "history_present" | "poll_vote" | "poll" | "react" | "quick_reactions" | "emoji_picker" | "emoji_search" | "mention_candidates" | "unread" | "owner_tour_seen" | "mark_read" | "notify_menu" | "typing" | "search" | "voice_join" | "voice_leave" | "voice_mute" | "voice_gains" | "call_ring" | "call_decline" | "call_cancel" | "dm_theme_set" | "theme_wear" | "set_picture" | "open_file" | "file_link" | "member_card" | "channel_poster" | "channel_save" | "channel_delete" | "thread_start" | "thread_fetch" | "thread_close" | "thread_status" | "thread_tags" | "forum_filter" | "forum_create" | "scope_open" | "scope_choose" | "scope_role" | "scope_cell" | "scope_save" | "scope_follow"), None) => Some(json!({ "type": "error", "message": "not connected" })),
-            (Some(kind), None) if admin::COMMANDS.contains(&kind) || readme::COMMANDS.contains(&kind) => Some(json!({ "type": "error", "message": "not connected" })),
+            (Some("join" | "channel_close" | "reconnect" | "send" | "dms" | "dm_open" | "friends" | "friend" | "friend_confirm" | "block" | "unblock" | "message_request" | "reachable" | "group_create" | "group_update" | "group_add" | "group_leave" | "dm_send" | "group_send" | "dm_mode" | "dm_history" | "dm_devices" | "dm_device_remove" | "dm_diagnose" | "dm_preview_sign" | "dm_ask" | "approve_deny" | "push_register" | "push_unregister" | "contact_prefs" | "edit" | "delete" | "report_message" | "pin" | "pins" | "history_older" | "history_newer" | "history_around" | "history_present" | "poll_vote" | "poll" | "react" | "quick_reactions" | "emoji_picker" | "emoji_search" | "mention_candidates" | "unread" | "owner_tour_seen" | "mark_read" | "hide_muted" | "notify_menu" | "typing" | "search" | "voice_join" | "voice_leave" | "voice_mute" | "call_ring" | "call_decline" | "call_cancel" | "dm_theme_set" | "theme_wear" | "set_picture" | "open_file" | "file_link" | "member_card" | "channel_poster" | "channel_save" | "channel_delete" | "channel_set" | "thread_start" | "thread_fetch" | "thread_close" | "thread_status" | "thread_tags" | "forum_filter" | "forum_create" | "scope_open" | "scope_choose" | "scope_role" | "scope_cell" | "scope_save" | "scope_follow" | "dm_codes"), None) => Some(json!({ "type": "error", "message": "not connected" })),
+            (Some(kind), None) if admin::COMMANDS.contains(&kind) || webhooks::COMMANDS.contains(&kind) || readme::COMMANDS.contains(&kind) => Some(json!({ "type": "error", "message": "not connected" })),
             (Some("cloud_usage"), Some(l)) => {
                 if l.state.lock().expect("state").is_owner && gryt_core::cloud::is_cloud_host(&l.host) {
                     account::cloud_usage(l.host.clone(), self.storage.clone(), self.events.clone());
@@ -474,8 +508,8 @@ impl GrytSession {
                     Some(json!({"type":"cloud_usage","host":l.host,"available":false}))
                 }
             }
-            (Some("emoji_admin" | "emoji_stage" | "emoji_rename"), Some(l)) => custom_emoji::admin(l, &self.events, &command),
-            (Some("definitions" | "save_definition" | "save_template"), Some(l)) => definitions::handle(&l.commands, &l.state, &command),
+            (Some("definitions" | "save_template"), Some(l)) => definitions::handle(&l.commands, &l.state, &command),
+            (Some(kind), Some(l)) if webhooks::COMMANDS.contains(&kind) || kind == "settings_page" && command["value"] == "webhooks" => webhooks::run(&l.upload, &l.state, &l.files, &self.events, &command),
             (Some(kind), Some(l)) if admin::COMMANDS.contains(&kind) => admin::handle(&l.commands, &l.state, &command),
             (Some("join"), Some(l)) => match text("conversation_id") {
                 Some(id) => {
@@ -497,7 +531,7 @@ impl GrytSession {
                     } else {
                         let _ = l.commands.send(Command::FetchHistory { conversation_id: id, limit: history::PAGE });
                     }
-                    Some(sidebar::json(&st))
+                    Some(self.side(l, &st))
                 }
                 None => Some(json!({ "type": "error", "message": "join needs a conversation_id" })),
             },
@@ -511,17 +545,16 @@ impl GrytSession {
             (Some("link_preview"), Some(l)) => previews::fetch(l, self.storage.clone(), &self.events, &command),
             (Some("link_preview"), None) => None,
             (Some("set_picture"), Some(l)) => picture::set(&l.upload, &l.commands, &self.events, &command),
-            (Some("voice_join"), Some(l)) => voice::join(&l.call, &self.events, &l.state, &l.commands, &command),
+            (Some("voice_join"), Some(l)) => voice::join(&l.call, self.storage.as_deref().map(|s| s as &dyn Storage), &self.events, &l.state, &l.commands, &command),
             (Some("voice_leave"), Some(l)) => {
                 voice::sound(&self.events, "disconnect");
                 voice::leave(&l.call, &l.state, &l.commands)
             }
             (Some("voice_mute"), Some(l)) => voice::mute(&l.call, &l.commands, &command),
-            (Some("voice_gains"), Some(l)) => voice::gains(&l.call, &command),
             (Some("video_watch"), _) => video::watch(&self.video, &command),
             (Some("screen"), Some(l)) => {
                 let shares = if command.get("on").and_then(Value::as_bool) == Some(true) {
-                    vec![("gryt-video:1".to_owned(), "Screen".to_owned())]
+                    vec![("gryt-video:1".to_owned(), tr("Screen").to_owned())]
                 } else {
                     Vec::new()
                 };
@@ -533,7 +566,7 @@ impl GrytSession {
                 None
             }
             (Some(kind @ ("call_ring" | "call_decline" | "call_cancel")), Some(l)) => match text("conversation_id") {
-                Some(_) if l.state.lock().expect("state").me.is_empty() => Some(json!({ "type": "call_error", "error": "not_joined", "message": "Not connected to the server yet" })),
+                Some(_) if l.state.lock().expect("state").me.is_empty() => Some(json!({ "type": "call_error", "error": "not_joined", "message": tr("Not connected to the server yet") })),
                 Some(id) => {
                     let _ = l.commands.send(match kind {
                         "call_ring" => Command::RingCall(id),
@@ -589,6 +622,7 @@ impl GrytSession {
                 }
                 dm::send(mls, &command)
             }
+            (Some("group_send"), Some(Link { mls: Some(mls), upload, .. })) if command["files"].as_array().is_some_and(|f| !f.is_empty()) => attach::group_send(upload, mls, &self.events, &command),
             (Some("group_send"), Some(Link { mls: Some(mls), .. })) => dm::group_send(mls, &command),
             (Some("dm_mode"), Some(Link { mls: Some(mls), .. })) => dm::mode(mls, &command),
             (Some("dm_find"), Some(Link { mls: Some(mls), .. })) => dm::find(mls, &command),
@@ -596,6 +630,7 @@ impl GrytSession {
             (Some("dm_history"), Some(Link { mls: Some(mls), .. })) => dm::history(mls, &command),
             (Some("dm_devices" | "dm_device_remove" | "dm_diagnose" | "dm_preview_sign"), Some(Link { mls: Some(mls), .. })) => dm::own(mls, &command),
             (Some("dm_ask"), Some(Link { mls: Some(mls), .. })) => dm::ask(mls, &command),
+            (Some("dm_codes"), Some(Link { mls: Some(mls), .. })) => dm::codes(mls, &command),
             (Some("approve_deny"), Some(l)) => {
                 if let Some(ask_id) = text("ask_id") {
                     let _ = l.commands.send(Command::ApproveDeny(ask_id));
@@ -607,7 +642,7 @@ impl GrytSession {
                 if push.off { dm::push_unregister(mls, host, &command) } else { dm::push_register(mls, host, &command, push) }
             }
             (Some("push_unregister"), Some(Link { mls: Some(mls), host, .. })) => dm::push_unregister(mls, host, &command),
-            (Some("dm_send" | "group_send" | "dm_mode" | "dm_history" | "dm_devices" | "dm_device_remove" | "dm_diagnose" | "dm_preview_sign" | "dm_ask" | "push_register" | "push_unregister"), Some(_)) => Some(json!({ "type": "error", "message": "that needs a session with storage" })),
+            (Some("dm_send" | "group_send" | "dm_mode" | "dm_history" | "dm_devices" | "dm_device_remove" | "dm_diagnose" | "dm_preview_sign" | "dm_ask" | "dm_codes" | "push_register" | "push_unregister"), Some(_)) => Some(json!({ "type": "error", "message": "that needs a session with storage" })),
             (Some("edit"), Some(l)) => match (text("conversation_id"), text("message_id"), text("text")) {
                 (Some(conversation_id), Some(message_id), Some(text)) => {
                     let text = restored(&l.state, command["original"].as_str(), text);
@@ -670,6 +705,7 @@ impl GrytSession {
                 _ => Some(json!({ "type": "error", "message": "pin needs a conversation_id and message_id" })),
             },
             (Some("forum_filter" | "forum_create"), Some(l)) => forum::handle(&l.commands, &l.state, &command),
+            (Some("readme_file"), Some(l)) => readme::add_file(&l.state, &l.commands, &l.upload, &self.events, &command),
             (Some(kind), Some(l)) if readme::COMMANDS.contains(&kind) => readme::handle(&mut l.state.lock().expect("state"), &l.commands, &l.upload, &self.events, &command),
             (Some(kind), Some(l)) if scope::COMMANDS.contains(&kind) => scope::handle(&l.commands, &l.state, &command),
             (Some("thread_start"), Some(l)) => match (text("conversation_id"), text("root_message_id")) {
@@ -732,6 +768,10 @@ impl GrytSession {
                 }
                 Some(unread_json(&st))
             }
+            (Some("hide_muted"), Some(l)) => {
+                notify::set_hide_muted(self.storage.as_deref().map(|s| s as &dyn Storage), &l.host, command["on"] == true);
+                Some(self.side(l, &l.state.lock().expect("state")))
+            }
             (Some("notify_menu"), Some(l)) => match text("conversation_id") {
                 Some(id) => Some(notify::menu(self.storage.as_deref().map(|s| s as &dyn Storage), &l.host, &l.state.lock().expect("state"), &id)),
                 None => Some(json!({ "type": "error", "message": "notify_menu needs a conversation_id" })),
@@ -746,6 +786,7 @@ impl GrytSession {
                 let _ = l.commands.send(Command::ListMentions);
                 let mut st = l.state.lock().expect("state");
                 st.muted = notify::muted(self.storage.as_deref().map(|s| s as &dyn Storage), &l.host, &st);
+                push(&self.events, self.side(l, &st));
                 Some(unread_json(&st))
             }
             (Some("typing"), Some(l)) => match text("conversation_id") {
@@ -956,7 +997,7 @@ fn start(mut phone: Phone, secure: Option<bool>, storage: Option<Arc<HostStorage
             let book = channels.then(|| state.open.as_deref().and_then(|id| state.book(id)).cloned());
             let pages = readme::changes(&event);
             let unsaved = match &event {
-                Event::Ready => Some(Some("The connection dropped. Save again.")),
+                Event::Ready => Some(Some(tr("The connection dropped. Save again."))),
                 Event::Refused(..) => Some(None),
                 _ => None,
             };
@@ -976,7 +1017,7 @@ fn start(mut phone: Phone, secure: Option<bool>, storage: Option<Arc<HostStorage
             }
             let unsaved = unsaved.and_then(|why| readme::save_failed(&mut state, why));
             let pages = pages.then(|| readme::view(&state, &|id, thumb| s.file_access().url(&host, secure, id, thumb, now_ms()))).flatten();
-            let side = redraw.then(|| sidebar::json(&state));
+            let side = redraw.then(|| sidebar::json(&state, notify::hidden_rows(kept, &host, &state).as_ref()));
             // The channel list can land before the info that says what we hold, so its may lists are redone here.
             let held = (rights && !state.channels.is_empty()).then(|| channels::json(&state));
             let rights = rights.then(|| admin::rights(&state));
@@ -1026,6 +1067,7 @@ fn apply(st: &mut ServerState, host: &str, secure: bool, s: &Session, event: Eve
             st.me = s.server_user_id().unwrap_or_default();
             let info = s.info()?;
             st.apply_info(info);
+            send(Some(Command::GetServerSettings));
             Some(json!({ "type": "ready", "server": info.name, "me": s.server_user_id(), "secure": secure }))
         }
         Event::Channels(cs) => {
@@ -1075,15 +1117,15 @@ fn apply(st: &mut ServerState, host: &str, secure: bool, s: &Session, event: Eve
             Some(json!({ "type": "message_deleted", "conversation_id": d.conversation_id, "message_id": d.message_id }))
         }
         Event::MlsReports(taken) => Some(json!({ "type": "mls_reports", "taken": taken })),
-        Event::MessageReported { new, .. } => Some(json!({ "type": "message_reported", "message": if new { "Report sent. Whoever runs this server can see it." } else { "You have already reported this" } })),
+        Event::MessageReported { new, .. } => Some(json!({ "type": "message_reported", "message": if new { tr("Report sent. Whoever runs this server can see it.") } else { tr("You have already reported this") } })),
         Event::EmojiQueue(q) => {
             st.apply_emoji_queue(q);
-            Some(json!({ "type": "emoji_jobs", "jobs": st.emoji_jobs.iter().map(|j| json!({ "id": j.job_id, "name": j.name, "status": j.status })).collect::<Vec<_>>() }))
+            None
         }
         Event::SearchResults(r) => {
             st.apply_search_results(r);
             let tab = |t: &gryt_session::state::SearchTab| {
-                let hits: Vec<Value> = t.items.iter().map(|h| json!({ "conversation_id": h.conversation_id, "message_id": h.message_id, "snippet": h.snippet, "sender_id": h.sender_server_id, "name": h.sender_display_name, "created_at": h.created_at })).collect();
+                let hits: Vec<Value> = t.items.iter().map(|h| json!({ "conversation_id": h.conversation_id, "message_id": h.message_id, "snippet": h.snippet, "sender_id": h.sender_server_id, "name": h.sender_display_name, "created_at": h.created_at, "thread_id": h.thread_id })).collect();
                 json!({ "hits": hits, "total": t.total, "loading": t.loading, "error": t.error, "has_more": t.has_more })
             };
             let [messages, files] = &st.search_answers.tabs;
@@ -1238,10 +1280,11 @@ fn apply(st: &mut ServerState, host: &str, secure: bool, s: &Session, event: Eve
         }
         Event::ServerSettings(settings) => {
             let saved = st.apply_server_settings(&settings);
-            Some(admin::settings(st, host, saved))
+            Some(admin::settings(st, host, secure, saved))
         }
         Event::InfoUpdated => {
             st.apply_info(s.info()?);
+            send(Some(Command::GetServerSettings));
             None
         }
         Event::Clients(clients) => {
@@ -1255,7 +1298,7 @@ fn apply(st: &mut ServerState, host: &str, secure: bool, s: &Session, event: Eve
         Event::ModerationDone(text) => Some(json!({ "type": "moderation_done", "message": text })),
         Event::Unbanned => {
             send(Some(Command::ListBans));
-            Some(json!({ "type": "moderation_done", "message": "Unbanned." }))
+            Some(json!({ "type": "moderation_done", "message": tr("Unbanned.") }))
         }
         Event::RoleSaved => {
             send(st.apply_role_saved());
@@ -1269,7 +1312,7 @@ fn apply(st: &mut ServerState, host: &str, secure: bool, s: &Session, event: Eve
                 return Some(scope::view(st));
             }
             let roles = definitions::roles(st);
-            Some(json!({ "type": "roles", "roles": roles, "permissions": st.role_catalogue }))
+            Some(json!({ "type": "roles", "roles": roles, "permissions": st.role_catalogue, "page": server_editors::roles(st)["page"] }))
         }
         Event::PermissionTemplates { permissions, templates } => {
             st.apply_permission_templates(permissions, templates);
@@ -1296,15 +1339,15 @@ fn apply(st: &mut ServerState, host: &str, secure: bool, s: &Session, event: Eve
         }
         Event::Reports { reports, user_reports } => {
             st.apply_reports(reports, user_reports);
-            Some(reports_json(st, None))
+            Some(moderation_pages::reports(st, &url, None))
         }
         Event::ReportResolved { message_id, action, deleted_count } => {
             let toast = st.apply_report_resolved(&message_id, action, deleted_count);
-            Some(reports_json(st, toast))
+            Some(moderation_pages::reports(st, &url, toast))
         }
         Event::UserReportResolved { reported, action } => {
             st.apply_user_report_resolved(&reported);
-            Some(reports_json(st, action.map(|a| a.toast().to_string())))
+            Some(moderation_pages::reports(st, &url, action.map(|a| a.toast().to_string())))
         }
         Event::Bans(bans) => {
             st.apply_bans(bans);
@@ -1312,20 +1355,23 @@ fn apply(st: &mut ServerState, host: &str, secure: bool, s: &Session, event: Eve
         }
         Event::Audit(items) => {
             st.apply_audit(items);
-            Some(json!({ "type": "audit", "entries": st.audit.iter().map(|e| json!({ "id": e.event_id, "action": e.action, "actor": e.actor_server_user_id })).collect::<Vec<_>>() }))
+            Some(moderation_pages::audit(st))
+        }
+        Event::JoinRequestDecided { gryt_user_id, decision } => {
+            st.join_requests.retain(|r| r.gryt_user_id != gryt_user_id);
+            Some(moderation_pages::waiting(st, Some(decision.toast().into())))
         }
         Event::JoinRequests(requests) => {
             st.apply_join_requests(requests);
-            Some(json!({ "type": "join_requests", "requests": st.join_requests.iter().map(|r| json!({ "id": r.gryt_user_id, "nickname": r.nickname, "note": r.note })).collect::<Vec<_>>() }))
+            Some(moderation_pages::waiting(st, None))
         }
         Event::Bots { bots, policy } => {
             st.apply_bots(bots, policy);
-            let bots: Vec<Value> = st.bots.iter().flatten().map(|b| json!({ "id": b.registration_id, "nickname": b.nickname, "status": b.status })).collect();
-            Some(json!({ "type": "bots", "bots": bots }))
+            Some(moderation_pages::bots(st, None))
         }
         Event::BotRegistered { nickname, claim_token } => {
-            st.apply_bot_registered(nickname.clone(), claim_token.clone());
-            Some(json!({ "type": "bot_registered", "nickname": nickname, "claim_token": claim_token }))
+            st.apply_bot_registered(nickname, claim_token);
+            Some(moderation_pages::bots(st, None))
         }
         Event::OwnClient(me) => {
             st.apply_own_client(&me, host);
@@ -1399,12 +1445,6 @@ fn unread_json(st: &ServerState) -> Value {
     json!({ "type": "unread", "unread": keep(&st.unread), "mentions": keep(&st.mentions), "threads": threads, "thread_unread": thread_unread, "thread_mentions": thread_mentions })
 }
 
-fn reports_json(st: &ServerState, toast: Option<String>) -> Value {
-    let messages: Vec<Value> = st.reports.iter().map(|r| json!({ "message_id": r.message_id, "unverified": r.unverified })).collect();
-    let users: Vec<Value> = st.user_reports.iter().map(|r| json!({ "id": r.reported_server_user_id })).collect();
-    json!({ "type": "reports", "messages": messages, "users": users, "toast": toast })
-}
-
 fn mute_json(st: &ServerState, message: Option<String>) -> Value {
     json!({ "type": "server_mute", "muted": st.server_muted, "deafened": st.server_deafened, "message": message })
 }
@@ -1417,8 +1457,8 @@ fn trouble(kind: &str, message: String, st: &ServerState) -> Value {
 fn typing_json(st: &ServerState) -> Value {
     let label = |typers: &[(String, String)]| match typers {
         [] => None,
-        [(_, a)] => Some(format!("{a} is typing…")),
-        [(_, a), (_, b)] => Some(format!("{a} and {b} are typing…")),
+        [(_, a)] => Some(trf!("{a} is typing…", a)),
+        [(_, a), (_, b)] => Some(trf!("{a} and {b} are typing…", a, b)),
         [(_, a), (_, b), rest @ ..] => Some(format!("{a}, {b} and {} more are typing…", rest.len())),
     };
     json!({ "type": "typing", "conversation_id": st.open, "label": label(&st.typing), "thread_id": st.thread_shown(), "thread_label": label(&st.thread_typing) })
@@ -1482,16 +1522,17 @@ fn parse(s: *const c_char) -> Option<Value> {
 
 #[unsafe(no_mangle)]
 pub extern "C" fn gryt_session_new(config_json: *const c_char, storage: *const GrytStorage) -> *mut GrytSession {
+    let events = Events::default();
     // SAFETY: NULL, or a GrytStorage the caller owns for the length of this call.
     let storage = match unsafe { storage.as_ref() }.copied() {
         None => None,
         Some(GrytStorage { ctx, get: Some(get), put: Some(put), delete_key: Some(delete), get_seed: Some(get_seed), put_seed: Some(put_seed) }) => {
-            Some(Arc::new(HostStorage(Mutex::new(Some(Callbacks { ctx, get, put, delete, get_seed, put_seed })))))
+            Some(Arc::new(HostStorage(Mutex::new(Some(Callbacks { ctx, get, put, delete, get_seed, put_seed })), events.clone())))
         }
         Some(_) => return std::ptr::null_mut(),
     };
     match parse(config_json) {
-        Some(Value::Object(_)) => Box::into_raw(Box::new(GrytSession { events: Events::default(), link: Mutex::default(), storage, scan: Mutex::default(), pairing: Mutex::default(), mic_test: Mutex::default(), video: video::Video::default() })),
+        Some(Value::Object(_)) => Box::into_raw(Box::new(GrytSession { events, link: Mutex::default(), storage, scan: Mutex::default(), pairing: Mutex::default(), mic_test: Mutex::default(), video: video::Video::default() })),
         _ => std::ptr::null_mut(),
     }
 }
@@ -1551,14 +1592,29 @@ pub extern "C" fn gryt_session_send_video(session: *mut GrytSession, track: u8, 
     video::send(&session.video, track, keyframe != 0, unsafe { std::slice::from_raw_parts(data, len) })
 }
 
+// Whoever hears that a language arrived, asks gryt_lang again.
+static LANG_EVENTS: Mutex<Option<Events>> = Mutex::new(None);
+
 #[unsafe(no_mangle)]
 pub extern "C" fn gryt_lang(request_json: *const c_char) -> *mut c_char {
     let Some(ask) = parse(request_json) else { return std::ptr::null_mut() };
     let system: Vec<String> = ask["system"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_string).collect();
     let unfinished = ask["unfinished"].as_bool().unwrap_or(false);
-    let code = lang::set(ask["choice"].as_str().unwrap_or(lang::SYSTEM), &system, unfinished);
+    if let Some(dir) = ask["dir"].as_str() {
+        gryt_core::packs::open_first(std::path::Path::new(dir));
+    }
+    let code = lang::download::follow(ask["choice"].as_str().unwrap_or(lang::SYSTEM), &system, unfinished, || {
+        if let Some(events) = LANG_EVENTS.lock().expect("language events").as_ref() {
+            push(events, json!({ "type": "language" }));
+        }
+    });
+    let getting = match lang::download::getting() {
+        lang::download::Getting::Nothing => None,
+        lang::download::Getting::Now => Some("now"),
+        lang::download::Getting::Failed => Some("failed"),
+    };
     let languages: Vec<Value> = lang::available(unfinished).iter().map(|(code, name)| json!({ "code": code, "name": name })).collect();
-    let answer = json!({ "code": code, "languages": languages, "lines": lang::lines() });
+    let answer = json!({ "code": code, "languages": languages, "getting": getting, "lines": lang::lines() });
     CString::new(answer.to_string()).map_or(std::ptr::null_mut(), CString::into_raw)
 }
 
@@ -1771,6 +1827,23 @@ mod tests {
         let mut missing = storage;
         missing.put_seed = None;
         assert!(gryt_session_new(c"{}".as_ptr(), &missing).is_null());
+        gryt_session_free(s);
+    }
+
+    extern "C" fn unreachable_seed(_: *mut c_void, _: *mut GrytValue) -> c_int {
+        SEED_UNREACHABLE
+    }
+    extern "C" fn no_new_seed(_: *mut c_void, _: *const u8, _: usize) -> c_int {
+        panic!("a new seed over a backup that couldn't be read")
+    }
+
+    #[test]
+    fn a_connect_with_an_unreachable_backup_says_so_and_makes_no_seed() {
+        let storage = GrytStorage { ctx: std::ptr::null_mut(), get: Some(nothing), put: Some(put), delete_key: Some(delete), get_seed: Some(unreachable_seed), put_seed: Some(no_new_seed) };
+        let s = gryt_session_new(c"{}".as_ptr(), &storage);
+        assert_eq!(gryt_session_send_json(s, c"{\"type\":\"connect\",\"host\":\"127.0.0.1:1\"}".as_ptr()), 0);
+        assert_eq!(poll(s), Some(json!({ "type": "backup_unreachable" })));
+        assert_eq!(poll(s).unwrap()["message"], BACKUP_UNREACHABLE);
         gryt_session_free(s);
     }
 

@@ -130,23 +130,46 @@ pub fn window_onto(colors: Vec<String>, corners: gpui::Corners<gpui::Pixels>) ->
     .into_any_element()
 }
 
-// The open DM's picture, filling the whole conversation card like it fills a phone's screen.
-pub fn behind_card(flush: bool) -> Option<AnyElement> {
-    let path = crate::appearance::dm_look()?.art?;
+// Half the message box and the card's padding under it: solid, so the picture ends where messages do.
+const DOCK_GROUND: f32 = crate::composer::PLUS_SIZE / 2.0 + 12.0;
+
+// A painted theme's surface is the colour at the bottom of its picture, and its background the one at the top.
+fn ground() -> u32 {
+    if over_art() { t::SURFACE } else { t::NEUTRAL_3 }
+}
+
+// Solid from the middle of the message box down. While replying or editing it covers the line above too.
+pub fn dock_ground(flush: bool, tall: bool) -> AnyElement {
     let radius = px(if flush { 0.0 } else { t::radius_lg() });
-    let cover = |i: gpui::Img| i.absolute().inset_0().size_full().rounded(radius).object_fit(gpui::ObjectFit::Cover);
+    let ground = div().absolute().left(px(-12.0)).right(px(-12.0)).bottom(px(-12.0)).rounded_b(radius).bg(t::rgb(ground()));
+    if tall { ground.top_0() } else { ground.h(px(DOCK_GROUND)) }.into_any_element()
+}
+
+// It fits between the header and the middle of the message box, and melts into both.
+pub fn behind_card(flush: bool, header: f32) -> Option<AnyElement> {
+    let path = crate::appearance::dm_look()?.art?;
+    let (above, surface) = (gpui::Hsla::from(t::rgb(t::BG)), gpui::Hsla::from(t::rgb(ground())));
+    let melt = |angle: f32, from: gpui::Hsla| gpui::linear_gradient(angle, gpui::linear_color_stop(from, 0.0), gpui::linear_color_stop(from.opacity(0.0), 1.0));
+    let radius = px(if flush { 0.0 } else { t::radius_lg() });
+    let cover = |i: gpui::Img| i.absolute().inset_0().size_full().object_fit(gpui::ObjectFit::Cover);
     // Bubbles carry their own fill. Cozy and Compact write straight on the picture, so there it stays faint.
     let bubbles = t::cupertino() || crate::message_style::style() == gryt_core::message_style::Style::Bubbles;
     let veil = if bubbles { crate::appearance::dm_veil() } else { 0.85 };
     // Until the whole picture has faded in, its preview fills the card.
     let small = Some(gryt_core::dm_theme_art::thumb(&path)).filter(|_| path.starts_with(crate::theme_art::PREFIX) && crate::images::revealed(&path) < 1.0);
     Some(
-        div()
+        div().absolute().inset_0().rounded(radius).bg(surface).child(div().absolute().top_0().left_0().right_0().h(px(header)).rounded_t(radius).bg(above)).child(div()
             .absolute()
-            .inset_0()
+            .left_0()
+            .right_0()
+            .top(px(header))
+            .bottom(px(DOCK_GROUND))
+            .overflow_hidden()
             .children(small.into_iter().flat_map(|s| crate::images::revealing(Some(&s), crate::images::cache().get(&s), &[], None, cover)))
             .children(crate::images::revealing(Some(&path), crate::images::cache().get(&path), &[], None, cover))
-            .when(veil > 0.0, |d| d.child(div().absolute().inset_0().rounded(radius).bg(gpui::Hsla::from(t::rgb(t::NEUTRAL_3)).opacity(veil))))
+            .when(veil > 0.0, |d| d.child(div().absolute().inset_0().bg(surface.opacity(veil))))
+            .child(div().absolute().top_0().left_0().right_0().h(px(56.0)).bg(melt(180.0, above)))
+            .child(div().absolute().bottom_0().left_0().right_0().h(px(96.0)).bg(melt(0.0, surface))))
             .into_any_element(),
     )
 }
@@ -156,7 +179,9 @@ pub fn header_bar(flush: bool) -> AnyElement {
     // Glass rounds all four corners alike, so the lower two are drawn below the clip.
     let radius = if flush { 0.0 } else { t::radius_lg() };
     let bar = div().absolute().top_0().left_0().right_0().bottom(px(-radius)).rounded(px(radius));
-    div().absolute().inset_0().overflow_hidden().child(crate::ui::frosted(bar, t::NEUTRAL_3, 0.8)).into_any_element()
+    // The glass's own tint also lightens what's behind it, and then the header isn't the colour the picture melts into.
+    let tint = div().absolute().inset_0().rounded_t(px(radius)).bg(gpui::Hsla::from(t::rgb(t::BG)).opacity(0.95));
+    div().absolute().inset_0().overflow_hidden().child(crate::ui::frosted(bar, t::BG, 0.0)).child(tint).into_any_element()
 }
 
 // The open DM's picture or pattern behind its messages, if it has one.

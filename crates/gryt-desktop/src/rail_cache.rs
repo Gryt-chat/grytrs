@@ -17,7 +17,6 @@ pub struct Inputs<'a> {
     pub dms_waiting: usize,
     pub discovery: (bool, usize),
     pub zoom: f32,
-    pub drawer: bool,
     pub dragging: bool,
 }
 
@@ -26,7 +25,7 @@ pub fn key(i: &Inputs) -> u64 {
     for item in i.items {
         (&item.host, &item.name, item.unread, item.mentions, item.failed, item.awaiting, item.link as u8, item.starting, item.call, item.others_in_voice, item.icon.as_ref().map(|i| std::sync::Arc::as_ptr(i) as usize), item.video.is_some()).hash(&mut h);
     }
-    (i.items.len(), i.active, i.dms_open, i.dms_waiting, i.discovery, i.zoom.to_bits(), i.drawer, i.dragging, crate::theme::generation(), crate::theme::is_light(), crate::dms_later::is_open()).hash(&mut h);
+    (i.items.len(), i.active, i.dms_open, i.dms_waiting, i.discovery, i.zoom.to_bits(), i.dragging, crate::theme::generation(), crate::theme::is_light(), crate::dms_later::is_open()).hash(&mut h);
     h.finish()
 }
 
@@ -62,7 +61,7 @@ mod tests {
     }
 
     fn inputs(items: &[RailItem]) -> Inputs<'_> {
-        Inputs { items, active: 0, dms_open: false, dms_waiting: 0, discovery: (false, 0), zoom: 1.0, drawer: false, dragging: false }
+        Inputs { items, active: 0, dms_open: false, dms_waiting: 0, discovery: (false, 0), zoom: 1.0, dragging: false }
     }
 
     #[test]
@@ -78,7 +77,6 @@ mod tests {
         assert_ne!(key(&inputs(&a)), key(&inputs(&swapped)));
         assert_ne!(key(&inputs(&a)), key(&Inputs { active: 1, ..inputs(&a) }));
         assert_ne!(key(&inputs(&a)), key(&Inputs { dragging: true, ..inputs(&a) }));
-        assert_ne!(key(&inputs(&a)), key(&Inputs { drawer: true, ..inputs(&a) }));
         assert_ne!(key(&inputs(&a)), key(&Inputs { discovery: (false, 2), ..inputs(&a) }));
         assert_ne!(key(&inputs(&a)), key(&Inputs { dms_waiting: 1, ..inputs(&a) }));
     }

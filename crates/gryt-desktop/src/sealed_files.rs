@@ -1,3 +1,4 @@
+use gryt_core::lang::tr;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -96,14 +97,14 @@ pub fn save_as(c: &Client, file_id: &str, name: &str, cx: &mut Context<Client>) 
             Ok(Ok(None)) | Err(_) => return,
             Ok(Err(e)) => {
                 eprintln!("save     no dialog: {e}");
-                return say(&shared, "Couldn\u{2019}t open the save dialog.", Tone::Bad);
+                return say(&shared, tr("Couldn\u{2019}t open the save dialog."), Tone::Bad);
             }
         };
         std::thread::spawn(move || match save_to(&shared, &id, &path) {
-            Ok(()) => say(&shared, "Saved", Tone::Good),
+            Ok(()) => say(&shared, tr("Saved"), Tone::Good),
             Err(e) => {
                 eprintln!("save     {e}");
-                say(&shared, "Couldn\u{2019}t save the file.", Tone::Bad);
+                say(&shared, tr("Couldn\u{2019}t save the file."), Tone::Bad);
             }
         });
     })
@@ -196,7 +197,7 @@ fn mark_downloaded(path: &Path) -> bool {
 fn mark_downloaded(path: &Path) -> bool {
     let mut stream = path.as_os_str().to_owned();
     stream.push(":Zone.Identifier");
-    std::fs::write(stream, "[ZoneTransfer]\r\nZoneId=3\r\n").is_ok()
+    std::fs::write(stream, tr("[ZoneTransfer]\r\nZoneId=3\r\n")).is_ok()
 }
 
 #[cfg(not(any(target_os = "macos", windows)))]

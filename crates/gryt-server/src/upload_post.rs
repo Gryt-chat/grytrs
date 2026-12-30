@@ -23,6 +23,7 @@ pub(crate) static CHAT_VIDEO: AtomicBool = AtomicBool::new(false);
 pub(crate) static EMOJI_VIDEO: AtomicBool = AtomicBool::new(false);
 pub(crate) static VIDEO: AtomicBool = AtomicBool::new(false);
 pub(crate) static PREVIEWS: AtomicBool = AtomicBool::new(false);
+pub(crate) static BACKGROUNDS: AtomicBool = AtomicBool::new(false);
 
 pub(crate) fn worker_clears() -> bool {
     CLEARS.load(Ordering::Relaxed)
@@ -45,6 +46,7 @@ async fn refresh_worker() {
     EMOJI_VIDEO.store(clears && has("emojivideo-v1"), Ordering::Relaxed);
     CHAT_VIDEO.store(clears && has("chatvideo-v1"), Ordering::Relaxed);
     PREVIEWS.store(clears && has("preview-v1"), Ordering::Relaxed);
+    BACKGROUNDS.store(clears && has("background-v1"), Ordering::Relaxed);
 }
 
 pub(crate) fn start() {
@@ -444,6 +446,7 @@ fn store(state: &State, db: &Mutex<Connection>, form: &Form, uploader: &str, max
     Ok(match store_file(state, db, path, *size, mime, name, form.text("sealed") == Some("1"), uploader, max, &id, claimed, picture)? {
         Ok((key, quarantined)) => {
             placeholder(&db.lock().unwrap(), &id, claimed, form.text("palette"))?;
+            voice_note(&db.lock().unwrap(), &id, form.text("voice"))?;
             json(StatusCode::CREATED, &json!({ "fileId": id, "key": key, "thumbnailKey": null, "processing": quarantined }))
         }
         Err((status, code, message)) => error(status, code, &message),
@@ -463,6 +466,27 @@ fn placeholder(db: &Connection, id: &str, claimed: (Option<i64>, Option<i64>), p
         rusqlite::params![palette, w, h, id],
     )?;
     Ok(())
+}
+
+// A recording's length and sound wave, from the app that made it. Only kept on a sound file.
+fn voice_note(db: &Connection, id: &str, voice: Option<&str>) -> rusqlite::Result<()> {
+    let Some(note) = voice.and_then(|v| gryt_core::voice_note::VoiceNote::read(&serde_json::from_str(v).ok()?)) else { return Ok(()) };
+    let note = serde_json::to_string(&note).expect("a voice note serializes");
+    db.execute("UPDATE files SET voice = ? WHERE file_id = ? AND mime LIKE 'audio/%'", rusqlite::params![note, id])?;
+    Ok(())
+}
+
+#[test]
+fn a_voice_note_is_kept_only_on_a_sound_file_and_only_when_it_reads() {
+    let db = Connection::open_in_memory().unwrap();
+    db.execute_batch("CREATE TABLE files (file_id TEXT, mime TEXT, voice TEXT); INSERT INTO files VALUES ('note', 'audio/mp4', NULL), ('clip', 'video/mp4', NULL), ('bad', 'audio/mp4', NULL);").unwrap();
+    let row = |id: &str| db.query_row("SELECT voice FROM files WHERE file_id = ?", [id], |r| r.get::<_, Option<String>>(0)).unwrap();
+    let good = r#"{"seconds":3,"wave":"0v8"}"#;
+    voice_note(&db, "note", Some(good)).unwrap();
+    voice_note(&db, "clip", Some(good)).unwrap();
+    voice_note(&db, "bad", Some(r#"{"seconds":0,"wave":"zz"}"#)).unwrap();
+    voice_note(&db, "bad", Some("nope")).unwrap();
+    assert_eq!((row("note").as_deref(), row("clip"), row("bad")), (Some(good), None, None));
 }
 
 #[test]
@@ -538,6 +562,8 @@ fn check_svg(path: &Path) -> Picture {
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn store_file(state: &State, db: &Mutex<Connection>, path: &Path, size: u64, mime: &str, name: &str, sealed: bool, uploader: &str, max: i64, id: &str, claimed: (Option<i64>, Option<i64>), picture: Picture) -> rusqlite::Result<Result<(String, bool), Refusal>> {
     let sniffed = if sealed { None } else { head(path).and_then(|b| sniff(&b)) };
+    // An .m4a is an MP4 as well, so the sender says whether it is sound or video.
+    let sniffed = sniffed.filter(|s| !(*s == "video/mp4" && matches!(mime, "audio/mp4" | "audio/x-m4a")));
     let s = storage(sealed, id, sniffed.unwrap_or(mime), name);
     if max > 0 && size as i64 > max {
         return Ok(Err((StatusCode::PAYLOAD_TOO_LARGE, "file_too_large", format!("File too large. Max {}MB.", megabytes(max)))));

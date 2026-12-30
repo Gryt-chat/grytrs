@@ -1,3 +1,4 @@
+use crate::lang::tr;
 use crate::protocol::Attachment;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -24,7 +25,7 @@ pub fn gallery_of(file_ids: &[String], enriched: &[Attachment], has_host: bool) 
             }
             let mime = meta.mime.as_deref().unwrap_or("");
             let kind = ["image", "video"].into_iter().find(|k| mime.starts_with(&format!("{k}/")))?;
-            let fallback = if kind == "video" { "Video" } else { "Picture" };
+            let fallback = if kind == "video" { tr("Video") } else { tr("Picture") };
             Some(GalleryItem {
                 kind,
                 name: meta.original_name.clone().filter(|n| !n.is_empty()).unwrap_or_else(|| fallback.into()),

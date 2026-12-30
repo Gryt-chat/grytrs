@@ -123,6 +123,7 @@ pub(crate) fn admit(db: &Connection, bot_id: &str, decl: Option<&crate::auth::id
 
 const MAX_PENDING_BOTS: i64 = 50;
 
+#[track_caller]
 fn fail(conn: &Conn, error: &str, message: &str) {
     conn.emit("server:error", json!({ "error": error, "message": message }));
 }

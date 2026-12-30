@@ -2,6 +2,19 @@ import Gryt
 import SwiftUI
 
 // TS ChannelScopeScreen: Everyone, a template or Custom, and Custom's rules one role at a time.
+// The page in front opens them: the channel list, or server settings over it.
+struct PermissionsCover: ViewModifier {
+    @Environment(Shell.self) private var shell
+    let connection: ServerConnection
+    let inSettings: Bool
+
+    func body(content: Content) -> some View {
+        content.fullScreenCover(isPresented: Binding(get: { connection.scopeChannel != nil && shell.settingsOpen == inSettings }, set: { if !$0 { connection.scopeChannel = nil } })) {
+            if let channel = connection.scopeChannel { ChannelPermissions(connection: connection, channel: channel) }
+        }
+    }
+}
+
 struct ChannelPermissions: View {
     let connection: ServerConnection
     let channel: Channel
@@ -14,9 +27,9 @@ struct ChannelPermissions: View {
                     IconView(.caretLeftBold, size: 20).frame(width: 40, height: 40).glass(in: Circle())
                 }
                 .buttonStyle(PressScale())
-                .accessibilityLabel("Back")
+                .accessibilityLabel(tr("Back"))
                 VStack(alignment: .leading, spacing: 0) {
-                    Text("Permissions").font(Theme.font(18, 700)).foregroundStyle(Theme.text)
+                    Text(tr("Permissions")).font(Theme.font(18, 700)).foregroundStyle(Theme.text)
                     Text(channel.name).font(Theme.font(12)).foregroundStyle(Theme.muted).lineLimit(1)
                 }
                 Spacer(minLength: 0)
@@ -40,7 +53,7 @@ struct ChannelPermissions: View {
             if let note = view.folderNote {
                 VStack(alignment: .leading, spacing: 8) {
                     Text(note).font(Theme.font(12)).lineSpacing(4).foregroundStyle(Theme.muted)
-                    if view.canFollow { GrytButton(title: "Follow folder", tone: .neutral, size: .small) { connection.ask(.scopeFollow) } }
+                    if view.canFollow { GrytButton(title: tr("Follow folder"), tone: .neutral, size: .small) { connection.ask(.scopeFollow) } }
                 }
             }
             VStack(spacing: 8) {
@@ -64,7 +77,7 @@ struct ChannelPermissions: View {
             }
             Text(view.line).font(Theme.font(12)).lineSpacing(4).foregroundStyle(Theme.muted)
             if view.custom { matrix(view) }
-            GrytButton(title: view.saving ? "Saving…" : "Save", wide: true) {
+            GrytButton(title: view.saving ? tr("Saving…") : tr("Save"), wide: true) {
                 if !view.saving, !view.unchanged { connection.ask(.scopeSave) }
                 connection.scopeChannel = nil
             }
@@ -73,11 +86,11 @@ struct ChannelPermissions: View {
 
     @ViewBuilder private func matrix(_ view: ScopeView) -> some View {
         if view.roles.isEmpty || view.rows.isEmpty {
-            Text("This server has no roles to set permissions for yet.").font(Theme.font(14)).foregroundStyle(Theme.muted)
+            Text(tr("This server has no roles to set permissions for yet.")).font(Theme.font(14)).foregroundStyle(Theme.muted)
         } else {
             let role = view.roles.first { $0.selected } ?? view.roles[0]
             VStack(alignment: .leading, spacing: 8) {
-                Text("Role").font(Theme.font(14, 600)).foregroundStyle(Theme.text)
+                Text(tr("Role")).font(Theme.font(14, 600)).foregroundStyle(Theme.text)
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 8) {
                         ForEach(view.roles, id: \.id) { r in
@@ -99,8 +112,8 @@ struct ChannelPermissions: View {
                         .padding(12).contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
-                    .accessibilityLabel("\(row.label) for \(role.name): \(word(row.state))")
-                    .accessibilityHint("Cycles between inherit, denied and allowed")
+                    .accessibilityLabel(trf("{permission} for {role}: {state}", ["permission": row.label, "role": role.name, "state": word(row.state)]))
+                    .accessibilityHint(tr("Cycles between inherit, denied and allowed"))
                 }
             }
             .background(Theme.surface, in: RoundedRectangle(cornerRadius: Theme.radiusLg))
@@ -108,6 +121,6 @@ struct ChannelPermissions: View {
         }
     }
 
-    private func word(_ state: String) -> String { state == "allow" ? "Allowed" : state == "deny" ? "Denied" : "Inherits" }
+    private func word(_ state: String) -> String { state == "allow" ? tr("Allowed") : state == "deny" ? tr("Denied") : tr("Inherits") }
     private func colour(_ state: String) -> Color { state == "allow" ? Theme.success : state == "deny" ? Theme.danger : Theme.muted }
 }

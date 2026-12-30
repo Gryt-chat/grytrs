@@ -1,4 +1,6 @@
+use crate::lang::{Msg, msg, tr};
 use crate::permission_labels::{describe, GROUPS};
+use crate::role_order::{ONLY_OWNERS, OWNER_ROLE, owner_only};
 
 pub const PERMISSION_COLUMN: f32 = 220.0;
 pub const ROLE_COLUMN: f32 = 76.0;
@@ -39,9 +41,18 @@ pub struct Group {
     pub permissions: Vec<Meta>,
 }
 
-pub const NEWER_TITLE: &str = "Newer than this client";
-pub const NEWER_DESCRIPTION: &str =
-    "This server knows about these and this build does not. They still save.";
+pub const NEWER_TITLE: Msg = msg("Newer than this client");
+pub const NEWER_DESCRIPTION: Msg =
+    msg("This server knows about these and this build does not. They still save.");
+
+// What only owners can do, as a last group that nobody can switch on for another role.
+pub fn owner_group(roles: &mut [GridRole], several_owners: bool) -> Group {
+    let permissions: Vec<Meta> = owner_only(several_owners).iter().enumerate().map(|(i, line)| Meta { id: format!("owner-only-{i}"), label: (*line).into(), description: String::new() }).collect();
+    for r in roles.iter_mut().filter(|r| r.id == OWNER_ROLE) {
+        r.permissions.extend(permissions.iter().map(|p| p.id.clone()));
+    }
+    Group { title: tr(ONLY_OWNERS).into(), description: String::new(), permissions }
+}
 
 pub fn group_permissions(available: &[String]) -> Vec<Group> {
     let mut groups: Vec<Group> = GROUPS
@@ -68,8 +79,8 @@ pub fn group_permissions(available: &[String]) -> Vec<Group> {
         .collect();
     if !unknown.is_empty() {
         groups.push(Group {
-            title: NEWER_TITLE.to_string(),
-            description: NEWER_DESCRIPTION.to_string(),
+            title: tr(NEWER_TITLE).to_string(),
+            description: tr(NEWER_DESCRIPTION).to_string(),
             permissions: unknown,
         });
     }
@@ -152,7 +163,7 @@ pub fn count_line(comparing: bool, shown: usize, total: usize) -> String {
 }
 
 pub fn empty_line(comparing: bool) -> &'static str {
-    if comparing { SAME } else { NO_MATCH }
+    if comparing { tr(SAME) } else { tr(NO_MATCH) }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -218,9 +229,9 @@ pub fn save_payload(role: &crate::invites::Definition, permissions: &[String]) -
 pub fn rung_line(step: &Step) -> Option<(&'static str, String, &'static str)> {
     let below = step.below.clone()?;
     Some((
-        "Everything ",
+        tr("Everything "),
         below,
-        if step.added.is_empty() { " has \u{2014} and nothing more." } else { " has, and:" },
+        if step.added.is_empty() { tr(" has \u{2014} and nothing more.") } else { tr(" has, and:") },
     ))
 }
 
@@ -228,20 +239,29 @@ pub fn permission_count(n: usize) -> String {
     format!("{n} {}", if n == 1 { "permission" } else { "permissions" })
 }
 
-pub const FILTER_PLACEHOLDER: &str = "Filter permissions";
-pub const ONLY_WHERE: &str = "Only where";
+pub const FILTER_PLACEHOLDER: Msg = msg("Filter permissions");
+pub const ONLY_WHERE: Msg = msg("Only where");
 pub const DIFFERS_FROM: &str = "differs from";
-pub const SAME: &str = "Those two roles have exactly the same permissions.";
-pub const NO_MATCH: &str = "No permission matches that.";
-pub const PERMISSION_HEADER: &str = "Permission";
-pub const FLOOR: &str = "The floor. Somebody with no role at all.";
-pub const TAKES_AWAY: &str = "Takes away: ";
-pub const SECTION_TITLE: &str = "What each role may do";
-pub const SECTION_NOTE: &str = "Every role at once. A column is a role, a row is a permission, and rank orders the columns. On a narrow window this becomes one role at a time, each showing what it adds to the rank below it.";
+pub const SAME: Msg = msg("Those two roles have exactly the same permissions.");
+pub const NO_MATCH: Msg = msg("No permission matches that.");
+pub const PERMISSION_HEADER: Msg = msg("Permission");
+pub const FLOOR: Msg = msg("The floor. Somebody with no role at all.");
+pub const TAKES_AWAY: Msg = msg("Takes away: ");
+pub const SECTION_TITLE: Msg = msg("What each role may do");
+pub const SECTION_NOTE: Msg = msg("Every role at once. A column is a role, a row is a permission, and rank orders the columns. On a narrow window this becomes one role at a time, each showing what it adds to the rank below it.");
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_the_owner_has_the_last_group() {
+        assert!(owner_only(true).last().unwrap().contains("owners") && owner_only(false).len() + 1 == owner_only(true).len());
+        let mut roles = vec![role("owner", 100, &["speak"]), role("admin", 80, &["speak"])];
+        let group = owner_group(&mut roles, true);
+        assert!(group.permissions.iter().all(|p| roles[0].permissions.contains(&p.id) && !roles[1].permissions.contains(&p.id)));
+        assert_eq!((group.permissions.len(), roles[1].permissions.len()), (owner_only(true).len(), 1));
+    }
 
     fn role(id: &str, rank: i64, perms: &[&str]) -> GridRole {
         GridRole {
@@ -285,7 +305,7 @@ mod tests {
     fn a_permission_newer_than_the_client_still_shows() {
         let groups = group_permissions(&strings(&["read_messages", "time_travel"]));
         let last = groups.last().unwrap();
-        assert_eq!(last.title, NEWER_TITLE);
+        assert_eq!(last.title, tr(NEWER_TITLE));
         assert_eq!(last.permissions[0].id, "time_travel");
         assert_eq!(last.permissions[0].label, "time_travel");
     }
@@ -346,8 +366,8 @@ mod tests {
     fn the_count_and_empty_lines_follow_the_mode() {
         assert_eq!(count_line(false, 12, 45), "12 of 45");
         assert_eq!(count_line(true, 3, 45), "3 differ");
-        assert_eq!(empty_line(true), SAME);
-        assert_eq!(empty_line(false), NO_MATCH);
+        assert_eq!(empty_line(true), tr(SAME));
+        assert_eq!(empty_line(false), tr(NO_MATCH));
     }
 
     #[test]

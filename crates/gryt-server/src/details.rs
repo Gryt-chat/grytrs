@@ -17,6 +17,7 @@ fn public_voice_room<'a>(id: &'a str, visible: Option<&HashSet<&str>>) -> &'a st
 pub(crate) fn public_client_list(clients: &HashMap<String, Client>, visible: Option<&HashSet<&str>>) -> Map<String, Value> {
     let mut joined: Vec<(&String, &Client)> = clients
         .iter()
+        .filter(|(_, c)| !c.browser)
         .filter(|(_, c)| c.server_user_id.as_deref().is_some_and(|s| !s.is_empty() && !s.starts_with("temp_")))
         .collect();
     joined.sort_by_key(|(_, c)| c.seq);
@@ -98,8 +99,9 @@ pub(crate) fn refused_by_plan(state: &State, conn: &Conn, event: &str, payload: 
     let Some(cfg) = state.db.as_ref().and_then(|db| members::server_config(&db.lock().unwrap()).ok().flatten()) else { return false };
     let refused = match cfg.plan_mode {
         "paused" => {
-            let gryt = state.clients.lock().unwrap().get(&conn.id).filter(|c| c.server_user_id.as_deref().is_some_and(|s| !s.starts_with("temp_"))).and_then(|c| c.gryt_user_id.clone()).filter(|g| !g.is_empty());
-            gryt.is_none() || cfg.owner_gryt_user_id != gryt
+            let who = state.clients.lock().unwrap().get(&conn.id).filter(|c| c.server_user_id.as_deref().is_some_and(|s| !s.starts_with("temp_"))).and_then(|c| Some((c.server_user_id.clone()?, c.gryt_user_id.clone()?))).filter(|(_, g)| !g.is_empty());
+            let db = state.db.as_ref().map(|d| d.lock().unwrap());
+            !who.zip(db).is_some_and(|((sid, gryt), db)| permissions::effective_standing(&db, &sid, Some(&gryt)).is_owner)
         }
         "read_only" => WRITE_EVENTS.contains(&event),
         _ => false,
@@ -222,6 +224,7 @@ pub(crate) fn send_details(state: &State, conn: &Conn) {
     let (mut icon, mut avatar_max, mut upload_max) = (None, DEFAULT_AVATAR_MAX_BYTES, DEFAULT_UPLOAD_MAX_BYTES);
     let (mut external_emojis, mut plan_mode, mut stored_video_max, mut video_profiles) = (false, "active", None, true);
     let mut keep_emojis = false;
+    let mut is_main_owner = false;
     let (mut is_owner, mut role, mut role_ids, mut perms) = (false, members::FALLBACK_ROLE_ID.to_string(), Vec::new(), Vec::new());
     let mut role_defs = Vec::new();
     let mut gate = None;
@@ -240,10 +243,12 @@ pub(crate) fn send_details(state: &State, conn: &Conn) {
             video_profiles = c.video_profiles_enabled;
             theme = c.theme.clone();
         }
-        is_owner = cfg.as_ref().and_then(|c| c.owner_gryt_user_id.as_deref()).is_some_and(|o| !o.is_empty() && Some(o) == gryt);
+        is_main_owner = cfg.as_ref().and_then(|c| c.owner_gryt_user_id.as_deref()).is_some_and(|o| !o.is_empty() && Some(o) == gryt);
+        is_owner = is_main_owner;
         if !sid.is_empty() && !sid.starts_with("temp_") {
             let st = permissions::effective_standing(&db, &sid, gryt);
             gate = st.gate.map(|g| json!({ "channelId": g.channel_id, "pageId": g.page_id }));
+            is_owner = st.is_owner;
             (role, role_ids, perms) = (st.role_id, st.role_ids, st.permissions);
         } else if is_owner {
             role = permissions::OWNER_ROLE_ID.into();
@@ -263,6 +268,8 @@ pub(crate) fn send_details(state: &State, conn: &Conn) {
         ("icon_url", icon.into()),
         ("theme", theme.into()),
         ("is_owner", is_owner.into()),
+        // Also says the server takes several owners.
+        ("is_main_owner", is_main_owner.into()),
         ("role", role.clone().into()),
         ("role_ids", if role_ids.is_empty() { json!([role]) } else { json!(role_ids) }),
         ("permissions", json!(perms)),
@@ -317,6 +324,7 @@ pub(crate) fn send_details(state: &State, conn: &Conn) {
     details.insert("channels".into(), chans.into());
     details.insert("server_info".into(), Value::Object(info));
     conn.emit("server:details", Value::Object(details));
+    crate::backgrounds::send(&db, conn);
 }
 
 #[cfg(test)]

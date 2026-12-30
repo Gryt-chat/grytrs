@@ -1,3 +1,4 @@
+use gryt_core::lang::tr;
 use gryt_core::polls::{self, PublicPoll};
 use gryt_session::state::ServerState;
 use serde_json::{json, Value};
@@ -32,7 +33,7 @@ pub fn view(st: &ServerState, conversation_id: &str, p: &PublicPoll, now_ms: i64
         (false, None) => votes(p.voter_count),
     };
     if p.anonymous {
-        footer.push_str(" · anonymous");
+        footer.push_str(tr(" · anonymous"));
     }
     let roles: Vec<String> = p.allowed_roles.iter().flatten().map(|id| st.roles.iter().find(|r| &r.id == id).map_or(id.clone(), |r| r.name.clone())).collect();
     let deadline = p.ends_at.as_deref().and_then(gryt_core::protocol::iso_to_ms).filter(|_| !ended);
@@ -40,7 +41,7 @@ pub fn view(st: &ServerState, conversation_id: &str, p: &PublicPoll, now_ms: i64
     json!({
         "deadline_ms": deadline, "final_view": final_view,
         "question": p.question, "multi": p.multi, "results": results, "vote": vote,
-        "hint": (!results).then_some(if p.multi { "Pick one or more" } else { "Pick one" }),
+        "hint": (!results).then_some(if p.multi { tr("Pick one or more") } else { tr("Pick one") }),
         "options": options, "footer": footer, "take_back": !ended && !mine.is_empty() && vote,
         "roles": (!roles.is_empty()).then(|| format!("Only {} can answer", polls::list_of(&roles))),
     })

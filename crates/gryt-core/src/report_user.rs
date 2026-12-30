@@ -1,27 +1,29 @@
+use crate::lang::{Msg, msg};
+use crate::trf;
 use serde::Deserialize;
 use std::collections::HashMap;
 
 pub const REASON_MAX: usize = 1000;
 pub const NO_ANSWER_MS: i64 = 6_000;
 
-pub const FIELD_LABEL: &str = "What happened?";
-pub const PLACEHOLDER: &str =
-    "Following me between channels and repeating it after I asked them to stop";
-pub const CONFIRM: &str = "Report";
-pub const BLOCK_LABEL: &str =
-    "Block them as well, so they cannot reach you while this is looked at";
+pub const FIELD_LABEL: Msg = msg("What happened?");
+pub const PLACEHOLDER: Msg =
+    msg("Following me between channels and repeating it after I asked them to stop");
+pub const CONFIRM: Msg = msg("Report");
+pub const BLOCK_LABEL: Msg =
+    msg("Block them as well, so they cannot reach you while this is looked at");
 
-pub const SENT: &str = "Report sent to the moderators";
-pub const ALREADY: &str = "You already have an open report about them";
-pub const TOO_OLD: &str = "This server is too old to take reports about a person";
+pub const SENT: Msg = msg("Report sent to the moderators");
+pub const ALREADY: Msg = msg("You already have an open report about them");
+pub const TOO_OLD: Msg = msg("This server is too old to take reports about a person");
 
 pub fn title(nickname: &str) -> String {
-    format!("Report {nickname}?")
+    trf!("Report {nickname}?", nickname)
 }
 
 pub fn description(nickname: &str) -> String {
-    format!(
-        "This goes to the moderators of this server, who can see that it came from you. {nickname} is told nothing."
+    trf!(
+        "This goes to the moderators of this server, who can see that it came from you. {nickname} is told nothing.", nickname
     )
 }
 

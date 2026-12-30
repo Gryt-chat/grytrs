@@ -1,3 +1,4 @@
+use gryt_core::lang::tr;
 use gpui::{div, prelude::*, px, AnyElement, Context};
 use crate::ui::Release;
 use crate::theme::{rgb};
@@ -196,7 +197,7 @@ pub fn dialog(
         .gap(px(14.0))
         .p(px(20.0))
         .rounded(px(t::radius_popup()))
-        .map(crate::ui::glass)
+        .map(crate::ui::dialog)
         .text_color(rgb(t::TEXT))
         .child(
             div()
@@ -224,7 +225,7 @@ pub fn dialog(
                                 .text_size(px(18.0))
                                 .font_family(t::font_body_bold())
                                 .font_weight(gpui::FontWeight::BOLD)
-                                .child("New poll"),
+                                .child(tr("New poll")),
                         ),
                 )
                 .child(
@@ -251,11 +252,11 @@ pub fn dialog(
                 .flex()
                 .flex_col()
                 .gap(px(6.0))
-                .child(label("Question"))
+                .child(label(tr("Question")))
                 .child(question.clone()),
         );
 
-    let mut list = div().flex().flex_col().gap(px(6.0)).child(label("Options"));
+    let mut list = div().flex().flex_col().gap(px(6.0)).child(label(tr("Options")));
     let mut rows = Vec::new();
     for (i, field) in options.iter().enumerate().take(shown) {
         let filled = !texts[i].trim().is_empty();
@@ -315,31 +316,31 @@ pub fn dialog(
         .children(rows),
     );
     if same {
-        list = list.child(hint("Two of the options are the same.".into(), true));
+        list = list.child(hint(tr("Two of the options are the same.").into(), true));
     }
     card = card.child(list);
 
     card = card
         .child(toggle(
             "poll-multi",
-            "Allow more than one answer",
-            "People can pick several options.",
+            tr("Allow more than one answer"),
+            tr("People can pick several options."),
             draft.multi,
             cx,
             |d| d.multi = !d.multi,
         ))
         .child(toggle(
             "poll-anon",
-            "Anonymous",
-            "Nobody sees who voted for what, only the totals.",
+            tr("Anonymous"),
+            tr("Nobody sees who voted for what, only the totals."),
             draft.anonymous,
             cx,
             |d| d.anonymous = !d.anonymous,
         ))
         .child(toggle(
             "poll-roles",
-            "Only some roles can answer",
-            "Everyone else sees the results.",
+            tr("Only some roles can answer"),
+            tr("Everyone else sees the results."),
             draft.limit_roles,
             cx,
             |d| d.limit_roles = !d.limit_roles,
@@ -378,7 +379,7 @@ pub fn dialog(
             .flex()
             .flex_col()
             .gap(px(6.0))
-            .child(label("Ends"))
+            .child(label(tr("Ends")))
             .child(
                 div()
                     .flex()
@@ -421,7 +422,7 @@ pub fn dialog(
             .mt(px(4.0))
             .child(
                 crate::ui::button("poll-cancel", crate::ui::Tone::Neutral, crate::ui::Size::Small)
-                    .child(crate::ui::lift("Cancel"))
+                    .child(crate::ui::lift(tr("Cancel")))
                     .on_release(
                         cx.listener(|this, _, window, cx| {
                             this.close_poll(window, cx);
@@ -432,7 +433,7 @@ pub fn dialog(
             .child(
                 crate::ui::button("poll-post", crate::ui::Tone::Primary, crate::ui::Size::Small)
                     .when(!ready, crate::ui::off)
-                    .child(crate::ui::lift("Post poll"))
+                    .child(crate::ui::lift(tr("Post poll")))
                     .on_release(
                         cx.listener(move |this, _, window, cx| {
                             if ready {
@@ -445,11 +446,7 @@ pub fn dialog(
     );
 
     Some(
-        crate::ui::backdrop("poll-backdrop")
-            .flex()
-            .items_center()
-            .justify_center()
-            .child(crate::ui::backdrop_fill(0x06070ab8))
+        crate::ui::scrim("poll-backdrop")
             .child(card)
             .into_any_element(),
     )
