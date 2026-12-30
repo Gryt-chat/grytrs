@@ -1,21 +1,39 @@
 use gpui::{div, prelude::*, px, AnyElement, Context};
+use std::sync::atomic::{AtomicBool, Ordering};
+
+use gryt_core::lang::download::{self, Getting};
 use gryt_core::lang::{self, msg, tr};
 
-use crate::Client;
+use crate::theme::rgb;
+use crate::{theme as t, Client};
 
 const UNFINISHED: bool = cfg!(debug_assertions);
+static CHANGED: AtomicBool = AtomicBool::new(false);
+
+fn follow(choice: &str) {
+    download::follow(choice, &system(), UNFINISHED, || {
+        CHANGED.store(true, Ordering::Relaxed);
+        crate::wake();
+    });
+}
+
+pub fn sync(cx: &mut gpui::App) {
+    if CHANGED.swap(false, Ordering::Relaxed) {
+        cx.refresh_windows();
+    }
+}
 
 fn choice() -> String {
     crate::user_store_file::read().get("language", lang::SYSTEM.into()).as_str().unwrap_or(lang::SYSTEM).to_string()
 }
 
 pub fn load() {
-    lang::set(&choice(), &system(), UNFINISHED);
+    follow(&choice());
 }
 
 pub fn set(code: &str) {
     crate::user_store_file::set("language", code.into());
-    lang::set(code, &system(), UNFINISHED);
+    follow(code);
 }
 
 #[cfg(target_os = "macos")]
@@ -49,7 +67,7 @@ pub fn shown(text: gpui::SharedString) -> gpui::SharedString {
     lang::find(&text).map_or(text, Into::into)
 }
 
-// Nothing to choose until a language is finished, so people only see it then.
+// Nothing to choose until the index has a language.
 pub fn section(cx: &mut Context<Client>) -> Option<AnyElement> {
     let languages = lang::available(UNFINISHED);
     if languages.len() < 2 {
@@ -64,5 +82,11 @@ pub fn section(cx: &mut Context<Client>) -> Option<AnyElement> {
         (name.to_string(), code == chosen, pick)
     });
     let select = crate::select::select("language", current, options.collect(), cx);
-    Some(crate::user_settings::group(msg("Language").english(), "").child(div().max_w(px(320.0)).child(select)).into_any_element())
+    let state = match download::getting() {
+        Getting::Nothing => None,
+        Getting::Now => Some(tr("Downloading\u{2026}")),
+        Getting::Failed => Some(tr("Couldn't download it. Check your connection and try again.")),
+    };
+    let state = state.map(|text| div().text_size(px(t::TEXT_XS)).line_height(px(16.0)).text_color(rgb(t::MUTED)).child(text));
+    Some(crate::user_settings::group(msg("Language").english(), "").child(div().max_w(px(320.0)).child(select)).children(state).into_any_element())
 }

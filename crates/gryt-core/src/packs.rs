@@ -1,4 +1,4 @@
-// Theme pictures as files named by their sha256, listed in one signed index from Gryt-chat/themes.
+// Theme pictures and languages as files named by their sha256, listed in one signed index from Gryt-chat/themes.
 use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -29,6 +29,7 @@ const INDEX: &str = "index/index.json";
 const SIG: &str = "index/index.json.sig";
 const INDEX_MAX: usize = 1024 * 1024;
 const PICTURE_MAX: usize = 2 * 1024 * 1024;
+const LANGUAGE_MAX: usize = 4 * 1024 * 1024;
 const HEAD_MAX: usize = 64 * 1024;
 const SIDE_MAX: u32 = 4096;
 const FIRST_BYTE: Duration = Duration::from_secs(3);
@@ -81,10 +82,57 @@ fn webp_side(b: &[u8]) -> Option<u32> {
     }
 }
 
+// Text and nothing else. Every line is checked against its English when it's opened, in lang.rs.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+pub struct Language {
+    pub code: String,
+    pub name: String,
+    sha256: String,
+    size: usize,
+    at: String,
+}
+
+impl Language {
+    fn sound(&self) -> bool {
+        let tag = self.at.strip_suffix(&format!("/{}.po", self.sha256));
+        let code = !self.code.is_empty() && self.code.len() <= 16 && self.code.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-');
+        let name = (1..=40).contains(&self.name.chars().count()) && !self.name.chars().any(char::is_control);
+        code && name && is_sha(&self.sha256) && (1..=LANGUAGE_MAX).contains(&self.size) && tag.is_some_and(plain)
+    }
+
+    fn matches(&self, bytes: &[u8]) -> bool {
+        bytes.len() == self.size && sha256(bytes) == self.sha256
+    }
+
+    pub fn held(&self) -> bool {
+        DIR.get().and_then(|dir| std::fs::read(dir.join(format!("{}.po", self.code))).ok()).is_some_and(|b| self.matches(&b))
+    }
+
+    pub async fn fetch(&self) -> Result<(), String> {
+        let dir = DIR.get().ok_or("nowhere to keep it")?;
+        self.fetch_from(&host(), dir).await
+    }
+
+    async fn fetch_from(&self, host: &str, dir: &Path) -> Result<(), String> {
+        let bytes = download(host, &self.at, self.size).await?;
+        if !self.matches(&bytes) {
+            return Err("not the language in the index".into());
+        }
+        save(dir, &format!("{}.po", self.code), &bytes).map_err(|e| e.to_string())
+    }
+}
+
+// What was fetched last, even when the index has a newer one by now.
+pub fn language_text(code: &str) -> Option<String> {
+    current().languages.iter().find(|l| l.code == code)?;
+    std::fs::read_to_string(DIR.get()?.join(format!("{code}.po"))).ok()
+}
+
 pub struct Index {
     seq: u64,
     sig: String,
     pub presets: Vec<Preset>,
+    pub languages: Vec<Language>,
     // By the name the rest of the app uses, /art/<file> in full and /thumbs/<file> for a tile.
     files: HashMap<String, File>,
     withdrawn: HashSet<String>,
@@ -107,7 +155,7 @@ fn read(body: &[u8], sig: &[u8], keys: &[[u8; 32]]) -> Result<Index, String> {
     let v: Value = serde_json::from_slice(body).map_err(|e| e.to_string())?;
     let (Some(FORMAT), Some(seq)) = (v["format"].as_u64(), v["seq"].as_u64()) else { return Err("an unknown format".into()) };
     let withdrawn: HashSet<String> = v["withdrawn"].as_array().into_iter().flatten().filter_map(|s| s.as_str().map(String::from)).collect();
-    let mut index = Index { seq, sig: String::from_utf8_lossy(sig).trim().to_string(), presets: Vec::new(), files: HashMap::new(), withdrawn };
+    let mut index = Index { seq, sig: String::from_utf8_lossy(sig).trim().to_string(), presets: Vec::new(), languages: Vec::new(), files: HashMap::new(), withdrawn };
     for theme in v["themes"].as_array().into_iter().flatten() {
         let Some((preset, files)) = read_theme(theme.clone(), &index.withdrawn) else {
             eprintln!("themes   left out {}", theme["id"]);
@@ -116,6 +164,8 @@ fn read(body: &[u8], sig: &[u8], keys: &[[u8; 32]]) -> Result<Index, String> {
         index.presets.push(preset);
         index.files.extend(files);
     }
+    let languages = v["languages"].as_array().into_iter().flatten().filter_map(|l| serde_json::from_value::<Language>(l.clone()).ok());
+    index.languages = languages.filter(|l| l.sound() && !index.withdrawn.contains(&l.sha256)).collect();
     Ok(index)
 }
 
@@ -158,6 +208,7 @@ fn take(new: Index) -> bool {
         *held = Some(Box::leak(Box::new(new)));
     }
     crate::dm_theme_art::index_changed();
+    crate::lang::download::again();
     true
 }
 
@@ -179,6 +230,7 @@ pub fn open(dir: &Path) {
 
 pub fn open_client(dir: &Path) {
     open(dir);
+    crate::lang::download::again();
     let dir = dir.to_path_buf();
     std::thread::spawn(move || tidy(&dir, CLIENT_MAX, UNSEEN));
 }
