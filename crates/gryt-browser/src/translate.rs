@@ -263,6 +263,8 @@ struct Around {
     turn: Turn,
     // The nearest box around it that cuts with rounded corners.
     curve: Option<(Rect, [f32; 4])>,
+    // The colour of the nearest box behind that hides what's further back.
+    behind: u32,
 }
 
 const STRAIGHT: Turn = [1.0, 0.0, 0.0, 1.0];
@@ -336,6 +338,7 @@ impl<'a> Doc<'a> {
             if let Some(t) = turn(self.look(l, "transform"), self.look(l, "rotate")) {
                 a.turn = times(a.turn, t);
             }
+            a.behind = color(self.look(l, "background-color")).filter(|c| c & 0xff == 0xff).unwrap_or(a.behind);
             if self.look(l, "position") == "fixed" {
                 (a.fixed, a.clip, a.sticky, a.curve) = (self.outer || a.fixed, top.clip, None, None);
             }
@@ -390,11 +393,11 @@ pub fn owner(name: &str) -> (Option<&str>, &str) {
 }
 
 pub fn page(snapshot: &Value, frames: &Frames) -> Page {
-    page_of(snapshot, frames, &HashSet::new()).0
+    page_of(snapshot, frames, Ghosts::new()).0
 }
 
-// The same, and what each thing in it belongs to. Ghosts are there even when they can't be seen.
-pub fn page_of(snapshot: &Value, frames: &Frames, ghosts: &HashSet<i64>) -> (Page, Vec<Whose>) {
+// The same, and what each thing in it belongs to.
+pub fn page_of(snapshot: &Value, frames: &Frames, ghosts: Ghosts) -> (Page, Vec<Whose>) {
     let strings = snapshot["strings"].as_array().map(Vec::as_slice).unwrap_or_default();
     let main = &snapshot["documents"][0];
     let long = |k: &str| main[k].as_f64().unwrap_or(0.0) as f32;
@@ -404,8 +407,8 @@ pub fn page_of(snapshot: &Value, frames: &Frames, ghosts: &HashSet<i64>) -> (Pag
     let scroll = [long("scrollOffsetX"), long("scrollOffsetY")];
     let mut out = Page { width: long("contentWidth").max(view[0]), height: long("contentHeight").max(view[1]), view, scroll, doc: main["nodes"]["backendNodeId"][0].as_i64().unwrap_or(0), scrollers: scrollers(main, strings), url: main["documentURL"].as_u64().and_then(|i| strings.get(i as usize)).and_then(Value::as_str).unwrap_or_default().into(), ..Default::default() };
     let all = [0.0, 0.0, out.width, out.height];
-    let mut aside = Aside { ghosts: ghosts.clone(), ..Default::default() };
-    document(snapshot, frames, 0, (0.0, 0.0), Around { clip: all, fade: 1.0, fixed: false, icon: false, cut: false, sticky: None, turn: STRAIGHT, curve: None }, 0, &mut out.items, &mut aside);
+    let mut aside = Aside { ghosts, ..Default::default() };
+    document(snapshot, frames, 0, (0.0, 0.0), Around { clip: all, fade: 1.0, fixed: false, icon: false, cut: false, sticky: None, turn: STRAIGHT, curve: None, behind: 0xffffffff }, 0, &mut out.items, &mut aside);
     out.sticky = aside.sticky;
     for t in aside.touch.iter_mut().filter(|t| t.fixed) {
         (t.at[0], t.at[1]) = (t.at[0] - scroll[0], t.at[1] - scroll[1]);
@@ -511,7 +514,21 @@ struct Aside {
     touch: Vec<Touch>,
     // For each thing in the list.
     whose: Vec<Whose>,
-    ghosts: HashSet<i64>,
+    ghosts: Ghosts,
+}
+
+// What's only seen while something is hovered, by the element it's drawn for.
+pub type Ghosts = HashMap<i64, Vec<Item>>;
+
+impl Aside {
+    // What was drawn since the last time is this one's, and what it could show as well goes in behind it, see-through.
+    fn done(&mut self, whose: Whose, out: &mut Vec<Item>) {
+        let from = self.whose.len();
+        let same = |a: &Item, b: &Item| (a.at, &a.what) == (b.at, &b.what);
+        let more: Vec<Item> = self.ghosts.get(&whose.node).into_iter().flatten().filter(|g| !out[from..].iter().any(|i| same(i, g))).map(|g| Item { fade: 0.0, ..g.clone() }).collect();
+        out.splice(from..from, more);
+        self.whose.resize(out.len(), whose);
+    }
 }
 
 // Chromium's number for the element something is drawn for, and for the one that's pressed there. 0 for none.
@@ -568,16 +585,12 @@ fn document(snapshot: &Value, others: &Frames, which: usize, shift: (f32, f32), 
         // The page's own background is behind everything, wherever its element ends. The body's is, when there's no other.
         let root = deep == 0 && (d.name(n) == "HTML" || d.name(n) == "BODY" && !backed);
         let parent = d.parent.get(n).copied().filter(|p| *p >= 0.0).map(|p| p as usize);
-        let (outer, mut own) = (d.around(parent, top, &mut known), d.around(Some(n), top, &mut known));
+        let (outer, own) = (d.around(parent, top, &mut known), d.around(Some(n), top, &mut known));
         let look = |k: &str| d.look(l, k);
-        aside.whose.resize(out.len(), here);
+        aside.done(here, out);
         let node = ids.get(n).filter(|_| deep == 0).map_or(0, |i| *i as i64);
         here = Whose { node, host: if node == 0 { 0 } else { host(&d, n, &ids) } };
-        let ghost = node != 0 && aside.ghosts.contains(&node);
-        if look("visibility") == "hidden" {
-            own.fade = 0.0;
-        }
-        if outer.icon || own.fade <= 0.0 && !ghost || outer.clip[2] <= 0.0 || outer.clip[3] <= 0.0 {
+        if outer.icon || own.fade <= 0.0 || look("visibility") == "hidden" || outer.clip[2] <= 0.0 || outer.clip[3] <= 0.0 {
             continue;
         }
         let (fixed, stuck) = (own.fixed, own.sticky.filter(|_| deep == 0));
@@ -637,7 +650,7 @@ fn document(snapshot: &Value, others: &Frames, which: usize, shift: (f32, f32), 
         // Chromium draws these itself, and tells only the old look they'd have without that.
         let plain = ["INPUT", "BUTTON", "TEXTAREA"].contains(&d.name(n)) && look("appearance") != "none" && ["inset", "outset"].contains(&look("border-top-style"));
         let round = rounded(if plain { [2.5; 4] } else { d.round(l, at) }, at, outer.curve);
-        let fill = color(look("background-color")).or(ghost.then_some(0));
+        let fill = color(look("background-color"));
         if let Some(fill) = fill.filter(|_| root) {
             backed = true;
             put(all, What::Box { round: [0.0; 4], fill });
@@ -649,12 +662,15 @@ fn document(snapshot: &Value, others: &Frames, which: usize, shift: (f32, f32), 
             rows.iter().for_each(|r| put([r[0], r[1] - above, r[2], r[3] + above + below], What::Box { round: [0.0; 4], fill }));
         }
         let fill = fill.filter(|_| !root && rows.len() < 2);
+        // With only plain colour behind it, that colour goes back in the middle once the shadow is drawn.
+        let plainly = list(shadows).iter().any(|s| s.contains(')') && !s.contains("inset")) && !out.borrow().iter().any(|i| !matches!(i.what, What::Box { .. } | What::Shadow { .. } | What::Border { .. }) && { let c = cross(cross(i.at, i.clip), at); c[2] > 0.0 && c[3] > 0.0 });
         for one in list(shadows).into_iter().filter(|s| *s != "none" && !s.contains("inset")).rev() {
             let (ink, rest) = one.split_once(')').map_or((None, one), |(c, rest)| (color(&format!("{c})")), rest));
             let v: Vec<f32> = rest.split_whitespace().map(px).collect();
             if let (Some(color), &[x, y, blur, spread]) = (ink, &v[..]) {
                 let shadow = What::Shadow { round, color, x, y, blur, spread };
-                if fill.is_some_and(|c| c & 0xff == 0xff) {
+                let solid = fill.is_some_and(|c| c & 0xff == 0xff);
+                if solid || plainly {
                     put(at, shadow);
                     continue;
                 }
@@ -665,6 +681,9 @@ fn document(snapshot: &Value, others: &Frames, which: usize, shift: (f32, f32), 
                     within(side, at, shadow.clone());
                 }
             }
+        }
+        if plainly && fill.is_none_or(|c| c & 0xff != 0xff) {
+            put(at, What::Box { round, fill: outer.behind });
         }
         if let Some(u) = link(look("mask-image")) {
             if let Some(color) = fill {
@@ -823,7 +842,7 @@ fn document(snapshot: &Value, others: &Frames, which: usize, shift: (f32, f32), 
             _ => {}
         }
     }
-    aside.whose.resize(out.len(), here);
+    aside.done(here, out);
     if deep == 0 {
         aside.sticky = d.sticky.take();
     }

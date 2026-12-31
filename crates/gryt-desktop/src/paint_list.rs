@@ -196,7 +196,8 @@ fn thing(item: &Item, source: &dyn Source, zoom: f32, place: &dyn Fn(Rect) -> Bo
             }
         }
         What::Shadow { round, color, x, y, blur, spread } => {
-            let shadow = gpui::BoxShadow { color: ink(*color), offset: point(px(x * zoom), px(y * zoom)), blur_radius: px(blur * zoom), spread_radius: px(spread * zoom), inset: false };
+            // GPUI's blur is half as wide as CSS says it is.
+            let shadow = gpui::BoxShadow { color: ink(*color), offset: point(px(x * zoom), px(y * zoom)), blur_radius: px(blur * zoom / 2.0), spread_radius: px(spread * zoom), inset: false };
             window.paint_drop_shadows(at, corners(*round), &[shadow]);
         }
         What::Text(text) => words(text, item, zoom, at, place(item.clip), lit, window, cx),

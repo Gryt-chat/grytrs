@@ -422,7 +422,6 @@ mod tests {
         let page = Page { items: vec![item(0.1)], ..Default::default() };
         let look = |page: &Page, spots: &[(i64, bool)]| dressed(page, &HashMap::from([(0, (5, change.clone()))]), spots).remove(&0).map(|i| i.fade);
         assert_eq!([look(&page, &[]), look(&page, &[(6, true)]), look(&page, &[(5, false)]), look(&page, &[(5, false), (5, true)])], [None, None, Some(0.2), Some(0.3)]);
-        assert_eq!(look(&Page { items: vec![item(0.2)], ..Default::default() }, &[]), Some(0.1), "the server hasn't heard that I left");
     }
 
     #[test]

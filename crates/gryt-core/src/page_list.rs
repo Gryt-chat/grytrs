@@ -33,9 +33,6 @@ pub struct Page {
     // How they look when they're pointed at. None when it's as before.
     #[serde(default)]
     pub reacts: Option<Vec<React>>,
-    // Those the server has somebody on, which look it in the list already.
-    #[serde(default)]
-    pub held: Vec<i64>,
     pub items: Vec<Item>,
 }
 
@@ -181,16 +178,13 @@ impl Page {
         let mut by: HashMap<[u32; 4], Vec<(i64, &Change)>> = HashMap::new();
         for (of, c) in self.reacts.iter().flatten().flat_map(|r| r.parts.iter().map(|c| (r.of, c))) {
             by.entry(place(&c.rest)).or_default().push((of, c));
-            if place(&c.over) != place(&c.rest) {
-                by.entry(place(&c.over)).or_default().push((of, c));
-            }
         }
-        let find = |i: &Item| by.get(&place(i))?.iter().find(|(of, c)| *i == c.rest || (*i == c.over || *i == c.down) && self.held.contains(of)).copied();
+        let find = |i: &Item| by.get(&place(i))?.iter().find(|(_, c)| *i == c.rest).copied();
         self.items.iter().enumerate().filter_map(|(n, i)| Some((n, find(i)?))).collect()
     }
 
     pub fn head(&self) -> Page {
-        Page { items: vec![], places: self.places.clone(), scrollers: self.scrollers.clone(), sticky: self.sticky.clone(), films: self.films.clone(), fonts: self.fonts.clone(), touch: self.touch.clone(), reacts: self.reacts.clone(), held: self.held.clone(), url: self.url.clone(), over: self.over.clone(), ..*self }
+        Page { items: vec![], places: self.places.clone(), scrollers: self.scrollers.clone(), sticky: self.sticky.clone(), films: self.films.clone(), fonts: self.fonts.clone(), touch: self.touch.clone(), reacts: self.reacts.clone(), url: self.url.clone(), over: self.over.clone(), ..*self }
     }
 
     pub fn next(&self, u: Update) -> Option<Page> {
@@ -371,11 +365,11 @@ mod tests {
     }
 
     #[test]
-    fn a_button_is_found_by_how_it_looks_and_a_chosen_one_stays_chosen() {
+    fn a_button_is_found_by_how_it_rests() {
         let change = Change { rest: item(1), over: Item { at: item(1).at, ..item(2) }, down: Item { at: item(1).at, ..item(3) } };
-        let on = |shown: &Item, held: Vec<i64>| Page { items: vec![item(9), shown.clone()], reacts: Some(vec![React { of: 5, parts: vec![change.clone()] }]), held, ..Default::default() }.changing().keys().copied().collect::<Vec<_>>();
-        assert_eq!((on(&change.rest, vec![]), on(&change.over, vec![5])), (vec![1], vec![1]));
-        assert!(on(&change.over, vec![]).is_empty(), "it looks like that without anybody on it");
+        let on = |shown: &Item| Page { items: vec![item(9), shown.clone()], reacts: Some(vec![React { of: 5, parts: vec![change.clone()] }]), ..Default::default() }.changing().keys().copied().collect::<Vec<_>>();
+        assert_eq!(on(&change.rest), [1]);
+        assert!(on(&change.over).is_empty(), "it looks like that without anybody on it");
     }
 
     #[test]

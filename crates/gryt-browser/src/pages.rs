@@ -439,12 +439,15 @@ impl Reader {
             let asked = Instant::now();
             let (now, frames) = d.shots().await?;
             let busy = self.here.people.lock().unwrap().busy(&now, asked);
-            if looks.learn(&mut d, &mut hover, &now, &busy, asked).await? {
-                wait = QUICKEST;
+            let (mut page, mut whose) = translate::page_of(&now, &frames, looks.ghosts());
+            page.places = self.here.people.lock().unwrap().places.iter().map(|(who, at)| (*who, *at)).collect();
+            looks.settle(&mut page, &whose, &busy, asked);
+            if looks.learn(&mut d, &mut hover, &now, &page, &busy, asked).await? {
+                // Written again, as there's more in it now.
+                (page, whose) = translate::page_of(&now, &frames, looks.ghosts());
+                looks.settle(&mut page, &whose, &busy, asked);
             }
-            let mut page = translate::page_of(&now, &frames, &looks.ghosts).0;
             page.reacts = Some(looks.reacts());
-            page.held = page.reacts.iter().flatten().map(|r| r.of).filter(|of| busy.contains(of)).collect();
             shot = Some(now);
             self.here.people.lock().unwrap().meet(&mut page, asked);
             let (places, view) = (page.places.clone(), page.view);
