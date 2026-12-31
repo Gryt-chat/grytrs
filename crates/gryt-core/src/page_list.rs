@@ -28,7 +28,25 @@ pub struct Page {
     pub films: Vec<Film>,
     #[serde(default)]
     pub fonts: Vec<Face>,
+    // What can be pressed and written in, from the back to the front. None when it's as before.
+    pub touch: Option<Vec<Touch>>,
     pub items: Vec<Item>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Point {
+    // Hides what's behind it, and is nothing itself.
+    Nothing,
+    Press,
+    Write,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Touch {
+    pub at: Rect,
+    // Its place is in the window and not on the page.
+    pub fixed: bool,
+    pub kind: Point,
 }
 
 // The site's own font for words in this family, weight and slant: files to fetch, the one with ordinary letters first.
@@ -108,12 +126,24 @@ pub struct Update {
 }
 
 impl Page {
+    // What somebody points at, from where they are in their window: 0 to 1 each way.
+    pub fn pointed(&self, who: u32, at: (f32, f32)) -> Point {
+        let (x, y) = (at.0 * self.view[0], at.1 * self.view[1]);
+        let on = self.place_of(who);
+        let hit = |t: &&Touch| {
+            let (x, y) = if t.fixed { (x, y) } else { (x + on[0], y + on[1]) };
+            x >= t.at[0] && x < t.at[0] + t.at[2] && y >= t.at[1] && y < t.at[1] + t.at[3]
+        };
+        self.touch.iter().flatten().rev().find(hit).map_or(Point::Nothing, |t| t.kind)
+    }
+
     pub fn head(&self) -> Page {
-        Page { items: vec![], places: self.places.clone(), scrollers: self.scrollers.clone(), sticky: self.sticky.clone(), films: self.films.clone(), fonts: self.fonts.clone(), url: self.url.clone(), over: self.over.clone(), ..*self }
+        Page { items: vec![], places: self.places.clone(), scrollers: self.scrollers.clone(), sticky: self.sticky.clone(), films: self.films.clone(), fonts: self.fonts.clone(), touch: self.touch.clone(), url: self.url.clone(), over: self.over.clone(), ..*self }
     }
 
     pub fn next(&self, u: Update) -> Option<Page> {
-        Some(Page { items: follow(&self.items, &u.steps)?, ..u.head })
+        let touch = u.head.touch.clone().or_else(|| self.touch.clone());
+        Some(Page { items: follow(&self.items, &u.steps)?, touch, ..u.head })
     }
 
     pub fn place_of(&self, who: u32) -> [f32; 2] {
@@ -261,6 +291,15 @@ mod tests {
 
     fn item(n: u32) -> Item {
         Item { at: [n as f32, 0.0, 1.0, 1.0], clip: [0.0, 0.0, 9.0, 9.0], fade: 1.0, fixed: false, sticky: None, turn: None, what: What::Box { round: [0.0; 4], fill: n } }
+    }
+
+    #[test]
+    fn somebody_points_at_the_topmost_thing_where_they_are() {
+        let t = |at: Rect, fixed: bool, kind: Point| Touch { at, fixed, kind };
+        let p = Page { view: [100.0, 100.0], places: vec![(1, [0.0, 0.0]), (2, [0.0, 500.0])], touch: Some(vec![t([0.0, 0.0, 50.0, 50.0], false, Point::Press), t([0.0, 500.0, 50.0, 50.0], false, Point::Write), t([40.0, 40.0, 20.0, 20.0], true, Point::Nothing)]), ..Default::default() };
+        assert_eq!([p.pointed(1, (0.1, 0.1)), p.pointed(2, (0.1, 0.1)), p.pointed(1, (0.45, 0.45)), p.pointed(1, (0.9, 0.1))], [Point::Press, Point::Write, Point::Nothing, Point::Nothing]);
+        let next = p.next(Update { head: Page { touch: None, ..p.head() }, steps: vec![] }).unwrap();
+        assert_eq!(next.touch, p.touch, "left out when it's as before");
     }
 
     #[test]
