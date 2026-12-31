@@ -1,5 +1,6 @@
 pub mod carry;
 pub mod compositor;
+pub mod console;
 pub mod control;
 pub mod devtools;
 pub mod fit;

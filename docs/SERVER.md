@@ -116,6 +116,7 @@ Pages can't reach the server itself or its local network.
 | `GRYT_BROWSER_KBPS` | Most bandwidth for the picture, per viewer. `40000` unless set. |
 | `GRYT_BROWSER_GPU` | `auto`, `off`, or a device such as `/dev/dri/renderD128`. |
 | `GRYT_BROWSER_LINGER_SECONDS` | How long it stays after the last person leaves. `15` unless set. |
+| `GRYT_BROWSER_CONSOLE` | `on` writes errors and warnings from pages in public browsers to the server's log. They show which sites people visit. Private browsers are never logged. Off unless set. |
 | `GRYT_BROWSER_ALLOW` | Local addresses pages may open, as `host:port`, separated by commas. |
 
 With no GPU that can encode video, it drops to 30 frames a second at 1080p, or at 720p on fewer
