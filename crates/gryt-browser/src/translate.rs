@@ -515,8 +515,11 @@ fn document(snapshot: &Value, others: &Frames, which: usize, shift: (f32, f32), 
     let mut order: Vec<usize> = (0..on.len()).collect();
     order.sort_by_key(|l| paint.get(*l).copied().unwrap_or(0.0) as i64);
     let mut known = HashMap::new();
+    let mut backed = false;
     for l in order {
         let n = on[l];
+        // The page's own background is behind everything, wherever its element ends. The body's is, when there's no other.
+        let root = deep == 0 && (d.name(n) == "HTML" || d.name(n) == "BODY" && !backed);
         let parent = d.parent.get(n).copied().filter(|p| *p >= 0.0).map(|p| p as usize);
         let (outer, own) = (d.around(parent, top, &mut known), d.around(Some(n), top, &mut known));
         let look = |k: &str| d.look(l, k);
@@ -543,7 +546,7 @@ fn document(snapshot: &Value, others: &Frames, which: usize, shift: (f32, f32), 
         let at = d.at(l);
         let shadows = look("box-shadow");
         let seen = cross(at, outer.clip);
-        if d.kinds.get(n) == Some(&3.0) || (seen[2] <= 0.0 || seen[3] <= 0.0) && shadows == "none" {
+        if d.kinds.get(n) == Some(&3.0) || (seen[2] <= 0.0 || seen[3] <= 0.0) && shadows == "none" && !root {
             continue;
         }
         let of = |key: &str| attributes(n).find(|(k, _)| *k == key).map_or("", |(_, v)| v);
@@ -576,9 +579,8 @@ fn document(snapshot: &Value, others: &Frames, which: usize, shift: (f32, f32), 
         let put = |at: Rect, what: What| within(all, at, what);
         let round = rounded(d.round(l, at), at, outer.curve);
         let fill = color(look("background-color"));
-        // The page's own background is behind everything, wherever its element ends.
-        let root = deep == 0 && ["HTML", "BODY"].contains(&d.name(n));
         if let Some(fill) = fill.filter(|_| root) {
+            backed = true;
             put(all, What::Box { round: [0.0; 4], fill });
         }
         // Highlighted words over several lines are as wide as the words on each line.
@@ -805,6 +807,21 @@ mod tests {
         assert_eq!(bars(at, [0.0; 4], &[0.0, 0.0, 200.0, 105.0], &[0.0, 0.0, 400.0, 105.0]), [([100.0, 159.5, 100.0, 6.0], 3.0)]);
         assert!(bars(at, [1.0; 4], &[1.0, 1.0, 198.0, 118.0], &[0.0, 0.0, 198.0, 900.0]).is_empty(), "hidden by the site");
         assert_eq!(bars(at, [0.0; 4], &[15.0, 0.0, 185.0, 120.0], &[0.0, 0.0, 185.0, 240.0])[0].0[0], 104.5, "on the left");
+    }
+
+    #[test]
+    fn the_pages_own_colour_reaches_every_edge() {
+        let page_of = |outer: usize, body: usize| {
+            let style = |fill: usize| STYLES.map(|s| if s == "background-color" { fill } else if s == "box-shadow" { 5 } else { 0 }).to_vec();
+            let shot = json!({ "strings": ["", "HTML", "BODY", "rgb(9, 9, 9)", "rgb(8, 8, 8)", "none"], "documents": [{ "contentWidth": 80, "contentHeight": 90,
+                "nodes": { "backendNodeId": [1, 2, 3], "nodeType": [9, 1, 1], "nodeName": [0, 1, 2], "parentIndex": [-1, 0, 1] },
+                "layout": { "nodeIndex": [0, 1, 2], "bounds": [[0, 0, 95, 90], [0, 0, 80, 0], [0, 0, 80, 40]], "styles": [[], style(outer), style(body)], "paintOrders": [0, 1, 2] } }] });
+            page(&shot, &Frames::new()).items.iter().map(|i| i.at).collect::<Vec<_>>()
+        };
+        let whole = [0.0, 0.0, 95.0, 90.0];
+        assert_eq!(page_of(3, 0), [whole], "though its element has no height");
+        assert_eq!(page_of(0, 4), [whole]);
+        assert_eq!(page_of(3, 4), [whole, [0.0, 0.0, 80.0, 40.0]]);
     }
 
     #[test]
