@@ -279,7 +279,7 @@ pub fn menu(host: u32, track: u8, group: u32, cx: &mut Context<Client>) -> Optio
 }
 
 // The groups under the browser in the channel list.
-pub fn rows(host: u32, track: u8, show: impl Fn(&mut Client) + Clone + 'static, cx: &mut Context<Client>) -> Vec<AnyElement> {
+pub fn rows(host: u32, track: u8, show: impl Fn(&mut Client) + Clone + 'static, fills: bool, cx: &mut Context<Client>) -> Vec<AnyElement> {
     let Some(b) = of(host).filter(|b| b.groups.len() > 1) else { return vec![] };
     let looks = looks_in(host);
     let here = looks.get(&crate::shared_browser::me()).and_then(|t| b.group_of(*t));
@@ -301,8 +301,8 @@ pub fn rows(host: u32, track: u8, show: impl Fn(&mut Client) + Clone + 'static, 
                 .rounded(px(12.0))
                 .cursor_pointer()
                 .text_size(px(t::TEXT_SM))
-                .map(|d| if here == Some(id) { d.bg(t::rgb(t::NEUTRAL_4)) } else { d.text_color(t::rgb(t::MUTED)).hover(|s| s.bg(t::rgb(t::NEUTRAL_4))) })
-                .child(site_icon(b.front(id, &looks).map_or(0, |t| t.icon), 16.0))
+                .map(|d| if let Some((fill, ink)) = crate::browser_tile::picked(fills && here == Some(id)) { d.bg(fill).text_color(ink) } else if here == Some(id) { d.bg(t::rgb(t::NEUTRAL_4)) } else { d.text_color(t::rgb(t::MUTED)).hover(|s| s.bg(t::rgb(t::NEUTRAL_4))) })
+                .child(crate::shared_browser::site_icon_in(b.front(id, &looks).map_or(0, |t| t.icon), 16.0, if fills && here == Some(id) && !t::cupertino() { t::ON_ACCENT } else { t::MUTED }))
                 .child(div().flex_1().min_w(px(0.0)).truncate().child(text))
                 .on_release(cx.listener(move |this, _, _, cx| {
                     show(this);
