@@ -4,7 +4,8 @@ use gryt_core::page_list::{Fit, Item, Length, Page, Point, Rect, Sticky, Text, T
 use serde_json::{Value, json};
 
 // What Chromium is asked to tell about each box. `look` finds them by place, so the order is part of the format.
-const STYLES: [&str; 60] = [
+const STYLES: [&str; 61] = [
+    "-webkit-text-security",
     "visibility", "opacity", "color", "background-color", "background-image", "background-size", "background-position", "background-repeat",
     "border-top-width", "border-right-width", "border-bottom-width", "border-left-width",
     "border-top-color", "border-right-color", "border-bottom-color", "border-left-color",
@@ -515,8 +516,11 @@ fn document(snapshot: &Value, others: &Frames, which: usize, shift: (f32, f32), 
     let mut order: Vec<usize> = (0..on.len()).collect();
     order.sort_by_key(|l| paint.get(*l).copied().unwrap_or(0.0) as i64);
     let mut known = HashMap::new();
+    let mut backed = false;
     for l in order {
         let n = on[l];
+        // The page's own background is behind everything, wherever its element ends. The body's is, when there's no other.
+        let root = deep == 0 && (d.name(n) == "HTML" || d.name(n) == "BODY" && !backed);
         let parent = d.parent.get(n).copied().filter(|p| *p >= 0.0).map(|p| p as usize);
         let (outer, own) = (d.around(parent, top, &mut known), d.around(Some(n), top, &mut known));
         let look = |k: &str| d.look(l, k);
@@ -543,7 +547,7 @@ fn document(snapshot: &Value, others: &Frames, which: usize, shift: (f32, f32), 
         let at = d.at(l);
         let shadows = look("box-shadow");
         let seen = cross(at, outer.clip);
-        if d.kinds.get(n) == Some(&3.0) || (seen[2] <= 0.0 || seen[3] <= 0.0) && shadows == "none" {
+        if d.kinds.get(n) == Some(&3.0) || (seen[2] <= 0.0 || seen[3] <= 0.0) && shadows == "none" && !root {
             continue;
         }
         let of = |key: &str| attributes(n).find(|(k, _)| *k == key).map_or("", |(_, v)| v);
@@ -576,9 +580,8 @@ fn document(snapshot: &Value, others: &Frames, which: usize, shift: (f32, f32), 
         let put = |at: Rect, what: What| within(all, at, what);
         let round = rounded(d.round(l, at), at, outer.curve);
         let fill = color(look("background-color"));
-        // The page's own background is behind everything, wherever its element ends.
-        let root = deep == 0 && ["HTML", "BODY"].contains(&d.name(n));
         if let Some(fill) = fill.filter(|_| root) {
+            backed = true;
             put(all, What::Box { round: [0.0; 4], fill });
         }
         // Highlighted words over several lines are as wide as the words on each line.
@@ -662,11 +665,12 @@ fn document(snapshot: &Value, others: &Frames, which: usize, shift: (f32, f32), 
             }
             name @ ("INPUT" | "TEXTAREA") => {
                 let of = |key: &str| attributes(n).find(|(k, _)| *k == key).map(|(_, v)| v);
-                let kind = of("type").unwrap_or("text");
+                let kind = &*of("type").unwrap_or("text").to_ascii_lowercase();
+                let dots = kind == "password" || !matches!(look("-webkit-text-security"), "" | "none");
                 let typed = ["inputValue", "textValue"].iter().find_map(|k| written[*k].get(&n)).map(|v| d.text(v)).filter(|t| !t.is_empty());
                 let Some(ink) = color(look("color")).filter(|_| !["checkbox", "radio", "range", "file", "image", "color", "hidden"].contains(&kind)) else { continue };
                 let (words, color) = match typed {
-                    Some(t) if kind == "password" => ("\u{2022}".repeat(t.chars().count()), ink),
+                    Some(t) if dots => ("\u{2022}".repeat(t.chars().count()), ink),
                     Some(t) => (t.to_string(), ink),
                     // The hint's own colour isn't told, so it's the text's, half see-through.
                     None => (of("placeholder").unwrap_or_default().to_string(), ink & !0xff | (ink & 0xff) / 2),
@@ -808,6 +812,21 @@ mod tests {
     }
 
     #[test]
+    fn the_pages_own_colour_reaches_every_edge() {
+        let page_of = |outer: usize, body: usize| {
+            let style = |fill: usize| STYLES.map(|s| if s == "background-color" { fill } else if s == "box-shadow" { 5 } else { 0 }).to_vec();
+            let shot = json!({ "strings": ["", "HTML", "BODY", "rgb(9, 9, 9)", "rgb(8, 8, 8)", "none"], "documents": [{ "contentWidth": 80, "contentHeight": 90,
+                "nodes": { "backendNodeId": [1, 2, 3], "nodeType": [9, 1, 1], "nodeName": [0, 1, 2], "parentIndex": [-1, 0, 1] },
+                "layout": { "nodeIndex": [0, 1, 2], "bounds": [[0, 0, 95, 90], [0, 0, 80, 0], [0, 0, 80, 40]], "styles": [[], style(outer), style(body)], "paintOrders": [0, 1, 2] } }] });
+            page(&shot, &Frames::new()).items.iter().map(|i| i.at).collect::<Vec<_>>()
+        };
+        let whole = [0.0, 0.0, 95.0, 90.0];
+        assert_eq!(page_of(3, 0), [whole], "though its element has no height");
+        assert_eq!(page_of(0, 4), [whole]);
+        assert_eq!(page_of(3, 4), [whole, [0.0, 0.0, 80.0, 40.0]]);
+    }
+
+    #[test]
     fn a_canvas_is_named_by_its_element_until_there_is_a_picture_of_it() {
         let snapshot = json!({ "strings": ["", "CANVAS"], "documents": [{ "contentWidth": 90, "contentHeight": 90, "nodes": { "backendNodeId": [44], "nodeType": [1], "nodeName": [1], "parentIndex": [-1] }, "layout": { "nodeIndex": [0], "bounds": [[0, 0, 50, 40]], "styles": [vec![0; STYLES.len()]], "paintOrders": [0] } }] });
         assert_eq!(page(&snapshot, &Frames::new()).items[0].what, What::Canvas { id: "canvas:44".into(), picture: None, busy: false });
@@ -833,5 +852,21 @@ mod tests {
         assert_eq!((got.len(), got[0].at, got[0].clip), (2, [25.0, 35.0, 500.0, 10.0], [20.0, 30.0, 40.0, 40.0]), "{got:?}");
         assert_eq!((got[1].at, got[1].clip), ([27.0, 38.0, 1.5, 12.0], got[0].clip), "the text cursor in it");
         assert_eq!((owner("in:S1:in:S2:icon:5:"), owner("https://a.example/in:x")), ((Some("S2"), "icon:5:"), (None, "https://a.example/in:x")));
+    }
+
+    #[test]
+    fn what_is_typed_in_a_password_field_is_dots() {
+        let drawn = |kind: &str, dots: &str| {
+            let mut look = vec![0; STYLES.len()];
+            for (name, at) in [("color", 4), ("font-size", 5), ("-webkit-text-security", 6)] {
+                look[STYLES.iter().position(|s| *s == name).unwrap()] = at;
+            }
+            let shot = json!({ "strings": ["", "INPUT", "type", kind, "rgb(1, 2, 3)", "10px", dots, "owls"], "documents": [{ "contentWidth": 90, "contentHeight": 90,
+                "nodes": { "backendNodeId": [44], "nodeType": [1], "nodeName": [1], "parentIndex": [-1], "attributes": [[2, 3]], "inputValue": { "index": [0], "value": [7] } },
+                "layout": { "nodeIndex": [0], "bounds": [[5, 5, 80, 20]], "styles": [look], "paintOrders": [1] } }] });
+            page(&shot, &Frames::new()).items.into_iter().find_map(|i| match i.what { What::Text(t) => Some(t.text.to_string()), _ => None }).unwrap()
+        };
+        let dots = "\u{2022}".repeat(4);
+        assert_eq!([drawn("text", "none"), drawn("password", "none"), drawn("Password", "none"), drawn("text", "disc")], ["owls".to_string(), dots.clone(), dots.clone(), dots]);
     }
 }
