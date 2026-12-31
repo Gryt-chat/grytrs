@@ -215,11 +215,6 @@ fn open_browser(s: &Setup, room: &HostRoom, hub: Arc<Hub>, out: UnboundedSender<
     let sound = sound.inspect_err(|e| eprintln!("browser  no sound: {e}")).ok();
     let visited = std::fs::read_to_string(profile.join(VISITED)).unwrap_or_default().lines().map(String::from).collect();
     let (first, front) = page::saved_tabs(&std::fs::read_to_string(profile.join(TABS)).unwrap_or_default(), "about:blank");
-    let resize = Box::new(|size| {
-        if let Some(s) = SCREEN.lock().unwrap().as_ref() {
-            s.resize(size);
-        }
-    });
     let films = crate::films::Shared::default();
     let (reading, tabs) = tokio::sync::watch::channel(Default::default());
     let (book, books) = tokio::sync::watch::channel(Default::default());
@@ -230,7 +225,7 @@ fn open_browser(s: &Setup, room: &HostRoom, hub: Arc<Hub>, out: UnboundedSender<
         .map_err(|e| e.to_string())?;
     let written = std::fs::read_to_string(profile.join(crate::groups::FILE)).ok();
     let console = crate::console::Console::new(room.profile.is_some(), std::env::var("GRYT_BROWSER_CONSOLE").ok().as_deref());
-    let mut run = Run { tabs: Default::default(), written, book, console, hub, out, first, front, saved: String::new(), size, inbox: profile.join(INBOX), profile, sound, looks, recorded: HashSet::new(), visited, resize, films, reading, voiced: Default::default() };
+    let mut run = Run { tabs: Default::default(), written, book, console, hub, out, first, front, saved: String::new(), size, inbox: profile.join(INBOX), profile, sound, looks, recorded: HashSet::new(), visited, films, reading, voiced: Default::default() };
     std::thread::Builder::new()
         .name("browser-drive".into())
         .spawn(move || {

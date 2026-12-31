@@ -266,6 +266,8 @@ pub fn view(page: Arc<Page>, site: Site, me: u32, stream: Option<u64>, area: imp
             window.request_animation_frame();
         }
         let area = area(bounds);
+        // Beside a page of another shape than the window.
+        window.paint_quad(gpui::fill(bounds, crate::theme::rgb(crate::theme::NEUTRAL_2)));
         let zoom = f32::from(area.size.width) / page.view[0].max(1.0);
         let shown = Shown { area, scroll, zoom, lit: crate::page_tools::lit(&page) };
         paint_list::paint(&page, &shown, &Browser { page: &page, site: &site, stream, tile: bounds, area, zoom }, window, cx)
