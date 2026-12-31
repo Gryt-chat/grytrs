@@ -148,6 +148,8 @@ pub fn live(host: u32, tab: u32, site: &Site) -> Option<Arc<Page>> {
         let mut live = LIVE.lock().unwrap();
         if live.as_ref().is_some_and(|l| l.host == host && l.tab == tab) {
             *live = None;
+            drop(live);
+            crate::shared_browser::no_longer_drawn();
         }
     });
     page

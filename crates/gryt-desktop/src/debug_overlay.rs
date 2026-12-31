@@ -182,6 +182,7 @@ pub fn browser(view: &Shared) -> Option<AnyElement> {
     }
     let host = crate::video_receive::sender_of(&view.browser.host);
     let figures = host.and_then(crate::shared_browser::figures);
+    let spared = crate::video_receive::is_drawn(&view.browser.host, TRACK);
     #[cfg(any(windows, target_os = "macos"))]
     let here = host.and_then(|h| crate::video_receive::stats_of(crate::video_receive::underlay_of(h, TRACK)));
     #[cfg(any(windows, target_os = "macos"))]
@@ -207,7 +208,7 @@ pub fn browser(view: &Shared) -> Option<AnyElement> {
             ));
     }
     #[cfg(any(windows, target_os = "macos"))]
-    if let Some(s) = here {
+    if let Some(s) = here.filter(|_| !spared) {
         panel = panel.child(section(
             "Here:",
             vec![
@@ -221,6 +222,9 @@ pub fn browser(view: &Shared) -> Option<AnyElement> {
                 line(if crate::video_receive::THROUGH_WEB.load(Ordering::Relaxed) { "Path: WebSocket through the web server" } else { "Path: UDP to the SFU" }),
             ],
         ));
+    }
+    if spared {
+        panel = panel.child(section("Here:", vec![line("Video: off, nothing on the page needs it")]));
     }
     if let Some(f) = crate::drawn_page::figures() {
         use gryt_core::page_list::What;

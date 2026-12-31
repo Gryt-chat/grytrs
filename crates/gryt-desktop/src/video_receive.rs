@@ -216,19 +216,34 @@ pub fn set_heard_only(user: &str, track: u8, on: bool) -> bool {
     true
 }
 
+// The browser whose page Gryt draws itself, without anything in it that needs the video.
+static DRAWN: Mutex<Option<String>> = Mutex::new(None);
+
+pub fn is_drawn(user: &str, track: u8) -> bool {
+    track == gryt_core::channel_browser::TRACK && DRAWN.lock().unwrap().as_deref() == Some(user)
+}
+
+pub fn set_drawn(user: &str, on: bool) {
+    let was = std::mem::replace(&mut *DRAWN.lock().unwrap(), on.then(|| user.to_string()));
+    if was.is_some() != on {
+        let track = gryt_core::channel_browser::TRACK;
+        watch(user, track, crate::share_ui::is_watched(user, track));
+    }
+}
+
 fn takes(user: &str, track: u8) -> bool {
     let screen = track & !gryt_core::video_wire::AUDIO_TRACK;
     // The shared browser has a sound for each tab, and one with all of them.
     if screen != track && crate::share_ui::is_watched(user, gryt_core::channel_browser::TRACK) && let Some(heard) = crate::shared_browser::sounds_from(user) {
         return heard.contains(&screen);
     }
-    crate::share_ui::is_watched(user, screen) && (screen != track || !heard_only(user, screen))
+    crate::share_ui::is_watched(user, screen) && (screen != track || !heard_only(user, screen) && !is_drawn(user, screen))
 }
 
 pub fn watch(user: &str, track: u8, on: bool) {
     let Some(sender) = sender_of(user) else { return };
     let layers = |on: bool| if on { gryt_core::video_wire::LAYERS_ALL } else { gryt_core::video_wire::LAYERS_NONE };
-    let (sound, on) = (on, on && !heard_only(user, track));
+    let (sound, on) = (on, on && !heard_only(user, track) && !is_drawn(user, track));
     if let Some(tx) = OUTBOX.lock().unwrap().as_ref() {
         let _ = tx.send(Out::Request(gryt_core::video_wire::layers_request(sender, track, layers(on))));
         let _ = tx.send(Out::Request(gryt_core::video_wire::layers_request(sender, track | gryt_core::video_wire::AUDIO_TRACK, layers(sound))));

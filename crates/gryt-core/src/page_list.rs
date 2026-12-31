@@ -64,7 +64,7 @@ pub fn font_name(file: &str) -> String {
 }
 
 // A film as the site's own player got it, in parts the apps fetch, unpack and play themselves.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Film {
     pub id: String,
     pub clock: Clock,
@@ -126,6 +126,17 @@ pub struct Update {
 }
 
 impl Page {
+    // Whether something in or near this window can only be shown from Chromium's own picture.
+    pub fn needs_video(&self, at: [f32; 2]) -> bool {
+        let near = |r: &Rect, on: [f32; 2]| r[0] < on[0] + self.view[0] && r[0] + r[2] > on[0] && r[1] < on[1] + 2.0 * self.view[1] && r[1] + r[3] > on[1] - self.view[1];
+        self.items.iter().filter(|i| near(&i.at, if i.fixed { [0.0; 2] } else { at })).any(|i| match &i.what {
+            What::Video(Some(id)) => !self.films.iter().any(|f| f.id == *id),
+            What::Video(None) => true,
+            What::Canvas { picture, busy, .. } => *busy || picture.is_none(),
+            _ => false,
+        })
+    }
+
     // What somebody points at, from where they are in their window: 0 to 1 each way.
     pub fn pointed(&self, who: u32, at: (f32, f32)) -> Point {
         let (x, y) = (at.0 * self.view[0], at.1 * self.view[1]);
@@ -293,6 +304,19 @@ mod tests {
 
     fn item(n: u32) -> Item {
         Item { at: [n as f32, 0.0, 1.0, 1.0], clip: [0.0, 0.0, 9.0, 9.0], fade: 1.0, fixed: false, sticky: None, turn: None, what: What::Box { round: [0.0; 4], fill: n } }
+    }
+
+    #[test]
+    fn the_video_is_only_needed_for_what_cannot_be_drawn_and_is_near() {
+        let page = |y: f32, what: What| Page { view: [100.0, 100.0], items: vec![Item { at: [0.0, y, 50.0, 50.0], clip: [0.0; 4], fade: 1.0, fixed: false, sticky: None, turn: None, what }], ..Default::default() };
+        let canvas = |picture: Option<&str>, busy: bool| What::Canvas { id: "c".into(), picture: picture.map(String::from), busy };
+        let needs = |p: Page| p.needs_video([0.0, 0.0]);
+        assert_eq!([needs(page(0.0, canvas(Some("p"), false))), needs(page(0.0, canvas(Some("p"), true))), needs(page(0.0, canvas(None, false))), needs(page(0.0, What::Box { round: [0.0; 4], fill: 1 }))], [false, true, true, false]);
+        assert_eq!([needs(page(150.0, What::Video(None))), needs(page(250.0, What::Video(None))), page(250.0, What::Video(None)).needs_video([0.0, 60.0])], [true, false, true], "a window ahead");
+        let mut film = page(0.0, What::Video(Some("f".into())));
+        assert!(film.needs_video([0.0; 2]), "until its data is here");
+        film.films = vec![Film { id: "f".into(), ..Default::default() }];
+        assert!(!film.needs_video([0.0; 2]));
     }
 
     #[test]
