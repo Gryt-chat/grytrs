@@ -33,7 +33,7 @@ fn switches() -> [(&'static AtomicBool, &'static str, bool); 16] {
         (&crate::debug_overlay::SHOW_MIC, "showDebugOverlay", false),
         (&crate::debug_overlay::SHOW_VIDEO, "showVideoDebugOverlay", false),
         (&crate::debug_overlay::SHOW_BROWSER, "showBrowserDebugOverlay", false),
-        (&crate::shared_browser::HIDE_CURSORS, "hideBrowserCursors", false),
+        (&crate::cursors::HIDDEN, "hideBrowserCursors", false),
         (&crate::drawn_page::ON, "drawBrowserPages", false),
         (&crate::debug_overlay::SHOW_PEER_LATENCY, "showPeerLatency", true),
         (&crate::add_server::OFFICIAL_HIDDEN, "officialServerHidden", false),

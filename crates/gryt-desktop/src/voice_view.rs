@@ -470,11 +470,11 @@ fn browser_others(view: &Shared, here: &[Tile]) -> Vec<crate::shared_browser::Ot
     others.map(|m| crate::shared_browser::Other { id: m.id.clone(), who: person(view, m), uses: b.may_use(&m.id), kept_out: !b.may_join(&m.id) }).collect()
 }
 
-fn people_of<'a>(view: &Shared, ids: impl Iterator<Item = &'a String>) -> Vec<crate::shared_browser::Person> {
+fn people_of<'a>(view: &Shared, ids: impl Iterator<Item = &'a String>) -> Vec<crate::cursors::Person> {
     ids.filter_map(|id| view.members.iter().find(|m| &m.id == id)).map(|m| person(view, m)).collect()
 }
 
-fn browser_people(view: &Shared) -> Vec<crate::shared_browser::Person> {
+fn browser_people(view: &Shared) -> Vec<crate::cursors::Person> {
     people_of(view, view.browser.here.iter())
 }
 
@@ -958,9 +958,9 @@ fn focused_card(s: &ShareTile, w: f32, h: f32, cx: &mut Context<Client>) -> AnyE
 }
 
 #[allow(clippy::too_many_arguments)]
-fn person(view: &Shared, m: &gryt_session::state::MemberRow) -> crate::shared_browser::Person {
+fn person(view: &Shared, m: &gryt_session::state::MemberRow) -> crate::cursors::Person {
     let picture = m.avatar.as_ref().and_then(|f| view.file_url(f, true)).and_then(|url| crate::images::cache().get(&url));
-    crate::shared_browser::Person { name: m.name.clone(), worn: m.worn.clone(), picture }
+    crate::cursors::Person { name: m.name.clone(), worn: m.worn.clone(), picture }
 }
 
 fn focused(view: &Shared, here: &[Tile], shares: &[ShareTile], f: Focus, padding: f32, controls: f32, cx: &mut Context<Client>) -> AnyElement {
@@ -1127,7 +1127,7 @@ fn focused(view: &Shared, here: &[Tile], shares: &[ShareTile], f: Focus, padding
     if let Some((host, track)) = browser {
         let b = &view.browser;
         let look = crate::shared_browser::Look {
-            me: view.members.iter().find(|m| m.id == view.me).map_or_else(|| crate::shared_browser::Person { name: tr("You").into(), worn: None, picture: None }, |m| person(view, m)),
+            me: view.members.iter().find(|m| m.id == view.me).map_or_else(|| crate::cursors::Person { name: tr("You").into(), worn: None, picture: None }, |m| person(view, m)),
             here: people_of(view, b.here.iter().filter(|p| !b.listening.contains(p))),
             listening: people_of(view, b.listening.iter()),
             people: here.iter().filter_map(|p| Some((crate::video_receive::sender_of(&p.id)?, person(view, view.members.iter().find(|m| m.id == p.id)?)))).collect(),
