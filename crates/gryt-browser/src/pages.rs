@@ -40,9 +40,10 @@ pub struct Source {
     pub shown: watch::Receiver<Option<String>>,
     // Somebody did something, so the page is likely about to change.
     pub poked: Arc<Notify>,
+    pub pointers: crate::hover::Shared,
 }
 
-struct Devtools {
+pub struct Devtools {
     ws: Socket,
     id: u64,
     session: String,
@@ -61,7 +62,7 @@ impl Devtools {
         Ok(d)
     }
 
-    async fn ask(&mut self, method: &str, params: Value) -> Result<Value, String> {
+    pub async fn ask(&mut self, method: &str, params: Value) -> Result<Value, String> {
         self.id += 1;
         let mut v = json!({ "id": self.id, "method": method, "params": params });
         if !self.session.is_empty() {
@@ -156,11 +157,13 @@ impl Source {
         let mut d = Devtools::open(&self.socket, target).await?;
         let (mut last, mut steps, mut wait) = (None::<Page>, WHOLE_EVERY, QUICKEST);
         let mut sent: HashSet<String> = HashSet::new();
+        let (mut hover, mut shot) = (crate::hover::Hover::default(), None::<Value>);
         loop {
             let started = Instant::now();
-            let shot = d.ask("DOMSnapshot.captureSnapshot", translate::ask()).await?;
-            let mut page = translate::page(&shot);
-            drop(shot);
+            hover.hold(&mut d, &self.pointers, shot.as_ref()).await?;
+            let now = d.ask("DOMSnapshot.captureSnapshot", translate::ask()).await?;
+            let mut page = translate::page(&now);
+            shot = Some(now);
             let mut missing = vec![];
             for item in &mut page.items {
                 if let What::Picture { picture, .. } | What::Stencil { picture, .. } = &mut item.what {

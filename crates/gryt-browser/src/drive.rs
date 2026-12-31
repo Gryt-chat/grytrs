@@ -88,6 +88,7 @@ pub struct Run {
     // For whoever reads the page: which one is shown, and that somebody did something in it.
     pub shown: tokio::sync::watch::Sender<Option<String>>,
     pub poked: Arc<tokio::sync::Notify>,
+    pub pointers: crate::hover::Shared,
 }
 
 impl Run {
@@ -354,8 +355,13 @@ pub async fn drive(socket: &str, run: &mut Run) -> Result<(), String> {
                 for e in if run.first.is_empty() { hub.events() } else { vec![] } {
                     if let HostEvent::Left(who) = e {
                         fit.left(who);
+                        run.pointers.lock().unwrap().left(who);
                     }
+                    let spot = if let HostEvent::Move { who, at } = e { Some((who, driver.place(at))) } else { None };
                     queue.extend(driver.take(e, Instant::now()));
+                    if let Some((who, at)) = spot {
+                        run.pointers.lock().unwrap().moved(who, at, driver.mover, Instant::now());
+                    }
                     run.poked.notify_one();
                 }
                 let used = driver.acted.filter(|(_, at)| at.elapsed() < Duration::from_millis(50)).and_then(|(who, at)| fit.used(who, at));
