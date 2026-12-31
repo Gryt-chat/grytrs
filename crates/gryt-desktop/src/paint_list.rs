@@ -1,6 +1,7 @@
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 
 use gpui::{App, Bounds, Corners, Edges, Pixels, RenderImage, SharedString, Window, point, px, size};
 use gryt_core::http::get_with;
@@ -13,8 +14,15 @@ pub trait Source {
     // The address of one of its pictures or fonts, and the token to ask with.
     fn file(&self, name: &str) -> (String, String);
 
-    // Something that moves by itself, like a film. It's black without this.
-    fn moving(&self, _item: &Item, _at: &Placed, _window: &mut Window) {}
+    // Something that moves by itself, like a film, and whether it could be drawn. It's black otherwise.
+    fn moving(&self, _item: &Item, _at: &Placed, _window: &mut Window) -> bool {
+        false
+    }
+
+    // Whether what moves all the time is better taken from there than from pictures of it.
+    fn streams(&self) -> bool {
+        false
+    }
 }
 
 pub struct Placed {
@@ -45,6 +53,7 @@ struct Picture {
 
 const MAX_PICTURE: usize = 16 << 20;
 const MAX_KEPT: usize = 600;
+const MAX_CANVASES: usize = 100;
 
 // Which letters of some words are found, and the colour behind them.
 type Lit<'a> = &'a [(std::ops::Range<usize>, u32)];
@@ -76,7 +85,14 @@ pub fn paint(page: &Page, shown: &Shown, source: &dyn Source, window: &mut Windo
             }
             let place = |[x, y, w, h]: Rect| Bounds::new(bounds.origin + point(px((x - aside) * zoom), px((y - up) * zoom)), size(px(w * zoom), px(h * zoom)));
             window.with_content_mask(Some(gpui::ContentMask { bounds: place(item.clip) }), |window| {
-                if matches!(item.what, What::Video(_)) {
+                let (still, moves) = match &item.what {
+                    What::Canvas { id, picture: Some(name), busy } => (canvas_picture(id, name, source, window, cx), *busy),
+                    What::Canvas { .. } | What::Video(_) => (None, true),
+                    _ => (None, false),
+                };
+                if let Some(p) = still.filter(|_| !moves || !source.streams()) {
+                    lay(&p, Fit::Stretch, item.at, Corners::default(), &place, window);
+                } else if matches!(item.what, What::Video(_) | What::Canvas { .. }) {
                     let at = place(item.at);
                     let placed = Placed { at, seen: at.intersect(&place(item.clip)).intersect(&bounds) };
                     window.paint_quad(gpui::fill(placed.seen, gpui::black()));
@@ -132,7 +148,7 @@ fn thing(item: &Item, source: &dyn Source, zoom: f32, place: &dyn Fn(Rect) -> Bo
                 lay(&p, *fit, item.at, Corners::default(), place, window);
             }
         }
-        What::Video(_) => {}
+        What::Video(_) | What::Canvas { .. } => {}
     }
 }
 
@@ -349,6 +365,53 @@ fn picture_of(name: &str, color: Option<u32>, make: Option<Make>, source: &dyn S
         let _ = cx.update(|window, _| window.refresh());
     }).detach();
     None
+}
+
+// The one that's shown of each canvas, and the one on its way with when it was asked for.
+#[derive(Default)]
+struct Frames {
+    shown: Option<String>,
+    asked: Option<(String, Instant)>,
+}
+
+thread_local! {
+    static CANVASES: RefCell<HashMap<String, Frames>> = RefCell::new(HashMap::new());
+}
+
+const GIVE_UP: Duration = Duration::from_secs(2);
+
+// The last one that's here, so it doesn't blink while the next is on its way. Only one is asked for at a time.
+fn canvas_picture(id: &str, name: &str, source: &dyn Source, window: &mut Window, cx: &mut App) -> Option<Picture> {
+    let have = |n: &str| PICTURES.with_borrow(|p| p.get(n).cloned().flatten());
+    let forget = |n: &str, window: &mut Window| {
+        if let Some(Some(old)) = PICTURES.with_borrow_mut(|p| p.remove(n)) {
+            let _ = window.drop_image(old.image);
+        }
+    };
+    let mut f = CANVASES.with_borrow_mut(|c| {
+        if c.len() > MAX_CANVASES && !c.contains_key(id) {
+            c.clear();
+        }
+        c.remove(id).unwrap_or_default()
+    });
+    if let Some((next, at)) = f.asked.take() {
+        if have(&next).is_some() {
+            if let Some(old) = f.shown.replace(next.clone()).filter(|o| *o != next) {
+                forget(&old, window);
+            }
+        } else if at.elapsed() < GIVE_UP {
+            f.asked = Some((next, at));
+        } else {
+            forget(&next, window);
+        }
+    }
+    if f.asked.is_none() && f.shown.as_deref() != Some(name) {
+        let _ = picture_of(name, None, None, source, window, cx);
+        f.asked = Some((name.into(), Instant::now()));
+    }
+    let shown = f.shown.as_deref().and_then(have);
+    CANVASES.with_borrow_mut(|c| c.insert(id.into(), f));
+    shown
 }
 
 fn read(file: &[u8], color: Option<u32>, svg: gpui::SvgRenderer) -> Option<Picture> {

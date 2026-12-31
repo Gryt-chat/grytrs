@@ -225,6 +225,7 @@ const STRAIGHT: Turn = [1.0, 0.0, 0.0, 1.0];
 
 // Icons drawn in the page are named by the number Chromium gives the element, and the colour they take.
 pub const ICON: &str = "icon:";
+pub const CANVAS: &str = "canvas:";
 
 struct Doc<'a> {
     strings: &'a [Value],
@@ -571,7 +572,11 @@ fn document(snapshot: &Value, others: &Frames, which: usize, shift: (f32, f32), 
                 }
             }
             "VIDEO" => put(content, What::Video(attributes(n).find(|(k, _)| *k == "data-gryt-film").map(|(_, v)| v.to_string()))),
-            "CANVAS" => put(content, What::Video(None)),
+            "CANVAS" => {
+                if let Some(id) = ids.get(n).map(|i| *i as i64) {
+                    put(content, What::Canvas { id: format!("{CANVAS}{id}"), picture: None, busy: false });
+                }
+            }
             name @ ("INPUT" | "TEXTAREA") => {
                 let of = |key: &str| attributes(n).find(|(k, _)| *k == key).map(|(_, v)| v);
                 let kind = of("type").unwrap_or("text");
@@ -609,7 +614,7 @@ fn document(snapshot: &Value, others: &Frames, which: usize, shift: (f32, f32), 
                     let first = out.len();
                     document(&f.shot, &f.frames, 0, shift, Around { clip: cross(outer.clip, content), ..own }, deep + 1, &mut out, aside);
                     for item in &mut out[first..] {
-                        if let What::Picture { picture, .. } | What::Stencil { picture, .. } = &mut item.what {
+                        if let What::Picture { picture, .. } | What::Stencil { picture, .. } | What::Canvas { id: picture, .. } = &mut item.what {
                             *picture = format!("{INSIDE}{}:{picture}", f.session);
                         }
                     }
@@ -675,6 +680,12 @@ mod tests {
         assert_eq!((p.items[0].at, &p.items[0].what), ([10.0, 10.0, 50.0, 20.0], &What::Box { round: [0.0; 4], fill: 0xff0000ff }));
         let What::Text(t) = &p.items[1].what else { panic!("{:?}", p.items[1]) };
         assert_eq!((t.text.as_str(), t.size, t.cut, p.items[1].clip), ("Hello owls", 16.0, true, [10.0, 10.0, 50.0, 20.0]));
+    }
+
+    #[test]
+    fn a_canvas_is_named_by_its_element_until_there_is_a_picture_of_it() {
+        let snapshot = json!({ "strings": ["", "CANVAS"], "documents": [{ "contentWidth": 90, "contentHeight": 90, "nodes": { "backendNodeId": [44], "nodeType": [1], "nodeName": [1], "parentIndex": [-1] }, "layout": { "nodeIndex": [0], "bounds": [[0, 0, 50, 40]], "styles": [vec![0; STYLES.len()]], "paintOrders": [0] } }] });
+        assert_eq!(page(&snapshot, &Frames::new()).items[0].what, What::Canvas { id: "canvas:44".into(), picture: None, busy: false });
     }
 
     #[test]

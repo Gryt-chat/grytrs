@@ -1,4 +1,4 @@
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 use std::io::Write;
 use std::time::{Duration, Instant};
 
@@ -39,6 +39,27 @@ const WHOLE_EVERY: u32 = 200;
 const ICON: &str = r#"function(){const k=this.cloneNode(true),of=e=>[e,...e.querySelectorAll('*')],to=of(k);of(this).forEach((e,i)=>{const s=getComputedStyle(e);for(const p of ['fill','stroke','stroke-width','opacity','color','fill-rule','clip-rule','display','stroke-linecap','stroke-linejoin'])to[i].style.setProperty(p,s.getPropertyValue(p))});
 k.querySelectorAll('use').forEach(u=>{const h=u.getAttribute('href')||u.getAttribute('xlink:href'),t=h&&h[0]==='#'&&this.ownerDocument.querySelector(h);if(t)u.replaceWith(...t.cloneNode(true).childNodes)});
 const r=this.getBoundingClientRect();k.setAttribute('xmlns','http://www.w3.org/2000/svg');k.setAttribute('width',r.width);k.setAttribute('height',r.height);k.style.cssText+=';margin:0;position:static;transform:none';return new XMLSerializer().serializeToString(k)}"#;
+
+// Read right after the page has drawn it, as a 3D one is empty later on. Told only when it isn't as last time.
+const CANVAS: &str = r#"async function(last,most){const r=this.getBoundingClientRect(),w=this.width,h=this.height;if(!(w&&h&&r.width>1&&r.height>1))return null;
+const k=Math.min(1,most/Math.max(w,h),2*Math.max(r.width/w,r.height/h)),W=Math.max(1,Math.round(w*k)),H=Math.max(1,Math.round(h*k)),o=new OffscreenCanvas(W,H),c=o.getContext('2d',{willReadFrequently:true}),take=()=>{try{c.drawImage(this,0,0,W,H)}catch{}};
+await new Promise(d=>{const t=setTimeout(()=>{take();d()},120);requestAnimationFrame(()=>{clearTimeout(t);take();d()})});
+let p;try{p=new Uint32Array(c.getImageData(0,0,W,H).data.buffer)}catch{return null}let f=2166136261;for(let i=0;i<p.length;i++)f=Math.imul(f^p[i],16777619);f>>>=0;if(f===last)return{hash:f};
+const b=await o.convertToBlob({type:'image/webp',quality:.95}),a=new Uint8Array(await b.arrayBuffer());let s='';for(let i=0;i<a.length;i+=32768)s+=String.fromCharCode(...a.subarray(i,i+32768));return{hash:f,data:btoa(s)}}"#;
+const MAX_CANVASES: usize = 6;
+const CANVAS_SIDE: u32 = 2048;
+// Reads in a row that find it changed, before it counts as moving all the time.
+const BUSY: u32 = 4;
+// An app with a slow line can still be asking for one of the last few.
+const KEPT_FRAMES: usize = 8;
+
+#[derive(Default)]
+struct Canvas {
+    hash: Option<u32>,
+    // What the server has of it, the newest last.
+    names: VecDeque<String>,
+    changes: u32,
+}
 
 // What's selected, and where the text cursor stands. Chromium's picture of the page doesn't tell.
 const MARKED: &str = r#"(()=>{const X=scrollX,Y=scrollY,s=getSelection(),e=document.activeElement,out={rows:[],caret:null};
@@ -189,6 +210,20 @@ impl Devtools {
         Some(out).filter(|b| b.len() < MAX_FONT)
     }
 
+    // A canvas as it is now, unless it's as last time.
+    async fn canvas(&mut self, name: &str, last: Option<u32>) -> Option<(u32, Option<Vec<u8>>)> {
+        let (whose, name) = translate::owner(name);
+        let session = whose.map_or(self.session.clone(), String::from);
+        let node: i64 = name.strip_prefix(translate::CANVAS)?.parse().ok()?;
+        let object = self.ask_in(&session, "DOM.resolveNode", json!({ "backendNodeId": node })).await.ok()?;
+        let id = object["object"]["objectId"].as_str()?;
+        let got = self.ask_in(&session, "Runtime.callFunctionOn", json!({ "objectId": id, "functionDeclaration": CANVAS, "arguments": [{ "value": last }, { "value": CANVAS_SIDE }], "awaitPromise": true, "returnByValue": true })).await;
+        let _ = self.ask_in(&session, "Runtime.releaseObject", json!({ "objectId": id })).await;
+        let v = &got.ok()?["result"]["value"];
+        let data = v["data"].as_str().and_then(|d| base64::engine::general_purpose::STANDARD.decode(d).ok()).filter(|b| b.len() <= MAX_PICTURE);
+        Some((v["hash"].as_u64()? as u32, data))
+    }
+
     async fn picture(&mut self, frame: &str, name: &str) -> Option<Vec<u8>> {
         let (whose, name) = translate::owner(name);
         let kid = whose.and_then(|s| self.kids.iter().find(|k| k.session == s)).map(|k| (k.session.clone(), k.frame.clone()));
@@ -248,7 +283,7 @@ fn written_out(data: &str) -> Option<Vec<u8>> {
 
 // The apps never learn a picture's address, as it can say who the browser is signed in as.
 fn name_of(tab: &str, name: &str) -> String {
-    let own = if name.starts_with(translate::ICON) { tab } else { "" };
+    let own = if name.starts_with(translate::ICON) || name.starts_with(translate::CANVAS) { tab } else { "" };
     sha2::Sha256::digest(format!("{own} {name}")).iter().map(|b| format!("{b:02x}")).collect()
 }
 
@@ -323,6 +358,7 @@ impl Reader {
         let mut sent: HashSet<String> = HashSet::new();
         // The pieces of films the server has now. They're big, so they're taken back when they've been shown.
         let mut lent: HashSet<String> = HashSet::new();
+        let mut canvases: HashMap<String, Canvas> = HashMap::new();
         let (mut hover, mut shot) = (crate::hover::Hover::default(), None::<Value>);
         loop {
             let started = Instant::now();
@@ -335,9 +371,41 @@ impl Reader {
             if let Ok(marked) = d.ask("Runtime.evaluate", json!({ "expression": MARKED, "returnByValue": true })).await {
                 page.items.extend(marks(&marked["result"]["value"], page.width, page.height));
             }
+            let (places, view) = (page.places.clone(), page.view);
+            let seen = |i: &Item| i.fixed || places.iter().any(|(_, [x, y])| i.at[0] < x + view[0] && i.at[0] + i.at[2] > *x && i.at[1] < y + view[1] && i.at[1] + i.at[3] > *y);
+            let mut left = MAX_CANVASES;
+            let mut there: HashSet<String> = HashSet::new();
+            for item in &mut page.items {
+                let look = left > 0 && seen(item);
+                let What::Canvas { id, picture, busy } = &mut item.what else { continue };
+                let name = std::mem::take(id);
+                *id = name_of(target, &name);
+                there.insert(id.clone());
+                let c = canvases.entry(id.clone()).or_default();
+                if look {
+                    left -= 1;
+                    match d.canvas(&name, c.hash).await {
+                        Some((hash, Some(bytes))) => {
+                            let known = name_of(target, &format!("{name}:{hash}"));
+                            c.names.retain(|n| *n != known);
+                            c.names.push_back(known.clone());
+                            if c.names.len() > KEPT_FRAMES {
+                                c.names.pop_front();
+                            }
+                            (c.hash, c.changes) = (Some(hash), c.changes + 1);
+                            give(&format!("/{known}?room={}", self.room), &bytes).await?;
+                            lent.insert(known);
+                        }
+                        Some(_) => c.changes = 0,
+                        None => *c = Canvas::default(),
+                    }
+                }
+                (*picture, *busy) = (c.names.back().cloned(), c.changes >= BUSY);
+            }
+            canvases.retain(|id, _| there.contains(id));
             let mut missing = vec![];
             page.films = self.films.lock().unwrap().of(self.tab);
-            let mut wanted: HashSet<String> = HashSet::new();
+            let mut wanted: HashSet<String> = canvases.values().flat_map(|c| c.names.iter().cloned()).collect();
             for part in page.films.iter_mut().flat_map(|f| f.parts.iter_mut().chain(&mut f.sound)) {
                 for name in [&mut part.head, &mut part.name] {
                     let known = name_of(target, name);
