@@ -26,6 +26,7 @@ pub fn frame(c: &mut Client, cx: &mut Context<Client>) {
     }
     if let Some(host) = crate::video_receive::sender_of(&b.host) {
         sb::pick_sound(host, inside(&b));
+        crate::film::allow(if inside(&b) { sb::loud_tab(host) } else { 0 });
         if inside(&b) && crate::drawn_page::ON.load(Relaxed) {
             let st = c.shared.lock().expect("ui state");
             crate::tab_book::keep(host, (st.http_base(), st.token.clone()));
@@ -100,6 +101,12 @@ fn set_level(c: &mut Client, b: &ChannelBrowser, to: Level) {
 fn apply(c: &mut Client, b: &ChannelBrowser) {
     for a in sounds(b).into_iter().filter(|a| voice_view::share_volume(*a) != level().heard()) {
         c.set_share_volume(a, level().heard());
+    }
+    for (_, a, loud) in crate::film::heard() {
+        let percent = (level().heard() as f32 * loud.clamp(0.0, 1.0)).round() as u32;
+        if voice_view::share_volume(a) != percent {
+            c.set_share_volume(a, percent);
+        }
     }
 }
 

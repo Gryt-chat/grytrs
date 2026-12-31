@@ -4,6 +4,7 @@ use std::sync::{Arc, Mutex};
 use base64::Engine as _;
 use gryt_core::fmp4::{self, Cutter, Piece};
 use gryt_core::page_list::{Clock, Film, Part};
+use gryt_core::webm;
 use serde_json::Value;
 
 // How much of a film is offered to the apps, around what's shown now, in seconds.
@@ -33,30 +34,30 @@ pub const SCRIPT: &str = r#"(() => {
   const object = Object.getOwnPropertyDescriptor(HTMLMediaElement.prototype, 'srcObject');
   Object.defineProperty(HTMLMediaElement.prototype, 'srcObject', { ...object, set(o) { if (o instanceof MediaSource) direct.set(this, name(o)); else direct.delete(this); object.set.call(this, o); } });
   const add = MediaSource.prototype.addSourceBuffer;
-  MediaSource.prototype.addSourceBuffer = function (t) { const b = add.call(this, t); if (/^video\/mp4/i.test(t)) buffers.set(b, name(this)); return b; };
+  MediaSource.prototype.addSourceBuffer = function (t) { const b = add.call(this, t); if (/^video\/mp4/i.test(t)) buffers.set(b, { film: name(this) }); if (/^audio\/webm.*opus/i.test(t)) buffers.set(b, { film: name(this), sound: true }); return b; };
   const text = (b) => { if (b.toBase64) return b.toBase64(); let s = ''; for (let i = 0; i < b.length; i += 32768) s += String.fromCharCode(...b.subarray(i, i + 32768)); return btoa(s); };
   const append = SourceBuffer.prototype.appendBuffer;
   SourceBuffer.prototype.appendBuffer = function (d) {
-    const film = buffers.get(this);
+    const its = buffers.get(this);
     append.call(this, d);
-    if (film) tell({ film, shift: this.timestampOffset, data: text(ArrayBuffer.isView(d) ? new Uint8Array(d.buffer, d.byteOffset, d.byteLength) : new Uint8Array(d)) });
+    if (its) tell({ ...its, shift: this.timestampOffset, data: text(ArrayBuffer.isView(d) ? new Uint8Array(d.buffer, d.byteOffset, d.byteLength) : new Uint8Array(d)) });
   };
   const abort = SourceBuffer.prototype.abort;
-  SourceBuffer.prototype.abort = function () { const film = buffers.get(this); if (film) tell({ film, abort: true }); return abort.call(this); };
+  SourceBuffer.prototype.abort = function () { const its = buffers.get(this); if (its) tell({ ...its, abort: true }); return abort.call(this); };
   const last = new Map();
   const clock = () => {
     for (const v of document.querySelectorAll('video')) {
       const film = direct.get(v) ?? links.get(v.src);
       if (!film) { if (v.dataset.grytFilm) delete v.dataset.grytFilm; continue; }
       if (v.dataset.grytFilm !== film) v.dataset.grytFilm = film;
-      const now = performance.timeOrigin + performance.now(), rate = v.paused || v.seeking || v.ended || v.readyState < 3 ? 0 : v.playbackRate, was = last.get(film);
-      if (was && was.rate === rate && Math.abs(was.at + ((now - was.now) / 1000) * rate - v.currentTime) < 0.04) continue;
-      last.set(film, { at: v.currentTime, rate, now });
-      tell({ film, at: v.currentTime, rate, now });
+      const now = performance.timeOrigin + performance.now(), rate = v.paused || v.seeking || v.ended || v.readyState < 3 ? 0 : v.playbackRate, loud = v.muted ? 0 : v.volume, was = last.get(film);
+      if (was && was.rate === rate && was.loud === loud && Math.abs(was.at + ((now - was.now) / 1000) * rate - v.currentTime) < 0.04) continue;
+      last.set(film, { at: v.currentTime, rate, loud, now });
+      tell({ film, at: v.currentTime, rate, loud, now });
     }
   };
   setInterval(clock, 200);
-  for (const e of ['play', 'playing', 'pause', 'seeking', 'seeked', 'ratechange', 'waiting', 'ended', 'loadeddata']) document.addEventListener(e, clock, true);
+  for (const e of ['play', 'playing', 'pause', 'seeking', 'seeked', 'ratechange', 'waiting', 'ended', 'loadeddata', 'volumechange']) document.addEventListener(e, clock, true);
 })();
 "#;
 
@@ -65,46 +66,112 @@ struct Kept {
     bytes: Arc<Vec<u8>>,
 }
 
-#[derive(Default)]
-struct Reel {
-    cutter: Cutter,
+// What a film's picture or sound comes in, and what's read out of its head.
+trait Form: Default {
+    const NAME: &str;
+    type Head;
+    fn clear(&mut self);
+    fn push(&mut self, b: &[u8]) -> Vec<Piece>;
+    fn head(b: &[u8]) -> Option<Self::Head>;
+    fn span(h: &Self::Head, b: &[u8]) -> Option<(f64, f64)>;
+}
+
+impl Form for Cutter {
+    const NAME: &str = "p";
+    type Head = fmp4::Head;
+    fn clear(&mut self) {
+        Cutter::clear(self);
+    }
+    fn push(&mut self, b: &[u8]) -> Vec<Piece> {
+        Cutter::push(self, b)
+    }
+    fn head(b: &[u8]) -> Option<fmp4::Head> {
+        fmp4::head(b)
+    }
+    fn span(h: &fmp4::Head, b: &[u8]) -> Option<(f64, f64)> {
+        fmp4::span(&fmp4::samples(h, b)?)
+    }
+}
+
+impl Form for webm::Cutter {
+    const NAME: &str = "s";
+    type Head = webm::Head;
+    fn clear(&mut self) {
+        webm::Cutter::clear(self);
+    }
+    fn push(&mut self, b: &[u8]) -> Vec<Piece> {
+        webm::Cutter::push(self, b)
+    }
+    fn head(b: &[u8]) -> Option<webm::Head> {
+        webm::head(b)
+    }
+    fn span(h: &webm::Head, b: &[u8]) -> Option<(f64, f64)> {
+        webm::span(&webm::packets(h, b)?)
+    }
+}
+
+struct Reel<F: Form> {
+    cutter: F,
     // The one the next parts belong to. A site changes it when it changes how sharp the film is.
-    head: Option<(String, fmp4::Head)>,
+    head: Option<(String, F::Head)>,
     heads: HashMap<String, Arc<Vec<u8>>>,
     parts: Vec<Kept>,
-    clock: Clock,
     made: u32,
+}
+
+impl<F: Form> Default for Reel<F> {
+    fn default() -> Self {
+        Reel { cutter: F::default(), head: None, heads: HashMap::new(), parts: vec![], made: 0 }
+    }
+}
+
+#[derive(Default)]
+struct Kino {
+    picture: Reel<Cutter>,
+    sound: Reel<webm::Cutter>,
+    clock: Clock,
+    loud: f32,
     heard: u64,
 }
 
-impl Reel {
-    fn take(&mut self, id: &str, piece: Piece, shift: f64) {
+impl<F: Form> Reel<F> {
+    fn hear(&mut self, id: &str, v: &Value, at: f64) {
+        if v["abort"] == true {
+            self.cutter.clear();
+        } else if let Some(b) = v["data"].as_str().and_then(|d| base64::engine::general_purpose::STANDARD.decode(d).ok()) {
+            for piece in self.cutter.push(&b) {
+                self.take(id, piece, v["shift"].as_f64().unwrap_or(0.0), at);
+            }
+        }
+    }
+
+    fn take(&mut self, id: &str, piece: Piece, shift: f64, now: f64) {
         self.made += 1;
-        let name = format!("film:{id}:{}", self.made);
+        let name = format!("film:{id}:{}{}", F::NAME, self.made);
         match piece {
             Piece::Head(b) => {
-                self.head = fmp4::head(&b).map(|h| (name.clone(), h));
+                self.head = F::head(&b).map(|h| (name.clone(), h));
                 if self.head.is_some() {
                     self.heads.insert(name, Arc::new(b));
                 }
             }
             Piece::Part(b) => {
                 let Some((head, h)) = &self.head else { return };
-                let Some((from, to)) = fmp4::samples(h, &b).as_deref().and_then(fmp4::span) else { return };
+                let Some((from, to)) = F::span(h, &b) else { return };
                 let part = Part { name, head: head.clone(), from: from + shift, to: to + shift, shift };
                 // What comes again is newer, often sharper, and takes the place of what was there.
                 self.parts.retain(|k| k.part.to <= part.from + 0.05 || k.part.from >= part.to - 0.05);
                 let at = self.parts.partition_point(|k| k.part.from < part.from);
                 self.parts.insert(at, Kept { part, bytes: Arc::new(b) });
-                self.trim();
+                self.trim(now);
             }
         }
     }
 
     // The parts furthest from what's shown go first.
-    fn trim(&mut self) {
+    fn trim(&mut self, now: f64) {
         while self.parts.iter().map(|k| k.bytes.len()).sum::<usize>() > MAX_KEPT {
-            let far = |k: &Kept| if k.part.to < self.clock.at { (self.clock.at - k.part.to) * 2.0 } else { k.part.from - self.clock.at };
+            let far = |k: &Kept| if k.part.to < now { (now - k.part.to) * 2.0 } else { k.part.from - now };
             let Some(worst) = (0..self.parts.len()).max_by(|a, b| far(&self.parts[*a]).total_cmp(&far(&self.parts[*b]))) else { return };
             self.parts.remove(worst);
         }
@@ -112,16 +179,19 @@ impl Reel {
         self.heads.retain(|n, _| used.contains(&n));
     }
 
-    fn near(&self) -> impl Iterator<Item = &Kept> {
-        let at = self.clock.at;
-        self.parts.iter().filter(move |k| k.part.to > at - BEFORE && k.part.from < at + AHEAD)
+    fn near(&self, at: f64) -> Vec<Part> {
+        self.parts.iter().filter(|k| k.part.to > at - BEFORE && k.part.from < at + AHEAD).map(|k| k.part.clone()).collect()
+    }
+
+    fn bytes(&self, name: &str) -> Option<Arc<Vec<u8>>> {
+        self.heads.get(name).cloned().or_else(|| self.parts.iter().find(|k| k.part.name == name).map(|k| k.bytes.clone()))
     }
 }
 
 // The films of every tab, whether somebody looks at it or not: a player won't hand over a piece twice.
 #[derive(Default)]
 pub struct Films {
-    tabs: HashMap<u32, HashMap<String, Reel>>,
+    tabs: HashMap<u32, HashMap<String, Kino>>,
     heard: u64,
 }
 
@@ -139,14 +209,13 @@ impl Films {
         }
         let reel = films.entry(id.into()).or_default();
         reel.heard = self.heard;
-        if v["abort"] == true {
-            reel.cutter.clear();
-        } else if let Some(at) = v["at"].as_f64() {
+        if let Some(at) = v["at"].as_f64() {
+            reel.loud = v["loud"].as_f64().unwrap_or(1.0) as f32;
             reel.clock = Clock { at, rate: v["rate"].as_f64().unwrap_or(0.0) as f32, when: (v["now"].as_f64().unwrap_or(0.0) * 1000.0) as u64 as u32 };
-        } else if let Some(b) = v["data"].as_str().and_then(|d| base64::engine::general_purpose::STANDARD.decode(d).ok()) {
-            for piece in reel.cutter.push(&b) {
-                reel.take(id, piece, v["shift"].as_f64().unwrap_or(0.0));
-            }
+        } else if v["sound"] == true {
+            reel.sound.hear(id, &v, reel.clock.at);
+        } else {
+            reel.picture.hear(id, &v, reel.clock.at);
         }
     }
 
@@ -156,7 +225,7 @@ impl Films {
 
     // What's worth telling the apps now, soonest first.
     pub fn of(&self, tab: u32) -> Vec<Film> {
-        let mut out: Vec<Film> = self.tabs.get(&tab).into_iter().flatten().map(|(id, r)| Film { id: id.clone(), clock: r.clock, parts: r.near().map(|k| k.part.clone()).collect() }).filter(|f| !f.parts.is_empty()).collect();
+        let mut out: Vec<Film> = self.tabs.get(&tab).into_iter().flatten().map(|(id, r)| Film { id: id.clone(), clock: r.clock, parts: r.picture.near(r.clock.at), sound: r.sound.near(r.clock.at), loud: r.loud }).filter(|f| !f.parts.is_empty()).collect();
         out.sort_by(|a, b| a.id.cmp(&b.id));
         out
     }
@@ -164,7 +233,7 @@ impl Films {
     // A head or a part, by its name.
     pub fn bytes(&self, tab: u32, name: &str) -> Option<Arc<Vec<u8>>> {
         let reel = self.tabs.get(&tab)?.get(name.split(':').nth(1)?)?;
-        reel.heads.get(name).cloned().or_else(|| reel.parts.iter().find(|k| k.part.name == name).map(|k| k.bytes.clone()))
+        reel.picture.bytes(name).or_else(|| reel.sound.bytes(name))
     }
 }
 
@@ -203,6 +272,19 @@ mod tests {
         f.hear(1, &data(FILM, 0.0));
         let after = &f.of(1)[0].parts;
         assert!(after.len() == before.len() && after.iter().all(|p| !before.contains(p)));
+    }
+
+    #[test]
+    fn a_films_own_sound_goes_with_it() {
+        const SOUND: &[u8] = include_bytes!("../../gryt-core/tests/sound.webm");
+        let mut f = Films::default();
+        f.hear(1, &data(FILM, 0.0));
+        assert!(f.of(1)[0].sound.is_empty());
+        SOUND.chunks(500).for_each(|b| f.hear(1, &json!({ "film": "abc", "sound": true, "shift": 0, "data": base64::engine::general_purpose::STANDARD.encode(b) }).to_string()));
+        f.hear(1, &json!({ "film": "abc", "at": 0.5, "rate": 1, "loud": 0.25, "now": 1000.0 }).to_string());
+        let film = &f.of(1)[0];
+        assert!(film.loud == 0.25 && film.sound.len() > 1 && film.sound.windows(2).all(|p| (p[0].to - p[1].from).abs() < 0.03));
+        assert!(film.sound.iter().all(|p| film.parts.iter().all(|o| o.name != p.name) && webm::packets(&webm::head(&f.bytes(1, &p.head).unwrap()).unwrap(), &f.bytes(1, &p.name).unwrap()).is_some()));
     }
 
     #[test]

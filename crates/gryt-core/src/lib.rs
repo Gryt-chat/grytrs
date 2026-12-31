@@ -264,6 +264,7 @@ pub mod screen_items;
 pub mod session;
 pub mod shared_input;
 pub mod tab_book;
+pub mod webm;
 pub mod browser_icons;
 pub mod session_recovery;
 pub mod settings_index_data;
