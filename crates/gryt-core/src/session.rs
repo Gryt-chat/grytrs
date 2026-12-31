@@ -443,6 +443,7 @@ pub enum Command {
     CloseBrowser { host: String },
     BrowserHere { host: String, on: bool, listening: bool },
     RemoveBrowserBackgrounds(Vec<String>),
+    StopBrowserBackgrounds(String),
     Kick { target_server_user_id: String, reason: Option<String> },
     SidebarReorder(Vec<Value>),
     SidebarItemDelete { item_id: String },
@@ -978,6 +979,7 @@ impl Session {
             Command::AskForBrowser { host } => self.emit("browser:ask", json!({ "hostId": host })),
             Command::CloseBrowser { host } => self.emit("browser:close", json!({ "hostId": host })),
             Command::BrowserHere { host, on, listening } => self.emit("browser:here", json!({ "hostId": host, "in": on, "listening": listening })),
+            Command::StopBrowserBackgrounds(pack) => self.emit("browser:backgrounds:remove", json!({ "stop": pack })),
             Command::RemoveBrowserBackgrounds(ids) => self.emit("browser:backgrounds:remove", json!({ "ids": ids })),
             Command::Framing { x, y } => self.emit("voice:framing:set", json!({ "x": x, "y": y })),
             Command::DisconnectFromVoice { target_server_user_id } => {
