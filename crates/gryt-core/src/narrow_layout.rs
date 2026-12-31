@@ -93,7 +93,7 @@ pub fn member_list_mode(
             + GAP
             + members
     };
-    // Strict, so Preset 3, which sits on this exact width, already has the faces.
+    // Strict, so a call that leaves exactly this width already has the faces.
     if row(MIN_CHAT_BESIDE_CALL, SIDEBAR_WIDTH) < window_width {
         return MemberListMode::Full;
     }

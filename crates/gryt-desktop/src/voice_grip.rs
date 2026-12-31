@@ -78,7 +78,7 @@ pub fn marks(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
     let to = match target {
         Stop::Hidden => 0.0,
         Stop::Full => room as f32,
-        stop => grip::stop_width(stop, room).unwrap_or(0) as f32,
+        stop => (grip::shown_width(stop, room) - 16) as f32,
     };
     let slot_w = crate::call_motion::glide("grip-slot", to, 180.0, now, ease);
     let (left, height) = (view.middle_left(), crate::voice_view::panel_height());

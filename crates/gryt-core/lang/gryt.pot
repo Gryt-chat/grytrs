@@ -21550,17 +21550,12 @@ msgstr ""
 
 #. Everywhere
 #: crates/gryt-core/src/voice_grip.rs
-msgid "Preset 1"
+msgid "Narrow"
 msgstr ""
 
 #. Everywhere
 #: crates/gryt-core/src/voice_grip.rs
-msgid "Preset 2"
-msgstr ""
-
-#. Everywhere
-#: crates/gryt-core/src/voice_grip.rs
-msgid "Preset 3"
+msgid "Wide"
 msgstr ""
 
 #. Everywhere
