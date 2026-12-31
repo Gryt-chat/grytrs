@@ -49,6 +49,8 @@ pub struct Leaf {
     pub playing: bool,
     pub muted: bool,
     pub asleep: bool,
+    // Its page is on its way.
+    pub loading: bool,
     // In percent, for everyone in this tab. 0 from a server that can't.
     pub zoom: u16,
     pub open: BTreeSet<String>,

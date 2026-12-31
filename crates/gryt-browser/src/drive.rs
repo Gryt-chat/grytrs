@@ -558,6 +558,12 @@ pub async fn drive(socket: &str, run: &mut Run) -> Result<(), String> {
                                 run.tell(&tabs, &seats);
                             }
                         }
+                        (Some(m @ ("Page.frameStartedLoading" | "Page.frameStoppedLoading")), _) => {
+                            if let Some(tab) = tabs.all.iter_mut().find(|t| t.session == session && p["frameId"] == t.target.as_str()) {
+                                tab.loading = m == "Page.frameStartedLoading";
+                                run.tell(&tabs, &seats);
+                            }
+                        }
                         (Some("Page.navigatedWithinDocument"), _) => {
                             if let Some(tab) = tabs.all.iter_mut().find(|t| t.session == session && p["frameId"] == t.target.as_str()) {
                                 tab.url = p["url"].as_str().unwrap_or_default().into();

@@ -174,6 +174,11 @@ impl Page {
         })
     }
 
+    // Nothing to see but the page's own colour.
+    pub fn empty(&self) -> bool {
+        self.items.iter().all(|i| matches!(i.what, What::Box { .. }))
+    }
+
     // What somebody points at, from where they are in their window: 0 to 1 each way.
     pub fn pointed(&self, who: u32, at: (f32, f32)) -> Point {
         self.under(self.place_of(who), at).first().map_or(Point::Nothing, |t| t.kind)

@@ -46,16 +46,17 @@ pub struct Tab {
     pub playing: bool,
     // None from a server too old to mute or move one.
     pub muted: Option<bool>,
+    pub loading: bool,
 }
 
 impl Tab {
     fn read(v: &serde_json::Value) -> Option<Tab> {
         let number = |i: usize| v[i].as_u64().unwrap_or(0) as u32;
-        Some(Tab { id: v[0].as_u64()? as u32, title: v[1].as_str()?.into(), icon: number(2) as u16, playing: number(3) != 0, muted: v[5].as_u64().map(|m| m != 0) })
+        Some(Tab { id: v[0].as_u64()? as u32, title: v[1].as_str()?.into(), icon: number(2) as u16, playing: number(3) != 0, muted: v[5].as_u64().map(|m| m != 0), loading: false })
     }
 
     fn of(t: &gryt_core::tab_book::Leaf) -> Tab {
-        Tab { id: t.id, title: t.title.clone(), icon: t.icon, playing: t.playing, muted: Some(t.muted) }
+        Tab { id: t.id, title: t.title.clone(), icon: t.icon, playing: t.playing, muted: Some(t.muted), loading: t.loading }
     }
 
     fn name(&self) -> String {
@@ -966,7 +967,10 @@ pub fn surface(page: Page, people: HashMap<u32, Person>, site: (String, String),
     let link = over.filter(|o| !o.1.is_empty()).map(|o| crate::browser_page_menu::link(o.1));
     let bar = page_drawn.as_ref().and_then(|p| page_bar(p, underlay));
     let drawn = page_drawn.clone().map(|p| crate::drawn_page::view(p, drawn_from, me(), (shared.at == shared.streamed).then_some(underlay), move |b| picture_in(b, picture_of(underlay))));
-    d.children(drawn).child(cursors::layer(OnPage { host, underlay, page: page_drawn }, beside(people, &shared))).children(bar).children(link).children(crate::browser_page_menu::menu(page, site, cx)).into_any_element()
+    // An empty page looks broken, so it says that more is coming.
+    let coming = shared.tabs.iter().any(|t| t.id == shared.at && t.loading) && page_drawn.as_ref().is_none_or(|p| p.empty());
+    let coming = coming.then(|| div().absolute().inset_0().flex().items_center().justify_center().child(crate::ui::spinner("browser-page-loading", 28.0)));
+    d.children(drawn).children(coming).child(cursors::layer(OnPage { host, underlay, page: page_drawn }, beside(people, &shared))).children(bar).children(link).children(crate::browser_page_menu::menu(page, site, cx)).into_any_element()
 }
 
 struct OnPage {
@@ -1638,7 +1642,7 @@ fn strip(host: u32, track: u8, site: &Site, look: &Look, address: gpui::FocusHan
                 cx.stop_propagation();
                 cx.notify();
             }))
-            .child(site_icon(tab.icon, 16.0))
+            .child(if tab.loading { crate::ui::spinner_of(("browser-tab-loading", u64::from(id)), 16.0) } else { site_icon(tab.icon, 16.0) })
             .child(div().flex_1().min_w(px(0.0)).truncate().child(title))
             .children((tab.playing || tab.muted == Some(true)).then(|| speaker(host, track, tab, on)))
             .children((!here.is_empty()).then(|| div().id(("browser-tab-here", u64::from(id))).flex_none().tooltip(crate::ui::tip(gryt_core::lang::list(&here.iter().map(|p| p.name.clone()).collect::<Vec<_>>()))).child(faces(&here[..here.len().min(3)], 18.0, if on { t::NEUTRAL_4 } else { t::NEUTRAL_2 }))))
