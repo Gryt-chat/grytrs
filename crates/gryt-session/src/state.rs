@@ -311,7 +311,7 @@ pub struct Forum {
 }
 
 impl Forum {
-    pub fn ask_older(&mut self, near_end: bool) -> Option<String> {
+    pub fn ask_older(&mut self, near_end: bool) -> Option<(String, String)> {
         if !near_end || self.loading || self.loading_older || !self.has_older {
             return None;
         }
@@ -321,7 +321,7 @@ impl Forum {
     }
 
     // Stops after an error so a refused page isn't asked for again on every frame.
-    pub fn fill(&mut self, too_short: bool) -> Option<String> {
+    pub fn fill(&mut self, too_short: bool) -> Option<(String, String)> {
         if self.error.is_some() {
             return None;
         }
@@ -1877,10 +1877,11 @@ mod tests {
         let mut st = ServerState { open: Some("f".into()), ..Default::default() };
         st.apply_topics(ForumTopics { conversation_id: "f".into(), topics: vec![topic("a", "2026-01-02T00:00:00.000Z"), topic("b", "2026-01-01T00:00:00.000Z")], has_more: Some(true), before: None });
         assert_eq!(st.forum.ask_older(false), None);
-        assert_eq!(st.forum.ask_older(true).as_deref(), Some("2026-01-01T00:00:00.000Z"));
+        let cursor = Some(("2026-01-01T00:00:00.000Z".to_string(), "b".to_string()));
+        assert_eq!(st.forum.ask_older(true), cursor);
         assert_eq!(st.forum.ask_older(true), None, "one page at a time");
         st.apply_forum_error("slow down".into());
-        assert_eq!(st.forum.ask_older(true).as_deref(), Some("2026-01-01T00:00:00.000Z"), "an error lets the next scroll try again");
+        assert_eq!(st.forum.ask_older(true), cursor, "an error lets the next scroll try again");
         let older = vec![topic("b", "2026-01-01T00:00:00.000Z"), topic("c", "2025-12-31T00:00:00.000Z")];
         st.apply_topics(ForumTopics { conversation_id: "f".into(), topics: older, has_more: Some(false), before: Some("2026-01-01T00:00:00.000Z".into()) });
         let ids: Vec<&str> = st.forum.topics.iter().map(|t| t.thread_id.as_str()).collect();
@@ -1895,7 +1896,7 @@ mod tests {
         let mut st = ServerState { open: Some("f".into()), ..Default::default() };
         st.apply_topics(ForumTopics { conversation_id: "f".into(), topics: vec![topic], has_more: Some(true), before: None });
         assert_eq!(st.forum.fill(false), None);
-        assert_eq!(st.forum.fill(true).as_deref(), Some("2026-01-01T00:00:00.000Z"));
+        assert_eq!(st.forum.fill(true), Some(("2026-01-01T00:00:00.000Z".into(), "a".into())));
         assert_eq!(st.forum.fill(true), None, "one page at a time");
         st.apply_forum_error("slow down".into());
         assert_eq!(st.forum.fill(true), None, "not again after an error");
