@@ -21,12 +21,32 @@ pub struct Background {
 pub struct Pack {
     pub id: String,
     pub name: String,
-    pub bytes: u64,
+    // The group and name of each picture, in the pack's own order.
+    pub pictures: Vec<(String, String)>,
+    pub cover: Vec<u8>,
+}
+
+impl Pack {
+    // What the server has of it.
+    pub fn have<'a>(&self, all: &'a [Background]) -> Vec<&'a Background> {
+        all.iter().filter(|b| self.pictures.iter().any(|(g, n)| *g == b.group && *n == b.name)).collect()
+    }
+}
+
+fn picture_of(v: &Value) -> Vec<u8> {
+    use base64::Engine as _;
+    v.as_str().and_then(|d| base64::engine::general_purpose::STANDARD.decode(d).ok()).unwrap_or_default()
 }
 
 pub fn read_packs(v: &Value) -> Vec<Pack> {
-    let one = |p: &Value| Some(Pack { id: p["id"].as_str()?.into(), name: p["name"].as_str()?.into(), bytes: p["bytes"].as_u64().unwrap_or(0) });
+    let pictures = |p: &Value| p["pictures"].as_array().into_iter().flatten().filter_map(|x| Some((x[0].as_str()?.into(), x[1].as_str()?.into()))).collect();
+    let one = |p: &Value| Some(Pack { id: p["id"].as_str()?.into(), name: p["name"].as_str()?.into(), pictures: pictures(p), cover: picture_of(&p["cover"]) });
     v["packs"].as_array().into_iter().flatten().filter_map(one).collect()
+}
+
+// Those that came with no pack.
+pub fn own<'a>(all: &'a [Background], packs: &[Pack]) -> Vec<&'a Background> {
+    all.iter().filter(|b| !packs.iter().any(|p| p.pictures.iter().any(|(g, n)| *g == b.group && *n == b.name))).collect()
 }
 
 // How many pictures were added and how many weren't, or what the server said instead.
@@ -42,9 +62,9 @@ pub fn outcome(status: u16, v: &Value) -> Result<(usize, usize), String> {
 }
 
 // The pictures in the order they came, by group. Those without one are last.
-pub fn groups(all: &[Background]) -> Vec<(&str, Vec<&Background>)> {
+pub fn groups<'a>(all: &[&'a Background]) -> Vec<(&'a str, Vec<&'a Background>)> {
     let mut out: Vec<(&str, Vec<&Background>)> = vec![];
-    for b in all {
+    for b in all.iter().copied() {
         match out.iter_mut().find(|(g, _)| *g == b.group) {
             Some((_, list)) => list.push(b),
             None => out.push((&b.group, vec![b])),
@@ -73,13 +93,25 @@ pub async fn upload(base: &str, token: &str, name: &str, bytes: &[u8]) -> Result
     ask("POST", &format!("{base}/api/browser/backgrounds"), token, &Body { content_type: &format!("multipart/form-data; boundary={edge}"), bytes: &form }).await
 }
 
-pub async fn add_pack(base: &str, token: &str, id: &str) -> Result<(usize, usize), String> {
-    ask("POST", &format!("{base}/api/browser/backgrounds/packs/{id}"), token, &Body { content_type: "application/json", bytes: b"{}" }).await
+// All of it, or only the picture at one place in it.
+pub async fn add_pack(base: &str, token: &str, id: &str, only: Option<usize>) -> Result<(usize, usize), String> {
+    let only = only.map(|n| format!("?only={n}")).unwrap_or_default();
+    ask("POST", &format!("{base}/api/browser/backgrounds/packs/{id}{only}"), token, &Body { content_type: "application/json", bytes: b"{}" }).await
 }
 
-pub async fn packs(base: &str) -> Vec<Pack> {
-    let got = crate::http::get(&format!("{base}/api/browser/backgrounds/packs"), 64 * 1024).await;
-    got.ok().filter(|r| r.status == 200).and_then(|r| serde_json::from_slice(&r.body).ok()).map(|v| read_packs(&v)).unwrap_or_default()
+async fn told(url: String, token: &str) -> Option<Value> {
+    let got = crate::http::get_with(&url, 8 * 1024 * 1024, Some(token)).await.ok()?;
+    if got.status == 200 { serde_json::from_slice(&got.body).ok() } else { None }
+}
+
+pub async fn packs(base: &str, token: &str) -> Option<Vec<Pack>> {
+    told(format!("{base}/api/browser/backgrounds/packs"), token).await.map(|v| read_packs(&v))
+}
+
+// A small copy of each picture in a pack, in its own order.
+pub async fn looks(base: &str, token: &str, pack: &str) -> Option<Vec<Vec<u8>>> {
+    let v = told(format!("{base}/api/browser/backgrounds/packs/{pack}"), token).await?;
+    Some(v["pictures"].as_array()?.iter().map(|p| picture_of(&p["data"])).collect())
 }
 
 // An empty list means the server has none of its own, so the app shows the ones it ships with.
@@ -108,7 +140,7 @@ mod tests {
     fn groups_keep_their_order_and_the_loose_ones_are_last() {
         let one = |id: &str, group: &str| super::Background { id: id.into(), file_id: "f".into(), name: String::new(), group: group.into(), palette: vec![] };
         let all = [one("a", ""), one("b", "Winter"), one("c", "Spring"), one("d", "Winter")];
-        let got: Vec<_> = super::groups(&all).into_iter().map(|(g, l)| (g, l.iter().map(|b| b.id.as_str()).collect::<String>())).collect();
+        let got: Vec<_> = super::groups(&all.iter().collect::<Vec<_>>()).into_iter().map(|(g, l)| (g, l.iter().map(|b| b.id.as_str()).collect::<String>())).collect();
         assert_eq!(got, [("Winter", "bd".to_string()), ("Spring", "c".into()), ("", "a".into())]);
     }
 
@@ -119,7 +151,16 @@ mod tests {
         assert_eq!(outcome(409, &json!({ "error": "too_many", "message": "A server can have 100 backgrounds." })), Err("A server can have 100 backgrounds.".into()));
         assert!(outcome(413, &json!(null)).unwrap_err().contains("too big") && outcome(500, &json!({})).is_err());
         assert_eq!((super::mime_of("/a/Mushroom.JPG"), super::mime_of("a.gif"), super::mime_of("jpg")), (Some("image/jpeg"), None, None));
-        assert_eq!(super::read_packs(&json!({ "packs": [{ "id": "gryt-city", "name": "Gryt City", "bytes": 5 }, { "name": "no id" }] })).len(), 1);
+    }
+
+    #[test]
+    fn a_packs_pictures_are_known_by_group_and_name() {
+        let packs = super::read_packs(&json!({ "packs": [{ "id": "gryt-city", "name": "Gryt City", "pictures": [["Winter", "Snow Owl"], ["Spring", "First Crocus"]], "cover": "aGk=" }, { "name": "no id" }] }));
+        assert_eq!((packs.len(), packs[0].cover.as_slice()), (1, &b"hi"[..]));
+        let one = |id: &str, group: &str, name: &str| super::Background { id: id.into(), file_id: "f".into(), name: name.into(), group: group.into(), palette: vec![] };
+        let all = [one("a", "Winter", "Snow Owl"), one("b", "", "Snow Owl")];
+        let ids = |l: Vec<&super::Background>| l.iter().map(|b| b.id.clone()).collect::<String>();
+        assert_eq!((ids(packs[0].have(&all)), ids(super::own(&all, &packs))), ("a".into(), "b".into()));
     }
 
     #[test]

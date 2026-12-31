@@ -10,7 +10,7 @@ use crate::auth::tokens::TokenPayload;
 use crate::http::{Res, State, json};
 use crate::socket::Conn;
 
-const MOST: usize = 100;
+const MOST: usize = 500;
 const IMAGE_MAX: u64 = 10 * 1024 * 1024;
 const UPLOAD_MAX: i64 = 200 * 1024 * 1024;
 
@@ -22,19 +22,153 @@ struct Pack {
 }
 
 // Only these are ever fetched, and each zip must match its pinned sha256 and size.
-const PACKS: &[Pack] = &[Pack {
-    id: "gryt-city",
-    name: "Gryt City",
-    model: "Astra 6.3 Medium",
-    zips: &[
-        ("https://github.com/Gryt-chat/backgrounds/releases/download/gryt-city-1/gryt-city-01-city.zip", "0d33840a65f3ece0ba24f9db77cd7636fcc3c1aa568ec509ff6b6e544ea93597", 1_262_936),
-        ("https://github.com/Gryt-chat/backgrounds/releases/download/gryt-city-1/gryt-city-02-spring.zip", "c6fb9aed74adba54dcb0b39cd030ed1c052a898ad3f03e11857eae998a905627", 1_143_934),
-        ("https://github.com/Gryt-chat/backgrounds/releases/download/gryt-city-1/gryt-city-03-summer.zip", "b7b5ebb4035296a0946e06057c010e0c1fad87549e67126dfedc9ab666658172", 1_011_092),
-        ("https://github.com/Gryt-chat/backgrounds/releases/download/gryt-city-1/gryt-city-04-autumn.zip", "28f42f8496aa59594b078946553649cd0784bc42537a18d8811c54d3b46e0c06", 1_097_074),
-        ("https://github.com/Gryt-chat/backgrounds/releases/download/gryt-city-1/gryt-city-05-winter.zip", "7907e4fc88066535c16da70a2984b5bc230dac9564bbb022a6a59a99395775e2", 1_225_418),
-    ],
-}];
+const PACKS: &[Pack] = &[
+    Pack {
+        id: "gryt-city",
+        name: "Gryt City",
+        model: "Astra 6.3 Medium",
+        zips: &[
+            ("https://github.com/Gryt-chat/backgrounds/releases/download/gryt-worlds-1/gryt-city-01-city.zip", "215babdaefb61fa3d10638f3ecf1bb4960bf7563286e2c0ee198d8ee6d3169e0", 431_954),
+            ("https://github.com/Gryt-chat/backgrounds/releases/download/gryt-worlds-1/gryt-city-02-spring.zip", "3e8590340569acf1e117972b6bc50ff8065f26f7f9d69a910889748eb140ec28", 1_306_636),
+            ("https://github.com/Gryt-chat/backgrounds/releases/download/gryt-worlds-1/gryt-city-03-summer.zip", "4456675a0beb7db136624cb3214a1e627d55eaa809dba27ee7cf757fd0114209", 1_207_108),
+            ("https://github.com/Gryt-chat/backgrounds/releases/download/gryt-worlds-1/gryt-city-04-autumn.zip", "c85dfc04ca3d3bf74e2b27ba01467e7cb0480f747b669d2565700df93696f1f0", 1_316_110),
+            ("https://github.com/Gryt-chat/backgrounds/releases/download/gryt-worlds-1/gryt-city-05-winter.zip", "2674a92249345642ae53f9b868cae295438a8c8f00c6cde4accbf11bc13dfeac", 1_436_076),
+        ],
+    },
+    Pack {
+        id: "medieval-kingdom",
+        name: "Medieval Kingdom",
+        model: "Astra 6.3 Medium",
+        zips: &[
+            ("https://github.com/Gryt-chat/backgrounds/releases/download/gryt-worlds-1/medieval-kingdom.zip", "378ba4c4e1b989acf2ce84f33535fd71088cfe8af13ce6243e437f6431781a4e", 1_910_248),
+        ],
+    },
+    Pack {
+        id: "nordic-fantasy",
+        name: "Nordic Fantasy",
+        model: "Astra 6.3 Medium",
+        zips: &[
+            ("https://github.com/Gryt-chat/backgrounds/releases/download/gryt-worlds-1/nordic-fantasy.zip", "b63560790faf9bbede33f8a6d76751252d2eff9b59c3a6a95963e0cba8d9fed6", 2_647_508),
+        ],
+    },
+    Pack {
+        id: "magical-adventures",
+        name: "Magical Adventures",
+        model: "Astra 6.3 Medium",
+        zips: &[
+            ("https://github.com/Gryt-chat/backgrounds/releases/download/gryt-worlds-1/magical-adventures.zip", "38103e8175a54fec4c8f40e93db0b6bb9cf9915e7318e333364961fe31ff13e6", 2_384_464),
+        ],
+    },
+    Pack {
+        id: "wizard-academy",
+        name: "Wizard Academy",
+        model: "Astra 6.3 Medium",
+        zips: &[
+            ("https://github.com/Gryt-chat/backgrounds/releases/download/gryt-worlds-1/wizard-academy.zip", "2e029ac3481d04c5a920031674324c494d6892a3375506080f5ec85f640ad9e9", 2_392_608),
+        ],
+    },
+    Pack {
+        id: "pirates",
+        name: "Pirates",
+        model: "Astra 6.3 Medium",
+        zips: &[
+            ("https://github.com/Gryt-chat/backgrounds/releases/download/gryt-worlds-1/pirates.zip", "8011e3febda7b1b12ad40c1e3f65abcca22319da8b39879c5be859d59998babc", 2_480_548),
+        ],
+    },
+    Pack {
+        id: "cyberpunk-gryt",
+        name: "Cyberpunk Gryt",
+        model: "Astra 6.3 Medium",
+        zips: &[
+            ("https://github.com/Gryt-chat/backgrounds/releases/download/gryt-worlds-1/cyberpunk-gryt.zip", "c5a7ae32c196868849d7d1b5b1a2c12e56dc42e8645a5f6114ba43a8587bad16", 2_296_574),
+        ],
+    },
+    Pack {
+        id: "space-adventures",
+        name: "Space Adventures",
+        model: "Astra 6.3 Medium",
+        zips: &[
+            ("https://github.com/Gryt-chat/backgrounds/releases/download/gryt-worlds-1/space-adventures.zip", "1cf0fae4088cf0b68d2f3d1c645eeeba07258929ffa905b36999b2940fd0e835", 1_412_570),
+        ],
+    },
+    Pack {
+        id: "around-the-world",
+        name: "Around the World",
+        model: "Astra 6.3 Medium",
+        zips: &[
+            ("https://github.com/Gryt-chat/backgrounds/releases/download/gryt-worlds-1/around-the-world.zip", "1ca36b40e40075c8c33d23fee05f8ed9fc95173ba7e3af1991676fe24257f7f5", 3_099_844),
+        ],
+    },
+    Pack {
+        id: "celebrations",
+        name: "Celebrations",
+        model: "Astra 6.3 Medium",
+        zips: &[
+            ("https://github.com/Gryt-chat/backgrounds/releases/download/gryt-worlds-1/celebrations.zip", "75f85b80933af4ae51129bd09bc85bc8bb8111004eaffa50861b20c18824d46b", 3_347_382),
+        ],
+    },
+    Pack {
+        id: "little-gryts",
+        name: "Little Gryts",
+        model: "Astra 6.3 Medium",
+        zips: &[
+            ("https://github.com/Gryt-chat/backgrounds/releases/download/gryt-worlds-1/little-gryts.zip", "a787069b7048dd78b19224b5a0f191cb50800878bb9c1fb10ccd1def2e9440bd", 3_189_864),
+        ],
+    },
+    Pack {
+        id: "gryt-after-dark",
+        name: "Gryt After Dark",
+        model: "Astra 6.3 Medium",
+        zips: &[
+            ("https://github.com/Gryt-chat/backgrounds/releases/download/gryt-worlds-1/gryt-after-dark.zip", "94a065d896959067efd442a30f782b9838ba881fb31f86a48f5701ccf112cb15", 2_981_064),
+        ],
+    },
+];
 const PACKS_REPO: &str = "https://github.com/Gryt-chat/backgrounds";
+// A small copy of every picture in them, by pack, group and name as in the packs, and one cover for each.
+const PREVIEWS: (&str, &str, usize) = ("https://github.com/Gryt-chat/backgrounds/releases/download/gryt-worlds-1/previews.zip", "65fabe2dcfdbe534c8a4a1d8d0b07f0ed273ad3373e5aad3fe499271cfd87e13", 3_953_554);
+const COVER: &str = "cover";
+
+struct Preview {
+    pack: String,
+    // Empty for the cover.
+    group: String,
+    name: String,
+    data: Vec<u8>,
+}
+
+static SMALL: tokio::sync::Mutex<Option<std::sync::Arc<Vec<Preview>>>> = tokio::sync::Mutex::const_new(None);
+// Packs being added now, and whether somebody has stopped one.
+static ADDING: std::sync::Mutex<Vec<(&'static str, bool)>> = std::sync::Mutex::new(vec![]);
+
+fn read_previews(zip: &[u8]) -> Vec<Preview> {
+    let mut list = crate::zip::unzip(zip).unwrap_or_default();
+    list.sort_by(|a, b| a.0.cmp(&b.0));
+    let one = |(path, data): (String, Vec<u8>)| {
+        let parts: Vec<&str> = path.split('/').collect();
+        let (pack, group, file) = match parts[..] {
+            [pack, file] if stem(file) == COVER => (pack, String::new(), file),
+            [pack, group, file] => (pack, label(group), file),
+            _ => return None,
+        };
+        (!data.is_empty() && image_mime(file).is_some()).then(|| Preview { pack: pack.into(), group, name: label(stem(file)), data })
+    };
+    list.into_iter().filter_map(one).collect()
+}
+
+async fn previews() -> std::sync::Arc<Vec<Preview>> {
+    let mut kept = SMALL.lock().await;
+    if let Some(p) = &*kept {
+        return p.clone();
+    }
+    match fetch_zip(PREVIEWS.0, PREVIEWS.1, PREVIEWS.2).await {
+        Ok(zip) => kept.insert(std::sync::Arc::new(read_previews(&zip))).clone(),
+        Err(e) => {
+            eprintln!("[backgrounds] No previews {e}");
+            Default::default()
+        }
+    }
+}
 
 fn list(db: &Connection) -> rusqlite::Result<Vec<Value>> {
     let mut st = db.prepare("SELECT b.id, b.file_id, b.name, b.grp, f.palette FROM browser_backgrounds b LEFT JOIN files f ON f.file_id = b.file_id ORDER BY b.position")?;
@@ -211,27 +345,47 @@ async fn upload(state: &State, req: Request<Incoming>) -> Res {
     if entries.is_empty() {
         return error(StatusCode::BAD_REQUEST, "no_valid_files", "No pictures found. Backgrounds can be PNG, JPEG, WebP or AVIF, up to 10 MB each.");
     }
-    import(state, &entries, room, &p.server_user_id).await
+    import(state, &entries, room, &p.server_user_id, &|| false).await
 }
 
-async fn import(state: &State, entries: &[Entry], room: usize, by: &str) -> Res {
+async fn import(state: &State, entries: &[Entry], room: usize, by: &str, stopped: &(dyn Fn() -> bool + Sync)) -> Res {
     let mut results = Vec::new();
+    let mut told = std::time::Instant::now();
     for (i, e) in entries.iter().enumerate() {
+        if stopped() {
+            break;
+        }
         if i >= room {
             results.push(json!({ "name": e.name, "group": e.group, "ok": false, "error": "too_many" }));
             continue;
         }
         let kept = match shrink(state, &e.data, &e.mime.to_lowercase()).await {
+            Ok(_) if stopped() => break,
             Ok(s) => keep(state, e, &s, by),
             Err(err) => Err(err),
         };
         match kept {
-            Ok(id) => results.push(json!({ "id": id, "name": e.name, "group": e.group, "ok": true })),
+            Ok(id) => {
+                results.push(json!({ "id": id, "name": e.name, "group": e.group, "ok": true }));
+                // So everybody sees how far it has come.
+                if told.elapsed().as_millis() > 900 {
+                    told = std::time::Instant::now();
+                    announce(state);
+                }
+            }
             Err(err) => {
                 eprintln!("[backgrounds] Could not keep {} {err}", e.name);
                 results.push(json!({ "name": e.name, "group": e.group, "ok": false, "error": "processing_failed" }));
             }
         }
+    }
+    if stopped() {
+        let ids: Vec<&str> = results.iter().filter_map(|r| r["id"].as_str()).collect();
+        if let Some(db) = &state.db {
+            take_away(state, &db.lock().unwrap(), &ids);
+        }
+        announce(state);
+        return json(StatusCode::OK, &json!({ "results": [] }));
     }
     let ok = results.iter().any(|r| r["ok"] == true);
     if ok {
@@ -240,9 +394,33 @@ async fn import(state: &State, entries: &[Entry], room: usize, by: &str) -> Res 
     json(if ok { StatusCode::CREATED } else { StatusCode::BAD_REQUEST }, &json!({ "results": results }))
 }
 
-fn packs() -> Res {
-    let list: Vec<Value> = PACKS.iter().map(|p| json!({ "id": p.id, "name": p.name, "model": p.model, "repo": PACKS_REPO, "bytes": p.zips.iter().map(|z| z.2).sum::<usize>() })).collect();
-    json(StatusCode::OK, &json!({ "packs": list }))
+fn manages(state: &State, req: &Request<Incoming>) -> Result<(), Res> {
+    let header = |k: &str| req.headers().get(k).and_then(|v| v.to_str().ok());
+    let Some(db) = &state.db else { return Err(error(StatusCode::INTERNAL_SERVER_ERROR, "no_database", "No database.")) };
+    let db = db.lock().unwrap();
+    let p = crate::api::bearer(state, &db, header("authorization"), header("host").unwrap_or("unknown"))?;
+    crate::api::may(&db, &p, "manage_server")
+}
+
+fn packs(small: &[Preview]) -> Value {
+    use base64::Engine as _;
+    let written = |d: &[u8]| base64::engine::general_purpose::STANDARD.encode(d);
+    let list: Vec<Value> = PACKS
+        .iter()
+        .map(|p| {
+            let of = || small.iter().filter(|s| s.pack == p.id);
+            let pictures: Vec<Value> = of().filter(|s| !s.group.is_empty()).map(|s| json!([s.group, s.name])).collect();
+            json!({ "id": p.id, "name": p.name, "model": p.model, "repo": PACKS_REPO, "bytes": p.zips.iter().map(|z| z.2).sum::<usize>(), "pictures": pictures, "cover": of().find(|s| s.group.is_empty()).map(|s| written(&s.data)) })
+        })
+        .collect();
+    json!({ "packs": list })
+}
+
+// What's in one pack, small enough to look through before it's added.
+fn looks(small: &[Preview], pack: &str) -> Value {
+    use base64::Engine as _;
+    let list: Vec<Value> = small.iter().filter(|s| s.pack == pack && !s.group.is_empty()).map(|s| json!({ "group": s.group, "name": s.name, "data": base64::engine::general_purpose::STANDARD.encode(&s.data) })).collect();
+    json!({ "pictures": list })
 }
 
 async fn fetch_zip(url: &str, sha256: &str, size: usize) -> Result<Vec<u8>, String> {
@@ -267,8 +445,14 @@ async fn add_pack(state: &State, req: Request<Incoming>, id: &str) -> Res {
         Ok(v) => v,
         Err(res) => return crate::upload_post::unread(req, res),
     };
+    // Only one of its pictures, by its place in the pack.
+    let only = req.uri().query().and_then(|q| q.strip_prefix("only=")).and_then(|n| n.parse::<usize>().ok());
     drop(req);
     let Some(pack) = PACKS.iter().find(|p| p.id == id) else { return error(StatusCode::NOT_FOUND, "no_such_pack", "There's no pack with that id.") };
+    let busy = if only.is_none() { Busy::start(pack.id) } else { None };
+    if only.is_none() && busy.is_none() {
+        return error(StatusCode::CONFLICT, "already_adding", "That pack is being added already.");
+    }
     let mut entries = Vec::new();
     for &(url, sha256, size) in pack.zips {
         let read = match fetch_zip(url, sha256, size).await {
@@ -288,11 +472,37 @@ async fn add_pack(state: &State, req: Request<Incoming>, id: &str) -> Res {
         };
         st.query_map([], |r| Ok((r.get(0)?, r.get(1)?))).map(|rows| rows.flatten().collect()).unwrap_or_default()
     };
+    if let Some(n) = only {
+        entries = entries.into_iter().nth(n).into_iter().collect();
+    }
     entries.retain(|e| !have.iter().any(|(n, g)| *n == e.name && *g == e.group));
     if entries.is_empty() {
         return json(StatusCode::OK, &json!({ "results": [] }));
     }
-    import(state, &entries, room, &p.server_user_id).await
+    import(state, &entries, room, &p.server_user_id, &|| Busy::stopped(pack.id)).await
+}
+
+struct Busy(&'static str);
+
+impl Busy {
+    fn start(id: &'static str) -> Option<Busy> {
+        let mut all = ADDING.lock().unwrap();
+        let free = !all.iter().any(|(p, _)| *p == id);
+        free.then(|| {
+            all.push((id, false));
+            Busy(id)
+        })
+    }
+
+    fn stopped(id: &str) -> bool {
+        ADDING.lock().unwrap().iter().any(|(p, stop)| *p == id && *stop)
+    }
+}
+
+impl Drop for Busy {
+    fn drop(&mut self) {
+        ADDING.lock().unwrap().retain(|(p, _)| *p != self.0);
+    }
 }
 
 pub(crate) async fn route(state: &State, req: Request<Incoming>, rest: &str) -> Res {
@@ -300,8 +510,14 @@ pub(crate) async fn route(state: &State, req: Request<Incoming>, rest: &str) -> 
     if req.method() == Method::POST && rest.is_empty() {
         return upload(state, req).await;
     }
-    if req.method() == Method::GET && rest == "/packs" {
-        return packs();
+    if req.method() == Method::GET && (rest == "/packs" || rest.starts_with("/packs/")) {
+        return match manages(state, &req) {
+            Ok(()) => {
+                let small = previews().await;
+                json(StatusCode::OK, &rest.strip_prefix("/packs/").map_or_else(|| packs(&small), |id| looks(&small, id)))
+            }
+            Err(res) => res,
+        };
     }
     if req.method() == Method::POST
         && let Some(id) = rest.strip_prefix("/packs/")
@@ -313,6 +529,25 @@ pub(crate) async fn route(state: &State, req: Request<Incoming>, rest: &str) -> 
     crate::upload_post::unread(req, res)
 }
 
+fn take_away(state: &State, db: &Connection, ids: &[&str]) -> bool {
+    let mut files = Vec::new();
+    for id in ids {
+        let gone = db.query_row("SELECT file_id FROM browser_backgrounds WHERE id = ?", [id], |r| r.get::<_, String>(0)).optional().and_then(|f| {
+            db.execute("DELETE FROM browser_backgrounds WHERE id = ?", [id])?;
+            Ok(f)
+        });
+        match gone {
+            Ok(Some(f)) => files.push(f),
+            Ok(None) => {}
+            Err(e) => eprintln!("[backgrounds] Could not remove {id} {e}"),
+        }
+    }
+    if let Err(e) = crate::media::delete_unreferenced(db, &state.cfg.data_dir, &files) {
+        eprintln!("[backgrounds] Could not free files {e}");
+    }
+    !files.is_empty()
+}
+
 pub(crate) fn remove(state: &State, conn: &Conn, p: &Value) {
     let Some(db) = &state.db else { return };
     let removed = {
@@ -320,23 +555,12 @@ pub(crate) fn remove(state: &State, conn: &Conn, p: &Value) {
         if !crate::presence::socket_may(state, &db, conn, "manage_server") {
             return conn.emit("browser:error", json!({ "error": "forbidden", "message": "You need Manage server to change the browser backgrounds." }));
         }
+        // Whoever adds it takes away what has come.
+        if let Some(pack) = p["stop"].as_str() {
+            ADDING.lock().unwrap().iter_mut().filter(|(id, _)| *id == pack).for_each(|(_, stop)| *stop = true);
+        }
         let ids = p["ids"].as_array().map(|a| a.iter().filter_map(Value::as_str).take(MOST).collect::<Vec<_>>()).unwrap_or_default();
-        let mut files = Vec::new();
-        for id in ids {
-            let gone = db.query_row("SELECT file_id FROM browser_backgrounds WHERE id = ?", [id], |r| r.get::<_, String>(0)).optional().and_then(|f| {
-                db.execute("DELETE FROM browser_backgrounds WHERE id = ?", [id])?;
-                Ok(f)
-            });
-            match gone {
-                Ok(Some(f)) => files.push(f),
-                Ok(None) => {}
-                Err(e) => eprintln!("[backgrounds] Could not remove {id} {e}"),
-            }
-        }
-        if let Err(e) = crate::media::delete_unreferenced(&db, &state.cfg.data_dir, &files) {
-            eprintln!("[backgrounds] Could not free files {e}");
-        }
-        !files.is_empty()
+        take_away(state, &db, &ids)
     };
     if removed {
         announce(state);
@@ -380,7 +604,26 @@ mod tests {
         assert!(from_zip(zip, "gryt-city-05-winter.zip", &mut out));
         assert_eq!(out.iter().map(|e| (e.name.as_str(), e.group.as_str(), e.mime.as_str())).collect::<Vec<_>>(), [("Northern Lights", "Winter", "image/webp")]);
         assert!(!from_zip(b"not a zip", "x.zip", &mut out));
-        assert!(PACKS.iter().flat_map(|p| p.zips).all(|z| z.0.starts_with(PACKS_REPO) && z.1.len() == 64 && z.2 > 0));
+        assert!(PACKS.iter().flat_map(|p| p.zips).chain([&PREVIEWS]).all(|z| z.0.starts_with(PACKS_REPO) && z.1.len() == 64 && z.2 > 0));
+    }
+
+    #[test]
+    fn previews_are_told_by_pack_with_their_cover_first() {
+        let one = |pack: &str, group: &str, name: &str| Preview { pack: pack.into(), group: group.into(), name: name.into(), data: vec![1] };
+        let small = [one("gryt-city", "", "cover"), one("gryt-city", "Winter", "Northern Lights"), one("other", "Winter", "Not this")];
+        let got = packs(&small);
+        assert_eq!((&got["packs"][0]["pictures"], &got["packs"][0]["cover"]), (&json!([["Winter", "Northern Lights"]]), &json!("AQ==")));
+        assert_eq!(looks(&small, "gryt-city"), json!({ "pictures": [{ "group": "Winter", "name": "Northern Lights", "data": "AQ==" }] }));
+    }
+
+    #[test]
+    fn a_pack_is_added_once_at_a_time_and_can_be_stopped() {
+        let busy = Busy::start("test-pack").unwrap();
+        assert!(Busy::start("test-pack").is_none() && !Busy::stopped("test-pack"));
+        ADDING.lock().unwrap().iter_mut().filter(|(id, _)| *id == "test-pack").for_each(|(_, stop)| *stop = true);
+        assert!(Busy::stopped("test-pack"));
+        drop(busy);
+        assert!(!Busy::stopped("test-pack") && Busy::start("test-pack").is_some());
     }
 
     #[test]
