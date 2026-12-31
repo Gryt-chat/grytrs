@@ -13,8 +13,7 @@ const AHEAD: f64 = 40.0;
 const MAX_KEPT: usize = 160 << 20;
 const MAX_FILMS: usize = 6;
 
-// Catches the pieces of a film as the site's own player gets them, and tells how far the player has come.
-// The apps can only play H.264, so sites are told that's all there is.
+// Catches a film's pieces as the site's player gets them. Sites are told only H.264 works, as the apps play nothing else.
 pub const SCRIPT: &str = r#"(() => {
   const raw = window.grytFilm;
   if (!raw || !window.MediaSource) return;
