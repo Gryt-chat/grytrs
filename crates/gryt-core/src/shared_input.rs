@@ -181,6 +181,10 @@ impl Action {
         }
     }
 
+    fn is_momentary(&self) -> bool {
+        matches!(self, Action::Down { .. } | Action::Up { .. } | Action::Wheel { .. } | Action::KeyDown { .. } | Action::KeyUp { .. } | Action::Copy { .. } | Action::Part { .. })
+    }
+
     pub fn decode(b: &[u8]) -> Option<Action> {
         let text = |b: &[u8]| std::str::from_utf8(b).ok().map(str::to_string);
         Some(match *b {
@@ -261,6 +265,20 @@ impl Outbox {
         while self.pending.front().is_some_and(|(seq, ..)| *seq <= through) {
             self.pending.pop_front();
         }
+    }
+
+    // What's still to be done, counted from the start for a browser that sees somebody new. An old click or key would land on something else.
+    pub fn again(self) -> Outbox {
+        let mut out = Outbox::default();
+        for (_, b, sent) in self.pending {
+            let Some((head, body)) = parse(&b) else { continue };
+            if Action::decode(body).is_none_or(|a| a.is_momentary()) {
+                continue;
+            }
+            out.seq += 1;
+            out.pending.push_back((out.seq, write(Head { seq: out.seq, ..head }, body), sent));
+        }
+        out
     }
 
     pub fn waiting(&self) -> usize {
@@ -481,6 +499,20 @@ mod tests {
 
     fn key(k: &str) -> Action {
         Action::KeyDown { key: k.into(), text: k.into(), mods: 0 }
+    }
+
+    #[test]
+    fn a_closed_tab_is_still_closed_after_a_new_connection_but_an_old_click_is_not_repeated() {
+        let (mut out, now) = (Outbox::default(), Instant::now());
+        for a in [LEFT, UP, Action::CloseTab(4), key("a"), Action::Back] {
+            out.push(9, 1, (0, 0), &a, now);
+        }
+        out.acked(1);
+        let mut out = out.again();
+        let mut inbox = Inbox::default();
+        let got: Vec<_> = out.due(now + RESEND_AFTER).iter().flat_map(|b| { let (h, body) = parse(b).unwrap(); inbox.take(&h, body) }).map(|(_, a)| a).collect();
+        assert_eq!(got, [Action::CloseTab(4), Action::Back]);
+        assert_eq!(out.push(9, 1, (0, 0), &LEFT, now).and_then(|b| parse(&b).map(|(h, _)| h.seq)), Some(3));
     }
 
     #[test]

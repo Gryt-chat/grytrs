@@ -371,12 +371,13 @@ fn from_page(host: u32, action: Action) {
     crate::wake();
 }
 
-// A new connection to the call. What the browser shows is still the same.
+// A new connection to the call. What the browser shows is still the same, and so is what's waiting to be done in it.
 pub fn reset() {
     *TOLD.lock().unwrap() = None;
     room(|r| {
         let old = std::mem::take(r);
         (r.pages, r.icons, r.pictures, r.visited) = (old.pages, old.icons, old.pictures, old.visited);
+        r.out = old.out.into_iter().map(|(host, o)| (host, o.again())).collect();
     });
     *INBOXES.lock().unwrap() = None;
     *JOINER.lock().unwrap() = None;
@@ -1418,7 +1419,7 @@ pub fn changed(st: &mut crate::Shared, b: ChannelBrowser, commands: &Commands) {
     let b = b.pick(PICKED.lock().unwrap().as_deref(), &st.me, st.in_voice.as_deref());
     let was = std::mem::replace(&mut st.state.browser, b.clone());
     if (&was.host, was.opened) != (&b.host, b.opened) {
-        room(|r| (r.pages.clear(), r.visited.clear()));
+        room(|r| (r.pages.clear(), r.visited.clear(), r.out.clear()));
     }
     if !was.host.is_empty() && (was.host != b.host || b.channel != was.channel) {
         crate::share_ui::set_watched(&was.host, TRACK, false);
