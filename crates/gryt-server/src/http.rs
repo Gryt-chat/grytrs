@@ -43,7 +43,7 @@ const WRITE_PROBE_INTERVAL: Duration = Duration::from_secs(30);
 
 pub(crate) struct State {
     pub(crate) browser_files: crate::browser_files::Handoffs,
-    pub(crate) browser_page: crate::browser_page::Relay,
+    pub(crate) browser_page: crate::browser_page::Relays,
     pub(crate) browser: crate::browser::Shared,
     pub cfg: Config,
     pub db: Option<Mutex<rusqlite::Connection>>,

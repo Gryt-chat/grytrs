@@ -335,7 +335,7 @@ pub(crate) fn room_request(state: &State, conn: &Conn, p: &Value) {
     let result = (|| -> rusqlite::Result<Option<Value>> {
         let db = db.lock().unwrap();
         let browser = c.as_ref().is_some_and(|c| c.browser);
-        if browser && !state.browser.is_in(room) {
+        if browser && !state.browser.is_in(room, c.as_ref().and_then(|c| c.gryt_user_id.as_deref())) {
             return Ok(Some(json!({ "error": "forbidden", "message": "Nobody opened the browser there." })));
         }
         let access = if browser { Ok("channel") } else { crate::chat::conversation_access(&db, room, &sid)? };
@@ -382,7 +382,7 @@ pub(crate) fn room_request(state: &State, conn: &Conn, p: &Value) {
         if !browser && let Some(limit) = state.cfg.voice_seat_limit {
             let mut active = sfu.active_users();
             active.remove(&sid);
-            if let Some(host) = crate::browser::host_id(state) {
+            for host in crate::browser::hosts(state) {
                 active.remove(&host);
             }
             let used = active.len() as i64;
