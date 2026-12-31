@@ -170,12 +170,8 @@ struct Around {
     cut: bool,
 }
 
-pub struct Source<'a> {
-    pub snapshot: &'a Value,
-    // Icons drawn in the page, by the number Chromium gives the element.
-    pub icons: &'a HashMap<i64, String>,
-    pub view: (f32, f32),
-}
+// Icons drawn in the page are named by the number Chromium gives the element, and the colour they take.
+pub const ICON: &str = "icon:";
 
 struct Doc<'a> {
     strings: &'a [Value],
@@ -246,18 +242,30 @@ impl<'a> Doc<'a> {
     }
 }
 
-pub fn page(s: &Source) -> Page {
-    let strings = s.snapshot["strings"].as_array().map(Vec::as_slice).unwrap_or_default();
-    let main = &s.snapshot["documents"][0];
-    let long = |k: &str, least: f32| (main[k].as_f64().unwrap_or(0.0) as f32).max(least);
-    let mut out = Page { width: long("contentWidth", s.view.0), height: long("contentHeight", s.view.1), items: vec![] };
+pub fn page(snapshot: &Value) -> Page {
+    let strings = snapshot["strings"].as_array().map(Vec::as_slice).unwrap_or_default();
+    let main = &snapshot["documents"][0];
+    let long = |k: &str| main[k].as_f64().unwrap_or(0.0) as f32;
+    // The document's own box is as big as the window, whatever is in it.
+    let window = numbers(&main["layout"]["bounds"][0]);
+    let view = [2, 3].map(|i| window.get(i).copied().unwrap_or(0.0) as f32);
+    let scroll = [long("scrollOffsetX"), long("scrollOffsetY")];
+    let mut out = Page { width: long("contentWidth").max(view[0]), height: long("contentHeight").max(view[1]), view, scroll, items: vec![] };
     let all = [0.0, 0.0, out.width, out.height];
-    document(s, strings, 0, (0.0, 0.0), Around { clip: all, fade: 1.0, fixed: false, icon: false, cut: false }, 0, &mut out.items);
+    document(snapshot, strings, 0, (0.0, 0.0), Around { clip: all, fade: 1.0, fixed: false, icon: false, cut: false }, 0, &mut out.items);
+    for item in out.items.iter_mut().filter(|i| i.fixed) {
+        if item.clip == all {
+            item.clip = [scroll[0], scroll[1], view[0], view[1]];
+        }
+        for r in [&mut item.at, &mut item.clip] {
+            (r[0], r[1]) = (r[0] - scroll[0], r[1] - scroll[1]);
+        }
+    }
     out
 }
 
-fn document(s: &Source, strings: &[Value], which: usize, shift: (f32, f32), top: Around, deep: usize, out: &mut Vec<Item>) {
-    let doc = &s.snapshot["documents"][which];
+fn document(snapshot: &Value, strings: &[Value], which: usize, shift: (f32, f32), top: Around, deep: usize, out: &mut Vec<Item>) {
+    let doc = &snapshot["documents"][which];
     let layout = &doc["layout"];
     let on: Vec<usize> = numbers(&layout["nodeIndex"]).into_iter().map(|n| n.max(0.0) as usize).collect();
     let mut of_node = HashMap::new();
@@ -403,16 +411,16 @@ fn document(s: &Source, strings: &[Value], which: usize, shift: (f32, f32), top:
                 }
             }
             name if name.eq_ignore_ascii_case("svg") => {
-                if let Some(id) = ids.get(n).map(|i| *i as i64).filter(|i| s.icons.contains_key(i)) {
-                    put(at, What::Picture { round: [0.0; 4], picture: format!("icon:{id}"), fit: Fit::Stretch });
+                if let Some(id) = ids.get(n).map(|i| *i as i64) {
+                    put(at, What::Picture { round: [0.0; 4], picture: format!("{ICON}{id}:{}", look("color")), fit: Fit::Stretch });
                 }
             }
             "IFRAME" => {
                 if let Some(inner) = frames.get(&n).and_then(|v| v.as_u64()).filter(|_| deep < 4) {
                     let inner = inner as usize;
-                    let scrolled = |k: &str| s.snapshot["documents"][inner][k].as_f64().unwrap_or(0.0) as f32;
+                    let scrolled = |k: &str| snapshot["documents"][inner][k].as_f64().unwrap_or(0.0) as f32;
                     let shift = (content[0] - scrolled("scrollOffsetX"), content[1] - scrolled("scrollOffsetY"));
-                    document(s, strings, inner, shift, Around { clip: cross(outer.clip, content), ..own }, deep + 1, &mut out.borrow_mut());
+                    document(snapshot, strings, inner, shift, Around { clip: cross(outer.clip, content), ..own }, deep + 1, &mut out.borrow_mut());
                 }
             }
             _ => {}
@@ -452,7 +460,7 @@ mod tests {
                 "styles": [style(&[("background-color", 5), ("overflow-x", 7), ("text-overflow", 8)]), style(&[("color", 6), ("font-size", 9)])] },
             "textBoxes": { "layoutIndex": [1], "bounds": [[10, 12, 90, 16]], "start": [0], "length": [10] }
         }] });
-        let p = page(&Source { snapshot: &snapshot, icons: &HashMap::new(), view: (200.0, 100.0) });
+        let p = page(&snapshot);
         assert_eq!(p.items.len(), 2);
         assert_eq!((p.items[0].at, &p.items[0].what), ([10.0, 10.0, 50.0, 20.0], &What::Box { round: [0.0; 4], fill: 0xff0000ff }));
         let What::Text(t) = &p.items[1].what else { panic!("{:?}", p.items[1]) };

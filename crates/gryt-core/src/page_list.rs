@@ -10,7 +10,25 @@ pub type Rect = [f32; 4];
 pub struct Page {
     pub width: f32,
     pub height: f32,
+    pub view: [f32; 2],
+    pub scroll: [f32; 2],
     pub items: Vec<Item>,
+}
+
+// What the server sends each time. Whoever has no page yet starts from an empty list.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Update {
+    pub width: f32,
+    pub height: f32,
+    pub view: [f32; 2],
+    pub scroll: [f32; 2],
+    pub steps: Vec<Step>,
+}
+
+impl Page {
+    pub fn next(&self, u: &Update) -> Option<Page> {
+        Some(Page { width: u.width, height: u.height, view: u.view, scroll: u.scroll, items: follow(&self.items, &u.steps)? })
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -19,7 +37,7 @@ pub struct Item {
     // Nothing is drawn outside this.
     pub clip: Rect,
     pub fade: f32,
-    // Stays where it is on the screen when the page scrolls.
+    // Counted from the screen rather than the page, so it stays when the page scrolls.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub fixed: bool,
     pub what: What,

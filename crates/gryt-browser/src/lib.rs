@@ -11,6 +11,7 @@ pub mod hub;
 pub mod launch;
 pub mod nv12;
 pub mod page;
+pub mod pages;
 pub mod shelf;
 pub mod sound;
 pub mod translate;

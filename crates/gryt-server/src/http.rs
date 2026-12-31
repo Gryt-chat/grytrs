@@ -43,6 +43,7 @@ const WRITE_PROBE_INTERVAL: Duration = Duration::from_secs(30);
 
 pub(crate) struct State {
     pub(crate) browser_files: crate::browser_files::Handoffs,
+    pub(crate) browser_page: crate::browser_page::Relay,
     pub(crate) browser: crate::browser::Shared,
     pub cfg: Config,
     pub db: Option<Mutex<rusqlite::Connection>>,
@@ -125,7 +126,7 @@ pub(crate) struct Voice {
 
 impl State {
     pub(crate) fn new(cfg: Config, db: Option<rusqlite::Connection>) -> State {
-        State { browser_files: Default::default(), browser: Default::default(), cfg, db: db.map(Mutex::new), probed: Mutex::new((None, true)), challenges: Challenges::default(), clients: Mutex::default(), sockets: Mutex::default(), last_clients: Mutex::default(), last_members: Mutex::default(), clients_paced: Mutex::default(), members_paced: Mutex::default(), limiter: Mutex::default(), invite_cooldowns: Mutex::default(), push_sent: Mutex::default(), server_key: Mutex::default(), spam: Mutex::default(), typing: Mutex::default(), drafts: Mutex::default(), approve_asks: Mutex::default(), rings: Mutex::default(), sfu: OnceLock::new(), rooms: Mutex::default(), last_call_members: Mutex::default(), stash: Mutex::default(), grace: Mutex::default(), caps_sent: Mutex::default(), unrecognised: Mutex::default(), add_asks: Mutex::default(), messages: Mutex::default(), theme_art: Arc::new(tokio::sync::Semaphore::new(crate::theme_art::AT_ONCE)), this: Default::default() }
+        State { browser_files: Default::default(), browser_page: Default::default(), browser: Default::default(), cfg, db: db.map(Mutex::new), probed: Mutex::new((None, true)), challenges: Challenges::default(), clients: Mutex::default(), sockets: Mutex::default(), last_clients: Mutex::default(), last_members: Mutex::default(), clients_paced: Mutex::default(), members_paced: Mutex::default(), limiter: Mutex::default(), invite_cooldowns: Mutex::default(), push_sent: Mutex::default(), server_key: Mutex::default(), spam: Mutex::default(), typing: Mutex::default(), drafts: Mutex::default(), approve_asks: Mutex::default(), rings: Mutex::default(), sfu: OnceLock::new(), rooms: Mutex::default(), last_call_members: Mutex::default(), stash: Mutex::default(), grace: Mutex::default(), caps_sent: Mutex::default(), unrecognised: Mutex::default(), add_asks: Mutex::default(), messages: Mutex::default(), theme_art: Arc::new(tokio::sync::Semaphore::new(crate::theme_art::AT_ONCE)), this: Default::default() }
     }
 }
 
@@ -426,6 +427,14 @@ async fn route_inner(req: Request<Incoming>, state: &Arc<State>, peer: std::net:
         let origin = header(&req, "origin").map(String::from);
         let host = header(&req, "host").map(String::from);
         let mut res = crate::server_art::post(state.clone(), req, host.clone().unwrap_or("unknown".into()), art).await;
+        cors::apply(res.headers_mut(), origin.as_deref(), &state.cfg.cors_origins, host.as_deref());
+        return res;
+    }
+    if let Some(rest) = mounted(req.uri().path(), "/api/browser/page").filter(|_| matches!(*req.method(), Method::GET | Method::POST)) {
+        let picture = rest.trim_matches('/').to_string();
+        let origin = header(&req, "origin").map(String::from);
+        let host = header(&req, "host").map(String::from);
+        let mut res = crate::browser_page::handle(&state, req, host.as_deref().unwrap_or("unknown"), &picture).await;
         cors::apply(res.headers_mut(), origin.as_deref(), &state.cfg.cors_origins, host.as_deref());
         return res;
     }
