@@ -152,17 +152,16 @@ pub fn grid(on: &str, view: &Shared, search: &Entity<Composer>, scroll: &gpui::S
         // Asked for in the order they're in, or one side would be done before the other has begun.
         gifs.iter().filter_map(|g| view.preview_image_url(&g.picture)).for_each(|src| drop(images::cache().get(&src)));
         let columns = g::columns(&gifs, 2, column, GAP);
-        let (top, tall) = (-f32::from(scroll.offset().y), f32::from(scroll.bounds().size.height));
-        // One that only touches the edge would be a line of its colours along it.
-        let seen = |y: f32, h: f32| tall <= 0.0 || y + h > top + 1.0 && y < top + tall - 1.0;
+        let shown = (-f32::from(scroll.offset().y), f32::from(scroll.bounds().size.height));
         div()
             .flex()
             .gap(px(GAP))
             .children(columns.into_iter().map(|each| {
                 let mut y = 0.0;
                 div().flex().flex_col().gap(px(GAP)).children(each.into_iter().map(|(n, tall)| {
-                    let at = std::mem::replace(&mut y, y + tall + GAP);
-                    if seen(at, tall) { tile(n, &gifs[n], (column, tall), on, view, cx) } else { div().w(px(column)).h(px(tall)).into_any_element() }
+                    let at = y;
+                    y += tall + GAP;
+                    if seen((at, tall), shown) { tile(n, &gifs[n], (column, tall), on, view, cx) } else { div().w(px(column)).h(px(tall)).into_any_element() }
                 }).collect::<Vec<_>>())
             }).collect::<Vec<_>>())
             .into_any_element()
@@ -195,6 +194,11 @@ pub fn grid(on: &str, view: &Shared, search: &Entity<Composer>, scroll: &gpui::S
         .children(ideas)
         .child(div().relative().flex().flex_1().min_h(px(0.0)).child(div().id("gif-grid").flex().flex_col().flex_1().px_3().pb_2().overflow_y_scroll().track_scroll(scroll).child(inside)).children(crate::ui::scrollbar("gif-bar", scroll)))
         .into_any_element()
+}
+
+// One that only touches the edge would be a line of its colours along it.
+fn seen((y, h): (f32, f32), (top, tall): (f32, f32)) -> bool {
+    tall <= 0.0 || y + h > top + 1.0 && y < top + tall - 1.0
 }
 
 fn tile(n: usize, gif: &Gif, size: (f32, f32), on: &str, view: &Shared, cx: &mut Context<Client>) -> AnyElement {
@@ -318,4 +322,16 @@ fn save(key: serde_json::Value, _view: &Shared, cx: &mut Context<Client>) {
         });
     })
     .detach();
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_gif_that_only_touches_the_edge_isnt_drawn() {
+        let at = |y| seen((y, 100.0), (200.0, 300.0));
+        assert_eq!([at(0.0), at(100.5), at(102.0), at(498.0), at(499.5), at(600.0)], [false, false, true, true, false, false]);
+        assert!(seen((900.0, 100.0), (0.0, 0.0)), "before it's been laid out");
+    }
 }

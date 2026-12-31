@@ -2361,7 +2361,7 @@ fn embed(
         Some(provider) if !own && !crate::embeds::asked(view, url, &provider) => crate::embeds::consent(n, url, &provider, large(view), cx),
         _ => crate::embeds::image(n, url, large(view), cx),
     };
-    if gryt_core::links::is_gif(url) && gif_only(m, view) {
+    if shows_gif(url, view) {
         return Some(card);
     }
     Some(div().relative().max_w(px(width)).group(crate::embeds::EMBED_GROUP).child(card).child(crate::embeds::dismiss(n, &m.message_id, url, cx)).into_any_element())
@@ -3863,7 +3863,6 @@ fn row_inner(
         .into_any_element()
 }
 
-// Only once the gif has come, so a link that leads nowhere stays readable.
 fn gif_only(m: &Message, view: &Shared) -> bool {
     use gryt_core::links;
     let in_mls_dm = view.panel == crate::Panel::Messages && view.dm_open.is_some() && view.mls.is_some();
@@ -3871,13 +3870,15 @@ fn gif_only(m: &Message, view: &Shared) -> bool {
         return false;
     }
     let urls = links::extract_urls(m.body());
-    urls.first().is_some_and(|url| {
-        links::is_gif(url) && !crate::embeds::is_dismissed(&m.message_id, url) && match previews::cache().get(&view.http_base(), &view.token, url) {
-            Some(data) => gif(&data, view).is_some(),
-            // On its way, and it will be a gif.
-            None => !previews::cache().refused(&view.http_base(), url),
-        }
-    })
+    urls.first().is_some_and(|url| !crate::embeds::is_dismissed(&m.message_id, url) && shows_gif(url, view))
+}
+
+// Here or on its way. A link that leads nowhere stays readable.
+fn shows_gif(url: &str, view: &Shared) -> bool {
+    gryt_core::links::is_gif(url) && match previews::cache().get(&view.http_base(), &view.token, url) {
+        Some(data) => gif(&data, view).is_some(),
+        None => !previews::cache().refused(&view.http_base(), url),
+    }
 }
 
 // Where a gif is fetched from, and its size.

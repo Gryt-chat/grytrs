@@ -7,6 +7,7 @@ use crate::ui::Release;
 use crate::theme::{rgb, rgba};
 
 use gryt_core::embeds::Provider;
+use gryt_core::files::cache_key;
 
 use crate::theme as t;
 use crate::ui::{self, Size, Tone};
@@ -537,7 +538,9 @@ pub fn gif(n: usize, url: &str, src: &str, sized: (u32, u32), palette: &[gryt_co
     let r = px(t::radius_md());
     let open = url.to_string();
     let small = small_of(src).and_then(|s| images::cache().get(&s));
-    let (stands, whole) = (small.is_some(), images::cache().get(src));
+    // Under a small one nothing else is drawn while it loads.
+    let loading = small.is_none().then_some(sized);
+    let small = small.filter(|_| images::revealed(&cache_key(src)) < 1.0);
     div()
         .id(("embed-gif", n as u64))
         .relative()
@@ -546,8 +549,8 @@ pub fn gif(n: usize, url: &str, src: &str, sized: (u32, u32), palette: &[gryt_co
         .rounded(r)
         .overflow_hidden()
         .cursor_pointer()
-        .children(small.map(|i| gpui::img(i).absolute().inset_0().size_full().rounded(r).object_fit(gpui::ObjectFit::Cover)))
-        .children(if stands && whole.is_none() { vec![] } else { images::revealing(Some(src), whole, if stands { &[] } else { palette }, Some(sized), |i| i.size_full().rounded(r).object_fit(gpui::ObjectFit::Cover)) })
+        .children(small.map(|i| gpui::img(i).id("small").absolute().inset_0().size_full().rounded(r).object_fit(gpui::ObjectFit::Cover)))
+        .children(images::revealing(Some(src), images::cache().get(src), palette, loading, |i| i.size_full().rounded(r).object_fit(gpui::ObjectFit::Cover)))
         .on_release(cx.listener(move |_, _, _, cx| cx.open_url(&open)))
         .into_any_element()
 }
@@ -560,15 +563,11 @@ pub fn stand_in(big: String, small: String) {
     if all.len() >= 50 {
         all.remove(0);
     }
-    all.push((images_key(&big), small));
-}
-
-fn images_key(src: &str) -> String {
-    gryt_core::files::cache_key(src)
+    all.push((cache_key(&big), small));
 }
 
 fn small_of(src: &str) -> Option<String> {
-    let key = images_key(src);
+    let key = cache_key(src);
     SMALL.lock().unwrap().iter().rev().find(|(big, _)| *big == key).map(|(_, small)| small.clone())
 }
 
@@ -719,4 +718,16 @@ pub fn dismiss_dialog(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElem
             .child(card)
             .into_any_element(),
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_small_gif_stands_in_under_a_newly_signed_address() {
+        let at = |id: &str, sig: &str| format!("https://a.example/api/link-preview/image/{id}?u=1&s={sig}");
+        stand_in(at("lp-big", "one"), at("lp-small", "one"));
+        assert_eq!((small_of(&at("lp-big", "two")), small_of(&at("lp-other", "one"))), (Some(at("lp-small", "one")), None));
+    }
 }
