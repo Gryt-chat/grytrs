@@ -9,7 +9,6 @@ use gryt_core::page_list::{Film, Part};
 use gryt_core::video_wire::Codec;
 use gryt_core::webm;
 
-use crate::h264::Decoder;
 use crate::video_presenter::Presenter;
 
 #[cfg(target_os = "macos")]
@@ -228,13 +227,44 @@ struct Reading {
     next: usize,
 }
 
+// H.264 goes to the system. Only a Mac gives each picture back at once, so elsewhere the earliest time that's owed is taken.
+enum Decoder {
+    Site(crate::h264::Decoder, BTreeSet<i64>),
+    Av1(crate::av1::Decoder),
+}
+
+impl Decoder {
+    fn new(codec: Codec) -> Result<Decoder, String> {
+        if codec == Codec::Av1 {
+            return crate::av1::Decoder::new().map(Decoder::Av1);
+        }
+        crate::h264::Decoder::film(codec as u8).map(|d| Decoder::Site(d, BTreeSet::new())).map_err(|e| e.to_string())
+    }
+
+    fn decode(&mut self, data: &[u8], at: i64) -> Result<Vec<(i64, Frame)>, String> {
+        match self {
+            Decoder::Av1(d) => d.decode(data, at),
+            Decoder::Site(d, owed) => {
+                owed.insert(at);
+                let frames = d.decode(data).map_err(|e| e.to_string())?;
+                Ok(frames.into_iter().map(|f| (if cfg!(target_os = "macos") { owed.take(&at) } else { owed.pop_first() }.unwrap_or(at), f)).collect())
+            }
+        }
+    }
+
+    fn finish(&mut self) -> Result<Vec<(i64, Frame)>, String> {
+        match self {
+            Decoder::Av1(d) => d.finish(),
+            Decoder::Site(d, owed) => Ok(d.finish().map_err(|e| e.to_string())?.into_iter().filter_map(|f| Some((owed.pop_first()?, f))).collect()),
+        }
+    }
+}
+
 struct Reel {
     head_name: String,
     head: fmp4::Head,
     decoder: Decoder,
     reading: Reading,
-    // Times that went in and haven't come out. Only a Mac gives each picture back at once.
-    owed: BTreeSet<i64>,
     // It gave up what it held, so the next part needs a new decoder.
     finished: bool,
     ready: BTreeMap<i64, Frame>,
@@ -248,7 +278,7 @@ impl Reel {
         let mut reading = Reading::new(&head, part, bytes)?;
         let whole = reading.samples.iter().rposition(|s| s.whole && s.time + part.shift <= t).or(reading.samples.iter().position(|s| s.whole))?;
         reading.next = whole;
-        Some(Decoder::film(Codec::H264 as u8).map_err(|e| e.to_string()).map(|decoder| Reel { head_name: part.head.clone(), head, decoder, reading, owed: BTreeSet::new(), finished: false, ready: BTreeMap::new() }))
+        Some(Decoder::new(head.codec).map(|decoder| Reel { head_name: part.head.clone(), head, decoder, reading, finished: false, ready: BTreeMap::new() }))
     }
 
     // How far it has read, in the order pictures are stored.
@@ -263,13 +293,17 @@ impl Reel {
             let Some(next) = film.parts.iter().find(|p| p.from >= end - 0.05 && p.from < end + 0.5) else { return self.finish() };
             if next.head != self.head_name {
                 let Some(head) = store.get(&next.head, site).as_deref().and_then(|h| fmp4::head(h)) else { return Ok(false) };
+                // Sharper can also be another way of packing it.
+                if head.codec != self.head.codec {
+                    self.ready.extend(self.decoder.finish()?);
+                    self.finished = true;
+                }
                 (self.head, self.head_name) = (head, next.head.clone());
             }
             let Some(bytes) = store.get(&next.name, site) else { return Ok(false) };
             self.reading = Reading::new(&self.head, next, bytes).ok_or("a part that can't be read")?;
             if std::mem::take(&mut self.finished) {
-                self.decoder = Decoder::film(Codec::H264 as u8).map_err(|e| e.to_string())?;
-                self.owed.clear();
+                self.decoder = Decoder::new(self.head.codec)?;
             }
         }
         let r = &mut self.reading;
@@ -277,22 +311,14 @@ impl Reel {
         r.next += 1;
         let data = fmp4::picture(&self.head, &r.bytes, s).ok_or("a picture that's cut short")?;
         let at = micros(s.time + r.part.shift);
-        self.owed.insert(at);
-        for frame in self.decoder.decode(&data).map_err(|e| e.to_string())? {
-            let shown = if cfg!(target_os = "macos") { self.owed.take(&at) } else { self.owed.pop_first() };
-            self.ready.insert(shown.unwrap_or(at), frame);
-        }
+        self.ready.extend(self.decoder.decode(&data, at)?);
         Ok(true)
     }
 
     // At the end, once everything else has been shown.
     fn finish(&mut self) -> Result<bool, String> {
         if self.ready.is_empty() && !std::mem::replace(&mut self.finished, true) {
-            for frame in self.decoder.finish().map_err(|e| e.to_string())? {
-                if let Some(at) = self.owed.pop_first() {
-                    self.ready.insert(at, frame);
-                }
-            }
+            self.ready.extend(self.decoder.finish()?);
         }
         Ok(false)
     }
@@ -381,9 +407,11 @@ mod tests {
 
     const FILM: &[u8] = include_bytes!("../../gryt-core/tests/film.mp4");
 
-    fn film() -> (Film, Store) {
+    const AV1: &[u8] = include_bytes!("../../gryt-core/tests/av1.mp4");
+
+    fn film(bytes: &[u8]) -> (Film, Store) {
         let store = Store::default();
-        let pieces = fmp4::Cutter::default().push(FILM);
+        let pieces = fmp4::Cutter::default().push(bytes);
         let mut parts = vec![];
         let mut head = None;
         for (i, p) in pieces.into_iter().enumerate() {
@@ -405,7 +433,12 @@ mod tests {
 
     #[test]
     fn every_picture_comes_out_once_and_in_order() {
-        let (film, store) = film();
+        for bytes in [FILM, AV1] {
+            in_order(film(bytes));
+        }
+    }
+
+    fn in_order((film, store): (Film, Store)) {
         let site = Site::default();
         let mut r = Reel::open(&film, 10.0, &store, &site).unwrap().unwrap();
         let mut all = BTreeMap::new();
@@ -451,7 +484,7 @@ mod tests {
 
     #[test]
     fn it_starts_from_the_whole_picture_before_the_moment() {
-        let (film, store) = film();
+        let (film, store) = film(FILM);
         let r = Reel::open(&film, film.parts[1].from + 0.5, &store, &Site::default()).unwrap().unwrap();
         assert_eq!((r.reading.part.name.as_str(), r.reading.next), (film.parts[1].name.as_str(), 0));
         assert!(Reel::open(&film, 99.0, &store, &Site::default()).is_none());
