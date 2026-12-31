@@ -17,7 +17,7 @@ use crate::drive::SITE;
 use crate::films;
 use crate::fonts::{self, Loaded};
 use crate::hover::Sitting;
-use crate::translate;
+use crate::translate::{self, Frame, Frames};
 
 type Socket = tokio_tungstenite::WebSocketStream<tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>>;
 
@@ -30,6 +30,8 @@ const MAX_ANSWER: usize = 256 << 20;
 const MAX_PICTURE: usize = 16 << 20;
 const MAX_FONT: usize = 8 << 20;
 const MAX_FONTS: usize = 200;
+// Pages from other sites inside one page: a cookie box, a player, and then mostly ads.
+const MAX_KIDS: usize = 12;
 // A whole page now and then, so someone new doesn't have to follow hundreds of changes.
 const WHOLE_EVERY: u32 = 200;
 
@@ -76,26 +78,66 @@ pub struct Devtools {
     session: String,
     // The site's own fonts, the newest first.
     fonts: Vec<Loaded>,
+    // Pages from other sites inside this one.
+    kids: Vec<Kid>,
+}
+
+struct Kid {
+    session: String,
+    parent: String,
+    frame: String,
+    // The element it's in, once that's known.
+    node: Option<i64>,
+    ready: bool,
 }
 
 impl Devtools {
     async fn open(socket: &str, target: &str) -> Result<Devtools, String> {
         let limits = WebSocketConfig::default().max_message_size(Some(MAX_ANSWER)).max_frame_size(Some(MAX_ANSWER));
         let (ws, _) = tokio_tungstenite::connect_async_with_config(socket, Some(limits), false).await.map_err(|e| e.to_string())?;
-        let mut d = Devtools { ws, id: 0, session: String::new(), fonts: vec![] };
+        let mut d = Devtools { ws, id: 0, session: String::new(), fonts: vec![], kids: vec![] };
         let made = d.ask("Target.attachToTarget", json!({ "targetId": target, "flatten": true })).await?;
         d.session = made["sessionId"].as_str().ok_or("no session")?.into();
         for method in ["Page.enable", "DOM.enable", "DOMSnapshot.enable", "CSS.enable"] {
             d.ask(method, json!({})).await?;
         }
+        d.ask("Target.setAutoAttach", others()).await?;
         Ok(d)
     }
 
     pub async fn ask(&mut self, method: &str, params: Value) -> Result<Value, String> {
+        self.ask_in(&self.session.clone(), method, params).await
+    }
+
+    // The page as Chromium has it now, and each page from another site inside it.
+    async fn shots(&mut self) -> Result<(Value, Frames), String> {
+        for i in 0..self.kids.len() {
+            let Some((session, parent, frame)) = self.kids.get(i).filter(|k| !k.ready).map(|k| (k.session.clone(), k.parent.clone(), k.frame.clone())) else { continue };
+            for method in ["Page.enable", "DOM.enable", "DOMSnapshot.enable", "CSS.enable"] {
+                let _ = self.ask_in(&session, method, json!({})).await;
+            }
+            let _ = self.ask_in(&session, "Target.setAutoAttach", others()).await;
+            let node = self.ask_in(&parent, "DOM.getFrameOwner", json!({ "frameId": frame })).await.ok().and_then(|o| o["backendNodeId"].as_i64());
+            if let Some(k) = self.kids.iter_mut().find(|k| k.session == session) {
+                (k.ready, k.node) = (true, node);
+            }
+        }
+        let whole = self.ask("DOMSnapshot.captureSnapshot", translate::ask()).await?;
+        let mut all = vec![];
+        for (session, parent, node) in self.kids.iter().filter_map(|k| Some((k.session.clone(), k.parent.clone(), k.node?))).take(MAX_KIDS).collect::<Vec<_>>() {
+            // One that just went away is only left out.
+            if let Ok(shot) = self.ask_in(&session, "DOMSnapshot.captureSnapshot", translate::ask()).await {
+                all.push((session, parent, node, shot));
+            }
+        }
+        Ok((whole, within(&self.session, &mut all)))
+    }
+
+    async fn ask_in(&mut self, session: &str, method: &str, params: Value) -> Result<Value, String> {
         self.id += 1;
         let mut v = json!({ "id": self.id, "method": method, "params": params });
-        if !self.session.is_empty() {
-            v["sessionId"] = self.session.clone().into();
+        if !session.is_empty() {
+            v["sessionId"] = session.into();
         }
         self.ws.send(Message::Text(v.to_string().into())).await.map_err(|e| e.to_string())?;
         let heard = async {
@@ -108,6 +150,15 @@ impl Devtools {
                     self.fonts.retain(|f| *f != font);
                     self.fonts.insert(0, font);
                     self.fonts.truncate(MAX_FONTS);
+                }
+                let (p, inside) = (&v["params"], v["params"]["targetInfo"]["type"] == "iframe");
+                if v["method"] == "Target.attachedToTarget"
+                    && inside
+                    && let (Some(session), Some(frame)) = (p["sessionId"].as_str(), p["targetInfo"]["targetId"].as_str())
+                {
+                    self.kids.push(Kid { session: session.into(), parent: v["sessionId"].as_str().unwrap_or_default().into(), frame: frame.into(), node: None, ready: false });
+                } else if v["method"] == "Target.detachedFromTarget" {
+                    self.kids.retain(|k| p["sessionId"] != k.session.as_str());
                 }
                 if v["id"] == self.id {
                     return if v["error"].is_object() { Err(format!("{method}: {}", v["error"]["message"])) } else { Ok(v["result"].take()) };
@@ -139,20 +190,38 @@ impl Devtools {
     }
 
     async fn picture(&mut self, frame: &str, name: &str) -> Option<Vec<u8>> {
+        let (whose, name) = translate::owner(name);
+        let kid = whose.and_then(|s| self.kids.iter().find(|k| k.session == s)).map(|k| (k.session.clone(), k.frame.clone()));
+        if whose.is_some() && kid.is_none() {
+            return None;
+        }
+        let (session, frame) = kid.unwrap_or_else(|| (self.session.clone(), frame.into()));
         if let Some(node) = name.strip_prefix(translate::ICON).and_then(|n| n.split(':').next()) {
-            let object = self.ask("DOM.resolveNode", json!({ "backendNodeId": node.parse::<i64>().ok()? })).await.ok()?;
+            let object = self.ask_in(&session, "DOM.resolveNode", json!({ "backendNodeId": node.parse::<i64>().ok()? })).await.ok()?;
             let id = object["object"]["objectId"].as_str()?;
-            let drawn = self.ask("Runtime.callFunctionOn", json!({ "objectId": id, "functionDeclaration": ICON, "returnByValue": true })).await.ok()?;
-            let _ = self.ask("Runtime.releaseObject", json!({ "objectId": id })).await;
+            let drawn = self.ask_in(&session, "Runtime.callFunctionOn", json!({ "objectId": id, "functionDeclaration": ICON, "returnByValue": true })).await.ok()?;
+            let _ = self.ask_in(&session, "Runtime.releaseObject", json!({ "objectId": id })).await;
             return drawn["result"]["value"].as_str().map(|s| s.as_bytes().to_vec());
         }
         if let Some(data) = name.strip_prefix("data:") {
             return written_out(data);
         }
-        let got = self.ask("Page.getResourceContent", json!({ "frameId": frame, "url": name })).await.ok()?;
+        let got = self.ask_in(&session, "Page.getResourceContent", json!({ "frameId": frame, "url": name })).await.ok()?;
         let text = got["content"].as_str()?;
         if got["base64Encoded"] == true { base64::engine::general_purpose::STANDARD.decode(text).ok() } else { Some(text.as_bytes().to_vec()) }
     }
+}
+
+fn others() -> Value {
+    json!({ "autoAttach": true, "waitForDebuggerOnStart": false, "flatten": true })
+}
+
+// Those that are right inside this one, each with those inside it.
+fn within(session: &str, all: &mut Vec<(String, String, i64, Value)>) -> Frames {
+    let (mine, rest) = std::mem::take(all).into_iter().partition(|(_, parent, ..)| parent == session);
+    *all = rest;
+    let mine: Vec<(String, String, i64, Value)> = mine;
+    mine.into_iter().map(|(own, _, node, shot)| (node, Frame { frames: within(&own, all), session: own, shot })).collect()
 }
 
 fn marks(v: &Value, width: f32, height: f32) -> Vec<Item> {
@@ -259,8 +328,8 @@ impl Reader {
             let started = Instant::now();
             hover.hold(&mut d, &self.here.people, shot.as_ref()).await?;
             let asked = Instant::now();
-            let now = d.ask("DOMSnapshot.captureSnapshot", translate::ask()).await?;
-            let mut page = translate::page(&now);
+            let (now, frames) = d.shots().await?;
+            let mut page = translate::page(&now, &frames);
             shot = Some(now);
             self.here.people.lock().unwrap().meet(&mut page, asked);
             if let Ok(marked) = d.ask("Runtime.evaluate", json!({ "expression": MARKED, "returnByValue": true })).await {
@@ -351,6 +420,13 @@ mod tests {
         assert_eq!(written_out("image/png;base64,aGk=").unwrap(), b"hi");
         assert_eq!(written_out("image/png;base64,aGk%3D").unwrap(), b"hi");
         assert_eq!((written_out("image/png"), written_out("x,%4")), (None, None));
+    }
+
+    #[test]
+    fn pages_inside_pages_are_sorted_by_whom_they_are_in() {
+        let mut all = vec![("b".to_string(), "a".to_string(), 2, json!(2)), ("a".into(), "top".into(), 1, json!(1)), ("lost".into(), "gone".into(), 3, json!(3))];
+        let got = within("top", &mut all);
+        assert!(got.len() == 1 && got[&1].shot == 1 && got[&1].frames[&2].shot == 2 && got[&1].frames[&2].session == "b");
     }
 
     #[test]
