@@ -41,6 +41,9 @@ struct State {
     alone_since: HashMap<String, Instant>,
 }
 
+// A voice channel, a call, and a second device somewhere else; more than that is not one person.
+const MAX_ROOMS_PER_USER: usize = 3;
+
 pub struct Manager {
     state: Mutex<State>,
     require_client_token: bool,
@@ -202,6 +205,11 @@ impl Manager {
         let (server_id, evicted) = {
             let mut s = self.state.lock().unwrap();
             let s = &mut *s;
+            let Some(server) = s.rooms.get(room_id).map(|r| r.server_id.clone()) else { return Err(format!("room {room_id} does not exist")) };
+            let seats = s.rooms.iter().filter(|(id, r)| *id != room_id && r.server_id == server && r.peers.iter().any(|(_, p)| !user_id.is_empty() && p.user_id == user_id)).count();
+            if seats >= MAX_ROOMS_PER_USER {
+                return Err(format!("user {user_id} is already in {seats} rooms of server {server}"));
+            }
             let Some(room) = s.rooms.get_mut(room_id) else { return Err(format!("room {room_id} does not exist")) };
             if !user_id.is_empty() && s.admitting.contains(&room.server_id) {
                 room.pending.insert(user_id.into());
@@ -446,6 +454,25 @@ mod tests {
             m.add_peer(room, client, user, crate::conn::Conn::detached(client), Default::default()).unwrap();
         }
         assert_eq!(m.sync_rooms("s"), serde_json::json!({ "rooms": [{ "room_id": "s_r", "user_ids": ["ua"] }] }));
+    }
+
+    #[test]
+    fn one_user_holds_seats_in_at_most_three_rooms_of_a_server() {
+        let m = super::Manager::new(false, None);
+        for room in ["s_a", "s_b", "s_c", "s_d"] {
+            m.register_server("s", "secret", room).unwrap();
+        }
+        m.register_server("t", "secret", "t_a").unwrap();
+        let join = |room: &str, client: &str, user: &str| m.add_peer(room, client, user, crate::conn::Conn::detached(client), Default::default());
+        for (room, client) in [("s_a", "c1"), ("s_b", "c2"), ("s_c", "c3")] {
+            join(room, client, "u").unwrap();
+        }
+        assert!(join("s_d", "c4", "u").unwrap_err().contains("already in 3 rooms"));
+        join("s_c", "c5", "u").unwrap();
+        join("t_a", "c6", "u").unwrap();
+        join("s_d", "c7", "other").unwrap();
+        m.remove_peer("s_a", "c1");
+        join("s_d", "c8", "u").unwrap();
     }
 
     #[test]
