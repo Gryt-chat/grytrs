@@ -8,7 +8,7 @@ if [ "$(id -u)" = 0 ]; then
     echo "The ffmpeg jail did not start, so videos get no poster" >&2
   fi
   image_socket="${IMAGEJAIL_SOCKET:-/run/gryt-ff/imagejail.sock}"
-  if ! env -i /usr/local/bin/ffjail serve "$image_socket" /opt/gryt-image/jail /gryt-image-worker 1002 1002 1001; then
+  if ! env -i /usr/local/bin/ffjail serve "$image_socket" /opt/gryt-image/jail /gryt-image-worker 1003 1003 1001; then
     echo "The image jail did not start, so the server refuses picture uploads" >&2
   fi
   exec setpriv --reuid=gryt --regid=gryt --clear-groups --no-new-privs -- "$@"
