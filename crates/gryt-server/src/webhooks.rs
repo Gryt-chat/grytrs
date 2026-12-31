@@ -269,32 +269,37 @@ fn fallback_text(cards: &[Value]) -> String {
     crate::js::slice(&format!("{label}{more}").replace('@', "@\u{200b}").replace("://", ":\u{200b}//"), 4000).to_string()
 }
 
+fn admitted(state: &State, id: &str, token: &str) -> Result<(Map<String, Value>, String), Res> {
+    let Some(db) = &state.db else { return Err(failed(rusqlite::Error::InvalidQuery)) };
+    let hook = db.lock().unwrap().query_row("SELECT * FROM webhooks WHERE webhook_id = ? AND token = ?", [id, token], record).optional();
+    let hook = match hook {
+        Ok(Some(h)) => h,
+        Ok(None) => return Err(json(StatusCode::NOT_FOUND, &json!({ "error": "not_found", "message": "Unknown webhook." }))),
+        Err(e) => return Err(failed(e)),
+    };
+    let v = crate::rate::check_as(state, "webhook:send", Some(id), Some(id), &SEND);
+    if !v.allowed {
+        return Err(json(StatusCode::TOO_MANY_REQUESTS, &json!({ "error": "rate_limited", "retry_after_ms": v.retry_after_ms })));
+    }
+    let Some(channel) = hook["channel_id"].as_str().filter(|c| !c.is_empty()).map(String::from) else {
+        return Err(json(StatusCode::BAD_REQUEST, &json!({ "error": "no_channel", "message": "Webhook has no channel configured." })));
+    };
+    Ok((hook, channel))
+}
+
 async fn post(state: &State, headers: &HeaderMap, body: Incoming, id: &str, token: &str) -> Res {
+    let (hook, channel) = match admitted(state, id, token) {
+        Ok(v) => v,
+        Err(res) => return crate::upload_post::unread(Request::new(body), res),
+    };
     let body = match crate::json_body::read(headers, body, 256 * 1024).await {
         Ok(v) => v,
         Err(res) => return res,
     };
     let Some(db) = &state.db else { return failed(rusqlite::Error::InvalidQuery) };
-    let (hook, channel, parsed) = {
-        let db = db.lock().unwrap();
-        let hook = db.query_row("SELECT * FROM webhooks WHERE webhook_id = ? AND token = ?", [id, token], record).optional();
-        let hook = match hook {
-            Ok(Some(h)) => h,
-            Ok(None) => return json(StatusCode::NOT_FOUND, &json!({ "error": "not_found", "message": "Unknown webhook." })),
-            Err(e) => return failed(e),
-        };
-        let v = crate::rate::check_as(state, "webhook:send", Some(id), Some(id), &SEND);
-        if !v.allowed {
-            return json(StatusCode::TOO_MANY_REQUESTS, &json!({ "error": "rate_limited", "retry_after_ms": v.retry_after_ms }));
-        }
-        let Some(channel) = hook["channel_id"].as_str().filter(|c| !c.is_empty()).map(String::from) else {
-            return json(StatusCode::BAD_REQUEST, &json!({ "error": "no_channel", "message": "Webhook has no channel configured." }));
-        };
-        let parsed = match crate::webhook_schema::parse(&body) {
-            Ok(p) => p,
-            Err(problems) => return refuse(problems),
-        };
-        (hook, channel, parsed)
+    let parsed = match crate::webhook_schema::parse(&body) {
+        Ok(p) => p,
+        Err(problems) => return refuse(problems),
     };
     let media = crate::webhook_media::resolve(state, id, &parsed).await;
     let (res, message) = {
@@ -367,4 +372,23 @@ fn refuse(problems: Vec<Value>) -> Res {
         }
     }
     invalid(problems)
+}
+
+#[cfg(test)]
+mod send_tests {
+    use super::*;
+
+    #[test]
+    fn a_wrong_token_is_turned_away_before_the_body_is_read() {
+        let dir = std::env::temp_dir().join(crate::db::members::random_uuid());
+        let db = crate::db::open(&dir).unwrap();
+        db.execute("INSERT INTO webhooks (webhook_id, token, channel_id, display_name, created_by_server_user_id, created_at, updated_at) VALUES ('h1', 'right', 'general', 'Hook', 'u1', '', '')", []).unwrap();
+        let state = State::new(crate::Config::from_map(&Default::default()), Some(db));
+        let Err(res) = admitted(&state, "h1", "wrong") else { panic!("a wrong token got in") };
+        assert_eq!(res.status(), StatusCode::NOT_FOUND);
+        let Ok((_, channel)) = admitted(&state, "h1", "right") else { panic!("the right token was refused") };
+        assert_eq!(channel, "general");
+        drop(state);
+        let _ = std::fs::remove_dir_all(dir);
+    }
 }
