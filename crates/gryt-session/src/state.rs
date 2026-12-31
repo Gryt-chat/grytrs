@@ -319,6 +319,14 @@ impl Forum {
         self.loading_older = true;
         Some(before)
     }
+
+    // Stops after an error so a refused page isn't asked for again on every frame.
+    pub fn fill(&mut self, too_short: bool) -> Option<String> {
+        if self.error.is_some() {
+            return None;
+        }
+        self.ask_older(too_short)
+    }
 }
 
 #[derive(Debug, Clone, Default)]
@@ -1879,6 +1887,19 @@ mod tests {
         assert_eq!(ids, ["a", "b", "c"]);
         assert!(!st.forum.loading_older && !st.forum.has_older);
         assert_eq!(st.forum.ask_older(true), None, "nothing is left");
+    }
+
+    #[test]
+    fn a_list_too_short_to_scroll_still_asks_for_the_next_page() {
+        let topic = gryt_core::forum::Topic { thread_id: "a".into(), last_message_at: Some("2026-01-01T00:00:00.000Z".into()), ..Default::default() };
+        let mut st = ServerState { open: Some("f".into()), ..Default::default() };
+        st.apply_topics(ForumTopics { conversation_id: "f".into(), topics: vec![topic], has_more: Some(true), before: None });
+        assert_eq!(st.forum.fill(false), None);
+        assert_eq!(st.forum.fill(true).as_deref(), Some("2026-01-01T00:00:00.000Z"));
+        assert_eq!(st.forum.fill(true), None, "one page at a time");
+        st.apply_forum_error("slow down".into());
+        assert_eq!(st.forum.fill(true), None, "not again after an error");
+        assert!(st.forum.ask_older(true).is_some(), "scrolling still asks");
     }
 
     #[test]

@@ -130,6 +130,11 @@ pub fn near_end(scrolled: f32, max: f32) -> bool {
     max - scrolled <= crate::chat_view::OLDER_PX
 }
 
+// A list too short to scroll never fires a scroll event, so it asks once it's laid out.
+pub fn too_short(viewport: f32, max: f32) -> bool {
+    viewport > 0.0 && max <= 0.0
+}
+
 pub fn row_title(topic: &Topic) -> String {
     let title = topic.title.clone().unwrap_or_default();
     if !title.is_empty() {
@@ -347,5 +352,12 @@ mod tests {
         assert!(!near_end(0.0, 1000.0));
         assert!(near_end(1000.0 - crate::chat_view::OLDER_PX, 1000.0));
         assert!(near_end(1000.0, 1000.0));
+    }
+
+    #[test]
+    fn a_list_that_fits_its_view_counts_as_too_short_once_it_has_been_laid_out() {
+        assert!(too_short(400.0, 0.0));
+        assert!(!too_short(400.0, 1.0));
+        assert!(!too_short(0.0, 0.0), "not laid out yet");
     }
 }
