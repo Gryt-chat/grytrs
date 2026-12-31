@@ -27,8 +27,17 @@ pub struct Line {
     pub range: Range<usize>,
     pub block: Block,
     pub marks: Vec<Range<usize>>,
+    // Per mark, the markup it belongs to. The editor shows a mark only while the caret is in that range.
+    pub owners: Vec<Range<usize>>,
     // Later spans win where they overlap.
     pub spans: Vec<(Range<usize>, Style)>,
+}
+
+impl Line {
+    fn mark(&mut self, r: Range<usize>, owner: Range<usize>) {
+        self.marks.push(r);
+        self.owners.push(owner);
+    }
 }
 
 fn fenced<'a>(s: &'a str, d: &str) -> Option<&'a str> {
@@ -55,14 +64,15 @@ fn inline(s: &str, base: usize, style: Style, line: &mut Line) {
         let rest = &s[i..];
         let at = base + i;
         if let Some(c) = rest.strip_prefix('\\').and_then(|r| r.chars().next()).filter(char::is_ascii_punctuation) {
-            line.marks.push(at..at + 1);
+            line.mark(at..at + 1, at..at + 1 + c.len_utf8());
             i += 1 + c.len_utf8();
             continue;
         }
         if let Some(inner) = fenced(rest, "`") {
-            line.marks.push(at..at + 1);
+            let all = at..at + 2 + inner.len();
+            line.mark(at..at + 1, all.clone());
             line.spans.push((at + 1..at + 1 + inner.len(), Style { code: true, ..style }));
-            line.marks.push(at + 1 + inner.len()..at + 2 + inner.len());
+            line.mark(at + 1 + inner.len()..at + 2 + inner.len(), all);
             i += 2 + inner.len();
             continue;
         }
@@ -75,9 +85,10 @@ fn inline(s: &str, base: usize, style: Style, line: &mut Line) {
         ];
         if let Some((d, inner, add)) = pairs.iter().find_map(|(d, add)| fenced(rest, d).map(|inner| (*d, inner, add))) {
             let n = d.len();
-            line.marks.push(at..at + n);
+            let all = at..at + 2 * n + inner.len();
+            line.mark(at..at + n, all.clone());
             inline(inner, at + n, add(style), line);
-            line.marks.push(at + n + inner.len()..at + 2 * n + inner.len());
+            line.mark(at + n + inner.len()..at + 2 * n + inner.len(), all);
             i += 2 * n + inner.len();
             continue;
         }
@@ -88,9 +99,9 @@ fn inline(s: &str, base: usize, style: Style, line: &mut Line) {
             Some((label, &t[..end], (if image { 2 } else { 1 }) + label.len() + 2 + end + 1))
         }) {
             if !image && !label.is_empty() && crate::links::safe_href(href.trim()) {
-                line.marks.push(at..at + 1);
+                line.mark(at..at + 1, at..at + len);
                 inline(label, at + 1, Style { link: true, ..style }, line);
-                line.marks.push(at + 1 + label.len()..at + len);
+                line.mark(at + 1 + label.len()..at + len, at..at + len);
             }
             i += len;
             continue;
@@ -114,7 +125,7 @@ pub fn lines(text: &str) -> Vec<Line> {
     for raw in text.split('\n') {
         let range = start..start + raw.len();
         start = range.end + 1;
-        let mut line = Line { range: range.clone(), block: Block::Body, marks: Vec::new(), spans: Vec::new() };
+        let mut line = Line { range: range.clone(), block: Block::Body, marks: Vec::new(), owners: Vec::new(), spans: Vec::new() };
         if raw.trim_start().starts_with("```") {
             line.block = Block::Fence;
             code = !code;
@@ -122,7 +133,7 @@ pub fn lines(text: &str) -> Vec<Line> {
             line.block = Block::Code;
         } else if crate::md_blocks::is_rule(raw) {
             line.block = Block::Rule;
-            line.marks.push(range.clone());
+            line.mark(range.clone(), range.clone());
         } else {
             let prefixes: [(&str, Block); 6] = [
                 ("### ", Block::Heading(3)),
@@ -135,7 +146,7 @@ pub fn lines(text: &str) -> Vec<Line> {
             let (block, skip) = prefixes.iter().find(|(p, _)| raw.starts_with(p)).map_or((Block::Body, 0), |(p, b)| (*b, p.len()));
             line.block = block;
             if skip > 0 {
-                line.marks.push(range.start..range.start + skip);
+                line.mark(range.start..range.start + skip, range.start..range.start + skip);
             }
             inline(&raw[skip..], range.start + skip, Style::default(), &mut line);
         }
@@ -169,6 +180,16 @@ mod tests {
         let l = &lines("x **b _i_** y")[0];
         assert_eq!(l.spans[0], (4..9, Style { bold: true, ..Default::default() }));
         assert_eq!(l.spans[1], (7..8, Style { bold: true, italic: true, ..Default::default() }));
+    }
+
+    #[test]
+    fn each_mark_knows_the_markup_it_belongs_to() {
+        let l = &lines("# a **b** [c](https://x.y)")[0];
+        assert_eq!(l.marks.len(), l.owners.len());
+        let owner = |at: usize| l.marks.iter().position(|m| m.contains(&at)).map(|i| l.owners[i].clone());
+        assert_eq!(owner(0), Some(0..2));
+        assert_eq!((owner(4), owner(8)), (Some(4..9), Some(4..9)));
+        assert_eq!((owner(10), owner(12)), (Some(10..26), Some(10..26)));
     }
 
     #[test]

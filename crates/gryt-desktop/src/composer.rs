@@ -2313,6 +2313,8 @@ struct Look {
     colour: gpui::Hsla,
     size: Pixels,
     line_height: Pixels,
+    // A chat message rather than a page: the chat's heading sizes and block spacing.
+    chat: bool,
 }
 
 // The page as it reads, one row per source line. Lines the selection touches keep their marks, faded.
@@ -2320,6 +2322,7 @@ fn shape_live(text: &SharedString, active: Range<usize>, pills: &[Range<usize>],
     use gryt_core::md_live::Block;
     let mut rows = Vec::new();
     let mut y = px(0.0);
+    let mut prev: Option<crate::markdown::Kind> = None;
     for l in gryt_core::md_live::lines(text) {
         let on = l.range.start <= active.end && active.start <= l.range.end;
         let heading = match l.block {
@@ -2327,9 +2330,9 @@ fn shape_live(text: &SharedString, active: Range<usize>, pills: &[Range<usize>],
             _ => None,
         };
         let (scale, deco, indent) = match l.block {
-            Block::Heading(1) => (1.68, Deco::None, 0.0),
-            Block::Heading(2) => (1.44, Deco::None, 0.0),
-            Block::Heading(_) => (1.32, Deco::None, 0.0),
+            Block::Heading(1) => (if look.chat { 1.4 } else { 1.68 }, Deco::None, 0.0),
+            Block::Heading(2) => (if look.chat { 1.2 } else { 1.44 }, Deco::None, 0.0),
+            Block::Heading(_) => (if look.chat { 1.1 } else { 1.32 }, Deco::None, 0.0),
             Block::Bullet => (1.0, Deco::Bullet, 22.0),
             Block::Quote => (1.0, Deco::Quote, 14.0),
             Block::Code | Block::Fence => (0.9, Deco::Code, 12.0),
@@ -2337,7 +2340,7 @@ fn shape_live(text: &SharedString, active: Range<usize>, pills: &[Range<usize>],
             Block::Rule | Block::Body => (1.0, Deco::None, 0.0),
         };
         let size = look.size * scale;
-        let lh = if heading.is_some() { size * 1.4 } else { look.line_height };
+        let lh = if heading.is_some() { size * if look.chat { 1.3 } else { 1.4 } } else { look.line_height };
         let mut cuts = vec![l.range.start, l.range.end];
         for r in l.marks.iter().chain(l.spans.iter().map(|(r, _)| r)).chain(pills).chain(marked) {
             cuts.extend([r.start, r.end]);
@@ -2348,8 +2351,9 @@ fn shape_live(text: &SharedString, active: Range<usize>, pills: &[Range<usize>],
         let (mut drawn, mut runs, mut shown, mut lead) = (String::new(), Vec::new(), Vec::<(usize, usize, usize)>::new(), None);
         for w in cuts.windows(2) {
             let (a, b) = (w[0], w[1]);
-            let mark = l.marks.iter().any(|m| m.start <= a && b <= m.end);
-            if mark && !on {
+            let owner = l.marks.iter().position(|m| m.start <= a && b <= m.end).map(|i| &l.owners[i]);
+            let mark = owner.is_some();
+            if owner.is_some_and(|o| !(o.start <= active.end && active.start <= o.end)) {
                 continue;
             }
             let st = l.spans.iter().rev().find(|(r, _)| r.start <= a && b <= r.end).map(|(_, s)| *s).unwrap_or_default();
@@ -2406,7 +2410,26 @@ fn shape_live(text: &SharedString, active: Range<usize>, pills: &[Range<usize>],
             Some(n) => ((px(indent) - line.position_for_index(n, lh).unwrap_or_default().x).max(px(0.0)), Deco::None),
             None => (px(indent), deco),
         };
-        if heading.is_some() && !rows.is_empty() {
+        if look.chat {
+            use crate::markdown::Kind;
+            let kind = match l.block {
+                Block::Body => Kind::Body,
+                Block::Heading(n) => Kind::Heading(n),
+                Block::Quote => Kind::Quote,
+                Block::Bullet => Kind::Bullet,
+                Block::Fence | Block::Code => Kind::Code,
+                Block::Rule => Kind::Rule,
+            };
+            // A blank line already takes a row of its own, so it stands in for the gap.
+            if l.range.is_empty() {
+                prev = None;
+            } else {
+                if let Some(p) = prev {
+                    y += look.size * crate::markdown::gap(p, kind, false);
+                }
+                prev = Some(kind);
+            }
+        } else if heading.is_some() && !rows.is_empty() {
             y += size * 0.4;
         }
         let row = Row { start: l.range.start, len: l.range.len(), y, x, lh, lift: optical_lift(&line, window), shown: Some(shown), deco, line };
@@ -2522,7 +2545,7 @@ impl Element for Line {
             let c = composer.read(cx);
             let text = if c.content.is_empty() { shown(c.placeholder.clone()) } else { c.content.clone() };
             let laid = if live && !c.content.is_empty() && !c.masked {
-                let look = Look { font: text_style.font(), colour: text_style.color, size: font_size, line_height };
+                let look = Look { font: text_style.font(), colour: text_style.color, size: font_size, line_height, chat: !c.writes_page };
                 shape_live(&c.content, c.selected_range.clone(), &[], None, &look, width, window)
             } else {
                 let run = TextRun { len: text.len(), font: text_style.font(), color: text_style.color, ..Default::default() };
@@ -2610,7 +2633,7 @@ impl Element for Line {
         let line_height = window.line_height();
         let live = composer.live && composer.multiline() && !composer.content.is_empty() && !composer.masked;
         let mut laid = if live {
-            let look = Look { font: style.font(), colour: style.color, size: font_size, line_height };
+            let look = Look { font: style.font(), colour: style.color, size: font_size, line_height, chat: !composer.writes_page };
             shape_live(&display, selected.clone(), &pills, marked.as_ref(), &look, wrap, window)
         } else {
             shape(display, &runs, font_size, wrap, line_height, window)

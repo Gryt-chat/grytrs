@@ -15555,6 +15555,7 @@ fn main() {
             |window, cx| {
                 let composer = cx.new(|cx| {
                     let mut c = composer::Composer::new(cx, target.clone());
+                    c.live = true;
                     let post = debug_tx.clone();
                     c.on_button = Some(std::rc::Rc::new(move |name: &str| {
                         match name {
@@ -15578,6 +15579,7 @@ fn main() {
                 composer.update(cx, |c, _| c.link_field = Some(link_field));
                 let thread_composer = cx.new(|cx| {
                     let mut c = composer::Composer::thread(cx, target.clone());
+                    c.live = true;
                     let post = debug_tx.clone();
                     c.on_button = Some(std::rc::Rc::new(move |name: &str| {
                         let _ = post.send(match name {
