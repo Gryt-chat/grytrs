@@ -535,6 +535,7 @@ impl ServerState {
                 thread_id: t.thread_id,
                 limit: 50,
                 before: None,
+                before_id: None,
             });
         } else if open.thread.thread_id == t.thread_id {
             open.thread = t;

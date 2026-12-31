@@ -245,10 +245,10 @@ pub fn thread_by_root(db: &Connection, root_message_id: &str) -> rusqlite::Resul
     db.query_row("SELECT * FROM threads WHERE root_message_id = ?", [root_message_id], row_to_thread).optional()
 }
 
-pub fn thread_messages(db: &Connection, thread_id: &str, limit: i64, before: Option<&str>, hidden: &HashSet<String>) -> rusqlite::Result<Vec<Message>> {
+pub fn thread_messages(db: &Connection, thread_id: &str, limit: i64, before: Option<&str>, before_id: Option<&str>, hidden: &HashSet<String>) -> rusqlite::Result<Vec<Message>> {
     let hidden = json!(hidden).to_string();
     let mut rows = match before {
-        Some(b) => collect(db, &format!("SELECT * FROM messages WHERE thread_id = ?2 AND created_at < ?3 AND {SHOWN} ORDER BY created_at DESC, message_id DESC LIMIT ?4"), &[&hidden, &thread_id, &b, &limit])?,
+        Some(b) => collect(db, &format!("SELECT * FROM messages WHERE thread_id = ?2 AND (created_at < ?3 OR (created_at = ?3 AND message_id < ?5)) AND {SHOWN} ORDER BY created_at DESC, message_id DESC LIMIT ?4"), &[&hidden, &thread_id, &b, &limit, &before_id])?,
         None => collect(db, &format!("SELECT * FROM messages WHERE thread_id = ?2 AND {SHOWN} ORDER BY created_at DESC, message_id DESC LIMIT ?3"), &[&hidden, &thread_id, &limit])?,
     };
     rows.reverse();

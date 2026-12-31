@@ -248,6 +248,7 @@ pub enum Command {
         thread_id: String,
         limit: u32,
         before: Option<String>,
+        before_id: Option<String>,
     },
     SetThreadStatus {
         conversation_id: String,
@@ -1454,13 +1455,14 @@ impl Session {
                     "title": title,
                 }),
             ),
-            Command::FetchThread { conversation_id, thread_id, limit, before } => self.emit(
+            Command::FetchThread { conversation_id, thread_id, limit, before, before_id } => self.emit(
                 events::THREAD_FETCH,
                 json!({
                     "conversationId": conversation_id,
                     "threadId": thread_id,
                     "limit": limit,
                     "before": before,
+                    "beforeMessageId": before_id,
                 }),
             ),
             Command::SetThreadStatus {

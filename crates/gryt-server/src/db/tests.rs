@@ -321,3 +321,18 @@ fn two_messages_sent_at_the_same_moment_across_a_page_boundary_both_get_listed()
     assert_eq!(page(Some("2026-01-01T00:00:01.000Z"), Some("m2")), ["m0", "m1"]);
     assert_eq!(page(Some("2026-01-01T00:00:01.000Z"), None), ["m0"], "a date-only cursor from an older client still works");
 }
+
+#[test]
+fn two_thread_replies_sent_at_the_same_moment_across_a_page_boundary_both_get_listed() {
+    let db = Connection::open_in_memory().unwrap();
+    db.execute_batch(include_str!("schema.sql")).unwrap();
+    for (id, at) in [("r0", "00"), ("r1", "01"), ("r2", "01"), ("r3", "02")] {
+        db.execute("INSERT INTO messages (conversation_id, message_id, sender_server_id, text, thread_id, created_at) VALUES ('c', ?1, 's', 'x', 't', ?2)", rusqlite::params![id, format!("2026-01-01T00:00:{at}.000Z")]).unwrap();
+    }
+    let page = |before: Option<&str>, id: Option<&str>| -> Vec<String> {
+        messages::thread_messages(&db, "t", 2, before, id, &Default::default()).unwrap().iter().map(|m| m["message_id"].as_str().unwrap().to_string()).collect()
+    };
+    assert_eq!(page(None, None), ["r2", "r3"]);
+    assert_eq!(page(Some("2026-01-01T00:00:01.000Z"), Some("r2")), ["r0", "r1"]);
+    assert_eq!(page(Some("2026-01-01T00:00:01.000Z"), None), ["r0"], "a date-only cursor from an older client still works");
+}

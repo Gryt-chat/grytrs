@@ -34,12 +34,13 @@ fn wants_older(scroll: &gpui::ScrollHandle, open: &Open) -> bool {
         && FOLLOW.with_borrow(|f| f.anchor.is_none())
 }
 
-pub fn ask_older(scroll: &gpui::ScrollHandle, open: &Open) -> Option<(String, String, String)> {
+pub fn ask_older(scroll: &gpui::ScrollHandle, open: &Open) -> Option<(String, String, (String, String))> {
     if !wants_older(scroll, open) {
         return None;
     }
     let at = -scroll.offset().y;
-    let oldest = open.replies.first()?.fetch_cursor()?;
+    let first = open.replies.first()?;
+    let oldest = (first.fetch_cursor()?, first.message_id.clone());
     let max = scroll.max_offset().y;
     FOLLOW.with_borrow_mut(|f| f.anchor = Some((max - at, max)));
     Some((open.thread.thread_id.clone(), open.thread.conversation_id.clone(), oldest))
