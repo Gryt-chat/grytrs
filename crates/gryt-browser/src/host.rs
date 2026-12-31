@@ -386,12 +386,13 @@ mod tests {
         assert_eq!(file(Some(&"a1".repeat(32))), Some(Some(Path::new("/d/people").join(format!("{}-{}", "a1".repeat(32), DataKey::from([7; 32]).id())))));
         assert_eq!((file(Some("../public")), file(Some("")), file(Some(&"/".repeat(64)))), (None, None, None));
         assert!(vault_of(Path::new("/d"), &HostRoom { key: None, ..room(Some(&"a1".repeat(32))) }).is_err());
+        assert!(vault_of(Path::new("/d"), &HostRoom { kept: false, ..room(Some(&"a1".repeat(32))) }).unwrap().is_none(), "incognito");
     }
 
     #[test]
     fn a_page_that_is_closing_obeys_nobody() {
         let mia = HostRoom { channel: "voice".into(), profile: Some("a1".repeat(32)), owner: Some("mia".into()), users: ["mia".into()].into(), ..Default::default() };
-        let public = HostRoom { channel: "voice".into(), profile: None, key: None, owner: None, users: ["mia".into(), "leo".into()].into() };
+        let public = HostRoom { channel: "voice".into(), profile: None, key: None, owner: None, users: ["mia".into(), "leo".into()].into(), kept: true };
         let nobody = Rights::default();
         assert_eq!((rights(Some(&mia), Some(&public)), rights(Some(&mia), None), rights(Some(&public), Some(&mia))), (nobody.clone(), nobody.clone(), nobody));
         assert_eq!(rights(None, Some(&public)), Rights { owner: None, users: public.users.clone() });
