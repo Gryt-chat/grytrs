@@ -9,6 +9,7 @@ use gryt_core::browser_icons::Icons;
 use gryt_core::channel_browser::{ChannelBrowser, TRACK};
 use gryt_core::session::Command;
 use gryt_core::cursor_look::{self, CursorLook, SHAPES, SIZES, Shape};
+use gryt_core::spring::{Preset, Spring};
 use gryt_core::shared_input::{self as si, Action, Blob, Button, Head, Inbox, Joiner, Outbox, Quality};
 
 use crate::Client;
@@ -16,16 +17,67 @@ use crate::ui::Release;
 
 const GONE_AFTER: Duration = Duration::from_secs(5);
 const FADE: Duration = Duration::from_millis(400);
-const GLIDE: f32 = 0.010;
+// The point stays close to where it's told to be, and the name comes swinging after.
+const POINT: Preset = Preset { stiffness: 2200.0, damping: 64.0, mass: 1.0 };
+const TAG: Preset = Preset { stiffness: 620.0, damping: 30.0, mass: 1.0 };
+const LEAN: Preset = Preset { stiffness: 420.0, damping: 20.0, mass: 1.0 };
+// Degrees at full speed, and the windows a second that count as that.
+const MOST_LEAN: f64 = 16.0;
+const FULL_SPEED: f64 = 1.6;
+// Springs settle within half of their own unit, so the window is counted in thousandths.
+const PARTS: f64 = 1000.0;
 // A page may only reach a clipboard or open a file picker for someone who just acted on it.
 const ASKED_FOR: Duration = Duration::from_secs(5);
 const MAX_FILE: u64 = 100 * 1024 * 1024;
+
+#[derive(Clone, Copy)]
+struct Motion {
+    point: [Spring; 2],
+    tag: [Spring; 2],
+    lean: Spring,
+}
+
+impl Motion {
+    fn new(at: (f32, f32)) -> Motion {
+        let to = [f64::from(at.0) * PARTS, f64::from(at.1) * PARTS];
+        Motion { point: to.map(|v| Spring::new(v, POINT)), tag: to.map(|v| Spring::new(v, TAG)), lean: Spring::new(0.0, LEAN) }
+    }
+
+    // Whether it's still moving.
+    fn step(&mut self, at: (f32, f32), dt: f32) -> bool {
+        let mut moving = false;
+        for (i, to) in [at.0, at.1].into_iter().enumerate() {
+            self.point[i].set_target(f64::from(to) * PARTS);
+            moving |= self.point[i].step(f64::from(dt));
+            self.tag[i].set_target(self.point[i].value);
+            moving |= self.tag[i].step(f64::from(dt));
+        }
+        // It hangs from its point, so the rest of it stays behind when the point goes sideways.
+        let speed = self.point[0].velocity / PARTS / FULL_SPEED;
+        self.lean.set_target(if gryt_core::spring::reduced() { 0.0 } else { speed.clamp(-1.0, 1.0) * MOST_LEAN });
+        moving | self.lean.step(f64::from(dt))
+    }
+
+    fn pose(&self) -> Pose {
+        let of = |s: &[Spring; 2]| ((s[0].value / PARTS) as f32, (s[1].value / PARTS) as f32);
+        let (at, tag) = (of(&self.point), of(&self.tag));
+        Pose { at, drift: (tag.0 - at.0, tag.1 - at.1), lean: (self.lean.value as f32).to_radians() }
+    }
+}
+
+// Where a cursor is, how far its name is behind, and its angle.
+#[derive(Clone, Copy, Default)]
+struct Pose {
+    at: (f32, f32),
+    drift: (f32, f32),
+    lean: f32,
+}
 
 struct Cursor {
     look: CursorLook,
     to: u32,
     at: (f32, f32),
-    shown: (f32, f32),
+    motion: Motion,
     heard: Instant,
     stamp: u32,
 }
@@ -152,13 +204,13 @@ pub fn incoming(sender: u32, bytes: &[u8]) {
             let at = (f32::from(head.x) / 65535.0, f32::from(head.y) / 65535.0);
             let fresh = room(|r| {
                 let age = crate::video_receive::server_now_us().wrapping_sub(head.seq) as i32 as i64;
-                let c = r.cursors.entry(sender).or_insert(Cursor { look: CursorLook::default(), to: head.to, at, shown: at, heard: now, stamp: head.seq.wrapping_sub(1) });
+                let c = r.cursors.entry(sender).or_insert(Cursor { look: CursorLook::default(), to: head.to, at, motion: Motion::new(at), heard: now, stamp: head.seq.wrapping_sub(1) });
                 if (head.seq.wrapping_sub(c.stamp) as i32) <= 0 && c.heard.elapsed() < GONE_AFTER {
                     return false;
                 }
                 let gap = now.duration_since(c.heard).as_micros() as u64;
                 if now.duration_since(c.heard) > GONE_AFTER {
-                    c.shown = at;
+                    c.motion = Motion::new(at);
                 }
                 (c.to, c.at, c.heard, c.stamp) = (head.to, at, now, head.seq);
                 c.look = CursorLook::from_bytes(body);
@@ -396,8 +448,16 @@ fn tab_of(site: &Site, who: u32) -> u32 {
 // Whoever draws the page has a tab of their own, and whoever watches the picture has the one it's of.
 fn take_seat(host: u32, track: u8, site: &Site) {
     static ASKED: Mutex<Option<Instant>> = Mutex::new(None);
+    // A new connection is somebody new to the server, so the tab from before is asked for again.
+    static LAST: Mutex<(u32, u32)> = Mutex::new((0, 0));
+    if let Some(tab) = site.looks.get(&me()) {
+        *LAST.lock().unwrap() = (host, *tab);
+    }
     let want = match (drawing(), site.looks.contains_key(&me())) {
-        (true, false) if site.streamed != 0 => site.streamed,
+        (true, false) if site.streamed != 0 => {
+            let (at, tab) = *LAST.lock().unwrap();
+            if at == host && site.tabs.iter().any(|t| t.id == tab) { tab } else { site.streamed }
+        }
         (false, true) => 0,
         _ => return,
     };
@@ -405,6 +465,7 @@ fn take_seat(host: u32, track: u8, site: &Site) {
     if asked.is_none_or(|at| at.elapsed() > ANSWERS) {
         *asked = Some(Instant::now());
         act(host, track, (0, 0), &Action::Look(want));
+        crate::drawn_page::tell_again();
     }
 }
 
@@ -516,7 +577,7 @@ pub fn verb(line: &str) -> serde_json::Value {
             "tabs": r.pages.get(&host).map(|p| p.tabs.iter().map(|t| json!([t.id, t.title, t.icon, t.playing])).collect::<Vec<_>>()),
             "icons": r.pictures.len(),
             "heardOnly": SERVER.lock().unwrap().as_ref().map(|(b, _)| crate::video_receive::heard_only(&b.host, TRACK)),
-            "at": r.pages.get(&host).map(|p| p.at),
+            "at": r.pages.get(&host).map(|p| p.at), "looks": r.pages.get(&host).map(|p| p.looks.clone()), "me": crate::video_receive::sender_of(&ME.lock().unwrap()),
             "cursors": r.cursors.iter().map(|(id, c)| json!({ "sender": id, "who": crate::video_receive::user_of(*id), "x": c.at.0, "y": c.at.1, "agoMs": c.heard.elapsed().as_millis() as u64 })).collect::<Vec<_>>(),
             "movesOut": r.moves_out, "resent": r.resent, "waiting": r.out.values().map(Outbox::waiting).sum::<usize>(),
             "movesIn": ages.len(),
@@ -948,9 +1009,13 @@ fn tip_of(shape: Shape, side: f32) -> (f32, f32) {
     }
 }
 
-fn shape_art(shape: Shape, side: f32, color: gpui::Rgba) -> gpui::Div {
+fn shape_art(shape: Shape, side: f32, color: gpui::Rgba, lean: f32) -> gpui::Div {
     let (fill, rim) = art(shape);
-    let layer = |path: &'static str, down: f32, color: gpui::Hsla| gpui::svg().path(path).absolute().top(px(down)).left_0().size(px(side)).text_color(color);
+    // Pictures turn about their middle, so it's moved back until the tip is where it was.
+    let (tip, (sin, cos)) = (tip_of(shape, side), lean.sin_cos());
+    let from = (tip.0 - side / 2.0, tip.1 - side / 2.0);
+    let turn = gpui::Transformation::rotate(gpui::radians(lean)).with_translation(point(px(from.0 - (cos * from.0 - sin * from.1)), px(from.1 - (sin * from.0 + cos * from.1))));
+    let layer = |path: &'static str, down: f32, color: gpui::Hsla| gpui::svg().path(path).absolute().top(px(down)).left_0().size(px(side)).text_color(color).with_transformation(turn);
     div()
         .relative()
         .flex_none()
@@ -960,7 +1025,7 @@ fn shape_art(shape: Shape, side: f32, color: gpui::Rgba) -> gpui::Div {
         .child(layer(fill, 0.0, color.into()))
 }
 
-fn pointer(who: &Person, look: &CursorLook) -> gpui::Div {
+fn pointer(who: &Person, look: &CursorLook, lean: f32, drift: (f32, f32)) -> gpui::Div {
     use crate::theme as t;
     let side = SIDES[usize::from(look.size.min(2))];
     let k = side / 28.0;
@@ -969,8 +1034,8 @@ fn pointer(who: &Person, look: &CursorLook) -> gpui::Div {
     let name: String = who.name.chars().take(24).collect();
     let tag = div()
         .absolute()
-        .left(px(side * 0.68))
-        .top(px(side * 0.74))
+        .left(px(side * 0.68 + drift.0))
+        .top(px(side * 0.74 + drift.1))
         .flex()
         .items_center()
         .gap(px(5.0 * k))
@@ -984,7 +1049,7 @@ fn pointer(who: &Person, look: &CursorLook) -> gpui::Div {
         .when(look.named, |d| {
             d.pr(px(9.0 * k)).child(div().whitespace_nowrap().font_family(t::font_body_medium()).font_weight(gpui::FontWeight::MEDIUM).text_size(px(12.5 * k)).line_height(px(16.0 * k)).text_color(ink).child(name))
         });
-    div().relative().size(px(side)).child(shape_art(look.shape, side, paint_of(color))).child(tag)
+    div().relative().size(px(side)).child(shape_art(look.shape, side, paint_of(color), lean)).child(tag)
 }
 
 fn cursors(host: u32, underlay: u64, people: HashMap<u32, Person>, page: Option<std::sync::Arc<gryt_core::page_list::Page>>) -> impl IntoElement {
@@ -1005,7 +1070,6 @@ fn cursors(host: u32, underlay: u64, people: HashMap<u32, Person>, page: Option<
             let size = (f32::from(area.size.width), f32::from(area.size.height));
             let (drawn, moving) = room(|r| {
                 let dt = r.painted.replace(now).map_or(0.0, |t| now.duration_since(t).as_secs_f32()).min(0.1);
-                let k = 1.0 - (-dt / GLIDE).exp();
                 let mut moving = false;
                 let mut drawn = vec![];
                 for (id, c) in r.cursors.iter_mut().filter(|(id, c)| **id != host && c.to == host && people.contains_key(id)) {
@@ -1013,11 +1077,10 @@ fn cursors(host: u32, underlay: u64, people: HashMap<u32, Person>, page: Option<
                     if quiet >= GONE_AFTER {
                         continue;
                     }
-                    let far = (c.at.0 - c.shown.0).abs().max((c.at.1 - c.shown.1).abs());
-                    c.shown = if far < 0.0002 { c.at } else { (c.shown.0 + (c.at.0 - c.shown.0) * k, c.shown.1 + (c.at.1 - c.shown.1) * k) };
+                    let going = c.motion.step(c.at, dt);
                     let left = GONE_AFTER - quiet;
-                    moving |= far >= 0.0002 || left < FADE;
-                    drawn.push((*id, c.shown, c.look, (left.as_secs_f32() / FADE.as_secs_f32()).min(1.0)));
+                    moving |= going || left < FADE;
+                    drawn.push((*id, c.motion.pose(), c.look, (left.as_secs_f32() / FADE.as_secs_f32()).min(1.0)));
                 }
                 drawn.sort_by_key(|d| d.0);
                 (drawn, moving)
@@ -1025,8 +1088,8 @@ fn cursors(host: u32, underlay: u64, people: HashMap<u32, Person>, page: Option<
             if moving {
                 window.request_animation_frame();
             }
-            let (here, out): (Vec<_>, Vec<_>) = drawn.into_iter().map(|(id, at, look, alpha)| (id, on_screen(id, at), look, alpha)).partition(|(_, (x, y), ..)| (0.0..=1.0).contains(x) && (0.0..=1.0).contains(y));
-            let mut spots: Vec<_> = out.iter().map(|(_, (x, y), ..)| edge((x * size.0, y * size.1), size)).collect();
+            let (here, out): (Vec<_>, Vec<_>) = drawn.into_iter().map(|(id, pose, look, alpha)| (id, Pose { at: on_screen(id, pose.at), ..pose }, look, alpha)).partition(|(_, pose, ..)| (0.0..=1.0).contains(&pose.at.0) && (0.0..=1.0).contains(&pose.at.1));
+            let mut spots: Vec<_> = out.iter().map(|(_, p, ..)| edge((p.at.0 * size.0, p.at.1 * size.1), size)).collect();
             spread(&mut spots, size);
             let far = out.into_iter().zip(spots).filter_map(|((id, _, look, alpha), ((x, y), angle))| {
                 let page = there.clone()?;
@@ -1044,10 +1107,11 @@ fn cursors(host: u32, underlay: u64, people: HashMap<u32, Person>, page: Option<
             }).collect::<Vec<_>>();
             here
                 .into_iter()
-                .filter_map(|(id, (x, y), look, alpha)| {
+                .filter_map(|(id, pose, look, alpha)| {
+                    let (x, y) = pose.at;
                     let (dx, dy) = tip_of(look.shape, SIDES[usize::from(look.size.min(2))]);
                     let at = area.origin + point(area.size.width * x - px(dx), area.size.height * y - px(dy));
-                    let mut drawing = pointer(people.get(&id)?, &look).opacity(alpha).into_any_element();
+                    let mut drawing = pointer(people.get(&id)?, &look, pose.lean, (pose.drift.0 * size.0, pose.drift.1 * size.1)).opacity(alpha).into_any_element();
                     drawing.prepaint_as_root(at, gpui::size(gpui::AvailableSpace::MinContent, gpui::AvailableSpace::MinContent), window, cx);
                     Some(drawing)
                 })
@@ -1657,7 +1721,7 @@ fn cursor_panel(me: &Person, cx: &mut Context<Client>) -> AnyElement {
         .flex()
         .child(half(0xf4f4f7))
         .child(half(0x1b1c22))
-        .child(div().absolute().inset_0().flex().items_center().justify_center().child(div().pr(px(if look.named { side * 1.6 } else { side * 0.6 })).pb(px(side * 0.8)).child(pointer(me, &look))));
+        .child(div().absolute().inset_0().flex().items_center().justify_center().child(div().pr(px(if look.named { side * 1.6 } else { side * 0.6 })).pb(px(side * 0.8)).child(pointer(me, &look, 0.0, (0.0, 0.0)))));
     ui::popover("browser-cursor")
         .w(px(320.0))
         .occlude()
@@ -1673,7 +1737,7 @@ fn cursor_panel(me: &Person, cx: &mut Context<Client>) -> AnyElement {
         .child(colors(me, &look, cx))
         .child(label(tr("Shape")))
         .child(div().flex().gap_1().children(SHAPES.iter().enumerate().map(|(i, (shape, name))| {
-            choice(("browser-cursor-shape", i as u64), gryt_core::lang::tr(*name), look.shape == *shape, shape_art(*shape, 24.0, color).into_any_element()).on_click(cx.listener(move |_, _, _, cx| {
+            choice(("browser-cursor-shape", i as u64), gryt_core::lang::tr(*name), look.shape == *shape, shape_art(*shape, 24.0, color, 0.0).into_any_element()).on_click(cx.listener(move |_, _, _, cx| {
                 set_look(|l| l.shape = SHAPES[i].0);
                 cx.notify();
             }))
@@ -2280,5 +2344,25 @@ mod tests {
         let mut two = [edge((400.0, 3000.0), size), edge((410.0, 900.0), size), edge((990.0, 900.0), size)];
         spread(&mut two, size);
         assert!(two[1].0.0 - two[0].0.0 >= APART && two[1].0.1 == 470.0, "{two:?}");
+    }
+
+    #[test]
+    fn a_cursor_leans_into_its_way_and_comes_to_rest_on_the_spot() {
+        let mut m = Motion::new((0.2, 0.5));
+        assert!(!m.step((0.2, 0.5), 0.016), "standing still costs nothing");
+        let mut to = 0.2;
+        let mut most = 0.0f32;
+        for _ in 0..20 {
+            to += 0.02;
+            m.step((to, 0.5), 0.016);
+            most = most.max(m.pose().lean);
+        }
+        let p = m.pose();
+        assert!(most > 0.1 && p.drift.0 < -0.01, "leans right with the name behind: {most} {:?}", p.drift);
+        assert!((p.at.0 - to).abs() < 0.06, "the point is never far off");
+        let mut past = 0.0f32;
+        let frames = (0..200).take_while(|_| { past = past.max(m.pose().at.0 - to); m.step((to, 0.5), 0.016) }).count();
+        assert!(frames < 90 && past > 0.0, "settles after going a little too far: {frames} {past}");
+        assert_eq!((m.pose().at.0, m.pose().lean), (to, 0.0));
     }
 }

@@ -77,8 +77,14 @@ pub struct Item {
     pub fixed: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sticky: Option<u16>,
+    // Turned or mirrored about its middle: where its own x and y axes point.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub turn: Option<Turn>,
     pub what: What,
 }
+
+// As in CSS: a, b, c and d of a matrix.
+pub type Turn = [f32; 4];
 
 // Colours are RGBA. Corners go clockwise from the top left, sides from the top.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -198,7 +204,7 @@ mod tests {
     use super::*;
 
     fn item(n: u32) -> Item {
-        Item { at: [n as f32, 0.0, 1.0, 1.0], clip: [0.0, 0.0, 9.0, 9.0], fade: 1.0, fixed: false, sticky: None, what: What::Box { round: [0.0; 4], fill: n } }
+        Item { at: [n as f32, 0.0, 1.0, 1.0], clip: [0.0, 0.0, 9.0, 9.0], fade: 1.0, fixed: false, sticky: None, turn: None, what: What::Box { round: [0.0; 4], fill: n } }
     }
 
     #[test]
