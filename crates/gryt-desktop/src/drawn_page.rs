@@ -7,7 +7,7 @@ use std::time::{Duration, Instant};
 
 use gpui::{App, Bounds, Corners, Edges, Pixels, RenderImage, SharedString, Window, point, prelude::*, px, size};
 use gryt_core::http::get_with;
-use gryt_core::page_list::{Fit, Item, Page, Rect, Text, Turn, Update, What};
+use gryt_core::page_list::{Face, font_name, Fit, Item, Page, Rect, Text, Turn, Update, What};
 
 use crate::theme::rgba;
 
@@ -253,6 +253,8 @@ fn paint(page: &Page, scroll: [f32; 2], site: &Site, stream: Stream, window: &mu
     let bounds = stream.picture;
     let zoom = f32::from(bounds.size.width) / page.view[0].max(1.0);
     let tall = f32::from(bounds.size.height) / zoom;
+    page.fonts.iter().flat_map(|f| &f.files).for_each(|file| fetch_font(file, site, window, cx));
+    FACES.with_borrow_mut(|f| if *f != page.fonts { f.clone_from(&page.fonts) });
     window.with_content_mask(Some(gpui::ContentMask { bounds }), |window| {
         window.paint_quad(gpui::fill(bounds, gpui::white()));
         for item in &page.items {
@@ -449,6 +451,7 @@ fn words(text: &Text, item: &Item, zoom: f32, at: Bounds<Pixels>, clip: Bounds<P
         style: if text.italic { gpui::FontStyle::Italic } else { gpui::FontStyle::Normal },
         ..gpui::font(family(&text.family, window))
     };
+    let font = own_font(text).unwrap_or(font);
     let shape = |s: &str, spacing: Option<Pixels>, window: &Window| {
         let underline = text.under.map(|c| gpui::UnderlineStyle { color: Some(faded(c, item.fade)), thickness: px((text.size * zoom / 16.0).max(1.0)), wavy: false });
         let run = gpui::TextRun { len: s.len(), font: font.clone(), color: faded(text.color, item.fade), background_color: None, underline, strikethrough: None, font_size: None, letter_spacing: spacing };
@@ -470,6 +473,43 @@ fn words(text: &Text, item: &Item, zoom: f32, at: Bounds<Pixels>, clip: Bounds<P
 }
 
 // The first of the page's fonts this computer has.
+thread_local! {
+    // The site's own fonts on the page that's being drawn, and whether each file is here.
+    static FACES: RefCell<Vec<Face>> = const { RefCell::new(vec![]) };
+    static FILES: RefCell<HashMap<String, bool>> = RefCell::new(HashMap::new());
+}
+
+// The app can't let go of a font again, so there's a limit to how many it takes.
+const MAX_FONTS: usize = 400;
+
+fn fetch_font(file: &str, (base, token): &Site, window: &Window, cx: &mut App) {
+    if FILES.with_borrow(|f| f.contains_key(file) || f.len() >= MAX_FONTS) {
+        return;
+    }
+    FILES.with_borrow_mut(|f| f.insert(file.into(), false));
+    let (url, token, file) = (crate::shared_browser::page_url(base, &format!("/{file}")), token.clone(), file.to_string());
+    let got = cx.background_executor().spawn(async move { crate::updater::block_on(get_with(&url, MAX_PICTURE, Some(&token))) });
+    window.spawn(cx, async move |cx| {
+        let bytes = got.await.ok().filter(|r| r.status == 200).map(|r| r.body.to_vec()).unwrap_or_default();
+        let _ = cx.update(|window, cx| {
+            if !bytes.is_empty() && cx.text_system().add_fonts(vec![bytes.into()]).is_ok() {
+                FILES.with_borrow_mut(|f| f.insert(file, true));
+                window.refresh();
+            }
+        });
+    }).detach();
+}
+
+// The first file has the ordinary letters, and the others what it lacks.
+fn own_font(text: &Text) -> Option<gpui::Font> {
+    let files = FACES.with_borrow(|f| f.iter().find(|f| f.weight == text.weight && f.italic == text.italic && f.family == text.family).map(|f| f.files.clone()))?;
+    let mut here = files.iter().filter(|f| FILES.with_borrow(|all| all.get(*f) == Some(&true))).map(|f| font_name(f));
+    let mut font = gpui::font(here.next()?);
+    let rest: Vec<String> = here.collect();
+    font.fallbacks = (!rest.is_empty()).then(|| gpui::FontFallbacks::from_fonts(rest));
+    Some(font)
+}
+
 fn family(css: &str, window: &Window) -> SharedString {
     FONTS.with_borrow_mut(|(here, known)| {
         if let Some(f) = known.get(css) {

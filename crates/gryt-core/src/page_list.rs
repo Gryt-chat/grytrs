@@ -26,7 +26,23 @@ pub struct Page {
     pub scrollers: Vec<Rect>,
     pub sticky: Vec<Sticky>,
     pub films: Vec<Film>,
+    #[serde(default)]
+    pub fonts: Vec<Face>,
     pub items: Vec<Item>,
+}
+
+// The site's own font for words in this family, weight and slant: files to fetch, the one with ordinary letters first.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Face {
+    pub family: String,
+    pub weight: u16,
+    pub italic: bool,
+    pub files: Vec<String>,
+}
+
+// What a font calls itself once it's made from this file.
+pub fn font_name(file: &str) -> String {
+    format!("Gryt page {}", file.get(..16).unwrap_or(file))
 }
 
 // A film as the site's own player got it, in parts the apps fetch, unpack and play themselves.
@@ -93,7 +109,7 @@ pub struct Update {
 
 impl Page {
     pub fn head(&self) -> Page {
-        Page { items: vec![], places: self.places.clone(), scrollers: self.scrollers.clone(), sticky: self.sticky.clone(), films: self.films.clone(), url: self.url.clone(), over: self.over.clone(), ..*self }
+        Page { items: vec![], places: self.places.clone(), scrollers: self.scrollers.clone(), sticky: self.sticky.clone(), films: self.films.clone(), fonts: self.fonts.clone(), url: self.url.clone(), over: self.over.clone(), ..*self }
     }
 
     pub fn next(&self, u: Update) -> Option<Page> {

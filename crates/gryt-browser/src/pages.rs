@@ -6,7 +6,7 @@ use base64::Engine as _;
 use futures_util::{SinkExt, StreamExt};
 use gryt_core::http::{Body, send};
 use gryt_core::tab_book::{self, Book};
-use gryt_core::page_list::{Item, Page, Step, Update, What, changes};
+use gryt_core::page_list::{self, Item, Page, Step, Update, What, changes};
 use serde_json::{Value, json};
 use sha2::Digest;
 use tokio::sync::watch;
@@ -15,6 +15,7 @@ use tokio_tungstenite::tungstenite::protocol::WebSocketConfig;
 
 use crate::drive::SITE;
 use crate::films;
+use crate::fonts::{self, Loaded};
 use crate::hover::Sitting;
 use crate::translate;
 
@@ -27,6 +28,8 @@ const SAY_AGAIN: Duration = Duration::from_secs(30);
 const ANSWER: Duration = Duration::from_secs(10);
 const MAX_ANSWER: usize = 256 << 20;
 const MAX_PICTURE: usize = 16 << 20;
+const MAX_FONT: usize = 8 << 20;
+const MAX_FONTS: usize = 200;
 // A whole page now and then, so someone new doesn't have to follow hundreds of changes.
 const WHOLE_EVERY: u32 = 200;
 
@@ -71,16 +74,18 @@ pub struct Devtools {
     ws: Socket,
     id: u64,
     session: String,
+    // The site's own fonts, the newest first.
+    fonts: Vec<Loaded>,
 }
 
 impl Devtools {
     async fn open(socket: &str, target: &str) -> Result<Devtools, String> {
         let limits = WebSocketConfig::default().max_message_size(Some(MAX_ANSWER)).max_frame_size(Some(MAX_ANSWER));
         let (ws, _) = tokio_tungstenite::connect_async_with_config(socket, Some(limits), false).await.map_err(|e| e.to_string())?;
-        let mut d = Devtools { ws, id: 0, session: String::new() };
+        let mut d = Devtools { ws, id: 0, session: String::new(), fonts: vec![] };
         let made = d.ask("Target.attachToTarget", json!({ "targetId": target, "flatten": true })).await?;
         d.session = made["sessionId"].as_str().ok_or("no session")?.into();
-        for method in ["Page.enable", "DOM.enable", "DOMSnapshot.enable"] {
+        for method in ["Page.enable", "DOM.enable", "DOMSnapshot.enable", "CSS.enable"] {
             d.ask(method, json!({})).await?;
         }
         Ok(d)
@@ -97,6 +102,13 @@ impl Devtools {
             while let Some(m) = self.ws.next().await {
                 let Ok(Message::Text(t)) = m else { continue };
                 let Ok(mut v) = serde_json::from_str::<Value>(&t) else { continue };
+                if v["method"] == "CSS.fontsUpdated"
+                    && let Some(font) = Loaded::read(&v["params"]["font"])
+                {
+                    self.fonts.retain(|f| *f != font);
+                    self.fonts.insert(0, font);
+                    self.fonts.truncate(MAX_FONTS);
+                }
                 if v["id"] == self.id {
                     return if v["error"].is_object() { Err(format!("{method}: {}", v["error"]["message"])) } else { Ok(v["result"].take()) };
                 }
@@ -104,6 +116,26 @@ impl Devtools {
             Err("the browser closed".to_string())
         };
         tokio::time::timeout(ANSWER, heard).await.map_err(|_| format!("{method}: no answer"))?
+    }
+
+    // The way Chromium's own tools fetch a file for a page, without saying who's signed in.
+    async fn file(&mut self, frame: &str, url: &str) -> Option<Vec<u8>> {
+        if let Some(data) = url.strip_prefix("data:") {
+            return written_out(data);
+        }
+        let got = self.ask("Network.loadNetworkResource", json!({ "frameId": frame, "url": url, "options": { "disableCache": false, "includeCredentials": false } })).await.ok()?;
+        let handle = got["resource"]["stream"].as_str()?.to_string();
+        let mut out = vec![];
+        while out.len() < MAX_FONT {
+            let part = self.ask("IO.read", json!({ "handle": handle, "size": 1 << 20 })).await.ok()?;
+            let text = part["data"].as_str().unwrap_or_default();
+            if part["base64Encoded"] == true { out.extend(base64::engine::general_purpose::STANDARD.decode(text).ok()?) } else { out.extend_from_slice(text.as_bytes()) }
+            if part["eof"] == true {
+                break;
+            }
+        }
+        let _ = self.ask("IO.close", json!({ "handle": handle })).await;
+        Some(out).filter(|b| b.len() < MAX_FONT)
     }
 
     async fn picture(&mut self, frame: &str, name: &str) -> Option<Vec<u8>> {
@@ -247,6 +279,14 @@ impl Reader {
                     wanted.insert(known);
                 }
             }
+            page.fonts = fonts::wanted(&page.items, &d.fonts);
+            for name in page.fonts.iter_mut().flat_map(|f| &mut f.files) {
+                let known = name_of(target, name);
+                let name = std::mem::replace(name, known.clone());
+                if sent.insert(known.clone()) {
+                    missing.push((known, name));
+                }
+            }
             for item in &mut page.items {
                 if let What::Picture { picture, .. } | What::Stencil { picture, .. } = &mut item.what {
                     let known = name_of(target, picture);
@@ -274,6 +314,12 @@ impl Reader {
                         if let Some(b) = bytes.filter(|b| lent.insert(known.clone()) && b.len() <= MAX_PICTURE) {
                             give(&format!("/{known}?room={}", self.room), &b).await?;
                         }
+                        continue;
+                    }
+                    if let Some((weight, src)) = fonts::parts(&name) {
+                        let (file, called) = (d.file(&frame, src).await.unwrap_or_default(), page_list::font_name(&known));
+                        let made = tokio::task::spawn_blocking(move || fonts::plain(&file, weight, &called)).await.ok().flatten().unwrap_or_default();
+                        give(&format!("/{known}?room={}", self.room), &made).await?;
                         continue;
                     }
                     // One that can't be had is told too, or the apps would wait for it.
