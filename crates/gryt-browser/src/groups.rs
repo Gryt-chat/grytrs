@@ -4,7 +4,7 @@ use std::time::{Duration, Instant};
 use base64::Engine as _;
 use gryt_core::browser_icons;
 use gryt_core::shared_input as si;
-use gryt_core::tab_book::{Book, Closed, Group, Leaf, MAX_NAME};
+use gryt_core::tab_book::{Book, Closed, Group, Leaf, MAX_NAME, Site};
 use serde_json::{Value, json};
 
 use crate::page::{Tab, Tabs};
@@ -13,6 +13,8 @@ pub const FILE: &str = "groups.json";
 // Nobody has looked at it for this long, so its page is let go. The tab stays.
 const NAP: Duration = Duration::from_secs(30 * 60);
 const MAX_CLOSED: usize = 50;
+const MAX_MARKS: usize = 200;
+const MAX_PAST: usize = 300;
 
 pub struct Shelf {
     pub id: u32,
@@ -142,8 +144,10 @@ impl Tabs {
         Book {
             owner: self.owner.clone(),
             groups: self.groups.iter().map(|g| Group { id: g.id, name: g.name.clone() }).collect(),
-            tabs: self.all.iter().map(|t| Leaf { id: t.id, group: t.group, title: title(t), url: if t.real() { t.url.chars().take(2000).collect() } else { String::new() }, icon: icon(&t.icon), playing: t.playing, muted: t.muted, asleep: t.asleep(), open: t.open.clone() }).collect(),
+            tabs: self.all.iter().map(|t| Leaf { id: t.id, group: t.group, title: title(t), url: if t.real() { t.url.chars().take(2000).collect() } else { String::new() }, icon: icon(&t.icon), playing: t.playing, muted: t.muted, asleep: t.asleep(), zoom: t.zoom, open: t.open.clone() }).collect(),
             closed: self.kept.iter().map(|k| Closed { id: k.id, name: k.pages.name.clone(), tabs: k.pages.tabs.iter().map(|(_, title, i)| (title.clone(), icon(i))).collect() }).collect(),
+            marks: self.marks.iter().map(|(url, title, i)| Site { url: url.clone(), title: title.clone(), icon: icon(i), at: 0 }).collect(),
+            past: self.past.iter().map(|(url, title, i, at)| Site { url: url.clone(), title: title.clone(), icon: icon(i), at: *at }).collect(),
         }
     }
 
@@ -159,6 +163,36 @@ impl Tabs {
         self.groups_made += 1;
         self.kept.insert(0, Kept { id: self.groups_made, pages });
         self.kept.truncate(MAX_CLOSED);
+    }
+
+    pub fn mark(&mut self, tab: u32) {
+        let Some(t) = self.all.iter().find(|t| t.id == tab && t.real()) else { return };
+        let (url, title, icon) = (t.url.clone(), t.title.clone(), t.icon.clone());
+        if self.marks.iter().any(|m| m.0 == url) {
+            self.unmark(&url);
+        } else if self.marks.len() < MAX_MARKS {
+            self.marks.push((url, title, icon));
+        }
+    }
+
+    pub fn unmark(&mut self, url: &str) {
+        self.marks.retain(|m| m.0 != url);
+    }
+
+    // The page in this tab, once it has said what it's called. The same one again only moves up.
+    pub fn been(&mut self, tab: u32, now: i64) {
+        let Some(t) = self.all.iter_mut().find(|t| t.id == tab && t.real() && !t.title.is_empty() && !t.title.starts_with("http") && !t.asleep()) else { return };
+        let (url, title, icon) = (t.url.clone(), t.title.clone(), t.icon.clone());
+        if std::mem::replace(&mut t.noted, url.clone()) == url {
+            // Its icon, and sometimes its name, comes later.
+            for p in self.past.iter_mut().filter(|p| p.0 == url) {
+                (p.1, p.2) = (title.clone(), icon.clone());
+            }
+            return;
+        }
+        self.past.retain(|p| p.0 != url);
+        self.past.push_front((url, title, icon, now));
+        self.past.truncate(MAX_PAST);
     }
 
     pub fn forget(&mut self, closed: u32) {
@@ -189,7 +223,9 @@ impl Tabs {
         let shown = self.all.iter().find(|t| t.id == self.last).or(self.shown()).map(|t| t.group);
         let open: Vec<&Shelf> = self.groups.iter().filter(|g| self.all.iter().any(|t| t.group == g.id && t.real())).collect();
         let at = open.iter().position(|g| Some(g.id) == shown).unwrap_or(0);
-        json!({ "at": at, "groups": open.iter().map(|g| self.pages(g).write()).collect::<Vec<_>>(), "closed": self.kept.iter().map(|k| k.pages.write()).collect::<Vec<_>>() }).to_string()
+        json!({ "at": at, "groups": open.iter().map(|g| self.pages(g).write()).collect::<Vec<_>>(), "closed": self.kept.iter().map(|k| k.pages.write()).collect::<Vec<_>>(),
+            "marks": self.marks.iter().map(|(url, title, i)| json!([url, title, base64::engine::general_purpose::STANDARD.encode(i)])).collect::<Vec<_>>(),
+            "past": self.past.iter().map(|(url, title, _, at)| json!([url, title, "", at])).collect::<Vec<_>>() }).to_string()
     }
 
     // The way it was when it closed. Returns the tab that was in front.
@@ -200,6 +236,9 @@ impl Tabs {
             self.groups_made += 1;
             self.kept.push(Kept { id: self.groups_made, pages });
         }
+        let sites = |k: &str, most: usize| v[k].as_array().into_iter().flatten().filter_map(|s| Some((si::address(s[0].as_str()?)?, s[1].as_str()?.to_string(), base64::engine::general_purpose::STANDARD.decode(s[2].as_str().unwrap_or_default()).unwrap_or_default(), s[3].as_i64().unwrap_or(0)))).take(most).collect::<Vec<_>>();
+        self.marks = sites("marks", MAX_MARKS).into_iter().map(|(u, t, i, _)| (u, t, i)).collect();
+        self.past = sites("past", MAX_PAST).into();
         let fronts: Vec<u32> = all("groups").into_iter().filter_map(|p| self.lay_out(p)).collect();
         fronts.get(v["at"].as_u64().unwrap_or(0) as usize).or(fronts.first()).copied()
     }
@@ -287,6 +326,25 @@ mod tests {
         assert_eq!((Tabs::default().read("{}"), Tabs::default().read("no")), (None, None));
         let bad = r#"{"at":9,"groups":[{"front":9,"tabs":[{"url":"file:///x"},{"url":"https://a.example/"}]},{"tabs":[]}]}"#;
         assert_eq!((later.read(bad).is_some(), later.all.last().unwrap().url.as_str()), (true, "https://a.example/"));
+    }
+
+    #[test]
+    fn bookmarks_and_history_stay_and_are_told_once() {
+        let mut t = tabs();
+        (t.mark(1), t.mark(2), t.mark(3), t.mark(1));
+        assert_eq!(t.book().marks.iter().map(|m| m.url.as_str()).collect::<Vec<_>>(), ["https://b.example/"], "a second time takes it away, and an empty tab has nothing to mark");
+        (t.been(1, 10), t.been(2, 20), t.been(1, 25));
+        t.get(1).unwrap().noted.clear();
+        (t.been(1, 30), t.been(1, 40), t.been(3, 50));
+        assert_eq!(t.book().past.iter().map(|p| (p.title.as_str(), p.at)).collect::<Vec<_>>(), [("Site 0", 30), ("Site 1", 20)]);
+        let mut later = Tabs::default();
+        later.read(&t.written());
+        assert_eq!((later.book().marks, later.book().past), (t.book().marks, t.book().past));
+        t.unmark("https://b.example/");
+        t.past.clear();
+        t.been(1, 60);
+        assert!(t.past.is_empty(), "an open page isn't a new visit");
+        assert!(t.book().marks.is_empty());
     }
 
     #[test]

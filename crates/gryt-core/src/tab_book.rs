@@ -15,6 +15,19 @@ pub struct Book {
     pub tabs: Vec<Leaf>,
     // Groups the owner closed and can open again.
     pub closed: Vec<Closed>,
+    pub marks: Vec<Site>,
+    // Where this browser has been, the last one first.
+    pub past: Vec<Site>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Site {
+    pub url: String,
+    pub title: String,
+    pub icon: u16,
+    // When, in milliseconds since 1970. 0 for a bookmark.
+    pub at: i64,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -36,6 +49,8 @@ pub struct Leaf {
     pub playing: bool,
     pub muted: bool,
     pub asleep: bool,
+    // In percent, for everyone in this tab. 0 from a server that can't.
+    pub zoom: u16,
     pub open: BTreeSet<String>,
 }
 
@@ -61,6 +76,26 @@ pub enum Wish {
     // A closed group, by its number.
     Reopen(u32),
     Forget(u32),
+    Zoom { tab: u32, percent: u16 },
+    // Bookmarks the page in this tab, or no longer.
+    Mark(u32),
+    Unmark(String),
+    ClearPast,
+}
+
+impl Wish {
+    // Whoever may use a private browser can do these too.
+    pub fn for_all(&self) -> bool {
+        matches!(self, Wish::Zoom { .. })
+    }
+}
+
+pub const ZOOMS: [u16; 13] = [50, 67, 75, 80, 90, 100, 110, 125, 150, 175, 200, 250, 300];
+
+// The next step up or down from here.
+pub fn zoomed(now: u16, up: bool) -> u16 {
+    let next = if up { ZOOMS.iter().find(|z| **z > now) } else { ZOOMS.iter().rev().find(|z| **z < now) };
+    next.copied().unwrap_or(now.clamp(ZOOMS[0], ZOOMS[ZOOMS.len() - 1]))
 }
 
 pub const MAX_NAME: usize = 40;
@@ -133,6 +168,11 @@ mod tests {
         assert_eq!((b.name_of(1, &looks(&[])), b.name_of(1, &looks(&[(7, 2)])), b.name_of(9, &looks(&[]))), ("t1", "t2", ""));
         b.groups[0].name = "Daily".into();
         assert_eq!(b.name_of(1, &looks(&[(7, 2)])), "Daily");
+    }
+
+    #[test]
+    fn zoom_goes_in_steps() {
+        assert_eq!([zoomed(100, true), zoomed(100, false), zoomed(300, true), zoomed(50, false), zoomed(0, true), zoomed(95, false)], [110, 90, 300, 50, 50, 90]);
     }
 
     #[test]
