@@ -9,6 +9,7 @@ async fn main() {
         wants: vec!["read_messages".into(), "send_messages".into()],
         description: Some("Answers !ping. Not much else.".into()),
         bot_token: env("GRYT_BOT_TOKEN"),
+        expected_host: env("GRYT_EXPECTED_HOST"),
         ..Default::default()
     });
 
