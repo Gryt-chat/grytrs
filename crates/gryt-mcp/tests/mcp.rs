@@ -86,12 +86,23 @@ impl BotLike for FakeBot {
 
 struct Setup {
     tools: Vec<Tool>,
+    sent: Calls,
+    typed: Calls,
+    stopped: Calls,
+    used: Arc<Mutex<Vec<String>>>,
 }
 
 fn setup(state: State) -> Setup {
-    let pingy = Connection::new("pingy", "localhost:5001", FakeBot::default(), None);
+    let bot = FakeBot::default();
+    let (sent, typed, stopped) = (bot.sent.clone(), bot.typed.clone(), bot.stopped.clone());
+    let used = Arc::new(Mutex::new(Vec::new()));
+    let on_use = {
+        let used = used.clone();
+        Box::new(move |doing: &str| used.lock().unwrap().push(doing.to_string()))
+    };
+    let pingy = Connection::new("pingy", "localhost:5001", bot, Some(on_use));
     pingy.set(state, None);
-    Setup { tools: make_tools(vec![Arc::new(pingy)]) }
+    Setup { tools: make_tools(vec![Arc::new(pingy)]), sent, typed, stopped, used }
 }
 
 async fn call(tools: &[Tool], name: &str, args: Value) -> Value {
@@ -101,6 +112,10 @@ async fn call(tools: &[Tool], name: &str, args: Value) -> Value {
 
 fn text_of(result: &Value) -> &str {
     result["content"][0]["text"].as_str().unwrap()
+}
+
+fn calls(of: &[&str]) -> Vec<Option<String>> {
+    of.iter().map(|s| Some(s.to_string())).collect()
 }
 
 #[tokio::test]
@@ -117,12 +132,45 @@ async fn does_not_answer_notifications_and_rejects_unknown_methods() {
 }
 
 #[tokio::test]
+async fn marks_read_tools_read_only_and_the_rest_not() {
+    let s = setup(State::Ready);
+    let out = handle(r#"{"jsonrpc":"2.0","id":3,"method":"tools/list"}"#, &s.tools, &meta()).await.unwrap();
+    let mut writes: Vec<&str> = out["result"]["tools"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|t| t["annotations"]["readOnlyHint"] == false)
+        .map(|t| t["name"].as_str().unwrap())
+        .collect();
+    writes.sort();
+    assert_eq!(writes, ["delete_own_message", "send_message", "start_thread"]);
+}
+
+#[tokio::test]
 async fn reads_a_channel_by_name_and_marks_member_text_as_untrusted() {
     let s = setup(State::Ready);
     let out = call(&s.tools, "read_channel", json!({ "channel": "#General" })).await;
     let text = text_of(&out);
     assert!(text.starts_with(UNTRUSTED_NOTE));
     assert!(text.contains("2026-11-03 10:15 Ingy [m1]: voice keeps cutting out"), "{text}");
+}
+
+#[tokio::test]
+async fn sends_into_a_thread_when_given_one() {
+    let s = setup(State::Ready);
+    let out = call(&s.tools, "send_message", json!({ "channel": "general", "text": "on it", "thread_id": "t1" })).await;
+    assert_eq!(text_of(&out), "Posted in #general [m2].");
+    assert_eq!(*s.sent.lock().unwrap(), [vec![Some("c1".into()), Some("on it".into()), None, Some("t1".into())]]);
+}
+
+#[tokio::test]
+async fn shows_typing_at_once_says_what_it_is_doing_and_stops_typing_when_it_posts_there() {
+    let s = setup(State::Ready);
+    call(&s.tools, "show_typing", json!({ "channel": "general", "thread_id": "t1" })).await;
+    assert_eq!(*s.typed.lock().unwrap(), [calls(&["c1", "t1"])]);
+    assert_eq!(*s.used.lock().unwrap(), ["Reading #general"]);
+    call(&s.tools, "send_message", json!({ "channel": "general", "text": "done", "thread_id": "t1" })).await;
+    assert_eq!(*s.stopped.lock().unwrap(), [calls(&["c1", "t1"])]);
 }
 
 #[tokio::test]
