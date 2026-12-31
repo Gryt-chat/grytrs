@@ -76,6 +76,7 @@ pub(crate) struct State {
     pub messages: Mutex<crate::message_cache::Cache>,
     pub theme_art: Arc<tokio::sync::Semaphore>,
     pub this: std::sync::OnceLock<std::sync::Weak<State>>,
+    pub setup_code: Mutex<Option<String>>,
 }
 
 impl State {
@@ -129,7 +130,7 @@ pub(crate) struct Voice {
 
 impl State {
     pub(crate) fn new(cfg: Config, db: Option<rusqlite::Connection>) -> State {
-        State { browser_files: Default::default(), browser_page: Default::default(), browser: Default::default(), cfg, db: db.map(Mutex::new), probed: Mutex::new((None, true)), challenges: Challenges::default(), clients: Mutex::default(), sockets: Mutex::default(), last_clients: Mutex::default(), last_members: Mutex::default(), clients_paced: Mutex::default(), members_paced: Mutex::default(), limiter: Mutex::default(), invite_cooldowns: Mutex::default(), push_sent: Mutex::default(), server_key: Mutex::default(), spam: Mutex::default(), typing: Mutex::default(), drafts: Mutex::default(), approve_asks: Mutex::default(), rings: Mutex::default(), sfu: OnceLock::new(), rooms: Mutex::default(), last_call_members: Mutex::default(), voice_since: Mutex::default(), stash: Mutex::default(), grace: Mutex::default(), caps_sent: Mutex::default(), unrecognised: Mutex::default(), add_asks: Mutex::default(), messages: Mutex::default(), theme_art: Arc::new(tokio::sync::Semaphore::new(crate::theme_art::AT_ONCE)), this: Default::default() }
+        State { browser_files: Default::default(), browser_page: Default::default(), browser: Default::default(), cfg, db: db.map(Mutex::new), probed: Mutex::new((None, true)), challenges: Challenges::default(), clients: Mutex::default(), sockets: Mutex::default(), last_clients: Mutex::default(), last_members: Mutex::default(), clients_paced: Mutex::default(), members_paced: Mutex::default(), limiter: Mutex::default(), invite_cooldowns: Mutex::default(), push_sent: Mutex::default(), server_key: Mutex::default(), spam: Mutex::default(), typing: Mutex::default(), drafts: Mutex::default(), approve_asks: Mutex::default(), rings: Mutex::default(), sfu: OnceLock::new(), rooms: Mutex::default(), last_call_members: Mutex::default(), voice_since: Mutex::default(), stash: Mutex::default(), grace: Mutex::default(), caps_sent: Mutex::default(), unrecognised: Mutex::default(), add_asks: Mutex::default(), messages: Mutex::default(), theme_art: Arc::new(tokio::sync::Semaphore::new(crate::theme_art::AT_ONCE)), this: Default::default(), setup_code: Mutex::default() }
     }
 }
 
@@ -147,6 +148,7 @@ pub async fn serve(listener: TcpListener, mut cfg: Config, db: Option<rusqlite::
         if let Err(e) = seeded {
             eprintln!("Failed to create the server config: {e}");
         }
+        crate::join::offer_setup_code(&cfg, &db.lock().unwrap());
         crate::mdns::start(c, &db.lock().unwrap());
     }
     if cfg.cfg.theme_art {
