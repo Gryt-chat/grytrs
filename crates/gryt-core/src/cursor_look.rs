@@ -27,13 +27,36 @@ impl Default for CursorLook {
     }
 }
 
+// What somebody's cursor is doing. It goes along with its look, in the bits that leaves free.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Doing {
+    // Counts to 7 and starts over.
+    pub presses: u8,
+    pub held: bool,
+    // Their place is on the new tab, which isn't a page.
+    pub new_tab: bool,
+}
+
+impl Doing {
+    pub fn press(&mut self) {
+        (self.presses, self.held) = ((self.presses + 1) & 7, true);
+    }
+
+    pub fn write(self, look: CursorLook) -> [u8; 5] {
+        let mut b = look.to_bytes();
+        b[0] |= self.presses << 2 | u8::from(self.held) << 5 | u8::from(self.new_tab) << 6;
+        b
+    }
+
+    pub fn read(b: &[u8]) -> Doing {
+        b.first().map_or(Self::default(), |f| Doing { presses: f >> 2 & 7, held: f & 0x20 != 0, new_tab: f & 0x40 != 0 })
+    }
+}
+
 impl CursorLook {
-    pub fn to_bytes(self) -> Vec<u8> {
-        if self == Self::default() {
-            return vec![];
-        }
+    pub fn to_bytes(self) -> [u8; 5] {
         let [r, g, b] = self.color.unwrap_or_default();
-        vec![u8::from(self.color.is_some()) | u8::from(!self.named) << 1, self.shape as u8 | self.size << 4, r, g, b]
+        [u8::from(self.color.is_some()) | u8::from(!self.named) << 1, self.shape as u8 | self.size << 4, r, g, b]
     }
 
     pub fn from_bytes(b: &[u8]) -> CursorLook {
@@ -81,13 +104,24 @@ mod tests {
     use super::*;
 
     #[test]
+    fn what_a_cursor_does_goes_along_with_any_look() {
+        let mut d = Doing { new_tab: true, ..Default::default() };
+        for _ in 0..9 {
+            d.press();
+        }
+        for look in [CursorLook::default(), CursorLook { color: Some([1, 2, 3]), shape: Shape::Star, size: 2, named: false }] {
+            let b = d.write(look);
+            assert_eq!((CursorLook::from_bytes(&b), Doing::read(&b)), (look, Doing { presses: 1, held: true, new_tab: true }));
+        }
+    }
+
+    #[test]
     fn a_look_reads_back_from_the_wire_and_the_store() {
         let look = CursorLook { color: rgb("#df6862"), shape: Shape::Star, size: 2, named: false };
         for l in [look, CursorLook::default(), CursorLook { color: Some([0; 3]), ..look }] {
             assert_eq!(CursorLook::from_bytes(&l.to_bytes()), l);
             assert_eq!(CursorLook::from_json(&l.to_json()), l);
         }
-        assert!(CursorLook::default().to_bytes().is_empty());
     }
 
     #[test]

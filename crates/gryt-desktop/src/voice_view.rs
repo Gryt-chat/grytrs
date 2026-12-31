@@ -976,6 +976,7 @@ fn focused(view: &Shared, here: &[Tile], shares: &[ShareTile], f: Focus, padding
     let icon_button = |id: &str, icon: &'static str| {
         div().id(gpui::ElementId::Name(format!("focused-{id}").into())).role(gpui::Role::Button).flex().p(px(6.0)).rounded(px(t::radius_sm())).cursor_pointer().child(icons::icon(icon, 16.0, 0xffffff))
     };
+    let people = || view.members.iter().filter(|m| view.browser.may_use(&m.id)).filter_map(|m| Some((crate::video_receive::sender_of(&m.id)?, person(view, m)))).collect();
     let main = div()
         .id("focused-share")
         .group("focused-share")
@@ -1025,10 +1026,9 @@ fn focused(view: &Shared, here: &[Tile], shares: &[ShareTile], f: Focus, padding
         }))
         .children(underlay.map(|id| crate::video_presenter::video_tile_in(id, if browser.is_some() { 0.0 } else { edge }, edge)))
         .children(browser.zip(underlay).map(|((host, track), id)| {
-            let people = view.members.iter().filter(|m| view.browser.may_use(&m.id)).filter_map(|m| Some((crate::video_receive::sender_of(&m.id)?, person(view, m)))).collect();
-            crate::shared_browser::surface(crate::shared_browser::Page { host, track, underlay: id }, people, (view.http_base(), view.token.clone()), cx)
+            crate::shared_browser::surface(crate::shared_browser::Page { host, track, underlay: id }, people(), (view.http_base(), view.token.clone()), cx)
         }))
-        .children(browser.and_then(|(host, track)| crate::shared_browser::over_page(host, track, edge, cx)))
+        .children(browser.and_then(|(host, track)| crate::shared_browser::over_page(host, track, edge, people(), cx)))
         .when(browser.is_none(), |d| d.child(
             div()
                 .absolute()
