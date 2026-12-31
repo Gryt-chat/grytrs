@@ -104,7 +104,8 @@ impl Sfu {
         if self.registered.lock().unwrap().contains(room_id) {
             return Ok(());
         }
-        self.send("server_register", json!({ "server_id": self.server_id, "server_password": self.secret, "room_id": room_id }));
+        // admits: the SFU holds each new peer, unheard and deaf, until user_admit says they joined here.
+        self.send("server_register", json!({ "server_id": self.server_id, "server_password": self.secret, "room_id": room_id, "admits": true }));
         self.registered.lock().unwrap().insert(room_id.into());
         Ok(())
     }
@@ -137,6 +138,10 @@ impl Sfu {
         let mut data = self.with_password(json!({ "room_id": room_id, "user_id": user_id }));
         data["hidden"] = json!(hidden);
         self.send("user_hidden_peers", data)
+    }
+
+    pub fn admit(&self, room_id: &str, user_id: &str) {
+        self.send("user_admit", self.with_password(json!({ "room_id": room_id, "user_id": user_id })));
     }
 
     pub fn disconnect_user(&self, room_id: &str, user_id: &str) {
