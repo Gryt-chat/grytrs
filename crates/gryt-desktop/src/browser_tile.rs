@@ -24,6 +24,9 @@ pub fn frame(c: &mut Client, cx: &mut Context<Client>) {
     for (id, percent) in voice_view::returning_shares().into_iter().filter(|(id, _)| Some(*id) != own) {
         c.set_share_volume(id, percent);
     }
+    if let Some(host) = crate::video_receive::sender_of(&b.host) {
+        sb::pick_sound(host, inside(&b));
+    }
     apply(c, &b);
     DRAWN.store(false, Relaxed);
     cx.defer(|_| sb::listen_only(!DRAWN.load(Relaxed) && !voice_view::browser_is_elsewhere()));
@@ -45,7 +48,7 @@ pub fn minimise(st: &mut Shared) {
 }
 
 fn audio(b: &ChannelBrowser) -> Option<u32> {
-    crate::video_receive::sender_of(&b.host).map(|id| gryt_core::video_wire::share_audio_id(id, TRACK))
+    crate::video_receive::sender_of(&b.host).map(|id| gryt_core::video_wire::share_audio_id(id, crate::shared_browser::sound_of(id)))
 }
 
 // Out of the browser and still in the call.

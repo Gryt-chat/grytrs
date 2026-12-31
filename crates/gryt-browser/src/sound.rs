@@ -5,6 +5,7 @@ use std::time::Duration;
 
 use base64::Engine as _;
 use gryt_core::browser_icons::MAX_ICON;
+use gryt_core::channel_browser::TRACK;
 use futures_util::{SinkExt, StreamExt};
 use serde_json::{Value, json};
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
@@ -37,16 +38,52 @@ const LISTEN: &str = r#"(() => {
     const gain = new GainNode(context, { gain: muted.has(target) ? 0 : 1 });
     source.connect(gain).connect(mix);
     gains.set(target, gain);
+    if (wanted.has(target)) window.grytOwn(target, wanted.get(target));
     stream.getAudioTracks()[0].onended = () => (source.disconnect(), gain.disconnect());
   };
-  const encoder = new AudioEncoder({
-    output: (packet) => {
-      const bytes = new Uint8Array(packet.byteLength);
-      packet.copyTo(bytes);
-      grytSound(btoa(String.fromCharCode(...bytes)));
-    },
-    error: (e) => grytSound('! ' + e),
-  });
+  // Sends a stream on for as long as it lasts, each packet with a mark in front that says whose it is.
+  const send = async (stream, mark) => {
+    const encoder = new AudioEncoder({
+      output: (packet) => {
+        const bytes = new Uint8Array(packet.byteLength);
+        packet.copyTo(bytes);
+        grytSound(mark + btoa(String.fromCharCode(...bytes)));
+      },
+      error: (e) => grytSound('! ' + e),
+    });
+    // A second of sound. The default is a tenth, and past that a busy page drops it.
+    const reader = new MediaStreamTrackProcessor({ track: stream.getAudioTracks()[0], maxBufferSize: 100 }).readable.getReader();
+    let shape = '';
+    for (;;) {
+      const { value: data, done } = await reader.read();
+      if (done) return;
+      const { sampleRate, numberOfChannels } = data;
+      if (shape !== (shape = sampleRate + '/' + numberOfChannels)) {
+        encoder.configure({ codec: 'opus', sampleRate, numberOfChannels, bitrate: 256000, opus: { frameDuration: 2500, application: 'lowdelay', complexity: 5 } });
+      }
+      encoder.encode(data);
+      data.close();
+    }
+  };
+  const wanted = new Map();
+  const own = new Map();
+  // A tab's sound by itself, on this track, or no longer for 0.
+  window.grytOwn = (target, track) => {
+    const old = own.get(target);
+    if (old) {
+      own.delete(target);
+      gains.get(target)?.disconnect(old);
+      old.stream.getAudioTracks()[0].stop();
+    }
+    if (!track) return void wanted.delete(target);
+    wanted.set(target, track);
+    const gain = gains.get(target);
+    if (!gain) return;
+    const alone = context.createMediaStreamDestination();
+    gain.connect(alone);
+    own.set(target, alone);
+    send(alone.stream, track + ':').catch(() => {});
+  };
   const icons = new Map();
   const icon = async (url) => {
     const answer = await fetch(chrome.runtime.getURL('/_favicon/?size=32&pageUrl=' + encodeURIComponent(url)));
@@ -69,21 +106,7 @@ const LISTEN: &str = r#"(() => {
     }
     if (told !== (told = JSON.stringify(looks))) grytTabs(told);
   }, 500);
-  let shape = '';
-  // A second of sound. The default is a tenth, and past that a busy page drops it.
-  const reader = new MediaStreamTrackProcessor({ track: mix.stream.getAudioTracks()[0], maxBufferSize: 100 }).readable.getReader();
-  (async () => {
-    for (;;) {
-      const { value: data, done } = await reader.read();
-      if (done) return grytSound('! the sound ended');
-      const { sampleRate, numberOfChannels } = data;
-      if (shape !== (shape = sampleRate + '/' + numberOfChannels)) {
-        encoder.configure({ codec: 'opus', sampleRate, numberOfChannels, bitrate: 256000, opus: { frameDuration: 2500, application: 'lowdelay', complexity: 5 } });
-      }
-      encoder.encode(data);
-      data.close();
-    }
-  })().catch((e) => grytSound('! ' + e));
+  send(mix.stream, '').then(() => grytSound('! the sound ended'), (e) => grytSound('! ' + e));
 })()"#;
 
 // What a tab shows besides its page: its site's icon as a PNG, and whether it makes a sound.
@@ -99,6 +122,8 @@ pub type Looks = std::sync::Arc<std::sync::Mutex<Vec<Look>>>;
 pub enum Ask {
     Add { target: String, done: tokio::sync::oneshot::Sender<Result<(), String>> },
     Mute { target: String, on: bool },
+    // On a track of its own as well, or no longer.
+    Own { target: String, track: Option<u8> },
 }
 
 // Follows from the key in its manifest. The flags below keep every other extension out.
@@ -115,7 +140,7 @@ pub fn install(dir: &Path) -> Result<Vec<String>, String> {
     Ok(vec![format!("--load-extension={dir}"), format!("--disable-extensions-except={dir}"), format!("--allowlisted-extension-id={EXTENSION}")])
 }
 
-pub fn start(browser: String, looks: Looks, mut packet: impl FnMut(u16, Vec<u8>) + Send + 'static) -> Result<UnboundedSender<Ask>, String> {
+pub fn start(browser: String, looks: Looks, mut packet: impl FnMut(u8, u16, Vec<u8>) + Send + 'static) -> Result<UnboundedSender<Ask>, String> {
     let (ready_in, ready) = channel();
     let (add, adds) = unbounded_channel();
     std::thread::Builder::new()
@@ -134,7 +159,8 @@ pub fn start(browser: String, looks: Looks, mut packet: impl FnMut(u16, Vec<u8>)
 #[derive(Debug, PartialEq)]
 enum Heard {
     Answer(u64, Result<(), String>),
-    Packet(Vec<u8>),
+    // The track, and the sound itself.
+    Packet(u8, Vec<u8>),
     Tabs(Vec<Look>),
     Failed(String),
 }
@@ -153,7 +179,13 @@ fn hear(v: &Value) -> Option<Heard> {
     }
     match payload.strip_prefix("! ") {
         Some(e) => Some(Heard::Failed(e.into())),
-        None => base64::engine::general_purpose::STANDARD.decode(payload).ok().map(Heard::Packet),
+        None => {
+            let (track, sound) = match payload.split_once(':') {
+                Some((track, sound)) => (track.parse().ok()?, sound),
+                None => (TRACK, payload),
+            };
+            base64::engine::general_purpose::STANDARD.decode(sound).ok().map(|b| Heard::Packet(track, b))
+        }
     }
 }
 
@@ -229,7 +261,7 @@ async fn begin(socket: &str, made: &mut Option<Value>) -> Result<(Socket, String
     }
 }
 
-async fn listen(socket: &str, ready: &Sender<Result<(), String>>, mut adds: UnboundedReceiver<Ask>, looks: &Looks, packet: &mut impl FnMut(u16, Vec<u8>)) -> Result<(), String> {
+async fn listen(socket: &str, ready: &Sender<Result<(), String>>, mut adds: UnboundedReceiver<Ask>, looks: &Looks, packet: &mut impl FnMut(u8, u16, Vec<u8>)) -> Result<(), String> {
     let (mut made, mut begun) = (None, None);
     for within in TRIES {
         match tokio::time::timeout(within, begin(socket, &mut made)).await {
@@ -244,7 +276,7 @@ async fn listen(socket: &str, ready: &Sender<Result<(), String>>, mut adds: Unbo
     let (mut ws, session) = begun.ok_or("the browser never handed over its sound")?;
     println!("browser  sound goes to the call only");
     let _ = ready.send(Ok(()));
-    let (mut seq, mut id, mut waiting) = (0u16, READY_ID + 1, HashMap::new());
+    let (mut seqs, mut id, mut waiting) = (HashMap::<u8, u16>::new(), READY_ID + 1, HashMap::new());
     loop {
         let m = tokio::select! {
             Some(asked) = adds.recv() => {
@@ -255,6 +287,7 @@ async fn listen(socket: &str, ready: &Sender<Result<(), String>>, mut adds: Unbo
                         format!("grytAdd({})", json!(target))
                     }
                     Ask::Mute { target, on } => format!("grytMute({}, {on})", json!(target)),
+                    Ask::Own { target, track } => format!("grytOwn({}, {})", json!(target), track.unwrap_or(0)),
                 };
                 tell(&mut ws, id, Some(&session), "Runtime.evaluate", evaluate(&call)).await?;
                 continue;
@@ -270,9 +303,10 @@ async fn listen(socket: &str, ready: &Sender<Result<(), String>>, mut adds: Unbo
                     let _ = w.send(r);
                 }
             }
-            Some(Heard::Packet(opus)) => {
-                packet(seq, opus);
-                seq = seq.wrapping_add(1);
+            Some(Heard::Packet(track, opus)) => {
+                let seq = seqs.entry(track).or_default();
+                packet(track, *seq, opus);
+                *seq = seq.wrapping_add(1);
             }
             Some(Heard::Tabs(now)) => *looks.lock().unwrap() = now,
             Some(Heard::Failed(e)) => return Err(e),
@@ -288,7 +322,8 @@ mod tests {
     #[test]
     fn packets_and_failures_are_told_apart() {
         let called = |name: &str, payload: &str| hear(&json!({ "method": "Runtime.bindingCalled", "params": { "name": name, "payload": payload } }));
-        assert_eq!(called("grytSound", "/AEC"), Some(Heard::Packet(vec![0xfc, 1, 2])));
+        assert_eq!(called("grytSound", "/AEC"), Some(Heard::Packet(TRACK, vec![0xfc, 1, 2])));
+        assert_eq!((called("grytSound", "7:/AEC"), called("grytSound", "x:/AEC")), (Some(Heard::Packet(7, vec![0xfc, 1, 2])), None));
         assert_eq!(called("grytSound", "! the sound ended"), Some(Heard::Failed("the sound ended".into())));
         assert_eq!((called("other", "/AEC"), called("grytSound", "%")), (None, None));
         let look = |icon: &[u8], playing| Look { target: "t".into(), icon: icon.into(), playing };

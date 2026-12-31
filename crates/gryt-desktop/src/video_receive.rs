@@ -238,6 +238,14 @@ pub fn watch(user: &str, track: u8, on: bool) {
     }
 }
 
+// Asks for one of a sender's sounds, or to be spared it.
+pub fn hear(sender: u32, track: u8, on: bool) {
+    if let Some(tx) = OUTBOX.lock().unwrap().as_ref() {
+        let layers = if on { gryt_core::video_wire::LAYERS_ALL } else { gryt_core::video_wire::LAYERS_NONE };
+        let _ = tx.send(Out::Request(gryt_core::video_wire::layers_request(sender, track | gryt_core::video_wire::AUDIO_TRACK, layers)));
+    }
+}
+
 static HEVC_WITHDRAWN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 const HEVC_GIVE_UP: u32 = 10;
 

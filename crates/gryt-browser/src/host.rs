@@ -157,8 +157,8 @@ fn rights(shown: Option<&HostRoom>, next: Option<&HostRoom>) -> Rights {
     }
 }
 
-fn packet_head(seq: u16) -> Header {
-    Header { keyframe: true, track: TRACK | AUDIO_TRACK, codec: Codec::Opus as u8, frame: seq, piece: 0, pieces: 1, layer: 0, timestamp: now_us() }
+fn packet_head(track: u8, seq: u16) -> Header {
+    Header { keyframe: true, track: track | AUDIO_TRACK, codec: Codec::Opus as u8, frame: seq, piece: 0, pieces: 1, layer: 0, timestamp: now_us() }
 }
 
 // The server is on this machine, so its clock is this one.
@@ -184,9 +184,9 @@ fn open_browser(s: &Setup, room: &HostRoom, hub: Arc<Hub>, out: UnboundedSender<
     *SCREEN.lock().unwrap() = Some(screen);
     let packets = out.clone();
     let looks = sound::Looks::default();
-    let sound = sound::start(socket.clone(), looks.clone(), move |seq, opus| {
+    let sound = sound::start(socket.clone(), looks.clone(), move |track, seq, opus| {
         if opus.len() <= MAX_PIECE {
-            let _ = packets.send(Out::Frame(packet_head(seq), opus));
+            let _ = packets.send(Out::Frame(packet_head(track, seq), opus));
         }
     });
     let sound = sound.inspect_err(|e| eprintln!("browser  no sound: {e}")).ok();
@@ -204,7 +204,7 @@ fn open_browser(s: &Setup, room: &HostRoom, hub: Arc<Hub>, out: UnboundedSender<
         .name("browser-pages".into())
         .spawn(move || tokio::runtime::Builder::new_current_thread().enable_all().build().expect("runtime").block_on(source.run()))
         .map_err(|e| e.to_string())?;
-    let mut run = Run { hub, out, first, front, saved: String::new(), size, inbox: profile.join(INBOX), profile, sound, looks, recorded: HashSet::new(), visited, resize, films, reading };
+    let mut run = Run { hub, out, first, front, saved: String::new(), size, inbox: profile.join(INBOX), profile, sound, looks, recorded: HashSet::new(), visited, resize, films, reading, voiced: Default::default() };
     std::thread::Builder::new()
         .name("browser-drive".into())
         .spawn(move || {
