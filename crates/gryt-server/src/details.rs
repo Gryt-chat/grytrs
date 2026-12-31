@@ -256,7 +256,12 @@ pub(crate) fn send_details(state: &State, conn: &Conn) {
         role_defs = roles::list_role_definitions(&db).unwrap_or_default();
     }
     let video_max = video_ceiling(stored_video_max.as_deref()).or_else(|| video_ceiling(state.cfg.plan_video_max.as_deref()));
-    let clients = public_client_list(&state.clients.lock().unwrap(), Some(&visible.iter().map(String::as_str).collect()));
+    let clients = {
+        let all = state.clients.lock().unwrap();
+        let mut list = public_client_list(&all, Some(&visible.iter().map(String::as_str).collect()));
+        crate::voice_sessions::stamp(&mut list, &crate::voice_sessions::starts(state, &all));
+        list
+    };
     let sfu_host = state.cfg.sfu_hosts.first().cloned();
 
     let mut info = Map::new();

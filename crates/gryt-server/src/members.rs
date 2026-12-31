@@ -167,7 +167,11 @@ fn sockets(state: &State) -> Vec<Conn> {
 }
 
 pub(crate) fn call_participants(state: &State) {
-    let mut clients: Vec<Client> = state.clients.lock().unwrap().values().cloned().collect();
+    let (mut clients, starts) = {
+        let all = state.clients.lock().unwrap();
+        (all.values().cloned().collect::<Vec<Client>>(), crate::voice_sessions::starts(state, &all))
+    };
+    let now = crate::time::now_ms();
     clients.sort_by_key(|c| c.seq);
     let mut by_room: Vec<(String, std::collections::BTreeSet<String>)> = Vec::new();
     for c in &clients {
@@ -193,7 +197,7 @@ pub(crate) fn call_participants(state: &State) {
                 continue;
             }
             seen.insert(room.clone(), key);
-            let payload = json!({ "conversation_id": room, "server_user_ids": ids });
+            let payload = json!({ "conversation_id": room, "server_user_ids": ids, "session_ms": crate::voice_sessions::elapsed(&starts, room, now) });
             let name = format!("voice:{}:{room}", state.cfg.server_id);
             let rooms = state.rooms.lock().unwrap();
             let mut in_room: Vec<Conn> = sockets(state).into_iter().filter(|c| rooms.get(&c.id).is_some_and(|r| r.contains(&name))).collect();
@@ -213,7 +217,7 @@ pub(crate) fn call_participants(state: &State) {
     let Some(db) = &state.db else { return };
     for (room, in_call) in tell {
         let Ok(members) = crate::dm::member_ids(&db.lock().unwrap(), &room) else { continue };
-        let payload = json!({ "conversation_id": room, "server_user_ids": in_call });
+        let payload = json!({ "conversation_id": room, "server_user_ids": in_call, "session_ms": crate::voice_sessions::elapsed(&starts, &room, now) });
         let mut targets: Vec<Conn> = {
             let clients = state.clients.lock().unwrap();
             sockets(state)
@@ -312,6 +316,7 @@ fn send_clients(state: &State) {
 fn send_client_list(state: &State) {
     let db = state.db.as_ref().map(|d| d.lock().unwrap());
     let clients = state.clients.lock().unwrap();
+    let starts = crate::voice_sessions::starts(state, &clients);
     let mut ids: Vec<&String> = clients.iter().filter(|(_, c)| joined(c)).map(|(id, _)| id).collect();
     ids.sort();
     let hash = json!(ids.iter().map(|id| {
@@ -329,7 +334,8 @@ fn send_client_list(state: &State) {
         }
         *last = hash;
     }
-    let everyone = public_client_list(&clients, None);
+    let mut everyone = public_client_list(&clients, None);
+    crate::voice_sessions::stamp(&mut everyone, &starts);
     let rooms = everyone.values().map(|c| c["voiceChannelId"].as_str().unwrap_or("").to_string());
     let per_socket = db.as_ref().is_some_and(|db| scoped_in_use(db, rooms.filter(|r| !r.is_empty())));
     for conn in sockets(state) {
@@ -339,7 +345,9 @@ fn send_client_list(state: &State) {
             continue;
         }
         let visible = permissions::visible_channel_ids(db.as_ref().unwrap(), c.server_user_id.as_deref(), c.gryt_user_id.as_deref());
-        conn.emit("server:clients", Value::Object(public_client_list(&clients, Some(&visible.iter().map(String::as_str).collect()))));
+        let mut list = public_client_list(&clients, Some(&visible.iter().map(String::as_str).collect()));
+        crate::voice_sessions::stamp(&mut list, &starts);
+        conn.emit("server:clients", Value::Object(list));
     }
 }
 

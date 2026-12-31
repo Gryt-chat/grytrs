@@ -4088,7 +4088,8 @@ fn dm_header_parts(view: &Shared, cx: &mut Context<Client>) -> Option<(AnyElemen
 fn call_action(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
     let id = view.dm_open.clone().filter(|_| open_dm_title(view).is_some())?;
     if view.in_voice.as_deref() == Some(id.as_str()) {
-        let seconds = gryt_core::call_clock::elapsed(view.call_since, crate::now_ms());
+        let since = view.state.session_starts.get(&id).copied().or(view.call_since);
+        let seconds = gryt_core::call_clock::elapsed(since, crate::now_ms());
         return Some(
             div()
                 .id("in-call-pill")
@@ -4109,7 +4110,7 @@ fn call_action(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
                 .font_weight(gpui::FontWeight::SEMIBOLD)
                 .text_color(rgb(t::SUCCESS_11))
                 .child(icons::icon(icons::PHONE_FILL, 14.0, t::SUCCESS_11))
-                .child(trf!("In the call \u{b7} {time}", time = gryt_core::call_clock::call_clock(seconds)))
+                .child(trf!("In the call \u{b7} {time}", time = gryt_core::call_clock::session_clock(seconds)))
                 .on_release(cx.listener(|this, _, _, cx| {
                     this.show_call();
                     cx.notify();

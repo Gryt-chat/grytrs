@@ -73,6 +73,7 @@ pub struct ServerState {
     pub server_id: String,
     pub in_voice: Option<String>,
     pub call_members: gryt_core::call_members::CallMemberships,
+    pub session_starts: std::collections::HashMap<String, i64>,
     pub voice_life: gryt_core::voice_lifecycle::Lifecycle,
     pub voice_state: gryt_core::voice_lifecycle::Connection,
     pub voice_error: Option<String>,

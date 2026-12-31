@@ -575,6 +575,17 @@ fn server_hint(shared: &Arc<Mutex<Shared>>, st: &mut Shared, hint: gryt_core::se
     });
 }
 
+// Every render asks again, so only one wake waits per moment.
+fn redraw_once_at(at: i64) {
+    static NEXT: std::sync::atomic::AtomicI64 = std::sync::atomic::AtomicI64::new(0);
+    let pending = NEXT.load(std::sync::atomic::Ordering::Relaxed);
+    if pending > now_ms() && pending <= at {
+        return;
+    }
+    NEXT.store(at, std::sync::atomic::Ordering::Relaxed);
+    redraw_at(Some(at as f64));
+}
+
 fn redraw_at(at: Option<f64>) {
     let Some(at) = at else { return };
     let wait = (at - now_ms() as f64).max(0.0) as u64;
@@ -10616,6 +10627,19 @@ fn unread_pill(above: bool, (mentions, target): (usize, usize), scroll: gpui::Sc
     lane.child(pill).into_any_element()
 }
 
+fn session_time(channel: &str, time: &str, colour: u32) -> gpui::AnyElement {
+    div()
+        .id(gpui::SharedString::from(format!("session-time:{channel}")))
+        .flex_none()
+        .ml_1()
+        .text_size(px(12.0))
+        .font_features(gpui::FontFeatures(std::sync::Arc::new(vec![("tnum".into(), 1)])))
+        .text_color(rgb(colour))
+        .aria_label(trf!("Call running for {time}", time = time))
+        .child(time.to_string())
+        .into_any_element()
+}
+
 fn channel_badges(c: &ChannelRow) -> Option<gpui::AnyElement> {
     let voice = c.kind == "voice";
     if !voice || !(c.esports || c.require_ptt || c.disable_rnnoise || c.max_bitrate.is_some()) {
@@ -10675,6 +10699,7 @@ fn sidebar_row(
     in_voice: &Option<String>,
     collapsed: &[String],
     rollup: &[(String, gryt_core::sidebar::Rollup)],
+    sessions: &std::collections::HashMap<String, String>,
     cx: &mut Context<Client>,
 ) -> gpui::AnyElement {
     use gryt_core::sidebar::Kind;
@@ -10844,6 +10869,7 @@ fn sidebar_row(
                     .child(ui::lift(chat::channel_name(&c.name, base, selected || connected || emoji_motion::pointed(&c.id)))),
             )
             .children(channel_badges(&c))
+            .children(sessions.get(&c.id).map(|time| session_time(&c.id, time, if selected && !apple { t::ON_ACCENT } else { t::MUTED })))
             .child(div().flex_none().children(indicator.map(|(count, named)| ui::badge(count, named))))
             .on_release(
                 cx.listener(move |this, _, _, cx| {
@@ -10962,6 +10988,13 @@ fn sidebar(
     let in_voice = view.in_voice.clone();
     let channels = view.channels.clone();
     let collapsed = view.collapsed.clone();
+    let now = now_ms();
+    let running: Vec<(&String, i64)> = view.state.session_starts.iter().filter(|(room, _)| channels.iter().any(|c| &c.id == *room)).map(|(r, s)| (r, *s)).collect();
+    let sessions: std::collections::HashMap<String, String> =
+        running.iter().map(|(room, start)| ((*room).clone(), gryt_core::call_clock::session_clock((now - start).max(0) / 1000))).collect();
+    if let Some(next) = running.iter().map(|(_, start)| gryt_core::call_clock::session_next_change(*start, now)).min() {
+        redraw_once_at(next);
+    }
     let may_drag = view.permissions.iter().any(|p| p == "manage_channels");
     let entries: Vec<(String, gryt_core::sidebar::Row, Option<ChannelRow>)> = rows
         .iter()
@@ -10981,7 +11014,7 @@ fn sidebar(
     let mut drawn_rows: Vec<gpui::AnyElement> = Vec::new();
     let mut seen_rows = std::collections::HashSet::new();
     for (n, row) in rows.into_iter().enumerate() {
-        let drawn = sidebar_row(n, &row, &channels, &open, &unread, &thread_unread, &mentions, &muted, &base, &in_voice, &collapsed, &rollup, cx);
+        let drawn = sidebar_row(n, &row, &channels, &open, &unread, &thread_unread, &mentions, &muted, &base, &in_voice, &collapsed, &rollup, &sessions, cx);
         let row_id = row.item.channel_id.clone().unwrap_or_else(|| row.item.id.clone());
         // A server emoji in the name plays while the channel is open or pointed at, so that row is drawn every frame.
         let plays = channels.iter().any(|c| c.id == row_id && c.name.matches(':').count() > 1)
@@ -11002,6 +11035,7 @@ fn sidebar(
                 tint: connected_user::tint(&row_id, in_voice.as_deref() == Some(row_id.as_str())),
                 collapsed: collapsed.iter().any(|c| *c == row.item.id),
                 rollup: rollup.iter().find(|(f, _)| *f == row.item.id).map(|(_, r)| r),
+                session: sessions.get(&row_id).map(String::as_str),
                 width: SIDEBAR_WIDTH,
             }),
             plays,
@@ -11075,7 +11109,7 @@ fn sidebar(
                 .w(g.at.size.width)
                 .h(g.at.size.height)
                 .opacity(g.opacity)
-                .child(sidebar_row(100_000 + i, &g.row, &own, &open, &unread, &thread_unread, &mentions, &muted, &base, &in_voice, &collapsed, &rollup, cx))
+                .child(sidebar_row(100_000 + i, &g.row, &own, &open, &unread, &thread_unread, &mentions, &muted, &base, &in_voice, &collapsed, &rollup, &sessions, cx))
                 .into_any_element()
         })
         .collect();
@@ -14821,6 +14855,7 @@ fn spawn_session(
                         Event::MemberRoles(list) => st.state.apply_member_roles(&list),
                         Event::Clients(_) => {}
                         Event::Roster(roster) => {
+                            gryt_core::call_clock::heard_roster(&mut st.state.session_starts, &roster, now_ms());
                             st.state.raw_roster = roster;
                             rehold_roster(&mut st);
                             report_connected(&st, &auto_tx);
@@ -14858,7 +14893,8 @@ fn spawn_session(
                                 toasts::push(&mut st, toasts::line(id, text, toasts::Tone::Bad, now_ms()));
                             }
                         }
-                        Event::CallMembers { conversation_id, server_user_ids } => {
+                        Event::CallMembers { conversation_id, server_user_ids, session_ms } => {
+                            gryt_core::call_clock::heard_session(&mut st.state.session_starts, &conversation_id, session_ms, now_ms());
                             st.state.call_members = gryt_core::call_members::remember_call_members(&st.state.call_members, &conversation_id, &server_user_ids);
                             rehold_roster(&mut st);
                         }

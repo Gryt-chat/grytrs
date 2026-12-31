@@ -1166,7 +1166,7 @@ fn apply(st: &mut ServerState, host: &str, secure: bool, s: &Session, event: Eve
         Event::CallRinging(r) => Some(ring_json("call_ringing", &r)),
         Event::CallWithdrawn(w) => Some(json!({ "type": "call_withdrawn", "conversation_id": w.conversation_id, "reason": w.reason, "ended_by": w.ended_by, "message": w.said().filter(|_| w.ended_by.as_deref() != Some(st.me.as_str())) })),
         Event::CallError { error, message } => Some(json!({ "type": "call_error", "error": error, "message": message })),
-        Event::CallMembers { conversation_id, server_user_ids } => {
+        Event::CallMembers { conversation_id, server_user_ids, .. } => {
             st.call_members = gryt_core::call_members::remember_call_members(&st.call_members, &conversation_id, &server_user_ids);
             Some(call_members_json(st, &conversation_id))
         }
