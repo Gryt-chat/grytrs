@@ -519,6 +519,7 @@ pub struct Session {
     rich: Option<Value>,
     pins: Option<std::sync::Arc<std::sync::Mutex<crate::server_pins::Pins>>>,
     seed: Option<[u8; crate::seed::SEED_BYTES]>,
+    browser_pass: Option<String>,
     imported: std::collections::BTreeMap<String, Vec<u8>>,
     account: Option<(Identity, String)>,
     claim_link: bool,
@@ -545,6 +546,7 @@ impl Session {
             rich: None,
             pins: None,
             seed: None,
+            browser_pass: None,
             imported: Default::default(),
             account: None,
             claim_link: false,
@@ -576,6 +578,12 @@ impl Session {
     pub fn with_pins(mut self, pins: std::sync::Arc<std::sync::Mutex<crate::server_pins::Pins>>) -> Self {
         self.pins = Some(pins);
         self.gate = Gate::AwaitingConnect;
+        self
+    }
+
+    // For the shared browser itself, which its own server lets in without counting how often.
+    pub fn with_browser_pass(mut self, pass: Option<String>) -> Self {
+        self.browser_pass = pass;
         self
     }
 
@@ -836,6 +844,9 @@ impl Session {
 
     fn join_payload(&self) -> Value {
         let mut payload = json!({ "nickname": self.nickname });
+        if let Some(pass) = &self.browser_pass {
+            payload["browserPass"] = pass.as_str().into();
+        }
         if let (Some(code), Value::Object(map)) = (&self.invite_code, &mut payload) {
             map.insert("inviteCode".into(), json!(code));
         }

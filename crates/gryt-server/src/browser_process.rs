@@ -95,17 +95,19 @@ impl Browser {
             h => h,
         };
         let host = if host.contains(':') && !host.starts_with('[') { format!("[{host}]") } else { host.into() };
-        let (mut all, mut ids) = (vec![], vec![]);
+        let (mut all, mut ids, mut pass) = (vec![], vec![], [0u8; 32]);
+        rand_core::RngCore::fill_bytes(&mut rand_core::OsRng, &mut pass);
+        let pass = URL_SAFE_NO_PAD.encode(pass);
         for n in 1..=s.count {
             let who = identity(&data, n)?;
             let line = json!({
                 "server": format!("{host}:{port}"), "secret": URL_SAFE_NO_PAD.encode(who.secret_bytes()), "exe": s.exe, "data": data,
-                "width": s.size.0, "height": s.size.1, "fps": s.fps, "kbps": s.kbps, "gpu": s.gpu, "allow": s.allow, "number": n,
+                "width": s.size.0, "height": s.size.1, "fps": s.fps, "kbps": s.kbps, "gpu": s.gpu, "allow": s.allow, "number": n, "pass": pass,
             });
             ids.push(who.subject().to_string());
             all.push(Browser { line: line.to_string(), program: s.program.clone(), life: Arc::default(), thread: None });
         }
-        cfg.browser_ids = ids;
+        (cfg.browser_ids, cfg.browser_pass) = (ids, Some(pass));
         Ok(all)
     }
 
@@ -230,6 +232,9 @@ mod tests {
         assert!(Browser::prepare(&mut b, 1).unwrap().iter().zip(&first).all(|(b, a)| a.line == b.line));
         assert!(first.len() == 3 && a.browser_ids == b.browser_ids && a.browser_ids.iter().all(|i| a.is_browser(i)));
         assert!(a.browser_ids[0] != a.browser_ids[1] && first[0].line != first[1].line);
+        let pass = a.browser_pass.as_deref();
+        assert!(pass.is_some_and(|p| first[1].line.contains(p)) && a.has_browser_pass(pass) && !b.has_browser_pass(pass));
+        assert!(!a.has_browser_pass(None) && !a.has_browser_pass(Some("")) && !cfg(&[]).has_browser_pass(Some("")));
         assert!(serde_json::from_str::<Value>(&first[0].line).unwrap()["server"] == "127.0.0.1:1", "{}", a.host);
         let _ = std::fs::remove_dir_all(&dir);
     }
