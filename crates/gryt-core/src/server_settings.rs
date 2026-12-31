@@ -52,6 +52,7 @@ pub const ALL: &[Tab] = &[
             Page { value: "uploads", label: msg("Uploads"), needs: &[], shows: "settings-uploads" },
             Page { value: "chat", label: msg("Chat"), needs: &[], shows: "settings-chat" },
             Page { value: "joining", label: msg("Joining"), needs: &[], shows: "settings-joining" },
+            Page { value: "browser", label: msg("Browser"), needs: &[], shows: "browser-backgrounds" },
         ],
     },
     Tab {

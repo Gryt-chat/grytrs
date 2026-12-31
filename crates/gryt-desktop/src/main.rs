@@ -82,6 +82,7 @@ mod screen_capture;
 mod capture_sources;
 #[cfg_attr(not(any(windows, target_os = "macos", target_os = "linux")), path = "share_ui_off.rs")]
 mod share_ui;
+mod browser_backgrounds;
 mod browser_page_menu;
 mod shared_browser;
 mod browser_tile;
@@ -14863,7 +14864,8 @@ fn spawn_session(
                         }
                         Event::Browser(b) => shared_browser::changed(&mut st, b, &auto_tx),
                         Event::BrowserError(text) => toasts::push(&mut st, toasts::line("shared-browser", text, toasts::Tone::Bad, now_ms())),
-                        Event::BrowserRoom(_) | Event::BrowserBackgrounds(_) => {}
+                        Event::BrowserRoom(_) => {}
+                        Event::BrowserBackgrounds(all) => st.state.backgrounds = all,
                         Event::Framing { client_id, x, y } => st.state.apply_framing(&client_id, x, y),
                         Event::OwnClient(me) => {
                             let host = st.host.clone();
