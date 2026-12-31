@@ -1,4 +1,4 @@
-use std::collections::{HashMap, VecDeque};
+use std::collections::{BTreeSet, HashMap, VecDeque};
 use std::time::{Duration, Instant};
 
 use gryt_core::browser_icons;
@@ -243,7 +243,7 @@ impl Driver {
                             self.menu_for = Some((who, now));
                         }
                     }
-                    Action::Copy { .. } | Action::Open(_) | Action::NewTab | Action::CloseTab(_) | Action::ShowTab(_) | Action::MoveTab { .. } | Action::MuteTab { .. } | Action::Tab { .. } | Action::ClearData | Action::Window { .. } | Action::Quality(_) | Action::Look(_) => self.asked.push((who, action.clone())),
+                    Action::Copy { .. } | Action::Open(_) | Action::NewTab | Action::CloseTab(_) | Action::ShowTab(_) | Action::MoveTab { .. } | Action::MuteTab { .. } | Action::Tab { .. } | Action::ClearData | Action::Window { .. } | Action::Quality(_) | Action::Look(_) | Action::Wish(_) => self.asked.push((who, action.clone())),
                     Action::Up { button, mods, .. } => self.quiet = (*button == Button::Middle || mods & 2 != 0).then_some(now),
                     Action::Part { what, last, bytes } => {
                         if let Some(whole) = self.joiner.take(who, *what, *last, bytes) {
@@ -331,6 +331,19 @@ pub struct Tab {
     pub muted: bool,
     // Whoever brought it to the front last.
     pub by: u32,
+    pub group: u32,
+    // Who has it open, by their name on this server.
+    pub open: BTreeSet<String>,
+    // When somebody last looked at it or heard it.
+    pub used: std::time::Instant,
+    // It has no page yet, and one is on its way.
+    pub waking: bool,
+}
+
+impl Tab {
+    pub fn new(id: u32) -> Tab {
+        Tab { id, target: String::new(), session: String::new(), url: String::new(), title: String::new(), icon: vec![], playing: false, muted: false, by: 0, group: 0, open: BTreeSet::new(), used: std::time::Instant::now(), waking: false }
+    }
 }
 
 #[derive(Default)]
@@ -346,6 +359,12 @@ pub struct Tabs {
     // The last thing a page couldn't fetch, and how many so far.
     pub trouble: (u32, String),
     next_icon: usize,
+    pub owner: Option<String>,
+    pub groups: Vec<crate::groups::Shelf>,
+    pub groups_made: u32,
+    pub kept: Vec<crate::groups::Kept>,
+    // The tab the owner looked at last.
+    pub last: u32,
 }
 
 impl Tabs {
@@ -354,13 +373,13 @@ impl Tabs {
     }
 
     pub fn by_target(&mut self, target: &Value) -> Option<&mut Tab> {
-        self.all.iter_mut().find(|t| *target == t.target.as_str())
+        self.all.iter_mut().find(|t| !t.asleep() && *target == t.target.as_str())
     }
 
     pub fn open(&mut self, target: &str, session: &str, last: bool) -> u32 {
         self.made += 1;
         let at = if last { self.all.len() } else { self.all.iter().position(|t| t.id == self.shown).map_or(self.all.len(), |i| i + 1) };
-        self.all.insert(at, Tab { id: self.made, target: target.into(), session: session.into(), url: String::new(), title: String::new(), icon: vec![], playing: false, muted: false, by: 0 });
+        self.all.insert(at, Tab { target: target.into(), session: session.into(), ..Tab::new(self.made) });
         self.made
     }
 
@@ -371,7 +390,7 @@ impl Tabs {
             self.closed.push(gone.url.clone());
             self.closed.drain(..self.closed.len().saturating_sub(MAX_CLOSED));
         }
-        let next = self.all.get(at).or(self.all.last()).map(|t| t.id)?;
+        let next = self.all[at..].iter().chain(self.all[..at].iter().rev()).find(|t| !t.asleep()).map(|t| t.id)?;
         (gone.id == self.shown).then_some(next)
     }
 

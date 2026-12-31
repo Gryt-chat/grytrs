@@ -117,6 +117,15 @@ impl Hub {
         self.0.lock().unwrap().may(who)
     }
 
+    pub fn owner(&self) -> Option<String> {
+        self.0.lock().unwrap().rights.owner.clone()
+    }
+
+    // Who this is on the server. Empty for somebody it hasn't named yet.
+    pub fn name(&self, who: u32) -> String {
+        self.0.lock().unwrap().people.get(&who).cloned().unwrap_or_default()
+    }
+
     pub fn act(&self, to: u32, action: &Action) {
         let overdue = Instant::now().checked_sub(Duration::from_secs(1)).unwrap_or_else(Instant::now);
         self.0.lock().unwrap().out.entry(to).or_default().push(to, TRACK, (0, 0), action, overdue);

@@ -42,7 +42,7 @@ impl Inner {
         }
         if !self.tabs.contains_key(&tab) && self.tabs.len() >= MAX_TABS {
             // The one that was heard from longest ago goes.
-            let old = self.tabs.iter().min_by_key(|(_, s)| s.back().map(|(n, _)| *n)).map(|(t, _)| *t);
+            let old = self.tabs.iter().filter(|(t, _)| **t != gryt_core::tab_book::PAGE).min_by_key(|(_, s)| s.back().map(|(n, _)| *n)).map(|(t, _)| *t);
             old.map(|t| self.tabs.remove(&t));
         }
         let steps = self.tabs.entry(tab).or_default();

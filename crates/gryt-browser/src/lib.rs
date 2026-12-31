@@ -8,6 +8,7 @@ pub mod films;
 pub mod gate;
 #[cfg(target_os = "linux")]
 pub mod host;
+pub mod groups;
 pub mod hover;
 pub mod hub;
 pub mod launch;

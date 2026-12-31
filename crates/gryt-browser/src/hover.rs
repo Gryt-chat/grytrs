@@ -61,15 +61,22 @@ impl Seats {
         self.tabs.values().for_each(|t| t.people.lock().unwrap().left(who));
     }
 
-    // Everybody in a tab that closed goes to the one next to it.
-    pub fn closed(&mut self, tab: u32, next: Option<u32>) {
+    // Everybody in a tab that closed goes to another one of theirs.
+    pub fn closed(&mut self, tab: u32, next: impl Fn(u32) -> Option<u32>) {
         self.tabs.remove(&tab);
         let moved: Vec<u32> = self.at.iter().filter(|(_, t)| **t == tab).map(|(w, _)| *w).collect();
         for who in moved {
-            match next {
+            match next(who) {
                 Some(n) => self.sit(who, n),
                 None => drop(self.at.remove(&who)),
             }
+        }
+    }
+
+    pub fn go(&mut self, who: u32, to: Option<u32>) {
+        match to {
+            Some(tab) => self.sit(who, tab),
+            None => self.left(who),
         }
     }
 
@@ -269,9 +276,9 @@ mod tests {
         s.tabs[&10].people.lock().unwrap().places.insert(1, [0.0, 5.0]);
         s.sit(1, 11);
         assert!(!s.tabs[&10].people.lock().unwrap().places.contains_key(&1) && !s.empty(10));
-        s.closed(10, Some(11));
+        s.closed(10, |_| Some(11));
         assert_eq!((s.at[&2], s.tabs.len()), (11, 1));
-        s.closed(11, None);
+        s.closed(11, |_| None);
         assert!(s.at.is_empty() && s.tabs.is_empty());
     }
 
