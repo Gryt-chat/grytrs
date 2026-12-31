@@ -327,6 +327,10 @@ pub fn italic_in((text, at): (String, Vec<std::ops::Range<usize>>)) -> gpui::Sty
 }
 
 pub fn spinner(id: &'static str, size: f32) -> gpui::AnyElement {
+    spinner_of(id, size)
+}
+
+pub fn spinner_of(id: impl Into<gpui::ElementId>, size: f32) -> gpui::AnyElement {
     use gpui::{percentage, Animation, AnimationExt, Transformation};
     gpui::svg()
         .path(crate::icons::CIRCLE_NOTCH_BOLD)

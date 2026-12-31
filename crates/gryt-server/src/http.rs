@@ -723,7 +723,7 @@ fn info(state: &State, auth: Option<&str>, host: Option<&str>) -> Res {
     let now = time::now_ms() / 1000;
     let member = row.as_ref().is_some_and(|row| {
         bearer(auth)
-            .and_then(|t| crate::auth::tokens::verify_access_token(t, &cfg.jwt_secret, now, true))
+            .and_then(|t| crate::auth::tokens::verify_access_token(t, &cfg.jwt_secret, now, false))
             .is_some_and(|p| p.server_host == host.unwrap_or("unknown") && p.token_version == row.token_version && db.as_deref().is_some_and(|db| still_member(db, &p)))
     });
     if (!cfg.discoverable || row.as_ref().is_some_and(|r| !r.discoverable)) && !member {
@@ -868,6 +868,30 @@ mod tests {
         assert_eq!(info(&state, Some(&auth), Some("chat.test")).status(), StatusCode::OK);
         assert_eq!(info(&state, None, Some("chat.test")).status(), StatusCode::NOT_FOUND);
         state.db.as_ref().unwrap().lock().unwrap().execute("UPDATE users SET is_active = 0 WHERE server_user_id = ?", [&user.server_user_id]).unwrap();
+        assert_eq!(info(&state, Some(&auth), Some("chat.test")).status(), StatusCode::NOT_FOUND);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn info_on_a_hidden_server_turns_away_an_expired_token() {
+        let dir = std::env::temp_dir().join(format!("gryt-http-info-expired-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let db = crate::db::open(&dir).unwrap();
+        let version = db::members::seed_server_config(&db, 0, None, None, false).unwrap().token_version;
+        let user = db::members::upsert_user(&db, "acct-mia", "mia", None, 0).unwrap();
+        let mut cfg = Config::from_map(&[("JWT_SECRET".to_string(), "test-only".to_string())].into());
+        cfg.data_dir = dir.clone();
+        let state = State::new(cfg, Some(db));
+        let p = crate::auth::tokens::TokenPayload {
+            gryt_user_id: user.gryt_user_id.clone(),
+            server_user_id: user.server_user_id.clone(),
+            nickname: "mia".into(),
+            server_host: "chat.test".into(),
+            token_version: version,
+            user_token_version: Some(user.token_version),
+        };
+        let hour_ago = time::now_ms() / 1000 - 3600;
+        let auth = format!("Bearer {}", crate::auth::tokens::access_token(&p, &state.cfg.jwt_secret, hour_ago));
         assert_eq!(info(&state, Some(&auth), Some("chat.test")).status(), StatusCode::NOT_FOUND);
         let _ = std::fs::remove_dir_all(&dir);
     }

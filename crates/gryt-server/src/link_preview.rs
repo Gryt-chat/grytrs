@@ -264,6 +264,13 @@ async fn twitch(url: &str) -> Option<Map<String, Value>> {
 }
 
 async fn fetch_preview(url: &str) -> Result<Map<String, Value>, String> {
+    if let Some((image, width, height, alt)) = crate::gifs::shown(url) {
+        let mut card = empty(url, Some(200));
+        for (k, v) in [("image", json!(image)), ("imageWidth", json!(width)), ("imageHeight", json!(height)), ("imageAlt", json!(alt)), ("siteName", json!("GIPHY"))] {
+            card.insert(k.into(), v);
+        }
+        return Ok(card);
+    }
     if let Some(card) = twitch(url).await {
         return Ok(card);
     }
@@ -416,7 +423,7 @@ async fn original_image(card: &mut Map<String, Value>) -> Option<(Bytes, String)
 
 type Answer = Option<Result<Map<String, Value>, String>>;
 
-// An old link asked for by a viewer answers before the image is cut; one fetched on send waits for it.
+// A gif from the search or an old link asked for by a viewer answers before the image is cut; one fetched on send waits for it.
 async fn keep_image(state: &State, card: &mut Map<String, Value>, early: Option<&watch::Sender<Answer>>) -> Option<crate::link_store::Image> {
     if !crate::link_store::can_keep(state) {
         return None;
@@ -501,7 +508,7 @@ pub(crate) fn warm(state: &State, db: &rusqlite::Connection, p: &crate::auth::to
         tokio::spawn(async move {
             if crate::safe_fetch::check(&url).await.is_ok() {
                 let _turn = POOL.acquire().await;
-                let _ = settled(begin(&me, &url, false)).await;
+                let _ = settled(begin(&me, &url, crate::gifs::shown(&url).is_some())).await;
             }
             WARMING.fetch_sub(1, Ordering::Relaxed);
         });

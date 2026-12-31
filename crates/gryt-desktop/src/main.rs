@@ -2,6 +2,7 @@
 // Release builds open no console. Every console child it spawns must pass CREATE_NO_WINDOW, or each opens its own.
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
+mod typed;
 mod call_bubbles;
 mod picture_worker;
 mod media_worker;
@@ -9590,16 +9591,16 @@ impl Client {
         self.ask_topics(|f| f.fill(forum::too_short()));
     }
 
-    fn ask_topics(&self, ask: impl FnOnce(&mut forum::State) -> Option<String>) {
+    fn ask_topics(&self, ask: impl FnOnce(&mut forum::State) -> Option<(String, String)>) {
         let ask = {
             let mut st = self.shared.lock().expect("ui state");
             match st.open.clone() {
-                Some(id) => ask(&mut st.forum).map(|before| (id, before)),
+                Some(id) => ask(&mut st.forum).map(|(before, before_thread_id)| (id, before, before_thread_id)),
                 None => None,
             }
         };
-        if let Some((conversation_id, before)) = ask {
-            let _ = self.commands.send(Command::FetchTopicsBefore { conversation_id, before });
+        if let Some((conversation_id, before, before_thread_id)) = ask {
+            let _ = self.commands.send(Command::FetchTopicsBefore { conversation_id, before, before_thread_id });
         }
     }
 

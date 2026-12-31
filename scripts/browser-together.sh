@@ -20,7 +20,9 @@ for _ in $(seq 60); do curl -fsS http://127.0.0.1:5000/health >/dev/null 2>&1 &&
 readable='find "$d" -name channels -prune -o -type f -exec grep -qaF site.test {} \; -print 2>/dev/null | grep -q .'
 docker exec try-server sh -c 'while [ ! -e /tmp/enough ]; do for d in /data/browser /dev/shm; do '"$readable"' && touch "/tmp/seen$(basename "$d")"; done; sleep 0.2; done' &
 watch=$!
-cargo run -q -p gryt-browser --example together -- 127.0.0.1:5000
+# Whoever has this code becomes the owner of a new server.
+code=$(docker logs try-server 2>&1 | sed -n 's/.*or join with \([^ ]*\) as the invite code.*/\1/p' | head -n 1)
+cargo run -q -p gryt-browser --example together -- 127.0.0.1:5000 "$code"
 docker exec try-server touch /tmp/enough
 wait "$watch"
 docker exec try-server test -e /tmp/seenshm || { echo "FAILED: the watch saw no browser in memory either, so it proves nothing"; exit 1; }

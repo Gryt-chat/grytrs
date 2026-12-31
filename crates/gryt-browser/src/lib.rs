@@ -11,6 +11,7 @@ pub mod host;
 pub mod fonts;
 pub mod groups;
 pub mod hover;
+mod looks;
 pub mod hub;
 pub mod launch;
 pub mod nv12;
