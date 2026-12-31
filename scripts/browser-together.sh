@@ -21,7 +21,13 @@ readable='find "$d" -name channels -prune -o -type f -exec grep -qaF site.test {
 docker exec try-server sh -c 'while [ ! -e /tmp/enough ]; do for d in /data/browser /dev/shm; do '"$readable"' && touch "/tmp/seen$(basename "$d")"; done; sleep 0.2; done' &
 watch=$!
 # Whoever has this code becomes the owner of a new server.
-code=$(docker logs try-server 2>&1 | sed -n 's/.*or join with \([^ ]*\) as the invite code.*/\1/p' | head -n 1)
+# The server prints it just after it starts listening, so /health can answer first.
+for _ in $(seq 40); do
+  code=$(docker logs try-server 2>&1 | sed -n 's/.*or join with \([^ ]*\) as the invite code.*/\1/p' | head -n 1)
+  [[ -n $code ]] && break
+  sleep 0.25
+done
+[[ -n $code ]] || { echo "FAILED: the server never printed its setup code"; exit 1; }
 cargo run -q -p gryt-browser --example together -- 127.0.0.1:5000 "$code"
 docker exec try-server touch /tmp/enough
 wait "$watch"
