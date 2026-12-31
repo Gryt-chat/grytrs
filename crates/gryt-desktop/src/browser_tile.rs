@@ -203,8 +203,8 @@ pub fn tile(b: &ChannelBrowser, w: f32, h: f32, radius: f32, cx: &mut Context<Cl
         .into_any_element()
 }
 
-fn row_sound(b: &ChannelBrowser, muted: bool, cx: &mut Context<Client>) -> AnyElement {
-    let glyph = icons::icon(if muted { icons::SPEAKER_SLASH_FILL } else { icons::SPEAKER_HIGH_FILL }, 14.0, t::TEXT);
+fn row_sound(b: &ChannelBrowser, muted: bool, ink: u32, cx: &mut Context<Client>) -> AnyElement {
+    let glyph = icons::icon(if muted { icons::SPEAKER_SLASH_FILL } else { icons::SPEAKER_HIGH_FILL }, 14.0, ink);
     if audio(b).is_none() {
         return glyph.into_any_element();
     }
@@ -319,6 +319,16 @@ pub fn menu(from: From, view: &Shared, b: &ChannelBrowser, channel: &str, inside
     place(popup.into_any_element())
 }
 
+// Whether the browser is what's shown, with no chat beside it.
+pub fn fills(view: &Shared) -> bool {
+    view.server_call().is_some() && view.voice_full() && voice_view::browser_is_big() && inside(&view.browser)
+}
+
+// The colours of a row that's picked, as the channels have them.
+pub fn picked(on: bool) -> Option<(gpui::Rgba, gpui::Rgba)> {
+    on.then(|| if t::cupertino() { (rgb(t::NEUTRAL_5), rgb(t::TEXT)) } else { (rgb(t::ACCENT), rgb(t::ON_ACCENT)) })
+}
+
 // Only those in the browser see which page it's on. To anyone else it's just open.
 pub fn row(view: &Shared, channel: &str, cx: &mut Context<Client>) -> Option<AnyElement> {
     let b = view.browser.clone();
@@ -335,11 +345,15 @@ pub fn row(view: &Shared, channel: &str, cx: &mut Context<Client>) -> Option<Any
     let in_call = view.in_voice.as_deref() == Some(channel.as_str());
     let menu = menu(From::Row, view, &b, &channel, inside, cx);
     let host = crate::video_receive::sender_of(&b.host).filter(|_| inside);
+    let on = fills(view);
     let there = channel.clone();
     let groups = host.map(|h| crate::tab_book::rows(h, TRACK, move |c: &mut Client| {
         c.open_channel(&there);
         show(&mut c.shared.lock().expect("ui state"));
-    }, cx)).unwrap_or_default();
+    }, on, cx)).unwrap_or_default();
+    // With several groups it's the one that's open that's picked.
+    let look = picked(on && groups.is_empty());
+    let quiet = if look.is_some() && !t::cupertino() { t::ON_ACCENT } else { t::MUTED };
     // With several groups it goes by whose it is, and each of them by what's in it.
     let title = if groups.is_empty() && others.is_empty() { title } else { whose(view, &b).unwrap_or(title) };
     Some(div().flex().flex_col().w_full().child(
@@ -356,11 +370,11 @@ pub fn row(view: &Shared, channel: &str, cx: &mut Context<Client>) -> Option<Any
             .px_3()
             .rounded(px(14.0))
             .cursor_pointer()
-            .hover(|s| s.bg(rgb(t::NEUTRAL_4)))
-            .child(div().flex().flex_none().items_center().justify_center().size(px(24.0)).child(sb::site_icon(icon, 20.0)))
+            .map(|d| match look { Some((fill, ink)) => d.bg(fill).text_color(ink), None => d.hover(|s| s.bg(rgb(t::NEUTRAL_4))) })
+            .child(div().flex().flex_none().items_center().justify_center().size(px(24.0)).child(sb::site_icon_in(icon, 20.0, quiet)))
             .child(div().flex_1().min_w(px(0.0)).truncate().text_size(px(t::TEXT_SM)).child(title))
-            .children(private(&b))
-            .children((playing || muted).then(|| row_sound(&b, muted, cx)))
+            .children(private(&b, quiet))
+            .children((playing || muted).then(|| row_sound(&b, muted, if look.is_some() && !t::cupertino() { t::ON_ACCENT } else { t::TEXT }, cx)))
             .on_mouse_down(gpui::MouseButton::Right, cx.listener(move |_, e: &gpui::MouseDownEvent, _, cx| {
                 cx.stop_propagation();
                 *MENU.lock().unwrap() = (inside || in_call).then_some(Menu { from: From::Row, at: e.position, closing: false });
@@ -385,8 +399,8 @@ fn whose(view: &Shared, b: &ChannelBrowser) -> Option<String> {
     view.members.iter().find(|m| m.id == *id).map(|m| gryt_core::trf!("{name}\u{2019}s browser", name = m.name))
 }
 
-fn private(b: &ChannelBrowser) -> Option<AnyElement> {
-    b.owner.is_some().then(|| icons::icon(icons::EYE_SLASH_FILL, 14.0, t::MUTED).into_any_element())
+fn private(b: &ChannelBrowser, ink: u32) -> Option<AnyElement> {
+    b.owner.is_some().then(|| icons::icon(icons::EYE_SLASH_FILL, 14.0, ink).into_any_element())
 }
 
 // One that's open beside the one this person is in, or would join first.
@@ -408,7 +422,7 @@ fn other(view: &Shared, b: &ChannelBrowser, channel: &str, cx: &mut Context<Clie
         .hover(|s| s.bg(rgb(t::NEUTRAL_4)))
         .child(div().flex().flex_none().items_center().justify_center().size(px(24.0)).child(sb::site_icon(0, 20.0)))
         .child(div().flex_1().min_w(px(0.0)).truncate().text_size(px(t::TEXT_SM)).child(title))
-        .children(private(b))
+        .children(private(b, t::MUTED))
         .on_release(cx.listener(move |this, _, _, cx| {
             this.open_channel(&channel);
             if in_call {
