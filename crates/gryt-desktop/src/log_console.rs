@@ -283,7 +283,7 @@ pub fn panel(field: &Entity<crate::composer::Composer>, window: &mut gpui::Windo
     let (keys, tab, latest) = (field.clone(), field.clone(), scroll.clone());
     let at = fw::rect(KEY, |(w, h)| {
         let (wide, high) = (860.0_f32.min(w - 24.0), 440.0_f32.min(h - 24.0));
-        ((w - wide) / 2.0, h - high - 24.0, wide, high)
+        ((w - wide) / 2.0, (h - high) / 2.0, wide, high)
     });
     let button = |id: &'static str, icon: &'static str, label: &'static str| {
         div()
