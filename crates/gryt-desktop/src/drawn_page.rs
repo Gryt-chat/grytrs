@@ -205,6 +205,10 @@ fn read_steps(mut b: &[u8], page: &Page) -> Option<(u64, Page)> {
     Some((last, page))
 }
 
+thread_local! {
+    static GLIDES: std::cell::RefCell<HashMap<u32, crate::glide::Glide>> = Default::default();
+}
+
 struct Browser<'a> {
     page: &'a Page,
     site: &'a Site,
@@ -262,14 +266,19 @@ pub fn view(page: Arc<Page>, site: Site, me: u32, stream: Option<u64>, area: imp
             let moving = m.step(Instant::now());
             (m.shown, moving)
         });
-        if moving || mine(|m| m.told != m.to) {
+        let gliding = GLIDES.with_borrow_mut(|g| {
+            let tab = TAB.load(Ordering::Relaxed);
+            g.retain(|t, _| *t == tab);
+            g.entry(tab).or_default().step(&page, Instant::now())
+        });
+        if moving || !gliding.is_empty() || mine(|m| m.told != m.to) {
             window.request_animation_frame();
         }
         let area = area(bounds);
         // Beside a page of another shape than the window.
         window.paint_quad(gpui::fill(bounds, crate::theme::rgb(crate::theme::NEUTRAL_2)));
         let zoom = f32::from(area.size.width) / page.view[0].max(1.0);
-        let shown = Shown { area, scroll, zoom, lit: crate::page_tools::lit(&page) };
+        let shown = Shown { area, scroll, zoom, gliding, lit: crate::page_tools::lit(&page) };
         paint_list::paint(&page, &shown, &Browser { page: &page, site: &site, stream, tile: bounds, area, zoom }, window, cx)
     }).absolute().size_full()
 }
