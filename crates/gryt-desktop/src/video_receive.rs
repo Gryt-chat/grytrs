@@ -218,6 +218,10 @@ pub fn set_heard_only(user: &str, track: u8, on: bool) -> bool {
 
 fn takes(user: &str, track: u8) -> bool {
     let screen = track & !gryt_core::video_wire::AUDIO_TRACK;
+    // The shared browser has a sound for each tab, and one with all of them.
+    if screen != track && crate::share_ui::is_watched(user, gryt_core::channel_browser::TRACK) && let Some(heard) = crate::shared_browser::sounds_from(user) {
+        return heard.contains(&screen);
+    }
     crate::share_ui::is_watched(user, screen) && (screen != track || !heard_only(user, screen))
 }
 

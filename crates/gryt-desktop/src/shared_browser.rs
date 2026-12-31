@@ -1,6 +1,6 @@
 use gryt_core::lang::{Msg, msg, tr};
 use gryt_core::{trf, trn};
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
@@ -419,6 +419,10 @@ fn page_of(host: u32) -> Site {
         if tab != site.streamed {
             site.url = crate::drawn_page::url(host, tab);
         }
+        let silenced = SILENCED.lock().unwrap();
+        for t in site.tabs.iter_mut().filter(|t| silenced.contains(&(host, t.id))) {
+            t.muted = Some(true);
+        }
     }
     site
 }
@@ -441,17 +445,39 @@ fn own_tab(site: &Site) -> Option<u32> {
     chosen.or(site.looks.get(&me()).copied()).filter(|id| site.tabs.iter().any(|t| t.id == *id))
 }
 
-// The track this person hears: their own tab's, or the one with every tab in it.
-pub fn sound_of(host: u32) -> u8 {
+// The tabs this person doesn't want to hear, each with the browser it's in.
+static SILENCED: Mutex<BTreeSet<(u32, u32)>> = Mutex::new(BTreeSet::new());
+
+// The tracks this person hears: each tab's own, or the one with every tab in it.
+pub fn sounds_of(host: u32) -> Vec<u8> {
     let site = page_of(host);
-    if drawing() && site.looks.contains_key(&me()) { sound_track(site.at) } else { TRACK }
+    if !drawing() || !site.looks.contains_key(&me()) {
+        return vec![TRACK];
+    }
+    let silenced = SILENCED.lock().unwrap();
+    site.tabs.iter().filter(|t| !silenced.contains(&(host, t.id))).map(|t| sound_track(t.id)).collect()
+}
+
+// The same, for a packet that came from somebody. None when that isn't the shared browser.
+pub fn sounds_from(user: &str) -> Option<Vec<u8>> {
+    let host = crate::video_receive::sender_of(user)?;
+    room(|r| r.pages.contains_key(&host)).then(|| sounds_of(host))
+}
+
+// Whoever has tabs of their own mutes one for themselves. The picture has one sound, so there it's for everyone.
+pub fn mute_tab(host: u32, track: u8, id: u32, on: bool) {
+    if page_of(host).tabs.iter().any(|t| t.id == id && t.muted == Some(true)) || sounds_of(host) == [TRACK] {
+        act(host, track, (0, 0), &Action::MuteTab { id, on });
+    }
+    let mut silenced = SILENCED.lock().unwrap();
+    if on && drawing() { silenced.insert((host, id)) } else { silenced.remove(&(host, id)) };
 }
 
 // Everybody is sent every sound until they say what they don't want. It's said again now and then, as it can get lost.
 pub fn pick_sound(host: u32, inside: bool) {
     static SAID: Mutex<Option<(Vec<(u8, bool)>, Instant)>> = Mutex::new(None);
-    let (own, site) = (sound_of(host), page_of(host));
-    let want: Vec<(u8, bool)> = std::iter::once(TRACK).chain(site.tabs.iter().map(|t| sound_track(t.id))).map(|t| (t, inside && t == own)).collect();
+    let (heard, site) = (sounds_of(host), page_of(host));
+    let want: Vec<(u8, bool)> = std::iter::once(TRACK).chain(site.tabs.iter().map(|t| sound_track(t.id))).map(|t| (t, inside && heard.contains(&t))).collect();
     let mut said = SAID.lock().unwrap();
     if said.as_ref().is_some_and(|(w, at)| *w == want && at.elapsed() < SAY_AGAIN) {
         return;
@@ -1567,7 +1593,8 @@ fn speaker(host: u32, track: u8, tab: &Tab, on: bool) -> AnyElement {
         .child(icon)
         .on_click(move |_, _, cx| {
             cx.stop_propagation();
-            act(host, track, (0, 0), &Action::MuteTab { id, on: !muted });
+            mute_tab(host, track, id, !muted);
+            cx.refresh_windows();
         })
         .into_any_element()
 }

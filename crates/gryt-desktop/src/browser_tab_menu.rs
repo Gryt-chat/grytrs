@@ -85,7 +85,7 @@ pub fn menu(host: u32, track: u8, tabs: &[Tab], cx: &mut Context<Client>) -> Opt
                 shut();
                 match pick {
                     Pick::Ask(ask) => act(host, track, (0, 0), &Action::Tab { id, ask }),
-                    Pick::Mute(on) => act(host, track, (0, 0), &Action::MuteTab { id, on }),
+                    Pick::Mute(on) => crate::shared_browser::mute_tab(host, track, id, on),
                     _ => gone.iter().for_each(|id| act(host, track, (0, 0), &Action::CloseTab(*id))),
                 }
             }, cx)
