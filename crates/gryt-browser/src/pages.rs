@@ -527,9 +527,9 @@ impl Reader {
                         }
                         continue;
                     }
-                    if let Some((weight, src)) = fonts::parts(&name) {
+                    if let Some((cut, src)) = fonts::parts(&name) {
                         let (file, called) = (d.file(&frame, src).await.unwrap_or_default(), page_list::font_name(&known));
-                        let made = tokio::task::spawn_blocking(move || fonts::plain(&file, weight, &called)).await.ok().flatten().unwrap_or_default();
+                        let made = tokio::task::spawn_blocking(move || fonts::plain(&file, cut, &called)).await.ok().flatten().unwrap_or_default();
                         give(&format!("/{known}?room={}", self.room), &made).await?;
                         continue;
                     }

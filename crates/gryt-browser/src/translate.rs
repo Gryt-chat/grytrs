@@ -1,10 +1,11 @@
 use std::collections::{HashMap, HashSet};
+use std::hash::{Hash, Hasher};
 
 use gryt_core::page_list::{Fit, Item, Length, Page, Point, Rect, Sticky, Text, Touch, Turn, What};
 use serde_json::{Value, json};
 
 // What Chromium is asked to tell about each box. `look` finds them by place, so the order is part of the format.
-const STYLES: [&str; 63] = [
+const STYLES: [&str; 67] = [
     "-webkit-text-security", "appearance", "accent-color",
     "visibility", "opacity", "color", "background-color", "background-image", "background-size", "background-position", "background-repeat",
     "border-top-width", "border-right-width", "border-bottom-width", "border-left-width",
@@ -15,7 +16,7 @@ const STYLES: [&str; 63] = [
     "overflow-x", "overflow-y", "position", "mask-image", "mask-size", "mask-position", "object-fit",
     "padding-top", "padding-right", "padding-bottom", "padding-left", "clip-path", "text-overflow", "clip",
     "outline-width", "outline-style", "outline-color", "outline-offset", "content-visibility", "text-transform", "top", "pointer-events", "transform", "rotate", "display", "cursor",
-    "width", "height", "box-sizing",
+    "width", "height", "box-sizing", "filter", "mask-composite", "font-stretch", "font-variation-settings",
 ];
 
 pub fn ask() -> Value {
@@ -156,7 +157,7 @@ fn along(s: &str, of: f32) -> f32 {
     }
 }
 
-// One piece for each pair of colours, as the apps draw two at a time.
+// One piece for each pair of colours, as the apps draw two at a time. Each is the whole box, seen through its own strip.
 fn pieces([x, y, w, h]: Rect, angle: f32, stops: &[Stop]) -> Vec<(Rect, Stop, Stop)> {
     let (first, last) = (stops[0], stops[stops.len() - 1]);
     if stops.len() == 2 || angle % 90.0 != 0.0 {
@@ -171,7 +172,26 @@ fn pieces([x, y, w, h]: Rect, angle: f32, stops: &[Stop]) -> Vec<(Rect, Stop, St
         180 => [x, y + h * a, w, h * (b - a)],
         _ => [x + w * (1.0 - b), y, w * (b - a), h],
     };
-    ends.windows(2).filter(|p| p[1].1 > p[0].1).map(|p| (part(p[0].1, p[1].1), (p[0].0, 0.0), (p[1].0, 1.0))).collect()
+    ends.windows(2).filter(|p| p[1].1 > p[0].1).map(|p| (part(p[0].1, p[1].1), p[0], p[1])).collect()
+}
+
+// Changes when a drawing in the page does, like play turning into pause. What's in an element comes right after it.
+fn shape(d: &Doc, svg: usize) -> u64 {
+    let mut h = std::hash::DefaultHasher::new();
+    let nodes = &d.doc["nodes"];
+    for n in (svg..d.parent.len()).take_while(|n| *n == svg || d.parent[*n] >= svg as f64) {
+        nodes["attributes"][n].as_array().into_iter().flatten().for_each(|a| d.text(a).hash(&mut h));
+    }
+    h.finish()
+}
+
+// The font names, and the width asked of a font that comes in several, which the page's own fonts are made in.
+fn family(names: &str, stretch: &str, settings: &str) -> String {
+    let asked = list(settings).iter().find_map(|s| s.trim().strip_prefix("\"wdth\"")).map(|w| px(w.trim()));
+    match asked.unwrap_or_else(|| if stretch.is_empty() { 100.0 } else { px(stretch) }) {
+        w if w > 0.0 && w != 100.0 => format!("{names}, {} {w}", crate::fonts::WIDTH),
+        _ => names.into(),
+    }
 }
 
 fn cross(a: Rect, b: Rect) -> Rect {
@@ -541,7 +561,7 @@ fn document(snapshot: &Value, others: &Frames, which: usize, shift: (f32, f32), 
                 let Some(ink) = color(look("color")).filter(|_| !text.trim().is_empty() && seen[2] > 0.0 && seen[3] > 0.0) else { continue };
                 let under = look("text-decoration-line").contains("underline").then(|| color(look("text-decoration-color")).unwrap_or(ink));
                 let cut = outer.cut && at[0] + at[2] > outer.clip[0] + outer.clip[2] + 0.5;
-                let words = Text { text, family: look("font-family").into(), size: px(look("font-size")), weight: look("font-weight").parse().unwrap_or(400), italic: look("font-style") == "italic", color: ink, under, cut, loose: false };
+                let words = Text { text, family: family(look("font-family"), look("font-stretch"), look("font-variation-settings")), size: px(look("font-size")), weight: look("font-weight").parse().unwrap_or(400), italic: look("font-style") == "italic", color: ink, under, cut, loose: false };
                 let line = |y: f32, what| Item { at: [at[0], y, at[2], (words.size / 14.0).max(1.0)], clip: outer.clip, fade: own.fade, fixed, sticky: stuck, turn: None, what };
                 let struck = look("text-decoration-line").contains("line-through").then(|| line(at[1] + at[3] * 0.55, What::Box { round: [0.0; 4], fill: color(look("text-decoration-color")).unwrap_or(ink) }));
                 out.push(Item { at, clip: outer.clip, fade: own.fade, fixed, sticky: stuck, turn: None, what: What::Text(words) });
@@ -621,8 +641,27 @@ fn document(snapshot: &Value, others: &Frames, which: usize, shift: (f32, f32), 
             }
             continue;
         }
-        if let Some(fill) = fill {
-            put(at, What::Box { round, fill });
+        let sides = ["top", "right", "bottom", "left"];
+        let pad = sides.map(|k| px(look(&format!("padding-{k}"))));
+        // A mask that takes the middle out leaves the padding, as a thin edge of light.
+        if look("mask-composite").contains("exclude") && look("mask-image").contains("gradient") {
+            if let Some((_, stops)) = gradient(look("background-image"), at) {
+                let (from, to) = (stops[0].0, stops[stops.len() - 1].0);
+                let side = from & !0xff | ((from & 0xff) + (to & 0xff)) / 2;
+                put(at, What::Border { round, wide: pad, color: [from, side, to, side] });
+            }
+            continue;
+        }
+        let blur = look("filter").split_once("blur(").map_or(0.0, |(_, by)| px(by));
+        match (fill, outer.curve) {
+            (Some(fill), Some((c, round))) if blur > 0.0 && at[1] <= c[1] && at[0] <= c[0] && at[0] + at[2] >= c[0] + c[2] => {
+                let along = |y: f32| ((y - c[1]) / c[3]).clamp(0.0, 1.0);
+                let end = at[1] + at[3];
+                put(c, What::Gradient { round, angle: 180.0, from: (fill, along(end - 2.0 * blur)), to: (fill & !0xff, along(end + 2.0 * blur)) });
+            }
+            (Some(color), _) if blur > 0.0 => put(at, What::Shadow { round, color, x: 0.0, y: 0.0, blur: 2.0 * blur, spread: 0.0 }),
+            (Some(fill), _) => put(at, What::Box { round, fill }),
+            _ => {}
         }
         // The first is on top, so they're drawn from the last.
         for one in list(look("background-image")).into_iter().rev() {
@@ -634,12 +673,9 @@ fn document(snapshot: &Value, others: &Frames, which: usize, shift: (f32, f32), 
                     _ => at,
                 };
                 let Some((angle, stops)) = gradient(one, to) else { continue };
-                let parts = pieces(to, angle, &stops);
-                let round = if parts.len() == 1 { round } else { [0.0; 4] };
-                parts.into_iter().for_each(|(part, from, to)| within(at, part, What::Gradient { round, angle, from, to }));
+                pieces(to, angle, &stops).into_iter().for_each(|(part, a, b)| within(cross(at, part), to, What::Gradient { round, angle, from: a, to: b }));
             }
         }
-        let sides = ["top", "right", "bottom", "left"];
         let color_of = sides.map(|k| color(look(&format!("border-{k}-color"))));
         let wide = [0, 1, 2, 3].map(|i| if color_of[i].is_none() || ["none", "hidden", ""].contains(&look(&format!("border-{}-style", sides[i]))) { 0.0 } else { px(look(&format!("border-{}-width", sides[i]))) });
         if plain {
@@ -657,7 +693,6 @@ fn document(snapshot: &Value, others: &Frames, which: usize, shift: (f32, f32), 
             let by = line + px(look("outline-offset"));
             put([at[0] - by, at[1] - by, at[2] + 2.0 * by, at[3] + 2.0 * by], What::Border { round: round.map(|r| if r > 0.0 { r + by } else { 0.0 }), wide: [line; 4], color: [c; 4] });
         }
-        let pad = sides.map(|k| px(look(&format!("padding-{k}"))));
         let content = [at[0] + pad[3] + wide[3], at[1] + pad[0] + wide[0], at[2] - pad[1] - pad[3] - wide[1] - wide[3], at[3] - pad[0] - pad[2] - wide[0] - wide[2]];
         match d.name(n) {
             "IMG" => {
@@ -679,7 +714,7 @@ fn document(snapshot: &Value, others: &Frames, which: usize, shift: (f32, f32), 
                 let words = |o: usize| (o..d.parent.len()).filter(|t| d.parent[*t] as usize == o && d.kinds.get(*t) == Some(&3.0)).map(|t| d.text(&nodes["nodeValue"][t])).collect::<String>();
                 let Some((ink, option)) = color(look("color")).zip(chosen.iter().copied().find(|o| above(*o))) else { continue };
                 let size = px(look("font-size"));
-                let text = Text { text: words(option).trim().into(), family: look("font-family").into(), size, weight: look("font-weight").parse().unwrap_or(400), italic: look("font-style") == "italic", color: ink, under: None, cut: false, loose: false };
+                let text = Text { text: words(option).trim().into(), family: family(look("font-family"), look("font-stretch"), look("font-variation-settings")), size, weight: look("font-weight").parse().unwrap_or(400), italic: look("font-style") == "italic", color: ink, under: None, cut: false, loose: false };
                 within(content, [content[0] + 4.0, content[1] + (content[3] - size * 1.2) / 2.0, content[2] - 4.0, size * 1.2], What::Text(text));
             }
             "VIDEO" => put(content, What::Video(attributes(n).find(|(k, _)| *k == "data-gryt-film").map(|(_, v)| v.to_string()))),
@@ -715,13 +750,13 @@ fn document(snapshot: &Value, others: &Frames, which: usize, shift: (f32, f32), 
                 let line = size * 1.2;
                 let first = if name == "INPUT" { content[1] + (content[3] - line) / 2.0 } else { content[1] };
                 for (i, row) in words.lines().enumerate().filter(|(_, r)| !r.trim().is_empty()) {
-                    let text = Text { text: row.into(), family: look("font-family").into(), size, weight: look("font-weight").parse().unwrap_or(400), italic: look("font-style") == "italic", color, under: None, cut: false, loose: true };
+                    let text = Text { text: row.into(), family: family(look("font-family"), look("font-stretch"), look("font-variation-settings")), size, weight: look("font-weight").parse().unwrap_or(400), italic: look("font-style") == "italic", color, under: None, cut: false, loose: true };
                     within(content, [content[0], first + i as f32 * line, content[2], line], What::Text(text));
                 }
             }
             name if name.eq_ignore_ascii_case("svg") => {
                 if let Some(id) = ids.get(n).map(|i| *i as i64) {
-                    put(at, What::Picture { round: [0.0; 4], picture: format!("{ICON}{id}:{}", look("color")), fit: Fit::Stretch });
+                    put(content, What::Picture { round: [0.0; 4], picture: format!("{ICON}{id}:{}#{:x}", look("color"), shape(&d, n)), fit: Fit::Stretch });
                 }
             }
             "IFRAME" => {
@@ -814,7 +849,9 @@ mod tests {
         let at = [0.0, 0.0, 10.0, 100.0];
         assert_eq!(gradient("linear-gradient(to right, rgb(9, 0, 0) 10%, rgba(0, 0, 0, 0))", at), Some((90.0, vec![(0x090000ff, 0.1), (0x09000000, 1.0)])));
         let (angle, stops) = gradient("linear-gradient(rgb(9, 0, 0) 0px, rgb(9, 0, 0) calc(100% - 50px), rgba(0, 0, 0, 0) 100%)", at).unwrap();
-        assert_eq!(pieces(at, angle, &stops), [([0.0, 0.0, 10.0, 50.0], (0x090000ff, 0.0), (0x090000ff, 1.0)), ([0.0, 50.0, 10.0, 50.0], (0x090000ff, 0.0), (0x09000000, 1.0))]);
+        assert_eq!(pieces(at, angle, &stops), [([0.0, 0.0, 10.0, 50.0], (0x090000ff, 0.0), (0x090000ff, 0.5)), ([0.0, 50.0, 10.0, 50.0], (0x090000ff, 0.5), (0x09000000, 1.0))]);
+        assert_eq!(family("A, B", "100%", "\"wght\" 5, \"wdth\" 25"), "A, B, wdth 25");
+        assert_eq!((family("A", "75%", "normal"), family("A", "100%", "normal")), ("A, wdth 75".to_string(), "A".to_string()));
     }
 
     #[test]
