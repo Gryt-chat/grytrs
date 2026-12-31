@@ -360,6 +360,12 @@ fn document(snapshot: &Value, strings: &[Value], which: usize, shift: (f32, f32)
             (if r.ends_with('%') { at[2].min(at[3]) * px(r) / 100.0 } else { px(r) }).min(at[2].min(at[3]) / 2.0)
         });
         let fill = color(look("background-color"));
+        // The page's own background is behind everything, wherever its element ends.
+        let root = deep == 0 && ["HTML", "BODY"].contains(&d.name(n));
+        if let Some(fill) = fill.filter(|_| root) {
+            put(all, What::Box { round: [0.0; 4], fill });
+        }
+        let fill = fill.filter(|_| !root);
         for one in list(shadows).into_iter().filter(|s| *s != "none" && !s.contains("inset")).rev() {
             let (ink, rest) = one.split_once(')').map_or((None, one), |(c, rest)| (color(&format!("{c})")), rest));
             let v: Vec<f32> = rest.split_whitespace().map(px).collect();
@@ -421,7 +427,7 @@ fn document(snapshot: &Value, strings: &[Value], which: usize, shift: (f32, f32)
                     put(content, What::Picture { round, picture: u.into(), fit });
                 }
             }
-            "VIDEO" => put(content, What::Video),
+            "VIDEO" | "CANVAS" => put(content, What::Video),
             name @ ("INPUT" | "TEXTAREA") => {
                 let of = |key: &str| attributes(n).find(|(k, _)| *k == key).map(|(_, v)| v);
                 let kind = of("type").unwrap_or("text");
