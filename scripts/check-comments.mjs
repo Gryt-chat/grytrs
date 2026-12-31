@@ -58,6 +58,8 @@ let bad = 0;
 for (const f of files) {
   const src = readFileSync(f, "utf8");
   const found = comments(src);
+  // gryt-bot is the public bot SDK, so its items may carry one-line /// docs for editors and rustdoc.
+  const sdk = f.startsWith("crates/gryt-bot/src/");
   const line = (at) => src.slice(0, at).split("\n").length;
   let run = [];
   const flush = () => {
@@ -69,7 +71,7 @@ for (const f of files) {
   };
   for (const c of found) {
     if (c.block) { flush(); console.log(`${f}:${line(c.at)}: block comment`); bad++; continue; }
-    if (/^\/\/[\/!]/.test(c.text) && !c.text.startsWith("////")) { flush(); console.log(`${f}:${line(c.at)}: doc comment`); bad++; continue; }
+    if (/^\/\/[\/!]/.test(c.text) && !c.text.startsWith("////") && !(sdk && c.text.startsWith("///"))) { flush(); console.log(`${f}:${line(c.at)}: doc comment`); bad++; continue; }
     const whole = src.slice(src.lastIndexOf("\n", c.at - 1) + 1, c.at).trim() === "";
     const prevLine = run.length ? line(run[run.length - 1].at) : -1;
     if (whole && run.length && prevLine === line(c.at) - 1) run.push(c);

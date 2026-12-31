@@ -6,6 +6,8 @@ The one exception is a one-line note on a trap: something that looks wrong and i
 
 `node scripts/check-comments.mjs` fails on doc comments and multi-line comments. Run it before you commit.
 
+`crates/gryt-bot/src` is the public bot SDK, so its public items get a one-line `///` doc. Still one line, and still no narration.
+
 What goes in `gryt-core`, `gryt-session` and an app crate is in docs/CORE.md. `scripts/check-core-deps.sh` fails if core, session or ffi pull in a UI crate.
 
 ## This repo is public
