@@ -90,8 +90,9 @@ Chromium's own sandbox needs a few system calls Docker blocks, so the container 
 [`docker/browser/compose.yml`](../crates/gryt-server/docker/browser/compose.yml).
 Don't run it with `--no-sandbox` instead.
 
-- **Private** keeps its opener's tabs and sign-ins. Only they can use it until they let someone in,
-  one by one or everyone in the channel. It closes when they leave the channel.
+- **Private** keeps its opener's tabs and sign-ins. Nobody else sees it until they show it,
+  to one person at a time or to everyone in the call, to watch or to use. Others see that there is one,
+  and can ask. It closes when they leave the channel.
 - **Public** belongs to the channel, and everyone who joins can use it. Its tabs, bookmarks and history
   stay for next time, unencrypted in `DATA_DIR/browser/channels`. Sign-ins and site data are deleted
   when everyone has left.

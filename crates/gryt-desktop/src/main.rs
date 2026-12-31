@@ -13596,6 +13596,7 @@ impl Render for Client {
             .children(mobile_sheet::voice_sheet(&view, f32::from(window.viewport_size().height), cx))
             .children(voice_grip::marks(&view, cx))
             .children(call_capsule::card(&view, cx))
+            .children(shared_browser::request(&view, cx))
             .children(stack! {
                 "device_switch_dialog" => pop("device_switch_dialog", &view, |view| device_switch::dialog(&view, cx)),
                 "browser_dialog" => pop("browser_dialog", &view, |v| shared_browser::dialog(v, cx)),

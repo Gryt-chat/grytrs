@@ -60,10 +60,18 @@ pub struct Config {
     pub browser: Option<crate::browser_process::Settings>,
     // The identities the server made for its own browsers. They are never listed as members.
     pub browser_ids: Vec<String>,
+    // Made anew at every start. Whoever joins with it is one of them, before they've proven who they are.
+    pub browser_pass: Option<String>,
     pub browser_linger: std::time::Duration,
 }
 
 impl Config {
+    // Compared as hashes, so the time it takes tells nothing.
+    pub fn has_browser_pass(&self, given: Option<&str>) -> bool {
+        use sha2::{Digest, Sha256};
+        self.browser_pass.as_deref().zip(given).is_some_and(|(p, g)| Sha256::digest(p) == Sha256::digest(g))
+    }
+
     pub fn is_browser(&self, gryt_user_id: &str) -> bool {
         self.browser_ids.iter().any(|id| id == gryt_user_id)
     }
@@ -150,6 +158,7 @@ impl Config {
             message_cache_ttl_ms: get("MESSAGE_CACHE_TTL_MS").map_or(Some(30_000), crate::js::parse_int),
             browser: crate::browser_process::Settings::from(get),
             browser_ids: vec![],
+            browser_pass: None,
             browser_linger: std::time::Duration::from_secs(get("GRYT_BROWSER_LINGER_SECONDS").and_then(|v| v.parse().ok()).unwrap_or(15)),
         }
     }

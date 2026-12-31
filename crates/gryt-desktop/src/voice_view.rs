@@ -456,7 +456,7 @@ fn browser_person() -> Tile {
 fn browser_door(view: &Shared, w: f32, h: f32, cx: &mut Context<Client>) -> AnyElement {
     let can_join = view.in_voice.as_deref().is_some_and(|v| view.browser.is_open_in(v));
     let radius = px(voice_layout::tile_radius(h));
-    div().flex_none().w(px(w)).h(px(h)).rounded(radius).overflow_hidden().border_1().border_color(rgb(t::NEUTRAL_6)).child(crate::shared_browser::door(&view.browser, browser_owner(view), browser_people(view), !view.browser.may_join(&view.me), can_join, h < 150.0, cx)).into_any_element()
+    div().flex_none().w(px(w)).h(px(h)).rounded(radius).overflow_hidden().border_1().border_color(rgb(t::NEUTRAL_6)).child(crate::shared_browser::door(&view.browser, &view.me, browser_owner(view), browser_people(view), can_join, h < 150.0, cx)).into_any_element()
 }
 
 fn browser_owner(view: &Shared) -> Option<&str> {
@@ -467,7 +467,7 @@ fn browser_owner(view: &Shared) -> Option<&str> {
 fn browser_others(view: &Shared, here: &[Tile]) -> Vec<crate::shared_browser::Other> {
     let b = &view.browser;
     let others = here.iter().filter(|t| t.id != view.me && t.id != b.host).filter_map(|t| view.members.iter().find(|m| m.id == t.id));
-    others.map(|m| crate::shared_browser::Other { id: m.id.clone(), who: person(view, m), uses: b.may_use(&m.id), kept_out: !b.may_join(&m.id) }).collect()
+    others.map(|m| crate::shared_browser::Other { id: m.id.clone(), who: person(view, m), access: b.access(&m.id), kept_out: b.kept_out.contains(&m.id) }).collect()
 }
 
 fn people_of<'a>(view: &Shared, ids: impl Iterator<Item = &'a String>) -> Vec<crate::cursors::Person> {
@@ -958,7 +958,7 @@ fn focused_card(s: &ShareTile, w: f32, h: f32, cx: &mut Context<Client>) -> AnyE
 }
 
 #[allow(clippy::too_many_arguments)]
-fn person(view: &Shared, m: &gryt_session::state::MemberRow) -> crate::cursors::Person {
+pub fn person(view: &Shared, m: &gryt_session::state::MemberRow) -> crate::cursors::Person {
     let picture = m.avatar.as_ref().and_then(|f| view.file_url(f, true)).and_then(|url| crate::images::cache().get(&url));
     crate::cursors::Person { name: m.name.clone(), worn: m.worn.clone(), picture }
 }
@@ -1131,7 +1131,7 @@ fn focused(view: &Shared, here: &[Tile], shares: &[ShareTile], f: Focus, padding
             here: people_of(view, b.here.iter().filter(|p| !b.listening.contains(p))),
             listening: people_of(view, b.listening.iter()),
             people: here.iter().filter_map(|p| Some((crate::video_receive::sender_of(&p.id)?, person(view, view.members.iter().find(|m| m.id == p.id)?)))).collect(),
-            role: crate::shared_browser::Role { private: b.owner.is_some(), mine: b.owner.as_deref() == Some(view.me.as_str()), everyone: b.everyone, may_close: b.may_use(&view.me), others: browser_others(view, here) },
+            role: crate::shared_browser::Role { private: b.owner.is_some(), mine: b.owner.as_deref() == Some(view.me.as_str()), may_close: b.may_use(&view.me), others: browser_others(view, here) },
             fullscreen: on,
         };
         let (bar, panel) = crate::shared_browser::bar(host, track, b, look, cx);
