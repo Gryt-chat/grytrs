@@ -182,6 +182,7 @@ pub fn browser(view: &Shared) -> Option<AnyElement> {
     }
     let host = crate::video_receive::sender_of(&view.browser.host);
     let figures = host.and_then(crate::shared_browser::figures);
+    let spared = crate::video_receive::is_drawn(&view.browser.host, TRACK);
     #[cfg(any(windows, target_os = "macos"))]
     let here = host.and_then(|h| crate::video_receive::stats_of(crate::video_receive::underlay_of(h, TRACK)));
     #[cfg(any(windows, target_os = "macos"))]
@@ -207,7 +208,7 @@ pub fn browser(view: &Shared) -> Option<AnyElement> {
             ));
     }
     #[cfg(any(windows, target_os = "macos"))]
-    if let Some(s) = here {
+    if let Some(s) = here.filter(|_| !spared) {
         panel = panel.child(section(
             "Here:",
             vec![
@@ -219,6 +220,27 @@ pub fn browser(view: &Shared) -> Option<AnyElement> {
                 line(format!("Freezes: {}, hitches: {}", s.freezes, s.hitches)),
                 line(format!("Decode: {:.1} ms a picture", s.decode_ms)),
                 line(if crate::video_receive::THROUGH_WEB.load(Ordering::Relaxed) { "Path: WebSocket through the web server" } else { "Path: UDP to the SFU" }),
+            ],
+        ));
+    }
+    if spared {
+        panel = panel.child(section("Here:", vec![line("Video: off, nothing on the page needs it")]));
+    }
+    if let Some(f) = crate::drawn_page::figures() {
+        use gryt_core::page_list::What;
+        let p = &f.page;
+        let of = |is: fn(&What) -> bool| p.items.iter().filter(|i| is(&i.what)).count();
+        let (words, canvases) = (of(|w| matches!(w, What::Text(_))), of(|w| matches!(w, What::Canvas { .. })));
+        let (here, missing) = crate::paint_list::pictures();
+        panel = panel.child(section(
+            "Drawn by Gryt:",
+            vec![
+                line(format!("Page: {:.0}x{:.0}, window {:.0}x{:.0}", p.width, p.height, p.view[0], p.view[1])),
+                line(format!("New versions: {:.1} a second, {:.0} kbps", f.steps, f.kbps)),
+                line(format!("Last change: {}", f.since_ms.map_or("-".into(), |ms| format!("{ms} ms ago")))),
+                line(format!("Things: {}, {words} of them text", p.items.len())),
+                line(format!("Pictures: {here} here, {missing} missing")),
+                line(format!("Films: {}, canvases: {canvases}, fonts: {}", p.films.len(), p.fonts.len())),
             ],
         ));
     }

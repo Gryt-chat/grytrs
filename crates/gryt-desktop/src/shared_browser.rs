@@ -801,6 +801,34 @@ fn tab_key(k: &gpui::Keystroke, site: &Site) -> Option<Action> {
     }
 }
 
+// Since when the page has been fine without the video. Scrolling past one shouldn't turn it off and on.
+static FINE: Mutex<Option<Instant>> = Mutex::new(None);
+const FINE_FOR: Duration = Duration::from_secs(3);
+
+// The video is of one tab, and no use in another.
+fn video_for(page: Option<&gryt_core::page_list::Page>, streamed: bool) {
+    let mut fine = FINE.lock().unwrap();
+    if page.is_none_or(|p| streamed && p.needs_video(crate::drawn_page::scrolled())) {
+        *fine = None;
+        return crate::video_receive::set_drawn(&host_id(), false);
+    }
+    if fine.is_none() {
+        // A page that stands still isn't drawn again by itself.
+        std::thread::spawn(|| {
+            std::thread::sleep(FINE_FOR);
+            crate::wake();
+        });
+    }
+    if fine.get_or_insert_with(Instant::now).elapsed() >= FINE_FOR {
+        crate::video_receive::set_drawn(&host_id(), true);
+    }
+}
+
+// The page isn't on screen any more. Whatever shows the browser now shows the video.
+pub fn no_longer_drawn() {
+    video_for(None, true);
+}
+
 fn focus(cx: &mut gpui::App) -> gpui::FocusHandle {
     FOCUS.with(|f| f.borrow_mut().get_or_insert_with(|| cx.focus_handle()).clone())
 }
@@ -812,6 +840,7 @@ pub fn surface(page: Page, people: HashMap<u32, Person>, site: (String, String),
     let shared = page_of(host);
     take_seat(host, track, &shared);
     let page_drawn = crate::drawn_page::live(host, shared.at, &site);
+    video_for(page_drawn.as_deref(), shared.at == shared.streamed);
     *VIEW.lock().unwrap() = page_drawn.as_ref().map(|p| (p.view[0] as u32, p.view[1] as u32)).filter(|v| v.0 > 0 && v.1 > 0);
     let over = page_drawn.as_ref().map_or(shared.over.clone(), |p| p.over.clone());
     let over = (me() == over.0).then_some((over.1, over.2));

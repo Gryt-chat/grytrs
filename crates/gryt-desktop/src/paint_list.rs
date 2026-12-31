@@ -363,6 +363,14 @@ fn family(css: &str, window: &Window) -> SharedString {
     })
 }
 
+// How many pictures are here, and how many are on their way or can't be had.
+pub fn pictures() -> (usize, usize) {
+    PICTURES.with_borrow(|p| {
+        let here = p.values().filter(|p| p.is_some()).count();
+        (here, p.len() - here)
+    })
+}
+
 fn key_of(name: &str, color: Option<u32>, make: Option<Make>) -> String {
     let key = color.map_or_else(|| name.to_string(), |c| format!("{c:08x} {name}"));
     make.map_or(key.clone(), |m| format!("{m:?} {key}"))
