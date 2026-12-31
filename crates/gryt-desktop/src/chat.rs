@@ -2381,6 +2381,10 @@ fn link_card(
         return Some(card_skeleton(url, view));
     };
 
+    if let Some((src, sized)) = gif(&data, view).filter(|_| links::is_gif(url)) {
+        return Some(crate::embeds::gif(n, url, &src, sized, &data.image_palette, large(view), cx));
+    }
+
     let provider = links::provider_for(url);
     let detail = links::provider_detail(url);
     let failure = links::describe_failure(data.status);
@@ -3430,7 +3434,8 @@ fn row_inner(
         .map(|c| (c.id.clone(), c.name.clone()))
         .collect();
     let invite_only = !(compact && !system && view.tiny()) && gryt_core::links::card_only(m.body());
-    let draws_text = !m.text_fallback && m.poll.is_none() && !m.body().trim().is_empty() && !invite_only;
+    let gif_only = !(compact && !system && view.tiny()) && gif_only(&m, view);
+    let draws_text = !m.text_fallback && m.poll.is_none() && !m.body().trim().is_empty() && !invite_only && !gif_only;
     let name_colour = role_colour(view, m.sender_id.as_deref()).unwrap_or(if mine { t::ACCENT_11 } else { t::NEUTRAL_12 });
     let mini = compact && !system && view.tiny();
     let lead_time = m.created_at_ms().map(crate::compact_clock).unwrap_or_default();
@@ -3844,9 +3849,29 @@ fn row_inner(
         .into_any_element()
 }
 
+// Only once the gif has come, so a link that leads nowhere stays readable.
+fn gif_only(m: &Message, view: &Shared) -> bool {
+    use gryt_core::links;
+    let in_mls_dm = view.panel == crate::Panel::Messages && view.dm_open.is_some() && view.mls.is_some();
+    if in_mls_dm || m.waiting || !links::link_only(m.body()) || !view.may_here("use_link_previews") {
+        return false;
+    }
+    let urls = links::extract_urls(m.body());
+    urls.first().is_some_and(|url| {
+        links::is_gif(url) && !crate::embeds::is_dismissed(&m.message_id, url) && previews::cache().get(&view.http_base(), &view.token, url).and_then(|data| gif(&data, view)).is_some()
+    })
+}
+
+// Where a gif is fetched from, and its size.
+fn gif(data: &gryt_core::links::Preview, view: &Shared) -> Option<(String, (u32, u32))> {
+    let src = view.preview_image_url(data.image_id.as_deref()?)?;
+    let sized = data.image_width.zip(data.image_height).filter(|&(w, h)| w > 0 && h > 0)?;
+    (images::cache().state(&src) != Some("failed")).then_some((src, sized))
+}
+
 pub(crate) fn link_cards(ix: usize, m: &Message, mine: bool, draws_text: bool, tail_last: bool, view: &Shared, cx: &mut Context<Client>) -> Option<Vec<AnyElement>> {
     let in_mls_dm = view.panel == crate::Panel::Messages && view.dm_open.is_some() && view.mls.is_some();
-    let previews = !in_mls_dm && !m.waiting && draws_text && view.may_here("use_link_previews");
+    let previews = !in_mls_dm && !m.waiting && (draws_text || gif_only(m, view)) && view.may_here("use_link_previews");
     let found = if m.text_fallback || m.poll.is_some() { Vec::new() } else { gryt_core::links::extract_urls(m.body()) };
     let invites: Vec<_> = found.iter().filter_map(|u| Some((u, gryt_core::add_server::posted_invite(u)?))).take(2).collect();
     let themes: Vec<_> = found.iter().filter(|u| gryt_core::theme::library::is_theme_link(u)).take(2).collect();

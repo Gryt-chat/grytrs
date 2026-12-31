@@ -532,6 +532,23 @@ pub fn image(n: usize, url: &str, large: bool, cx: &mut Context<Client>) -> AnyE
         .into_any_element()
 }
 
+pub fn gif(n: usize, url: &str, src: &str, sized: (u32, u32), palette: &[gryt_core::links::PalettePoint], large: bool, cx: &mut Context<Client>) -> AnyElement {
+    let (w, h) = crate::skeletons::picture_size(Some(sized.0), Some(sized.1), max_width(large).min(360.0)).unwrap_or((160.0, 160.0));
+    let r = px(t::radius_md());
+    let open = url.to_string();
+    div()
+        .id(("embed-gif", n as u64))
+        .relative()
+        .w(px(w))
+        .h(px(h))
+        .rounded(r)
+        .overflow_hidden()
+        .cursor_pointer()
+        .children(images::revealing(Some(src), images::cache().get(src), palette, Some(sized), |i| i.size_full().rounded(r).object_fit(gpui::ObjectFit::Cover)))
+        .on_release(cx.listener(move |_, _, _, cx| cx.open_url(&open)))
+        .into_any_element()
+}
+
 pub fn consent(n: usize, url: &str, provider: &Provider, large: bool, cx: &mut Context<Client>) -> AnyElement {
     let load = url.to_string();
     let host = provider.host.clone();

@@ -50,7 +50,7 @@ impl Use {
             Use::Banner => Profile { prefix: "banners", cover: false, width: 960, height: 1260, animated_max: 960, thumb: Some((480, None)) },
             Use::Avatar => Profile { prefix: "avatars", cover: true, width: 256, height: 256, animated_max: 256, thumb: Some((128, Some(128))) },
             Use::Emoji => Profile { prefix: "emojis", cover: false, width: 512, height: 128, animated_max: 512, thumb: None },
-            Use::Preview => Profile { prefix: "link-previews", cover: false, width: 1280, height: 720, animated_max: 0, thumb: None },
+            Use::Preview => Profile { prefix: "link-previews", cover: false, width: 1280, height: 720, animated_max: 720, thumb: None },
             Use::Background => Profile { prefix: "backgrounds", cover: false, width: 2560, height: 1440, animated_max: 0, thumb: None },
         }
     }
@@ -183,8 +183,8 @@ mod tests {
         let mut gif = Vec::new();
         let frames = (0..3).map(|_| image::Frame::new(image::RgbaImage::from_pixel(8, 8, image::Rgba([200, 30, 30, 255]))));
         image::codecs::gif::GifEncoder::new(&mut gif).encode_frames(frames).unwrap();
-        let still = reencode(&gif, Use::Preview).unwrap();
-        assert_eq!((still.mime, still.animated), ("image/avif", false));
+        let moving = reencode(&gif, Use::Preview).unwrap();
+        assert_eq!((moving.mime, moving.animated, moving.palette.is_some()), ("image/webp", true, true));
     }
 
     #[test]
