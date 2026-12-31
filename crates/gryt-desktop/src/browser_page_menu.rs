@@ -3,6 +3,7 @@ use gryt_core::trf;
 use std::sync::Mutex;
 
 use gpui::{AnyElement, ClipboardItem, Context, CursorStyle, Pixels, Point, div, prelude::*, px};
+use gryt_core::page_list::Point as On;
 use gryt_core::shared_input::{Action, POINTERS, address};
 use serde_json::Value;
 
@@ -152,6 +153,17 @@ pub fn link(url: String) -> AnyElement {
         .text_color(t::rgb(t::TEXT))
         .child(url)
         .into_any_element()
+}
+
+// What the app sees for itself goes first. The server knows the rarer ones, and about a hand or a line it's behind.
+pub fn pointer_at(on: Option<On>, told: u8) -> CursorStyle {
+    let told = pointer(told);
+    match on {
+        Some(On::Press) if matches!(told, CursorStyle::Arrow | CursorStyle::IBeam) => CursorStyle::PointingHand,
+        Some(On::Write) if matches!(told, CursorStyle::Arrow | CursorStyle::PointingHand) => CursorStyle::IBeam,
+        Some(On::Nothing) if matches!(told, CursorStyle::PointingHand | CursorStyle::IBeam) => CursorStyle::Arrow,
+        _ => told,
+    }
 }
 
 pub fn pointer(kind: u8) -> CursorStyle {

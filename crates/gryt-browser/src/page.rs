@@ -338,14 +338,18 @@ pub struct Tab {
     pub used: std::time::Instant,
     // It has no page yet, and one is on its way.
     pub waking: bool,
+    // The page itself is on its way, and not only something in it.
+    pub loading: bool,
     pub zoom: u16,
+    // How tall the page is laid out so it fills their windows, for a page of 1920 wide. 0 for the usual.
+    pub tall: u32,
     // The address that's in the history already.
     pub noted: String,
 }
 
 impl Tab {
     pub fn new(id: u32) -> Tab {
-        Tab { id, target: String::new(), session: String::new(), url: String::new(), title: String::new(), icon: vec![], playing: false, muted: false, by: 0, group: 0, open: BTreeSet::new(), used: std::time::Instant::now(), waking: false, zoom: 100, noted: String::new() }
+        Tab { id, target: String::new(), session: String::new(), url: String::new(), title: String::new(), icon: vec![], playing: false, muted: false, by: 0, group: 0, open: BTreeSet::new(), used: std::time::Instant::now(), waking: false, loading: false, zoom: 100, tall: 0, noted: String::new() }
     }
 }
 

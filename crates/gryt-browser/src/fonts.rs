@@ -8,6 +8,8 @@ use skrifa::raw::{FileRef, TableProvider};
 use skrifa::{FontRef, GlyphId, MetadataProvider, Tag};
 
 const MOST: usize = 8 << 20;
+// After the font names, the width the page asks for.
+pub const WIDTH: &str = "wdth";
 const MAX_FACES: usize = 40;
 
 // One of the site's own fonts that Chromium has loaded, as it tells about it.
@@ -18,6 +20,8 @@ pub struct Loaded {
     italic: bool,
     // How far the file itself can go, when it holds more than one weight.
     axis: Option<(u16, u16)>,
+    // The same for how wide its letters are.
+    widths: Option<(u16, u16)>,
     // Has the ordinary letters, and not only those of some other script.
     plain: bool,
     src: String,
@@ -33,13 +37,14 @@ impl Loaded {
         };
         let mut weights = v["fontWeight"].as_str().unwrap_or("400").split_whitespace().map(named);
         let from = weights.next().unwrap_or(400);
-        let axis = v["fontVariationAxes"].as_array().into_iter().flatten().find(|a| a["tag"] == "wght");
+        let axis = |tag: &str| v["fontVariationAxes"].as_array().into_iter().flatten().find(|a| a["tag"] == tag);
         let end = |a: &Value, k: &str| a[k].as_f64().unwrap_or(400.0) as u16;
         Some(Loaded {
             family: v["fontFamily"].as_str()?.trim_matches(['"', '\'']).into(),
             weight: (from, weights.next().unwrap_or(from).max(from)),
             italic: v["fontStyle"].as_str().is_some_and(|s| s != "normal"),
-            axis: axis.map(|a| (end(a, "minValue"), end(a, "maxValue"))),
+            axis: axis("wght").map(|a| (end(a, "minValue"), end(a, "maxValue"))),
+            widths: axis(WIDTH).map(|a| (end(a, "minValue"), end(a, "maxValue"))),
             plain: covers(v["unicodeRange"].as_str().unwrap_or_default(), 'e' as u32),
             src: src.into(),
         })
@@ -48,6 +53,11 @@ impl Loaded {
     // The weight this file is asked for. 0 when it only has the one.
     fn at(&self, weight: u16) -> u16 {
         self.axis.map_or(0, |(from, to)| weight.clamp(self.weight.0, self.weight.1).clamp(from, to))
+    }
+
+    fn wide(&self, family: &str) -> String {
+        let asked = family.rsplit_once(", ").and_then(|(_, last)| last.strip_prefix(WIDTH)?.trim().parse::<f32>().ok());
+        asked.zip(self.widths).map_or(String::new(), |(w, (from, to))| format!("w{}", (w as u16).clamp(from, to)))
     }
 }
 
@@ -95,15 +105,19 @@ pub fn wanted(items: &[Item], all: &[Loaded]) -> Vec<Face> {
     let mut out: BTreeMap<(String, u16, bool), Vec<String>> = BTreeMap::new();
     for item in items {
         let What::Text(t) = &item.what else { continue };
-        out.entry((t.family.clone(), t.weight, t.italic)).or_insert_with(|| pick(&t.family, t.weight, t.italic, all).into_iter().map(|l| format!("font:{}:{}", l.at(t.weight), l.src)).collect());
+        out.entry((t.family.clone(), t.weight, t.italic)).or_insert_with(|| pick(&t.family, t.weight, t.italic, all).into_iter().map(|l| format!("font:{}{}:{}", l.at(t.weight), l.wide(&t.family), l.src)).collect());
     }
     out.into_iter().filter(|(_, files)| !files.is_empty()).take(MAX_FACES).map(|((family, weight, italic), files)| Face { family, weight, italic, files }).collect()
 }
 
-// The weight and the address in a name made above.
-pub fn parts(name: &str) -> Option<(u16, &str)> {
-    let (weight, src) = name.strip_prefix("font:")?.split_once(':')?;
-    Some((weight.parse().ok()?, src))
+// How thick and how wide the letters are to be. 0 is as they come.
+pub type Cut = (u16, u16);
+
+// The cut and the address in a name made above.
+pub fn parts(name: &str) -> Option<(Cut, &str)> {
+    let (cut, src) = name.strip_prefix("font:")?.split_once(':')?;
+    let (weight, width) = cut.split_once('w').unwrap_or((cut, "0"));
+    Some(((weight.parse().ok()?, width.parse().ok()?), src))
 }
 
 #[derive(Default)]
@@ -197,8 +211,8 @@ fn put(b: &mut [u8], at: usize, v: u16) {
 }
 
 // Draws every letter at this weight and writes them down as an ordinary font's.
-fn bake(font: &FontRef, weight: u16, t: &mut Tables) -> Option<()> {
-    let at = font.axes().location([("wght", f32::from(weight))]);
+fn bake(font: &FontRef, (weight, width): Cut, t: &mut Tables) -> Option<()> {
+    let at = font.axes().location([("wght", weight), (WIDTH, width)].into_iter().filter(|(_, v)| *v > 0).map(|(k, v)| (k, f32::from(v))));
     let (letters, widths) = (font.outline_glyphs(), font.glyph_metrics(Size::unscaled(), &at));
     let many = font.maxp().ok()?.num_glyphs();
     let (mut glyf, mut loca, mut hmtx) = (vec![], vec![], vec![]);
@@ -284,8 +298,8 @@ fn written(mut t: Tables) -> Vec<u8> {
     out
 }
 
-// An ordinary font under a name of its own, from what the site sent. A weight of 0 takes it as it is.
-pub fn plain(file: &[u8], weight: u16, name: &str) -> Option<Vec<u8>> {
+// An ordinary font under a name of its own, from what the site sent. A cut of 0 takes it as it is.
+pub fn plain(file: &[u8], cut: Cut, name: &str) -> Option<Vec<u8>> {
     let open = match file.get(..4)? {
         b"wOF2" => wuff::decompress_woff2(file).ok()?,
         b"wOFF" => wuff::decompress_woff1(file).ok()?,
@@ -296,8 +310,8 @@ pub fn plain(file: &[u8], weight: u16, name: &str) -> Option<Vec<u8>> {
     }
     let FileRef::Font(font) = FileRef::new(&open).ok()? else { return None };
     let mut t: Tables = KEPT.iter().filter_map(|k| Some((**k, font.table_data(Tag::new(k))?.as_bytes().to_vec()))).collect();
-    if weight > 0 && t.contains_key(b"glyf") {
-        bake(&font, weight, &mut t)?;
+    if cut != (0, 0) && t.contains_key(b"glyf") {
+        bake(&font, cut, &mut t)?;
     }
     if !(t.contains_key(b"glyf") || t.contains_key(b"CFF ")) || !t.contains_key(b"cmap") {
         return None;
@@ -339,12 +353,16 @@ mod tests {
         assert_eq!(files("\"Inter\", sans-serif", 650, false), ["font:650:latin", "font:650:cyrillic"]);
         assert_eq!((files("inter", 400, true), files("Reith", 600, false), files("Reith", 500, false), files("Reith", 300, false)), (vec!["font:400:slanted".to_string()], vec!["font:0:r7".to_string()], vec!["font:0:r4".to_string()], vec!["font:0:r4".to_string()]));
         assert!(files("Arial, sans-serif", 400, false).is_empty() && files("system-ui, Inter", 400, false).is_empty());
-        assert_eq!((parts("font:650:https://a.example/x.woff2"), parts("film:1")), (Some((650, "https://a.example/x.woff2")), None));
+        assert_eq!((parts("font:650:https://a.example/x.woff2"), parts("film:1")), (Some(((650, 0), "https://a.example/x.woff2")), None));
+        let mut narrow = loaded("Marquee", "100 900", "normal", "U+0-FF", "m", Some((100, 900)));
+        narrow.widths = Some((25, 151));
+        let made = wanted(&[text("Marquee, sans-serif, wdth 10", 600, false)], &[narrow]).pop().unwrap().files;
+        assert_eq!((made[0].as_str(), parts(&made[0])), ("font:600w25:m", Some(((600, 25), "m"))));
     }
 
     #[test]
     fn a_font_keeps_its_letters_and_gets_a_name_of_its_own() {
-        let made = plain(STILL, 0, "Gryt page abc").unwrap();
+        let made = plain(STILL, (0, 0), "Gryt page abc").unwrap();
         let (old, new) = (FontRef::new(STILL).unwrap(), FontRef::new(&made).unwrap());
         let widths = |f: &FontRef| ['A', 'e', '9'].map(|c| f.glyph_metrics(Size::unscaled(), skrifa::instance::LocationRef::default()).advance_width(f.charmap().map(c).unwrap()));
         assert_eq!(widths(&old), widths(&new));
@@ -355,7 +373,7 @@ mod tests {
     #[test]
     fn letters_written_down_again_look_the_same() {
         // As if it held several weights, which makes every letter go through `bake`.
-        let made = plain(STILL, 400, "x").unwrap();
+        let made = plain(STILL, (400, 0), "x").unwrap();
         let (old, new) = (FontRef::new(STILL).unwrap(), FontRef::new(&made).unwrap());
         let area = |f: &FontRef, c: char| {
             let mut o = Outline::default();
@@ -370,7 +388,7 @@ mod tests {
 
     #[test]
     fn nonsense_is_no_font() {
-        assert!([&b""[..], b"wOF2", b"wOF2aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", b"\0\x01\0\0", &STILL[..400]].iter().all(|b| plain(b, 400, "x").is_none()));
+        assert!([&b""[..], b"wOF2", b"wOF2aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", b"\0\x01\0\0", &STILL[..400]].iter().all(|b| plain(b, (400, 0), "x").is_none()));
         assert!(Loaded::read(&json!({ "src": "" })).is_none() && covers("", 65) && covers("U+4?", 65) && !covers("U+5?", 65));
     }
 }

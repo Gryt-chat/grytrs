@@ -25,6 +25,9 @@ pub trait Ground: 'static {
         Point::Nothing
     }
 
+    // Where they are now, and whether they're holding the button down.
+    fn rests(&self, _who: u32, _at: (f32, f32), _down: bool) {}
+
     // How to get to somebody out of view. Without a way they aren't shown at the edge.
     fn way_to(&self, _who: u32) -> Option<Box<dyn Fn()>> {
         None
@@ -402,6 +405,7 @@ fn step(ground: &impl Ground, people: &HashMap<u32, Person>, area: Bounds<Pixels
             let mut pose = c.motion.pose();
             let tag = ground.on_screen(who, (pose.at.0 + pose.drift.0, pose.at.1 + pose.drift.1), size);
             let (x, y) = ground.on_screen(who, pose.at, size);
+            ground.rests(who, pose.at, c.doing.held || c.pressed.is_some_and(|p| now.duration_since(p) < PRESSED_FOR));
             let (touched, changing) = c.touch(ground.under(who, pose.at, area.origin + point(px(x), px(y))), now, dt);
             moving |= going || changing || left < FADE;
             (pose.at, pose.drift) = ((x, y), (tag.0 - x, tag.1 - y));

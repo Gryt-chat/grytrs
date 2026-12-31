@@ -30,6 +30,12 @@ pub struct Page {
     pub fonts: Vec<Face>,
     // What can be pressed and written in, from the back to the front. None when it's as before.
     pub touch: Option<Vec<Touch>>,
+    // How they look when they're pointed at. None when it's as before.
+    #[serde(default)]
+    pub reacts: Option<Vec<React>>,
+    // The one that's written in now, when what's typed can be shown before the server has it.
+    #[serde(default)]
+    pub field: Option<Field>,
     pub items: Vec<Item>,
 }
 
@@ -47,6 +53,37 @@ pub struct Touch {
     // Its place is in the window and not on the page.
     pub fixed: bool,
     pub kind: Point,
+    // Which thing on the page it is. 0 when that isn't told.
+    #[serde(default)]
+    pub of: i64,
+}
+
+// A field for one line of words, with the text cursor in it.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Field {
+    // What the words are cut off by, and where their line is.
+    pub room: Rect,
+    pub at: Rect,
+    pub fixed: bool,
+    pub words: Text,
+    // Which letters are chosen, counted in letters. The same twice is only where the cursor stands.
+    pub chosen: [u32; 2],
+    pub ink: u32,
+    pub secret: bool,
+}
+
+// One thing that can be pressed, and what in it changes. The apps show it at once, and the server comes after.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct React {
+    pub of: i64,
+    pub parts: Vec<Change>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Change {
+    pub rest: Item,
+    pub over: Item,
+    pub down: Item,
 }
 
 // The site's own font for words in this family, weight and slant: files to fetch, the one with ordinary letters first.
@@ -137,24 +174,45 @@ impl Page {
         })
     }
 
+    // Nothing to see but the page's own colour.
+    pub fn empty(&self) -> bool {
+        self.items.iter().all(|i| matches!(i.what, What::Box { .. }))
+    }
+
     // What somebody points at, from where they are in their window: 0 to 1 each way.
     pub fn pointed(&self, who: u32, at: (f32, f32)) -> Point {
+        self.under(self.place_of(who), at).first().map_or(Point::Nothing, |t| t.kind)
+    }
+
+    // The topmost thing here for someone who has scrolled to this place, and those it's inside.
+    pub fn under(&self, on: [f32; 2], at: (f32, f32)) -> Vec<&Touch> {
         let (x, y) = (at.0 * self.view[0], at.1 * self.view[1]);
-        let on = self.place_of(who);
         let hit = |t: &&Touch| {
             let (x, y) = if t.fixed { (x, y) } else { (x + on[0], y + on[1]) };
             x >= t.at[0] && x < t.at[0] + t.at[2] && y >= t.at[1] && y < t.at[1] + t.at[3]
         };
-        self.touch.iter().flatten().rev().find(hit).map_or(Point::Nothing, |t| t.kind)
+        self.touch.iter().flatten().rev().filter(hit).take_while(|t| t.kind != Point::Nothing).collect()
+    }
+
+    // The things in the list that react, by their number: which thing they're in, and how they can look.
+    pub fn changing(&self) -> HashMap<usize, (i64, &Change)> {
+        let place = |i: &Item| i.at.map(f32::to_bits);
+        let mut by: HashMap<[u32; 4], Vec<(i64, &Change)>> = HashMap::new();
+        for (of, c) in self.reacts.iter().flatten().flat_map(|r| r.parts.iter().map(|c| (r.of, c))) {
+            by.entry(place(&c.rest)).or_default().push((of, c));
+        }
+        let find = |i: &Item| by.get(&place(i))?.iter().find(|(_, c)| *i == c.rest).copied();
+        self.items.iter().enumerate().filter_map(|(n, i)| Some((n, find(i)?))).collect()
     }
 
     pub fn head(&self) -> Page {
-        Page { items: vec![], places: self.places.clone(), scrollers: self.scrollers.clone(), sticky: self.sticky.clone(), films: self.films.clone(), fonts: self.fonts.clone(), touch: self.touch.clone(), url: self.url.clone(), over: self.over.clone(), ..*self }
+        Page { items: vec![], places: self.places.clone(), scrollers: self.scrollers.clone(), sticky: self.sticky.clone(), films: self.films.clone(), fonts: self.fonts.clone(), touch: self.touch.clone(), reacts: self.reacts.clone(), field: self.field.clone(), url: self.url.clone(), over: self.over.clone(), ..*self }
     }
 
     pub fn next(&self, u: Update) -> Option<Page> {
         let touch = u.head.touch.clone().or_else(|| self.touch.clone());
-        Some(Page { items: follow(&self.items, &u.steps)?, touch, ..u.head })
+        let reacts = u.head.reacts.clone().or_else(|| self.reacts.clone());
+        Some(Page { items: follow(&self.items, &u.steps)?, touch, reacts, ..u.head })
     }
 
     pub fn place_of(&self, who: u32) -> [f32; 2] {
@@ -321,11 +379,19 @@ mod tests {
 
     #[test]
     fn somebody_points_at_the_topmost_thing_where_they_are() {
-        let t = |at: Rect, fixed: bool, kind: Point| Touch { at, fixed, kind };
+        let t = |at: Rect, fixed: bool, kind: Point| Touch { at, fixed, kind, of: 0 };
         let p = Page { view: [100.0, 100.0], places: vec![(1, [0.0, 0.0]), (2, [0.0, 500.0])], touch: Some(vec![t([0.0, 0.0, 50.0, 50.0], false, Point::Press), t([0.0, 500.0, 50.0, 50.0], false, Point::Write), t([40.0, 40.0, 20.0, 20.0], true, Point::Nothing)]), ..Default::default() };
         assert_eq!([p.pointed(1, (0.1, 0.1)), p.pointed(2, (0.1, 0.1)), p.pointed(1, (0.45, 0.45)), p.pointed(1, (0.9, 0.1))], [Point::Press, Point::Write, Point::Nothing, Point::Nothing]);
         let next = p.next(Update { head: Page { touch: None, ..p.head() }, steps: vec![] }).unwrap();
         assert_eq!(next.touch, p.touch, "left out when it's as before");
+    }
+
+    #[test]
+    fn a_button_is_found_by_how_it_rests() {
+        let change = Change { rest: item(1), over: Item { at: item(1).at, ..item(2) }, down: Item { at: item(1).at, ..item(3) } };
+        let on = |shown: &Item| Page { items: vec![item(9), shown.clone()], reacts: Some(vec![React { of: 5, parts: vec![change.clone()] }]), ..Default::default() }.changing().keys().copied().collect::<Vec<_>>();
+        assert_eq!(on(&change.rest), [1]);
+        assert!(on(&change.over).is_empty(), "it looks like that without anybody on it");
     }
 
     #[test]

@@ -97,6 +97,8 @@ pub enum Action {
     Quality(Quality),
     // Where on the page this person has scrolled to, in its own pixels.
     Place { x: u32, y: u32 },
+    // How tall a page 1920 wide has to be to fill this person's window.
+    Tall(u16),
     // The tab this person looks at, on their own. None is whichever the picture shows.
     Look(u32),
     Wish(crate::tab_book::Wish),
@@ -171,6 +173,7 @@ impl Action {
             Action::ClearData => vec![16],
             Action::Quality(q) => vec![18, *q as u8],
             Action::Look(id) => [&[24], &id.to_be_bytes()[..]].concat(),
+            Action::Tall(h) => [&[26], &h.to_be_bytes()[..]].concat(),
             Action::Wish(w) => [&[25], &serde_json::to_vec(w).unwrap_or_default()[..]].concat(),
             Action::Place { x, y } => [&[23], &x.to_be_bytes()[..], &y.to_be_bytes()].concat(),
             Action::Choose { id, multiple } => [&[11, *multiple as u8], &id.to_be_bytes()[..]].concat(),
@@ -207,6 +210,7 @@ impl Action {
             [16] => Action::ClearData,
             [18, q] => Action::Quality(Quality::from_byte(q)?),
             [24, a, b, c, d] => Action::Look(u32::from_be_bytes([a, b, c, d])),
+            [26, a, b] => Action::Tall(u16::from_be_bytes([a, b])),
             [25, ref wish @ ..] => Action::Wish(serde_json::from_slice(wish).ok()?),
             [23, a, b, c, d, e, f, g, h] => Action::Place { x: u32::from_be_bytes([a, b, c, d]), y: u32::from_be_bytes([e, f, g, h]) },
             [10, cut] => Action::Copy { cut: cut != 0 },
@@ -436,7 +440,7 @@ impl Turn {
                 had
             }
             Action::Goto(_) | Action::Open(_) | Action::Back | Action::Forward | Action::Reload | Action::Copy { .. } | Action::NewTab | Action::CloseTab(_) | Action::ShowTab(_) | Action::MoveTab { .. } | Action::MuteTab { .. } | Action::Tab { .. } | Action::ClearData => !typing_by_other,
-            Action::Part { .. } | Action::Quality(_) | Action::Place { .. } | Action::Look(_) | Action::Wish(_) => true,
+            Action::Part { .. } | Action::Quality(_) | Action::Place { .. } | Action::Tall(_) | Action::Look(_) | Action::Wish(_) => true,
             Action::Choose { .. } => false,
         }
     }

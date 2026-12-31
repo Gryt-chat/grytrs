@@ -36,7 +36,7 @@ const MAX_KIDS: usize = 12;
 const WHOLE_EVERY: u32 = 200;
 
 // An icon as the page shows it now: its colours can come from styles far away from it.
-const ICON: &str = r#"function(){const k=this.cloneNode(true),of=e=>[e,...e.querySelectorAll('*')],to=of(k);of(this).forEach((e,i)=>{const s=getComputedStyle(e);for(const p of ['fill','stroke','stroke-width','opacity','color','fill-rule','clip-rule','display','stroke-linecap','stroke-linejoin'])to[i].style.setProperty(p,s.getPropertyValue(p))});
+const ICON: &str = r#"function(want){const own=getComputedStyle(this).color,k=this.cloneNode(true),of=e=>[e,...e.querySelectorAll('*')],to=of(k);of(this).forEach((e,i)=>{const s=getComputedStyle(e);for(const p of ['fill','stroke','stroke-width','opacity','color','fill-rule','clip-rule','display','stroke-linecap','stroke-linejoin']){const v=s.getPropertyValue(p);to[i].style.setProperty(p,want&&v===own?want:v)}});
 k.querySelectorAll('use').forEach(u=>{const h=u.getAttribute('href')||u.getAttribute('xlink:href'),t=h&&h[0]==='#'&&this.ownerDocument.querySelector(h);if(t)u.replaceWith(...t.cloneNode(true).childNodes)});
 const r=this.getBoundingClientRect();k.setAttribute('xmlns','http://www.w3.org/2000/svg');k.setAttribute('width',r.width);k.setAttribute('height',r.height);k.style.cssText+=';margin:0;position:static;transform:none';return new XMLSerializer().serializeToString(k)}"#;
 
@@ -77,7 +77,7 @@ enum Read {
 }
 
 // What's selected, and where the text cursor stands. Chromium's picture of the page doesn't tell.
-const MARKED: &str = r#"(()=>{const X=scrollX,Y=scrollY,out={rows:[],caret:null};
+const MARKED: &str = r#"(()=>{const X=scrollX,Y=scrollY,out={rows:[],caret:null,field:null};
 const cut=(r,c)=>{if(!c)return null;const l=Math.max(r[0],c[0]),t=Math.max(r[1],c[1]),R=Math.min(r[2],c[2]),B=Math.min(r[3],c[3]);return R>l&&B>t?[l,t,R,B]:null};
 const mark=(l,t,R,B,c)=>{const q=out.rows.length<400&&cut([l,t,R,B],c);if(!q)return;const x=q[0]+X,y=q[1]+Y,w=q[2]-q[0],h=q[3]-q[1],o=out.rows.find(o=>Math.abs(o[1]-y)<o[3]/2&&x<=o[0]+o[2]+1&&x+w>=o[0]-1);
 if(o){const l=Math.min(o[0],x),t=Math.min(o[1],y);o[2]=Math.max(o[0]+o[2],x+w)-l;o[3]=Math.max(o[1]+o[3],y+h)-t;o[0]=l;o[1]=t}else out.rows.push([x,y,w,h])};
@@ -93,6 +93,7 @@ if(e&&(e.tagName==='INPUT'||e.tagName==='TEXTAREA')){let from=null,to=null;try{f
 if(from!==null){const c=w.getComputedStyle(e),b=e.getBoundingClientRect(),n=parseFloat,g=d.createElement('canvas').getContext('2d');g.font=`${c.fontStyle} ${c.fontWeight} ${c.fontSize} ${c.fontFamily}`;
 const v=e.type==='password'?'•'.repeat(e.value.length):e.value,before=v.slice(0,from),line=before.lastIndexOf('\n')+1,row=before.split('\n').length-1,wide=t=>g.measureText(t).width,h=n(c.fontSize)*1.2,inside=room(e,clip(e.parentElement));
 const x=ox+b.x+n(c.borderLeftWidth)+n(c.paddingLeft)-e.scrollLeft+wide(v.slice(line,from)),y=oy+(e.tagName==='INPUT'?b.y+(b.height-h)/2:b.y+n(c.borderTopWidth)+n(c.paddingTop)-e.scrollTop+row*h);
+if(!deep&&!v.includes('\n')){const long=t=>[...t].length;out.field={at:[b.x+X,b.y+Y,b.width,b.height],text:v,from:long(before),to:long(v.slice(0,to)),ink:c.caretColor,secret:e.type==='password',scrolled:e.scrollLeft>0||h>0&&e.tagName==='TEXTAREA'&&e.scrollHeight>e.clientHeight+2}}
 if(to>from)mark(x,y,x+wide(v.slice(from,to)),y+h,inside);else stand(x,y,h,inside,c.caretColor)}}
 else if(s&&s.rangeCount&&s.isCollapsed&&e&&e.isContentEditable){const r=s.getRangeAt(0).getClientRects()[0];if(r)stand(r.x+ox,r.y+oy,r.height,clip(e),w.getComputedStyle(e).caretColor)}
 else if(e&&e.tagName==='IFRAME'&&deep<4){let i=null;try{i=e.contentWindow;i.document.body||(i=null)}catch{i=null}const c=i&&room(e,clip(e.parentElement)),v=c&&w.getComputedStyle(e),b=c&&e.getBoundingClientRect();if(c)look(i,ox+b.x+e.clientLeft+parseFloat(v.paddingLeft),oy+b.y+e.clientTop+parseFloat(v.paddingTop),c,deep+1)}};
@@ -187,6 +188,21 @@ impl Devtools {
         Ok(shot)
     }
 
+    // The same for many things at once, without waiting for each answer. One that's refused is left out.
+    pub async fn all(&mut self, method: &str, params: Vec<Value>) -> Result<(), String> {
+        let last = params.len().saturating_sub(1);
+        for (i, params) in params.into_iter().enumerate() {
+            if i == last {
+                let _ = self.ask(method, params).await;
+                break;
+            }
+            self.id += 1;
+            let v = json!({ "id": self.id, "method": method, "params": params, "sessionId": self.session });
+            self.ws.feed(Message::Text(v.to_string().into())).await.map_err(|e| e.to_string())?;
+        }
+        Ok(())
+    }
+
     async fn ask_in(&mut self, session: &str, method: &str, params: Value) -> Result<Value, String> {
         self.id += 1;
         let mut v = json!({ "id": self.id, "method": method, "params": params });
@@ -278,10 +294,12 @@ impl Devtools {
             return None;
         }
         let (session, frame) = kid.unwrap_or_else(|| (self.session.clone(), frame.into()));
-        if let Some(node) = name.strip_prefix(translate::ICON).and_then(|n| n.split(':').next()) {
+        if let Some((node, look)) = name.strip_prefix(translate::ICON).and_then(|n| n.split_once(':')) {
+            // It can be asked for in the colour it only has when it's hovered.
+            let color = look.split('#').next();
             let object = self.ask_in(&session, "DOM.resolveNode", json!({ "backendNodeId": node.parse::<i64>().ok()? })).await.ok()?;
             let id = object["object"]["objectId"].as_str()?;
-            let drawn = self.ask_in(&session, "Runtime.callFunctionOn", json!({ "objectId": id, "functionDeclaration": ICON, "returnByValue": true })).await.ok()?;
+            let drawn = self.ask_in(&session, "Runtime.callFunctionOn", json!({ "objectId": id, "functionDeclaration": ICON, "arguments": [{ "value": color }], "returnByValue": true })).await.ok()?;
             let _ = self.ask_in(&session, "Runtime.releaseObject", json!({ "objectId": id })).await;
             return drawn["result"]["value"].as_str().map(|s| s.as_bytes().to_vec());
         }
@@ -415,12 +433,22 @@ impl Reader {
         let mut lent: HashSet<String> = HashSet::new();
         let mut canvases: HashMap<String, Canvas> = HashMap::new();
         let (mut hover, mut shot) = (crate::hover::Hover::default(), None::<Value>);
+        let mut looks = crate::looks::Looks::default();
         loop {
             let started = Instant::now();
             hover.hold(&mut d, &self.here.people, shot.as_ref()).await?;
             let asked = Instant::now();
             let (now, frames) = d.shots().await?;
-            let mut page = translate::page(&now, &frames);
+            let busy = self.here.people.lock().unwrap().busy(&now, asked);
+            let (mut page, mut whose) = translate::page_of(&now, &frames, looks.ghosts());
+            page.places = self.here.people.lock().unwrap().places.iter().map(|(who, at)| (*who, *at)).collect();
+            looks.settle(&mut page, &whose, &busy, asked);
+            if looks.learn(&mut d, &mut hover, &now, &page, &busy, asked).await? {
+                // Written again, as there's more in it now.
+                (page, whose) = translate::page_of(&now, &frames, looks.ghosts());
+                looks.settle(&mut page, &whose, &busy, asked);
+            }
+            page.reacts = Some(looks.reacts());
             shot = Some(now);
             self.here.people.lock().unwrap().meet(&mut page, asked);
             let (places, view) = (page.places.clone(), page.view);
@@ -494,7 +522,8 @@ impl Reader {
                     missing.push((known, name));
                 }
             }
-            for item in &mut page.items {
+            let looks = page.reacts.iter_mut().flatten().flat_map(|r| &mut r.parts).flat_map(|c| [&mut c.rest, &mut c.over, &mut c.down]);
+            for item in page.items.iter_mut().chain(looks) {
                 if let What::Picture { picture, .. } | What::Stencil { picture, .. } = &mut item.what {
                     let known = name_of(target, picture);
                     let name = std::mem::replace(picture, known.clone());
@@ -509,6 +538,9 @@ impl Reader {
                 let mut head = page.head();
                 if !whole && last.as_ref().is_some_and(|l| l.touch == page.touch) {
                     head.touch = None;
+                }
+                if !whole && last.as_ref().is_some_and(|l| l.reacts == page.reacts) {
+                    head.reacts = None;
                 }
                 let update = Update { head, steps: if whole { vec![Step::New(page.items.clone())] } else { changes(old, &page.items) } };
                 let took = give(&format!("?room={}&tab={}&whole={}", self.room, self.tab, u8::from(whole)), &pack(&update)).await?;
@@ -527,9 +559,9 @@ impl Reader {
                         }
                         continue;
                     }
-                    if let Some((weight, src)) = fonts::parts(&name) {
+                    if let Some((cut, src)) = fonts::parts(&name) {
                         let (file, called) = (d.file(&frame, src).await.unwrap_or_default(), page_list::font_name(&known));
-                        let made = tokio::task::spawn_blocking(move || fonts::plain(&file, weight, &called)).await.ok().flatten().unwrap_or_default();
+                        let made = tokio::task::spawn_blocking(move || fonts::plain(&file, cut, &called)).await.ok().flatten().unwrap_or_default();
                         give(&format!("/{known}?room={}", self.room), &made).await?;
                         continue;
                     }
