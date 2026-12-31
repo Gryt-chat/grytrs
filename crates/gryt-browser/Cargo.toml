@@ -23,6 +23,7 @@ futures-util = { version = "0.3.34", default-features = false, features = ["sink
 tokio-tungstenite = { version = "0.30.0", default-features = false, features = ["connect"] }
 wuff = "0.2.10"
 skrifa = "0.44"
+image = { version = "0.25.10", default-features = false, features = ["jpeg", "png"] }
 
 [target.'cfg(target_os = "linux")'.dependencies]
 libc = "0.2"

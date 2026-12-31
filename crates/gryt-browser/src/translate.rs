@@ -363,6 +363,7 @@ pub fn page(snapshot: &Value, frames: &Frames) -> Page {
         (t.at[0], t.at[1]) = (t.at[0] - scroll[0], t.at[1] - scroll[1]);
     }
     out.touch = Some(aside.touch);
+    let marked = marks(&snapshot["marked"], (0.0, 0.0), all);
     for item in out.items.iter_mut().filter(|i| i.fixed) {
         if item.clip == all {
             item.clip = [scroll[0], scroll[1], view[0], view[1]];
@@ -370,6 +371,20 @@ pub fn page(snapshot: &Value, frames: &Frames) -> Page {
         for r in [&mut item.at, &mut item.clip] {
             (r[0], r[1]) = (r[0] - scroll[0], r[1] - scroll[1]);
         }
+    }
+    out.items.extend(marked);
+    out
+}
+
+const SELECTED: u32 = 0x3b82_f659;
+
+// What's selected, and where the text cursor stands.
+fn marks(v: &Value, shift: (f32, f32), clip: Rect) -> Vec<Item> {
+    let n = |v: &Value| v.as_f64().unwrap_or(0.0) as f32;
+    let item = |at: Rect, fill: u32| Item { at: [at[0] + shift.0, at[1] + shift.1, at[2], at[3]], clip, fade: 1.0, fixed: false, sticky: None, turn: None, what: What::Box { round: [0.0; 4], fill } };
+    let mut out: Vec<Item> = v["rows"].as_array().into_iter().flatten().map(|r| item([0, 1, 2, 3].map(|i| n(&r[i])), SELECTED)).collect();
+    if let Some(c) = v["caret"].as_array() {
+        out.push(item([n(&c[0]), n(&c[1]), 1.5, n(&c[2])], color(c[3].as_str().unwrap_or_default()).unwrap_or(0xff)));
     }
     out
 }
@@ -412,6 +427,32 @@ fn scrollers(doc: &Value, strings: &[Value]) -> Vec<Rect> {
         .filter(|i| l["scrollRects"][i][3].as_f64() > l["clientRects"][i][3].as_f64().map(|h| h + 1.0))
         .map(|i| { let b = numbers(&l["bounds"][i]); [0, 1, 2, 3].map(|n| b.get(n).copied().unwrap_or(0.0) as f32) })
         .collect()
+}
+
+const BAR: u32 = 0x7a7a7ad9;
+const BAR_WIDE: f32 = 6.0;
+
+// The scrollbars Chromium has made room for beside what's in a box, and half how thick each is.
+fn bars(at: Rect, border: [f32; 4], inner: &[f64], scrolled: &[f64]) -> Vec<(Rect, f32)> {
+    let (&[left, top, w, h], &[x, y, all_w, all_h]) = (inner, scrolled) else { return vec![] };
+    let [left, top, w, h, x, y, all_w, all_h] = [left, top, w, h, x, y, all_w, all_h].map(|n| n as f32);
+    // One on the left is before what's inside, where there's more than the border.
+    let (side, room) = (left - border[3] > 1.0, [at[2] - border[1] - border[3] - w, at[3] - border[0] - border[2] - h]);
+    let thumb = |view: f32, all: f32, from: f32| {
+        let long = (view * view / all).max(BAR_WIDE * 2.0).min(view);
+        (from.abs() / (all - view) * (view - long), long)
+    };
+    let mut out = vec![];
+    if room[0] > 2.0 && all_h > h + 1.0 && h > 0.0 {
+        let (thick, (down, long)) = (BAR_WIDE.min(room[0] - 2.0), thumb(h, all_h, y));
+        let edge = if side { at[0] + border[3] } else { at[0] + border[3] + w };
+        out.push(([edge + (room[0] - thick) / 2.0, at[1] + top + down, thick, long], thick / 2.0));
+    }
+    if room[1] > 2.0 && all_w > w + 1.0 && w > 0.0 {
+        let (thick, (along, long)) = (BAR_WIDE.min(room[1] - 2.0), thumb(w, all_w, x));
+        out.push(([at[0] + left + along, at[1] + top + h + (room[1] - thick) / 2.0, long, thick], thick / 2.0));
+    }
+    out
 }
 
 // What a page has besides the things to draw.
@@ -575,6 +616,11 @@ fn document(snapshot: &Value, others: &Frames, which: usize, shift: (f32, f32), 
         if wide.iter().any(|w| *w > 0.0) {
             put(at, What::Border { round, wide, color: color_of.map(|c| c.unwrap_or(0)) });
         }
+        if !root {
+            for (bar, half) in bars(at, wide, &numbers(&layout["clientRects"][l]), &numbers(&layout["scrollRects"][l])) {
+                put(bar, What::Box { round: [half; 4], fill: BAR });
+            }
+        }
         let line = px(look("outline-width"));
         if let Some(c) = color(look("outline-color")).filter(|_| line > 0.0 && look("outline-style") != "none") {
             let by = line + px(look("outline-offset"));
@@ -620,11 +666,13 @@ fn document(snapshot: &Value, others: &Frames, which: usize, shift: (f32, f32), 
                 }
             }
             "IFRAME" => {
+                let mut framed = None;
                 if let Some(inner) = frames.get(&n).and_then(|v| v.as_u64()).filter(|_| deep < 4) {
                     let inner = inner as usize;
                     let scrolled = |k: &str| snapshot["documents"][inner][k].as_f64().unwrap_or(0.0) as f32;
                     let shift = (content[0] - scrolled("scrollOffsetX"), content[1] - scrolled("scrollOffsetY"));
                     document(snapshot, others, inner, shift, Around { clip: cross(outer.clip, content), ..own }, deep + 1, &mut out.borrow_mut(), aside);
+                    framed = Some(&snapshot["documents"][inner]);
                 } else if let Some(f) = ids.get(n).and_then(|id| others.get(&(*id as i64))).filter(|_| deep < 4) {
                     let scrolled = |k: &str| f.shot["documents"][0][k].as_f64().unwrap_or(0.0) as f32;
                     let shift = (content[0] - scrolled("scrollOffsetX"), content[1] - scrolled("scrollOffsetY"));
@@ -635,6 +683,15 @@ fn document(snapshot: &Value, others: &Frames, which: usize, shift: (f32, f32), 
                         if let What::Picture { picture, .. } | What::Stencil { picture, .. } | What::Canvas { id: picture, .. } = &mut item.what {
                             *picture = format!("{INSIDE}{}:{picture}", f.session);
                         }
+                    }
+                    out.extend(marks(&f.shot["marked"], shift, cross(outer.clip, content)));
+                    framed = Some(&f.shot["documents"][0]);
+                }
+                if let Some(f) = framed {
+                    let whole = ["scrollOffsetX", "scrollOffsetY", "contentWidth", "contentHeight"].map(|k| f[k].as_f64().unwrap_or(0.0));
+                    // The root element says how much of the frame is left beside the bars.
+                    for (bar, half) in bars(content, [0.0; 4], &numbers(&f["layout"]["clientRects"][1]), &whole) {
+                        within(content, bar, What::Box { round: [half; 4], fill: BAR });
                     }
                 }
             }
@@ -713,6 +770,16 @@ mod tests {
     }
 
     #[test]
+    fn a_box_that_scrolls_has_its_bars_where_chromium_made_room() {
+        let at = [100.0, 50.0, 200.0, 120.0];
+        // 1 of border around, 15 of bar to the right, and twice as much inside as fits.
+        assert_eq!(bars(at, [1.0; 4], &[1.0, 1.0, 183.0, 118.0], &[0.0, 118.0, 183.0, 236.0]), [([288.5, 110.0, 6.0, 59.0], 3.0)]);
+        assert_eq!(bars(at, [0.0; 4], &[0.0, 0.0, 200.0, 105.0], &[0.0, 0.0, 400.0, 105.0]), [([100.0, 159.5, 100.0, 6.0], 3.0)]);
+        assert!(bars(at, [1.0; 4], &[1.0, 1.0, 198.0, 118.0], &[0.0, 0.0, 198.0, 900.0]).is_empty(), "hidden by the site");
+        assert_eq!(bars(at, [0.0; 4], &[15.0, 0.0, 185.0, 120.0], &[0.0, 0.0, 185.0, 240.0])[0].0[0], 104.5, "on the left");
+    }
+
+    #[test]
     fn a_canvas_is_named_by_its_element_until_there_is_a_picture_of_it() {
         let snapshot = json!({ "strings": ["", "CANVAS"], "documents": [{ "contentWidth": 90, "contentHeight": 90, "nodes": { "backendNodeId": [44], "nodeType": [1], "nodeName": [1], "parentIndex": [-1] }, "layout": { "nodeIndex": [0], "bounds": [[0, 0, 50, 40]], "styles": [vec![0; STYLES.len()]], "paintOrders": [0] } }] });
         assert_eq!(page(&snapshot, &Frames::new()).items[0].what, What::Canvas { id: "canvas:44".into(), picture: None, busy: false });
@@ -729,12 +796,14 @@ mod tests {
             let styles: Vec<_> = (0..n).map(|i| { let mut l = look(); if i + 1 == n && extra == "red" { l[STYLES.iter().position(|s| *s == "background-color").unwrap()] = n + 1; } l }).collect();
             json!({ "strings": strings, "documents": [{ "contentWidth": 100, "contentHeight": 100, "nodes": { "backendNodeId": (0..n).map(|i| 10 + i).collect::<Vec<_>>(), "nodeType": vec![1; n], "nodeName": (1..=n).collect::<Vec<_>>(), "parentIndex": (0..n).map(|i| i as i64 - 1).collect::<Vec<_>>() }, "layout": { "nodeIndex": (0..n).collect::<Vec<_>>(), "bounds": boxes, "styles": styles, "paintOrders": (0..n).collect::<Vec<_>>() } }] })
         };
-        let inner = one(&["HTML", "DIV"], json!([[0, 0, 40, 40], [5, 5, 500, 10]]), json!("red"));
+        let mut inner = one(&["HTML", "DIV"], json!([[0, 0, 40, 40], [5, 5, 500, 10]]), json!("red"));
+        inner["marked"] = json!({ "rows": [], "caret": [7, 8, 12, "rgb(0, 0, 0)"] });
         let outer = one(&["HTML", "IFRAME"], json!([[0, 0, 100, 100], [20, 30, 40, 40]]), json!(null));
         let frames = Frames::from([(11, Frame { shot: inner, session: "S1".into(), frames: Frames::new() })]);
         assert!(page(&outer, &Frames::new()).items.is_empty());
         let got = page(&outer, &frames).items;
-        assert_eq!((got.len(), got[0].at, got[0].clip), (1, [25.0, 35.0, 500.0, 10.0], [20.0, 30.0, 40.0, 40.0]), "{got:?}");
+        assert_eq!((got.len(), got[0].at, got[0].clip), (2, [25.0, 35.0, 500.0, 10.0], [20.0, 30.0, 40.0, 40.0]), "{got:?}");
+        assert_eq!((got[1].at, got[1].clip), ([27.0, 38.0, 1.5, 12.0], got[0].clip), "the text cursor in it");
         assert_eq!((owner("in:S1:in:S2:icon:5:"), owner("https://a.example/in:x")), ((Some("S2"), "icon:5:"), (None, "https://a.example/in:x")));
     }
 }
