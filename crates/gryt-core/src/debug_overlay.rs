@@ -1,3 +1,5 @@
+use crate::lang::{msg, Msg};
+
 pub const ADVANCED_TITLE: &str = "Advanced";
 pub const SHOW_ADVANCED: &str = "Show advanced settings";
 pub const SHOW_ADVANCED_TEXT: crate::lang::Msg = crate::lang::msg("Reveals diagnostics and internals across every section. They appear in a different colour so you can tell them apart.");
@@ -47,10 +49,10 @@ pub fn latency_mode_label(esports: bool, push_to_talk: bool) -> &'static str {
 pub const SHOW_VIDEO_OVERLAY: &str = "Show video debug overlay";
 pub const SHOW_VIDEO_OVERLAY_TEXT: &str = "A floating overlay with the live video codec, resolution and bitrate.";
 pub const VIDEO_TITLE: &str = "Video Debug";
-pub const SHOW_BROWSER_OVERLAY: &str = "Show shared browser debug overlay";
-pub const SHOW_BROWSER_OVERLAY_TEXT: &str = "A floating overlay with what the server draws and sends, and what arrives here.";
-pub const DRAW_BROWSER_PAGES: &str = "Draw shared pages in Gryt";
-pub const DRAW_BROWSER_PAGES_TEXT: &str = "Sharp text at any size, and a tab each. Turn it off to get a video of the page instead, if one looks wrong.";
+pub const SHOW_BROWSER_OVERLAY: Msg = msg("Show shared browser debug overlay");
+pub const SHOW_BROWSER_OVERLAY_TEXT: Msg = msg("A floating overlay with what the server draws and sends, and what arrives here.");
+pub const DRAW_BROWSER_PAGES: Msg = msg("Draw shared pages in Gryt");
+pub const DRAW_BROWSER_PAGES_TEXT: Msg = msg("Sharp text at any size, and a tab each. Turn it off to get a video of the page instead, if one looks wrong.");
 pub const BROWSER_TITLE: &str = "Browser Debug";
 
 // Where the picture is held up, from the server's figures and what arrives here. In the order the picture takes.
