@@ -6,7 +6,7 @@ use base64::Engine as _;
 use futures_util::{SinkExt, StreamExt};
 use gryt_core::http::{Body, send};
 use gryt_core::tab_book::{self, Book};
-use gryt_core::page_list::{self, Item, Page, Step, Update, What, changes};
+use gryt_core::page_list::{self, Item, Page, Rect, Step, Update, What, changes};
 use serde_json::{Value, json};
 use sha2::Digest;
 use tokio::sync::watch;
@@ -44,10 +44,11 @@ const r=this.getBoundingClientRect();k.setAttribute('xmlns','http://www.w3.org/2
 const CANVAS: &str = r#"async function(last,most){const r=this.getBoundingClientRect(),w=this.width,h=this.height;if(!(w&&h&&r.width>1&&r.height>1))return null;
 const k=Math.min(1,most/Math.max(w,h),2*Math.max(r.width/w,r.height/h)),W=Math.max(1,Math.round(w*k)),H=Math.max(1,Math.round(h*k)),o=new OffscreenCanvas(W,H),c=o.getContext('2d',{willReadFrequently:true}),take=()=>{try{c.drawImage(this,0,0,W,H)}catch{}};
 await new Promise(d=>{const t=setTimeout(()=>{take();d()},120);requestAnimationFrame(()=>{clearTimeout(t);take();d()})});
-let p;try{p=new Uint32Array(c.getImageData(0,0,W,H).data.buffer)}catch{return null}let f=2166136261;for(let i=0;i<p.length;i++)f=Math.imul(f^p[i],16777619);f>>>=0;if(f===last)return{hash:f};
+let p;try{p=new Uint32Array(c.getImageData(0,0,W,H).data.buffer)}catch{return{locked:document.visibilityState==='visible'}}let f=2166136261;for(let i=0;i<p.length;i++)f=Math.imul(f^p[i],16777619);f>>>=0;if(f===last)return{hash:f};
 const b=await o.convertToBlob({type:'image/webp',quality:.95}),a=new Uint8Array(await b.arrayBuffer());let s='';for(let i=0;i<a.length;i+=32768)s+=String.fromCharCode(...a.subarray(i,i+32768));return{hash:f,data:btoa(s)}}"#;
 const MAX_CANVASES: usize = 6;
 const CANVAS_SIDE: u32 = 2048;
+const CUT_EVERY: Duration = Duration::from_millis(700);
 // Reads in a row that find it changed, before it counts as moving all the time.
 const BUSY: u32 = 4;
 // An app with a slow line can still be asking for one of the last few.
@@ -59,19 +60,38 @@ struct Canvas {
     // What the server has of it, the newest last.
     names: VecDeque<String>,
     changes: u32,
+    // When it was last cut out of the whole window, for one the page itself isn't let read.
+    cut: Option<Instant>,
+}
+
+enum Read {
+    Same,
+    New(u32, Vec<u8>),
+    // Another site's picture is in it. False when nothing is drawn of this tab now.
+    Locked(bool),
 }
 
 // What's selected, and where the text cursor stands. Chromium's picture of the page doesn't tell.
-const MARKED: &str = r#"(()=>{const X=scrollX,Y=scrollY,s=getSelection(),e=document.activeElement,out={rows:[],caret:null};
-if(s&&s.rangeCount&&!s.isCollapsed){for(const r of s.getRangeAt(0).getClientRects()){if(out.rows.length>400)break;if(!(r.width>0&&r.bottom>-innerHeight&&r.top<innerHeight*2))continue;const x=r.x+X,y=r.y+Y,o=out.rows.find(o=>Math.abs(o[1]-y)<o[3]/2&&x<=o[0]+o[2]+1&&x+r.width>=o[0]-1);if(o){const l=Math.min(o[0],x),t=Math.min(o[1],y);o[2]=Math.max(o[0]+o[2],x+r.width)-l;o[3]=Math.max(o[1]+o[3],y+r.height)-t;o[0]=l;o[1]=t}else out.rows.push([x,y,r.width,r.height])}}
+const MARKED: &str = r#"(()=>{const X=scrollX,Y=scrollY,out={rows:[],caret:null};
+const cut=(r,c)=>{if(!c)return null;const l=Math.max(r[0],c[0]),t=Math.max(r[1],c[1]),R=Math.min(r[2],c[2]),B=Math.min(r[3],c[3]);return R>l&&B>t?[l,t,R,B]:null};
+const mark=(l,t,R,B,c)=>{const q=out.rows.length<400&&cut([l,t,R,B],c);if(!q)return;const x=q[0]+X,y=q[1]+Y,w=q[2]-q[0],h=q[3]-q[1],o=out.rows.find(o=>Math.abs(o[1]-y)<o[3]/2&&x<=o[0]+o[2]+1&&x+w>=o[0]-1);
+if(o){const l=Math.min(o[0],x),t=Math.min(o[1],y);o[2]=Math.max(o[0]+o[2],x+w)-l;o[3]=Math.max(o[1]+o[3],y+h)-t;o[0]=l;o[1]=t}else out.rows.push([x,y,w,h])};
+const look=(w,ox,oy,all,deep)=>{const d=w.document,s=w.getSelection(),e=d.activeElement,known=new Map();
+const room=(n,c)=>{const b=n.getBoundingClientRect(),l=b.x+ox+n.clientLeft,t=b.y+oy+n.clientTop;return cut([l,t,l+n.clientWidth,t+n.clientHeight],c)};
+const clip=n=>{if(!n||n===d.documentElement||n===d.body)return all;if(known.has(n))return known.get(n);let c=clip(n.parentElement||n.getRootNode().host);const v=w.getComputedStyle(n);if(v.display!=='inline'&&/auto|scroll|hidden|clip/.test(v.overflowX+v.overflowY))c=room(n,c);known.set(n,c);return c};
+if(s&&s.rangeCount&&!s.isCollapsed){const g=s.getRangeAt(0),a=g.startContainer,walk=d.createTreeWalker(g.commonAncestorContainer,5);let n=a.nodeType===1&&a.childNodes[g.startOffset]||a;walk.currentNode=n;
+for(let i=0;n&&i<5000;i++,n=walk.nextNode()){if(!g.intersectsNode(n)){if(g.comparePoint(n,0)>0)break;continue}
+if(n.nodeType===3){const r=d.createRange();r.selectNodeContents(n);if(n===a)r.setStart(n,g.startOffset);if(n===g.endContainer)r.setEnd(n,g.endOffset);for(const b of r.getClientRects())mark(b.x+ox,b.y+oy,b.right+ox,b.bottom+oy,clip(n.parentElement))}
+else if(/^(img|svg|video|canvas)$/i.test(n.tagName)){const b=n.getBoundingClientRect();mark(b.x+ox,b.y+oy,b.right+ox,b.bottom+oy,clip(n.parentElement))}}}
+const stand=(x,y,h,c,color)=>{if(cut([x,y,x+1,y+h],c))out.caret=[x+X,y+Y,h,color]};
 if(e&&(e.tagName==='INPUT'||e.tagName==='TEXTAREA')){let from=null,to=null;try{from=e.selectionStart;to=e.selectionEnd}catch{}
-if(from!==null){const c=getComputedStyle(e),b=e.getBoundingClientRect(),n=parseFloat,g=document.createElement('canvas').getContext('2d');g.font=`${c.fontStyle} ${c.fontWeight} ${c.fontSize} ${c.fontFamily}`;
-const v=e.type==='password'?'•'.repeat(e.value.length):e.value,before=v.slice(0,from),line=before.lastIndexOf('\n')+1,row=before.split('\n').length-1,wide=t=>g.measureText(t).width,h=n(c.fontSize)*1.2;
-const x=b.x+n(c.borderLeftWidth)+n(c.paddingLeft)-e.scrollLeft+wide(v.slice(line,from)),y=e.tagName==='INPUT'?b.y+(b.height-h)/2:b.y+n(c.borderTopWidth)+n(c.paddingTop)-e.scrollTop+row*h;
-if(to>from)out.rows.push([x+X,y+Y,wide(v.slice(from,to)),h]);else if(x>=b.x&&x<=b.right)out.caret=[x+X,y+Y,h,c.caretColor]}}
-else if(s&&s.rangeCount&&s.isCollapsed&&e&&e.isContentEditable){const r=s.getRangeAt(0).getClientRects()[0];if(r)out.caret=[r.x+X,r.y+Y,r.height,getComputedStyle(e).caretColor]}
-return out})()"#;
-const SELECTED: u32 = 0x3b82_f659;
+if(from!==null){const c=w.getComputedStyle(e),b=e.getBoundingClientRect(),n=parseFloat,g=d.createElement('canvas').getContext('2d');g.font=`${c.fontStyle} ${c.fontWeight} ${c.fontSize} ${c.fontFamily}`;
+const v=e.type==='password'?'•'.repeat(e.value.length):e.value,before=v.slice(0,from),line=before.lastIndexOf('\n')+1,row=before.split('\n').length-1,wide=t=>g.measureText(t).width,h=n(c.fontSize)*1.2,inside=room(e,clip(e.parentElement));
+const x=ox+b.x+n(c.borderLeftWidth)+n(c.paddingLeft)-e.scrollLeft+wide(v.slice(line,from)),y=oy+(e.tagName==='INPUT'?b.y+(b.height-h)/2:b.y+n(c.borderTopWidth)+n(c.paddingTop)-e.scrollTop+row*h);
+if(to>from)mark(x,y,x+wide(v.slice(from,to)),y+h,inside);else stand(x,y,h,inside,c.caretColor)}}
+else if(s&&s.rangeCount&&s.isCollapsed&&e&&e.isContentEditable){const r=s.getRangeAt(0).getClientRects()[0];if(r)stand(r.x+ox,r.y+oy,r.height,clip(e),w.getComputedStyle(e).caretColor)}
+else if(e&&e.tagName==='IFRAME'&&deep<4){let i=null;try{i=e.contentWindow;i.document.body||(i=null)}catch{i=null}const c=i&&room(e,clip(e.parentElement)),v=c&&w.getComputedStyle(e),b=c&&e.getBoundingClientRect();if(c)look(i,ox+b.x+e.clientLeft+parseFloat(v.paddingLeft),oy+b.y+e.clientTop+parseFloat(v.paddingTop),c,deep+1)}};
+look(window,0,0,[-1e6,-innerHeight,1e6,innerHeight*2],0);return out})()"#;
 
 // Reads every tab somebody looks at and gives the server what changed.
 pub struct Source {
@@ -143,15 +163,23 @@ impl Devtools {
                 (k.ready, k.node) = (true, node);
             }
         }
-        let whole = self.ask("DOMSnapshot.captureSnapshot", translate::ask()).await?;
+        let whole = self.shot(&self.session.clone()).await?;
         let mut all = vec![];
         for (session, parent, node) in self.kids.iter().filter_map(|k| Some((k.session.clone(), k.parent.clone(), k.node?))).take(MAX_KIDS).collect::<Vec<_>>() {
             // One that just went away is only left out.
-            if let Ok(shot) = self.ask_in(&session, "DOMSnapshot.captureSnapshot", translate::ask()).await {
+            if let Ok(shot) = self.shot(&session).await {
                 all.push((session, parent, node, shot));
             }
         }
         Ok((whole, within(&self.session, &mut all)))
+    }
+
+    async fn shot(&mut self, session: &str) -> Result<Value, String> {
+        let mut shot = self.ask_in(session, "DOMSnapshot.captureSnapshot", translate::ask()).await?;
+        if let Ok(mut marked) = self.ask_in(session, "Runtime.evaluate", json!({ "expression": MARKED, "returnByValue": true })).await {
+            shot["marked"] = marked["result"]["value"].take();
+        }
+        Ok(shot)
     }
 
     async fn ask_in(&mut self, session: &str, method: &str, params: Value) -> Result<Value, String> {
@@ -211,7 +239,7 @@ impl Devtools {
     }
 
     // A canvas as it is now, unless it's as last time.
-    async fn canvas(&mut self, name: &str, last: Option<u32>) -> Option<(u32, Option<Vec<u8>>)> {
+    async fn canvas(&mut self, name: &str, last: Option<u32>) -> Option<Read> {
         let (whose, name) = translate::owner(name);
         let session = whose.map_or(self.session.clone(), String::from);
         let node: i64 = name.strip_prefix(translate::CANVAS)?.parse().ok()?;
@@ -220,8 +248,19 @@ impl Devtools {
         let got = self.ask_in(&session, "Runtime.callFunctionOn", json!({ "objectId": id, "functionDeclaration": CANVAS, "arguments": [{ "value": last }, { "value": CANVAS_SIDE }], "awaitPromise": true, "returnByValue": true })).await;
         let _ = self.ask_in(&session, "Runtime.releaseObject", json!({ "objectId": id })).await;
         let v = &got.ok()?["result"]["value"];
+        if let Some(drawn) = v["locked"].as_bool() {
+            return Some(Read::Locked(drawn));
+        }
         let data = v["data"].as_str().and_then(|d| base64::engine::general_purpose::STANDARD.decode(d).ok()).filter(|b| b.len() <= MAX_PICTURE);
-        Some((v["hash"].as_u64()? as u32, data))
+        let hash = v["hash"].as_u64()? as u32;
+        Some(data.map_or(Read::Same, |d| Read::New(hash, d)))
+    }
+
+    // This part of the window as Chromium has drawn it. Asking for only the part would move the page while it's taken.
+    async fn window(&mut self, view: [f32; 2], at: Rect) -> Option<(u32, Vec<u8>)> {
+        let shot = self.ask("Page.captureScreenshot", json!({ "format": "png", "optimizeForSpeed": true })).await.ok()?;
+        let bytes = base64::engine::general_purpose::STANDARD.decode(shot["data"].as_str()?).ok()?;
+        tokio::task::spawn_blocking(move || cut_out(&bytes, view, at)).await.ok()?
     }
 
     async fn picture(&mut self, frame: &str, name: &str) -> Option<Vec<u8>> {
@@ -247,6 +286,24 @@ impl Devtools {
     }
 }
 
+// None when it isn't all there.
+fn cut_out(window: &[u8], view: [f32; 2], at: Rect) -> Option<(u32, Vec<u8>)> {
+    if at[0] < -0.5 || at[1] < -0.5 || at[0] + at[2] > view[0] + 0.5 || at[1] + at[3] > view[1] + 0.5 {
+        return None;
+    }
+    let whole = image::load_from_memory(window).ok()?;
+    let k = whole.width() as f32 / view[0];
+    let [x, y, w, h] = at.map(|n| (n * k).round().max(0.0) as u32);
+    let part = whole.crop_imm(x, y, w, h).into_rgb8();
+    if part.is_empty() {
+        return None;
+    }
+    let hash = part.as_raw().iter().fold(2166136261u32, |f, b| (f ^ *b as u32).wrapping_mul(16777619));
+    let mut out = vec![];
+    image::codecs::jpeg::JpegEncoder::new_with_quality(&mut out, 92).encode_image(&part).ok()?;
+    Some((hash, out))
+}
+
 fn others() -> Value {
     json!({ "autoAttach": true, "waitForDebuggerOnStart": false, "flatten": true })
 }
@@ -257,16 +314,6 @@ fn within(session: &str, all: &mut Vec<(String, String, i64, Value)>) -> Frames 
     *all = rest;
     let mine: Vec<(String, String, i64, Value)> = mine;
     mine.into_iter().map(|(own, _, node, shot)| (node, Frame { frames: within(&own, all), session: own, shot })).collect()
-}
-
-fn marks(v: &Value, width: f32, height: f32) -> Vec<Item> {
-    let n = |v: &Value| v.as_f64().unwrap_or(0.0) as f32;
-    let item = |at: [f32; 4], fill: u32| Item { at, clip: [0.0, 0.0, width, height], fade: 1.0, fixed: false, sticky: None, turn: None, what: What::Box { round: [0.0; 4], fill } };
-    let mut out: Vec<Item> = v["rows"].as_array().into_iter().flatten().map(|r| item([0, 1, 2, 3].map(|i| n(&r[i])), SELECTED)).collect();
-    if let Some(c) = v["caret"].as_array() {
-        out.push(item([n(&c[0]), n(&c[1]), 1.5, n(&c[2])], translate::color(c[3].as_str().unwrap_or_default()).unwrap_or(0xff)));
-    }
-    out
 }
 
 // A picture written into the page itself, after its "data:".
@@ -368,9 +415,6 @@ impl Reader {
             let mut page = translate::page(&now, &frames);
             shot = Some(now);
             self.here.people.lock().unwrap().meet(&mut page, asked);
-            if let Ok(marked) = d.ask("Runtime.evaluate", json!({ "expression": MARKED, "returnByValue": true })).await {
-                page.items.extend(marks(&marked["result"]["value"], page.width, page.height));
-            }
             let (places, view) = (page.places.clone(), page.view);
             let seen = |i: &Item| i.fixed || places.iter().any(|(_, [x, y])| i.at[0] < x + view[0] && i.at[0] + i.at[2] > *x && i.at[1] < y + view[1] && i.at[1] + i.at[3] > *y);
             let mut left = MAX_CANVASES;
@@ -384,8 +428,23 @@ impl Reader {
                 let c = canvases.entry(id.clone()).or_default();
                 if look {
                     left -= 1;
-                    match d.canvas(&name, c.hash).await {
-                        Some((hash, Some(bytes))) => {
+                    let mut read = d.canvas(&name, c.hash).await;
+                    if let Some(Read::Locked(drawn)) = read {
+                        let fresh = c.cut.is_some_and(|t| t.elapsed() < CUT_EVERY);
+                        let from = if item.fixed { [0.0; 2] } else { page.scroll };
+                        let at = [item.at[0] - from[0], item.at[1] - from[1], item.at[2], item.at[3]];
+                        let got = if drawn && !fresh { d.window(view, at).await } else { None };
+                        if got.is_some() {
+                            c.cut = Some(Instant::now());
+                        }
+                        read = got.filter(|(hash, _)| c.hash != Some(*hash)).map_or(Some(Read::Same), |(hash, bytes)| Some(Read::New(hash, bytes)));
+                        if fresh {
+                            (*picture, *busy) = (c.names.back().cloned(), c.changes >= BUSY);
+                            continue;
+                        }
+                    }
+                    match read {
+                        Some(Read::New(hash, bytes)) => {
                             let known = name_of(target, &format!("{name}:{hash}"));
                             c.names.retain(|n| *n != known);
                             c.names.push_back(known.clone());
@@ -396,7 +455,7 @@ impl Reader {
                             give(&format!("/{known}?room={}", self.room), &bytes).await?;
                             lent.insert(known);
                         }
-                        Some(_) => c.changes = 0,
+                        Some(Read::Same | Read::Locked(_)) => c.changes = 0,
                         None => *c = Canvas::default(),
                     }
                 }
@@ -492,6 +551,19 @@ mod tests {
         assert_eq!(written_out("image/png;base64,aGk=").unwrap(), b"hi");
         assert_eq!(written_out("image/png;base64,aGk%3D").unwrap(), b"hi");
         assert_eq!((written_out("image/png"), written_out("x,%4")), (None, None));
+    }
+
+    #[test]
+    fn a_locked_canvas_is_cut_out_of_the_window() {
+        let window = image::RgbImage::from_fn(200, 100, |x, _| image::Rgb(if x < 100 { [255, 0, 0] } else { [0, 0, 255] }));
+        let mut png = std::io::Cursor::new(vec![]);
+        window.write_to(&mut png, image::ImageFormat::Png).unwrap();
+        // The window is drawn twice as fine as the page counts.
+        let cut = |at| cut_out(png.get_ref(), [100.0, 50.0], at);
+        let part = image::load_from_memory(&cut([50.0, 10.0, 20.0, 30.0]).unwrap().1).unwrap().into_rgb8();
+        assert!(part.dimensions() == (40, 60) && part.get_pixel(9, 9)[2] > 240);
+        assert!(cut([90.0, 0.0, 20.0, 20.0]).is_none(), "half of it is outside");
+        assert_ne!(cut([0.0, 0.0, 9.0, 9.0]).unwrap().0, cut([60.0, 0.0, 9.0, 9.0]).unwrap().0);
     }
 
     #[test]
