@@ -144,7 +144,7 @@ impl Tabs {
         Book {
             owner: self.owner.clone(),
             groups: self.groups.iter().map(|g| Group { id: g.id, name: g.name.clone() }).collect(),
-            tabs: self.all.iter().map(|t| Leaf { id: t.id, group: t.group, title: title(t), url: if t.real() { t.url.chars().take(2000).collect() } else { String::new() }, icon: icon(&t.icon), playing: t.playing, muted: t.muted, asleep: t.asleep(), zoom: t.zoom, open: t.open.clone() }).collect(),
+            tabs: self.all.iter().map(|t| Leaf { id: t.id, group: t.group, title: title(t), url: if t.real() { t.url.chars().take(2000).collect() } else { String::new() }, icon: icon(&t.icon), playing: t.playing, muted: t.muted, asleep: t.asleep(), loading: t.loading || t.waking, zoom: t.zoom, open: t.open.clone() }).collect(),
             closed: self.kept.iter().map(|k| Closed { id: k.id, name: k.pages.name.clone(), tabs: k.pages.tabs.iter().map(|(_, title, i)| (title.clone(), icon(i))).collect() }).collect(),
             marks: self.marks.iter().map(|(url, title, i)| Site { url: url.clone(), title: title.clone(), icon: icon(i), at: 0 }).collect(),
             past: self.past.iter().map(|(url, title, i, at)| Site { url: url.clone(), title: title.clone(), icon: icon(i), at: *at }).collect(),

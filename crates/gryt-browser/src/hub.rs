@@ -6,6 +6,8 @@ use gryt_core::channel_browser::TRACK;
 use gryt_core::shared_input::{self as si, Action, Blob, Head, Inbox, Outbox};
 
 const FORGET_STAMP: Duration = Duration::from_secs(5);
+// Who somebody is can come a moment after the first thing they send.
+const NAMED_WITHIN: Duration = Duration::from_secs(5);
 
 #[derive(Debug, PartialEq)]
 pub enum HostEvent {
@@ -30,6 +32,8 @@ struct Inner {
     owed: HashSet<u32>,
     me: Option<u32>,
     moved: HashMap<u32, (u32, Instant)>,
+    // Those nobody has named yet, and when they were first heard.
+    strange: HashMap<u32, Instant>,
     events: VecDeque<HostEvent>,
 }
 
@@ -70,6 +74,7 @@ impl Hub {
             h.moved.remove(&who);
             h.events.push_back(HostEvent::Left(who));
         }
+        h.strange.retain(|who, _| !now.contains_key(who));
         h.people = now;
     }
 
@@ -89,6 +94,10 @@ impl Hub {
             }
             // What someone without the right sends is answered all the same, or it would be sent again for ever.
             si::EVENT => {
+                // Without an answer it's sent again, so nothing is lost while their name is on its way.
+                if !h.people.contains_key(&sender) && now.saturating_duration_since(*h.strange.entry(sender).or_insert(now)) < NAMED_WITHIN {
+                    return;
+                }
                 let took = h.inbox.entry(sender).or_default().take(&head, body);
                 (h.me, _) = (Some(head.to), h.owed.insert(sender));
                 let (may, owns) = (h.may(sender), h.rights.owner.is_none() || h.owns(sender));
@@ -179,9 +188,21 @@ mod tests {
             h.incoming(from, &moving(1), t);
         }
         assert_eq!(h.events(), []);
-        assert_eq!(h.poll(t).len(), 2, "both are still answered");
+        assert_eq!(h.poll(t).len(), 1, "somebody who isn't allowed is still answered");
+        h.incoming(3, &event(1, &DOWN), t + NAMED_WITHIN);
+        assert_eq!((h.poll(t).len(), h.events().len()), (1, 0), "and so is a stranger in the end");
         h.incoming(1, &event(1, &DOWN), t);
         assert_eq!(h.events(), [HostEvent::Act { who: 1, at: (5, 6), action: DOWN }]);
+    }
+
+    #[test]
+    fn what_someone_sends_before_they_have_a_name_isnt_lost() {
+        let (h, t) = (hub(None, &["mia", "kim"]), Instant::now());
+        h.incoming(3, &event(1, &Action::Reload), t);
+        assert_eq!((h.events().len(), h.poll(t).len()), (0, 0));
+        h.set_people(&people(&[(1, "mia"), (2, "leo"), (3, "kim")]));
+        h.incoming(3, &event(1, &Action::Reload), t);
+        assert_eq!((h.events().len(), h.poll(t).len()), (1, 1), "it came again");
     }
 
     #[test]

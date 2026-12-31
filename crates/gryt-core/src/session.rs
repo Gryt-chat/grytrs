@@ -229,7 +229,7 @@ pub enum Command {
     },
     EmojiQueue,
     FetchTopics { conversation_id: String },
-    FetchTopicsBefore { conversation_id: String, before: String },
+    FetchTopicsBefore { conversation_id: String, before: String, before_thread_id: String },
     // One of the `readme:` events with what it takes.
     Readme(&'static str, Value),
     CreateTopic {
@@ -1490,9 +1490,9 @@ impl Session {
                 events::FORUM_TOPICS,
                 json!({ "conversationId": conversation_id }),
             ),
-            Command::FetchTopicsBefore { conversation_id, before } => self.emit(
+            Command::FetchTopicsBefore { conversation_id, before, before_thread_id } => self.emit(
                 events::FORUM_TOPICS,
-                json!({ "conversationId": conversation_id, "before": before }),
+                json!({ "conversationId": conversation_id, "before": before, "beforeThreadId": before_thread_id }),
             ),
             Command::CreateTopic { conversation_id, title, text, tag_ids } => self.emit(
                 events::FORUM_TOPIC_CREATE,
@@ -2678,10 +2678,10 @@ mod tests {
     fn an_older_topic_page_asks_below_the_cursor_and_reads_back_whether_more_are_left() {
         let mut s = session();
         s.access_token = Some("test".into());
-        let out = sent(&s.apply(Command::FetchTopicsBefore { conversation_id: "f".into(), before: "2026-01-01T00:00:00.000Z".into() }).into_iter().collect::<Vec<_>>());
+        let out = sent(&s.apply(Command::FetchTopicsBefore { conversation_id: "f".into(), before: "2026-01-01T00:00:00.000Z".into(), before_thread_id: "t1".into() }).into_iter().collect::<Vec<_>>());
         let (name, payload) = out[0].strip_prefix("42").and_then(|f| serde_json::from_str::<(String, Value)>(f).ok()).unwrap();
         assert_eq!(name, "forum:topics");
-        assert_eq!(payload, json!({ "conversationId": "f", "before": "2026-01-01T00:00:00.000Z", "accessToken": "test" }));
+        assert_eq!(payload, json!({ "conversationId": "f", "before": "2026-01-01T00:00:00.000Z", "beforeThreadId": "t1", "accessToken": "test" }));
         let got = s.on_frame(r#"42["forum:topics:list",{"conversation_id":"f","topics":[],"hasMore":false,"before":"2026-01-01T00:00:00.000Z"}]"#);
         let Some(Event::Topics(list)) = events(&got).pop() else { panic!("no topics") };
         assert_eq!((list.has_more, list.before.as_deref()), (Some(false), Some("2026-01-01T00:00:00.000Z")));

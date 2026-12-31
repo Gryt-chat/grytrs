@@ -361,6 +361,18 @@ mod tests {
     }
 
     #[test]
+    fn each_jail_runs_as_its_own_user() {
+        let uid = |jail: &str| {
+            let line = include_str!("../docker/entrypoint.sh").lines().find(|l| l.contains(jail)).unwrap();
+            let words: Vec<&str> = line.split_whitespace().collect();
+            words[words.iter().position(|w| *w == jail).unwrap() + 2].to_string()
+        };
+        let (ffmpeg, image) = (uid("/opt/gryt-ff/jail"), uid("/opt/gryt-image/jail"));
+        assert_ne!(ffmpeg, image);
+        assert!(ffmpeg != "1001" && image != "1001", "the worker runs as 1001");
+    }
+
+    #[test]
     fn round_trip_and_tamper() {
         let out = Reencoded { body: vec![1, 2, 3], mime: "image/avif", ext: "avif", width: 4, height: 5, animated: false, thumb: Some(vec![9]), thumb_px: Some(320), colour: Some("#a0b0c0".into()), palette: None };
         let packed = pack(&out);

@@ -1,10 +1,11 @@
 use std::collections::{HashMap, HashSet};
+use std::hash::{Hash, Hasher};
 
-use gryt_core::page_list::{Fit, Item, Length, Page, Point, Rect, Sticky, Text, Touch, Turn, What};
+use gryt_core::page_list::{Field, Fit, Item, Length, Page, Point, Rect, Sticky, Text, Touch, Turn, What};
 use serde_json::{Value, json};
 
 // What Chromium is asked to tell about each box. `look` finds them by place, so the order is part of the format.
-const STYLES: [&str; 63] = [
+const STYLES: [&str; 67] = [
     "-webkit-text-security", "appearance", "accent-color",
     "visibility", "opacity", "color", "background-color", "background-image", "background-size", "background-position", "background-repeat",
     "border-top-width", "border-right-width", "border-bottom-width", "border-left-width",
@@ -15,7 +16,7 @@ const STYLES: [&str; 63] = [
     "overflow-x", "overflow-y", "position", "mask-image", "mask-size", "mask-position", "object-fit",
     "padding-top", "padding-right", "padding-bottom", "padding-left", "clip-path", "text-overflow", "clip",
     "outline-width", "outline-style", "outline-color", "outline-offset", "content-visibility", "text-transform", "top", "pointer-events", "transform", "rotate", "display", "cursor",
-    "width", "height", "box-sizing",
+    "width", "height", "box-sizing", "filter", "mask-composite", "font-stretch", "font-variation-settings",
 ];
 
 pub fn ask() -> Value {
@@ -156,7 +157,7 @@ fn along(s: &str, of: f32) -> f32 {
     }
 }
 
-// One piece for each pair of colours, as the apps draw two at a time.
+// One piece for each pair of colours, as the apps draw two at a time. Each is the whole box, seen through its own strip.
 fn pieces([x, y, w, h]: Rect, angle: f32, stops: &[Stop]) -> Vec<(Rect, Stop, Stop)> {
     let (first, last) = (stops[0], stops[stops.len() - 1]);
     if stops.len() == 2 || angle % 90.0 != 0.0 {
@@ -171,7 +172,26 @@ fn pieces([x, y, w, h]: Rect, angle: f32, stops: &[Stop]) -> Vec<(Rect, Stop, St
         180 => [x, y + h * a, w, h * (b - a)],
         _ => [x + w * (1.0 - b), y, w * (b - a), h],
     };
-    ends.windows(2).filter(|p| p[1].1 > p[0].1).map(|p| (part(p[0].1, p[1].1), (p[0].0, 0.0), (p[1].0, 1.0))).collect()
+    ends.windows(2).filter(|p| p[1].1 > p[0].1).map(|p| (part(p[0].1, p[1].1), p[0], p[1])).collect()
+}
+
+// Changes when a drawing in the page does, like play turning into pause. What's in an element comes right after it.
+fn shape(d: &Doc, svg: usize) -> u64 {
+    let mut h = std::hash::DefaultHasher::new();
+    let nodes = &d.doc["nodes"];
+    for n in (svg..d.parent.len()).take_while(|n| *n == svg || d.parent[*n] >= svg as f64) {
+        nodes["attributes"][n].as_array().into_iter().flatten().for_each(|a| d.text(a).hash(&mut h));
+    }
+    h.finish()
+}
+
+// The font names, and the width asked of a font that comes in several, which the page's own fonts are made in.
+fn family(names: &str, stretch: &str, settings: &str) -> String {
+    let asked = list(settings).iter().find_map(|s| s.trim().strip_prefix("\"wdth\"")).map(|w| px(w.trim()));
+    match asked.unwrap_or_else(|| if stretch.is_empty() { 100.0 } else { px(stretch) }) {
+        w if w > 0.0 && w != 100.0 => format!("{names}, {} {w}", crate::fonts::WIDTH),
+        _ => names.into(),
+    }
 }
 
 fn cross(a: Rect, b: Rect) -> Rect {
@@ -243,6 +263,8 @@ struct Around {
     turn: Turn,
     // The nearest box around it that cuts with rounded corners.
     curve: Option<(Rect, [f32; 4])>,
+    // The colour of the nearest box behind that hides what's further back.
+    behind: u32,
 }
 
 const STRAIGHT: Turn = [1.0, 0.0, 0.0, 1.0];
@@ -316,6 +338,7 @@ impl<'a> Doc<'a> {
             if let Some(t) = turn(self.look(l, "transform"), self.look(l, "rotate")) {
                 a.turn = times(a.turn, t);
             }
+            a.behind = color(self.look(l, "background-color")).filter(|c| c & 0xff == 0xff).unwrap_or(a.behind);
             if self.look(l, "position") == "fixed" {
                 (a.fixed, a.clip, a.sticky, a.curve) = (self.outer || a.fixed, top.clip, None, None);
             }
@@ -370,6 +393,11 @@ pub fn owner(name: &str) -> (Option<&str>, &str) {
 }
 
 pub fn page(snapshot: &Value, frames: &Frames) -> Page {
+    page_of(snapshot, frames, Ghosts::new()).0
+}
+
+// The same, and what each thing in it belongs to.
+pub fn page_of(snapshot: &Value, frames: &Frames, ghosts: Ghosts) -> (Page, Vec<Whose>) {
     let strings = snapshot["strings"].as_array().map(Vec::as_slice).unwrap_or_default();
     let main = &snapshot["documents"][0];
     let long = |k: &str| main[k].as_f64().unwrap_or(0.0) as f32;
@@ -379,13 +407,19 @@ pub fn page(snapshot: &Value, frames: &Frames) -> Page {
     let scroll = [long("scrollOffsetX"), long("scrollOffsetY")];
     let mut out = Page { width: long("contentWidth").max(view[0]), height: long("contentHeight").max(view[1]), view, scroll, doc: main["nodes"]["backendNodeId"][0].as_i64().unwrap_or(0), scrollers: scrollers(main, strings), url: main["documentURL"].as_u64().and_then(|i| strings.get(i as usize)).and_then(Value::as_str).unwrap_or_default().into(), ..Default::default() };
     let all = [0.0, 0.0, out.width, out.height];
-    let mut aside = Aside::default();
-    document(snapshot, frames, 0, (0.0, 0.0), Around { clip: all, fade: 1.0, fixed: false, icon: false, cut: false, sticky: None, turn: STRAIGHT, curve: None }, 0, &mut out.items, &mut aside);
+    let mut aside = Aside { ghosts, ..Default::default() };
+    document(snapshot, frames, 0, (0.0, 0.0), Around { clip: all, fade: 1.0, fixed: false, icon: false, cut: false, sticky: None, turn: STRAIGHT, curve: None, behind: 0xffffffff }, 0, &mut out.items, &mut aside);
     out.sticky = aside.sticky;
     for t in aside.touch.iter_mut().filter(|t| t.fixed) {
         (t.at[0], t.at[1]) = (t.at[0] - scroll[0], t.at[1] - scroll[1]);
     }
     out.touch = Some(aside.touch);
+    out.field = aside.field;
+    if let Some(f) = out.field.as_mut().filter(|f| f.fixed) {
+        for r in [&mut f.at, &mut f.room] {
+            (r[0], r[1]) = (r[0] - scroll[0], r[1] - scroll[1]);
+        }
+    }
     let marked = marks(&snapshot["marked"], (0.0, 0.0), all);
     for item in out.items.iter_mut().filter(|i| i.fixed) {
         if item.clip == all {
@@ -396,7 +430,8 @@ pub fn page(snapshot: &Value, frames: &Frames) -> Page {
         }
     }
     out.items.extend(marked);
-    out
+    aside.whose.resize(out.items.len(), Whose::default());
+    (out, aside.whose)
 }
 
 const SELECTED: u32 = 0x3b82_f659;
@@ -483,6 +518,39 @@ fn bars(at: Rect, border: [f32; 4], inner: &[f64], scrolled: &[f64]) -> Vec<(Rec
 struct Aside {
     sticky: Vec<Sticky>,
     touch: Vec<Touch>,
+    // For each thing in the list.
+    whose: Vec<Whose>,
+    ghosts: Ghosts,
+    field: Option<Field>,
+}
+
+// What's only seen while something is hovered, by the element it's drawn for.
+pub type Ghosts = HashMap<i64, Vec<Item>>;
+
+impl Aside {
+    // What was drawn since the last time is this one's, and what it could show as well goes in behind it, see-through.
+    fn done(&mut self, whose: Whose, out: &mut Vec<Item>) {
+        let from = self.whose.len();
+        let same = |a: &Item, b: &Item| (a.at, &a.what) == (b.at, &b.what);
+        let more: Vec<Item> = self.ghosts.get(&whose.node).into_iter().flatten().filter(|g| !out[from..].iter().any(|i| same(i, g))).map(|g| Item { fade: 0.0, ..g.clone() }).collect();
+        out.splice(from..from, more);
+        self.whose.resize(out.len(), whose);
+    }
+}
+
+// Chromium's number for the element something is drawn for, and for the one that's pressed there. 0 for none.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Whose {
+    pub node: i64,
+    pub host: i64,
+}
+
+// What a press here would be on. A pointer that's only passed down from outside doesn't count.
+fn host(d: &Doc, node: usize, ids: &[f64]) -> i64 {
+    let up = |n: usize| d.parent.get(n).copied().filter(|p| *p >= 0.0).map(|p| p as usize);
+    let hand = |n: Option<usize>| n.and_then(|n| d.of_node.get(&n)).is_some_and(|l| d.look(*l, "cursor") == "pointer");
+    let own = |n: &usize| d.kinds.get(*n) == Some(&1.0) && (["A", "BUTTON", "SELECT", "SUMMARY", "INPUT", "TEXTAREA"].contains(&d.name(*n)) || hand(Some(*n)) && !hand(up(*n)));
+    std::iter::successors(Some(node), |n| up(*n)).find(own).and_then(|n| ids.get(n)).map_or(0, |i| *i as i64)
 }
 
 const MAX_TOUCH: usize = 3000;
@@ -518,7 +586,7 @@ fn document(snapshot: &Value, others: &Frames, which: usize, shift: (f32, f32), 
     let mut order: Vec<usize> = (0..on.len()).collect();
     order.sort_by_key(|l| paint.get(*l).copied().unwrap_or(0.0) as i64);
     let mut known = HashMap::new();
-    let mut backed = false;
+    let (mut backed, mut here) = (false, Whose::default());
     for l in order {
         let n = on[l];
         // The page's own background is behind everything, wherever its element ends. The body's is, when there's no other.
@@ -526,6 +594,9 @@ fn document(snapshot: &Value, others: &Frames, which: usize, shift: (f32, f32), 
         let parent = d.parent.get(n).copied().filter(|p| *p >= 0.0).map(|p| p as usize);
         let (outer, own) = (d.around(parent, top, &mut known), d.around(Some(n), top, &mut known));
         let look = |k: &str| d.look(l, k);
+        aside.done(here, out);
+        let node = ids.get(n).filter(|_| deep == 0).map_or(0, |i| *i as i64);
+        here = Whose { node, host: if node == 0 { 0 } else { host(&d, n, &ids) } };
         if outer.icon || own.fade <= 0.0 || look("visibility") == "hidden" || outer.clip[2] <= 0.0 || outer.clip[3] <= 0.0 {
             continue;
         }
@@ -541,7 +612,7 @@ fn document(snapshot: &Value, others: &Frames, which: usize, shift: (f32, f32), 
                 let Some(ink) = color(look("color")).filter(|_| !text.trim().is_empty() && seen[2] > 0.0 && seen[3] > 0.0) else { continue };
                 let under = look("text-decoration-line").contains("underline").then(|| color(look("text-decoration-color")).unwrap_or(ink));
                 let cut = outer.cut && at[0] + at[2] > outer.clip[0] + outer.clip[2] + 0.5;
-                let words = Text { text, family: look("font-family").into(), size: px(look("font-size")), weight: look("font-weight").parse().unwrap_or(400), italic: look("font-style") == "italic", color: ink, under, cut, loose: false };
+                let words = Text { text, family: family(look("font-family"), look("font-stretch"), look("font-variation-settings")), size: px(look("font-size")), weight: look("font-weight").parse().unwrap_or(400), italic: look("font-style") == "italic", color: ink, under, cut, loose: false };
                 let line = |y: f32, what| Item { at: [at[0], y, at[2], (words.size / 14.0).max(1.0)], clip: outer.clip, fade: own.fade, fixed, sticky: stuck, turn: None, what };
                 let struck = look("text-decoration-line").contains("line-through").then(|| line(at[1] + at[3] * 0.55, What::Box { round: [0.0; 4], fill: color(look("text-decoration-color")).unwrap_or(ink) }));
                 out.push(Item { at, clip: outer.clip, fade: own.fade, fixed, sticky: stuck, turn: None, what: What::Text(words) });
@@ -569,7 +640,7 @@ fn document(snapshot: &Value, others: &Frames, which: usize, shift: (f32, f32), 
             let at = seen.map(f32::round);
             // Most things in a link say they're a link too.
             if aside.touch.last().is_none_or(|t| t.kind != kind || t.fixed != fixed || cross(t.at, at) != at) {
-                aside.touch.push(Touch { at, fixed, kind });
+                aside.touch.push(Touch { at, fixed, kind, of: here.host });
             }
         }
         let turned = own.turn.iter().zip(STRAIGHT).any(|(t, s)| (t - s).abs() > 0.01);
@@ -598,12 +669,15 @@ fn document(snapshot: &Value, others: &Frames, which: usize, shift: (f32, f32), 
             rows.iter().for_each(|r| put([r[0], r[1] - above, r[2], r[3] + above + below], What::Box { round: [0.0; 4], fill }));
         }
         let fill = fill.filter(|_| !root && rows.len() < 2);
+        // With only plain colour behind it, that colour goes back in the middle once the shadow is drawn.
+        let plainly = list(shadows).iter().any(|s| s.contains(')') && !s.contains("inset")) && !out.borrow().iter().any(|i| !matches!(i.what, What::Box { .. } | What::Shadow { .. } | What::Border { .. }) && { let c = cross(cross(i.at, i.clip), at); c[2] > 0.0 && c[3] > 0.0 });
         for one in list(shadows).into_iter().filter(|s| *s != "none" && !s.contains("inset")).rev() {
             let (ink, rest) = one.split_once(')').map_or((None, one), |(c, rest)| (color(&format!("{c})")), rest));
             let v: Vec<f32> = rest.split_whitespace().map(px).collect();
             if let (Some(color), &[x, y, blur, spread]) = (ink, &v[..]) {
                 let shadow = What::Shadow { round, color, x, y, blur, spread };
-                if fill.is_some_and(|c| c & 0xff == 0xff) {
+                let solid = fill.is_some_and(|c| c & 0xff == 0xff);
+                if solid || plainly {
                     put(at, shadow);
                     continue;
                 }
@@ -615,14 +689,36 @@ fn document(snapshot: &Value, others: &Frames, which: usize, shift: (f32, f32), 
                 }
             }
         }
+        if plainly && fill.is_none_or(|c| c & 0xff != 0xff) {
+            put(at, What::Box { round, fill: outer.behind });
+        }
         if let Some(u) = link(look("mask-image")) {
             if let Some(color) = fill {
                 put(at, What::Stencil { picture: u, color, fit: fit(look("mask-size"), look("mask-position"), false) });
             }
             continue;
         }
-        if let Some(fill) = fill {
-            put(at, What::Box { round, fill });
+        let sides = ["top", "right", "bottom", "left"];
+        let pad = sides.map(|k| px(look(&format!("padding-{k}"))));
+        // A mask that takes the middle out leaves the padding, as a thin edge of light.
+        if look("mask-composite").contains("exclude") && look("mask-image").contains("gradient") {
+            if let Some((_, stops)) = gradient(look("background-image"), at) {
+                let (from, to) = (stops[0].0, stops[stops.len() - 1].0);
+                let side = from & !0xff | ((from & 0xff) + (to & 0xff)) / 2;
+                put(at, What::Border { round, wide: pad, color: [from, side, to, side] });
+            }
+            continue;
+        }
+        let blur = look("filter").split_once("blur(").map_or(0.0, |(_, by)| px(by));
+        match (fill, outer.curve) {
+            (Some(fill), Some((c, round))) if blur > 0.0 && at[1] <= c[1] && at[0] <= c[0] && at[0] + at[2] >= c[0] + c[2] => {
+                let along = |y: f32| ((y - c[1]) / c[3]).clamp(0.0, 1.0);
+                let end = at[1] + at[3];
+                put(c, What::Gradient { round, angle: 180.0, from: (fill, along(end - 2.0 * blur)), to: (fill & !0xff, along(end + 2.0 * blur)) });
+            }
+            (Some(color), _) if blur > 0.0 => put(at, What::Shadow { round, color, x: 0.0, y: 0.0, blur: 2.0 * blur, spread: 0.0 }),
+            (Some(fill), _) => put(at, What::Box { round, fill }),
+            _ => {}
         }
         // The first is on top, so they're drawn from the last.
         for one in list(look("background-image")).into_iter().rev() {
@@ -634,12 +730,9 @@ fn document(snapshot: &Value, others: &Frames, which: usize, shift: (f32, f32), 
                     _ => at,
                 };
                 let Some((angle, stops)) = gradient(one, to) else { continue };
-                let parts = pieces(to, angle, &stops);
-                let round = if parts.len() == 1 { round } else { [0.0; 4] };
-                parts.into_iter().for_each(|(part, from, to)| within(at, part, What::Gradient { round, angle, from, to }));
+                pieces(to, angle, &stops).into_iter().for_each(|(part, a, b)| within(cross(at, part), to, What::Gradient { round, angle, from: a, to: b }));
             }
         }
-        let sides = ["top", "right", "bottom", "left"];
         let color_of = sides.map(|k| color(look(&format!("border-{k}-color"))));
         let wide = [0, 1, 2, 3].map(|i| if color_of[i].is_none() || ["none", "hidden", ""].contains(&look(&format!("border-{}-style", sides[i]))) { 0.0 } else { px(look(&format!("border-{}-width", sides[i]))) });
         if plain {
@@ -657,7 +750,6 @@ fn document(snapshot: &Value, others: &Frames, which: usize, shift: (f32, f32), 
             let by = line + px(look("outline-offset"));
             put([at[0] - by, at[1] - by, at[2] + 2.0 * by, at[3] + 2.0 * by], What::Border { round: round.map(|r| if r > 0.0 { r + by } else { 0.0 }), wide: [line; 4], color: [c; 4] });
         }
-        let pad = sides.map(|k| px(look(&format!("padding-{k}"))));
         let content = [at[0] + pad[3] + wide[3], at[1] + pad[0] + wide[0], at[2] - pad[1] - pad[3] - wide[1] - wide[3], at[3] - pad[0] - pad[2] - wide[0] - wide[2]];
         match d.name(n) {
             "IMG" => {
@@ -679,7 +771,7 @@ fn document(snapshot: &Value, others: &Frames, which: usize, shift: (f32, f32), 
                 let words = |o: usize| (o..d.parent.len()).filter(|t| d.parent[*t] as usize == o && d.kinds.get(*t) == Some(&3.0)).map(|t| d.text(&nodes["nodeValue"][t])).collect::<String>();
                 let Some((ink, option)) = color(look("color")).zip(chosen.iter().copied().find(|o| above(*o))) else { continue };
                 let size = px(look("font-size"));
-                let text = Text { text: words(option).trim().into(), family: look("font-family").into(), size, weight: look("font-weight").parse().unwrap_or(400), italic: look("font-style") == "italic", color: ink, under: None, cut: false, loose: false };
+                let text = Text { text: words(option).trim().into(), family: family(look("font-family"), look("font-stretch"), look("font-variation-settings")), size, weight: look("font-weight").parse().unwrap_or(400), italic: look("font-style") == "italic", color: ink, under: None, cut: false, loose: false };
                 within(content, [content[0] + 4.0, content[1] + (content[3] - size * 1.2) / 2.0, content[2] - 4.0, size * 1.2], What::Text(text));
             }
             "VIDEO" => put(content, What::Video(attributes(n).find(|(k, _)| *k == "data-gryt-film").map(|(_, v)| v.to_string()))),
@@ -713,15 +805,23 @@ fn document(snapshot: &Value, others: &Frames, which: usize, shift: (f32, f32), 
                 };
                 let size = px(look("font-size"));
                 let line = size * 1.2;
+                let told = &snapshot["marked"]["field"];
+                let here = deep == 0 && told["scrolled"] == false && numbers(&told["at"]).iter().zip(at).all(|(a, b)| (*a as f32 - b).abs() < 1.0);
+                if here && let Some(written) = told["text"].as_str() {
+                    let n = |k: &str| told[k].as_u64().unwrap_or(0) as u32;
+                    let top = if name == "INPUT" { content[1] + (content[3] - line) / 2.0 } else { content[1] };
+                    let words = Text { text: written.into(), family: family(look("font-family"), look("font-stretch"), look("font-variation-settings")), size, weight: look("font-weight").parse().unwrap_or(400), italic: look("font-style") == "italic", color: ink, under: None, cut: false, loose: true };
+                    aside.field = Some(Field { room: cross(outer.clip, content), at: [content[0], top, content[2], line], fixed, words, chosen: [n("from"), n("to")], ink: told["ink"].as_str().and_then(self::color).unwrap_or(ink), secret: told["secret"] == true });
+                }
                 let first = if name == "INPUT" { content[1] + (content[3] - line) / 2.0 } else { content[1] };
                 for (i, row) in words.lines().enumerate().filter(|(_, r)| !r.trim().is_empty()) {
-                    let text = Text { text: row.into(), family: look("font-family").into(), size, weight: look("font-weight").parse().unwrap_or(400), italic: look("font-style") == "italic", color, under: None, cut: false, loose: true };
+                    let text = Text { text: row.into(), family: family(look("font-family"), look("font-stretch"), look("font-variation-settings")), size, weight: look("font-weight").parse().unwrap_or(400), italic: look("font-style") == "italic", color, under: None, cut: false, loose: true };
                     within(content, [content[0], first + i as f32 * line, content[2], line], What::Text(text));
                 }
             }
             name if name.eq_ignore_ascii_case("svg") => {
                 if let Some(id) = ids.get(n).map(|i| *i as i64) {
-                    put(at, What::Picture { round: [0.0; 4], picture: format!("{ICON}{id}:{}", look("color")), fit: Fit::Stretch });
+                    put(content, What::Picture { round: [0.0; 4], picture: format!("{ICON}{id}:{}#{:x}", look("color"), shape(&d, n)), fit: Fit::Stretch });
                 }
             }
             "IFRAME" => {
@@ -757,6 +857,7 @@ fn document(snapshot: &Value, others: &Frames, which: usize, shift: (f32, f32), 
             _ => {}
         }
     }
+    aside.done(here, out);
     if deep == 0 {
         aside.sticky = d.sticky.take();
     }
@@ -814,7 +915,9 @@ mod tests {
         let at = [0.0, 0.0, 10.0, 100.0];
         assert_eq!(gradient("linear-gradient(to right, rgb(9, 0, 0) 10%, rgba(0, 0, 0, 0))", at), Some((90.0, vec![(0x090000ff, 0.1), (0x09000000, 1.0)])));
         let (angle, stops) = gradient("linear-gradient(rgb(9, 0, 0) 0px, rgb(9, 0, 0) calc(100% - 50px), rgba(0, 0, 0, 0) 100%)", at).unwrap();
-        assert_eq!(pieces(at, angle, &stops), [([0.0, 0.0, 10.0, 50.0], (0x090000ff, 0.0), (0x090000ff, 1.0)), ([0.0, 50.0, 10.0, 50.0], (0x090000ff, 0.0), (0x09000000, 1.0))]);
+        assert_eq!(pieces(at, angle, &stops), [([0.0, 0.0, 10.0, 50.0], (0x090000ff, 0.0), (0x090000ff, 0.5)), ([0.0, 50.0, 10.0, 50.0], (0x090000ff, 0.5), (0x09000000, 1.0))]);
+        assert_eq!(family("A, B", "100%", "\"wght\" 5, \"wdth\" 25"), "A, B, wdth 25");
+        assert_eq!((family("A", "75%", "normal"), family("A", "100%", "normal")), ("A, wdth 75".to_string(), "A".to_string()));
     }
 
     #[test]

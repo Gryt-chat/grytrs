@@ -484,7 +484,7 @@ fn main() {
     site(8099, None);
     site(8098, Some(&FORBIDDEN));
 
-    let mia = Person::new("Mia", server.clone(), None);
+    let mia = Person::new("Mia", server.clone(), std::env::args().nth(2));
     mia.wait("the server", 20, |s| s.me.is_some());
     mia.send(Command::CreateInvite(json!({ "maxUses": 5 })));
     mia.wait("an invite", 10, |s| s.invite.is_some());

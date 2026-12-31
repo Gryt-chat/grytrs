@@ -33,7 +33,9 @@ pub const SCRIPT: &str = r#"(() => {
   const info = navigator.mediaCapabilities?.decodingInfo;
   if (info) navigator.mediaCapabilities.decodingInfo = (c) => (other(c?.video?.contentType, c?.video?.width) ? Promise.resolve({ supported: false, smooth: false, powerEfficient: false }) : info.call(navigator.mediaCapabilities, c));
   const films = new WeakMap(), links = new Map(), direct = new WeakMap(), buffers = new WeakMap();
-  const name = (m) => films.get(m) ?? (films.set(m, Math.random().toString(36).slice(2, 12)), films.get(m));
+  let ticking = null;
+  const name = (m) => { ticking ??= setInterval(clock, 200); return known(m); };
+  const known = (m) => films.get(m) ?? (films.set(m, Math.random().toString(36).slice(2, 12)), films.get(m));
   const link = URL.createObjectURL;
   URL.createObjectURL = function (o) { const u = link.call(this, o); if (o instanceof MediaSource) links.set(u, name(o)); return u; };
   const object = Object.getOwnPropertyDescriptor(HTMLMediaElement.prototype, 'srcObject');
@@ -61,7 +63,6 @@ pub const SCRIPT: &str = r#"(() => {
       tell({ film, at: v.currentTime, rate, loud, now });
     }
   };
-  setInterval(clock, 200);
   for (const e of ['play', 'playing', 'pause', 'seeking', 'seeked', 'ratechange', 'waiting', 'ended', 'loadeddata', 'volumechange']) document.addEventListener(e, clock, true);
 })();
 "#;

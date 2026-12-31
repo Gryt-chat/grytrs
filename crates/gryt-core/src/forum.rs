@@ -107,15 +107,15 @@ pub fn shown<'a>(topics: &'a [Topic], filter: Filter, me: &str, tags: &[String])
 }
 
 // The next page starts below the least recently active topic so far, whatever order the list is in now.
-pub fn older_cursor(topics: &[Topic]) -> Option<String> {
+pub fn older_cursor(topics: &[Topic]) -> Option<(String, String)> {
     topics
         .iter()
         .filter_map(|t| {
             let at = t.last_message_at.as_deref()?;
-            Some((crate::protocol::iso_to_ms(at)?, at))
+            Some((crate::protocol::iso_to_ms(at)?, t.thread_id.as_str(), at))
         })
-        .min_by_key(|(ms, _)| *ms)
-        .map(|(_, at)| at.to_string())
+        .min_by_key(|(ms, id, _)| (*ms, *id))
+        .map(|(_, id, at)| (at.to_string(), id.to_string()))
 }
 
 pub fn add_older(topics: &mut Vec<Topic>, page: Vec<Topic>) {
@@ -330,11 +330,12 @@ mod tests {
         let at = |id: &str, when: Option<&str>| Topic { last_message_at: when.map(Into::into), ..topic(id, "open", 0, "") };
         let topics = vec![
             at("bumped", Some("2026-01-01T00:00:01.000Z")),
+            at("same", Some("2026-01-01T00:00:01.000Z")),
             at("new", Some("2026-01-03T00:00:00.000Z")),
             at("odd", Some("not a date")),
             at("none", None),
         ];
-        assert_eq!(older_cursor(&topics).as_deref(), Some("2026-01-01T00:00:01.000Z"));
+        assert_eq!(older_cursor(&topics), Some(("2026-01-01T00:00:01.000Z".into(), "bumped".into())));
         assert_eq!(older_cursor(&[]), None);
     }
 

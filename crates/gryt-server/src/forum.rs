@@ -8,10 +8,10 @@ use crate::profanity::{CensorStyle, Outcome, ProfanityMode};
 use crate::send::{attempted_mentions, channel_recipients, dropped_as_spam, mention_rights, require_auth};
 use crate::socket::Conn;
 
-fn topic_ids(db: &rusqlite::Connection, conversation_id: &str, limit: Option<&Value>, before: Option<&str>) -> rusqlite::Result<(Vec<String>, bool)> {
+fn topic_ids(db: &rusqlite::Connection, conversation_id: &str, limit: Option<&Value>, before: Option<&str>, before_id: Option<&str>) -> rusqlite::Result<(Vec<String>, bool)> {
     let limit = limit.and_then(Value::as_i64).map_or(100, |l| l.clamp(1, 100));
-    let mut stmt = db.prepare("SELECT thread_id FROM threads WHERE conversation_id = ?1 AND (?2 IS NULL OR last_message_at < ?2) ORDER BY last_message_at DESC LIMIT ?3")?;
-    let ids: Vec<String> = stmt.query_map(rusqlite::params![conversation_id, before, limit], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?;
+    let mut stmt = db.prepare("SELECT thread_id FROM threads WHERE conversation_id = ?1 AND (?2 IS NULL OR last_message_at < ?2 OR (last_message_at = ?2 AND thread_id < ?3)) ORDER BY last_message_at DESC, thread_id DESC LIMIT ?4")?;
+    let ids: Vec<String> = stmt.query_map(rusqlite::params![conversation_id, before, before_id, limit], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?;
     let more = ids.len() as i64 >= limit;
     Ok((ids, more))
 }
@@ -36,7 +36,8 @@ pub(crate) fn topics(state: &State, conn: &Conn, p: &Value) {
             return Ok(());
         }
         let before = p.get("before").and_then(Value::as_str).and_then(crate::time::parse_iso).map(crate::time::iso);
-        let (ids, has_more) = topic_ids(&db, conversation_id, p.get("limit"), before.as_deref())?;
+        let before_id = p.get("beforeThreadId").and_then(Value::as_str);
+        let (ids, has_more) = topic_ids(&db, conversation_id, p.get("limit"), before.as_deref(), before_id)?;
         let threads: Vec<Thread> = ids.iter().filter_map(|id| msgs::thread(&db, id).transpose()).collect::<rusqlite::Result<_>>()?;
         let mut roots = Vec::new();
         for t in &threads {
@@ -226,7 +227,7 @@ mod tests {
             )
             .unwrap();
         }
-        let ids = |limit: Option<&serde_json::Value>| super::topic_ids(&db, "f", limit, None).unwrap().0;
+        let ids = |limit: Option<&serde_json::Value>| super::topic_ids(&db, "f", limit, None, None).unwrap().0;
         assert_eq!(ids(None).len(), 100);
         assert_eq!(ids(None)[0], "t119");
         assert_eq!(ids(Some(&json!(5))).len(), 5);
@@ -247,10 +248,29 @@ mod tests {
             )
             .unwrap();
         }
-        let page = |before: Option<&str>| super::topic_ids(&db, "f", Some(&json!(2)), before).unwrap();
+        let page = |before: Option<&str>| super::topic_ids(&db, "f", Some(&json!(2)), before, None).unwrap();
         assert_eq!(page(None), (vec!["t4".to_string(), "t3".to_string()], true));
         assert_eq!(page(Some("2026-01-01T00:00:03.000Z")), (vec!["t2".to_string(), "t1".to_string()], true));
         assert_eq!(page(Some("2026-01-01T00:00:01.000Z")), (vec!["t0".to_string()], false));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn two_topics_active_at_the_same_moment_across_a_page_boundary_both_get_listed() {
+        let dir = std::env::temp_dir().join(format!("gryt-forum-tie-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let db = crate::db::open(&dir).unwrap();
+        for (id, at) in [("t0", "00"), ("t1", "01"), ("t2", "01"), ("t3", "02")] {
+            db.execute(
+                "INSERT INTO threads (thread_id, conversation_id, root_message_id, title, created_by, created_at, last_message_at) VALUES (?1, 'f', ?1, 't', 'u', 'x', ?2)",
+                rusqlite::params![id, format!("2026-01-01T00:00:{at}.000Z")],
+            )
+            .unwrap();
+        }
+        let page = |before: Option<&str>, id: Option<&str>| super::topic_ids(&db, "f", Some(&json!(2)), before, id).unwrap().0;
+        assert_eq!(page(None, None), ["t3", "t2"]);
+        assert_eq!(page(Some("2026-01-01T00:00:01.000Z"), Some("t2")), ["t1", "t0"]);
+        assert_eq!(page(Some("2026-01-01T00:00:01.000Z"), None), ["t0"], "a date-only cursor from an older client still works");
         let _ = std::fs::remove_dir_all(&dir);
     }
 }
