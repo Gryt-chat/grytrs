@@ -17,6 +17,8 @@ static PROXY_WARNED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBo
 
 pub const MAX_PAYLOAD: usize = 1_000_000;
 const CONNECT_TIMEOUT: Duration = Duration::from_millis(45_000);
+// Each server:join restarts it, since a joiner waiting for approval asks again every minute.
+const IDENTIFY_TIMEOUT: Duration = Duration::from_millis(if cfg!(test) { 1_000 } else { 120_000 });
 
 #[derive(Debug, PartialEq)]
 pub enum Inbound {
@@ -260,6 +262,7 @@ pub trait Handler: Send + Sync + 'static {
     fn connected(&self, conn: &Conn, auth: Option<Value>) -> impl Future<Output = ()> + Send;
     fn event(&self, conn: &Conn, name: &str, args: Vec<Value>, ack: Option<u64>) -> impl Future<Output = ()> + Send;
     fn disconnected(&self, conn: &Conn);
+    fn identified(&self, conn: &Conn) -> bool;
 }
 
 async fn sent<S: AsyncRead + AsyncWrite + Unpin>(ws: &mut WebSocketStream<S>, msg: Message, slow: &tokio::sync::Notify) -> bool {
@@ -281,12 +284,19 @@ pub async fn run<S: AsyncRead + AsyncWrite + Unpin, H: Handler>(mut ws: WebSocke
     tokio::pin!(connect_deadline);
     let mut next_ping = tokio::time::interval_at(tokio::time::Instant::now() + PING_INTERVAL, PING_INTERVAL);
     let mut pong_due: Option<tokio::time::Instant> = None;
+    let mut identify_by: Option<tokio::time::Instant> = None;
     type Pending = (String, Vec<Value>, Option<u64>, usize, Vec<Vec<u8>>);
     let mut pending: Option<Pending> = None;
 
     loop {
         let pong_wait = async {
             match pong_due {
+                Some(at) => tokio::time::sleep_until(at).await,
+                None => std::future::pending().await,
+            }
+        };
+        let identify_wait = async {
+            match identify_by {
                 Some(at) => tokio::time::sleep_until(at).await,
                 None => std::future::pending().await,
             }
@@ -304,6 +314,10 @@ pub async fn run<S: AsyncRead + AsyncWrite + Unpin, H: Handler>(mut ws: WebSocke
                 if !sent(&mut ws, msg, &slow).await { break }
             }
             _ = pong_wait => break,
+            _ = identify_wait => {
+                if !conn.as_ref().is_some_and(|c| handler.identified(c)) { break }
+                identify_by = None;
+            }
             _ = next_ping.tick(), if pong_due.is_none() => {
                 if !sent(&mut ws, Message::text("2"), &slow).await { break }
                 pong_due = Some(tokio::time::Instant::now() + PING_TIMEOUT);
@@ -345,10 +359,14 @@ pub async fn run<S: AsyncRead + AsyncWrite + Unpin, H: Handler>(mut ws: WebSocke
                         if !from.1 && !PROXY_WARNED.swap(true, Ordering::Relaxed) {
                             eprintln!("Sockets arrive through a proxy but GRYT_TRUSTED_PROXY_HOPS is 0, so every member shares {} for rate limits and bans. Set it to the number of proxies in front of this server.", from.0);
                         }
+                        identify_by = Some(tokio::time::Instant::now() + IDENTIFY_TIMEOUT);
                         let c = conn.insert(Conn { id, host: host.clone(), user_agent: user_agent.clone(), seq: NEXT_SEQ.fetch_add(1, Ordering::Relaxed), connected_at: crate::time::now_ms(), ip: from.0.clone(), own_address: from.1, out: out.clone(), queued: queued.clone(), slow: slow.clone() });
                         handler.connected(c, auth).await;
                     }
                     Some(Inbound::Event { name, args, ack }) if conn.is_some() => {
+                        if name == "server:join" && identify_by.is_some() {
+                            identify_by = Some(tokio::time::Instant::now() + IDENTIFY_TIMEOUT);
+                        }
                         handler.event(conn.as_ref().expect("checked"), &name, args, ack).await;
                     }
                     // v4 clients never ping; engine.io closes on "invalid heartbeat direction".
@@ -505,5 +523,70 @@ mod tests {
         let v: Value = serde_json::from_str(&open_packet("abc")[1..]).unwrap();
         assert_eq!(v, json!({"sid":"abc","upgrades":[],"pingInterval":15000,"pingTimeout":10000,"maxPayload":1000000}));
         assert_eq!(random_id().len(), 20);
+    }
+
+    struct Signs(std::sync::atomic::AtomicBool);
+
+    impl Handler for Signs {
+        async fn connected(&self, _: &Conn, _: Option<Value>) {}
+        async fn event(&self, _: &Conn, name: &str, _: Vec<Value>, _: Option<u64>) {
+            if name == "signed:in" {
+                self.0.store(true, Ordering::Relaxed);
+            }
+        }
+        fn disconnected(&self, _: &Conn) {}
+        fn identified(&self, _: &Conn) -> bool {
+            self.0.load(Ordering::Relaxed)
+        }
+    }
+
+    type Client = WebSocketStream<tokio::io::DuplexStream>;
+
+    async fn connected() -> Client {
+        use tokio_tungstenite::tungstenite::protocol::Role;
+        let (ours, theirs) = tokio::io::duplex(1 << 16);
+        let server = WebSocketStream::from_raw_socket(ours, Role::Server, None).await;
+        let mut client = WebSocketStream::from_raw_socket(theirs, Role::Client, None).await;
+        tokio::spawn(run(server, (None, None), ("203.0.113.7".into(), true), Arc::new(Signs(Default::default()))));
+        assert!(client.next().await.unwrap().unwrap().to_text().unwrap().starts_with('0'));
+        client.send(Message::text("40")).await.unwrap();
+        assert!(client.next().await.unwrap().unwrap().to_text().unwrap().starts_with("40"));
+        client
+    }
+
+    async fn closed_within(ws: &mut Client, wait: Duration) -> bool {
+        let until = tokio::time::Instant::now() + wait;
+        loop {
+            match tokio::time::timeout_at(until, ws.next()).await {
+                Err(_) => return false,
+                Ok(Some(Ok(Message::Text(t)))) if t.as_str() == "2" => ws.send(Message::text("3")).await.unwrap(),
+                Ok(Some(Ok(Message::Text(_) | Message::Ping(_) | Message::Pong(_)))) => {}
+                Ok(_) => return true,
+            }
+        }
+    }
+
+    #[test]
+    fn a_socket_that_never_signs_in_is_closed() {
+        let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+        rt.block_on(async {
+            let mut ws = connected().await;
+            let start = tokio::time::Instant::now();
+            assert!(closed_within(&mut ws, IDENTIFY_TIMEOUT * 4).await);
+            assert!(start.elapsed() >= IDENTIFY_TIMEOUT);
+        });
+    }
+
+    #[test]
+    fn join_attempts_buy_time_and_a_signed_in_socket_stays() {
+        let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+        rt.block_on(async {
+            let mut ws = connected().await;
+            assert!(!closed_within(&mut ws, IDENTIFY_TIMEOUT / 2).await);
+            ws.send(Message::text(r#"42["server:join"]"#)).await.unwrap();
+            assert!(!closed_within(&mut ws, IDENTIFY_TIMEOUT * 3 / 4).await);
+            ws.send(Message::text(r#"42["signed:in"]"#)).await.unwrap();
+            assert!(!closed_within(&mut ws, IDENTIFY_TIMEOUT * 2).await);
+        });
     }
 }
