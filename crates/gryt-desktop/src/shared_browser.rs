@@ -114,6 +114,10 @@ impl Tab {
         Some(Tab { id: v[0].as_u64()? as u32, title: v[1].as_str()?.into(), icon: number(2) as u16, playing: number(3) != 0, muted: v[5].as_u64().map(|m| m != 0) })
     }
 
+    fn of(t: &gryt_core::tab_book::Leaf) -> Tab {
+        Tab { id: t.id, title: t.title.clone(), icon: t.icon, playing: t.playing, muted: Some(t.muted) }
+    }
+
     fn name(&self) -> String {
         if self.title.is_empty() { tr("New tab").into() } else { self.title.clone() }
     }
@@ -419,6 +423,16 @@ fn page_of(host: u32) -> Site {
         if tab != site.streamed {
             site.url = crate::drawn_page::url(host, tab);
         }
+        if let Some(b) = crate::tab_book::of(host) {
+            let me = ME.lock().unwrap().clone();
+            if let Some(group) = b.group_of(tab) {
+                crate::tab_book::seen(host, group, tab);
+                site.tabs = b.mine(&me, group).into_iter().map(Tab::of).collect();
+            }
+            if site.url.is_empty() {
+                site.url = b.tabs.iter().find(|t| t.id == tab).map(|t| t.url.clone()).unwrap_or_default();
+            }
+        }
         let silenced = SILENCED.lock().unwrap();
         for t in site.tabs.iter_mut().filter(|t| silenced.contains(&(host, t.id))) {
             t.muted = Some(true);
@@ -431,8 +445,25 @@ fn drawing() -> bool {
     crate::drawn_page::ON.load(std::sync::atomic::Ordering::Relaxed)
 }
 
-fn me() -> u32 {
+pub fn me() -> u32 {
     crate::video_receive::sender_of(&ME.lock().unwrap()).unwrap_or(0)
+}
+
+// This person, as the server names them.
+pub fn me_there() -> String {
+    ME.lock().unwrap().clone()
+}
+
+// Who looks at which tab, this person at the one they just chose.
+pub fn looks_in(host: u32) -> HashMap<u32, u32> {
+    let site = room(|r| r.pages.get(&host).cloned().unwrap_or_default());
+    let mut looks = site.looks.clone();
+    looks.extend(own_tab(&site).map(|t| (me(), t)));
+    looks
+}
+
+pub fn show_tab(host: u32, track: u8, id: u32) {
+    act(host, track, (0, 0), &Action::ShowTab(id));
 }
 
 // The tab this person just chose, until the server says so too.
@@ -454,8 +485,13 @@ pub fn sounds_of(host: u32) -> Vec<u8> {
     if !drawing() || !site.looks.contains_key(&me()) {
         return vec![TRACK];
     }
+    // Those in other groups are heard too, but not the ones this person closed.
+    let open: Vec<Tab> = match crate::tab_book::of(host) {
+        Some(b) => b.groups.iter().flat_map(|g| b.mine(&me_there(), g.id)).map(Tab::of).collect(),
+        None => site.tabs,
+    };
     let silenced = SILENCED.lock().unwrap();
-    site.tabs.iter().filter(|t| !silenced.contains(&(host, t.id))).map(|t| sound_track(t.id)).collect()
+    open.iter().filter(|t| !silenced.contains(&(host, t.id))).map(|t| sound_track(t.id)).collect()
 }
 
 // The same, for a packet that came from somebody. None when that isn't the shared browser.
@@ -476,8 +512,8 @@ pub fn mute_tab(host: u32, track: u8, id: u32, on: bool) {
 // Everybody is sent every sound until they say what they don't want. It's said again now and then, as it can get lost.
 pub fn pick_sound(host: u32, inside: bool) {
     static SAID: Mutex<Option<(Vec<(u8, bool)>, Instant)>> = Mutex::new(None);
-    let (heard, site) = (sounds_of(host), page_of(host));
-    let want: Vec<(u8, bool)> = std::iter::once(TRACK).chain(site.tabs.iter().map(|t| sound_track(t.id))).map(|t| (t, inside && heard.contains(&t))).collect();
+    let (heard, tabs) = (sounds_of(host), room(|r| r.pages.get(&host).map(|p| p.tabs.clone())).unwrap_or_default());
+    let want: Vec<(u8, bool)> = std::iter::once(TRACK).chain(tabs.iter().map(|t| sound_track(t.id))).map(|t| (t, inside && heard.contains(&t))).collect();
     let mut said = SAID.lock().unwrap();
     if said.as_ref().is_some_and(|(w, at)| *w == want && at.elapsed() < SAY_AGAIN) {
         return;
@@ -582,6 +618,11 @@ pub fn verb(line: &str) -> serde_json::Value {
         Some("newtab") => act(host, 1, (0, 0), &Action::NewTab),
         Some("closetab") => act(host, 1, (0, 0), &Action::CloseTab(number(1) as u32)),
         Some("tab") => act(host, 1, (0, 0), &Action::ShowTab(number(1) as u32)),
+        Some("wish") => {
+            if let Ok(w) = serde_json::from_str(line.trim_start().trim_start_matches("wish ")) {
+                act(host, 1, (0, 0), &Action::Wish(w));
+            }
+        }
         Some("cleardata") => act(host, 1, (0, 0), &Action::ClearData),
         Some("look") => set_look(|l| *l = CursorLook::from_json(&serde_json::from_str(line.trim_start().trim_start_matches("look ")).unwrap_or_default())),
         Some("panel") => {
@@ -612,6 +653,7 @@ pub fn verb(line: &str) -> serde_json::Value {
         _ => {}
     }
     let copied = DESK.lock().unwrap().as_ref().and_then(|d| d.copied.clone());
+    let book = crate::tab_book::of(host);
     room(|r| {
         let mut ages = r.ages.clone();
         let mut gaps: Vec<i64> = r.gaps.iter().map(|g| *g as i64).collect();
@@ -621,6 +663,7 @@ pub fn verb(line: &str) -> serde_json::Value {
             "url": r.pages.get(&host).map(|p| p.url.clone()),
             "server": SERVER.lock().unwrap().as_ref().map(|(b, _)| json!({ "available": b.available, "channel": b.channel, "live": b.live, "here": b.here, "users": b.users, "keptOut": b.kept_out })),
             "tabs": r.pages.get(&host).map(|p| p.tabs.iter().map(|t| json!([t.id, t.title, t.icon, t.playing])).collect::<Vec<_>>()),
+            "book": book,
             "icons": r.pictures.len(),
             "heardOnly": SERVER.lock().unwrap().as_ref().map(|(b, _)| crate::video_receive::heard_only(&b.host, TRACK)),
             "at": r.pages.get(&host).map(|p| p.at), "looks": r.pages.get(&host).map(|p| p.looks.clone()), "me": crate::video_receive::sender_of(&ME.lock().unwrap()),
@@ -912,7 +955,10 @@ pub fn surface(page: Page, people: HashMap<u32, Person>, site: (String, String),
                     let _ = this.update(cx, |c, cx| exit(c, window, cx));
                     return;
                 }
-                return act(host, track, (0, 0), &action);
+                return match action {
+                    Action::CloseTab(id) => crate::tab_book::close(host, track, id),
+                    _ => act(host, track, (0, 0), &action),
+                };
             }
             match clip_of(k) {
                 Some(Clip::Paste) => return paste(this.clone(), page, pasting.clone(), cx),
@@ -1306,7 +1352,11 @@ fn exit(this: &mut Client, window: &mut gpui::Window, cx: &mut Context<Client>) 
 
 // Closing the last tab closes the browser, as anywhere else.
 fn is_last(host: u32, id: u32) -> bool {
-    matches!(page_of(host).tabs.as_slice(), [only] if only.id == id) && NOT_YOURS.lock().unwrap().is_none()
+    let alone = match crate::tab_book::of(host) {
+        Some(b) => b.groups.iter().flat_map(|g| b.mine(&me_there(), g.id)).all(|t| t.id == id),
+        None => matches!(page_of(host).tabs.as_slice(), [only] if only.id == id),
+    };
+    alone && NOT_YOURS.lock().unwrap().is_none()
 }
 
 // Out of sight, the picture stops coming and the sound goes on.
@@ -1645,7 +1695,7 @@ fn strip(host: u32, track: u8, site: &Site, look: &Look, address: gpui::FocusHan
             .text_color(t::rgb(if on { t::TEXT } else { t::MUTED }))
             .map(|d| if on { d.bg(t::rgb(t::NEUTRAL_4)) } else { d.hover(|s| s.bg(t::rgb(t::NEUTRAL_3))) })
             .on_click(move |_, _, _| act(host, track, (0, 0), &Action::ShowTab(id)))
-            .on_mouse_down(gpui::MouseButton::Middle, cx.listener(move |this, _, window, cx| if is_last(host, id) { exit(this, window, cx) } else { act(host, track, (0, 0), &Action::CloseTab(id)) }))
+            .on_mouse_down(gpui::MouseButton::Middle, cx.listener(move |this, _, window, cx| if is_last(host, id) { exit(this, window, cx) } else { crate::tab_book::close(host, track, id) }))
             .on_mouse_down(gpui::MouseButton::Right, cx.listener(move |_, e: &gpui::MouseDownEvent, _, cx| {
                 crate::browser_tab_menu::open(e.position, id);
                 cx.stop_propagation();
@@ -1655,7 +1705,7 @@ fn strip(host: u32, track: u8, site: &Site, look: &Look, address: gpui::FocusHan
             .child(div().flex_1().min_w(px(0.0)).truncate().child(title))
             .children((tab.playing || tab.muted == Some(true)).then(|| speaker(host, track, tab, on)))
             .children((!here.is_empty()).then(|| div().id(("browser-tab-here", u64::from(id))).flex_none().tooltip(crate::ui::tip(gryt_core::lang::list(&here.iter().map(|p| p.name.clone()).collect::<Vec<_>>()))).child(faces(&here[..here.len().min(3)], 18.0, if on { t::NEUTRAL_4 } else { t::NEUTRAL_2 }))))
-            .child(
+            .children(crate::tab_book::decides(host).then(||
                 div()
                     .id(("browser-tab-close", u64::from(id)))
                     .role(gpui::Role::Button)
@@ -1671,10 +1721,12 @@ fn strip(host: u32, track: u8, site: &Site, look: &Look, address: gpui::FocusHan
                     .child(icons::icon(icons::X_BOLD, 10.0, t::TEXT))
                     .on_click(cx.listener(move |this, _, window, cx| {
                         cx.stop_propagation();
-                        if is_last(host, id) { exit(this, window, cx) } else { act(host, track, (0, 0), &Action::CloseTab(id)) }
+                        if is_last(host, id) { exit(this, window, cx) } else { crate::tab_book::close(host, track, id) }
                     })),
-            )
+            ))
     };
+    let group = crate::tab_book::of(host).and_then(|b| b.group_of(site.at));
+    let decides = crate::tab_book::decides(host);
     let tabs = div()
         .flex()
         .flex_none()
@@ -1682,6 +1734,7 @@ fn strip(host: u32, track: u8, site: &Site, look: &Look, address: gpui::FocusHan
         .h(px(46.0))
         .px(px(10.0))
         .overflow_hidden()
+        .children(group.and_then(|g| crate::tab_book::chip(host, track, g, cx)))
         .children(crate::tab_motion::row(host, &site.tabs).into_iter().map(|(t, pose)| {
             let (drawn, n) = (tab(&t, cx).into_any_element(), site.tabs.len());
             let drawn = match site.tabs.iter().position(|x| x.id == t.id) {
@@ -1690,11 +1743,12 @@ fn strip(host: u32, track: u8, site: &Site, look: &Look, address: gpui::FocusHan
             };
             crate::tab_motion::slot(pose, drawn)
         }).collect::<Vec<_>>())
-        .child(round_button("browser-new-tab", icons::PLUS_BOLD, tr("New tab")).mb(px(2.0)).ml(px(4.0)).on_click(move |_, window, cx| {
+        .children(decides.then(|| round_button("browser-new-tab", icons::PLUS_BOLD, tr("New tab")).mb(px(2.0)).ml(px(4.0)).on_click(move |_, window, cx| {
             act(host, track, (0, 0), &Action::NewTab);
             window.focus(&address, cx);
-        }));
-    let tabs = tabs.children(crate::browser_tab_menu::menu(host, track, &site.tabs, cx));
+        })))
+        .children(group.and_then(|g| crate::tab_book::others(host, g, cx)));
+    let tabs = tabs.children(crate::browser_tab_menu::menu(host, track, &site.tabs, cx)).children(group.and_then(|g| crate::tab_book::menu(host, track, g, cx)));
     crate::drag_list::list(STRIP, tabs, move |_: &mut Client, from, to, _| move_tab(host, track, from, to), cx).into_any_element()
 }
 

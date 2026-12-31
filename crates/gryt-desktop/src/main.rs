@@ -27,6 +27,7 @@ mod guest_claim;
 mod mls_desktop;
 mod sealed_files;
 mod drawn_page;
+mod tab_book;
 mod film;
 mod embedded_server;
 mod server_program;
@@ -15951,6 +15952,13 @@ fn main() {
                     filled_with: Default::default(),
                 };
                 shared_browser::keep_field(overview_fields.browser_address.clone());
+                tab_book::keep_field(cx.new(|cx| {
+                    let mut f = composer::Composer::bare(cx, target.clone(), tr("Group name"));
+                    f.roomy = true;
+                    f.height = Some(30.0);
+                    f.max_utf16 = Some(gryt_core::tab_book::MAX_NAME);
+                    f
+                }));
                 let role_focus = overview_fields.role_name.read(cx).focus_handle.clone();
                 let role_blur = cx.on_blur(&role_focus, window, |this: &mut Client, _, cx| this.commit_role_name(cx));
                 let mut _overview_blur: Vec<gpui::Subscription> = vec![role_blur];

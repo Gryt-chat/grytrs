@@ -5,6 +5,7 @@ use std::time::{Duration, Instant};
 use base64::Engine as _;
 use futures_util::{SinkExt, StreamExt};
 use gryt_core::http::{Body, send};
+use gryt_core::tab_book::{self, Book};
 use gryt_core::page_list::{Item, Page, Step, Update, What, changes};
 use serde_json::{Value, json};
 use sha2::Digest;
@@ -22,6 +23,7 @@ type Socket = tokio_tungstenite::WebSocketStream<tokio_tungstenite::MaybeTlsStre
 const QUICKEST: Duration = Duration::from_millis(16);
 const SLOWEST: Duration = Duration::from_millis(200);
 const AGAIN: Duration = Duration::from_millis(300);
+const SAY_AGAIN: Duration = Duration::from_secs(30);
 const ANSWER: Duration = Duration::from_secs(10);
 const MAX_ANSWER: usize = 256 << 20;
 const MAX_PICTURE: usize = 16 << 20;
@@ -53,6 +55,7 @@ pub struct Source {
     // The tabs to read, and Chromium's name for each.
     pub tabs: watch::Receiver<BTreeMap<u32, (String, Sitting)>>,
     pub films: films::Shared,
+    pub book: watch::Receiver<Book>,
 }
 
 struct Reader {
@@ -161,8 +164,24 @@ async fn give(path: &str, body: &[u8]) -> Result<bool, String> {
     if r.status == 200 { Ok(v["took"] == true) } else { Err(format!("the server answered {}", r.status)) }
 }
 
+// Everything about the tabs, whole each time. Said again now and then, for a server that started over.
+async fn tell(mut book: watch::Receiver<Book>, room: String) {
+    loop {
+        let now = book.borrow_and_update().clone();
+        let mut z = flate2::write::GzEncoder::new(vec![], flate2::Compression::fast());
+        let _ = z.write_all(&serde_json::to_vec(&now).unwrap_or_default());
+        let took = give(&format!("?room={room}&tab={}&whole=1", tab_book::PAGE), &z.finish().unwrap_or_default()).await;
+        let again = if took == Ok(true) { SAY_AGAIN } else { AGAIN };
+        if let Ok(Err(_)) = tokio::time::timeout(again, book.changed()).await {
+            return;
+        }
+        tokio::time::sleep(QUICKEST).await;
+    }
+}
+
 impl Source {
     pub async fn run(mut self) {
+        tokio::spawn(tell(self.book.clone(), self.room.clone()));
         let mut reading: BTreeMap<u32, (String, tokio::task::JoinHandle<()>)> = BTreeMap::new();
         loop {
             let wanted = self.tabs.borrow_and_update().clone();
