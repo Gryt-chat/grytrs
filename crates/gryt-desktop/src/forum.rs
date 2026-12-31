@@ -12,6 +12,14 @@ use crate::{icons, Client, Shared};
 
 pub use gryt_session::state::Forum as State;
 
+thread_local! {
+    static LIST: gpui::ScrollHandle = gpui::ScrollHandle::new();
+}
+
+pub fn near_end() -> bool {
+    LIST.with(|l| forum::near_end(-f32::from(l.offset().y), f32::from(l.max_offset().y)))
+}
+
 fn filter_button(n: usize, which: Filter, on: bool, count: usize, cx: &mut Context<Client>) -> AnyElement {
     div()
         .id(("forum-filter", n as u64))
@@ -242,6 +250,11 @@ pub fn view(
         .child(
             div()
                 .id("forum-list")
+                .track_scroll(&LIST.with(|l| l.clone()))
+                .on_scroll(cx.listener(|this, _, _, cx| {
+                    this.forum_scrolled();
+                    cx.notify();
+                }))
                 .flex()
                 .flex_col()
                 .flex_1()
@@ -282,6 +295,13 @@ pub fn view(
                                 row(n, topic, (count(&view.thread_unread), count(&view.thread_mentions)), palette, now_ms, cx)
                             }),
                     )
+                }))
+                .children((!state.loading && state.loading_older).then(|| {
+                    div()
+                        .flex()
+                        .justify_center()
+                        .py_2()
+                        .child(div().text_size(px(t::TEXT_XS)).text_color(rgb(t::MUTED)).child(tr("Loading more topics\u{2026}")))
                 })),
         )
         .into_any_element()

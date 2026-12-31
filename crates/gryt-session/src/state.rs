@@ -300,12 +300,25 @@ pub struct Overview {
 pub struct Forum {
     pub topics: Vec<gryt_core::forum::Topic>,
     pub loading: bool,
+    pub loading_older: bool,
+    pub has_older: bool,
     pub filter: gryt_core::forum::Filter,
     pub picked: Vec<String>,
     pub composing: bool,
     pub creating: bool,
     pub error: Option<String>,
     pub new_tags: Vec<String>,
+}
+
+impl Forum {
+    pub fn ask_older(&mut self, near_end: bool) -> Option<String> {
+        if !near_end || self.loading || self.loading_older || !self.has_older {
+            return None;
+        }
+        let before = gryt_core::forum::older_cursor(&self.topics)?;
+        self.loading_older = true;
+        Some(before)
+    }
 }
 
 #[derive(Debug, Clone, Default)]
@@ -448,8 +461,14 @@ impl ServerState {
         if self.open.as_deref() == Some(list.conversation_id.as_str())
             || list.conversation_id.is_empty()
         {
-            self.forum.topics = list.topics;
+            if list.before.is_some() {
+                gryt_core::forum::add_older(&mut self.forum.topics, list.topics);
+            } else {
+                self.forum.topics = list.topics;
+            }
+            self.forum.has_older = list.has_more.unwrap_or(false);
             self.forum.loading = false;
+            self.forum.loading_older = false;
         }
     }
 
@@ -478,6 +497,7 @@ impl ServerState {
 
     pub fn apply_forum_error(&mut self, said: String) {
         self.forum.creating = false;
+        self.forum.loading_older = false;
         self.forum.error = Some(said);
     }
 
@@ -1831,7 +1851,7 @@ mod tests {
     fn topics_land_only_for_the_open_forum_and_an_error_ends_creating() {
         let mut st = ServerState { open: Some("f".into()), ..Default::default() };
         st.forum.loading = true;
-        let list = |id: &str| ForumTopics { conversation_id: id.into(), topics: vec![Default::default()] };
+        let list = |id: &str| ForumTopics { conversation_id: id.into(), topics: vec![Default::default()], ..Default::default() };
         st.apply_topics(list("other"));
         assert!(st.forum.loading && st.forum.topics.is_empty());
         st.apply_topics(list("f"));
@@ -1841,6 +1861,32 @@ mod tests {
         assert_eq!((st.forum.creating, st.forum.error.as_deref()), (false, Some("no")));
         st.apply_topic_created();
         assert_eq!(st.forum.error, None);
+    }
+
+    #[test]
+    fn scrolling_near_the_end_asks_once_for_the_topics_below_the_oldest_and_adds_them() {
+        let topic = |id: &str, at: &str| gryt_core::forum::Topic { thread_id: id.into(), last_message_at: Some(at.into()), ..Default::default() };
+        let mut st = ServerState { open: Some("f".into()), ..Default::default() };
+        st.apply_topics(ForumTopics { conversation_id: "f".into(), topics: vec![topic("a", "2026-01-02T00:00:00.000Z"), topic("b", "2026-01-01T00:00:00.000Z")], has_more: Some(true), before: None });
+        assert_eq!(st.forum.ask_older(false), None);
+        assert_eq!(st.forum.ask_older(true).as_deref(), Some("2026-01-01T00:00:00.000Z"));
+        assert_eq!(st.forum.ask_older(true), None, "one page at a time");
+        st.apply_forum_error("slow down".into());
+        assert_eq!(st.forum.ask_older(true).as_deref(), Some("2026-01-01T00:00:00.000Z"), "an error lets the next scroll try again");
+        let older = vec![topic("b", "2026-01-01T00:00:00.000Z"), topic("c", "2025-12-31T00:00:00.000Z")];
+        st.apply_topics(ForumTopics { conversation_id: "f".into(), topics: older, has_more: Some(false), before: Some("2026-01-01T00:00:00.000Z".into()) });
+        let ids: Vec<&str> = st.forum.topics.iter().map(|t| t.thread_id.as_str()).collect();
+        assert_eq!(ids, ["a", "b", "c"]);
+        assert!(!st.forum.loading_older && !st.forum.has_older);
+        assert_eq!(st.forum.ask_older(true), None, "nothing is left");
+    }
+
+    #[test]
+    fn a_server_that_does_not_say_whether_more_are_left_never_gets_asked_for_another_page() {
+        let mut st = ServerState { open: Some("f".into()), ..Default::default() };
+        let topic = gryt_core::forum::Topic { thread_id: "a".into(), last_message_at: Some("2026-01-01T00:00:00.000Z".into()), ..Default::default() };
+        st.apply_topics(ForumTopics { conversation_id: "f".into(), topics: vec![topic], ..Default::default() });
+        assert_eq!(st.forum.ask_older(true), None);
     }
 
     #[test]

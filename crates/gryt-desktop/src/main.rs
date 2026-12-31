@@ -9577,6 +9577,19 @@ impl Client {
         });
     }
 
+    pub fn forum_scrolled(&self) {
+        let ask = {
+            let mut st = self.shared.lock().expect("ui state");
+            match st.open.clone() {
+                Some(id) => st.forum.ask_older(forum::near_end()).map(|before| (id, before)),
+                None => None,
+            }
+        };
+        if let Some((conversation_id, before)) = ask {
+            let _ = self.commands.send(Command::FetchTopicsBefore { conversation_id, before });
+        }
+    }
+
     pub fn set_forum_filter(&self, which: gryt_core::forum::Filter) {
         self.shared.lock().expect("ui state").forum.filter = which;
     }
