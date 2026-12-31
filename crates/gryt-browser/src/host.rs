@@ -199,12 +199,14 @@ fn open_browser(s: &Setup, room: &HostRoom, hub: Arc<Hub>, out: UnboundedSender<
     });
     let films = crate::films::Shared::default();
     let (reading, tabs) = tokio::sync::watch::channel(Default::default());
-    let source = crate::pages::Source { socket: socket.clone(), room: room.profile.clone().unwrap_or("public".into()), tabs, films: films.clone() };
+    let (book, books) = tokio::sync::watch::channel(Default::default());
+    let source = crate::pages::Source { book: books, socket: socket.clone(), room: room.profile.clone().unwrap_or("public".into()), tabs, films: films.clone() };
     std::thread::Builder::new()
         .name("browser-pages".into())
         .spawn(move || tokio::runtime::Builder::new_current_thread().enable_all().build().expect("runtime").block_on(source.run()))
         .map_err(|e| e.to_string())?;
-    let mut run = Run { hub, out, first, front, saved: String::new(), size, inbox: profile.join(INBOX), profile, sound, looks, recorded: HashSet::new(), visited, resize, films, reading, voiced: Default::default() };
+    let written = std::fs::read_to_string(profile.join(crate::groups::FILE)).ok();
+    let mut run = Run { tabs: Default::default(), written, book, hub, out, first, front, saved: String::new(), size, inbox: profile.join(INBOX), profile, sound, looks, recorded: HashSet::new(), visited, resize, films, reading, voiced: Default::default() };
     std::thread::Builder::new()
         .name("browser-drive".into())
         .spawn(move || {

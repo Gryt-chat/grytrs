@@ -1,4 +1,4 @@
-use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
 use std::io::Write;
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -8,11 +8,13 @@ use std::time::{Duration, Instant};
 use futures_util::{SinkExt, StreamExt};
 use gryt_core::channel_browser::sound_track;
 use gryt_core::shared_input::{self as si, Action, Blob, TabAsk};
+use gryt_core::tab_book::{Book, Wish};
 use serde_json::{Value, json};
 use tokio::sync::mpsc::UnboundedSender;
 use tokio_tungstenite::tungstenite::Message;
 
 use crate::carry::Out;
+use crate::groups::{self, Making};
 use crate::hover::{Seats, Sitting};
 use crate::hub::{Hub, HostEvent};
 use crate::page::{Driver, MAX_TABS, PAGE_SCRIPT, Tab, Tabs, copy_script, origin_of, paste_files_script, paste_script, safe_name, trouble_of};
@@ -95,26 +97,36 @@ pub struct Run {
     pub films: crate::films::Shared,
     // The tabs whose sound goes out by itself.
     pub voiced: HashSet<u32>,
+    // Kept here, so they're the same after losing the line to Chromium.
+    pub tabs: Tabs,
+    pub written: Option<String>,
+    pub book: tokio::sync::watch::Sender<Book>,
     pub reading: tokio::sync::watch::Sender<BTreeMap<u32, (String, crate::hover::Sitting)>>,
 }
 
 impl Run {
     fn tell(&self, tabs: &Tabs, seats: &Seats) {
         let _ = self.out.send(Out::Request(tabs.datagram(crate::control::quality(), &seats.at)));
+        let now = tabs.book();
+        self.book.send_if_modified(|b| {
+            let new = *b != now;
+            *b = now;
+            new
+        });
     }
 
     fn read(&mut self, tabs: &Tabs, seats: &Seats) {
         if let Some(sound) = &self.sound {
             // Everybody hears every tab, not only the one they look at.
             let on = !seats.at.is_empty();
-            for t in &tabs.all {
+            for t in tabs.all.iter().filter(|t| !t.asleep()) {
                 if on != self.voiced.contains(&t.id) {
                     let _ = sound.send(crate::sound::Ask::Own { target: t.target.clone(), track: on.then(|| sound_track(t.id)) });
                 }
             }
         }
-        self.voiced = tabs.all.iter().map(|t| t.id).filter(|_| !seats.at.is_empty()).collect();
-        let wanted: BTreeMap<u32, (String, Sitting)> = tabs.all.iter().filter(|t| !seats.empty(t.id)).filter_map(|t| Some((t.id, (t.target.clone(), seats.tabs.get(&t.id)?.clone())))).collect();
+        self.voiced = tabs.all.iter().filter(|t| !t.asleep() && !seats.at.is_empty()).map(|t| t.id).collect();
+        let wanted: BTreeMap<u32, (String, Sitting)> = tabs.all.iter().filter(|t| !t.asleep() && !seats.empty(t.id)).filter_map(|t| Some((t.id, (t.target.clone(), seats.tabs.get(&t.id)?.clone())))).collect();
         self.reading.send_if_modified(|now| {
             let new = now.len() != wanted.len() || now.iter().zip(&wanted).any(|(a, b)| (a.0, &a.1.0) != (b.0, &b.1.0));
             if new {
@@ -133,6 +145,11 @@ impl Run {
         let text = json!({ "front": front, "tabs": kept.iter().map(|t| &t.url).collect::<Vec<_>>() }).to_string();
         if text != self.saved && std::fs::write(self.profile.join(TABS), &text).is_ok() {
             self.saved = text;
+        }
+        // What's above is for an older version. This has the groups too.
+        let text = tabs.written();
+        if self.written.as_ref() != Some(&text) && std::fs::write(self.profile.join(groups::FILE), &text).is_ok() {
+            self.written = Some(text);
         }
     }
 
@@ -188,10 +205,13 @@ pub async fn drive(socket: &str, run: &mut Run) -> Result<(), String> {
     let mut drivers: HashMap<u32, Driver> = HashMap::new();
     let mut seats = Seats::default();
     // Who asked for the tabs that are still on their way.
-    let mut opening: VecDeque<u32> = VecDeque::new();
+    let mut opening: VecDeque<Making> = VecDeque::new();
+    // Where a tab goes once its sound is ready.
+    let mut going: HashMap<String, String> = HashMap::new();
     let mut strangers: HashMap<u32, Instant> = HashMap::new();
     let mut fit = crate::fit::Fit::new(run.size);
-    let mut tabs = Tabs::default();
+    let mut tabs = std::mem::take(&mut run.tabs);
+    tabs.owner = hub.owner();
     let mut frames: HashMap<String, String> = HashMap::new();
     let mut copying: HashMap<u64, u32> = HashMap::new();
     let mut choosing: HashMap<u32, (u32, Value, PathBuf, String)> = HashMap::new();
@@ -203,10 +223,33 @@ pub async fn drive(socket: &str, run: &mut Run) -> Result<(), String> {
     let mut state = tokio::time::interval(Duration::from_millis(500));
     let mut asked_titles = 0u64;
     let mut show: Option<u32> = None;
+    // One to show as soon as it's awake.
+    let mut wanted: Option<u32> = None;
+    if tabs.all.is_empty()
+        && let Some(front) = run.written.take().and_then(|w| tabs.read(&w))
+    {
+        run.first.clear();
+        wanted = Some(front);
+        opening.push_back(Making { tab: Some(front), ..Default::default() });
+        tabs.get(front).into_iter().for_each(|t| t.waking = true);
+    }
     // Chromium moving its window. A click sent right after it could land on the old place.
     let mut first: Option<(u64, Instant)> = None;
     let mut by = 0;
+    // Pages to close, and since when they wait for another one to be there.
+    let mut shutting: Vec<String> = vec![];
+    let mut hold: Option<Instant> = None;
     let ended = loop {
+        if let Some(id) = show.filter(|id| tabs.get(*id).is_some_and(|t| t.asleep())) {
+            (show, wanted) = (None, Some(id));
+        }
+        for id in seats.at.values().copied().chain(wanted).collect::<BTreeSet<_>>() {
+            if let Some(t) = tabs.get(id).filter(|t| t.asleep() && !t.waking) {
+                t.waking = true;
+                opening.push_back(Making { tab: Some(id), ..Default::default() });
+                queue.push_back((None, "Target.createTarget", json!({ "url": blank, "background": true })));
+            }
+        }
         if let Some(tab) = show.take().and_then(|id| tabs.all.iter().find(|t| t.id == id)) {
             if let Some(old) = tabs.shown().filter(|t| t.id != tab.id && seats.empty(t.id)) {
                 ask(on(&old.session, "Emulation.setFocusEmulationEnabled", json!({ "enabled": false })));
@@ -251,7 +294,9 @@ pub async fn drive(socket: &str, run: &mut Run) -> Result<(), String> {
         }
         for mut v in lines {
             if let Some(session) = v["settled"].as_str() {
-                if let Some(url) = run.first.pop_front() {
+                if let Some(url) = going.remove(session) {
+                    ask(on(session, "Page.navigate", json!({ "url": url })));
+                } else if let Some(url) = run.first.pop_front() {
                     ask(on(session, "Page.navigate", json!({ "url": url })));
                     if run.first.is_empty() {
                         show = tabs.all.get(run.front).map(|t| t.id);
@@ -303,7 +348,7 @@ pub async fn drive(socket: &str, run: &mut Run) -> Result<(), String> {
                     if v["id"] == asked_titles {
                         let mut renamed = false;
                         for info in v["result"]["targetInfos"].as_array().into_iter().flatten() {
-                            if let Some(tab) = tabs.by_target(&info["targetId"]).filter(|t| info["title"] != t.title.as_str()) {
+                            if let Some(tab) = tabs.by_target(&info["targetId"]).filter(|t| info["title"] != t.title.as_str() && (info["url"] != blank || !t.real())) {
                                 (tab.title, renamed) = (info["title"].as_str().unwrap_or_default().into(), true);
                             }
                         }
@@ -348,12 +393,52 @@ pub async fn drive(socket: &str, run: &mut Run) -> Result<(), String> {
                                 ask(on(child, "Input.setInterceptDrags", json!({ "enabled": true })));
                                 let target = info["targetId"].as_str().unwrap_or_default();
                                 let restoring = !run.first.is_empty();
-                                let made = tabs.open(target, child, restoring);
-                                let quiet = drivers.values().any(Driver::quiet_click);
-                                let who = if restoring || quiet { None } else { opening.pop_front().or(actor) };
+                                // The same tab, after losing the line to Chromium.
+                                let again = tabs.by_target(&info["targetId"]).map(|t| {
+                                    t.session = child.into();
+                                    t.id
+                                });
+                                let making = if again.is_some() || restoring || opener.is_some() { None } else { opening.pop_front() };
+                                let quiet = making.as_ref().map_or_else(|| drivers.values().any(Driver::quiet_click), |m| m.quiet);
+                                let asker = making.as_ref().and_then(|m| m.who).or(actor);
+                                let waking = making.as_ref().and_then(|m| m.tab);
+                                let made = if let Some(id) = again {
+                                    id
+                                } else if let Some(t) = waking.and_then(|id| tabs.get(id)) {
+                                    (t.target, t.session, t.waking) = (target.into(), child.into(), false);
+                                    going.insert(child.into(), t.url.clone());
+                                    t.id
+                                } else {
+                                    let near = asker.and_then(|w| seats.at.get(&w).copied()).or(opener);
+                                    let group = making.as_ref().map(|m| m.group).filter(|g| tabs.groups.iter().any(|x| x.id == *g));
+                                    let group = group.unwrap_or_else(|| tabs.group_near(near));
+                                    let id = tabs.open(target, child, restoring);
+                                    let user = asker.map(|w| hub.name(w)).unwrap_or_default();
+                                    if let Some(t) = tabs.get(id) {
+                                        t.group = group;
+                                        t.open.extend((!user.is_empty()).then_some(user));
+                                    }
+                                    id
+                                };
+                                // It was closed before it got here.
+                                if waking.is_some_and(|id| id != made) {
+                                    queue.push_back((None, "Target.closeTarget", json!({ "targetId": target })));
+                                }
+                                let who = if restoring || quiet { None } else { asker };
                                 match who.filter(|w| seats.at.contains_key(w)) {
+                                    _ if again.is_some() || waking.is_some() => {
+                                        ask(on(child, "Emulation.setFocusEmulationEnabled", json!({ "enabled": !seats.empty(made) })));
+                                        if wanted.take_if(|w| *w == made).is_some() || tabs.shown().is_none_or(|t| t.asleep()) {
+                                            show = Some(made);
+                                        } else if !seats.empty(made) {
+                                            alone(&seats, &strangers, tabs.shown, made, &mut show);
+                                        }
+                                        run.read(&tabs, &seats);
+                                        run.tell(&tabs, &seats);
+                                    }
                                     Some(who) if made > 1 => {
                                         seats.sit(who, made);
+                                        tabs.seen(made, &hub.name(who));
                                         ask(on(child, "Emulation.setFocusEmulationEnabled", json!({ "enabled": true })));
                                         // A link that opens a tab brings it to the front, and the picture is of another one.
                                         if let Some(t) = tabs.shown() {
@@ -385,11 +470,15 @@ pub async fn drive(socket: &str, run: &mut Run) -> Result<(), String> {
                             let gone = p["sessionId"].as_str().unwrap_or_default();
                             frames.remove(gone);
                             if let Some(id) = tabs.all.iter().find(|t| t.session == gone).map(|t| t.id) {
-                                seats.closed(id, tabs.next_to(id));
+                                seats.closed(id, |who| tabs.next_for(id, &hub.name(who)));
                                 drivers.remove(&id);
                                 run.films.lock().unwrap().forget(id);
                             }
                             show = tabs.close(gone).or(show);
+                            for (who, tab) in seats.at.clone() {
+                                tabs.seen(tab, &hub.name(who));
+                            }
+                            tabs.tidy(|g| opening.iter().any(|m| m.group == g));
                             run.read(&tabs, &seats);
                             run.tell(&tabs, &seats);
                         }
@@ -400,7 +489,8 @@ pub async fn drive(socket: &str, run: &mut Run) -> Result<(), String> {
                         }
                         (Some("Target.targetInfoChanged"), _) => {
                             let info = &p["targetInfo"];
-                            if let Some(tab) = tabs.by_target(&info["targetId"]) {
+                            // One that was asleep is empty until it gets where it was.
+                            if let Some(tab) = tabs.by_target(&info["targetId"]).filter(|t| info["url"] != blank || !t.real()) {
                                 (tab.url, tab.title) = (info["url"].as_str().unwrap_or_default().into(), info["title"].as_str().unwrap_or_default().into());
                                 run.visit(info["url"].as_str().unwrap_or_default());
                                 run.tell(&tabs, &seats);
@@ -484,7 +574,7 @@ pub async fn drive(socket: &str, run: &mut Run) -> Result<(), String> {
                         strangers.insert(who, Instant::now());
                     }
                     let tab = seats.at.get(&who).copied().unwrap_or(tabs.shown);
-                    let Some(session) = tabs.all.iter().find(|t| t.id == tab).map(|t| t.session.clone()) else { continue };
+                    let Some(session) = tabs.all.iter().find(|t| t.id == tab && !t.asleep()).map(|t| t.session.clone()) else { continue };
                     let driver = drivers.entry(tab).or_insert_with(|| Driver::new(size));
                     let here = seats.tabs.entry(tab).or_default();
                     let mut people = here.people.lock().unwrap();
@@ -520,23 +610,30 @@ pub async fn drive(socket: &str, run: &mut Run) -> Result<(), String> {
                     let session = tabs.all.iter().find(|t| t.id == *tab).map(|t| t.session.clone());
                     queue.extend(d.abandoned(Instant::now()).into_iter().chain(d.flush()).map(|(m, p)| (session.clone(), m, p)));
                 }
+                let mut closing: Vec<u32> = vec![];
                 for (who, action) in asked {
-                    let shown = seats.at.get(&who).and_then(|id| tabs.all.iter().find(|t| t.id == *id)).or(tabs.shown()).map(|t| t.session.clone()).unwrap_or_default();
+                    let user = hub.name(who);
+                    let sat = seats.at.get(&who).copied();
+                    let about_tabs = matches!(action, Action::NewTab | Action::Open(_) | Action::CloseTab(_) | Action::MoveTab { .. } | Action::Wish(_) | Action::Tab { ask: TabAsk::Duplicate | TabAsk::Reopen, .. });
+                    if about_tabs && tabs.owner.as_ref().is_some_and(|o| *o != user) {
+                        note(&hub, who, "Only the person who opened a private browser can open and close tabs here.");
+                        continue;
+                    }
+                    let mine = |tabs: &mut Tabs| Making { who: Some(who), group: tabs.group_near(sat), ..Default::default() };
+                    let shown = sat.and_then(|id| tabs.all.iter().find(|t| t.id == id && !t.asleep())).or(tabs.shown()).map(|t| t.session.clone()).unwrap_or_default();
                     if matches!(action, Action::NewTab | Action::ShowTab(_)) {
                         by = who;
                     }
                     match action {
                         Action::NewTab if tabs.all.len() >= MAX_TABS => note(&hub, who, "Too many tabs. Close one first."),
                         Action::NewTab => {
-                            opening.push_back(who);
+                            opening.push_back(mine(&mut tabs));
                             queue.push_back((None, "Target.createTarget", json!({ "url": blank, "background": seats.at.contains_key(&who) })));
                         }
                         Action::Open(_) if tabs.all.len() >= MAX_TABS => note(&hub, who, "Too many tabs. Close one first."),
                         Action::Open(url) => {
                             if let Some(url) = si::address(&url).filter(|u| *u == url) {
-                                if let Some(d) = drivers.values_mut().next() {
-                                    d.quiet = Some(Instant::now());
-                                }
+                                opening.push_back(Making { quiet: true, ..mine(&mut tabs) });
                                 queue.push_back((None, "Target.createTarget", json!({ "url": url, "background": true })));
                             }
                         }
@@ -544,9 +641,12 @@ pub async fn drive(socket: &str, run: &mut Run) -> Result<(), String> {
                         Action::Look(id) => {
                             match tabs.all.iter().find(|t| t.id == id) {
                                 Some(t) => {
-                                    ask(on(&t.session, "Emulation.setFocusEmulationEnabled", json!({ "enabled": true })));
+                                    if !t.asleep() {
+                                        ask(on(&t.session, "Emulation.setFocusEmulationEnabled", json!({ "enabled": true })));
+                                    }
                                     strangers.remove(&who);
                                     seats.sit(who, id);
+                                    tabs.seen(id, &user);
                                     alone(&seats, &strangers, tabs.shown, id, &mut show);
                                 }
                                 None => seats.left(who),
@@ -566,13 +666,50 @@ pub async fn drive(socket: &str, run: &mut Run) -> Result<(), String> {
                             run.tell(&tabs, &seats);
                         }
                         Action::CloseTab(id) => {
-                            if let Some(tab) = tabs.all.iter().find(|t| t.id == id) {
-                                // Closing the last tab would close the window that is being streamed.
-                                if tabs.all.len() == 1 {
-                                    queue.push_back((None, "Target.createTarget", json!({ "url": blank })));
+                            closing.push(id);
+                        }
+                        Action::Wish(wish) => {
+                            match wish {
+                                Wish::Leave(id) => {
+                                    if tabs.owner.is_some() || tabs.leave(id, &user) {
+                                        closing.push(id);
+                                    } else if sat == Some(id) {
+                                        seats.go(who, tabs.next_for(id, &user));
+                                    }
                                 }
-                                queue.push_back((None, "Target.closeTarget", json!({ "targetId": tab.target })));
+                                Wish::LeaveGroup(group) => {
+                                    let theirs: Vec<u32> = tabs.all.iter().filter(|t| t.group == group).map(|t| t.id).collect();
+                                    // Whoever is in there goes to another group first, or they'd be moved through every tab that closes.
+                                    let away: Vec<u32> = seats.at.iter().filter(|(w, t)| theirs.contains(t) && (tabs.owner.is_some() || **w == who)).map(|(w, _)| *w).collect();
+                                    for w in away {
+                                        let name = hub.name(w);
+                                        let next = tabs.all.iter().find(|t| t.group != group && (tabs.owner.is_some() || t.open.contains(&name))).map(|t| t.id);
+                                        seats.go(w, next);
+                                    }
+                                    if tabs.owner.is_some() {
+                                        tabs.keep(group);
+                                    }
+                                    closing.extend(theirs.into_iter().filter(|id| tabs.owner.is_some() || tabs.leave(*id, &user)));
+                                }
+                                Wish::NewGroup if tabs.all.len() >= MAX_TABS => note(&hub, who, "Too many tabs. Close one first."),
+                                Wish::NewGroup => {
+                                    let group = tabs.new_group();
+                                    opening.push_back(Making { who: Some(who), group, ..Default::default() });
+                                    queue.push_back((None, "Target.createTarget", json!({ "url": blank, "background": sat.is_some() })));
+                                }
+                                Wish::Move { tab, group } => tabs.move_to(tab, group),
+                                Wish::Rename { group, name } => tabs.rename(group, &name),
+                                Wish::Reopen(id) => {
+                                    if let Some(front) = tabs.reopen(id) {
+                                        seats.sit(who, front);
+                                        tabs.seen(front, &user);
+                                    }
+                                }
+                                Wish::Forget(id) => tabs.forget(id),
                             }
+                            tabs.tidy(|g| opening.iter().any(|m| m.group == g));
+                            run.read(&tabs, &seats);
+                            run.tell(&tabs, &seats);
                         }
                         Action::Tab { id, ask: want } => {
                             let tab = tabs.all.iter().find(|t| t.id == id).map(|t| (t.session.clone(), t.url.clone()));
@@ -597,7 +734,7 @@ pub async fn drive(socket: &str, run: &mut Run) -> Result<(), String> {
                                         tabs.closed.pop();
                                     }
                                     by = who;
-                                    opening.push_back(who);
+                                    opening.push_back(mine(&mut tabs));
                                     queue.push_back((None, "Target.createTarget", json!({ "url": url, "background": seats.at.contains_key(&who) })));
                                 }
                             }
@@ -625,6 +762,35 @@ pub async fn drive(socket: &str, run: &mut Run) -> Result<(), String> {
                         }
                         _ => {}
                     }
+                }
+                if !closing.is_empty() {
+                    // Closing Chromium's last page would close the window that is being streamed.
+                    if tabs.all.iter().all(|t| t.asleep() || closing.contains(&t.id)) {
+                        wanted = tabs.all.iter().find(|t| t.asleep() && !closing.contains(&t.id)).map(|t| t.id);
+                        if wanted.is_none() {
+                            opening.push_back(Making::default());
+                            queue.push_back((None, "Target.createTarget", json!({ "url": blank })));
+                        } else {
+                            hold = Some(Instant::now());
+                        }
+                    }
+                    for id in closing {
+                        let Some(t) = tabs.all.iter().find(|t| t.id == id) else { continue };
+                        if t.asleep() {
+                            seats.closed(id, |who| tabs.next_for(id, &hub.name(who)));
+                            tabs.all.retain(|t| t.id != id);
+                        } else {
+                            shutting.push(t.target.clone());
+                        }
+                    }
+                    tabs.tidy(|g| opening.iter().any(|m| m.group == g));
+                    run.read(&tabs, &seats);
+                    run.tell(&tabs, &seats);
+                }
+                // Not before the one that takes over is there.
+                if !shutting.is_empty() && (hold.is_none_or(|at| at.elapsed() > ACTED) || tabs.all.iter().any(|t| !t.asleep() && !shutting.contains(&t.target))) {
+                    hold = None;
+                    queue.extend(shutting.drain(..).map(|t| (None, "Target.closeTarget", json!({ "targetId": t }))));
                 }
                 if let Some(new) = resized {
                     size = new;
@@ -683,6 +849,15 @@ pub async fn drive(socket: &str, run: &mut Run) -> Result<(), String> {
                 }
             }
             _ = state.tick() => {
+                tabs.owner = hub.owner();
+                for id in tabs.tired(|t| seats.empty(t), Instant::now()) {
+                    if let Some((target, session)) = tabs.sleep(id) {
+                        frames.retain(|_, of| *of != session);
+                        drivers.remove(&id);
+                        run.films.lock().unwrap().forget(id);
+                        queue.push_back((None, "Target.closeTarget", json!({ "targetId": target })));
+                    }
+                }
                 run.save(&tabs);
                 // A page naming itself later sends no event.
                 queue.push_back((None, "Target.getTargets", json!({})));
@@ -698,6 +873,7 @@ pub async fn drive(socket: &str, run: &mut Run) -> Result<(), String> {
     if let Some(s) = settling {
         s.abort();
     }
+    run.tabs = tabs;
     Err(ended.into())
 }
 
