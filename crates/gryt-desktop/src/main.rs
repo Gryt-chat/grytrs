@@ -1202,7 +1202,8 @@ impl Shared {
 
     pub fn server_call(&self) -> Option<&str> {
         let voice = |id: &&str| self.channels.iter().any(|c| c.id == *id && c.kind == "voice");
-        let open = self.open.as_deref().filter(voice);
+        // The panel is the call you're in; an open voice channel you've left only shows its chat.
+        let open = self.open.as_deref().filter(voice).filter(|id| self.in_voice.as_deref() == Some(*id));
         let call = self.in_voice.as_deref().filter(voice).filter(|_| self.panel != Panel::Messages);
         open.or(call).filter(|_| self.voice_stop != gryt_core::voice_grip::Stop::Hidden)
     }
