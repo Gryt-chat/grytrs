@@ -106,6 +106,35 @@ pub fn shown<'a>(topics: &'a [Topic], filter: Filter, me: &str, tags: &[String])
         .collect()
 }
 
+// The next page starts below the least recently active topic so far, whatever order the list is in now.
+pub fn older_cursor(topics: &[Topic]) -> Option<String> {
+    topics
+        .iter()
+        .filter_map(|t| {
+            let at = t.last_message_at.as_deref()?;
+            Some((crate::protocol::iso_to_ms(at)?, at))
+        })
+        .min_by_key(|(ms, _)| *ms)
+        .map(|(_, at)| at.to_string())
+}
+
+pub fn add_older(topics: &mut Vec<Topic>, page: Vec<Topic>) {
+    for t in page {
+        if !topics.iter().any(|have| have.thread_id == t.thread_id) {
+            topics.push(t);
+        }
+    }
+}
+
+pub fn near_end(scrolled: f32, max: f32) -> bool {
+    max - scrolled <= crate::chat_view::OLDER_PX
+}
+
+// A list too short to scroll never fires a scroll event, so it asks once it's laid out.
+pub fn too_short(viewport: f32, max: f32) -> bool {
+    viewport > 0.0 && max <= 0.0
+}
+
 pub fn row_title(topic: &Topic) -> String {
     let title = topic.title.clone().unwrap_or_default();
     if !title.is_empty() {
@@ -294,5 +323,41 @@ mod tests {
             Some("That message is 7 characters over the 4000 limit.")
         );
         assert_eq!(too_long("short"), None);
+    }
+
+    #[test]
+    fn the_next_page_starts_below_the_least_recently_active_topic() {
+        let at = |id: &str, when: Option<&str>| Topic { last_message_at: when.map(Into::into), ..topic(id, "open", 0, "") };
+        let topics = vec![
+            at("bumped", Some("2026-01-01T00:00:01.000Z")),
+            at("new", Some("2026-01-03T00:00:00.000Z")),
+            at("odd", Some("not a date")),
+            at("none", None),
+        ];
+        assert_eq!(older_cursor(&topics).as_deref(), Some("2026-01-01T00:00:01.000Z"));
+        assert_eq!(older_cursor(&[]), None);
+    }
+
+    #[test]
+    fn an_older_page_adds_only_topics_not_already_listed_and_keeps_the_order() {
+        let mut topics = vec![topic("a", "open", 0, ""), topic("b", "open", 0, "")];
+        add_older(&mut topics, vec![topic("b", "solved", 4, ""), topic("c", "open", 0, "")]);
+        let ids: Vec<&str> = topics.iter().map(|t| t.thread_id.as_str()).collect();
+        assert_eq!(ids, ["a", "b", "c"]);
+        assert_eq!(topics[1].status, "open", "the copy already shown wins");
+    }
+
+    #[test]
+    fn the_next_page_is_asked_for_within_the_chat_distance_of_the_end() {
+        assert!(!near_end(0.0, 1000.0));
+        assert!(near_end(1000.0 - crate::chat_view::OLDER_PX, 1000.0));
+        assert!(near_end(1000.0, 1000.0));
+    }
+
+    #[test]
+    fn a_list_that_fits_its_view_counts_as_too_short_once_it_has_been_laid_out() {
+        assert!(too_short(400.0, 0.0));
+        assert!(!too_short(400.0, 1.0));
+        assert!(!too_short(0.0, 0.0), "not laid out yet");
     }
 }

@@ -294,16 +294,24 @@ fn user_reports(db: &Connection) -> rusqlite::Result<Vec<Value>> {
         .collect())
 }
 
+// A DM has no channel to check, so only those who act on reports see the ones made in a DM.
+pub(crate) fn may_see_reported(db: &Connection, conversation_id: &str, st: &Standing, sid: &str, gryt: Option<&str>) -> rusqlite::Result<bool> {
+    if crate::db::messages::conversation_kind(db, conversation_id)?.is_some() {
+        return Ok(st.has("manage_reports"));
+    }
+    permissions::may_view_channel(db, conversation_id, sid, gryt)
+}
+
 pub(crate) fn list(state: &State, conn: &Conn, p: &Value) {
     let Some(db) = &state.db else { return };
     let result = (|| -> rusqlite::Result<()> {
         let db = db.lock().unwrap();
-        let Some((auth, _)) = auth_with(state, &db, conn, p, Some("view_reports"))? else { return Ok(()) };
+        let Some((auth, st)) = auth_with(state, &db, conn, p, Some("view_reports"))? else { return Ok(()) };
         let all = aggregated(&db)?;
         let users = user_reports(&db)?;
         let mut visible = Vec::new();
         for a in all {
-            if permissions::may_view_channel(&db, &a.first.conversation_id, &auth.server_user_id, Some(&auth.gryt_user_id))? {
+            if may_see_reported(&db, &a.first.conversation_id, &st, &auth.server_user_id, Some(&auth.gryt_user_id))? {
                 visible.push(a);
             }
         }
@@ -595,5 +603,17 @@ mod resolve_tests {
         resolve_for_message(&db, "m1", "approved", "mod", None).unwrap();
         assert!(!was_reported(&db, "general", "m1").unwrap());
         assert_eq!(aggregated(&db).unwrap().len(), 150);
+    }
+
+    #[test]
+    fn a_report_in_a_dm_shows_only_to_those_who_manage_reports() {
+        let db = rusqlite::Connection::open_in_memory().unwrap();
+        db.execute_batch(include_str!("db/schema.sql")).unwrap();
+        db.execute("INSERT INTO conversations (conversation_id, kind, created_at) VALUES ('dm_a', 'dm', '2026-01-01T00:00:00.000Z')", []).unwrap();
+        let mut viewer = crate::permissions::effective_standing(&db, "mod", None);
+        viewer.permissions = vec!["view_reports"];
+        assert!(!super::may_see_reported(&db, "dm_a", &viewer, "mod", None).unwrap());
+        viewer.permissions.push("manage_reports");
+        assert!(super::may_see_reported(&db, "dm_a", &viewer, "mod", None).unwrap());
     }
 }

@@ -11,6 +11,7 @@ use crate::hub::{Hub, Out};
 
 const TICKET_TTL: Duration = Duration::from_secs(30);
 const MAX_HANDSHAKES: usize = 256;
+const SESSION_DEADLINE: Duration = Duration::from_secs(10);
 
 struct Ticket {
     peer_id: String,
@@ -119,6 +120,7 @@ impl Out for DatagramOut {
 }
 
 type Stream = h3::server::RequestStream<h3_quinn::BidiStream<Bytes>, Bytes>;
+type Session = h3_webtransport::server::WebTransportSession<h3_quinn::Connection, Bytes>;
 
 pub struct Wt {
     bind: String,
@@ -130,12 +132,13 @@ pub struct Wt {
     video: Option<Arc<Hub>>,
     pub video_tickets: Tickets,
     handshakes: Arc<tokio::sync::Semaphore>,
+    session_deadline: Duration,
 }
 
 impl Wt {
     pub fn new(bind: String, port: u16, hosts: Vec<String>, audio: Arc<Hub>, video: Option<Arc<Hub>>) -> Arc<Wt> {
         let ips: Vec<IpAddr> = hosts.iter().filter_map(|h| h.parse().ok()).collect();
-        Arc::new(Wt { bind, port, hosts, certs: Arc::new(Certs::new(ips)), tickets: Tickets::default(), audio, video, video_tickets: Tickets::default(), handshakes: Arc::new(tokio::sync::Semaphore::new(MAX_HANDSHAKES)) })
+        Arc::new(Wt { bind, port, hosts, certs: Arc::new(Certs::new(ips)), tickets: Tickets::default(), audio, video, video_tickets: Tickets::default(), handshakes: Arc::new(tokio::sync::Semaphore::new(MAX_HANDSHAKES)), session_deadline: SESSION_DEADLINE })
     }
 
     pub fn urls(&self, path: &str) -> Vec<String> {
@@ -173,10 +176,20 @@ impl Wt {
     }
 
     async fn connection(&self, conn: quinn::Connection) {
+        let quic = conn.clone();
+        match tokio::time::timeout(self.session_deadline, self.open_session(conn)).await {
+            Ok(Some((hub, peer_id, room_id, session))) => session_loop(hub, &peer_id, &room_id, session).await,
+            Ok(None) => {}
+            // 0x100 is H3_NO_ERROR.
+            Err(_) => quic.close(quinn::VarInt::from_u32(0x100), b""),
+        }
+    }
+
+    async fn open_session(&self, conn: quinn::Connection) -> Option<(&Arc<Hub>, String, String, Session)> {
         let built = h3::server::builder().enable_webtransport(true).enable_extended_connect(true).enable_datagram(true).max_webtransport_sessions(1).send_grease(true).build(h3_quinn::Connection::new(conn)).await;
-        let Ok(mut h3c) = built else { return };
+        let Ok(mut h3c) = built else { return None };
         while let Ok(Some(resolver)) = h3c.accept().await {
-            let Ok((req, mut stream)) = resolver.resolve_request().await else { return };
+            let Ok((req, mut stream)) = resolver.resolve_request().await else { return None };
             let (hub, tickets) = match req.uri().path() {
                 "/audio" => (&self.audio, &self.tickets),
                 "/video" if self.video.is_some() => (self.video.as_ref().unwrap(), &self.video_tickets),
@@ -194,9 +207,10 @@ impl Wt {
                 refuse(&mut stream, StatusCode::UNAUTHORIZED, "no such ticket\n").await;
                 continue;
             };
-            let Ok(session) = h3_webtransport::server::WebTransportSession::accept(req, stream, h3c).await else { return };
-            return session_loop(hub, &peer_id, &room_id, session).await;
+            let session = h3_webtransport::server::WebTransportSession::accept(req, stream, h3c).await.ok()?;
+            return Some((hub, peer_id, room_id, session));
         }
+        None
     }
 }
 
@@ -269,6 +283,28 @@ mod tests {
         drop(busy);
         let free = client.connect(addr, "localhost").unwrap().await.unwrap_err();
         assert!(!refused(&free), "refused with free slots: {free}");
+    }
+
+    #[tokio::test]
+    async fn a_connection_that_never_opens_a_session_is_closed_at_the_deadline() {
+        use std::sync::Arc;
+        use std::time::Duration;
+        let port = std::net::UdpSocket::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
+        let mut wt = super::Wt::new("127.0.0.1".into(), port, vec!["127.0.0.1".into()], Arc::new(crate::hub::Hub::new(crate::hub::AUDIO)), None);
+        Arc::get_mut(&mut wt).unwrap().session_deadline = Duration::from_millis(300);
+        let mut roots = rustls::RootCertStore::empty();
+        roots.add(wt.certs.current().unwrap().0.cert[0].clone()).unwrap();
+        tokio::spawn(wt.clone().serve());
+        tokio::time::sleep(Duration::from_millis(200)).await;
+        let mut tls = rustls::ClientConfig::builder_with_provider(Arc::new(rustls::crypto::ring::default_provider())).with_protocol_versions(&[&rustls::version::TLS13]).unwrap().with_root_certificates(roots).with_no_client_auth();
+        tls.alpn_protocols = vec![b"h3".to_vec()];
+        let mut client = quinn::Endpoint::client("127.0.0.1:0".parse().unwrap()).unwrap();
+        client.set_default_client_config(quinn::ClientConfig::new(Arc::new(quinn::crypto::rustls::QuicClientConfig::try_from(tls).unwrap())));
+        let conn = client.connect(std::net::SocketAddr::from(([127, 0, 0, 1], port)), "127.0.0.1").unwrap().await.unwrap();
+        let start = std::time::Instant::now();
+        let closed = tokio::time::timeout(Duration::from_secs(5), conn.closed()).await.expect("still open after the deadline");
+        assert!(matches!(closed, quinn::ConnectionError::ApplicationClosed(_)), "{closed}");
+        assert!(start.elapsed() >= Duration::from_millis(200), "closed before the deadline");
     }
 
     #[test]

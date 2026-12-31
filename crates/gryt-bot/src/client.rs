@@ -23,6 +23,7 @@ const DEFAULT_IDENTITY_PATH: &str = "./gryt-bot-identity.json";
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(10);
 const TOKEN_REFRESH: Duration = Duration::from_secs(10 * 60);
 const WAITING_REJOIN: Duration = Duration::from_secs(15);
+const IDENTITY_TIMEOUT: Duration = Duration::from_millis(gryt_core::session::IDENTITY_TIMEOUT_MS);
 
 pub struct GrytBotOptions {
     pub host: String,
@@ -35,6 +36,8 @@ pub struct GrytBotOptions {
     pub prefix: Option<String>,
     pub help_command: bool,
     pub secure: Option<bool>,
+    // The host the server's challenge has to name, for a bot that dials an internal name the server doesn't answer to.
+    pub expected_host: Option<String>,
 }
 
 impl Default for GrytBotOptions {
@@ -50,6 +53,7 @@ impl Default for GrytBotOptions {
             prefix: None,
             help_command: true,
             secure: None,
+            expected_host: None,
         }
     }
 }
@@ -169,6 +173,8 @@ struct State {
     next_waiter: u64,
     refresh_at: Option<Instant>,
     rejoin_at: Option<Instant>,
+    identify: Option<(String, Instant)>,
+    proved_key: Option<String>,
 }
 
 struct Inner {
@@ -620,6 +626,32 @@ impl GrytBot {
         })
     }
 
+    fn identify(&self) {
+        let nonce = gryt_core::server_pins::client_nonce();
+        self.state().identify = Some((nonce.clone(), Instant::now() + IDENTITY_TIMEOUT));
+        self.emit_raw("server:identify", json!({ "clientNonce": nonce }));
+    }
+
+    // The bot keeps no pin store, so an empty Pins only checks the proof and names the key this connection proved.
+    fn settle_identity(&self, proof: Option<&str>, vouches: &[String]) {
+        use gryt_core::server_pins::{Decision, Failure, Pins, Thrown};
+        let Some((nonce, _)) = self.state().identify.take() else { return };
+        let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis() as i64);
+        match Pins::default().evaluate(&self.0.host, proof, &nonce, vouches, now).unwrap_or_else(|Thrown(why)| Decision::Block(Failure::Malformed(why))) {
+            Decision::Block(f) => self.refuse(format!("{} did not prove its identity: {}", self.0.host, f.detail())),
+            Decision::Pin { key_id, .. } | Decision::Trusted { key_id, .. } | Decision::Rotated { key_id, .. } => {
+                self.state().proved_key = Some(key_id);
+                self.join();
+            }
+            Decision::Unauthenticated => self.join(),
+        }
+    }
+
+    fn refuse(&self, why: String) {
+        self.emit(Event::Error(Error::new(why)));
+        self.stop();
+    }
+
     fn join(&self) {
         let o = &self.0.options;
         let mut bot = Map::new();
@@ -643,6 +675,8 @@ impl GrytBot {
                 s.out = None;
                 s.access_token = None;
                 s.rejoin_at = None;
+                s.identify = None;
+                s.proved_key = None;
                 s.waiters.clear();
             }
             if connected {
@@ -673,9 +707,9 @@ impl GrytBot {
         let (mut heard, mut silence) = (Instant::now(), Duration::from_secs(45));
 
         loop {
-            let (refresh_at, rejoin_at) = {
+            let (refresh_at, rejoin_at, identify_at) = {
                 let s = self.state();
-                (s.refresh_at, s.rejoin_at)
+                (s.refresh_at, s.rejoin_at, s.identify.as_ref().map(|(_, at)| *at))
             };
             tokio::select! {
                 frame = read.next() => {
@@ -693,7 +727,7 @@ impl GrytBot {
                             let _ = write.send(Frame::Text(socketio::encode_connect().into())).await;
                         }
                         Ok(Packet::Ping) => { let _ = write.send(Frame::Text(socketio::encode_pong().into())).await; }
-                        Ok(Packet::Connect(_)) => { connected = true; self.join(); }
+                        Ok(Packet::Connect(_)) => { connected = true; self.identify(); }
                         Ok(Packet::Disconnect) => return (connected, "io server disconnect"),
                         Ok(Packet::Close) => return (connected, "transport close"),
                         Ok(Packet::Event { name, data }) => self.on_event(&name, data.first().cloned().unwrap_or(Value::Null), data.get(1)),
@@ -713,8 +747,9 @@ impl GrytBot {
                 _ = sleep_until(heard + silence) => return (connected, "ping timeout"),
                 _ = sleep_until(refresh_at.unwrap_or(far)), if refresh_at.is_some() => {
                     let token = { let mut s = self.state(); s.refresh_at = None; s.refresh_token.clone() };
-                    self.emit_raw("token:refresh", json!({ "refreshToken": token }));
+                    self.emit_raw("token:refresh", json!({ "refreshToken": token, "rotate": true }));
                 }
+                _ = sleep_until(identify_at.unwrap_or(far)), if identify_at.is_some() => self.settle_identity(None, &[]),
                 _ = sleep_until(rejoin_at.unwrap_or(far)), if rejoin_at.is_some() => {
                     self.state().rejoin_at = None;
                     if !self.state().stopped { self.join(); }
@@ -727,11 +762,25 @@ impl GrytBot {
         self.0.raw.lock().unwrap().retain(|s| s.send((name.to_string(), payload.clone())).is_ok());
         self.answer_waiters(name, &payload, metadata);
         match name {
+            "server:identity" => {
+                let vouches: Vec<String> = payload["vouches"].as_array().map(|a| a.iter().filter_map(str_of).collect()).unwrap_or_default();
+                self.settle_identity(payload["proof"].as_str(), &vouches);
+            }
             "server:challenge" => {
                 let Some(identity) = self.0.identity.get() else { return };
                 let nonce = str_of(&payload["nonce"]).unwrap_or_default();
                 let audience = str_of(&payload["serverHost"]).unwrap_or_default();
-                match identity.certificate().and_then(|c| Ok((c, identity.assertion(&audience, &nonce)?))) {
+                let o = &self.0.options;
+                let expected = ws_target(o.expected_host.as_deref().unwrap_or(&self.0.host), o.secure).0;
+                if !gryt_core::challenge_host::challenge_host_matches(&expected, &audience) {
+                    return self.refuse(format!("The join request names {audience:?}, not {expected}. Not signing in."));
+                }
+                let proved = self.state().proved_key.clone();
+                let server_key = match gryt_core::challenge_host::bind_challenge_to_server(payload["serverKey"].as_str(), proved.as_deref()) {
+                    Ok(k) => k,
+                    Err(why) => return self.refuse(why.into()),
+                };
+                match identity.certificate().and_then(|c| Ok((c, identity.bound_assertion(&audience, &nonce, server_key)?))) {
                     Ok((certificate, assertion)) => self.emit_raw("server:verify", json!({ "certificate": certificate, "assertion": assertion })),
                     Err(e) => self.emit(Event::Error(Error::new(e.to_string()))),
                 }
@@ -749,6 +798,9 @@ impl GrytBot {
             "token:refreshed" => {
                 let mut s = self.state();
                 s.access_token = str_of(&payload["accessToken"]);
+                if let Some(t) = str_of(&payload["refreshToken"]) {
+                    s.refresh_token = Some(t);
+                }
                 s.refresh_at = (!s.stopped && s.refresh_token.is_some()).then(|| Instant::now() + TOKEN_REFRESH);
             }
             "server:details" => self.absorb_details(&payload),
@@ -1005,6 +1057,118 @@ mod tests {
             let d = jittered(Duration::from_secs(10));
             assert!(d >= Duration::from_secs(5) && d <= Duration::from_secs(15));
         }
+    }
+
+    fn proving_bot() -> (GrytBot, mpsc::UnboundedReceiver<String>, mpsc::UnboundedReceiver<Event>) {
+        let identity = gryt_core::identity::Identity::generate_bot();
+        let bot = GrytBot::new(GrytBotOptions { host: "chat.example.com".into(), identity: Some(identity), help_command: false, ..Default::default() });
+        let (tx, rx) = mpsc::unbounded_channel();
+        bot.state().out = Some(tx);
+        let events = bot.events();
+        (bot, rx, events)
+    }
+
+    fn sent(rx: &mut mpsc::UnboundedReceiver<String>) -> Vec<(String, Value)> {
+        std::iter::from_fn(|| rx.try_recv().ok())
+            .filter_map(|f| match socketio::decode(&f) {
+                Ok(Packet::Event { name, data }) => Some((name, data.into_iter().next().unwrap_or(Value::Null))),
+                _ => None,
+            })
+            .collect()
+    }
+
+    fn proof_for(nonce: &str) -> (String, String) {
+        let server = gryt_core::identity::Identity::generate_bot();
+        let k = server.public_jwk();
+        let header = json!({ "alg": "ES256", "jwk": { "crv": k.crv, "kty": k.kty, "x": k.x, "y": k.y } });
+        (server.sign_jws_with_header(&header.to_string(), &json!({ "nonce": nonce }).to_string()), k.thumbprint())
+    }
+
+    fn answer(bot: &GrytBot, rx: &mut mpsc::UnboundedReceiver<String>, server_key: Option<&str>) -> Option<Value> {
+        answer_as(bot, rx, "chat.example.com", server_key)
+    }
+
+    fn answer_as(bot: &GrytBot, rx: &mut mpsc::UnboundedReceiver<String>, server_host: &str, server_key: Option<&str>) -> Option<Value> {
+        let mut challenge = json!({ "nonce": "n1", "serverHost": server_host });
+        if let Some(k) = server_key {
+            challenge["serverKey"] = k.into();
+        }
+        bot.on_event("server:challenge", challenge, None);
+        let (name, verify) = sent(rx).into_iter().next()?;
+        assert_eq!(name, "server:verify");
+        let (_, claims, _) = gryt_core::identity::jws_parts(verify["assertion"].as_str().unwrap()).unwrap();
+        Some(serde_json::from_str(&claims).unwrap())
+    }
+
+    #[test]
+    fn signs_the_server_key_this_connection_proved_into_the_assertion() {
+        let (bot, mut rx, _events) = proving_bot();
+        bot.identify();
+        let (name, identify) = sent(&mut rx).remove(0);
+        assert_eq!(name, "server:identify");
+        let (proof, key) = proof_for(identify["clientNonce"].as_str().unwrap());
+        bot.on_event("server:identity", json!({ "proof": proof, "vouches": [] }), None);
+        assert_eq!(sent(&mut rx)[0].0, "server:join");
+        assert_eq!(answer(&bot, &mut rx, Some(&key)).unwrap()["server_key"], key.as_str());
+        assert_eq!(answer(&bot, &mut rx, None).unwrap()["server_key"], key.as_str());
+    }
+
+    #[test]
+    fn refuses_a_challenge_naming_a_key_this_connection_did_not_prove() {
+        let (bot, mut rx, mut events) = proving_bot();
+        bot.identify();
+        let nonce = sent(&mut rx)[0].1["clientNonce"].as_str().unwrap().to_string();
+        bot.on_event("server:identity", json!({ "proof": proof_for(&nonce).0 }), None);
+        sent(&mut rx);
+        assert!(answer(&bot, &mut rx, Some("key-of-another-server")).is_none());
+        assert!(matches!(events.try_recv(), Ok(Event::Error(_))));
+        assert!(bot.state().stopped);
+
+        let (bot, mut rx, _events) = proving_bot();
+        bot.identify();
+        sent(&mut rx);
+        bot.settle_identity(None, &[]);
+        sent(&mut rx);
+        assert!(answer(&bot, &mut rx, Some("k")).is_none());
+    }
+
+    #[test]
+    fn an_old_server_that_proves_nothing_and_names_no_key_still_lets_it_in() {
+        let (bot, mut rx, _events) = proving_bot();
+        bot.identify();
+        sent(&mut rx);
+        bot.on_event("server:identity", json!({ "error": "identity_unavailable" }), None);
+        assert_eq!(sent(&mut rx)[0].0, "server:join");
+        assert!(answer(&bot, &mut rx, None).unwrap().get("server_key").is_none());
+    }
+
+    #[test]
+    fn signs_only_for_the_host_it_dialled_or_the_one_it_was_told_to_expect() {
+        let (bot, mut rx, _events) = proving_bot();
+        assert!(answer_as(&bot, &mut rx, "CHAT.example.com.", None).is_some());
+
+        let (bot, mut rx, mut events) = proving_bot();
+        assert!(answer_as(&bot, &mut rx, "other.example.com", None).is_none());
+        assert!(matches!(events.try_recv(), Ok(Event::Error(_))));
+        assert!(bot.state().stopped);
+
+        let identity = gryt_core::identity::Identity::generate_bot();
+        let options = GrytBotOptions { host: "http://gryt-server:5000".into(), expected_host: Some("chat.example.com".into()), identity: Some(identity), ..Default::default() };
+        let bot = GrytBot::new(options);
+        let (tx, mut rx) = mpsc::unbounded_channel();
+        bot.state().out = Some(tx);
+        assert_eq!(answer_as(&bot, &mut rx, "chat.example.com", None).unwrap()["aud"], "chat.example.com");
+        assert!(answer_as(&bot, &mut rx, "gryt-server:5000", None).is_none());
+    }
+
+    #[test]
+    fn a_proof_for_another_nonce_stops_it_before_joining() {
+        let (bot, mut rx, mut events) = proving_bot();
+        bot.identify();
+        sent(&mut rx);
+        bot.on_event("server:identity", json!({ "proof": proof_for("replayed").0 }), None);
+        assert!(sent(&mut rx).is_empty());
+        assert!(matches!(events.try_recv(), Ok(Event::Error(_))));
     }
 
     #[tokio::test]

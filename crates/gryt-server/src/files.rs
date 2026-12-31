@@ -84,9 +84,10 @@ fn decide(db: &Connection, file_id: &str, sid: &str, gryt: Option<&str>) -> rusq
             Err(refusal) => undetermined |= refusal["error"] == "unavailable",
         }
     }
-    if permissions::effective_standing(db, sid, gryt).has("view_reports") {
+    let st = permissions::effective_standing(db, sid, gryt);
+    if st.has("view_reports") {
         for c in pending_report_conversations(db, file_id)? {
-            if permissions::may_view_channel(db, &c, sid, gryt)? {
+            if crate::reports::may_see_reported(db, &c, &st, sid, gryt)? {
                 return Ok(Verdict::Allowed);
             }
         }

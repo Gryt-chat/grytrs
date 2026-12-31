@@ -62,7 +62,7 @@ index	sqlite_autoindex_invites_1	invites
 table	audit_log	audit_log	CREATE TABLE audit_log (\n      event_id TEXT PRIMARY KEY,\n      actor_server_user_id TEXT,\n      action TEXT NOT NULL,\n      target TEXT,\n      meta_json TEXT,\n      created_at TEXT NOT NULL\n    )
 index	sqlite_autoindex_audit_log_1	audit_log	
 index	idx_audit_time	audit_log	CREATE INDEX idx_audit_time ON audit_log(created_at)
-table	refresh_tokens	refresh_tokens	CREATE TABLE refresh_tokens (\n      token_id TEXT PRIMARY KEY,\n      gryt_user_id TEXT NOT NULL,\n      server_user_id TEXT NOT NULL,\n      created_at TEXT NOT NULL,\n      expires_at TEXT NOT NULL,\n      revoked INTEGER NOT NULL DEFAULT 0\n    )
+table	refresh_tokens	refresh_tokens	CREATE TABLE refresh_tokens (\n      token_id TEXT PRIMARY KEY,\n      gryt_user_id TEXT NOT NULL,\n      server_user_id TEXT NOT NULL,\n      created_at TEXT NOT NULL,\n      expires_at TEXT NOT NULL,\n      revoked INTEGER NOT NULL DEFAULT 0\n    , family_id TEXT, replaced_by TEXT, replaced_at TEXT)
 index	sqlite_autoindex_refresh_tokens_1	refresh_tokens	
 index	idx_refresh_tokens_gryt	refresh_tokens	CREATE INDEX idx_refresh_tokens_gryt ON refresh_tokens(gryt_user_id)
 table	emojis	emojis	CREATE TABLE emojis (\n      name TEXT PRIMARY KEY,\n      file_id TEXT NOT NULL,\n      s3_key TEXT NOT NULL,\n      uploaded_by_server_user_id TEXT NOT NULL,\n      created_at TEXT NOT NULL\n    )

@@ -12,6 +12,32 @@ use crate::{icons, Client, Shared};
 
 pub use gryt_session::state::Forum as State;
 
+thread_local! {
+    static LIST: gpui::ScrollHandle = gpui::ScrollHandle::new();
+    static LAID: std::cell::Cell<Option<usize>> = const { std::cell::Cell::new(None) };
+}
+
+pub fn near_end() -> bool {
+    LIST.with(|l| forum::near_end(-f32::from(l.offset().y), f32::from(l.max_offset().y)))
+}
+
+pub fn too_short() -> bool {
+    LIST.with(|l| forum::too_short(f32::from(l.bounds().size.height), f32::from(l.max_offset().y)))
+}
+
+// The scroll handle holds last frame's layout, so it only speaks for the rows drawn then.
+fn fill(state: &State, rows: usize, cx: &mut Context<Client>) {
+    let drawn = (!state.loading).then_some(rows);
+    if LAID.with(|l| l.replace(drawn)) != drawn {
+        crate::wake();
+    } else if drawn.is_some() && state.has_older && !state.loading_older && state.error.is_none() && too_short() {
+        cx.spawn(async move |this, cx| {
+            let _ = this.update(cx, |this, _| this.fill_forum());
+        })
+        .detach();
+    }
+}
+
 fn filter_button(n: usize, which: Filter, on: bool, count: usize, cx: &mut Context<Client>) -> AnyElement {
     div()
         .id(("forum-filter", n as u64))
@@ -230,6 +256,7 @@ pub fn view(
             }))
     });
 
+    fill(state, rows.len(), cx);
     let empty = state.topics.is_empty();
     div()
         .relative()
@@ -242,6 +269,11 @@ pub fn view(
         .child(
             div()
                 .id("forum-list")
+                .track_scroll(&LIST.with(|l| l.clone()))
+                .on_scroll(cx.listener(|this, _, _, cx| {
+                    this.forum_scrolled();
+                    cx.notify();
+                }))
                 .flex()
                 .flex_col()
                 .flex_1()
@@ -282,6 +314,13 @@ pub fn view(
                                 row(n, topic, (count(&view.thread_unread), count(&view.thread_mentions)), palette, now_ms, cx)
                             }),
                     )
+                }))
+                .children((!state.loading && state.loading_older).then(|| {
+                    div()
+                        .flex()
+                        .justify_center()
+                        .py_2()
+                        .child(div().text_size(px(t::TEXT_XS)).text_color(rgb(t::MUTED)).child(tr("Loading more topics\u{2026}")))
                 })),
         )
         .into_any_element()

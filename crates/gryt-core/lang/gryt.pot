@@ -24321,6 +24321,11 @@ msgstr ""
 
 #. Desktop
 #: crates/gryt-desktop/src/forum.rs
+msgid "Loading more topics…"
+msgstr ""
+
+#. Desktop
+#: crates/gryt-desktop/src/forum.rs
 msgid "Loading topics…"
 msgstr ""
 

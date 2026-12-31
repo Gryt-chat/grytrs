@@ -93,9 +93,14 @@ async fn join_refusals_match_the_ts_wording() {
 }
 
 async fn join_as(ws: &mut Ws, id: &gryt_core::identity::Identity, nickname: &str) -> (String, Value) {
+    join_signed(ws, id, nickname, true).await
+}
+
+async fn join_signed(ws: &mut Ws, id: &gryt_core::identity::Identity, nickname: &str, bind_key: bool) -> (String, Value) {
     let (e, ch) = emit(ws, "server:join", json!({ "nickname": nickname })).await;
     assert_eq!(e, "server:challenge", "{ch}");
-    let assertion = id.assertion(ch["serverHost"].as_str().unwrap(), ch["nonce"].as_str().unwrap()).unwrap();
+    let key = ch["serverKey"].as_str().filter(|_| bind_key);
+    let assertion = id.bound_assertion(ch["serverHost"].as_str().unwrap(), ch["nonce"].as_str().unwrap(), key).unwrap();
     emit(ws, "server:verify", json!({ "certificate": id.certificate().unwrap(), "assertion": assertion })).await
 }
 
@@ -416,11 +421,14 @@ async fn emit_reply(ws: &mut Ws) -> (String, Value) {
 }
 
 #[tokio::test]
-async fn a_legacy_assertion_joins_until_the_key_is_required() {
-    for (required, expected) in [("false", "server:joined"), ("true", "server:error")] {
+async fn a_legacy_assertion_joins_only_where_the_key_is_not_required() {
+    for (required, expected) in [(Some("false"), "server:joined"), (Some("true"), "server:error"), (None, "server:error")] {
         let dir = scratch();
-        let (mut ws, _, _) = serve(&[("GRYT_IDENTITY_TIERS", "local"), ("DATA_DIR", dir.to_str().unwrap()), ("GRYT_REQUIRE_SERVER_KEY", required)], Some(&dir)).await;
-        let (e, data) = join_as(&mut ws, &gryt_core::identity::Identity::generate(), "Kari").await;
+        let dir_s = dir.to_str().unwrap().to_string();
+        let mut env = vec![("GRYT_IDENTITY_TIERS", "local"), ("DATA_DIR", dir_s.as_str())];
+        env.extend(required.map(|r| ("GRYT_REQUIRE_SERVER_KEY", r)));
+        let (mut ws, _, _) = serve(&env, Some(&dir)).await;
+        let (e, data) = join_signed(&mut ws, &gryt_core::identity::Identity::generate(), "Kari", false).await;
         assert_eq!(e, expected, "{data}");
     }
 }

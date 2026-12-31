@@ -8,10 +8,12 @@ use crate::profanity::{CensorStyle, Outcome, ProfanityMode};
 use crate::send::{attempted_mentions, channel_recipients, dropped_as_spam, mention_rights, require_auth};
 use crate::socket::Conn;
 
-fn topic_ids(db: &rusqlite::Connection, conversation_id: &str, limit: Option<&Value>) -> rusqlite::Result<Vec<String>> {
+fn topic_ids(db: &rusqlite::Connection, conversation_id: &str, limit: Option<&Value>, before: Option<&str>) -> rusqlite::Result<(Vec<String>, bool)> {
     let limit = limit.and_then(Value::as_i64).map_or(100, |l| l.clamp(1, 100));
-    let mut stmt = db.prepare("SELECT thread_id FROM threads WHERE conversation_id = ? ORDER BY last_message_at DESC LIMIT ?")?;
-    stmt.query_map(rusqlite::params![conversation_id, limit], |r| r.get(0))?.collect()
+    let mut stmt = db.prepare("SELECT thread_id FROM threads WHERE conversation_id = ?1 AND (?2 IS NULL OR last_message_at < ?2) ORDER BY last_message_at DESC LIMIT ?3")?;
+    let ids: Vec<String> = stmt.query_map(rusqlite::params![conversation_id, before, limit], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?;
+    let more = ids.len() as i64 >= limit;
+    Ok((ids, more))
 }
 
 pub(crate) fn topics(state: &State, conn: &Conn, p: &Value) {
@@ -33,7 +35,9 @@ pub(crate) fn topics(state: &State, conn: &Conn, p: &Value) {
             conn.emit("forum:error", refusal);
             return Ok(());
         }
-        let threads: Vec<Thread> = topic_ids(&db, conversation_id, p.get("limit"))?.iter().filter_map(|id| msgs::thread(&db, id).transpose()).collect::<rusqlite::Result<_>>()?;
+        let before = p.get("before").and_then(Value::as_str).and_then(crate::time::parse_iso).map(crate::time::iso);
+        let (ids, has_more) = topic_ids(&db, conversation_id, p.get("limit"), before.as_deref())?;
+        let threads: Vec<Thread> = ids.iter().filter_map(|id| msgs::thread(&db, id).transpose()).collect::<rusqlite::Result<_>>()?;
         let mut roots = Vec::new();
         for t in &threads {
             if let Some(r) = msgs::message_by_id(&db, conversation_id, &t.root_message_id)? {
@@ -61,7 +65,11 @@ pub(crate) fn topics(state: &State, conn: &Conn, p: &Value) {
             o.insert("preview".into(), preview.into());
             topics.push(row);
         }
-        conn.emit("forum:topics:list", json!({ "conversation_id": conversation_id, "topics": topics }));
+        let mut list = json!({ "conversation_id": conversation_id, "topics": topics, "hasMore": has_more });
+        if let Some(before) = before {
+            list["before"] = before.into();
+        }
+        conn.emit("forum:topics:list", list);
         Ok(())
     })();
     if let Err(e) = result {
@@ -218,12 +226,31 @@ mod tests {
             )
             .unwrap();
         }
-        let ids = |limit: Option<&serde_json::Value>| super::topic_ids(&db, "f", limit).unwrap();
+        let ids = |limit: Option<&serde_json::Value>| super::topic_ids(&db, "f", limit, None).unwrap().0;
         assert_eq!(ids(None).len(), 100);
         assert_eq!(ids(None)[0], "t119");
         assert_eq!(ids(Some(&json!(5))).len(), 5);
         assert_eq!(ids(Some(&json!(0))).len(), 1);
         assert_eq!(ids(Some(&json!(1000))).len(), 100);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn the_next_page_starts_below_the_oldest_topic_already_sent_and_says_when_it_is_the_last() {
+        let dir = std::env::temp_dir().join(format!("gryt-forum-before-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let db = crate::db::open(&dir).unwrap();
+        for n in 0..5 {
+            db.execute(
+                "INSERT INTO threads (thread_id, conversation_id, root_message_id, title, created_by, created_at, last_message_at) VALUES (?1, 'f', ?1, 't', 'u', 'x', ?2)",
+                rusqlite::params![format!("t{n}"), format!("2026-01-01T00:00:0{n}.000Z")],
+            )
+            .unwrap();
+        }
+        let page = |before: Option<&str>| super::topic_ids(&db, "f", Some(&json!(2)), before).unwrap();
+        assert_eq!(page(None), (vec!["t4".to_string(), "t3".to_string()], true));
+        assert_eq!(page(Some("2026-01-01T00:00:03.000Z")), (vec!["t2".to_string(), "t1".to_string()], true));
+        assert_eq!(page(Some("2026-01-01T00:00:01.000Z")), (vec!["t0".to_string()], false));
         let _ = std::fs::remove_dir_all(&dir);
     }
 }
