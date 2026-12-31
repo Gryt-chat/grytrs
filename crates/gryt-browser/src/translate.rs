@@ -1,11 +1,11 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use gryt_core::page_list::{Fit, Item, Length, Page, Point, Rect, Sticky, Text, Touch, Turn, What};
 use serde_json::{Value, json};
 
 // What Chromium is asked to tell about each box. `look` finds them by place, so the order is part of the format.
-const STYLES: [&str; 61] = [
-    "-webkit-text-security",
+const STYLES: [&str; 63] = [
+    "-webkit-text-security", "appearance", "accent-color",
     "visibility", "opacity", "color", "background-color", "background-image", "background-size", "background-position", "background-repeat",
     "border-top-width", "border-right-width", "border-bottom-width", "border-left-width",
     "border-top-color", "border-right-color", "border-bottom-color", "border-left-color",
@@ -502,6 +502,8 @@ fn document(snapshot: &Value, others: &Frames, which: usize, shift: (f32, f32), 
     let d = Doc { strings, doc, parent: numbers(&nodes["parentIndex"]), names: numbers(&nodes["nodeName"]), kinds: numbers(&nodes["nodeType"]), of_node, bounds: layout["bounds"].as_array().into_iter().flatten().map(numbers).collect(), shift, scroll: if deep == 0 { doc["scrollOffsetY"].as_f64().unwrap_or(0.0) as f32 } else { f32::MIN }, outer: deep == 0, sticky: Default::default() };
     let (sources, frames, ids) = (d.rare("currentSourceURL"), d.rare("contentDocumentIndex"), numbers(&nodes["backendNodeId"]));
     let written: HashMap<&str, _> = ["inputValue", "textValue"].map(|k| (k, d.rare(k))).into();
+    let marked = |k: &str| -> HashSet<usize> { nodes[k]["index"].as_array().into_iter().flatten().filter_map(|n| Some(n.as_u64()? as usize)).collect() };
+    let (ticked, chosen) = (marked("inputChecked"), marked("optionSelected"));
     let attributes = |n: usize| {
         let all = nodes["attributes"][n].as_array().map(Vec::as_slice).unwrap_or_default();
         all.chunks_exact(2).map(|p| (d.text(&p[0]), d.text(&p[1])))
@@ -540,7 +542,10 @@ fn document(snapshot: &Value, others: &Frames, which: usize, shift: (f32, f32), 
                 let under = look("text-decoration-line").contains("underline").then(|| color(look("text-decoration-color")).unwrap_or(ink));
                 let cut = outer.cut && at[0] + at[2] > outer.clip[0] + outer.clip[2] + 0.5;
                 let words = Text { text, family: look("font-family").into(), size: px(look("font-size")), weight: look("font-weight").parse().unwrap_or(400), italic: look("font-style") == "italic", color: ink, under, cut, loose: false };
+                let line = |y: f32, what| Item { at: [at[0], y, at[2], (words.size / 14.0).max(1.0)], clip: outer.clip, fade: own.fade, fixed, sticky: stuck, turn: None, what };
+                let struck = look("text-decoration-line").contains("line-through").then(|| line(at[1] + at[3] * 0.55, What::Box { round: [0.0; 4], fill: color(look("text-decoration-color")).unwrap_or(ink) }));
                 out.push(Item { at, clip: outer.clip, fade: own.fade, fixed, sticky: stuck, turn: None, what: What::Text(words) });
+                out.extend(struck);
             }
             continue;
         }
@@ -578,7 +583,9 @@ fn document(snapshot: &Value, others: &Frames, which: usize, shift: (f32, f32), 
         let (all, out) = (top.clip, std::cell::RefCell::new(&mut *out));
         let within = |clip: Rect, at: Rect, what: What| out.borrow_mut().push(Item { at, clip: cross(outer.clip, clip), fade: own.fade, fixed, sticky: stuck, turn: turned.then_some(own.turn), what });
         let put = |at: Rect, what: What| within(all, at, what);
-        let round = rounded(d.round(l, at), at, outer.curve);
+        // Chromium draws these itself, and tells only the old look they'd have without that.
+        let plain = ["INPUT", "BUTTON", "TEXTAREA"].contains(&d.name(n)) && look("appearance") != "none" && ["inset", "outset"].contains(&look("border-top-style"));
+        let round = rounded(if plain { [2.5; 4] } else { d.round(l, at) }, at, outer.curve);
         let fill = color(look("background-color"));
         if let Some(fill) = fill.filter(|_| root) {
             backed = true;
@@ -635,7 +642,9 @@ fn document(snapshot: &Value, others: &Frames, which: usize, shift: (f32, f32), 
         let sides = ["top", "right", "bottom", "left"];
         let color_of = sides.map(|k| color(look(&format!("border-{k}-color"))));
         let wide = [0, 1, 2, 3].map(|i| if color_of[i].is_none() || ["none", "hidden", ""].contains(&look(&format!("border-{}-style", sides[i]))) { 0.0 } else { px(look(&format!("border-{}-width", sides[i]))) });
-        if wide.iter().any(|w| *w > 0.0) {
+        if plain {
+            put(at, What::Border { round, wide: [1.0; 4], color: [EDGE; 4] });
+        } else if wide.iter().any(|w| *w > 0.0) {
             put(at, What::Border { round, wide, color: color_of.map(|c| c.unwrap_or(0)) });
         }
         if !root {
@@ -657,6 +666,22 @@ fn document(snapshot: &Value, others: &Frames, which: usize, shift: (f32, f32), 
                     put(content, What::Picture { round, picture: u.into(), fit });
                 }
             }
+            name @ ("PROGRESS" | "METER") if look("appearance") != "none" => {
+                let amount = |key: &str, or: f32| of(key).parse().unwrap_or(or);
+                let low = amount("min", 0.0);
+                let part = (amount("value", low) - low) / (amount("max", 1.0) - low);
+                if let Some(picture) = control(name, true, part, at, look("accent-color")) {
+                    put(at, What::Picture { round: [0.0; 4], picture, fit: Fit::Stretch });
+                }
+            }
+            "SELECT" if of("multiple").is_empty() && matches!(of("size"), "" | "1") => {
+                let above = |m: usize| std::iter::successors(Some(m), |m| d.parent.get(*m).filter(|p| **p >= 0.0).map(|p| *p as usize)).any(|m| m == n);
+                let words = |o: usize| (o..d.parent.len()).filter(|t| d.parent[*t] as usize == o && d.kinds.get(*t) == Some(&3.0)).map(|t| d.text(&nodes["nodeValue"][t])).collect::<String>();
+                let Some((ink, option)) = color(look("color")).zip(chosen.iter().copied().find(|o| above(*o))) else { continue };
+                let size = px(look("font-size"));
+                let text = Text { text: words(option).trim().into(), family: look("font-family").into(), size, weight: look("font-weight").parse().unwrap_or(400), italic: look("font-style") == "italic", color: ink, under: None, cut: false, loose: false };
+                within(content, [content[0] + 4.0, content[1] + (content[3] - size * 1.2) / 2.0, content[2] - 4.0, size * 1.2], What::Text(text));
+            }
             "VIDEO" => put(content, What::Video(attributes(n).find(|(k, _)| *k == "data-gryt-film").map(|(_, v)| v.to_string()))),
             "CANVAS" => {
                 if let Some(id) = ids.get(n).map(|i| *i as i64) {
@@ -668,6 +693,17 @@ fn document(snapshot: &Value, others: &Frames, which: usize, shift: (f32, f32), 
                 let kind = &*of("type").unwrap_or("text").to_ascii_lowercase();
                 let dots = kind == "password" || !matches!(look("-webkit-text-security"), "" | "none");
                 let typed = ["inputValue", "textValue"].iter().find_map(|k| written[*k].get(&n)).map(|v| d.text(v)).filter(|t| !t.is_empty());
+                if look("appearance") != "none" {
+                    let amount = |key: &str, or: f32| of(key).and_then(|v| v.parse().ok()).unwrap_or(or);
+                    let (low, high) = (amount("min", 0.0), amount("max", 100.0));
+                    let part = typed.and_then(|v| v.parse::<f32>().ok()).map_or(0.5, |v| (v - low) / (high - low));
+                    if let Some(picture) = control(kind, ticked.contains(&n), part, at, look("accent-color")) {
+                        put(at, What::Picture { round: [0.0; 4], picture, fit: Fit::Stretch });
+                    }
+                }
+                if let ("color", Some(fill)) = (kind, typed.and_then(hex)) {
+                    put([at[0] + 4.0, at[1] + 4.0, at[2] - 8.0, at[3] - 8.0], What::Box { round: [0.0; 4], fill });
+                }
                 let Some(ink) = color(look("color")).filter(|_| !["checkbox", "radio", "range", "file", "image", "color", "hidden"].contains(&kind)) else { continue };
                 let (words, color) = match typed {
                     Some(t) if dots => ("\u{2022}".repeat(t.chars().count()), ink),
@@ -724,6 +760,39 @@ fn document(snapshot: &Value, others: &Frames, which: usize, shift: (f32, f32), 
     if deep == 0 {
         aside.sticky = d.sticky.take();
     }
+}
+
+const EDGE: u32 = 0x767676ff;
+
+fn hex(text: &str) -> Option<u32> {
+    let digits = text.strip_prefix('#').filter(|t| t.len() == 6)?;
+    Some(u32::from_str_radix(digits, 16).ok()? << 8 | 0xff)
+}
+
+// The ones Chromium draws by itself, as it draws them.
+fn control(kind: &str, on: bool, part: f32, at: Rect, accent: &str) -> Option<String> {
+    let ink = color(accent).map_or("#0075ff".into(), |c| format!("#{:06x}", c >> 8));
+    let (w, h, part) = (at[2], at[3], if part.is_finite() { part.clamp(0.0, 1.0) } else { 0.0 });
+    let mid = h / 2.0;
+    let bar = |ink: &str, tall: f32, to: f32| {
+        let (top, half) = (mid - tall / 2.0, tall / 2.0);
+        format!(r##"<rect x=".5" y="{top}" width="{}" height="{tall}" rx="{half}" fill="#efefef" stroke="#b2b2b2"/><rect y="{top}" width="{to}" height="{tall}" rx="{half}" fill="{ink}"/>"##, w - 1.0)
+    };
+    let (w, h, inside) = match kind {
+        "checkbox" if on => (13.0, 13.0, format!(r##"<rect width="13" height="13" rx="2" fill="{ink}"/><path d="M2.8 6.700 5.300 9.200 10.200 3.900" fill="none" stroke="#fff" stroke-width="1.900"/>"##)),
+        "checkbox" => (13.0, 13.0, r##"<rect x=".5" y=".5" width="12" height="12" rx="2" fill="#fff" stroke="#767676"/>"##.into()),
+        "radio" if on => (13.0, 13.0, format!(r##"<circle cx="6.5" cy="6.5" r="6" fill="#fff" stroke="{ink}"/><circle cx="6.5" cy="6.5" r="3.900" fill="{ink}"/>"##)),
+        "radio" => (13.0, 13.0, r##"<circle cx="6.5" cy="6.5" r="6" fill="#fff" stroke="#767676"/>"##.into()),
+        "range" => {
+            let x = 8.0 + (w - 16.0).max(0.0) * part;
+            (w, h, bar(&ink, 6.0, x) + &format!(r#"<circle cx="{x}" cy="{mid}" r="8" fill="{ink}"/>"#))
+        }
+        "PROGRESS" => (w, h, bar(&ink, h * 0.5, w * part)),
+        "METER" => (w, h, bar("#107c10", h * 0.5, w * part)),
+        _ => return None,
+    };
+    let drawing = format!(r#"<svg xmlns="http://www.w3.org/2000/svg" width="{w}" height="{h}" viewBox="0 0 {w} {h}">{inside}</svg>"#);
+    Some(format!("data:image/svg+xml,{}", drawing.replace('#', "%23")))
 }
 
 #[cfg(test)]
@@ -868,5 +937,16 @@ mod tests {
         };
         let dots = "\u{2022}".repeat(4);
         assert_eq!([drawn("text", "none"), drawn("password", "none"), drawn("Password", "none"), drawn("text", "disc")], ["owls".to_string(), dots.clone(), dots.clone(), dots]);
+    }
+
+    #[test]
+    fn controls_are_drawn_as_they_stand() {
+        let at = [0.0, 0.0, 116.0, 16.0];
+        let of = |kind: &str, on: bool, part: f32| control(kind, on, part, at, "auto").unwrap();
+        assert!(of("checkbox", true, 0.0).contains("%230075ff") && !of("checkbox", false, 0.0).contains("%230075ff"));
+        assert!(of("range", false, 0.7).contains(r#"cx="78""#), "{}", of("range", false, 0.7));
+        assert!(of("range", false, f32::NAN).contains(r#"cx="8""#));
+        assert!(control("radio", true, 0.0, at, "rgb(0, 170, 119)").unwrap().contains("%2300aa77"));
+        assert_eq!((control("text", true, 0.0, at, "auto"), hex("#e11d48"), hex("red")), (None, Some(0xe11d48ff), None));
     }
 }
