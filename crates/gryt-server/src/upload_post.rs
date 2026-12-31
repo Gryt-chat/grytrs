@@ -17,6 +17,8 @@ use crate::multipart::{Event, Parser};
 const DEFAULT_UPLOAD_MAX: i64 = 25 * 1024 * 1024;
 const MAX_PARTS: usize = 100;
 const MAX_FIELD_BYTES: usize = 1024 * 1024;
+// What a file may be when the owner set no size limit and the plan has none either.
+const NO_LIMIT_MAX: i64 = 4 * 1024 * 1024 * 1024;
 
 static CLEARS: AtomicBool = AtomicBool::new(false);
 pub(crate) static CHAT_VIDEO: AtomicBool = AtomicBool::new(false);
@@ -167,7 +169,7 @@ const TEMP_PREFIX: &str = "gryt-upload-";
 pub(crate) struct TempFile(PathBuf);
 
 impl TempFile {
-    fn new() -> Self {
+    pub(crate) fn new() -> Self {
         let mut b = [0u8; 16];
         rand_core::RngCore::fill_bytes(&mut rand_core::OsRng, &mut b);
         let name: String = b.iter().map(|x| format!("{x:02x}")).collect();
@@ -285,6 +287,8 @@ fn brackets(mut s: &str) -> bool {
 struct Tally {
     parts: usize,
     field_bytes: usize,
+    file_bytes: u64,
+    total: Option<u64>,
 }
 
 impl Tally {
@@ -292,6 +296,10 @@ impl Tally {
         match e {
             Event::Field(name, value, _) => self.field_bytes += name.as_ref().map_or(0, String::len) + value.len(),
             Event::File { .. } => {}
+            Event::Data(bytes, _) => {
+                self.file_bytes += bytes.len() as u64;
+                return if self.total.is_some_and(|t| self.file_bytes > t) { Err("LIMIT_FILE_SIZE") } else { Ok(()) };
+            }
             _ => return Ok(()),
         }
         self.parts += 1;
@@ -343,7 +351,15 @@ pub(crate) async fn read_form(req: Request<Incoming>, max: i64) -> Result<Form, 
     read_fields(req, max, &[("file", Some(1))]).await
 }
 
+fn read_limit(max: i64) -> usize {
+    (if max > 0 { max } else { NO_LIMIT_MAX }) as usize + 1
+}
+
 pub(crate) async fn read_fields(req: Request<Incoming>, max: i64, allowed: &[(&str, Option<usize>)]) -> Result<Form, Res> {
+    read_fields_within(req, max, None, allowed).await
+}
+
+pub(crate) async fn read_fields_within(req: Request<Incoming>, max: i64, total: Option<u64>, allowed: &[(&str, Option<usize>)]) -> Result<Form, Res> {
     let raw_type = req.headers().get("content-type").and_then(|v| v.to_str().ok()).map(String::from);
     let has_body = req.headers().contains_key("transfer-encoding") || req.headers().get("content-length").and_then(|v| v.to_str().ok()).is_some_and(|v| crate::polls::js_number(&Value::String(v.into())).is_finite());
     let parsed = raw_type.as_deref().and_then(crate::multipart::content_type);
@@ -354,15 +370,14 @@ pub(crate) async fn read_fields(req: Request<Incoming>, max: i64, allowed: &[(&s
     let Some(boundary) = params.iter().find(|(n, _)| n == "boundary").map(|(_, v)| v.clone()) else {
         return Err(error(StatusCode::INTERNAL_SERVER_ERROR, "internal_error", "Multipart: Boundary not found"));
     };
-    let limit = if max > 0 { max as usize + 1 } else { usize::MAX };
-    let mut parser = Parser::new(&boundary, limit);
+    let mut parser = Parser::new(&boundary, read_limit(max));
     let mut body = req.into_body();
     let mut form = Form::default();
     let mut failed: Option<Res> = None;
     let mut open: Option<tokio::fs::File> = None;
     let mut writing = false;
     let mut events = Vec::new();
-    let mut tally = Tally::default();
+    let mut tally = Tally { total, ..Tally::default() };
     while let Some(frame) = crate::http::next_frame(&mut body).await {
         let Ok(frame) = frame else {
             failed.get_or_insert_with(|| error(StatusCode::INTERNAL_SERVER_ERROR, "internal_error", "Request aborted"));
@@ -827,7 +842,7 @@ pub(crate) async fn post(state: Arc<State>, req: Request<Incoming>, host: String
 
 #[cfg(test)]
 mod tests {
-    use super::{Form, MAX_PARTS, Tally, extension, sniff};
+    use super::{Form, MAX_PARTS, NO_LIMIT_MAX, Tally, extension, read_limit, sniff};
     use crate::multipart::Event;
 
     #[test]
@@ -856,5 +871,19 @@ mod tests {
         let half = "x".repeat(512 * 1024);
         assert_eq!(t.count(&Event::Field(Some("a".into()), half.clone(), false)), Ok(()));
         assert_eq!(t.count(&Event::Field(Some("b".into()), half, false)), Err("LIMIT_FIELD_VALUE"));
+    }
+    #[test]
+    fn a_form_can_cap_the_bytes_of_all_its_files_together() {
+        let mut t = Tally { total: Some(15), ..Tally::default() };
+        assert_eq!(t.count(&Event::Data(vec![0; 10], false)), Ok(()));
+        assert_eq!(t.count(&Event::Data(vec![0; 5], false)), Ok(()));
+        assert_eq!(t.count(&Event::Data(vec![0; 1], false)), Err("LIMIT_FILE_SIZE"));
+    }
+
+    #[test]
+    fn no_file_size_limit_still_stops_a_file_at_the_ceiling() {
+        assert_eq!(read_limit(10), 11);
+        assert_eq!(read_limit(0), NO_LIMIT_MAX as usize + 1);
+        assert_eq!(read_limit(-1), NO_LIMIT_MAX as usize + 1);
     }
 }

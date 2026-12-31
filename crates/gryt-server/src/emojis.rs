@@ -72,6 +72,9 @@ async fn image(state: &State, name: &str, headers: &hyper::HeaderMap) -> Res {
 }
 
 const DEFAULT_MAX: i64 = 2 * 1024 * 1024;
+const REQUEST_MAX: u64 = 256 * 1024 * 1024;
+const UNZIPPED_MAX: u64 = 256 * 1024 * 1024;
+const UNZIPPED_ENTRIES_MAX: u64 = 1000;
 
 fn derive_name(filename: &str) -> String {
     let base = filename.rfind('.').filter(|&i| i + 1 < filename.len()).map_or(filename, |i| &filename[..i]);
@@ -118,7 +121,7 @@ async fn stage_all(state: &State, p: &crate::auth::tokens::TokenPayload, form: &
     if let Err(res) = crate::api::may(&db.lock().unwrap(), p, "manage_emojis") {
         return res;
     }
-    let (entries, _) = match collect(form, max, true) {
+    let (entries, _) = match collect_off_thread(form, max, true).await {
         Ok(v) => v,
         Err(res) => return res,
     };
@@ -214,7 +217,7 @@ async fn upload(state: &State, req: Request<Incoming>, stage: bool) -> Res {
         Ok(v) => v,
         Err(res) => return crate::upload_post::unread(req, res),
     };
-    let form = match crate::upload_post::read_fields(req, max, &[("file", Some(1)), ("files", None)]).await {
+    let form = match crate::upload_post::read_fields_within(req, max, Some(REQUEST_MAX), &[("file", Some(1)), ("files", None)]).await {
         Ok(f) => f,
         Err(res) => return res,
     };
@@ -222,6 +225,11 @@ async fn upload(state: &State, req: Request<Incoming>, stage: bool) -> Res {
         return res;
     }
     if stage { stage_all(state, &p, &form, max).await } else { store_all(state, &p, &form, max).await }
+}
+
+async fn collect_off_thread(form: &crate::upload_post::Form, max: i64, staging: bool) -> Result<(Vec<(Vec<u8>, String, String)>, bool), Res> {
+    let form = crate::upload_post::Form { files: form.files.clone(), fields: form.fields.clone() };
+    tokio::task::spawn_blocking(move || collect(&form, max, staging)).await.unwrap_or_else(|e| Err(error(StatusCode::INTERNAL_SERVER_ERROR, "internal_error", &e.to_string())))
 }
 
 fn collect(form: &crate::upload_post::Form, max: i64, staging: bool) -> Result<(Vec<(Vec<u8>, String, String)>, bool), Res> {
@@ -242,13 +250,16 @@ fn collect(form: &crate::upload_post::Form, max: i64, staging: bool) -> Result<(
     }
     let mut entries: Vec<(Vec<u8>, String, String)> = Vec::new();
     let mut index = 0;
+    let (mut room, mut slots) = (UNZIPPED_MAX, UNZIPPED_ENTRIES_MAX);
     for f in files {
         let zip = matches!(f.mime.as_str(), "application/zip" | "application/x-zip" | "application/x-zip-compressed") || f.name.to_lowercase().ends_with(".zip");
         if zip {
-            let unpacked = std::fs::read(&**f.path).ok().and_then(|b| crate::zip::unzip(&b));
+            let unpacked = std::fs::read(&**f.path).ok().and_then(|b| crate::zip::unzip_capped(&b, room, slots));
             match unpacked {
                 None => eprintln!("[EmojiUpload] Failed to extract zip: {}", f.name),
                 Some(list) => {
+                    slots = slots.saturating_sub(list.len() as u64);
+                    room = room.saturating_sub(list.iter().map(|(_, d)| d.len() as u64).sum());
                     for (path, data) in list {
                         if path.starts_with("__MACOSX/") || path.ends_with('/') {
                             continue;
@@ -318,7 +329,7 @@ async fn store_all(state: &State, p: &crate::auth::tokens::TokenPayload, form: &
     {
         return res;
     }
-    let (entries, batch) = match collect(form, max, false) {
+    let (entries, batch) = match collect_off_thread(form, max, false).await {
         Ok(v) => v,
         Err(res) => return res,
     };
@@ -502,5 +513,48 @@ mod tests {
         assert!(there("emojis/kek.webp"));
         drop(state);
         std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    fn stored_zip(files: &[(String, Vec<u8>)]) -> Vec<u8> {
+        let (mut out, mut cd) = (Vec::new(), Vec::new());
+        for (name, data) in files {
+            let (n, len, off) = (name.len() as u16, data.len() as u32, out.len() as u32);
+            out.extend(0x0403_4b50u32.to_le_bytes());
+            out.extend([0u8; 14]);
+            out.extend([len.to_le_bytes(), len.to_le_bytes()].concat());
+            out.extend(n.to_le_bytes());
+            out.extend([0u8; 2]);
+            out.extend(name.as_bytes());
+            out.extend(data);
+            cd.extend(0x0201_4b50u32.to_le_bytes());
+            cd.extend([0u8; 16]);
+            cd.extend([len.to_le_bytes(), len.to_le_bytes()].concat());
+            cd.extend(n.to_le_bytes());
+            cd.extend([0u8; 12]);
+            cd.extend(off.to_le_bytes());
+            cd.extend(name.as_bytes());
+        }
+        let (count, size, at) = (files.len() as u16, cd.len() as u32, out.len() as u32);
+        out.extend(cd);
+        out.extend(0x0605_4b50u32.to_le_bytes());
+        out.extend([0u8; 4]);
+        out.extend([count.to_le_bytes(), count.to_le_bytes()].concat());
+        out.extend([size.to_le_bytes(), at.to_le_bytes()].concat());
+        out.extend([0u8; 2]);
+        out
+    }
+
+    #[test]
+    fn zips_in_one_upload_share_one_budget_of_entries() {
+        let upload = |from: usize| {
+            let files: Vec<(String, Vec<u8>)> = (from..from + 600).map(|i| (format!("e{i}.png"), b"x".to_vec())).collect();
+            let path = std::sync::Arc::new(crate::upload_post::TempFile::new());
+            std::fs::write(&**path, stored_zip(&files)).unwrap();
+            crate::upload_post::Upload { field: "files".into(), path, size: 0, mime: "application/zip".into(), name: "pack.zip".into() }
+        };
+        let form = crate::upload_post::Form { files: vec![upload(0), upload(600)], fields: Vec::new() };
+        let Ok((entries, _)) = collect(&form, DEFAULT_MAX, true) else { panic!("expected entries") };
+        assert_eq!(entries.len(), 600);
+        assert_eq!(entries[0].2, "e0");
     }
 }
