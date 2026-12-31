@@ -26,6 +26,10 @@ pub fn frame(c: &mut Client, cx: &mut Context<Client>) {
     }
     if let Some(host) = crate::video_receive::sender_of(&b.host) {
         sb::pick_sound(host, inside(&b));
+        if inside(&b) && crate::drawn_page::ON.load(Relaxed) {
+            let st = c.shared.lock().expect("ui state");
+            crate::tab_book::keep(host, (st.http_base(), st.token.clone()));
+        }
     }
     apply(c, &b);
     DRAWN.store(false, Relaxed);
@@ -316,7 +320,15 @@ pub fn row(view: &Shared, channel: &str, cx: &mut Context<Client>) -> Option<Any
     let channel = channel.to_string();
     let in_call = view.in_voice.as_deref() == Some(channel.as_str());
     let menu = menu(From::Row, view, &b, &channel, inside, cx);
-    Some(
+    let host = crate::video_receive::sender_of(&b.host).filter(|_| inside);
+    let there = channel.clone();
+    let groups = host.map(|h| crate::tab_book::rows(h, TRACK, move |c: &mut Client| {
+        c.open_channel(&there);
+        show(&mut c.shared.lock().expect("ui state"));
+    }, cx)).unwrap_or_default();
+    // With several groups it goes by whose it is, and each of them by what's in it.
+    let title = if groups.is_empty() { title } else { b.owner.as_ref().and_then(|o| view.members.iter().find(|m| m.id == *o)).map_or(title, |m| gryt_core::trf!("{name}\u{2019}s browser", name = m.name)) };
+    Some(div().flex().flex_col().w_full().child(
         div()
             .id("browser-row")
             .role(gpui::Role::Button)
@@ -348,9 +360,8 @@ pub fn row(view: &Shared, channel: &str, cx: &mut Context<Client>) -> Option<Any
                     sb::join(&b);
                 }
                 cx.notify();
-            }))
-            .into_any_element(),
-    )
+            })),
+    ).children(groups).into_any_element())
 }
 
 #[cfg(test)]
