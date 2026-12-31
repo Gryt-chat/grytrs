@@ -113,6 +113,10 @@ impl Shared {
         self.0.lock().unwrap().users.contains(sid)
     }
 
+    pub(crate) fn may_join(&self, sid: &str) -> bool {
+        self.0.lock().unwrap().joiners.contains(sid)
+    }
+
     pub(crate) fn is_in(&self, channel: &str) -> bool {
         self.0.lock().unwrap().open.as_ref().is_some_and(|o| o.channel == channel)
     }
@@ -230,6 +234,8 @@ pub(crate) fn settle(state: &State) {
         }
     }
     (inner.joiners, inner.users) = (joiners.clone(), users);
+    let room = inner.open.as_ref().map(|o| o.owner.as_ref().map_or("public".into(), |o| crate::browser_process::profile_of(&o.gryt).as_str().unwrap_or_default().to_string()));
+    state.browser_page.settle(room);
     inner.sent.retain(|id, _| clients.contains_key(id));
     drop(inner);
     for (conn, text) in out {
