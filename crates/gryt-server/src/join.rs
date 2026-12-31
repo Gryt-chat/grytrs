@@ -546,7 +546,7 @@ fn refresh_with(state: &State, conn: &Conn, db: &Connection, p: &Value, now: i64
         moderation = Some(user.moderation(now));
         rotated = match successor {
             Some(s) => Some(s),
-            None if p["rotate"] == true => Some(members::rotate_refresh_token(db, &record, now)?),
+            None if p["rotate"] != false => Some(members::rotate_refresh_token(db, &record, now)?),
             None => None,
         };
         TokenPayload {
@@ -699,6 +699,9 @@ mod tests {
         let next_of = |token: &str| members::refresh_token(&db, token).unwrap().unwrap().replaced_by;
         assert!(ask(&first, false, 1_000));
         assert_eq!(next_of(&first), None);
+        let unasked = members::create_refresh_token(&db, "key:a", &user.server_user_id, 7, 0).unwrap();
+        assert!(refresh_with(&state, &Conn::test("c0"), &db, &json!({ "refreshToken": unasked }), 500).unwrap());
+        assert!(next_of(&unasked).is_some(), "a refresh that doesn't say rotates by default");
         assert!(ask(&first, true, 2_000));
         let second = next_of(&first).unwrap();
         assert!(ask(&first, true, 2_000 + REFRESH_REUSE_GRACE_MS));
