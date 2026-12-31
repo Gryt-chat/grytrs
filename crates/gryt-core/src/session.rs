@@ -436,7 +436,7 @@ pub enum Command {
     ScreenState { shares: Vec<(String, String)> },
     CameraState(bool),
     Framing { x: f64, y: f64 },
-    OpenBrowser { private: bool },
+    OpenBrowser { private: bool, incognito: bool },
     // Each names the browser it's about, by who that is on the server.
     ShareBrowser { host: String, everyone: bool },
     LetIntoBrowser { host: String, user: String, on: bool },
@@ -959,9 +959,9 @@ impl Session {
             }
             Command::ScreenState { shares } => self.emit("voice:screen:state", screen_state(&shares)),
             Command::CameraState(on) => self.emit("voice:camera:state", json!({ "enabled": on, "streamId": if on { "camera" } else { "" } })),
-            Command::OpenBrowser { private } => {
+            Command::OpenBrowser { private, incognito } => {
                 let key = private.then(|| crate::channel_browser::DataKey::of(&self.identity).text());
-                self.emit("browser:open", json!({ "private": private, "key": key, "another": true }))
+                self.emit("browser:open", json!({ "private": private, "key": key, "another": true, "incognito": incognito }))
             }
             Command::ShareBrowser { host, everyone } => self.emit("browser:share", json!({ "hostId": host, "everyone": everyone })),
             Command::LetIntoBrowser { host, user, on } => self.emit("browser:let", json!({ "hostId": host, "userId": user, "on": on })),
