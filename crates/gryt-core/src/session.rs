@@ -437,8 +437,7 @@ pub enum Command {
     CameraState(bool),
     Framing { x: f64, y: f64 },
     OpenBrowser { private: bool, incognito: bool },
-    // Each names the browser it's about, by who that is on the server.
-    // For one person, or for everyone in the call and whoever comes later.
+    // Each names the browser it's about, by who that is on the server. Without a user it's for everyone, and whoever comes later.
     ShowBrowser { host: String, user: Option<String>, access: crate::channel_browser::Access },
     AskForBrowser { host: String },
     CloseBrowser { host: String },
