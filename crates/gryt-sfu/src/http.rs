@@ -450,10 +450,10 @@ pub async fn run(cfg: Config) -> std::io::Result<()> {
     if cfg.metrics_port > 0 {
         let host = if cfg.metrics_host.contains(':') { format!("[{}]", cfg.metrics_host) } else { cfg.metrics_host.clone() };
         let shown = format!("{host}:{}", cfg.metrics_port);
-        let (addr, port) = (shown.clone(), cfg.metrics_port);
+        let (addr, port, any) = (shown.clone(), cfg.metrics_port, cfg.metrics_host == "::");
         tokio::spawn(async move {
             log!("📊 Metrics on {shown} (container-only; do not publish this port)");
-            let l = if host.is_empty() { listen_any(port).await } else { tokio::net::TcpListener::bind(&addr).await };
+            let l = if any { listen_any(port).await } else { tokio::net::TcpListener::bind(&addr).await };
             match l {
                 Ok(l) => log!("❌ Metrics listener stopped: {}", serve(l, metrics).await),
                 Err(e) => log!("❌ Metrics listener stopped: listen tcp {shown}: bind: {e}"),
@@ -462,14 +462,18 @@ pub async fn run(cfg: Config) -> std::io::Result<()> {
     } else {
         log!("📊 SFU_METRICS_PORT=0, so metrics are recorded but not served anywhere");
     }
-    let control_addr = if cfg.control_host.is_empty() { format!("[::]:{}", cfg.control_port) } else { format!("{}:{}", cfg.control_host, cfg.control_port) };
-    let control_listener = if cfg.control_host.is_empty() { listen_any(cfg.control_port).await } else { tokio::net::TcpListener::bind(&control_addr).await };
+    let any = cfg.control_host == "::";
+    let control_addr = if cfg.control_host.contains(':') { format!("[{}]:{}", cfg.control_host, cfg.control_port) } else { format!("{}:{}", cfg.control_host, cfg.control_port) };
+    let control_listener = if any { listen_any(cfg.control_port).await } else { tokio::net::TcpListener::bind(&control_addr).await };
     let control_listener = control_listener.map_err(|e| {
-        let hint = if cfg.control_host.is_empty() { "Set SFU_CONTROL_PORT to a free port".to_string() } else { "Set SFU_CONTROL_PORT to a free port, or SFU_CONTROL_HOST to an address this machine has".into() };
+        let hint = if any { "Set SFU_CONTROL_PORT to a free port".to_string() } else { "Set SFU_CONTROL_PORT to a free port, or SFU_CONTROL_HOST to an address this machine has".into() };
         std::io::Error::new(e.kind(), format!("❌ Cannot take server registration on {control_addr}: {e}. {hint}"))
     })?;
     crate::readiness::verify(&cfg.stun_servers, cfg.disable_stun);
     log!("🔐 Server registration on {control_addr} (container-only; do not publish this port)");
+    if cfg.servers_file.is_none() {
+        log!("⚠️  SFU_SERVERS_FILE is unset, so anything that reaches {control_addr} can register a server id this SFU hasn't seen since it started. List your servers there to stop that");
+    }
     if cfg.require_client_token {
         log!("🔒 Client tokens required; the legacy shared-password join path is off");
     } else {

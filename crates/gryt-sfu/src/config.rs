@@ -142,8 +142,11 @@ impl Config {
         };
         let host = |k: &str, what: &str| -> Result<String, String> {
             let h = trim(k);
-            if !h.is_empty() && h.parse::<IpAddr>().is_err() {
-                return Err(format!("{k}={h:?} is not an IP address. Use 127.0.0.1 to {what} this machine only, or leave it unset for every interface"));
+            if h.is_empty() {
+                return Ok("127.0.0.1".into());
+            }
+            if h.parse::<IpAddr>().is_err() {
+                return Err(format!("{k}={h:?} is not an IP address. Use :: to {what} every interface, or leave it unset for this machine only"));
             }
             Ok(h.to_string())
         };
@@ -193,5 +196,13 @@ mod tests {
         assert_eq!((c.port.as_str(), c.pong_timeout.as_secs(), c.debug, c.video_transport, c.control_port), ("7000", 60, false, true, 9092));
         assert!(cfg(&[("AUDIO_UDP_PORT", "70000")]).is_err() && cfg(&[("VIDEO_TRANSPORT", "yes")]).is_err() && cfg(&[("SFU_CONTROL_HOST", "localhost")]).is_err());
         assert_eq!(cfg(&[("ICE_ADVERTISE_IP", " 127.0.0.1, nope ,10.0.0.2")]).unwrap().ice_advertise_ips, ["127.0.0.1", "10.0.0.2"]);
+    }
+
+    #[test]
+    fn registration_and_metrics_stay_on_this_machine_unless_told_otherwise() {
+        let c = cfg(&[]).unwrap();
+        assert_eq!((c.control_host.as_str(), c.metrics_host.as_str()), ("127.0.0.1", "127.0.0.1"));
+        let c = cfg(&[("SFU_CONTROL_HOST", "::"), ("SFU_METRICS_HOST", "0.0.0.0")]).unwrap();
+        assert_eq!((c.control_host.as_str(), c.metrics_host.as_str()), ("::", "0.0.0.0"));
     }
 }

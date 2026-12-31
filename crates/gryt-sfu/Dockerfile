@@ -18,6 +18,8 @@ WORKDIR /app
 COPY --from=sfu /gryt-sfu /usr/local/bin/gryt-sfu
 
 USER gryt
+# The Gryt server registers from another container, so in the image these listen on every interface.
+ENV SFU_CONTROL_HOST=:: SFU_METRICS_HOST=::
 EXPOSE 5005
 
 HEALTHCHECK --interval=30s --timeout=3s --start-period=5s --retries=3 \
