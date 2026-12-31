@@ -109,6 +109,7 @@ impl Waiting {
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct BlockedPerson {
+    #[serde(default)]
     pub gryt_user_id: String,
     #[serde(default)]
     pub server_user_id: Option<String>,
@@ -206,5 +207,7 @@ mod tests {
         assert!(is_blocked(&list, "su_2"));
         assert!(!is_blocked(&list, "su_3"));
         assert!(!is_blocked(&list, ""));
+        let without: Vec<BlockedPerson> = serde_json::from_value(serde_json::json!([{ "serverUserId": "su_4", "createdAt": "z" }])).unwrap();
+        assert!(is_blocked(&without, "su_4"));
     }
 }
