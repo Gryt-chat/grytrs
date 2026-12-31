@@ -4,7 +4,8 @@ use gryt_core::page_list::{Fit, Item, Length, Page, Point, Rect, Sticky, Text, T
 use serde_json::{Value, json};
 
 // What Chromium is asked to tell about each box. `look` finds them by place, so the order is part of the format.
-const STYLES: [&str; 60] = [
+const STYLES: [&str; 61] = [
+    "-webkit-text-security",
     "visibility", "opacity", "color", "background-color", "background-image", "background-size", "background-position", "background-repeat",
     "border-top-width", "border-right-width", "border-bottom-width", "border-left-width",
     "border-top-color", "border-right-color", "border-bottom-color", "border-left-color",
@@ -664,11 +665,12 @@ fn document(snapshot: &Value, others: &Frames, which: usize, shift: (f32, f32), 
             }
             name @ ("INPUT" | "TEXTAREA") => {
                 let of = |key: &str| attributes(n).find(|(k, _)| *k == key).map(|(_, v)| v);
-                let kind = of("type").unwrap_or("text");
+                let kind = &*of("type").unwrap_or("text").to_ascii_lowercase();
+                let dots = kind == "password" || !matches!(look("-webkit-text-security"), "" | "none");
                 let typed = ["inputValue", "textValue"].iter().find_map(|k| written[*k].get(&n)).map(|v| d.text(v)).filter(|t| !t.is_empty());
                 let Some(ink) = color(look("color")).filter(|_| !["checkbox", "radio", "range", "file", "image", "color", "hidden"].contains(&kind)) else { continue };
                 let (words, color) = match typed {
-                    Some(t) if kind == "password" => ("\u{2022}".repeat(t.chars().count()), ink),
+                    Some(t) if dots => ("\u{2022}".repeat(t.chars().count()), ink),
                     Some(t) => (t.to_string(), ink),
                     // The hint's own colour isn't told, so it's the text's, half see-through.
                     None => (of("placeholder").unwrap_or_default().to_string(), ink & !0xff | (ink & 0xff) / 2),
@@ -850,5 +852,21 @@ mod tests {
         assert_eq!((got.len(), got[0].at, got[0].clip), (2, [25.0, 35.0, 500.0, 10.0], [20.0, 30.0, 40.0, 40.0]), "{got:?}");
         assert_eq!((got[1].at, got[1].clip), ([27.0, 38.0, 1.5, 12.0], got[0].clip), "the text cursor in it");
         assert_eq!((owner("in:S1:in:S2:icon:5:"), owner("https://a.example/in:x")), ((Some("S2"), "icon:5:"), (None, "https://a.example/in:x")));
+    }
+
+    #[test]
+    fn what_is_typed_in_a_password_field_is_dots() {
+        let drawn = |kind: &str, dots: &str| {
+            let mut look = vec![0; STYLES.len()];
+            for (name, at) in [("color", 4), ("font-size", 5), ("-webkit-text-security", 6)] {
+                look[STYLES.iter().position(|s| *s == name).unwrap()] = at;
+            }
+            let shot = json!({ "strings": ["", "INPUT", "type", kind, "rgb(1, 2, 3)", "10px", dots, "owls"], "documents": [{ "contentWidth": 90, "contentHeight": 90,
+                "nodes": { "backendNodeId": [44], "nodeType": [1], "nodeName": [1], "parentIndex": [-1], "attributes": [[2, 3]], "inputValue": { "index": [0], "value": [7] } },
+                "layout": { "nodeIndex": [0], "bounds": [[5, 5, 80, 20]], "styles": [look], "paintOrders": [1] } }] });
+            page(&shot, &Frames::new()).items.into_iter().find_map(|i| match i.what { What::Text(t) => Some(t.text.to_string()), _ => None }).unwrap()
+        };
+        let dots = "\u{2022}".repeat(4);
+        assert_eq!([drawn("text", "none"), drawn("password", "none"), drawn("Password", "none"), drawn("text", "disc")], ["owls".to_string(), dots.clone(), dots.clone(), dots]);
     }
 }
