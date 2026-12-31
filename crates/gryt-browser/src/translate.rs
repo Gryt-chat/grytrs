@@ -1,10 +1,10 @@
 use std::collections::HashMap;
 
-use gryt_core::page_list::{Fit, Item, Length, Page, Rect, Text, What};
+use gryt_core::page_list::{Fit, Item, Length, Page, Rect, Sticky, Text, What};
 use serde_json::{Value, json};
 
 // What Chromium is asked to tell about each box. `look` finds them by place, so the order is part of the format.
-const STYLES: [&str; 51] = [
+const STYLES: [&str; 53] = [
     "visibility", "opacity", "color", "background-color", "background-image", "background-size", "background-position", "background-repeat",
     "border-top-width", "border-right-width", "border-bottom-width", "border-left-width",
     "border-top-color", "border-right-color", "border-bottom-color", "border-left-color",
@@ -13,11 +13,17 @@ const STYLES: [&str; 51] = [
     "box-shadow", "font-family", "font-size", "font-weight", "font-style", "text-decoration-line", "text-decoration-color",
     "overflow-x", "overflow-y", "position", "mask-image", "mask-size", "mask-position", "object-fit",
     "padding-top", "padding-right", "padding-bottom", "padding-left", "clip-path", "text-overflow", "clip",
-    "outline-width", "outline-style", "outline-color", "outline-offset", "content-visibility", "text-transform",
+    "outline-width", "outline-style", "outline-color", "outline-offset", "content-visibility", "text-transform", "top", "pointer-events",
 ];
 
 pub fn ask() -> Value {
-    json!({ "computedStyles": STYLES.as_slice(), "includePaintOrder": true, "includeDOMRects": false })
+    json!({ "computedStyles": STYLES.as_slice(), "includePaintOrder": true, "includeDOMRects": true })
+}
+
+// Whether a pointer lands on this rather than on what's behind it.
+pub fn touchable(shot: &Value, layout: usize) -> bool {
+    let of = |name: &str| STYLES.iter().position(|s| *s == name).and_then(|at| shot["strings"][shot["documents"][0]["layout"]["styles"][layout][at].as_u64()? as usize].as_str()).unwrap_or_default();
+    of("pointer-events") != "none" && of("visibility") != "hidden"
 }
 
 fn numbers(v: &Value) -> Vec<f64> {
@@ -168,6 +174,7 @@ struct Around {
     icon: bool,
     // Text that runs out of its box ends in "…".
     cut: bool,
+    sticky: Option<u16>,
 }
 
 // Icons drawn in the page are named by the number Chromium gives the element, and the colour they take.
@@ -182,6 +189,8 @@ struct Doc<'a> {
     of_node: HashMap<usize, usize>,
     bounds: Vec<Vec<f64>>,
     shift: (f32, f32),
+    scroll: f32,
+    sticky: std::cell::RefCell<Vec<Sticky>>,
 }
 
 impl<'a> Doc<'a> {
@@ -225,7 +234,16 @@ impl<'a> Doc<'a> {
             let opacity = self.look(l, "opacity");
             a.fade *= if opacity.is_empty() { 1.0 } else { px(opacity) };
             if self.look(l, "position") == "fixed" {
-                (a.fixed, a.clip) = (true, top.clip);
+                (a.fixed, a.clip, a.sticky) = (true, top.clip, None);
+            }
+            let top_at = self.look(l, "top");
+            if self.look(l, "position") == "sticky" && top_at.ends_with("px") && !a.fixed && a.sticky.is_none() && a.clip == top.clip {
+                let (at, home) = (self.at(l), parent.and_then(|p| self.of_node.get(&p)).map_or(top.clip, |p| self.at(*p)));
+                // Once it follows along, where it came from isn't told, so that's taken to be the top of its box.
+                let loose = at[1] > self.scroll + px(top_at) + 0.5;
+                let mut all = self.sticky.borrow_mut();
+                a.sticky = Some(all.len() as u16);
+                all.push(Sticky { at: at[1], top: px(top_at), first: if loose { at[1] } else { home[1].min(at[1]) }, last: (home[1] + home[3] - at[3]).max(at[1]) });
             }
             let hidden = self.look(l, "clip-path").contains("inset(50%") || self.look(l, "clip").contains("rect(0px, 0px") || self.look(l, "clip") == "rect(1px, 1px, 1px, 1px)";
             let cut = !["visible", ""].contains(&self.look(l, "overflow-x")) || !["visible", ""].contains(&self.look(l, "overflow-y"));
@@ -250,9 +268,9 @@ pub fn page(snapshot: &Value) -> Page {
     let window = numbers(&main["layout"]["bounds"][0]);
     let view = [2, 3].map(|i| window.get(i).copied().unwrap_or(0.0) as f32);
     let scroll = [long("scrollOffsetX"), long("scrollOffsetY")];
-    let mut out = Page { width: long("contentWidth").max(view[0]), height: long("contentHeight").max(view[1]), view, scroll, items: vec![] };
+    let mut out = Page { width: long("contentWidth").max(view[0]), height: long("contentHeight").max(view[1]), view, scroll, doc: main["nodes"]["backendNodeId"][0].as_i64().unwrap_or(0), scrollers: scrollers(main, strings), ..Default::default() };
     let all = [0.0, 0.0, out.width, out.height];
-    document(snapshot, strings, 0, (0.0, 0.0), Around { clip: all, fade: 1.0, fixed: false, icon: false, cut: false }, 0, &mut out.items);
+    document(snapshot, strings, 0, (0.0, 0.0), Around { clip: all, fade: 1.0, fixed: false, icon: false, cut: false, sticky: None }, 0, &mut out.items, &mut out.sticky);
     for item in out.items.iter_mut().filter(|i| i.fixed) {
         if item.clip == all {
             item.clip = [scroll[0], scroll[1], view[0], view[1]];
@@ -264,7 +282,20 @@ pub fn page(snapshot: &Value) -> Page {
     out
 }
 
-fn document(snapshot: &Value, strings: &[Value], which: usize, shift: (f32, f32), top: Around, deep: usize, out: &mut Vec<Item>) {
+// Boxes that scroll on their own, so the wheel over them isn't for the page.
+fn scrollers(doc: &Value, strings: &[Value]) -> Vec<Rect> {
+    let l = &doc["layout"];
+    let place = |name: &str| STYLES.iter().position(|s| *s == name).unwrap_or(0);
+    let (down, tag) = (place("overflow-y"), &doc["nodes"]["nodeName"]);
+    let text = |v: &Value| v.as_u64().and_then(|i| strings.get(i as usize)).and_then(Value::as_str).unwrap_or_default();
+    (0..l["nodeIndex"].as_array().map_or(0, Vec::len))
+        .filter(|i| ["auto", "scroll"].contains(&text(&l["styles"][i][down])) && !["HTML", "BODY"].contains(&text(&tag[l["nodeIndex"][i].as_u64().unwrap_or(0) as usize])))
+        .filter(|i| l["scrollRects"][i][3].as_f64() > l["clientRects"][i][3].as_f64().map(|h| h + 1.0))
+        .map(|i| { let b = numbers(&l["bounds"][i]); [0, 1, 2, 3].map(|n| b.get(n).copied().unwrap_or(0.0) as f32) })
+        .collect()
+}
+
+fn document(snapshot: &Value, strings: &[Value], which: usize, shift: (f32, f32), top: Around, deep: usize, out: &mut Vec<Item>, sticky: &mut Vec<Sticky>) {
     let doc = &snapshot["documents"][which];
     let layout = &doc["layout"];
     let on: Vec<usize> = numbers(&layout["nodeIndex"]).into_iter().map(|n| n.max(0.0) as usize).collect();
@@ -273,7 +304,7 @@ fn document(snapshot: &Value, strings: &[Value], which: usize, shift: (f32, f32)
         of_node.entry(*n).or_insert(l);
     }
     let nodes = &doc["nodes"];
-    let d = Doc { strings, doc, parent: numbers(&nodes["parentIndex"]), names: numbers(&nodes["nodeName"]), kinds: numbers(&nodes["nodeType"]), of_node, bounds: layout["bounds"].as_array().into_iter().flatten().map(numbers).collect(), shift };
+    let d = Doc { strings, doc, parent: numbers(&nodes["parentIndex"]), names: numbers(&nodes["nodeName"]), kinds: numbers(&nodes["nodeType"]), of_node, bounds: layout["bounds"].as_array().into_iter().flatten().map(numbers).collect(), shift, scroll: if deep == 0 { doc["scrollOffsetY"].as_f64().unwrap_or(0.0) as f32 } else { f32::MIN }, sticky: Default::default() };
     let (sources, frames, ids) = (d.rare("currentSourceURL"), d.rare("contentDocumentIndex"), numbers(&nodes["backendNodeId"]));
     let written: HashMap<&str, _> = ["inputValue", "textValue"].map(|k| (k, d.rare(k))).into();
     let attributes = |n: usize| {
@@ -298,7 +329,7 @@ fn document(snapshot: &Value, strings: &[Value], which: usize, shift: (f32, f32)
         if outer.icon || own.fade <= 0.0 || look("visibility") == "hidden" || outer.clip[2] <= 0.0 || outer.clip[3] <= 0.0 {
             continue;
         }
-        let fixed = own.fixed;
+        let (fixed, stuck) = (own.fixed, own.sticky.filter(|_| deep == 0));
         if let Some(rows) = lines.get(&l) {
             let whole: Vec<u16> = d.text(&layout["text"][l]).encode_utf16().collect();
             for row in rows {
@@ -311,7 +342,7 @@ fn document(snapshot: &Value, strings: &[Value], which: usize, shift: (f32, f32)
                 let under = look("text-decoration-line").contains("underline").then(|| color(look("text-decoration-color")).unwrap_or(ink));
                 let cut = outer.cut && at[0] + at[2] > outer.clip[0] + outer.clip[2] + 0.5;
                 let words = Text { text, family: look("font-family").into(), size: px(look("font-size")), weight: look("font-weight").parse().unwrap_or(400), italic: look("font-style") == "italic", color: ink, under, cut, loose: false };
-                out.push(Item { at, clip: outer.clip, fade: own.fade, fixed, what: What::Text(words) });
+                out.push(Item { at, clip: outer.clip, fade: own.fade, fixed, sticky: stuck, what: What::Text(words) });
             }
             continue;
         }
@@ -322,7 +353,7 @@ fn document(snapshot: &Value, strings: &[Value], which: usize, shift: (f32, f32)
             continue;
         }
         let (all, out) = (top.clip, std::cell::RefCell::new(&mut *out));
-        let within = |clip: Rect, at: Rect, what: What| out.borrow_mut().push(Item { at, clip: cross(outer.clip, clip), fade: own.fade, fixed, what });
+        let within = |clip: Rect, at: Rect, what: What| out.borrow_mut().push(Item { at, clip: cross(outer.clip, clip), fade: own.fade, fixed, sticky: stuck, what });
         let put = |at: Rect, what: What| within(all, at, what);
         let round = ["top-left", "top-right", "bottom-right", "bottom-left"].map(|c| {
             let r = look(&format!("border-{c}-radius"));
@@ -420,11 +451,14 @@ fn document(snapshot: &Value, strings: &[Value], which: usize, shift: (f32, f32)
                     let inner = inner as usize;
                     let scrolled = |k: &str| snapshot["documents"][inner][k].as_f64().unwrap_or(0.0) as f32;
                     let shift = (content[0] - scrolled("scrollOffsetX"), content[1] - scrolled("scrollOffsetY"));
-                    document(snapshot, strings, inner, shift, Around { clip: cross(outer.clip, content), ..own }, deep + 1, &mut out.borrow_mut());
+                    document(snapshot, strings, inner, shift, Around { clip: cross(outer.clip, content), ..own }, deep + 1, &mut out.borrow_mut(), sticky);
                 }
             }
             _ => {}
         }
+    }
+    if deep == 0 {
+        *sticky = d.sticky.take();
     }
 }
 

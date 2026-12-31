@@ -40,7 +40,7 @@ pub struct Source {
     pub shown: watch::Receiver<Option<String>>,
     // Somebody did something, so the page is likely about to change.
     pub poked: Arc<Notify>,
-    pub pointers: crate::hover::Shared,
+    pub people: crate::hover::Shared,
 }
 
 pub struct Devtools {
@@ -160,10 +160,12 @@ impl Source {
         let (mut hover, mut shot) = (crate::hover::Hover::default(), None::<Value>);
         loop {
             let started = Instant::now();
-            hover.hold(&mut d, &self.pointers, shot.as_ref()).await?;
+            hover.hold(&mut d, &self.people, shot.as_ref()).await?;
+            let asked = Instant::now();
             let now = d.ask("DOMSnapshot.captureSnapshot", translate::ask()).await?;
             let mut page = translate::page(&now);
             shot = Some(now);
+            self.people.lock().unwrap().meet(&mut page, asked);
             let mut missing = vec![];
             for item in &mut page.items {
                 if let What::Picture { picture, .. } | What::Stencil { picture, .. } = &mut item.what {
@@ -177,7 +179,7 @@ impl Source {
             if last.as_ref() != Some(&page) {
                 let whole = steps >= WHOLE_EVERY || last.is_none();
                 let old = last.as_ref().filter(|_| !whole).map(|p| p.items.as_slice()).unwrap_or_default();
-                let update = Update { width: page.width, height: page.height, view: page.view, scroll: page.scroll, steps: if whole { vec![Step::New(page.items.clone())] } else { changes(old, &page.items) } };
+                let update = Update { head: page.head(), steps: if whole { vec![Step::New(page.items.clone())] } else { changes(old, &page.items) } };
                 let answer = give(&format!("?room={}&whole={}", self.room, u8::from(whole)), &pack(&update)).await?;
                 if !answer.looking {
                     return Ok(());

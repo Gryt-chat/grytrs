@@ -2,34 +2,86 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+use gryt_core::page_list::Page;
 use serde_json::{Value, json};
 
 use crate::pages::Devtools;
+use crate::translate;
 
 // As long as the apps show somebody's cursor that stands still.
 const STILL: Duration = Duration::from_secs(5);
 
-// Where everybody points, in the page's own pixels, and who has Chromium's one mouse.
+// Where everybody is on the page and what they point at, and who has Chromium's one mouse.
 #[derive(Default)]
-pub struct Pointers {
+pub struct People {
+    // Inside the window, as each of them sees it.
     at: HashMap<u32, ((f64, f64), Instant)>,
-    mover: Option<u32>,
+    pub mover: Option<u32>,
+    pub places: HashMap<u32, [f32; 2]>,
+    // Chromium's own window.
+    pub scroll: [f32; 2],
+    // Chromium was told to move and hasn't answered, or when it did.
+    going: bool,
+    went: Option<Instant>,
+    doc: i64,
+    jumps: u32,
+    jumped: u32,
 }
 
-pub type Shared = Arc<Mutex<Pointers>>;
+pub type Shared = Arc<Mutex<People>>;
 
-impl Pointers {
-    pub fn moved(&mut self, who: u32, at: (f64, f64), mover: Option<u32>, now: Instant) {
+impl People {
+    pub fn moved(&mut self, who: u32, at: (f64, f64), now: Instant) {
         self.at.insert(who, (at, now));
-        self.mover = mover;
     }
 
     pub fn left(&mut self, who: u32) {
         self.at.remove(&who);
+        self.places.remove(&who);
+    }
+
+    // Whether what this person sees is what's in Chromium's window.
+    pub fn with_chromium(&self, who: u32) -> bool {
+        self.places.get(&who).is_none_or(|p| (p[0] - self.scroll[0]).abs() < 1.0 && (p[1] - self.scroll[1]).abs() < 1.0)
+    }
+
+    // Chromium's window goes to where this person is. None when it's there already.
+    pub fn follow(&mut self, who: u32) -> Option<[f32; 2]> {
+        let to = *self.places.get(&who).filter(|_| !self.with_chromium(who))?;
+        (self.scroll, self.going) = (to, true);
+        Some(to)
+    }
+
+    pub fn arrived(&mut self, now: Instant) {
+        (self.going, self.went) = (false, Some(now));
+    }
+
+    // Tells the page who is where, and learns from it that it went somewhere by itself.
+    pub fn meet(&mut self, page: &mut Page, asked: Instant) {
+        if self.doc != page.doc {
+            (self.doc, self.scroll) = (page.doc, page.scroll);
+            self.places.clear();
+        }
+        // What was read before Chromium had moved says nothing about where it is.
+        let old = self.going || self.went.is_some_and(|at| at > asked);
+        if self.scroll != page.scroll && !old {
+            self.scroll = page.scroll;
+            if let Some(who) = self.mover {
+                self.places.insert(who, page.scroll);
+                (self.jumps, self.jumped) = (self.jumps + 1, who);
+            }
+        }
+        (page.jumps, page.jumped) = (self.jumps, self.jumped);
+        page.places = self.places.iter().map(|(who, at)| (*who, *at)).collect();
+        page.places.sort_by_key(|p| p.0);
     }
 
     fn others(&self, now: Instant) -> Vec<(f64, f64)> {
-        self.at.iter().filter(|(who, (_, seen))| Some(**who) != self.mover && now.saturating_duration_since(*seen) < STILL).map(|(_, (at, _))| *at).collect()
+        let on_page = |who: &u32, at: (f64, f64)| {
+            let p = self.places.get(who).unwrap_or(&self.scroll);
+            (at.0 + f64::from(p[0]), at.1 + f64::from(p[1]))
+        };
+        self.at.iter().filter(|(who, (_, seen))| Some(**who) != self.mover && now.saturating_duration_since(*seen) < STILL).map(|(who, (at, _))| on_page(who, *at)).collect()
     }
 }
 
@@ -42,8 +94,8 @@ pub struct Hover {
 }
 
 impl Hover {
-    pub async fn hold(&mut self, d: &mut Devtools, pointers: &Shared, shot: Option<&Value>) -> Result<(), String> {
-        let spots = pointers.lock().unwrap().others(Instant::now());
+    pub async fn hold(&mut self, d: &mut Devtools, people: &Shared, shot: Option<&Value>) -> Result<(), String> {
+        let spots = people.lock().unwrap().others(Instant::now());
         if spots.is_empty() && self.held.is_empty() {
             return Ok(());
         }
@@ -51,13 +103,8 @@ impl Hover {
             d.ask("DOM.getDocument", json!({ "depth": 0 })).await?;
             d.ask("CSS.enable", json!({})).await?;
         }
-        let mut under = vec![];
-        for (x, y) in spots {
-            // There's nothing under a pointer outside the page.
-            if let Ok(found) = d.ask("DOM.getNodeForLocation", json!({ "x": x as i64, "y": y as i64 })).await {
-                under.extend(found["backendNodeId"].as_i64());
-            }
-        }
+        // What each of them sees can be outside Chromium's window, so the last picture of the page is asked instead of Chromium.
+        let under: Vec<i64> = shot.map(|s| spots.iter().filter_map(|at| hit(s, *at)).collect()).unwrap_or_default();
         let want = shot.map(|s| around(s, &under)).unwrap_or_default();
         let new: Vec<i64> = want.iter().filter(|id| !self.held.contains_key(id)).copied().collect();
         let old: Vec<i64> = self.held.keys().filter(|id| !want.contains(id)).copied().collect();
@@ -84,6 +131,16 @@ impl Hover {
 
 async fn look(d: &mut Devtools, node: Option<i64>, on: &[&str]) -> Result<Value, String> {
     d.ask("CSS.forcePseudoState", json!({ "nodeId": node, "forcedPseudoClasses": on })).await
+}
+
+// The topmost element here, by Chromium's own number.
+fn hit(shot: &Value, (x, y): (f64, f64)) -> Option<i64> {
+    let doc = &shot["documents"][0];
+    let l = &doc["layout"];
+    let number = |v: &Value| v.as_f64().unwrap_or(0.0);
+    let inside = |b: &Value| x >= number(&b[0]) && x < number(&b[0]) + number(&b[2]) && y >= number(&b[1]) && y < number(&b[1]) + number(&b[3]);
+    let found = (0..l["nodeIndex"].as_array().map_or(0, Vec::len)).filter(|i| inside(&l["bounds"][*i]) && translate::touchable(shot, *i)).max_by_key(|i| (l["paintOrders"][*i].as_i64(), *i))?;
+    doc["nodes"]["backendNodeId"][l["nodeIndex"][found].as_u64()? as usize].as_i64()
 }
 
 // These elements and every element they're in, by Chromium's own numbers.
@@ -119,12 +176,44 @@ mod tests {
 
     #[test]
     fn whoever_has_the_mouse_and_whoever_stopped_are_left_out() {
-        let (mut p, t) = (Pointers::default(), Instant::now());
-        p.moved(1, (1.0, 1.0), Some(1), t);
-        p.moved(2, (2.0, 2.0), Some(2), t + Duration::from_secs(3));
-        assert_eq!(p.others(t + Duration::from_secs(3)), [(1.0, 1.0)]);
+        let (mut p, t) = (People { mover: Some(2), ..Default::default() }, Instant::now());
+        p.moved(1, (1.0, 1.0), t);
+        p.moved(2, (2.0, 2.0), t + Duration::from_secs(3));
+        p.places.insert(1, [0.0, 500.0]);
+        assert_eq!(p.others(t + Duration::from_secs(3)), [(1.0, 501.0)], "on the page, not in the window");
         assert!(p.others(t + STILL).is_empty());
         p.left(1);
         assert!(p.others(t).is_empty());
+    }
+
+    #[test]
+    fn chromium_goes_to_whoever_acts_and_a_link_takes_only_them_along() {
+        let (mut p, t) = (People::default(), Instant::now());
+        let mut page = Page { doc: 1, ..Default::default() };
+        p.meet(&mut page, t);
+        p.places.extend([(1, [0.0, 900.0]), (2, [0.0, 0.0])]);
+        assert_eq!((p.follow(1), p.follow(1), p.follow(3)), (Some([0.0, 900.0]), None, None));
+        p.mover = Some(1);
+        p.meet(&mut page, t);
+        p.arrived(t + STILL);
+        p.meet(&mut page, t);
+        assert_eq!((page.jumps, p.scroll), (0, [0.0, 900.0]), "read before Chromium had moved");
+        let t = t + STILL;
+        page.scroll = [0.0, 900.0];
+        p.meet(&mut page, t);
+        assert_eq!(page.jumps, 0, "that was asked for");
+        page.scroll = [0.0, 4000.0];
+        p.meet(&mut page, t);
+        assert_eq!((page.jumps, page.jumped, page.place_of(1), page.place_of(2)), (1, 1, [0.0, 4000.0], [0.0, 0.0]));
+        page.doc = 2;
+        p.meet(&mut page, t);
+        assert!(page.places.is_empty(), "everybody starts on a new page together");
+    }
+
+    #[test]
+    fn the_topmost_thing_is_hit() {
+        let style = |on: &str| vec![if on == "none" { 1 } else { 0 }; translate::ask()["computedStyles"].as_array().unwrap().len()];
+        let shot = json!({ "strings": ["", "none"], "documents": [{ "nodes": { "backendNodeId": [10, 20, 30, 40] }, "layout": { "nodeIndex": [0, 1, 2, 3], "bounds": [[0, 0, 100, 100], [10, 10, 20, 20], [10, 10, 50, 50], [0, 0, 100, 100]], "paintOrders": [1, 9, 2, 99], "styles": [style(""), style(""), style(""), style("none")] } }] });
+        assert_eq!([(5.0, 5.0), (15.0, 15.0), (45.0, 45.0), (500.0, 5.0)].map(|at| hit(&shot, at)), [Some(10), Some(20), Some(30), None]);
     }
 }
