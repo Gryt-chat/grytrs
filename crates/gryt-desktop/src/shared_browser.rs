@@ -969,7 +969,7 @@ pub fn surface(page: Page, people: HashMap<u32, Person>, site: (String, String),
     let drawn = page_drawn.clone().map(|p| crate::drawn_page::view(p, drawn_from, me(), (shared.at == shared.streamed).then_some(underlay), move |b| picture_in(b, picture_of(underlay))));
     // An empty page looks broken, so it says that more is coming.
     let coming = shared.tabs.iter().any(|t| t.id == shared.at && t.loading) && page_drawn.as_ref().is_none_or(|p| p.empty());
-    let coming = coming.then(|| div().absolute().inset_0().flex().items_center().justify_center().child(crate::ui::spinner("browser-page-loading", 28.0)));
+    let coming = coming.then(|| div().absolute().inset_0().flex().items_center().justify_center().child(div().p(px(12.0)).rounded_full().bg(crate::theme::rgb(crate::theme::NEUTRAL_2)).child(crate::ui::spinner("browser-page-loading", 28.0))));
     d.children(drawn).children(coming).child(cursors::layer(OnPage { host, underlay, page: page_drawn }, beside(people, &shared))).children(bar).children(link).children(crate::browser_page_menu::menu(page, site, cx)).into_any_element()
 }
 
