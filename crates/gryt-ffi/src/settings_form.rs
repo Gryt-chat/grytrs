@@ -103,9 +103,10 @@ fn joining(o: &Overview) -> Vec<Value> {
     if so::shows_requests_note(o.join) {
         join.push(note(tr(so::REQUESTS_NOTE)));
     }
+    let lan = if o.lan_join_off { vec![note(tr(so::LAN_NOTE)), note(tr(so::LAN_OFF))] } else { vec![note(tr(so::LAN_NOTE)), switch("lanOpen", tr(so::LAN_SWITCH), o.lan_open)] };
     vec![
         section(tr(so::WHO_CAN_JOIN), join),
-        section(tr(so::LAN), vec![note(tr(so::LAN_NOTE)), switch("lanOpen", tr(so::LAN_SWITCH), o.lan_open)]),
+        section(tr(so::LAN), lan),
         section(tr(so::DISCOVERABILITY), vec![note(tr(so::DISCOVERABILITY_NOTE)), switch("discoverable", tr(so::DISCOVERABILITY_SWITCH), o.discoverable)]),
     ]
 }

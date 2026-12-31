@@ -312,18 +312,21 @@ pub(crate) fn unblock(state: &State, conn: &Conn, p: &Value) {
 pub(crate) fn blocks_list(state: &State, conn: &Conn, p: &Value) {
     run_server(state, conn, "blocks_list_failed", |db| {
         let Some(auth) = crate::send::require_auth(db, state, conn, p, crate::time::now_ms())? else { return Ok(()) };
-        let mut stmt = db.prepare(
-            "SELECT b.blocked_gryt_user_id, b.created_at, u.server_user_id, u.nickname FROM blocks b
-             LEFT JOIN users u ON u.gryt_user_id = b.blocked_gryt_user_id WHERE b.blocker_gryt_user_id = ? ORDER BY b.created_at DESC",
-        )?;
-        let blocked: Vec<Value> = stmt
-            .query_map([&auth.gryt_user_id], |r| {
-                Ok(json!({ "grytUserId": r.get::<_, String>(0)?, "serverUserId": r.get::<_, Option<String>>(2)?, "nickname": r.get::<_, Option<String>>(3)?, "createdAt": r.get::<_, String>(1)? }))
-            })?
-            .collect::<rusqlite::Result<_>>()?;
-        conn.emit("user:blocks", json!({ "blocked": blocked }));
+        conn.emit("user:blocks", json!({ "blocked": blocked_by(db, &auth.gryt_user_id)? }));
         Ok(())
     });
+}
+
+// Released desktop builds can't read the list without grytUserId, so the key stays and is always empty.
+fn blocked_by(db: &Connection, gryt: &str) -> rusqlite::Result<Vec<Value>> {
+    let mut stmt = db.prepare(
+        "SELECT b.created_at, u.server_user_id, u.nickname FROM blocks b
+         LEFT JOIN users u ON u.gryt_user_id = b.blocked_gryt_user_id WHERE b.blocker_gryt_user_id = ? ORDER BY b.created_at DESC",
+    )?;
+    stmt.query_map([gryt], |r| {
+        Ok(json!({ "grytUserId": "", "serverUserId": r.get::<_, Option<String>>(1)?, "nickname": r.get::<_, Option<String>>(2)?, "createdAt": r.get::<_, String>(0)? }))
+    })?
+    .collect()
 }
 
 fn contact_rule(v: Option<&Value>) -> Option<&str> {
@@ -394,4 +397,19 @@ pub(crate) fn reachable(state: &State, conn: &Conn, p: &Value) {
         conn.emit("contact:reachable", if asks { json!({ "ids": out, "requests": requests }) } else { json!({ "ids": out }) });
         Ok(())
     });
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn the_block_list_names_the_member_but_not_their_account() {
+        let dir = std::env::temp_dir().join(format!("gryt-friends-blocks-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let db = crate::db::open(&dir).unwrap();
+        let kari = crate::db::members::upsert_user(&db, "acct-kari", "kari", None, 0).unwrap();
+        db.execute("INSERT INTO blocks (blocker_gryt_user_id, blocked_gryt_user_id, created_at) VALUES ('acct-mia', 'acct-kari', 'x')", []).unwrap();
+        let list = super::blocked_by(&db, "acct-mia").unwrap();
+        assert_eq!(list, vec![serde_json::json!({ "grytUserId": "", "serverUserId": kari.server_user_id, "nickname": "kari", "createdAt": "x" })]);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }

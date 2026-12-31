@@ -1203,7 +1203,8 @@ impl Shared {
 
     pub fn server_call(&self) -> Option<&str> {
         let voice = |id: &&str| self.channels.iter().any(|c| c.id == *id && c.kind == "voice");
-        let open = self.open.as_deref().filter(voice);
+        // The panel is the call you're in; an open voice channel you've left only shows its chat.
+        let open = self.open.as_deref().filter(voice).filter(|id| self.in_voice.as_deref() == Some(*id));
         let call = self.in_voice.as_deref().filter(voice).filter(|_| self.panel != Panel::Messages);
         open.or(call).filter(|_| self.voice_stop != gryt_core::voice_grip::Stop::Hidden)
     }
@@ -13493,7 +13494,7 @@ impl Render for Client {
                 .into_iter()
                 .chain([{
                     let voice_panel = voice_panel.filter(|_| !view.tiny());
-                    // Past Preset 3 the chat keeps its width and fades out behind the panel, gone by the time half of it is covered.
+                    // Dragged past Wide the chat keeps its width and fades out behind the panel, gone by the time half of it is covered.
                     let floor = gryt_core::voice_grip::CHAT_FADES_UNDER as f32;
                     let (chat_left, covered) = if voice_panel.is_some() {
                         let left = voice_drawn.min((room as f32 - floor).max(0.0));

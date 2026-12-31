@@ -18016,6 +18016,11 @@ msgstr ""
 
 #. Everywhere
 #: crates/gryt-core/src/server_overview.rs
+msgid "LAN joins are turned off where this server runs (GRYT_LAN_JOIN)."
+msgstr ""
+
+#. Everywhere
+#: crates/gryt-core/src/server_overview.rs
 msgid "Leave blank for defaults. These affect uploads and voice bandwidth."
 msgstr ""
 
@@ -21550,17 +21555,12 @@ msgstr ""
 
 #. Everywhere
 #: crates/gryt-core/src/voice_grip.rs
-msgid "Preset 1"
+msgid "Narrow"
 msgstr ""
 
 #. Everywhere
 #: crates/gryt-core/src/voice_grip.rs
-msgid "Preset 2"
-msgstr ""
-
-#. Everywhere
-#: crates/gryt-core/src/voice_grip.rs
-msgid "Preset 3"
+msgid "Wide"
 msgstr ""
 
 #. Everywhere
@@ -29812,6 +29812,12 @@ msgstr ""
 #: crates/gryt-server/src/emoji_imports.rs
 msgctxt "server"
 msgid "That channel has no BetterTTV emotes."
+msgstr ""
+
+#. Server
+#: crates/gryt-server/src/emoji_imports.rs
+msgctxt "server"
+msgid "The CDN didn't return an image."
 msgstr ""
 
 #. Server

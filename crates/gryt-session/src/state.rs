@@ -271,6 +271,7 @@ pub struct Overview {
     pub system_channel: Option<String>,
     pub spam_filter: bool,
     pub lan_open: bool,
+    pub lan_join_off: bool,
     pub discoverable: bool,
     pub video_profiles: bool,
     pub media: Option<(bool, bool)>,
@@ -1036,6 +1037,7 @@ impl ServerState {
         o.censor = s.censor;
         o.system_channel = s.system_channel.clone();
         o.lan_open = s.lan_open;
+        o.lan_join_off = s.lan_join_off;
         o.join = s.join;
         o.discoverable = s.discoverable;
         o.spam_filter = s.spam_filter;

@@ -199,27 +199,35 @@ impl Manager {
     }
 
     pub fn add_peer(&self, room_id: &str, client_id: &str, user_id: &str, conn: Conn, claims: Claims) -> Result<(), String> {
-        let (server_id, evicted) = {
+        let (server_id, evicted, mut moved_from) = {
             let mut s = self.state.lock().unwrap();
             let s = &mut *s;
+            let Some(server) = s.rooms.get(room_id).map(|r| r.server_id.clone()) else { return Err(format!("room {room_id} does not exist")) };
+            // One seat per user per server: a join anywhere on the server moves them out of every other seat.
+            let (mut evicted, mut moved_from) = (Vec::new(), Vec::new());
+            for (id, other) in s.rooms.iter_mut().filter(|(_, r)| !user_id.is_empty() && r.server_id == server) {
+                while let Some(i) = other.peers.iter().position(|(c, p)| p.user_id == user_id && (id != room_id || c != client_id)) {
+                    evicted.push(other.peers.remove(i).1.conn);
+                    other.deafened.remove(user_id);
+                    if id != room_id {
+                        other.pending.remove(user_id);
+                        moved_from.push(id.clone());
+                    }
+                }
+            }
             let Some(room) = s.rooms.get_mut(room_id) else { return Err(format!("room {room_id} does not exist")) };
             if !user_id.is_empty() && s.admitting.contains(&room.server_id) {
                 room.pending.insert(user_id.into());
             }
-            let mut evicted = None;
-            if !user_id.is_empty()
-                && let Some(i) = room.peers.iter().position(|(c, p)| p.user_id == user_id && c != client_id)
-            {
-                let (_, old) = room.peers.remove(i);
-                room.deafened.remove(user_id);
-                evicted = Some(old.conn);
-            }
             room.peers.push((client_id.into(), Peer { user_id: user_id.into(), conn, claims }));
             room.last_activity = Instant::now();
-            (room.server_id.clone(), evicted)
+            (room.server_id.clone(), evicted, moved_from)
         };
-        if let Some(old) = evicted {
-            old.close();
+        evicted.iter().for_each(Conn::close);
+        moved_from.dedup();
+        for old in &moved_from {
+            self.notify(&server_id, "peer_left", old, user_id);
+            self.push_withheld(old);
         }
         if !user_id.is_empty() {
             self.notify(&server_id, "peer_joined", room_id, user_id);
@@ -446,6 +454,24 @@ mod tests {
             m.add_peer(room, client, user, crate::conn::Conn::detached(client), Default::default()).unwrap();
         }
         assert_eq!(m.sync_rooms("s"), serde_json::json!({ "rooms": [{ "room_id": "s_r", "user_ids": ["ua"] }] }));
+    }
+
+    #[test]
+    fn a_user_holds_one_seat_per_server_and_a_new_join_moves_it() {
+        let m = super::Manager::new(false, None);
+        for room in ["s_a", "s_b"] {
+            m.register_server("s", "secret", room).unwrap();
+        }
+        m.register_server("t", "secret", "t_a").unwrap();
+        let join = |room: &str, client: &str, user: &str| m.add_peer(room, client, user, crate::conn::Conn::detached(client), Default::default());
+        join("s_a", "c1", "u").unwrap();
+        join("s_a", "c2", "other").unwrap();
+        join("t_a", "c3", "u").unwrap();
+        join("s_b", "c4", "u").unwrap();
+        let seats = |room: &str| m.state.lock().unwrap().rooms[room].peers.iter().map(|(c, _)| c.clone()).collect::<Vec<_>>();
+        assert_eq!((seats("s_a"), seats("s_b"), seats("t_a")), (vec!["c2".to_string()], vec!["c4".to_string()], vec!["c3".to_string()]));
+        join("s_b", "c5", "u").unwrap();
+        assert_eq!(seats("s_b"), vec!["c5".to_string()]);
     }
 
     #[test]

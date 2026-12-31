@@ -174,7 +174,7 @@ async fn client(sfu: &Sfu, c: &Conn, reader: &mut Reader) -> Ended {
         Ok(c) => c,
         Err(e) => {
             debug_log!("[WEBSOCKET] ❌ Client join validation failed for {}: {e}", c.id);
-            c.send("room_error", format!("Join validation failed: {e}"));
+            c.send("room_error", "Join validation failed".into());
             return Ended::Error;
         }
     };

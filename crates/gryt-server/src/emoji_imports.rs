@@ -22,13 +22,20 @@ const BODY_MAX: usize = 64 * 1024 * 1024;
 struct Got {
     status: u16,
     body: Vec<u8>,
-    content_type: Option<String>,
 }
 
 async fn fetch(url: &str, accept: &str) -> Result<Got, Res> {
     match crate::safe_fetch::get(url, accept, Limit::Refuse(BODY_MAX)).await {
-        Ok(r) => Ok(Got { status: r.status, content_type: r.header("content-type").map(String::from), body: r.body }),
+        Ok(r) => Ok(Got { status: r.status, body: r.body }),
         Err(_) => Err(json(StatusCode::INTERNAL_SERVER_ERROR, &json!({ "error": "internal_error", "message": "fetch failed" }))),
+    }
+}
+
+async fn fetch_file(url: &str, max: i64, error: &str) -> Res {
+    match crate::safe_fetch::get(url, "*/*", Limit::Refuse(usize::try_from(max).unwrap_or(0))).await {
+        Ok(r) => file(Got { status: r.status, body: r.body }, max, error),
+        Err(crate::safe_fetch::Failure::TooLarge) => json(StatusCode::PAYLOAD_TOO_LARGE, &json!({ "error": "emoji_too_large", "message": format!("Emoji is larger than max allowed ({max} bytes)."), "maxBytes": max })),
+        Err(_) => json(StatusCode::INTERNAL_SERVER_ERROR, &json!({ "error": "internal_error", "message": "fetch failed" })),
     }
 }
 
@@ -55,12 +62,16 @@ fn file(got: Got, max: i64, error: &str) -> Res {
     if got.body.len() as i64 > max {
         return json(StatusCode::PAYLOAD_TOO_LARGE, &json!({ "error": "emoji_too_large", "message": format!("Emoji is larger than max allowed ({max} bytes)."), "bytes": got.body.len(), "maxBytes": max }));
     }
+    let Some(ty) = crate::upload_post::sniff(&got.body).filter(|t| t.starts_with("image/")) else {
+        return json(StatusCode::UNSUPPORTED_MEDIA_TYPE, &json!({ "error": "not_an_image", "message": "The CDN didn't return an image." }));
+    };
     let len = got.body.len();
     let mut res = Response::new(full(Bytes::from(got.body)));
     let h = res.headers_mut();
     h.insert("cache-control", HeaderValue::from_static("no-store"));
     h.insert("content-length", HeaderValue::from(len));
-    h.insert("content-type", got.content_type.and_then(|t| HeaderValue::from_str(&t).ok()).unwrap_or(HeaderValue::from_static("application/octet-stream")));
+    h.insert("content-type", HeaderValue::from_static(ty));
+    h.insert("x-content-type-options", HeaderValue::from_static("nosniff"));
     res
 }
 
@@ -187,11 +198,7 @@ pub(crate) async fn get(state: &State, segments: &[String], query: Option<&str>)
             if !bttv_id(id) {
                 return Some(json(StatusCode::BAD_REQUEST, &json!({ "error": "invalid_emote_id" })));
             }
-            let max = emoji_max(state);
-            match fetch(&format!("{BTTV_CDN}/{id}/3x"), "*/*").await {
-                Ok(g) => file(g, max, "bttv_cdn_fetch_failed"),
-                Err(res) => res,
-            }
+            fetch_file(&format!("{BTTV_CDN}/{id}/3x"), emoji_max(state), "bttv_cdn_fetch_failed").await
         }
         ["bttv", "emote", id] => {
             if !bttv_id(id) {
@@ -308,11 +315,7 @@ pub(crate) async fn get(state: &State, segments: &[String], query: Option<&str>)
             if !cdn.is_match(&url) {
                 return Some(json(StatusCode::BAD_REQUEST, &json!({ "error": "invalid_url" })));
             }
-            let max = emoji_max(state);
-            match fetch(&url, "*/*").await {
-                Ok(g) => file(g, max, "emojigg_cdn_fetch_failed"),
-                Err(res) => res,
-            }
+            fetch_file(&url, emoji_max(state), "emojigg_cdn_fetch_failed").await
         }
         _ => return None,
     })
@@ -335,6 +338,7 @@ pub(crate) async fn bttv_import(state: &State, headers: &HeaderMap, body: Incomi
     if let Err(res) = crate::api::may(&db.lock().unwrap(), &p, "manage_emojis") {
         return res;
     }
+    let max = emoji_max(state);
     let mut results: Vec<Value> = Vec::new();
     for e in emotes {
         let name = e["name"].as_str().map(|n| crate::js::trim(n).to_string()).unwrap_or_default();
@@ -353,10 +357,14 @@ pub(crate) async fn bttv_import(state: &State, headers: &HeaderMap, body: Incomi
             results.push(json!({ "name": name, "ok": false, "error": "invalid_bttv_id", "message": "Invalid BetterTTV emote ID." }));
             continue;
         };
-        let got = match crate::safe_fetch::get(&format!("{BTTV_CDN}/{id}/3x"), "*/*", Limit::Refuse(BODY_MAX)).await {
+        let got = match crate::safe_fetch::get(&format!("{BTTV_CDN}/{id}/3x"), "*/*", Limit::Refuse(usize::try_from(max).unwrap_or(0))).await {
             Ok(g) if ok(g.status) => Ok(g.body),
             Ok(g) => {
                 results.push(json!({ "name": name, "ok": false, "error": "cdn_fetch_failed", "message": format!("CDN returned {}", g.status) }));
+                continue;
+            }
+            Err(crate::safe_fetch::Failure::TooLarge) => {
+                results.push(json!({ "name": name, "ok": false, "error": "emoji_too_large", "message": format!("Emoji is larger than max allowed ({max} bytes).") }));
                 continue;
             }
             Err(_) => Err("fetch failed".to_string()),
@@ -425,5 +433,14 @@ mod tests {
         assert_eq!(v["emotes"].as_array().unwrap().len(), 48);
         assert_eq!(v["total"], Value::Null);
         assert_eq!(asked.len(), 3);
+    }
+
+    #[test]
+    fn a_cdn_file_is_served_only_as_the_image_it_sniffs_as() {
+        let served = file(Got { status: 200, body: b"GIF89a....".to_vec() }, 1024, "x");
+        assert_eq!(served.headers()["content-type"], "image/gif");
+        assert_eq!(served.headers()["x-content-type-options"], "nosniff");
+        let page = file(Got { status: 200, body: b"<html><script></script>".to_vec() }, 1024, "x");
+        assert_eq!(page.status(), StatusCode::UNSUPPORTED_MEDIA_TYPE);
     }
 }

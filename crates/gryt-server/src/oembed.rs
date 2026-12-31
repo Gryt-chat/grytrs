@@ -31,13 +31,12 @@ fn as_number(v: Option<&Value>) -> Value {
 
 fn pick(json: &Value, url: &str) -> Option<Value> {
     let r = json.as_object()?;
-    let html = as_string(r.get("html"));
-    if html.is_null() {
+    // No app renders the provider's markup, so it stays here; a reply without any is still refused.
+    if as_string(r.get("html")).is_null() {
         return None;
     }
     let mut out = Map::new();
     for (k, v) in [
-        ("html", html),
         ("providerName", as_string(r.get("provider_name"))),
         ("type", as_string(r.get("type"))),
         ("width", as_number(r.get("width"))),
@@ -156,5 +155,17 @@ pub(crate) async fn get(state: &State, auth: Option<&str>, host: &str, query: Op
             Some(out) => json(StatusCode::OK, &out),
             None => json(StatusCode::BAD_GATEWAY, &json!({ "error": "invalid_oembed", "message": "Invalid oEmbed response" })),
         },
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn the_providers_markup_is_never_passed_on() {
+        let reply = serde_json::json!({ "html": "<script>alert(1)</script>", "title": "A post", "provider_name": "X" });
+        let out = super::pick(&reply, "https://x.com/a/status/1").unwrap();
+        assert!(out.get("html").is_none());
+        assert_eq!(out["title"], "A post");
+        assert!(super::pick(&serde_json::json!({ "title": "no markup" }), "https://x.com/").is_none());
     }
 }

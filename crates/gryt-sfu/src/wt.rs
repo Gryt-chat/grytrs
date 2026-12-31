@@ -10,6 +10,7 @@ use crate::cert::Certs;
 use crate::hub::{Hub, Out};
 
 const TICKET_TTL: Duration = Duration::from_secs(30);
+const MAX_HANDSHAKES: usize = 256;
 
 struct Ticket {
     peer_id: String,
@@ -128,12 +129,13 @@ pub struct Wt {
     audio: Arc<Hub>,
     video: Option<Arc<Hub>>,
     pub video_tickets: Tickets,
+    handshakes: Arc<tokio::sync::Semaphore>,
 }
 
 impl Wt {
     pub fn new(bind: String, port: u16, hosts: Vec<String>, audio: Arc<Hub>, video: Option<Arc<Hub>>) -> Arc<Wt> {
         let ips: Vec<IpAddr> = hosts.iter().filter_map(|h| h.parse().ok()).collect();
-        Arc::new(Wt { bind, port, hosts, certs: Arc::new(Certs::new(ips)), tickets: Tickets::default(), audio, video, video_tickets: Tickets::default() })
+        Arc::new(Wt { bind, port, hosts, certs: Arc::new(Certs::new(ips)), tickets: Tickets::default(), audio, video, video_tickets: Tickets::default(), handshakes: Arc::new(tokio::sync::Semaphore::new(MAX_HANDSHAKES)) })
     }
 
     pub fn urls(&self, path: &str) -> Vec<String> {
@@ -155,9 +157,15 @@ impl Wt {
             Err(e) => return log!("❌ Audio transport stopped: {e}"),
         };
         while let Some(incoming) = ep.accept().await {
+            let Ok(slot) = self.handshakes.clone().try_acquire_owned() else {
+                incoming.refuse();
+                continue;
+            };
             let wt = self.clone();
             tokio::spawn(async move {
-                if let Ok(conn) = incoming.await {
+                let conn = incoming.await;
+                drop(slot);
+                if let Ok(conn) = conn {
                     wt.connection(conn).await;
                 }
             });
@@ -240,6 +248,27 @@ mod tests {
         let voice = [&[0, 0, 0, 7, 1][..], &[0; 9]].concat();
         out.send(&voice);
         assert_eq!(ahead.try_recv().unwrap().into_data(), voice);
+    }
+
+    #[tokio::test]
+    async fn a_handshake_past_the_cap_is_refused() {
+        use std::sync::Arc;
+        let port = std::net::UdpSocket::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
+        let wt = super::Wt::new("127.0.0.1".into(), port, vec!["127.0.0.1".into()], Arc::new(crate::hub::Hub::new(crate::hub::AUDIO)), None);
+        let busy = wt.handshakes.clone().acquire_many_owned(super::MAX_HANDSHAKES as u32).await.unwrap();
+        tokio::spawn(wt.clone().serve());
+        tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+        let mut tls = rustls::ClientConfig::builder_with_provider(Arc::new(rustls::crypto::ring::default_provider())).with_protocol_versions(&[&rustls::version::TLS13]).unwrap().with_root_certificates(rustls::RootCertStore::empty()).with_no_client_auth();
+        tls.alpn_protocols = vec![b"h3".to_vec()];
+        let mut client = quinn::Endpoint::client("127.0.0.1:0".parse().unwrap()).unwrap();
+        client.set_default_client_config(quinn::ClientConfig::new(Arc::new(quinn::crypto::rustls::QuicClientConfig::try_from(tls).unwrap())));
+        let addr = std::net::SocketAddr::from(([127, 0, 0, 1], port));
+        let refused = |e: &quinn::ConnectionError| matches!(e, quinn::ConnectionError::ConnectionClosed(c) if c.error_code == quinn::TransportErrorCode::CONNECTION_REFUSED);
+        let full = client.connect(addr, "localhost").unwrap().await.unwrap_err();
+        assert!(refused(&full), "{full}");
+        drop(busy);
+        let free = client.connect(addr, "localhost").unwrap().await.unwrap_err();
+        assert!(!refused(&free), "refused with free slots: {free}");
     }
 
     #[test]
