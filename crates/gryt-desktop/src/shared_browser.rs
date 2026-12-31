@@ -1491,9 +1491,14 @@ pub fn page_in(b: &ChannelBrowser) -> Now {
 }
 
 pub fn site_icon(key: u16, side: f32) -> AnyElement {
+    site_icon_in(key, side, crate::theme::MUTED)
+}
+
+// The globe is in this colour when the site has no icon of its own.
+pub fn site_icon_in(key: u16, side: f32, ink: u32) -> AnyElement {
     match room(|r| r.pictures.get(&key).cloned()) {
         Some(picture) => gpui::img(picture).flex_none().size(px(side)).into_any_element(),
-        None => crate::icons::icon(crate::icons::GLOBE_BOLD, side, crate::theme::MUTED),
+        None => crate::icons::icon(crate::icons::GLOBE_BOLD, side, ink),
     }
 }
 

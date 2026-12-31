@@ -1244,6 +1244,11 @@ impl Shared {
         self.voice_stop != Stop::Hidden && (self.voice_stop == Stop::Full || forced_full(self.voice_room()) || self.call_without_chat())
     }
 
+    // What the middle shows: a call that leaves no room for the chat, or the channel that's open.
+    pub fn in_view(&self) -> Option<&str> {
+        self.server_call().filter(|_| self.voice_full()).or(self.open.as_deref())
+    }
+
     // Beside a voice channel whose text chat is off there is nothing to read, so the call takes the room.
     fn call_without_chat(&self) -> bool {
         let open = self.open.as_deref().filter(|id| self.in_voice.as_deref() == Some(*id));
@@ -10971,7 +10976,8 @@ fn sidebar(
     };
     let hidden_line = hiding.map(|(_, n)| n).filter(|n| *n > 0).map(|n| hidden_muted_line(n, view.host.clone(), cx));
     let thread_here = view.thread.as_ref().map(|t| (t.thread.conversation_id.clone(), t.thread.title.clone().filter(|s| !s.is_empty()), t.expanded));
-    let open = view.open.clone().filter(|o| !thread_here.as_ref().is_some_and(|(c, _, expanded)| *expanded && c == o));
+    // The browser has a row of its own, under its channel.
+    let open = view.in_view().filter(|_| !browser_tile::fills(view)).map(String::from).filter(|o| !thread_here.as_ref().is_some_and(|(c, _, expanded)| *expanded && c == o));
     let drawn: Vec<(usize, (usize, usize))> = rows
         .iter()
         .enumerate()
