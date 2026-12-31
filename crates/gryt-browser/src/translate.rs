@@ -4,7 +4,7 @@ use gryt_core::page_list::{Fit, Item, Length, Page, Point, Rect, Sticky, Text, T
 use serde_json::{Value, json};
 
 // What Chromium is asked to tell about each box. `look` finds them by place, so the order is part of the format.
-const STYLES: [&str; 57] = [
+const STYLES: [&str; 60] = [
     "visibility", "opacity", "color", "background-color", "background-image", "background-size", "background-position", "background-repeat",
     "border-top-width", "border-right-width", "border-bottom-width", "border-left-width",
     "border-top-color", "border-right-color", "border-bottom-color", "border-left-color",
@@ -14,6 +14,7 @@ const STYLES: [&str; 57] = [
     "overflow-x", "overflow-y", "position", "mask-image", "mask-size", "mask-position", "object-fit",
     "padding-top", "padding-right", "padding-bottom", "padding-left", "clip-path", "text-overflow", "clip",
     "outline-width", "outline-style", "outline-color", "outline-offset", "content-visibility", "text-transform", "top", "pointer-events", "transform", "rotate", "display", "cursor",
+    "width", "height", "box-sizing",
 ];
 
 pub fn ask() -> Value {
@@ -206,6 +207,17 @@ fn unturned([x, y, w, h]: Rect, [a, b, c, d]: Turn) -> Rect {
     let (own_w, own_h) = if by.abs() < 0.05 { (w / (a + c), w / (a + c)) } else { ((w * d - h * c) / by, (h * a - w * b) / by) };
     let (own_w, own_h) = (own_w.max(0.0), own_h.max(0.0));
     [x + (w - own_w) / 2.0, y + (h - own_h) / 2.0, own_w, own_h]
+}
+
+// The same from the size the page gave it, which is right at every angle. It can be shown bigger than that.
+fn sized([x, y, w, h]: Rect, turn: Turn, own: [f32; 2]) -> Option<Rect> {
+    let [a, b, c, d] = turn.map(f32::abs);
+    let (wide, tall) = (a * own[0] + c * own[1], b * own[0] + d * own[1]);
+    if own[0] <= 0.0 || own[1] <= 0.0 {
+        return None;
+    }
+    let k = (w + h) / (wide + tall);
+    Some([x + (w - own[0] * k) / 2.0, y + (h - own[1] * k) / 2.0, own[0] * k, own[1] * k])
 }
 
 // What a box hands down to everything in it.
@@ -489,7 +501,13 @@ fn document(snapshot: &Value, others: &Frames, which: usize, shift: (f32, f32), 
             }
         }
         let turned = own.turn.iter().zip(STRAIGHT).any(|(t, s)| (t - s).abs() > 0.01);
-        let at = if turned { unturned(at, own.turn) } else { at };
+        let at = if turned {
+            let edges = |sides: [&str; 2]| if look("box-sizing") == "border-box" { 0.0 } else { sides.iter().map(|s| px(look(&format!("padding-{s}"))) + px(look(&format!("border-{s}-width")))).sum() };
+            let size = [("width", ["left", "right"]), ("height", ["top", "bottom"])].map(|(k, sides)| if look(k).ends_with("px") { px(look(k)) + edges(sides) } else { 0.0 });
+            sized(at, own.turn, size).unwrap_or_else(|| unturned(at, own.turn))
+        } else {
+            at
+        };
         let (all, out) = (top.clip, std::cell::RefCell::new(&mut *out));
         let within = |clip: Rect, at: Rect, what: What| out.borrow_mut().push(Item { at, clip: cross(outer.clip, clip), fade: own.fade, fixed, sticky: stuck, turn: turned.then_some(own.turn), what });
         let put = |at: Rect, what: What| within(all, at, what);
@@ -661,6 +679,18 @@ mod tests {
         assert!(close(unturned([0.0, 0.0, 14.142, 14.142], turn("", "45deg").unwrap()), [2.07, 2.07, 10.0, 10.0]));
         assert_eq!(turn("matrix(2, 0, 0, 2, 5, 5)", "none"), Some(STRAIGHT), "only bigger");
         assert_eq!(turn("none", "none"), None);
+    }
+
+    #[test]
+    fn a_turned_box_of_a_known_size_is_right_at_every_angle() {
+        for degrees in [1, 20, 45, 46, 90, 133] {
+            let t = turn("", &format!("{degrees}deg")).unwrap();
+            let [a, b, c, d] = t.map(f32::abs);
+            let around = [0.0, 0.0, 2.0 * (a * 30.0 + c * 10.0), 2.0 * (b * 30.0 + d * 10.0)];
+            let got = sized(around, t, [30.0, 10.0]).unwrap();
+            assert!((got[2] - 60.0).abs() < 0.01 && (got[3] - 20.0).abs() < 0.01 && (got[0] + 30.0 - around[2] / 2.0).abs() < 0.01, "{degrees}: {got:?}");
+        }
+        assert!(sized([0.0, 0.0, 9.0, 9.0], STRAIGHT, [0.0, 5.0]).is_none());
     }
 
     #[test]
