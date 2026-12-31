@@ -11666,8 +11666,9 @@ msgstr ""
 msgid "Use the egg"
 msgstr ""
 
-#. Everywhere
+#. Everywhere, Desktop
 #: crates/gryt-core/src/group_dialog.rs
+#: crates/gryt-desktop/src/shared_browser.rs
 msgid "Your picture"
 msgstr ""
 
@@ -26274,6 +26275,17 @@ msgstr ""
 msgid "Your cursor"
 msgstr ""
 
+#. Desktop, Phones
+#: crates/gryt-desktop/src/shared_browser.rs
+#: crates/gryt-ffi/src/server_editors.rs
+msgid "Your own"
+msgstr ""
+
+#. Desktop
+#: crates/gryt-desktop/src/shared_browser.rs
+msgid "Your own color"
+msgstr ""
+
 #. Desktop
 #: crates/gryt-desktop/src/shared_browser.rs
 msgid "Your own tabs and sign-ins, saved on this server and locked with your key. Whoever runs the server can still get to them while it's open."
@@ -28102,11 +28114,6 @@ msgstr ""
 #. Phones
 #: crates/gryt-ffi/src/server_editors.rs
 msgid "You need Manage roles for that."
-msgstr ""
-
-#. Phones
-#: crates/gryt-ffi/src/server_editors.rs
-msgid "Your own"
 msgstr ""
 
 #. Phones

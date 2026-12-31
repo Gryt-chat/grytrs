@@ -1,7 +1,7 @@
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 use std::io::Read;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -43,7 +43,11 @@ struct Mine {
     painted: Option<Instant>,
 }
 
-static MINE: Mutex<Option<Mine>> = Mutex::new(None);
+// By tab, so going back to one finds the same place.
+static MINE: Mutex<Option<HashMap<u32, Mine>>> = Mutex::new(None);
+static TAB: AtomicU32 = AtomicU32::new(0);
+// What each tab looked like last, to show at once.
+static SEEN: Mutex<Option<HashMap<(u32, u32), Arc<Page>>>> = Mutex::new(None);
 const GLIDE: f32 = 0.055;
 const TELL_EVERY: Duration = Duration::from_millis(80);
 
@@ -51,9 +55,7 @@ impl Mine {
     fn meet(&mut self, page: &Page, me: u32) {
         let mine = page.jumped == me && page.jumps != self.jumps;
         if self.doc != page.doc || mine {
-            // On a new page somebody else can have scrolled already.
-            let theirs = !mine && page.places.iter().any(|(who, at)| *who != me && *at == page.scroll);
-            let to = if theirs { [0.0; 2] } else { page.scroll };
+            let to = page.place_of(me);
             *self = Mine { doc: page.doc, to, shown: to, told: to, ..*self };
         }
         self.jumps = page.jumps;
@@ -76,7 +78,7 @@ fn clamped(page: &Page, at: [f32; 2]) -> [f32; 2] {
 }
 
 fn mine<T>(f: impl FnOnce(&mut Mine) -> T) -> T {
-    f(MINE.lock().unwrap().get_or_insert_with(Default::default))
+    f(MINE.lock().unwrap().get_or_insert_with(Default::default).entry(TAB.load(Ordering::Relaxed)).or_default())
 }
 
 // Where on the page the window's top left corner is for this person.
@@ -122,6 +124,7 @@ type Site = (String, String);
 
 struct Live {
     host: u32,
+    tab: u32,
     site: Site,
     page: Option<Arc<Page>>,
     seen: Instant,
@@ -134,33 +137,44 @@ thread_local! {
 }
 
 // The shared browser's page as it is now. None until it has arrived, and when the server is too old to send it.
-pub fn live(host: u32, site: &Site) -> Option<Arc<Page>> {
-    if !ON.load(Ordering::Relaxed) {
+pub fn live(host: u32, tab: u32, site: &Site) -> Option<Arc<Page>> {
+    if !ON.load(Ordering::Relaxed) || tab == 0 {
         return None;
     }
+    TAB.store(tab, Ordering::Relaxed);
     let mut live = LIVE.lock().unwrap();
-    if let Some(l) = live.as_mut().filter(|l| l.host == host && l.site.0 == site.0) {
+    if let Some(l) = live.as_mut().filter(|l| l.host == host && l.tab == tab && l.site.0 == site.0) {
         l.seen = Instant::now();
         l.site.1.clone_from(&site.1);
         return l.page.clone();
     }
-    *live = Some(Live { host, site: site.clone(), page: None, seen: Instant::now() });
+    let page = seen(host, tab);
+    *live = Some(Live { host, tab, site: site.clone(), page: page.clone(), seen: Instant::now() });
     std::thread::spawn(move || {
-        crate::updater::block_on(follow(host));
+        crate::updater::block_on(follow(host, tab));
         let mut live = LIVE.lock().unwrap();
-        if live.as_ref().is_some_and(|l| l.host == host) {
+        if live.as_ref().is_some_and(|l| l.host == host && l.tab == tab) {
             *live = None;
         }
     });
-    None
+    page
 }
 
-async fn follow(host: u32) {
+fn seen(host: u32, tab: u32) -> Option<Arc<Page>> {
+    SEEN.lock().unwrap().as_ref()?.get(&(host, tab)).cloned()
+}
+
+// The address of a tab, empty for a new one.
+pub fn url(host: u32, tab: u32) -> String {
+    seen(host, tab).map(|p| p.url.clone()).filter(|u| u.starts_with("http")).unwrap_or_default()
+}
+
+async fn follow(host: u32, tab: u32) {
     let (mut after, mut page) = (0, Page::default());
     loop {
-        let Some((base, token)) = LIVE.lock().unwrap().as_ref().filter(|l| l.host == host && l.seen.elapsed() < UNSEEN).map(|l| l.site.clone()) else { return };
+        let Some((base, token)) = LIVE.lock().unwrap().as_ref().filter(|l| l.host == host && l.tab == tab && l.seen.elapsed() < UNSEEN).map(|l| l.site.clone()) else { return };
         let again = tokio::time::sleep(Duration::from_secs(1));
-        match get_with(&format!("{base}/api/browser/page?after={after}"), MAX_STEPS, Some(&token)).await {
+        match get_with(&format!("{base}/api/browser/page?tab={tab}&after={after}"), MAX_STEPS, Some(&token)).await {
             Ok(r) if r.status == 204 => {}
             Ok(r) if r.status == 200 => {
                 let Some((last, next)) = read_steps(&r.body, &page) else {
@@ -169,8 +183,17 @@ async fn follow(host: u32) {
                     continue;
                 };
                 (after, page) = (last, next);
-                if let Some(l) = LIVE.lock().unwrap().as_mut().filter(|l| l.host == host) {
-                    l.page = Some(Arc::new(page.clone()));
+                let now = Arc::new(page.clone());
+                {
+                    let mut all = SEEN.lock().unwrap();
+                    let all = all.get_or_insert_with(Default::default);
+                    if all.len() > 60 {
+                        all.clear();
+                    }
+                    all.insert((host, tab), now.clone());
+                }
+                if let Some(l) = LIVE.lock().unwrap().as_mut().filter(|l| l.host == host && l.tab == tab) {
+                    l.page = Some(now);
                 }
                 crate::wake();
             }
@@ -195,12 +218,13 @@ fn read_steps(mut b: &[u8], page: &Page) -> Option<(u64, Page)> {
 // The stream of Chromium's own window. What moves in the page is shown from there.
 #[derive(Clone, Copy)]
 struct Stream {
-    id: u64,
+    // None when the picture is of another tab.
+    id: Option<u64>,
     tile: Bounds<Pixels>,
     picture: Bounds<Pixels>,
 }
 
-pub fn view(page: Arc<Page>, site: Site, me: u32, stream: u64, area: impl Fn(Bounds<Pixels>) -> Bounds<Pixels> + 'static) -> impl IntoElement {
+pub fn view(page: Arc<Page>, site: Site, me: u32, stream: Option<u64>, area: impl Fn(Bounds<Pixels>) -> Bounds<Pixels> + 'static) -> impl IntoElement {
     gpui::canvas(|_, _, _| (), move |bounds, _, window, cx| {
         let (scroll, moving) = mine(|m| {
             m.meet(&page, me);
@@ -244,8 +268,8 @@ fn paint(page: &Page, scroll: [f32; 2], site: &Site, stream: Stream, window: &mu
                     let moved = |b: Bounds<Pixels>| Bounds::new(b.origin + by, b.size);
                     window.paint_quad(gpui::fill(seen, gpui::black()));
                     let hole = seen.intersect(&moved(bounds));
-                    if hole.size.width > px(1.0) && hole.size.height > px(1.0) {
-                        crate::video_presenter::video_part(stream.id, hole, moved(stream.tile), moved(bounds), window);
+                    if let Some(id) = stream.id.filter(|_| hole.size.width > px(1.0) && hole.size.height > px(1.0)) {
+                        crate::video_presenter::video_part(id, hole, moved(stream.tile), moved(bounds), window);
                     }
                 } else {
                     thing(item, site, zoom, &place, window, cx);
@@ -463,7 +487,7 @@ mod tests {
         page.scroll = [0.0; 2];
         m.meet(&page, 7);
         assert_eq!(m.shown, [0.0; 2]);
-        (page.doc, page.scroll, page.places) = (3, [0.0, 200.0], vec![(8, [0.0, 200.0])]);
+        (page.doc, page.scroll, page.places) = (3, [0.0, 200.0], vec![(7, [0.0, 0.0]), (8, [0.0, 200.0])]);
         m.meet(&page, 7);
         assert_eq!(m.shown, [0.0; 2], "somebody else was quicker to scroll");
     }

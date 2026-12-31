@@ -1,6 +1,6 @@
 use std::collections::{HashMap, VecDeque};
 use std::sync::Mutex;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use bytes::Bytes;
 use hyper::body::Incoming;
@@ -15,8 +15,7 @@ const MAX_PICTURE: usize = 16 * 1024 * 1024;
 const MAX_PICTURES: usize = 256 * 1024 * 1024;
 const MAX_STEPS: usize = 400;
 const WAIT: Duration = Duration::from_secs(20);
-// Someone who asked this recently is still looking.
-const LOOKING: Duration = Duration::from_secs(30);
+const MAX_TABS: usize = 50;
 
 // The shared browser's page on its way from the browser to the apps. It's never read here, and never written down.
 #[derive(Default)]
@@ -27,41 +26,47 @@ pub(crate) struct Relay {
 
 #[derive(Default)]
 struct Inner {
-    // Whose page this is, so what an old one still sends can't end up with a new one's people.
+    // Whose pages these are, so what an old browser still sends can't end up with a new one's people.
     room: String,
     last: u64,
-    // The first is always a whole page.
-    steps: VecDeque<(u64, Bytes)>,
+    // Each tab somebody looks at. Its first step is always a whole page.
+    tabs: HashMap<u32, VecDeque<(u64, Bytes)>>,
     pictures: HashMap<String, Bytes>,
     order: VecDeque<String>,
-    looked: Option<Instant>,
 }
 
 impl Inner {
-    fn step(&mut self, room: &str, whole: bool, b: Bytes) -> bool {
+    fn step(&mut self, room: &str, tab: u32, whole: bool, b: Bytes) -> bool {
         if b.is_empty() || self.room != room {
             return false;
         }
-        if whole {
-            self.steps.clear();
+        if !self.tabs.contains_key(&tab) && self.tabs.len() >= MAX_TABS {
+            // The one that was heard from longest ago goes.
+            let old = self.tabs.iter().min_by_key(|(_, s)| s.back().map(|(n, _)| *n)).map(|(t, _)| *t);
+            old.map(|t| self.tabs.remove(&t));
         }
-        if !whole && (self.steps.is_empty() || self.steps.len() >= MAX_STEPS) {
+        let steps = self.tabs.entry(tab).or_default();
+        if whole {
+            steps.clear();
+        }
+        if !whole && (steps.is_empty() || steps.len() >= MAX_STEPS) {
             return false;
         }
         self.last += 1;
-        self.steps.push_back((self.last, b));
+        steps.push_back((self.last, b));
         true
     }
 
     // The last step's number, then each step with its length in front. Someone who missed too much starts from the whole page.
-    fn after(&self, seen: u64) -> Option<Bytes> {
-        if self.last == seen || self.steps.is_empty() {
+    fn after(&self, tab: u32, seen: u64) -> Option<Bytes> {
+        let steps = self.tabs.get(&tab)?;
+        let (first, last) = (steps.front()?.0, steps.back()?.0);
+        if last == seen {
             return None;
         }
-        let first = self.steps[0].0;
-        let from = if seen >= first && seen < self.last { seen + 1 } else { first };
-        let mut out = self.last.to_be_bytes().to_vec();
-        for (_, b) in self.steps.iter().filter(|(n, _)| *n >= from) {
+        let from = if seen >= first && seen < last { seen + 1 } else { first };
+        let mut out = last.to_be_bytes().to_vec();
+        for (_, b) in steps.iter().filter(|(n, _)| *n >= from) {
             out.extend_from_slice(&(b.len() as u32).to_be_bytes());
             out.extend_from_slice(b);
         }
@@ -120,6 +125,7 @@ pub(crate) async fn handle(state: &State, req: Request<Incoming>, host: &str, pi
     let query = crate::uploads::query(req.uri().query());
     let asked = |k: &str| query.get(k).cloned().flatten().unwrap_or_default();
     let relay = &state.browser_page;
+    let tab = asked("tab").parse().unwrap_or(0);
     if !picture.is_empty() && (picture.len() != 64 || !picture.bytes().all(|b| b.is_ascii_hexdigit())) {
         return unread(req, error(StatusCode::NOT_FOUND, "not_found", "No such picture"));
     }
@@ -132,11 +138,10 @@ pub(crate) async fn handle(state: &State, req: Request<Incoming>, host: &str, pi
             return error(StatusCode::PAYLOAD_TOO_LARGE, "too_big", "Too big");
         };
         let mut i = relay.inner.lock().unwrap();
-        let took = if picture.is_empty() { i.step(&asked("room"), asked("whole") == "1", body.to_bytes()) } else { i.picture(&asked("room"), picture, body.to_bytes()) };
-        let looking = i.looked.is_some_and(|at| at.elapsed() < LOOKING);
+        let took = if picture.is_empty() { i.step(&asked("room"), tab, asked("whole") == "1", body.to_bytes()) } else { i.picture(&asked("room"), picture, body.to_bytes()) };
         drop(i);
         relay.more.notify_waiters();
-        return json(StatusCode::OK, &json!({ "took": took, "looking": looking }));
+        return json(StatusCode::OK, &json!({ "took": took }));
     }
     let gone = || error(StatusCode::FORBIDDEN, "forbidden", "You're not in the shared browser.");
     if !state.browser.may_join(&who) {
@@ -150,10 +155,9 @@ pub(crate) async fn handle(state: &State, req: Request<Incoming>, host: &str, pi
         // Listening starts before looking, or a step in between would be missed.
         more.as_mut().enable();
         {
-            let mut i = relay.inner.lock().unwrap();
-            i.looked = Some(Instant::now());
+            let i = relay.inner.lock().unwrap();
             // The page comes before its pictures, so those are waited for as well.
-            if let Some(b) = if picture.is_empty() { i.after(seen) } else { i.pictures.get(picture).cloned() } {
+            if let Some(b) = if picture.is_empty() { i.after(tab, seen) } else { i.pictures.get(picture).cloned() } {
                 return plain(StatusCode::OK, b);
             }
         }
@@ -184,27 +188,29 @@ mod tests {
     #[test]
     fn everyone_gets_what_they_havent_seen() {
         let mut i = Inner { room: "public".into(), ..Default::default() };
-        assert!(!i.step("public", false, "b".into()), "there's no page to change yet");
-        assert!(i.step("public", true, "whole".into()) && i.step("public", false, "b".into()) && i.step("public", false, "c".into()));
-        assert_eq!(parts(i.after(0)), ["whole", "b", "c"]);
-        assert_eq!((parts(i.after(1)), parts(i.after(2))), (vec!["b".to_string(), "c".into()], vec!["c".to_string()]));
-        assert_eq!((i.after(3), parts(i.after(99)).len()), (None, 3), "from before the server started again");
-        i.step("public", true, "new".into());
-        assert_eq!(parts(i.after(2)), ["new"]);
+        assert!(!i.step("public", 1, false, "b".into()), "there's no page to change yet");
+        assert!(i.step("public", 1, true, "whole".into()) && i.step("public", 1, false, "b".into()) && i.step("public", 1, false, "c".into()));
+        assert_eq!(parts(i.after(1, 0)), ["whole", "b", "c"]);
+        assert_eq!((parts(i.after(1, 1)), parts(i.after(1, 2))), (vec!["b".to_string(), "c".into()], vec!["c".to_string()]));
+        assert_eq!((i.after(1, 3), parts(i.after(1, 99)).len()), (None, 3), "from before the server started again");
+        i.step("public", 2, true, "other tab".into());
+        assert_eq!((parts(i.after(2, 0)), i.after(1, 3)), (vec!["other tab".to_string()], None));
+        i.step("public", 1, true, "new".into());
+        assert_eq!(parts(i.after(1, 2)), ["new"]);
     }
 
     #[test]
     fn a_page_never_reaches_the_next_rooms_people() {
         let r = Relay::default();
         r.settle(Some("mia".into()));
-        r.inner.lock().unwrap().step("mia", true, "private".into());
+        r.inner.lock().unwrap().step("mia", 1, true, "private".into());
         r.inner.lock().unwrap().picture("mia", "a", "p".into());
         r.settle(Some("public".into()));
         let mut i = r.inner.lock().unwrap();
-        assert!(i.after(0).is_none() && i.pictures.is_empty());
-        assert!(!i.step("mia", true, "late".into()) && !i.picture("mia", "a", "late".into()));
-        assert!(i.after(0).is_none());
-        i.step("public", true, "p".into());
-        assert_eq!(parts(i.after(1)), ["p"], "the count went on");
+        assert!(i.after(1, 0).is_none() && i.pictures.is_empty());
+        assert!(!i.step("mia", 1, true, "late".into()) && !i.picture("mia", "a", "late".into()));
+        assert!(i.after(1, 0).is_none());
+        i.step("public", 1, true, "p".into());
+        assert_eq!(parts(i.after(1, 1)), ["p"], "the count went on");
     }
 }
