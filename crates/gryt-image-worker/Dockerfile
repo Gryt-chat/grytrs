@@ -81,6 +81,7 @@ COPY crates/gryt-image-worker/docker/entrypoint.sh /usr/local/bin/gryt-entrypoin
 
 RUN addgroup -g 1001 gryt && adduser -D -u 1001 -G gryt -h /app -s /sbin/nologin gryt \
  && addgroup -g 1002 gryt-ff && adduser -D -H -u 1002 -G gryt-ff -h /nonexistent -s /sbin/nologin gryt-ff \
+ && addgroup -g 1003 gryt-img && adduser -D -H -u 1003 -G gryt-img -h /nonexistent -s /sbin/nologin gryt-img \
  && chmod 0555 /opt/gryt-ff/jail /opt/gryt-ff/jail/ffmpeg /opt/gryt-image/jail /opt/gryt-image/jail/gryt-image-worker \
  && install -d -m 0750 -g gryt /run/gryt-ff \
  && mkdir -p /data && chown gryt:gryt /data
