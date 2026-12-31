@@ -53,16 +53,57 @@ struct Picture {
     size: (f32, f32),
 }
 
+struct Kept {
+    // None while it's being read, and when it can't be.
+    picture: Option<Picture>,
+    drawn: Instant,
+}
+
+impl Kept {
+    fn new(picture: Option<Picture>) -> Kept {
+        Kept { picture, drawn: Instant::now() }
+    }
+
+    fn bytes(&self) -> usize {
+        self.picture.as_ref().and_then(|p| p.image.as_bytes(0)).map_or(0, <[u8]>::len)
+    }
+}
+
+// The ones that haven't been drawn for longest go first, until the rest fits.
+fn too_many(mut kept: Vec<(String, usize, Duration)>, most: usize, bytes: usize) -> Vec<String> {
+    let (mut count, mut size) = (kept.len(), kept.iter().map(|k| k.1).sum::<usize>());
+    kept.retain(|k| k.2 >= ON_SCREEN);
+    kept.sort_by_key(|k| std::cmp::Reverse(k.2));
+    kept.into_iter()
+        .take_while(|k| {
+            let over = count > most || size > bytes;
+            if over {
+                (count, size) = (count - 1, size - k.1);
+            }
+            over
+        })
+        .map(|k| k.0)
+        .collect()
+}
+
+// The graphics card keeps its copy until it's dropped by hand.
+fn let_go(name: &str, window: &mut Window) {
+    if let Some(p) = PICTURES.with_borrow_mut(|p| p.remove(name)).and_then(|k| k.picture) {
+        let _ = window.drop_image(p.image);
+    }
+}
+
 const MAX_PICTURE: usize = 16 << 20;
 const MAX_KEPT: usize = 600;
+const MAX_BYTES: usize = 256 << 20;
+const ON_SCREEN: Duration = Duration::from_secs(2);
 const MAX_CANVASES: usize = 100;
 
 // Which letters of some words are found, and the colour behind them.
 type Lit<'a> = &'a [(std::ops::Range<usize>, u32)];
 
 thread_local! {
-    // None while a picture is being read, and when it can't be.
-    static PICTURES: RefCell<HashMap<String, Option<Picture>>> = RefCell::new(HashMap::new());
+    static PICTURES: RefCell<HashMap<String, Kept>> = RefCell::new(HashMap::new());
     static FONTS: RefCell<(HashSet<String>, HashMap<String, SharedString>)> = RefCell::new(Default::default());
 }
 
@@ -107,6 +148,8 @@ pub fn paint(page: &Page, shown: &Shown, source: &dyn Source, window: &mut Windo
             });
         }
     });
+    let kept = PICTURES.with_borrow(|p| p.iter().map(|(name, k)| (name.clone(), k.bytes(), k.drawn.elapsed())).collect());
+    too_many(kept, MAX_KEPT, MAX_BYTES).iter().for_each(|name| let_go(name, window));
 }
 
 fn faded(color: u32, by: f32) -> gpui::Hsla {
@@ -366,7 +409,7 @@ fn family(css: &str, window: &Window) -> SharedString {
 // How many pictures are here, and how many are on their way or can't be had.
 pub fn pictures() -> (usize, usize) {
     PICTURES.with_borrow(|p| {
-        let here = p.values().filter(|p| p.is_some()).count();
+        let here = p.values().filter(|k| k.picture.is_some()).count();
         (here, p.len() - here)
     })
 }
@@ -376,19 +419,22 @@ fn key_of(name: &str, color: Option<u32>, make: Option<Make>) -> String {
     make.map_or(key.clone(), |m| format!("{m:?} {key}"))
 }
 
+fn kept(name: &str) -> Option<Option<Picture>> {
+    PICTURES.with_borrow_mut(|p| {
+        let k = p.get_mut(name)?;
+        k.drawn = Instant::now();
+        Some(k.picture.clone())
+    })
+}
+
 fn picture_of(name: &str, color: Option<u32>, make: Option<Make>, source: &dyn Source, window: &Window, cx: &mut App) -> Option<Picture> {
     let key = key_of(name, color, make);
-    if let Some(known) = PICTURES.with_borrow(|p| p.get(&key).cloned()) {
+    if let Some(known) = kept(&key) {
         return known;
     }
     // It's turned from the one that's here, and not fetched again for every angle.
     let straight = if let Some(Make::Turned { .. }) = make { Some(picture_of(name, color, None, source, window, cx)?) } else { None };
-    PICTURES.with_borrow_mut(|p| {
-        if p.len() >= MAX_KEPT {
-            p.clear();
-        }
-        p.insert(key.clone(), None);
-    });
+    PICTURES.with_borrow_mut(|p| p.insert(key.clone(), Kept::new(None)));
     let ((url, token), written) = (source.file(name), matches!(make, Some(Make::Written)).then(|| name.as_bytes().to_vec()));
     let svg = cx.svg_renderer();
     let read = cx.background_executor().spawn(async move {
@@ -403,7 +449,7 @@ fn picture_of(name: &str, color: Option<u32>, make: Option<Make>, source: &dyn S
     });
     window.spawn(cx, async move |cx| {
         let done = read.await;
-        PICTURES.with_borrow_mut(|p| p.insert(key, done));
+        PICTURES.with_borrow_mut(|p| p.insert(key, Kept::new(done)));
         let _ = cx.update(|window, _| window.refresh());
     }).detach();
     None
@@ -425,12 +471,7 @@ const GIVE_UP: Duration = Duration::from_secs(2);
 // The last one that's here, so it doesn't blink while the next is on its way. Only one is asked for at a time.
 fn latest(id: &str, name: &str, color: Option<u32>, make: Option<Make>, source: &dyn Source, window: &mut Window, cx: &mut App) -> Option<Picture> {
     let key = key_of(name, color, make);
-    let have = |n: &str| PICTURES.with_borrow(|p| p.get(n).cloned().flatten());
-    let forget = |n: &str, window: &mut Window| {
-        if let Some(Some(old)) = PICTURES.with_borrow_mut(|p| p.remove(n)) {
-            let _ = window.drop_image(old.image);
-        }
-    };
+    let have = |n: &str| kept(n).flatten();
     let mut f = CANVASES.with_borrow_mut(|c| {
         if c.len() > MAX_CANVASES && !c.contains_key(id) {
             c.clear();
@@ -440,12 +481,12 @@ fn latest(id: &str, name: &str, color: Option<u32>, make: Option<Make>, source: 
     if let Some((next, at)) = f.asked.take() {
         if have(&next).is_some() {
             if let Some(old) = f.shown.replace(next.clone()).filter(|o| *o != next) {
-                forget(&old, window);
+                let_go(&old, window);
             }
         } else if at.elapsed() < GIVE_UP {
             f.asked = Some((next, at));
         } else {
-            forget(&next, window);
+            let_go(&next, window);
         }
     }
     if f.asked.is_none() && f.shown.as_deref() != Some(&key) {
@@ -493,5 +534,14 @@ mod tests {
         let (a, b) = (spinning(&mut known, "ring", [100.0, 50.0]), spinning(&mut known, "ring", [140.0, 50.0]));
         assert!(a != b && spinning(&mut known, "square", [100.0, 50.0]) != a);
         assert_eq!((spinning(&mut known, "ring", [101.2, 49.4]), spinning(&mut known, "ring", [139.0, 50.6])), (a, b));
+    }
+
+    #[test]
+    fn pictures_not_drawn_for_longest_go_first_and_none_on_screen() {
+        let kept = || [("new", 50, 0), ("old", 50, 60), ("older", 50, 90), ("recent", 50, 5)].map(|(n, b, s)| (n.to_string(), b, Duration::from_secs(s))).to_vec();
+        assert!(too_many(kept(), 4, 200).is_empty());
+        assert_eq!(too_many(kept(), 4, 120), ["older", "old"]);
+        assert_eq!(too_many(kept(), 3, 999), ["older"]);
+        assert_eq!(too_many(kept(), 0, 0), ["older", "old", "recent"]);
     }
 }
