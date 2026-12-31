@@ -19,6 +19,10 @@ const KEPT: usize = 200;
 const EACH_AN_HOUR: usize = 25;
 
 static ASKED: Mutex<Vec<(String, Instant)>> = Mutex::new(Vec::new());
+// The gifs people were shown, by their page, so a posted one needs nothing more from Giphy's site.
+static SHOWN: Mutex<Vec<(String, Value)>> = Mutex::new(Vec::new());
+const SHOWN_MAX: usize = 3000;
+
 static ANSWERS: Mutex<Vec<(String, Value, Instant)>> = Mutex::new(Vec::new());
 
 pub(crate) fn looks_right(key: &str) -> bool {
@@ -43,7 +47,7 @@ fn from_giphy(address: &str) -> bool {
     url::Url::parse(address).is_ok_and(|u| u.scheme() == "https" && u.host_str().is_some_and(|h| h == "giphy.com" || h.ends_with(".giphy.com")))
 }
 
-// What the app needs of each: the page to post, and a small moving picture with its size.
+// What the app needs of each: the page to post, a small moving picture with its size, and the whole one.
 fn list(answer: &Value) -> Vec<Value> {
     let side = |v: &Value| v.as_str().and_then(|s| s.parse::<u32>().ok()).or_else(|| v.as_u64().map(|n| n as u32)).filter(|n| (1..=4096).contains(n));
     let one = |g: &Value| {
@@ -51,9 +55,37 @@ fn list(answer: &Value) -> Vec<Value> {
         let page = g["url"].as_str().filter(|u| from_giphy(u))?;
         let picture = small["webp"].as_str().or_else(|| small["url"].as_str()).filter(|u| from_giphy(u))?;
         let words = g["alt_text"].as_str().filter(|t| !t.is_empty()).or_else(|| g["title"].as_str()).unwrap_or_default();
-        Some(json!({ "page": page, "picture": picture, "width": side(&small["width"])?, "height": side(&small["height"])?, "alt": words.chars().take(300).collect::<String>() }))
+        let whole = &g["images"]["original"];
+        let big = whole["webp"].as_str().or_else(|| whole["url"].as_str()).filter(|u| from_giphy(u)).zip(side(&whole["width"])).zip(side(&whole["height"]));
+        let ((big, wide), tall) = big.unwrap_or(((picture, side(&small["width"])?), side(&small["height"])?));
+        Some(json!({ "page": page, "picture": picture, "width": side(&small["width"])?, "height": side(&small["height"])?, "big": big, "bigWidth": wide, "bigHeight": tall, "alt": words.chars().take(300).collect::<String>() }))
     };
     answer["data"].as_array().into_iter().flatten().filter_map(one).collect()
+}
+
+fn remember(gifs: &Value) {
+    let mut shown = SHOWN.lock().unwrap();
+    for g in gifs.as_array().into_iter().flatten() {
+        let Some(page) = g["page"].as_str().and_then(crate::link_preview::normalise) else { continue };
+        shown.retain(|(p, _)| *p != page);
+        shown.push((page, g.clone()));
+    }
+    let over = shown.len().saturating_sub(SHOWN_MAX);
+    shown.drain(..over);
+}
+
+// The picture, its size and what's in it, for the page of a gif somebody was shown.
+pub(crate) fn shown(page: &str) -> Option<(String, u64, u64, String)> {
+    let all = SHOWN.lock().unwrap();
+    let g = &all.iter().rev().find(|(p, _)| p == page)?.1;
+    Some((g["big"].as_str()?.into(), g["bigWidth"].as_u64()?, g["bigHeight"].as_u64()?, g["alt"].as_str().unwrap_or_default().into()))
+}
+
+// The small ones are fetched before the app asks, as it will for every one of them.
+fn fetch_ahead(gifs: &Value) {
+    for url in gifs.as_array().into_iter().flatten().filter_map(|g| g["picture"].as_str().map(String::from)) {
+        tokio::spawn(async move { drop(crate::link_preview::fetch_url(&url).await) });
+    }
 }
 
 fn may_ask(asked: &mut Vec<(String, Instant)>, who: &str, now: Instant) -> bool {
@@ -127,9 +159,12 @@ pub(crate) async fn get(state: &Arc<State>, auth: Option<&str>, host: &str, quer
     };
     match answer {
         Ok(mut answer) => {
+            remember(&answer["gifs"]);
+            fetch_ahead(&answer["gifs"]);
             for g in answer["gifs"].as_array_mut().into_iter().flatten() {
                 let id = crate::link_preview::remember_url(g["picture"].as_str().unwrap_or_default());
                 g["picture"] = id.into();
+                g["big"] = crate::link_preview::remember_url(g["big"].as_str().unwrap_or_default()).into();
             }
             json(StatusCode::OK, &answer)
         }
@@ -151,7 +186,9 @@ mod tests {
             gif(page, "http://media2.giphy.com/1.webp", "200".into()),
             gif(page, picture, "0".into()),
         ] });
-        assert_eq!(list(&answer), [json!({ "page": page, "picture": picture, "width": 200, "height": 113, "alt": "Owl GIF" })]);
+        assert_eq!(list(&answer), [json!({ "page": page, "picture": picture, "width": 200, "height": 113, "big": picture, "bigWidth": 200, "bigHeight": 113, "alt": "Owl GIF" })]);
+        remember(&json!(list(&answer)));
+        assert_eq!((shown(page), shown("https://giphy.com/gifs/other")), (Some((picture.into(), 200, 113, "Owl GIF".into())), None));
     }
 
     #[test]

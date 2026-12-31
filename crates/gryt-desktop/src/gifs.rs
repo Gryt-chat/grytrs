@@ -14,6 +14,7 @@ use crate::{Client, Shared, images};
 const ANSWER_MAX: usize = 512 * 1024;
 const PAUSE: Duration = Duration::from_millis(450);
 const GAP: f32 = 8.0;
+const EDGE: f32 = 6.0;
 
 // Which side of the picker was open last.
 static CHOSEN: AtomicBool = AtomicBool::new(false);
@@ -149,12 +150,20 @@ pub fn grid(on: &str, view: &Shared, search: &Entity<Composer>, scroll: &gpui::S
         let bones = |tall: [f32; 3]| div().flex().flex_col().gap(px(GAP)).children(tall.map(|h| div().w(px(column)).h(px(h)).rounded(px(t::radius_md())).bg(rgb(t::NEUTRAL_5)).opacity(crate::skeletons::pulse(crate::now_ms()))));
         div().flex().gap(px(GAP)).child(bones([150.0, 110.0, 170.0])).child(bones([110.0, 170.0, 150.0])).into_any_element()
     } else {
+        // Asked for in the order they're in, or one side would be done before the other has begun.
+        gifs.iter().filter_map(|g| view.preview_image_url(&g.picture)).for_each(|src| drop(images::cache().get(&src)));
         let columns = g::columns(&gifs, 2, column, GAP);
+        let shown = (-f32::from(scroll.offset().y), f32::from(scroll.bounds().size.height));
         div()
             .flex()
             .gap(px(GAP))
             .children(columns.into_iter().map(|each| {
-                div().flex().flex_col().gap(px(GAP)).children(each.into_iter().map(|(n, tall)| tile(n, &gifs[n], (column, tall), on, view, cx)).collect::<Vec<_>>())
+                let mut y = 0.0;
+                div().flex().flex_col().gap(px(GAP)).children(each.into_iter().map(|(n, tall)| {
+                    let at = y;
+                    y += tall + GAP;
+                    if seen((at, tall), shown) { tile(n, &gifs[n], (column, tall), on, view, cx) } else { div().w(px(column)).h(px(tall)).into_any_element() }
+                }).collect::<Vec<_>>())
             }).collect::<Vec<_>>())
             .into_any_element()
     };
@@ -188,10 +197,15 @@ pub fn grid(on: &str, view: &Shared, search: &Entity<Composer>, scroll: &gpui::S
         .into_any_element()
 }
 
+// A few pixels of one at the edge would only be a line of its colours.
+fn seen((y, h): (f32, f32), (top, tall): (f32, f32)) -> bool {
+    tall <= 0.0 || y + h > top + EDGE && y < top + tall - EDGE
+}
+
 fn tile(n: usize, gif: &Gif, size: (f32, f32), on: &str, view: &Shared, cx: &mut Context<Client>) -> AnyElement {
     let src = view.preview_image_url(&gif.picture);
     let picture = src.as_deref().and_then(|s| images::cache().get(s));
-    let (page, on, r) = (gif.page.clone(), on.to_string(), px(t::radius_md()));
+    let (gif_now, on, r) = (gif.clone(), on.to_string(), px(t::radius_md()));
     div()
         .id(("gif", n as u64))
         .role(gpui::Role::Button)
@@ -205,7 +219,7 @@ fn tile(n: usize, gif: &Gif, size: (f32, f32), on: &str, view: &Shared, cx: &mut
         .bg(rgb(t::NEUTRAL_4))
         .hover(|d| d.opacity(0.85))
         .children(images::revealing(src.as_deref(), picture, &[], Some((gif.width, gif.height)), |i| i.size_full().rounded(r).object_fit(gpui::ObjectFit::Cover)))
-        .on_release(cx.listener(move |this, _, window, cx| this.post_gif(&on, &page, window, cx)))
+        .on_release(cx.listener(move |this, _, window, cx| this.post_gif(&on, &gif_now, window, cx)))
         .into_any_element()
 }
 
@@ -215,10 +229,20 @@ pub fn foot() -> AnyElement {
 
 impl Client {
     // A gif goes out by itself. With something already written it's added to that instead.
-    fn post_gif(&mut self, on: &str, page: &str, window: &mut Window, cx: &mut Context<Client>) {
+    fn post_gif(&mut self, on: &str, gif: &Gif, window: &mut Window, cx: &mut Context<Client>) {
+        {
+            // All that's needed to show it is here already.
+            let view = self.shared.lock().expect("ui state");
+            if let Some((big, small)) = view.preview_image_url(&gif.big).filter(|_| !gif.big.is_empty()).zip(view.preview_image_url(&gif.picture)) {
+                drop(images::cache().get(&big));
+                crate::embeds::stand_in(big, small);
+                let data = gryt_core::links::Preview { url: gif.page.clone(), image_id: Some(gif.big.clone()), image_width: Some(gif.big_width), image_height: Some(gif.big_height), status: Some(200), ..Default::default() };
+                crate::previews::cache().put(&view.http_base(), &gif.page, data);
+            }
+        }
         self.toggle_picker("", window, cx);
         let field = if on == crate::chat::THREAD_EMOJI { &self.thread_composer } else { &self.composer };
-        field.clone().update(cx, |f, cx| f.post(page, window, cx));
+        field.clone().update(cx, |f, cx| f.post(&gif.page, window, cx));
         cx.notify();
     }
 }
@@ -299,4 +323,16 @@ fn save(key: serde_json::Value, _view: &Shared, cx: &mut Context<Client>) {
         });
     })
     .detach();
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_gif_that_only_touches_the_edge_isnt_drawn() {
+        let at = |y| seen((y, 100.0), (200.0, 300.0));
+        assert_eq!([at(0.0), at(105.0), at(107.0), at(493.0), at(495.0), at(600.0)], [false, false, true, true, false, false]);
+        assert!(seen((900.0, 100.0), (0.0, 0.0)), "before it's been laid out");
+    }
 }

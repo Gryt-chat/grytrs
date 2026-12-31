@@ -7,6 +7,7 @@ use crate::ui::Release;
 use crate::theme::{rgb, rgba};
 
 use gryt_core::embeds::Provider;
+use gryt_core::files::cache_key;
 
 use crate::theme as t;
 use crate::ui::{self, Size, Tone};
@@ -536,6 +537,10 @@ pub fn gif(n: usize, url: &str, src: &str, sized: (u32, u32), palette: &[gryt_co
     let (w, h) = crate::skeletons::picture_size(Some(sized.0), Some(sized.1), max_width(large).min(360.0)).unwrap_or((160.0, 160.0));
     let r = px(t::radius_md());
     let open = url.to_string();
+    let small = small_of(src).and_then(|s| images::cache().get(&s));
+    // Under a small one nothing else is drawn while it loads.
+    let loading = small.is_none().then_some(sized);
+    let small = small.filter(|_| images::revealed(&cache_key(src)) < 1.0);
     div()
         .id(("embed-gif", n as u64))
         .relative()
@@ -544,9 +549,30 @@ pub fn gif(n: usize, url: &str, src: &str, sized: (u32, u32), palette: &[gryt_co
         .rounded(r)
         .overflow_hidden()
         .cursor_pointer()
-        .children(images::revealing(Some(src), images::cache().get(src), palette, Some(sized), |i| i.size_full().rounded(r).object_fit(gpui::ObjectFit::Cover)))
+        .children(small.map(|i| gpui::img(i).id("small").absolute().inset_0().size_full().rounded(r).object_fit(gpui::ObjectFit::Cover)))
+        .children(images::revealing(Some(src), images::cache().get(src), palette, loading, |i| i.size_full().rounded(r).object_fit(gpui::ObjectFit::Cover)))
         .on_release(cx.listener(move |_, _, _, cx| cx.open_url(&open)))
         .into_any_element()
+}
+
+// Small gifs from the picker, by the address of the whole one, which they stand in for until it's here.
+static SMALL: std::sync::Mutex<Vec<(String, String)>> = std::sync::Mutex::new(vec![]);
+
+pub fn stand_in(big: String, small: String) {
+    let mut all = SMALL.lock().unwrap();
+    if all.len() >= 50 {
+        all.remove(0);
+    }
+    all.push((cache_key(&big), small));
+}
+
+fn small_of(src: &str) -> Option<String> {
+    let key = cache_key(src);
+    SMALL.lock().unwrap().iter().rev().find(|(big, _)| *big == key).map(|(_, small)| small.clone())
+}
+
+pub fn gif_coming(n: usize) -> AnyElement {
+    div().id(("embed-gif-coming", n as u64)).w(px(240.0)).h(px(180.0)).rounded(px(t::radius_md())).bg(rgb(t::NEUTRAL_5)).opacity(crate::skeletons::pulse(crate::now_ms())).into_any_element()
 }
 
 pub fn consent(n: usize, url: &str, provider: &Provider, large: bool, cx: &mut Context<Client>) -> AnyElement {
@@ -692,4 +718,16 @@ pub fn dismiss_dialog(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElem
             .child(card)
             .into_any_element(),
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_small_gif_stands_in_under_a_newly_signed_address() {
+        let at = |id: &str, sig: &str| format!("https://a.example/api/link-preview/image/{id}?u=1&s={sig}");
+        stand_in(at("lp-big", "one"), at("lp-small", "one"));
+        assert_eq!((small_of(&at("lp-big", "two")), small_of(&at("lp-other", "one"))), (Some(at("lp-small", "one")), None));
+    }
 }
