@@ -999,3 +999,17 @@ async fn only_the_main_owner_adds_owners_and_nobody_acts_on_them() {
     assert_eq!(owns(&leo.sid), (false, false), "someone who leaves doesn't come back as an owner");
     assert_eq!(main.ask("server:roles:remove", owner(&main.sid.clone()), "server:error").await["error"], "forbidden");
 }
+
+#[tokio::test]
+async fn going_afk_reaches_the_member_list_at_once() {
+    let (dir, url, _owner) = open_server().await;
+    let mut other = Person::join(&url, "Tor", true).await;
+    tokio::time::sleep(std::time::Duration::from_millis(400)).await;
+    other.heard().await;
+    for (afk, status) in [(true, "afk"), (false, "online")] {
+        let list = other.ask("voice:state:update", json!({ "isMuted": false, "isDeafened": false, "isAFK": afk }), "members:list").await;
+        let tor = list.as_array().unwrap().iter().find(|m| m["nickname"] == "Tor").unwrap();
+        assert_eq!(tor["status"], status);
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
