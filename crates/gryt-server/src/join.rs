@@ -221,6 +221,28 @@ fn announce_merge(state: &State, m: &crate::identity_carry::Merge) {
     }
 }
 
+pub(crate) fn offer_setup_code(state: &State, db: &Connection) {
+    if members::server_config(db).ok().flatten().is_some_and(|c| c.owner_gryt_user_id.is_some()) {
+        return;
+    }
+    let code = members::random_uuid();
+    eprintln!("This server has no owner yet. To become the owner, join from this machine, or join with {code} as the invite code.");
+    *state.setup_code.lock().unwrap() = Some(code);
+}
+
+// Behind a proxy every client can look like loopback, so only a direct socket with no forwarding header counts.
+fn from_this_machine(state: &State, conn: &Conn) -> bool {
+    state.cfg.trusted_proxy_hops == 0 && conn.own_address && conn.ip.parse::<std::net::IpAddr>().is_ok_and(|a| a.to_canonical().is_loopback())
+}
+
+fn claim_owner(state: &State, db: &Connection, gryt_user_id: &str, now: i64) -> rusqlite::Result<Option<String>> {
+    let owner = members::claim_server_owner(db, gryt_user_id, now)?;
+    if owner.is_some() {
+        state.setup_code.lock().unwrap().take();
+    }
+    Ok(owner)
+}
+
 static WARNED_LAN_PROXY: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 #[allow(clippy::too_many_arguments)]
@@ -290,7 +312,12 @@ fn admit(state: &State, conn: &Conn, db: &Connection, proved: &Proved, nickname:
         too_many(Some(wait));
         return Ok(false);
     }
-    if gate && !invite.is_empty() {
+    if gate && !invite.is_empty() && state.setup_code.lock().unwrap().as_deref() == Some(invite) {
+        claimed_owner = Some(claim_owner(state, db, gryt_user_id, now)?);
+    }
+    if claimed_owner.as_ref().is_some_and(|o| o.as_deref() == Some(gryt_user_id)) {
+        cooldowns.lock().unwrap().clear(&key, &conn.ip);
+    } else if gate && !invite.is_empty() {
         let arrivals = crate::rate::check_as(state, "invite:arrivals", Some(invite), None, &crate::rate::invite_arrivals());
         if !arrivals.allowed {
             eprintln!("An invite hit its hourly arrival limit");
@@ -327,9 +354,10 @@ fn admit(state: &State, conn: &Conn, db: &Connection, proved: &Proved, nickname:
         if lan && conn.own_address {
             cooldowns.lock().unwrap().clear(&key, &conn.ip);
         } else {
-            let owner = members::claim_server_owner(db, gryt_user_id, now)?;
-            let claiming = owner.as_deref() == Some(gryt_user_id);
-            claimed_owner = Some(owner);
+            if from_this_machine(state, conn) {
+                claimed_owner = Some(claim_owner(state, db, gryt_user_id, now)?);
+            }
+            let claiming = claimed_owner.as_ref().is_some_and(|o| o.as_deref() == Some(gryt_user_id));
             let policy = cfg.as_ref().map_or("invite", |c| c.join_policy);
             if !claiming && policy == "request" {
                 let asks = crate::rate::check_as(state, "join:requests", None, Some(&conn.ip), &crate::rate::JOIN_REQUEST);
@@ -679,5 +707,43 @@ mod tests {
         assert!(!ask(&first, true, 3_000 + REFRESH_REUSE_GRACE_MS));
         assert!(members::refresh_token(&db, &second).unwrap().unwrap().revoked);
         assert!(!ask(&second, true, 4_000 + REFRESH_REUSE_GRACE_MS));
+    }
+
+    #[test]
+    fn an_ownerless_server_gives_ownership_only_to_this_machine_or_the_setup_code() {
+        let proved = |sub: &str| Proved {
+            cert: VerifiedCertificate { sub: sub.into(), gryt_user_id: sub.into(), preferred_username: None, jwk: Default::default(), issuer: String::new(), tier: Tier::Local, account_key: None },
+            prior_sub: None,
+        };
+        let from = |ip: &str, own: bool| {
+            let mut c = Conn::test(ip);
+            (c.ip, c.own_address) = (ip.into(), own);
+            c
+        };
+        let fresh = || {
+            let state = State::new(crate::Config::from_map(&Default::default()), None);
+            let db = Connection::open_in_memory().unwrap();
+            db.execute_batch(include_str!("db/schema.sql")).unwrap();
+            offer_setup_code(&state, &db);
+            (state, db)
+        };
+        let join = |state: &State, db: &Connection, conn: &Conn, who: &str, invite: &str| admit(state, conn, db, &proved(who), who, false, invite, None, 0, &Default::default(), &Default::default()).unwrap();
+        let owner = |db: &Connection| members::server_config(db).unwrap().and_then(|c| c.owner_gryt_user_id);
+
+        let (state, db) = fresh();
+        let code = state.setup_code.lock().unwrap().clone().unwrap();
+        assert!(!join(&state, &db, &from("203.0.113.9", true), "key:a", ""));
+        assert!(!join(&state, &db, &from("127.0.0.1", false), "key:a", ""));
+        assert_eq!(owner(&db), None);
+        assert!(join(&state, &db, &from("203.0.113.9", true), "key:a", &code));
+        assert_eq!(owner(&db).as_deref(), Some("key:a"));
+        assert!(state.setup_code.lock().unwrap().is_none());
+
+        let (state, db) = fresh();
+        assert!(join(&state, &db, &from("127.0.0.1", true), "key:b", ""));
+        assert_eq!(owner(&db).as_deref(), Some("key:b"));
+        assert!(state.setup_code.lock().unwrap().is_none());
+        offer_setup_code(&state, &db);
+        assert!(state.setup_code.lock().unwrap().is_none());
     }
 }
