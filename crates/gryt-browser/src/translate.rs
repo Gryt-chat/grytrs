@@ -1,10 +1,10 @@
 use std::collections::HashMap;
 
-use gryt_core::page_list::{Fit, Item, Length, Page, Rect, Sticky, Text, What};
+use gryt_core::page_list::{Fit, Item, Length, Page, Rect, Sticky, Text, Turn, What};
 use serde_json::{Value, json};
 
 // What Chromium is asked to tell about each box. `look` finds them by place, so the order is part of the format.
-const STYLES: [&str; 53] = [
+const STYLES: [&str; 56] = [
     "visibility", "opacity", "color", "background-color", "background-image", "background-size", "background-position", "background-repeat",
     "border-top-width", "border-right-width", "border-bottom-width", "border-left-width",
     "border-top-color", "border-right-color", "border-bottom-color", "border-left-color",
@@ -13,7 +13,7 @@ const STYLES: [&str; 53] = [
     "box-shadow", "font-family", "font-size", "font-weight", "font-style", "text-decoration-line", "text-decoration-color",
     "overflow-x", "overflow-y", "position", "mask-image", "mask-size", "mask-position", "object-fit",
     "padding-top", "padding-right", "padding-bottom", "padding-left", "clip-path", "text-overflow", "clip",
-    "outline-width", "outline-style", "outline-color", "outline-offset", "content-visibility", "text-transform", "top", "pointer-events",
+    "outline-width", "outline-style", "outline-color", "outline-offset", "content-visibility", "text-transform", "top", "pointer-events", "transform", "rotate", "display",
 ];
 
 pub fn ask() -> Value {
@@ -36,7 +36,7 @@ fn px(s: &str) -> f32 {
 }
 
 // None for a colour nobody can see.
-fn color(s: &str) -> Option<u32> {
+pub fn color(s: &str) -> Option<u32> {
     let (kind, rest) = s.split_once('(')?;
     let number = |p: &str| if p == "none" { Some(0.0) } else { p.strip_suffix('%').map_or_else(|| p.parse().ok(), |n| n.parse::<f32>().ok().map(|n| n / 100.0)) };
     // A colour space's name isn't a number, so it's left out here.
@@ -61,26 +61,38 @@ fn oklab([l, a, b]: [f32; 3]) -> [f32; 3] {
     line.map(|v| if v <= 0.003_130_8 { v * 12.92 } else { 1.055 * v.powf(1.0 / 2.4) - 0.055 })
 }
 
-// Splits at commas that aren't inside brackets.
+// Splits at commas that aren't inside brackets or quotes.
 fn list(s: &str) -> Vec<&str> {
-    let (mut out, mut deep, mut from) = (vec![], 0, 0);
+    let (mut out, mut deep, mut from, mut quoted, mut escaped) = (vec![], 0, 0, false, false);
     for (i, c) in s.char_indices() {
         match c {
-            '(' => deep += 1,
-            ')' => deep -= 1,
-            ',' if deep == 0 => {
+            _ if escaped => {}
+            '"' => quoted = !quoted,
+            '(' if !quoted => deep += 1,
+            ')' if !quoted => deep -= 1,
+            ',' if deep == 0 && !quoted => {
                 out.push(s[from..i].trim());
                 from = i + 1;
             }
             _ => {}
         }
+        escaped = c == '\\' && !escaped;
     }
     out.push(s[from..].trim());
     out
 }
 
-fn link(s: &str) -> Option<&str> {
-    s.split_once("url(\"")?.1.split_once("\")").map(|(u, _)| u)
+// An address can have quotes in it, with a backslash before each.
+fn link(s: &str) -> Option<String> {
+    let mut out = String::new();
+    let mut rest = s.split_once("url(\"")?.1.chars();
+    loop {
+        match rest.next()? {
+            '\\' => out.push(rest.next()?),
+            '"' => return Some(out),
+            c => out.push(c),
+        }
+    }
 }
 
 fn length(s: &str) -> Length {
@@ -165,6 +177,37 @@ fn cross(a: Rect, b: Rect) -> Rect {
     [x, y, ((a[0] + a[2]).min(b[0] + b[2]) - x).max(0.0), ((a[1] + a[3]).min(b[1] + b[3]) - y).max(0.0)]
 }
 
+// Only which way it's turned: how big it became is in its place already.
+fn turn(transform: &str, rotate: &str) -> Option<Turn> {
+    let own = transform.strip_prefix("matrix(").and_then(|m| {
+        let v: Vec<f32> = m.trim_end_matches(')').split(',').filter_map(|n| n.trim().parse().ok()).collect();
+        let (x, y) = (v.first()?.hypot(*v.get(1)?), v.get(2)?.hypot(*v.get(3)?));
+        (x > 0.0 && y > 0.0).then(|| [v[0] / x, v[1] / x, v[2] / y, v[3] / y])
+    });
+    let by = rotate.strip_suffix("deg").and_then(|d| d.parse::<f32>().ok()).map(|d| {
+        let (s, c) = d.to_radians().sin_cos();
+        [c, s, -s, c]
+    });
+    match (by, own) {
+        (Some(a), Some(b)) => Some(times(a, b)),
+        (a, b) => a.or(b),
+    }
+}
+
+fn times([a, b, c, d]: Turn, [e, f, g, h]: Turn) -> Turn {
+    [a * e + c * f, b * e + d * f, a * g + c * h, b * g + d * h]
+}
+
+// Chromium tells the box around a turned one. This is the box itself, with the same middle.
+fn unturned([x, y, w, h]: Rect, [a, b, c, d]: Turn) -> Rect {
+    let [a, b, c, d] = [a, b, c, d].map(f32::abs);
+    let by = a * d - b * c;
+    // At 45 degrees every box looks alike from around it, so it's taken to be a square.
+    let (own_w, own_h) = if by.abs() < 0.05 { (w / (a + c), w / (a + c)) } else { ((w * d - h * c) / by, (h * a - w * b) / by) };
+    let (own_w, own_h) = (own_w.max(0.0), own_h.max(0.0));
+    [x + (w - own_w) / 2.0, y + (h - own_h) / 2.0, own_w, own_h]
+}
+
 // What a box hands down to everything in it.
 #[derive(Clone, Copy)]
 struct Around {
@@ -175,7 +218,10 @@ struct Around {
     // Text that runs out of its box ends in "…".
     cut: bool,
     sticky: Option<u16>,
+    turn: Turn,
 }
+
+const STRAIGHT: Turn = [1.0, 0.0, 0.0, 1.0];
 
 // Icons drawn in the page are named by the number Chromium gives the element, and the colour they take.
 pub const ICON: &str = "icon:";
@@ -233,6 +279,9 @@ impl<'a> Doc<'a> {
         if let Some(l) = self.of_node.get(&n).copied().filter(|_| self.kinds.get(n) == Some(&1.0)) {
             let opacity = self.look(l, "opacity");
             a.fade *= if opacity.is_empty() { 1.0 } else { px(opacity) };
+            if let Some(t) = turn(self.look(l, "transform"), self.look(l, "rotate")) {
+                a.turn = times(a.turn, t);
+            }
             if self.look(l, "position") == "fixed" {
                 (a.fixed, a.clip, a.sticky) = (true, top.clip, None);
             }
@@ -270,13 +319,40 @@ pub fn page(snapshot: &Value) -> Page {
     let scroll = [long("scrollOffsetX"), long("scrollOffsetY")];
     let mut out = Page { width: long("contentWidth").max(view[0]), height: long("contentHeight").max(view[1]), view, scroll, doc: main["nodes"]["backendNodeId"][0].as_i64().unwrap_or(0), scrollers: scrollers(main, strings), url: main["documentURL"].as_u64().and_then(|i| strings.get(i as usize)).and_then(Value::as_str).unwrap_or_default().into(), ..Default::default() };
     let all = [0.0, 0.0, out.width, out.height];
-    document(snapshot, strings, 0, (0.0, 0.0), Around { clip: all, fade: 1.0, fixed: false, icon: false, cut: false, sticky: None }, 0, &mut out.items, &mut out.sticky);
+    document(snapshot, strings, 0, (0.0, 0.0), Around { clip: all, fade: 1.0, fixed: false, icon: false, cut: false, sticky: None, turn: STRAIGHT }, 0, &mut out.items, &mut out.sticky);
     for item in out.items.iter_mut().filter(|i| i.fixed) {
         if item.clip == all {
             item.clip = [scroll[0], scroll[1], view[0], view[1]];
         }
         for r in [&mut item.at, &mut item.clip] {
             (r[0], r[1]) = (r[0] - scroll[0], r[1] - scroll[1]);
+        }
+    }
+    out
+}
+
+// The lines the words in here take up.
+fn rows_of(d: &Doc, node: usize, lines: &HashMap<usize, Vec<usize>>, bounds: &Value) -> Vec<Rect> {
+    let mut out: Vec<Rect> = vec![];
+    // What's inside a node comes right after it.
+    let inside = (node + 1..d.parent.len()).take_while(|n| {
+        let mut at = *n;
+        while at > node {
+            match d.parent.get(at) {
+                Some(p) if *p >= 0.0 => at = *p as usize,
+                _ => return false,
+            }
+        }
+        at == node
+    });
+    for row in inside.filter_map(|n| lines.get(d.of_node.get(&n)?)).flatten() {
+        let r = d.rect(&numbers(&bounds[*row]));
+        match out.iter_mut().find(|o| (o[1] - r[1]).abs() < o[3] / 2.0) {
+            Some(o) => {
+                let (left, top) = (o[0].min(r[0]), o[1].min(r[1]));
+                *o = [left, top, (o[0] + o[2]).max(r[0] + r[2]) - left, (o[1] + o[3]).max(r[1] + r[3]) - top];
+            }
+            None => out.push(r),
         }
     }
     out
@@ -342,7 +418,7 @@ fn document(snapshot: &Value, strings: &[Value], which: usize, shift: (f32, f32)
                 let under = look("text-decoration-line").contains("underline").then(|| color(look("text-decoration-color")).unwrap_or(ink));
                 let cut = outer.cut && at[0] + at[2] > outer.clip[0] + outer.clip[2] + 0.5;
                 let words = Text { text, family: look("font-family").into(), size: px(look("font-size")), weight: look("font-weight").parse().unwrap_or(400), italic: look("font-style") == "italic", color: ink, under, cut, loose: false };
-                out.push(Item { at, clip: outer.clip, fade: own.fade, fixed, sticky: stuck, what: What::Text(words) });
+                out.push(Item { at, clip: outer.clip, fade: own.fade, fixed, sticky: stuck, turn: None, what: What::Text(words) });
             }
             continue;
         }
@@ -352,8 +428,10 @@ fn document(snapshot: &Value, strings: &[Value], which: usize, shift: (f32, f32)
         if d.kinds.get(n) == Some(&3.0) || (seen[2] <= 0.0 || seen[3] <= 0.0) && shadows == "none" {
             continue;
         }
+        let turned = own.turn.iter().zip(STRAIGHT).any(|(t, s)| (t - s).abs() > 0.01);
+        let at = if turned { unturned(at, own.turn) } else { at };
         let (all, out) = (top.clip, std::cell::RefCell::new(&mut *out));
-        let within = |clip: Rect, at: Rect, what: What| out.borrow_mut().push(Item { at, clip: cross(outer.clip, clip), fade: own.fade, fixed, sticky: stuck, what });
+        let within = |clip: Rect, at: Rect, what: What| out.borrow_mut().push(Item { at, clip: cross(outer.clip, clip), fade: own.fade, fixed, sticky: stuck, turn: turned.then_some(own.turn), what });
         let put = |at: Rect, what: What| within(all, at, what);
         let round = ["top-left", "top-right", "bottom-right", "bottom-left"].map(|c| {
             let r = look(&format!("border-{c}-radius"));
@@ -365,7 +443,13 @@ fn document(snapshot: &Value, strings: &[Value], which: usize, shift: (f32, f32)
         if let Some(fill) = fill.filter(|_| root) {
             put(all, What::Box { round: [0.0; 4], fill });
         }
-        let fill = fill.filter(|_| !root);
+        // Highlighted words over several lines are as wide as the words on each line.
+        let rows = if look("display") == "inline" { rows_of(&d, n, &lines, &boxes["bounds"]) } else { vec![] };
+        if let (Some(fill), true) = (fill, rows.len() > 1) {
+            let [above, below] = ["top", "bottom"].map(|k| px(look(&format!("padding-{k}"))));
+            rows.iter().for_each(|r| put([r[0], r[1] - above, r[2], r[3] + above + below], What::Box { round: [0.0; 4], fill }));
+        }
+        let fill = fill.filter(|_| !root && rows.len() < 2);
         for one in list(shadows).into_iter().filter(|s| *s != "none" && !s.contains("inset")).rev() {
             let (ink, rest) = one.split_once(')').map_or((None, one), |(c, rest)| (color(&format!("{c})")), rest));
             let v: Vec<f32> = rest.split_whitespace().map(px).collect();
@@ -385,7 +469,7 @@ fn document(snapshot: &Value, strings: &[Value], which: usize, shift: (f32, f32)
         }
         if let Some(u) = link(look("mask-image")) {
             if let Some(color) = fill {
-                put(at, What::Stencil { picture: u.into(), color, fit: fit(look("mask-size"), look("mask-position"), false) });
+                put(at, What::Stencil { picture: u, color, fit: fit(look("mask-size"), look("mask-position"), false) });
             }
             continue;
         }
@@ -395,7 +479,7 @@ fn document(snapshot: &Value, strings: &[Value], which: usize, shift: (f32, f32)
         // The first is on top, so they're drawn from the last.
         for one in list(look("background-image")).into_iter().rev() {
             if let Some(u) = link(one) {
-                put(at, What::Picture { round, picture: u.into(), fit: fit(look("background-size"), look("background-position"), look("background-repeat") == "repeat") });
+                put(at, What::Picture { round, picture: u, fit: fit(look("background-size"), look("background-position"), look("background-repeat") == "repeat") });
             } else if one.starts_with("linear-gradient(") {
                 let to = match fit(look("background-size"), look("background-position"), false) {
                     Fit::Tile { size, place, .. } => Fit::Tile { size: size.map(|s| if s == Length::Auto { Length::Part(1.0) } else { s }), place, repeat: false }.lay(at, (1.0, 1.0)),
@@ -479,6 +563,8 @@ mod tests {
         assert_eq!(color("color(srgb 1 0 0 / 0.5)"), Some(0xff000080));
         assert_eq!((color("rgba(0, 0, 0, 0)"), color("none")), (None, None));
         assert_eq!(list("rgb(1, 2, 3) 0px, url(\"a,b\")"), ["rgb(1, 2, 3) 0px", "url(\"a,b\")"]);
+        assert_eq!(link(r#"url("data:image/svg+xml;utf8,<svg width=\"2\" d=\"m1),2\"/>") no-repeat"#).unwrap(), r#"data:image/svg+xml;utf8,<svg width="2" d="m1),2"/>"#);
+        assert_eq!(list(r#"url("a\"(,b"), none"#), [r#"url("a\"(,b")"#, "none"]);
         assert_eq!(fit("20px", "100% 50%", true), Fit::Tile { size: [Length::Px(20.0), Length::Auto], place: [Length::Part(1.0), Length::Part(0.5)], repeat: true });
         assert_eq!(color("oklch(0.25 0.065 155)"), Some(0x002a13ff));
         assert_eq!(color("oklab(1 0 0 / 0.5)"), Some(0xffffff80));
@@ -486,6 +572,19 @@ mod tests {
         assert_eq!(gradient("linear-gradient(to right, rgb(9, 0, 0) 10%, rgba(0, 0, 0, 0))", at), Some((90.0, vec![(0x090000ff, 0.1), (0x09000000, 1.0)])));
         let (angle, stops) = gradient("linear-gradient(rgb(9, 0, 0) 0px, rgb(9, 0, 0) calc(100% - 50px), rgba(0, 0, 0, 0) 100%)", at).unwrap();
         assert_eq!(pieces(at, angle, &stops), [([0.0, 0.0, 10.0, 50.0], (0x090000ff, 0.0), (0x090000ff, 1.0)), ([0.0, 50.0, 10.0, 50.0], (0x090000ff, 0.0), (0x09000000, 1.0))]);
+    }
+
+    #[test]
+    fn a_turned_box_is_found_inside_the_one_around_it() {
+        let close = |a: Rect, b: Rect| a.iter().zip(b).all(|(a, b)| (a - b).abs() < 0.1);
+        let quarter = turn("matrix(0, 1, -1, 0, 0, 0)", "none").unwrap();
+        assert!(close(unturned([10.0, 10.0, 20.0, 40.0], quarter), [0.0, 20.0, 40.0, 20.0]));
+        let (s, c) = 15f32.to_radians().sin_cos();
+        let slash = turn("", "15deg").unwrap();
+        assert!(close(unturned([0.0, 0.0, c + 11.0 * s, s + 11.0 * c], slash), [(c + 11.0 * s - 1.0) / 2.0, (s + 11.0 * c - 11.0) / 2.0, 1.0, 11.0]));
+        assert!(close(unturned([0.0, 0.0, 14.142, 14.142], turn("", "45deg").unwrap()), [2.07, 2.07, 10.0, 10.0]));
+        assert_eq!(turn("matrix(2, 0, 0, 2, 5, 5)", "none"), Some(STRAIGHT), "only bigger");
+        assert_eq!(turn("none", "none"), None);
     }
 
     #[test]
