@@ -54,9 +54,21 @@ const LISTEN: &str = r#"(() => {
     // A second of sound. The default is a tenth, and past that a busy page drops it.
     const reader = new MediaStreamTrackProcessor({ track: stream.getAudioTracks()[0], maxBufferSize: 100 }).readable.getReader();
     let shape = '';
+    let quiet = 0;
+    const heard = new Float32Array(48000);
     for (;;) {
       const { value: data, done } = await reader.read();
       if (done) return;
+      if (mark) {
+        // Most tabs make no sound, and nothing is sent for those.
+        const part = heard.subarray(0, Math.min(heard.length, data.numberOfFrames));
+        data.copyTo(part, { planeIndex: 0, frameCount: part.length, format: 'f32-planar' });
+        quiet = part.some((v) => v !== 0) ? 0 : quiet + 1;
+        if (quiet > 50) {
+          data.close();
+          continue;
+        }
+      }
       const { sampleRate, numberOfChannels } = data;
       if (shape !== (shape = sampleRate + '/' + numberOfChannels)) {
         encoder.configure({ codec: 'opus', sampleRate, numberOfChannels, bitrate: 256000, opus: { frameDuration: 2500, application: 'lowdelay', complexity: 5 } });

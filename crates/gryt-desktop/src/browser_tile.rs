@@ -20,8 +20,8 @@ pub fn drawn() {
 // Runs once per frame, after the window is drawn.
 pub fn frame(c: &mut Client, cx: &mut Context<Client>) {
     let b = c.shared.lock().expect("ui state").browser.clone();
-    let own = audio(&b);
-    for (id, percent) in voice_view::returning_shares().into_iter().filter(|(id, _)| Some(*id) != own) {
+    let own = sounds(&b);
+    for (id, percent) in voice_view::returning_shares().into_iter().filter(|(id, _)| !own.contains(id)) {
         c.set_share_volume(id, percent);
     }
     if let Some(host) = crate::video_receive::sender_of(&b.host) {
@@ -48,7 +48,12 @@ pub fn minimise(st: &mut Shared) {
 }
 
 fn audio(b: &ChannelBrowser) -> Option<u32> {
-    crate::video_receive::sender_of(&b.host).map(|id| gryt_core::video_wire::share_audio_id(id, crate::shared_browser::sound_of(id)))
+    crate::video_receive::sender_of(&b.host).map(|id| gryt_core::video_wire::share_audio_id(id, TRACK))
+}
+
+fn sounds(b: &ChannelBrowser) -> Vec<u32> {
+    let id = crate::video_receive::sender_of(&b.host);
+    id.map(|id| sb::sounds_of(id).into_iter().map(|t| gryt_core::video_wire::share_audio_id(id, t)).collect()).unwrap_or_default()
 }
 
 // Out of the browser and still in the call.
@@ -89,7 +94,7 @@ fn set_level(c: &mut Client, b: &ChannelBrowser, to: Level) {
 }
 
 fn apply(c: &mut Client, b: &ChannelBrowser) {
-    if let Some(a) = audio(b).filter(|a| voice_view::share_volume(*a) != level().heard()) {
+    for a in sounds(b).into_iter().filter(|a| voice_view::share_volume(*a) != level().heard()) {
         c.set_share_volume(a, level().heard());
     }
 }
