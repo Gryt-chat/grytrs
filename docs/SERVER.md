@@ -110,7 +110,7 @@ Pages can't reach the server itself or its local network.
 
 | Setting | What it does |
 |---|---|
-| `GRYT_BROWSER_SIZE` | Size of the page. `2560x1440` unless set. |
+| `GRYT_BROWSER_SIZE` | Size of the video of the page. `1920x1080` unless set. The page itself is always 1920 wide, in the shape set here. |
 | `GRYT_BROWSER_FPS` | Most frames a second. `120` unless set. |
 | `GRYT_BROWSER_COUNT` | How many browsers can be open at once, 1 to 8. `3` unless set. Each one takes memory of its own, so give the container more of it, and a bigger `shm_size`, if you raise this. |
 | `GRYT_BROWSER_KBPS` | Most bandwidth for the picture, per viewer. `40000` unless set. |

@@ -92,7 +92,6 @@ pub struct Run {
     pub looks: crate::sound::Looks,
     pub recorded: HashSet<String>,
     pub visited: HashSet<String>,
-    pub resize: Box<dyn Fn((u32, u32)) + Send>,
     // For whoever reads the pages: every tab somebody looks at.
     pub films: crate::films::Shared,
     // The tabs whose sound goes out by itself.
@@ -178,18 +177,18 @@ fn alone(seats: &Seats, strangers: &HashMap<u32, Instant>, shown: u32, to: u32, 
     }
 }
 
-// The page's own size when it's zoomed: at 200 % it has half the room.
+// Every page is laid out this wide, for everyone and in any window. The apps only scale it.
+const WIDE: u32 = 1920;
+
+// The page's own size: at 200 % it has half the room. The video of it can be smaller.
 fn through(size: (u32, u32), zoom: u16) -> (u32, u32) {
-    let by = |n: u32| (n * 100 / u32::from(zoom.max(1))).max(1);
-    (by(size.0), by(size.1))
+    let width = (WIDE * 100 / u32::from(zoom.max(1))).max(1);
+    (width, (width * size.1 / size.0.max(1)).max(1))
 }
 
 fn looked_at(session: &str, size: (u32, u32), zoom: u16) -> Value {
-    if zoom == 100 {
-        return on(session, "Emulation.clearDeviceMetricsOverride", json!({}));
-    }
     let (width, height) = through(size, zoom);
-    on(session, "Emulation.setDeviceMetricsOverride", json!({ "width": width, "height": height, "deviceScaleFactor": f64::from(zoom) / 100.0, "mobile": false }))
+    on(session, "Emulation.setDeviceMetricsOverride", json!({ "width": width, "height": height, "deviceScaleFactor": f64::from(size.0) / f64::from(width), "mobile": false }))
 }
 
 pub async fn drive(socket: &str, run: &mut Run) -> Result<(), String> {
@@ -215,7 +214,7 @@ pub async fn drive(socket: &str, run: &mut Run) -> Result<(), String> {
     let settling = run.sound.clone().map(|sound| tokio::spawn(settle(new_tabs, sound, direct.clone())));
     let ask = |v: Value| drop(direct.send(v));
     let blank = "about:blank";
-    let mut size = run.size;
+    let size = run.size;
     // Each tab has a mouse and a keyboard of its own.
     let mut drivers: HashMap<u32, Driver> = HashMap::new();
     let mut seats = Seats::default();
@@ -224,7 +223,6 @@ pub async fn drive(socket: &str, run: &mut Run) -> Result<(), String> {
     // Where a tab goes once its sound is ready.
     let mut going: HashMap<String, String> = HashMap::new();
     let mut strangers: HashMap<u32, Instant> = HashMap::new();
-    let mut fit = crate::fit::Fit::new(run.size);
     let mut tabs = std::mem::take(&mut run.tabs);
     tabs.owner = hub.owner();
     let mut frames: HashMap<String, String> = HashMap::new();
@@ -408,6 +406,7 @@ pub async fn drive(socket: &str, run: &mut Run) -> Result<(), String> {
                                 frames.insert(child.into(), tab);
                             }
                             if page {
+                                ask(looked_at(child, size, 100));
                                 ask(on(child, "Input.setInterceptDrags", json!({ "enabled": true })));
                                 let target = info["targetId"].as_str().unwrap_or_default();
                                 let restoring = !run.first.is_empty();
@@ -581,7 +580,6 @@ pub async fn drive(socket: &str, run: &mut Run) -> Result<(), String> {
                 for e in if run.first.is_empty() { hub.events() } else { vec![] } {
                     let (HostEvent::Move { who, .. } | HostEvent::Act { who, .. } | HostEvent::Left(who)) = e;
                     if let HostEvent::Left(_) = e {
-                        fit.left(who);
                         strangers.remove(&who);
                         for (tab, d) in &mut drivers {
                             let session = tabs.all.iter().find(|t| t.id == *tab).map(|t| t.session.clone());
@@ -625,8 +623,6 @@ pub async fn drive(socket: &str, run: &mut Run) -> Result<(), String> {
                     here.poked.notify_one();
                     asked.append(&mut driver.asked);
                 }
-                let used = drivers.values().filter_map(|d| d.acted).filter(|(_, at)| at.elapsed() < Duration::from_millis(50)).max_by_key(|(_, at)| *at).and_then(|(who, at)| fit.used(who, at));
-                let mut resized = used;
                 for (tab, d) in &mut drivers {
                     let session = tabs.all.iter().find(|t| t.id == *tab).map(|t| t.session.clone());
                     queue.extend(d.abandoned(Instant::now()).into_iter().chain(d.flush()).map(|(m, p)| (session.clone(), m, p)));
@@ -775,7 +771,6 @@ pub async fn drive(socket: &str, run: &mut Run) -> Result<(), String> {
                                 }
                             }
                         }
-                        Action::Window { width, height } => resized = fit.window(who, (width.into(), height.into()), Instant::now()).or(resized),
                         Action::Quality(q) => {
                             crate::control::set_quality(q);
                             run.tell(&tabs, &seats);
@@ -828,18 +823,6 @@ pub async fn drive(socket: &str, run: &mut Run) -> Result<(), String> {
                 if !shutting.is_empty() && (hold.is_none_or(|at| at.elapsed() > ACTED) || tabs.all.iter().any(|t| !t.asleep() && !shutting.contains(&t.target))) {
                     hold = None;
                     queue.extend(shutting.drain(..).map(|t| (None, "Target.closeTarget", json!({ "targetId": t }))));
-                }
-                if let Some(new) = resized {
-                    size = new;
-                    for t in tabs.all.iter().filter(|t| !t.asleep()) {
-                        if let Some(d) = drivers.get_mut(&t.id) {
-                            d.size = through(new, t.zoom);
-                        }
-                        if t.zoom != 100 {
-                            ask(looked_at(&t.session, new, t.zoom));
-                        }
-                    }
-                    (run.resize)(new);
                 }
                 let blobs: Vec<_> = drivers.iter_mut().flat_map(|(tab, d)| d.blobs.drain(..).map(|(who, what, bytes)| (*tab, who, what, bytes)).collect::<Vec<_>>()).collect();
                 for (tab, who, what, bytes) in blobs {
@@ -925,3 +908,15 @@ pub async fn drive(socket: &str, run: &mut Run) -> Result<(), String> {
     Err(ended.into())
 }
 
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_page_is_as_wide_whatever_the_size_of_its_video() {
+        assert_eq!([(1920, 1080), (1280, 720), (2560, 1440)].map(|s| through(s, 100)), [(1920, 1080); 3]);
+        assert_eq!((through((1280, 720), 200), through((1920, 1200), 100)), ((960, 540), (1920, 1200)));
+        let small = looked_at("s", (1280, 720), 100);
+        assert!(small["params"]["width"] == 1920 && (small["params"]["deviceScaleFactor"].as_f64().unwrap() - 0.6667).abs() < 0.001);
+    }
+}

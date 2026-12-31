@@ -94,8 +94,6 @@ pub enum Action {
     // Reopening brings back the tab that was closed last, whichever one it was asked on.
     Tab { id: u32, ask: TabAsk },
     ClearData,
-    // How big the page's picture is on this person's screen.
-    Window { width: u16, height: u16 },
     Quality(Quality),
     // Where on the page this person has scrolled to, in its own pixels.
     Place { x: u32, y: u32 },
@@ -171,7 +169,6 @@ impl Action {
             Action::MuteTab { id, on } => [&[21], &id.to_be_bytes()[..], &[u8::from(*on)]].concat(),
             Action::Tab { id, ask } => [&[22], &id.to_be_bytes()[..], &[*ask as u8]].concat(),
             Action::ClearData => vec![16],
-            Action::Window { width, height } => [&[17], &width.to_be_bytes()[..], &height.to_be_bytes()].concat(),
             Action::Quality(q) => vec![18, *q as u8],
             Action::Look(id) => [&[24], &id.to_be_bytes()[..]].concat(),
             Action::Wish(w) => [&[25], &serde_json::to_vec(w).unwrap_or_default()[..]].concat(),
@@ -208,7 +205,6 @@ impl Action {
             [21, a, b, c, d, on] => Action::MuteTab { id: u32::from_be_bytes([a, b, c, d]), on: on != 0 },
             [22, a, b, c, d, ask] => Action::Tab { id: u32::from_be_bytes([a, b, c, d]), ask: *TabAsk::ALL.get(ask as usize)? },
             [16] => Action::ClearData,
-            [17, a, b, c, d] => Action::Window { width: u16::from_be_bytes([a, b]), height: u16::from_be_bytes([c, d]) },
             [18, q] => Action::Quality(Quality::from_byte(q)?),
             [24, a, b, c, d] => Action::Look(u32::from_be_bytes([a, b, c, d])),
             [25, ref wish @ ..] => Action::Wish(serde_json::from_slice(wish).ok()?),
@@ -440,7 +436,7 @@ impl Turn {
                 had
             }
             Action::Goto(_) | Action::Open(_) | Action::Back | Action::Forward | Action::Reload | Action::Copy { .. } | Action::NewTab | Action::CloseTab(_) | Action::ShowTab(_) | Action::MoveTab { .. } | Action::MuteTab { .. } | Action::Tab { .. } | Action::ClearData => !typing_by_other,
-            Action::Part { .. } | Action::Window { .. } | Action::Quality(_) | Action::Place { .. } | Action::Look(_) | Action::Wish(_) => true,
+            Action::Part { .. } | Action::Quality(_) | Action::Place { .. } | Action::Look(_) | Action::Wish(_) => true,
             Action::Choose { .. } => false,
         }
     }
