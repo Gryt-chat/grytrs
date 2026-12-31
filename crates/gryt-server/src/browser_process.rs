@@ -14,7 +14,7 @@ use crate::Config;
 const KEY: &str = "key";
 const STOPS_WITHIN: Duration = Duration::from_secs(12);
 const SLOWEST: Duration = Duration::from_secs(60);
-const KEPT_ENV: &[&str] = &["PATH", "LANG", "LC_ALL", "TZ", "TMPDIR", "LD_LIBRARY_PATH", "LIBVA_DRIVER_NAME", "LIBVA_DRIVERS_PATH", "FONTCONFIG_FILE", "GRYT_BROWSER_LOG"];
+const KEPT_ENV: &[&str] = &["PATH", "LANG", "LC_ALL", "TZ", "TMPDIR", "LD_LIBRARY_PATH", "LIBVA_DRIVER_NAME", "LIBVA_DRIVERS_PATH", "FONTCONFIG_FILE", "GRYT_BROWSER_LOG", "GRYT_BROWSER_CONSOLE"];
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Settings {

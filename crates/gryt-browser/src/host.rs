@@ -229,7 +229,8 @@ fn open_browser(s: &Setup, room: &HostRoom, hub: Arc<Hub>, out: UnboundedSender<
         .spawn(move || tokio::runtime::Builder::new_current_thread().enable_all().build().expect("runtime").block_on(source.run()))
         .map_err(|e| e.to_string())?;
     let written = std::fs::read_to_string(profile.join(crate::groups::FILE)).ok();
-    let mut run = Run { tabs: Default::default(), written, book, hub, out, first, front, saved: String::new(), size, inbox: profile.join(INBOX), profile, sound, looks, recorded: HashSet::new(), visited, resize, films, reading, voiced: Default::default() };
+    let console = crate::console::Console::new(room.profile.is_some(), std::env::var("GRYT_BROWSER_CONSOLE").ok().as_deref());
+    let mut run = Run { tabs: Default::default(), written, book, console, hub, out, first, front, saved: String::new(), size, inbox: profile.join(INBOX), profile, sound, looks, recorded: HashSet::new(), visited, resize, films, reading, voiced: Default::default() };
     std::thread::Builder::new()
         .name("browser-drive".into())
         .spawn(move || {

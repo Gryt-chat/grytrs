@@ -101,6 +101,7 @@ pub struct Run {
     pub tabs: Tabs,
     pub written: Option<String>,
     pub book: tokio::sync::watch::Sender<Book>,
+    pub console: Option<crate::console::Console>,
     pub reading: tokio::sync::watch::Sender<BTreeMap<u32, (String, crate::hover::Sitting)>>,
 }
 
@@ -375,6 +376,9 @@ pub async fn drive(socket: &str, run: &mut Run) -> Result<(), String> {
                         eprintln!("browser  {}", v["error"]);
                     }
                     let session = v["sessionId"].as_str().unwrap_or_default().to_string();
+                    if let Some(line) = run.console.as_mut().zip(v["method"].as_str()).and_then(|(c, m)| c.line(m, &v["params"], Instant::now())) {
+                        println!("browser  {line}");
+                    }
                     let p = &v["params"];
                     match (v["method"].as_str(), actor) {
                         (Some("Target.attachedToTarget"), _) => {
