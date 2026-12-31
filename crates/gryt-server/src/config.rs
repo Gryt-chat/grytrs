@@ -125,7 +125,7 @@ impl Config {
             sockets_per_ip: get("GRYT_SOCKETS_PER_IP").and_then(|v| v.parse().ok()).filter(|n| *n > 0).unwrap_or(64),
             cors_origins,
             identity_tiers: identity_tiers(get("GRYT_IDENTITY_TIERS").unwrap_or("")),
-            require_server_key: get("GRYT_REQUIRE_SERVER_KEY") == Some("true"),
+            require_server_key: get("GRYT_REQUIRE_SERVER_KEY") != Some("false"),
             theme_art: !env.get("DISABLE_THEME_ART").is_some_and(|v| v.trim().eq_ignore_ascii_case("true")),
             uploads_disabled: ["DISABLE_UPLOADS", "DISABLE_S3"]
                 .iter()
