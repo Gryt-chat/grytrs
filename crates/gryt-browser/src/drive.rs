@@ -91,6 +91,7 @@ pub struct Run {
     pub visited: HashSet<String>,
     pub resize: Box<dyn Fn((u32, u32)) + Send>,
     // For whoever reads the pages: every tab somebody looks at.
+    pub films: crate::films::Shared,
     pub reading: tokio::sync::watch::Sender<BTreeMap<u32, (String, crate::hover::Sitting)>>,
 }
 
@@ -316,6 +317,8 @@ pub async fn drive(socket: &str, run: &mut Run) -> Result<(), String> {
                                     ("Runtime.enable", json!({})),
                                     ("Runtime.addBinding", json!({ "name": "grytCopy" })),
                                     ("Runtime.addBinding", json!({ "name": "grytPage" })),
+                                    ("Runtime.addBinding", json!({ "name": "grytFilm" })),
+                                    ("Page.addScriptToEvaluateOnNewDocument", json!({ "source": crate::films::SCRIPT, "runImmediately": true })),
                                     ("Page.setInterceptFileChooserDialog", json!({ "enabled": true })),
                                     ("Page.addScriptToEvaluateOnNewDocument", json!({ "source": PAGE_SCRIPT, "runImmediately": true })),
                                     ("Target.setAutoAttach", auto_attach()),
@@ -371,6 +374,7 @@ pub async fn drive(socket: &str, run: &mut Run) -> Result<(), String> {
                             if let Some(id) = tabs.all.iter().find(|t| t.session == gone).map(|t| t.id) {
                                 seats.closed(id, tabs.next_to(id));
                                 drivers.remove(&id);
+                                run.films.lock().unwrap().forget(id);
                             }
                             show = tabs.close(gone).or(show);
                             run.read(&tabs, &seats);
@@ -393,6 +397,14 @@ pub async fn drive(socket: &str, run: &mut Run) -> Result<(), String> {
                             if let Some(tab) = tabs.all.iter_mut().find(|t| t.session == session && p["frameId"] == t.target.as_str()) {
                                 tab.url = p["url"].as_str().unwrap_or_default().into();
                                 run.tell(&tabs, &seats);
+                            }
+                        }
+                        (Some("Runtime.bindingCalled"), _) if p["name"] == "grytFilm" => {
+                            if let Some(tab) = from {
+                                run.films.lock().unwrap().hear(tab, p["payload"].as_str().unwrap_or_default());
+                                if let Some(t) = seats.tabs.get(&tab) {
+                                    t.poked.notify_one();
+                                }
                             }
                         }
                         (Some("Runtime.bindingCalled"), Some(who)) if p["name"] == "grytCopy" => copied(&hub, who, p["payload"].as_str().unwrap_or_default()),

@@ -430,27 +430,32 @@ fn on_device(mft: &IMFTransform, device: &ID3D11Device) -> Result<(ID3D11Device,
 
 impl Decoder {
     pub fn for_codec(codec: u8) -> Result<Decoder> {
-        Self::made(codec, None)
+        Self::made(codec, None, true)
+    }
+
+    // Films have pictures that need a later one, so they come out in the order they're shown.
+    pub fn film(codec: u8) -> Result<Decoder> {
+        Self::made(codec, None, false)
     }
 
     // Decodes into textures on device, which must be multithread protected; pictures() hands them out without a copy.
     pub fn on_gpu(codec: u8, device: &ID3D11Device) -> Result<Decoder> {
-        let mut d = Self::made(codec, Some(device))?;
+        let mut d = Self::made(codec, Some(device), true)?;
         d.zero_copy = true;
         Ok(d)
     }
 
-    fn made(codec: u8, device: Option<&ID3D11Device>) -> Result<Decoder> {
+    fn made(codec: u8, device: Option<&ID3D11Device>, at_once: bool) -> Result<Decoder> {
         start()?;
         if codec != gryt_core::video_wire::Codec::Hevc as u8 {
             let mft: IMFTransform = unsafe { CoCreateInstance(&CLSID_MSH264DecoderMFT, None, CLSCTX_INPROC_SERVER)? };
             let gpu = device.map(|d| on_device(&mft, d)).transpose()?;
-            return Self::set_up(mft, gpu, &MFVideoFormat_H264);
+            return Self::set_up(mft, gpu, &MFVideoFormat_H264, at_once);
         }
         let activate = hevc_decoder()?;
         let made = unsafe { activate.ActivateObject::<IMFTransform>() }.and_then(|mft| {
             let gpu = device.map(|d| on_device(&mft, d)).transpose()?;
-            Self::set_up(mft, gpu, &MFVideoFormat_HEVC)
+            Self::set_up(mft, gpu, &MFVideoFormat_HEVC, at_once)
         });
         match made {
             Ok(mut d) => {
@@ -471,18 +476,18 @@ impl Decoder {
 
     #[cfg_attr(not(test), allow(dead_code))]
     pub fn software() -> Result<Decoder> {
-        Self::made(gryt_core::video_wire::Codec::H264 as u8, None)
+        Self::made(gryt_core::video_wire::Codec::H264 as u8, None, true)
     }
 
     #[cfg_attr(not(test), allow(dead_code))]
     pub fn hardware() -> Result<Decoder> {
         start()?;
-        Self::made(gryt_core::video_wire::Codec::H264 as u8, Some(&own_device()?))
+        Self::made(gryt_core::video_wire::Codec::H264 as u8, Some(&own_device()?), true)
     }
 
-    fn set_up(mft: IMFTransform, gpu: Option<(ID3D11Device, IMFDXGIDeviceManager)>, subtype: &GUID) -> Result<Decoder> {
+    fn set_up(mft: IMFTransform, gpu: Option<(ID3D11Device, IMFDXGIDeviceManager)>, subtype: &GUID, at_once: bool) -> Result<Decoder> {
         unsafe {
-            mft.GetAttributes()?.SetUINT32(&MF_LOW_LATENCY, 1)?;
+            mft.GetAttributes()?.SetUINT32(&MF_LOW_LATENCY, u32::from(at_once))?;
             let vt = video_type(subtype)?;
             // The Store HEVC decoder offers no output type until the input has a size; a stream change corrects it.
             if *subtype == MFVideoFormat_HEVC {

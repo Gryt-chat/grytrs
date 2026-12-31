@@ -182,7 +182,14 @@ impl Decoder {
     pub fn for_codec(codec: u8) -> Result<Decoder> {
         let lib = lib().ok_or("no FFmpeg")?;
         let found = codec_of(lib, codec).ok_or_else(|| format!("FFmpeg has no decoder for codec {codec}"))?;
-        Decoder::open(lib, found, true, codec)
+        Decoder::open(lib, found, true, codec, true)
+    }
+
+    // Films have pictures that need a later one, so they come out in the order they're shown.
+    pub fn film(codec: u8) -> Result<Decoder> {
+        let lib = lib().ok_or("no FFmpeg")?;
+        let found = codec_of(lib, codec).ok_or_else(|| format!("FFmpeg has no decoder for codec {codec}"))?;
+        Decoder::open(lib, found, true, codec, false)
     }
 
     pub fn mjpeg() -> Result<Decoder> {
@@ -192,10 +199,10 @@ impl Decoder {
         if found.is_null() {
             return Err("FFmpeg has no MJPEG decoder".into());
         }
-        Decoder::open(lib, found, false, 0)
+        Decoder::open(lib, found, false, 0, true)
     }
 
-    fn open(lib: &'static Lib, found: Ptr, hardware: bool, codec: u8) -> Result<Decoder> {
+    fn open(lib: &'static Lib, found: Ptr, hardware: bool, codec: u8, at_once: bool) -> Result<Decoder> {
         let a = &lib.api;
         // SAFETY: each pointer is checked before use and Drop frees whatever was made.
         unsafe {
@@ -203,7 +210,7 @@ impl Decoder {
             if d.ctx.is_null() || d.packet.is_null() || d.frame.is_null() || d.soft.is_null() {
                 return Err("FFmpeg ran out of memory".into());
             }
-            for (k, v) in [("flags", "+low_delay"), ("threads", "auto"), ("thread_type", "slice")] {
+            for (k, v) in [("flags", if at_once { "+low_delay" } else { "-low_delay" }), ("threads", "auto"), ("thread_type", "slice")] {
                 (a.av_opt_set)(d.ctx, CString::new(k).unwrap().as_ptr(), CString::new(v).unwrap().as_ptr(), 0);
             }
             let hardware = hardware && d.attach_vaapi();

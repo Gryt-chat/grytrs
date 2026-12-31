@@ -4,6 +4,7 @@ pub mod control;
 pub mod devtools;
 pub mod fit;
 pub mod drive;
+pub mod films;
 pub mod gate;
 #[cfg(target_os = "linux")]
 pub mod host;
