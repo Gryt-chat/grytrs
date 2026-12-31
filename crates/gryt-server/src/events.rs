@@ -208,6 +208,10 @@ impl Handler for State {
         }
     }
 
+    fn identified(&self, conn: &Conn) -> bool {
+        self.clients.lock().unwrap().get(&conn.id).is_some_and(|c| c.server_user_id.is_some())
+    }
+
     fn disconnected(&self, conn: &Conn) {
         crate::metrics::socket_closed();
         self.sockets.lock().unwrap().remove(&conn.id);
