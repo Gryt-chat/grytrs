@@ -35,7 +35,8 @@ pub struct Block {
     pub after_blank: bool,
 }
 
-pub fn gaps(blocks: &[Block]) -> Vec<f32> {
+// The space above a block in ems, so the composer can lay its lines out the way a sent message reads.
+pub fn gap(prev: Kind, next: Kind, after_blank: bool) -> f32 {
     let margins = |k: Kind| match k {
         Kind::Heading(1) => (1.25, 0.25),
         Kind::Heading(2) => (1.0, 0.25),
@@ -43,19 +44,18 @@ pub fn gaps(blocks: &[Block]) -> Vec<f32> {
         Kind::Rule => (1.0, 1.0),
         _ => (0.5, 0.5),
     };
+    match (prev, next) {
+        (Kind::Body, Kind::Body) if after_blank => 1.5,
+        (Kind::Body, Kind::Body) | (Kind::Quote, Kind::Quote) if !after_blank => 0.0,
+        (Kind::Bullet, Kind::Bullet) => 0.25,
+        (p, n) => f32::max(margins(p).1, margins(n).0),
+    }
+}
+
+pub fn gaps(blocks: &[Block]) -> Vec<f32> {
     let mut out = Vec::with_capacity(blocks.len());
     for (i, b) in blocks.iter().enumerate() {
-        let Some(prev) = i.checked_sub(1).map(|p| &blocks[p]) else {
-            out.push(0.0);
-            continue;
-        };
-        let gap = match (prev.kind, b.kind) {
-            (Kind::Body, Kind::Body) if b.after_blank => 1.5,
-            (Kind::Body, Kind::Body) | (Kind::Quote, Kind::Quote) if !b.after_blank => 0.0,
-            (Kind::Bullet, Kind::Bullet) => 0.25,
-            (p, n) => f32::max(margins(p).1, margins(n).0),
-        };
-        out.push(gap);
+        out.push(i.checked_sub(1).map_or(0.0, |p| gap(blocks[p].kind, b.kind, b.after_blank)));
     }
     out
 }
