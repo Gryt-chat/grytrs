@@ -301,7 +301,6 @@ fn custom(this: &mut Client, key: &'static str, hex: String, cx: &mut Context<Cl
     match key {
         "look-c1" => change(this, |p, _| *p = Some(cp::patched(p.as_ref(), json!({ "c1": hex })))),
         "look-c2" => change(this, |p, _| *p = Some(cp::patched(p.as_ref(), json!({ "c2": hex })))),
-        crate::shared_browser::COLOR_KEY => crate::shared_browser::set_color(Some(hex)),
         _ => change(this, |_, colour| *colour = Some(hex)),
     }
     cx.notify();
