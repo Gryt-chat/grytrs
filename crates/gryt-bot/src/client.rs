@@ -713,7 +713,7 @@ impl GrytBot {
                 _ = sleep_until(heard + silence) => return (connected, "ping timeout"),
                 _ = sleep_until(refresh_at.unwrap_or(far)), if refresh_at.is_some() => {
                     let token = { let mut s = self.state(); s.refresh_at = None; s.refresh_token.clone() };
-                    self.emit_raw("token:refresh", json!({ "refreshToken": token }));
+                    self.emit_raw("token:refresh", json!({ "refreshToken": token, "rotate": true }));
                 }
                 _ = sleep_until(rejoin_at.unwrap_or(far)), if rejoin_at.is_some() => {
                     self.state().rejoin_at = None;
@@ -749,6 +749,9 @@ impl GrytBot {
             "token:refreshed" => {
                 let mut s = self.state();
                 s.access_token = str_of(&payload["accessToken"]);
+                if let Some(t) = str_of(&payload["refreshToken"]) {
+                    s.refresh_token = Some(t);
+                }
                 s.refresh_at = (!s.stopped && s.refresh_token.is_some()).then(|| Instant::now() + TOKEN_REFRESH);
             }
             "server:details" => self.absorb_details(&payload),
