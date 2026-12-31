@@ -35,6 +35,12 @@ pub struct Film {
     pub id: String,
     pub clock: Clock,
     pub parts: Vec<Part>,
+    // The site's own sound, in parts of its own. Empty when it can't be passed on, and then it comes with the tab's.
+    #[serde(default)]
+    pub sound: Vec<Part>,
+    // How loud the page has it, from nothing to 1.
+    #[serde(default)]
+    pub loud: f32,
 }
 
 // From and to are seconds in the film. Shift is added to the times inside the part.

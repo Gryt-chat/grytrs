@@ -1,6 +1,8 @@
 // Films as web players get them: a head that says what's inside, then parts of a few seconds each.
 use std::ops::Range;
 
+use crate::video_wire::Codec;
+
 const MAX_WAITING: usize = 64 << 20;
 
 fn number(b: &[u8], at: usize, long: usize) -> Option<u64> {
@@ -71,12 +73,13 @@ impl Cutter {
     }
 }
 
-// What the head says about the picture. None for sound, for protected films, and for what isn't H.264.
+// What the head says about the picture. None for sound, for protected films, and for what isn't H.264 or AV1.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Head {
     pub track: u32,
     pub scale: u32,
     pub size: (u32, u32),
+    pub codec: Codec,
     // What a decoder needs before anything else, as it takes it.
     pub sets: Vec<u8>,
     length: usize,
@@ -95,12 +98,15 @@ pub fn head(b: &[u8]) -> Option<Head> {
     let mdhd = find(b, trak.clone(), &[b"mdia", b"mdhd"])?;
     let scale = number(b, mdhd.start + if b[mdhd.start] == 1 { 20 } else { 12 }, 4)? as u32;
     let stsd = find(b, trak, &[b"mdia", b"minf", b"stbl", b"stsd"])?;
-    let avc1 = boxes(b, stsd.start + 8..stsd.end).into_iter().find(|(n, _)| n == b"avc1" || n == b"avc3")?.1;
-    let size = (number(b, avc1.start + 24, 2)? as u32, number(b, avc1.start + 26, 2)? as u32);
-    let set = find(b, avc1.start + 78..avc1.end, &[b"avcC"])?;
-    let set = b.get(set)?;
+    let (kind, entry) = boxes(b, stsd.start + 8..stsd.end).into_iter().find(|(n, _)| [b"avc1", b"avc3", b"av01"].contains(&n))?;
+    let codec = if &kind == b"av01" { Codec::Av1 } else { Codec::H264 };
+    let size = (number(b, entry.start + 24, 2)? as u32, number(b, entry.start + 26, 2)? as u32);
+    let set = b.get(find(b, entry.start + 78..entry.end, &[if codec == Codec::Av1 { b"av1C" } else { b"avcC" }])?)?;
     let (mut sets, mut at) = (vec![], 5);
-    for mask in [0x1f, 0xff] {
+    if codec == Codec::Av1 {
+        sets = set.get(4..)?.to_vec();
+    }
+    for mask in if codec == Codec::Av1 { &[][..] } else { &[0x1f, 0xff] } {
         let many = set.get(at)? & mask;
         at += 1;
         for _ in 0..many {
@@ -112,7 +118,7 @@ pub fn head(b: &[u8]) -> Option<Head> {
     }
     let trex = find(b, moov, &[b"mvex"]).and_then(|m| boxes(b, m).into_iter().find(|(n, r)| n == b"trex" && number(b, r.start + 4, 4) == Some(u64::from(track))).map(|(_, r)| r));
     let or = |at: usize| trex.as_ref().and_then(|t| number(b, t.start + at, 4)).unwrap_or(0) as u32;
-    (scale > 0).then_some(Head { track, scale, size, sets, length: usize::from(set.get(4)? & 3) + 1, long: or(12), big: or(16), flags: or(20) })
+    (scale > 0).then_some(Head { track, scale, size, codec, sets, length: usize::from(set.get(4)? & 3) + 1, long: or(12), big: or(16), flags: or(20) })
 }
 
 // One picture: when it's shown, where its bytes are, and whether it needs none before it.
@@ -195,6 +201,10 @@ pub fn span(s: &[Sample]) -> Option<(f64, f64)> {
 pub fn picture(h: &Head, part: &[u8], s: &Sample) -> Option<Vec<u8>> {
     let mut rest = part.get(s.bytes.clone())?;
     let mut out = if s.whole { h.sets.clone() } else { vec![] };
+    if h.codec == Codec::Av1 {
+        out.extend_from_slice(rest);
+        return Some(out);
+    }
     while rest.len() > h.length {
         let long = number(rest, 0, h.length)? as usize;
         out.extend_from_slice(&START);
@@ -240,6 +250,16 @@ mod tests {
             all.push(span(&s).unwrap());
         }
         assert!((all[0].1 - all[1].0).abs() < 0.01 && (all[1].1 - all[0].0 - 2.0).abs() < 0.01, "{all:?}");
+    }
+
+    #[test]
+    fn av1_is_read_too() {
+        let pieces = Cutter::default().push(include_bytes!("../tests/av1.mp4"));
+        let (Piece::Head(h), Piece::Part(p)) = (&pieces[0], &pieces[1]) else { panic!() };
+        let h = head(h).unwrap();
+        let s = samples(&h, p).unwrap();
+        assert!(h.codec == Codec::Av1 && h.size == (64, 64) && !h.sets.is_empty() && s[0].whole);
+        assert_eq!(picture(&h, p, &s[1]).unwrap(), p[s[1].bytes.clone()]);
     }
 
     #[test]

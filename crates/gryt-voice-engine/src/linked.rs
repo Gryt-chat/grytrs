@@ -42,6 +42,7 @@ unsafe extern "C" {
     fn gv_voice_route(v: *const Voice) -> c_int;
     fn gv_voice_speaking(v: *mut Voice, ids: *mut u32, max: c_int) -> c_int;
     fn gv_voice_set_gains(v: *mut Voice, ids: *const u32, gains: *const f32, n: c_int);
+    fn gv_voice_film(v: *mut Voice, id: u32, opus: *const u8, len: usize) -> c_int;
     fn gv_voice_queue(v: *mut Voice, bytes: *const u8, len: usize) -> c_int;
     fn gv_voice_levels(v: *mut Voice, ids: *mut u32, db: *mut f32, max: c_int, mic_db: *mut f32, mic_speaking: *mut c_int) -> c_int;
     fn gv_voice_buffered(v: *mut Voice, ids: *mut u32, ms: *mut f32, max: c_int) -> c_int;
@@ -250,6 +251,11 @@ impl State {
             "mic" => self.choose(false, rest),
             "speaker" => self.choose(true, rest),
             "share" => out.push("share 0".into()),
+            "film" if !active.is_null() => {
+                let (id, packet) = rest.split_once(' ').unwrap_or((rest, ""));
+                let packet = unbase64(packet).unwrap_or_default();
+                unsafe { gv_voice_film(active, int(id), packet.as_ptr(), packet.len()) };
+            }
             "play" => {
                 if let Some(packet) = unbase64(rest).filter(|p| p.len() > SENDER_AND_HEADER_BYTES && p.len() <= QUEUE_BYTES)
                     && !active.is_null()

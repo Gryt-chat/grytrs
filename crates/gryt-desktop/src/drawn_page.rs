@@ -165,6 +165,11 @@ pub fn live(host: u32, tab: u32, site: &Site) -> Option<Arc<Page>> {
     page
 }
 
+// The tab that is drawn, 0 for none.
+pub fn tab() -> u32 {
+    if LIVE.lock().unwrap().is_some() { TAB.load(Ordering::Relaxed) } else { 0 }
+}
+
 fn seen(host: u32, tab: u32) -> Option<Arc<Page>> {
     SEEN.lock().unwrap().as_ref()?.get(&(host, tab)).cloned()
 }

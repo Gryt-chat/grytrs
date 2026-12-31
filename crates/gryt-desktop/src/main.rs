@@ -26,6 +26,7 @@ mod addons;
 mod guest_claim;
 mod mls_desktop;
 mod sealed_files;
+mod av1;
 mod drawn_page;
 mod tab_book;
 mod film;
