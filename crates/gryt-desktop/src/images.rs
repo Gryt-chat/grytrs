@@ -343,7 +343,7 @@ impl Images {
         let rx = Arc::new(Mutex::new(rx));
         let trouble: Arc<Mutex<HashMap<String, Trouble>>> = Default::default();
         // Several fetchers, so one slow URL can't hold up every avatar and emoji behind it.
-        for _ in 0..4 {
+        for _ in 0..8 {
             let (rx, into, count, used, again, trouble) = (rx.clone(), held.clone(), unreadable.clone(), used.clone(), tx.clone(), trouble.clone());
             std::thread::spawn(move || {
                 let rt = tokio::runtime::Builder::new_current_thread()
