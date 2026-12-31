@@ -572,7 +572,7 @@ fn small_of(src: &str) -> Option<String> {
 }
 
 pub fn gif_coming(n: usize) -> AnyElement {
-    div().id(("embed-gif-coming", n as u64)).w(px(240.0)).h(px(180.0)).rounded(px(t::radius_md())).bg(rgb(t::NEUTRAL_4)).into_any_element()
+    div().id(("embed-gif-coming", n as u64)).w(px(240.0)).h(px(180.0)).rounded(px(t::radius_md())).bg(rgb(t::NEUTRAL_5)).opacity(crate::skeletons::pulse(crate::now_ms())).into_any_element()
 }
 
 pub fn consent(n: usize, url: &str, provider: &Provider, large: bool, cx: &mut Context<Client>) -> AnyElement {
