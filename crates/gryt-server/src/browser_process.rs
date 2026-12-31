@@ -25,6 +25,8 @@ pub struct Settings {
     pub kbps: u32,
     pub gpu: String,
     pub allow: Vec<String>,
+    // How many can be open at the same time.
+    pub count: u32,
 }
 
 impl Settings {
@@ -41,13 +43,14 @@ impl Settings {
             fps: number("GRYT_BROWSER_FPS", 120, 240),
             kbps: number("GRYT_BROWSER_KBPS", 40_000, 200_000),
             gpu: get("GRYT_BROWSER_GPU").unwrap_or("auto").into(),
+            count: number("GRYT_BROWSER_COUNT", 3, 8),
             allow: get("GRYT_BROWSER_ALLOW").unwrap_or("").split(',').map(str::trim).filter(|a| !a.is_empty()).map(String::from).collect(),
         })
     }
 }
 
-fn identity(dir: &Path) -> Result<Identity, String> {
-    let path = dir.join(KEY);
+fn identity(dir: &Path, n: u32) -> Result<Identity, String> {
+    let path = dir.join(if n == 1 { KEY.into() } else { format!("{KEY}-{n}") });
     let made = match std::fs::read_to_string(&path) {
         Ok(s) => {
             let bytes = URL_SAFE_NO_PAD.decode(s.trim()).map_err(|_| format!("{} is damaged", path.display()))?;
@@ -80,26 +83,30 @@ pub struct Browser {
 }
 
 impl Browser {
-    // Fills in cfg.browser_id, so the server knows its own browser when it signs in.
-    pub fn prepare(cfg: &mut Config, port: u16) -> Result<Option<Browser>, String> {
-        let Some(s) = &cfg.browser else { return Ok(None) };
+    // Fills in cfg.browser_ids, so the server knows its own browsers when they sign in.
+    pub fn prepare(cfg: &mut Config, port: u16) -> Result<Vec<Browser>, String> {
+        let Some(s) = &cfg.browser else { return Ok(vec![]) };
         if !installed(&s.program) {
             return Err("there's no browser in this image. Use ghcr.io/gryt-chat/server-browser-rs instead of server-rs, or turn GRYT_BROWSER off.".into());
         }
         let data = std::path::absolute(cfg.data_dir.join("browser")).map_err(|e| e.to_string())?;
-        let who = identity(&data)?;
         let host = match cfg.host.as_str() {
             "" | "0.0.0.0" | "::" | "[::]" => "127.0.0.1",
             h => h,
         };
         let host = if host.contains(':') && !host.starts_with('[') { format!("[{host}]") } else { host.into() };
-        let line = json!({
-            "server": format!("{host}:{port}"), "secret": URL_SAFE_NO_PAD.encode(who.secret_bytes()), "exe": s.exe, "data": data,
-            "width": s.size.0, "height": s.size.1, "fps": s.fps, "kbps": s.kbps, "gpu": s.gpu, "allow": s.allow,
-        });
-        let program = s.program.clone();
-        cfg.browser_id = Some(who.subject().to_string());
-        Ok(Some(Browser { line: line.to_string(), program, life: Arc::default(), thread: None }))
+        let (mut all, mut ids) = (vec![], vec![]);
+        for n in 1..=s.count {
+            let who = identity(&data, n)?;
+            let line = json!({
+                "server": format!("{host}:{port}"), "secret": URL_SAFE_NO_PAD.encode(who.secret_bytes()), "exe": s.exe, "data": data,
+                "width": s.size.0, "height": s.size.1, "fps": s.fps, "kbps": s.kbps, "gpu": s.gpu, "allow": s.allow, "number": n,
+            });
+            ids.push(who.subject().to_string());
+            all.push(Browser { line: line.to_string(), program: s.program.clone(), life: Arc::default(), thread: None });
+        }
+        cfg.browser_ids = ids;
+        Ok(all)
     }
 
     pub fn start(&mut self) {
@@ -219,17 +226,18 @@ mod tests {
         let here = std::env::current_exe().unwrap();
         let mut a = cfg(&[("GRYT_BROWSER", "on"), ("GRYT_BROWSER_PROGRAM", here.to_str().unwrap()), ("DATA_DIR", dir.to_str().unwrap())]);
         let mut b = a.clone();
-        let first = Browser::prepare(&mut a, 1).unwrap().unwrap();
-        assert!(Browser::prepare(&mut b, 1).unwrap().unwrap().line == first.line);
-        assert!(a.browser_id.is_some() && a.browser_id == b.browser_id && a.is_browser(a.browser_id.as_deref().unwrap()));
-        assert!(serde_json::from_str::<Value>(&first.line).unwrap()["server"] == "127.0.0.1:1", "{}", a.host);
+        let first = Browser::prepare(&mut a, 1).unwrap();
+        assert!(Browser::prepare(&mut b, 1).unwrap().iter().zip(&first).all(|(b, a)| a.line == b.line));
+        assert!(first.len() == 3 && a.browser_ids == b.browser_ids && a.browser_ids.iter().all(|i| a.is_browser(i)));
+        assert!(a.browser_ids[0] != a.browser_ids[1] && first[0].line != first[1].line);
+        assert!(serde_json::from_str::<Value>(&first[0].line).unwrap()["server"] == "127.0.0.1:1", "{}", a.host);
         let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
     fn an_image_without_it_says_which_one_has_it() {
         let mut c = cfg(&[("GRYT_BROWSER", "on"), ("GRYT_BROWSER_PROGRAM", "no-such-gryt-browser")]);
-        assert!(Browser::prepare(&mut c, 1).err().unwrap().contains("server-browser-rs") && c.browser_id.is_none());
+        assert!(Browser::prepare(&mut c, 1).err().unwrap().contains("server-browser-rs") && c.browser_ids.is_empty());
         assert!(!installed("no/such/gryt-browser") && installed(if cfg!(windows) { "cmd" } else { "sh" }));
     }
 
