@@ -20,6 +20,8 @@ const MAX_PASTED_FILES: usize = 25 * 1024 * 1024;
 const MAX_CHOSEN_FILE: usize = 100 * 1024 * 1024;
 const MAX_REPLY: usize = 256 * 1024 * 1024;
 const MAX_COPY: usize = 100 * 1024;
+const PATIENCE: Duration = Duration::from_millis(300);
+const FIRST: &str = "first";
 
 // Where files wait for the browser, and what it shows to fetch them.
 pub static SITE: std::sync::Mutex<Option<(String, String)>> = std::sync::Mutex::new(None);
@@ -88,6 +90,7 @@ pub struct Run {
     // For whoever reads the page: which one is shown, and that somebody did something in it.
     pub shown: tokio::sync::watch::Sender<Option<String>>,
     pub poked: Arc<tokio::sync::Notify>,
+    pub people: crate::hover::Shared,
 }
 
 impl Run {
@@ -158,6 +161,8 @@ pub async fn drive(socket: &str, run: &mut Run) -> Result<(), String> {
     let mut state = tokio::time::interval(Duration::from_millis(500));
     let mut asked_titles = 0u64;
     let mut show: Option<u32> = None;
+    // Chromium moving its window. A click sent right after it could land on the old place.
+    let mut first: Option<(u64, Instant)> = None;
     let mut by = 0;
     let ended = loop {
         if let Some(tab) = show.take().and_then(|id| tabs.all.iter().find(|t| t.id == id)) {
@@ -177,7 +182,19 @@ pub async fn drive(socket: &str, run: &mut Run) -> Result<(), String> {
             run.tell(&tabs);
         }
         let mut lines = vec![];
-        while let Some((method, params)) = queue.pop_front() {
+        if first.is_some_and(|(_, at)| at.elapsed() > PATIENCE) {
+            first = None;
+            run.people.lock().unwrap().arrived(Instant::now());
+        }
+        while first.is_none()
+            && let Some((method, params)) = queue.pop_front()
+        {
+            if method == FIRST {
+                let mut v = on(tabs.shown().map_or("", |t| &t.session), "Runtime.evaluate", params);
+                v["first"] = true.into();
+                lines.push(v);
+                break;
+            }
             let root = method.starts_with("Target.") || method.starts_with("Browser.") || method == "Storage.clearCookies";
             match tabs.shown() {
                 _ if root => lines.push(json!({ "method": method, "params": params })),
@@ -204,6 +221,9 @@ pub async fn drive(socket: &str, run: &mut Run) -> Result<(), String> {
             if let Some(who) = v.as_object_mut().and_then(|o| o.remove("copyFor")) {
                 copying.insert(id, who.as_u64().unwrap_or(0) as u32);
             }
+            if v.as_object_mut().and_then(|o| o.remove("first")).is_some() {
+                first = Some((id, Instant::now()));
+            }
             if v["method"] == "Target.getTargets" {
                 asked_titles = id;
             }
@@ -216,6 +236,11 @@ pub async fn drive(socket: &str, run: &mut Run) -> Result<(), String> {
             m = incoming.next() => match m {
                 Some(Ok(Message::Text(t))) => {
                     let Ok(v) = serde_json::from_str::<Value>(&t) else { continue };
+                    if first.is_some_and(|(n, _)| v["id"] == n) {
+                        first = None;
+                        run.people.lock().unwrap().arrived(Instant::now());
+                        continue;
+                    }
                     let actor = driver.acted.filter(|(_, at)| at.elapsed() < ACTED).map(|(who, _)| who);
                     if let Some(who) = v["id"].as_u64().and_then(|id| copying.remove(&id)) {
                         if let Some(text) = v["result"]["result"]["value"].as_str().filter(|t| !t.is_empty() && hub.may(who)) {
@@ -354,8 +379,32 @@ pub async fn drive(socket: &str, run: &mut Run) -> Result<(), String> {
                 for e in if run.first.is_empty() { hub.events() } else { vec![] } {
                     if let HostEvent::Left(who) = e {
                         fit.left(who);
+                        run.people.lock().unwrap().left(who);
+                    }
+                    let mut people = run.people.lock().unwrap();
+                    match &e {
+                        HostEvent::Move { who, at } => {
+                            people.moved(*who, driver.place(*at), Instant::now());
+                            // The mouse can't be where Chromium's window isn't.
+                            if !people.with_chromium(*who) && driver.held().is_none() {
+                                continue;
+                            }
+                        }
+                        HostEvent::Act { who, action, .. } => {
+                            if let Action::Place { x, y } = action {
+                                people.places.insert(*who, [*x as f32, *y as f32]);
+                            }
+                            let there = matches!(action, Action::Place { .. } | Action::KeyDown { .. } | Action::Copy { .. }) || action.is_pointer();
+                            if let Some([x, y]) = (there && driver.held().is_none()).then(|| people.follow(*who)).flatten() {
+                                queue.push_back((FIRST, json!({ "expression": format!("scrollTo({{left:{x},top:{y},behavior:'instant'}})") })));
+                                driver.mover = Some(*who);
+                            }
+                        }
+                        HostEvent::Left(_) => {}
                     }
                     queue.extend(driver.take(e, Instant::now()));
+                    people.mover = driver.mover;
+                    drop(people);
                     run.poked.notify_one();
                 }
                 let used = driver.acted.filter(|(_, at)| at.elapsed() < Duration::from_millis(50)).and_then(|(who, at)| fit.used(who, at));

@@ -41,7 +41,8 @@ pub fn advanced_page(c: &Client, cx: &mut Context<Client>) -> AnyElement {
             .child(crate::user_settings::toggle("show-peer-latency", dbg::SHOW_PEER_LATENCY, dbg::SHOW_PEER_LATENCY_TEXT, SHOW_PEER_LATENCY.load(Ordering::Relaxed), |_, on| crate::prefs::set(&SHOW_PEER_LATENCY, on), cx))
             .child(crate::user_settings::toggle("show-mic-overlay", dbg::SHOW_MIC_OVERLAY, dbg::SHOW_MIC_OVERLAY_TEXT, SHOW_MIC.load(Ordering::Relaxed), |_, on| crate::prefs::set(&SHOW_MIC, on), cx))
             .child(crate::user_settings::toggle("show-video-overlay", dbg::SHOW_VIDEO_OVERLAY, dbg::SHOW_VIDEO_OVERLAY_TEXT, SHOW_VIDEO.load(Ordering::Relaxed), |_, on| crate::prefs::set(&SHOW_VIDEO, on), cx))
-            .child(crate::user_settings::toggle("show-browser-overlay", dbg::SHOW_BROWSER_OVERLAY, dbg::SHOW_BROWSER_OVERLAY_TEXT, SHOW_BROWSER.load(Ordering::Relaxed), |_, on| crate::prefs::set(&SHOW_BROWSER, on), cx));
+            .child(crate::user_settings::toggle("show-browser-overlay", dbg::SHOW_BROWSER_OVERLAY, dbg::SHOW_BROWSER_OVERLAY_TEXT, SHOW_BROWSER.load(Ordering::Relaxed), |_, on| crate::prefs::set(&SHOW_BROWSER, on), cx))
+            .child(crate::user_settings::toggle("draw-browser-pages", dbg::DRAW_BROWSER_PAGES, dbg::DRAW_BROWSER_PAGES_TEXT, crate::drawn_page::ON.load(Ordering::Relaxed), |_, on| crate::prefs::set(&crate::drawn_page::ON, on), cx));
     }
     page.into_any_element()
 }

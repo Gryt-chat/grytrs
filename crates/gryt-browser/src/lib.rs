@@ -7,6 +7,7 @@ pub mod drive;
 pub mod gate;
 #[cfg(target_os = "linux")]
 pub mod host;
+pub mod hover;
 pub mod hub;
 pub mod launch;
 pub mod nv12;
