@@ -2,10 +2,15 @@
 name = "gryt-mcp"
 version = "0.1.0"
 edition = "2024"
+description = "An MCP server that puts an AI on Gryt servers as a bot"
+license = "PolyForm-Noncommercial-1.0.0"
+repository = "https://github.com/Gryt-chat/grytrs"
+readme = "README.md"
 publish = false
 
 # Everything here is already in the workspace.
 [dependencies]
 gryt-bot = { path = "../gryt-bot" }
+sha2 = "0.10"
 serde_json = { version = "1", features = ["preserve_order"] }
 tokio = { version = "1.54.1", features = ["rt", "macros", "sync", "time"] }
