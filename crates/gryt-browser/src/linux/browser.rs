@@ -10,7 +10,7 @@ use super::server::{Shared, listen};
 use super::{Screen, gpu};
 use crate::compositor::Output;
 use crate::control::without_gpu;
-use crate::launch::{KEPT_ENV, STALE, args, socket_in};
+use crate::launch::{KEPT_ENV, STALE, args};
 use crate::{Gpu, Opening, devtools};
 
 static OPENED: AtomicU32 = AtomicU32::new(0);
@@ -95,9 +95,9 @@ fn runtime_dir() -> std::io::Result<PathBuf> {
     Ok(dir)
 }
 
-fn command(o: &Opening, size: (u32, u32), node: Option<&Path>, dir: &Path) -> Command {
+fn command(o: &Opening, port: u16, size: (u32, u32), node: Option<&Path>, dir: &Path) -> Command {
     let mut c = Command::new(&o.exe);
-    c.args(args(&o.profile, &o.url, size, node, o.mute, &o.extra)).env_clear().stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
+    c.args(args(port, &o.profile, &o.url, size, node, o.mute, &o.extra)).env_clear().stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
     if std::env::var_os("GRYT_BROWSER_LOG").is_some() {
         c.arg("--enable-logging=stderr").stderr(Stdio::inherit());
     }
@@ -124,17 +124,18 @@ pub fn open(o: &Opening) -> Result<Screen, String> {
     for name in STALE {
         let _ = std::fs::remove_file(o.profile.join(name));
     }
+    let port = std::net::TcpListener::bind("127.0.0.1:0").and_then(|l| l.local_addr()).map_err(|e| say("the browser's port", e))?.port();
     let dir = runtime_dir().map_err(|e| say("the browser's screen", e))?;
     let shared = Arc::new(Shared::new().map_err(|e| say("the browser's screen", e))?);
     listen(&dir.join("wayland"), Output { width: size.0, height: size.1, fps, gpu: node.is_some() }, shared.clone()).map_err(|e| say("the browser's screen", e))?;
-    let process = Process::start(command(o, size, node.as_deref(), &dir), shared.clone(), dir).map_err(|e| {
+    let process = Process::start(command(o, port, size, node.as_deref(), &dir), shared.clone(), dir).map_err(|e| {
         shared.closing.store(true, Relaxed);
         shared.wake.ring();
         format!("{}: {e}", o.exe)
     })?;
     let began = Instant::now();
-    let (port, socket) = loop {
-        if let Some(found) = std::fs::read_to_string(o.profile.join("DevToolsActivePort")).ok().as_deref().and_then(socket_in) {
+    let socket = loop {
+        if let Some(found) = devtools::browser_socket(port) {
             break found;
         }
         if process.ended() || began.elapsed() > STARTS_WITHIN {
