@@ -2,6 +2,7 @@
 // Release builds open no console. Every console child it spawns must pass CREATE_NO_WINDOW, or each opens its own.
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
+mod typed;
 mod call_bubbles;
 mod picture_worker;
 mod media_worker;

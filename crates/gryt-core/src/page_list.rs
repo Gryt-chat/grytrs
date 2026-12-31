@@ -33,6 +33,9 @@ pub struct Page {
     // How they look when they're pointed at. None when it's as before.
     #[serde(default)]
     pub reacts: Option<Vec<React>>,
+    // The one that's written in now, when what's typed can be shown before the server has it.
+    #[serde(default)]
+    pub field: Option<Field>,
     pub items: Vec<Item>,
 }
 
@@ -53,6 +56,20 @@ pub struct Touch {
     // Which thing on the page it is. 0 when that isn't told.
     #[serde(default)]
     pub of: i64,
+}
+
+// A field for one line of words, with the text cursor in it.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Field {
+    // What the words are cut off by, and where their line is.
+    pub room: Rect,
+    pub at: Rect,
+    pub fixed: bool,
+    pub words: Text,
+    // Which letters are chosen, counted in letters. The same twice is only where the cursor stands.
+    pub chosen: [u32; 2],
+    pub ink: u32,
+    pub secret: bool,
 }
 
 // One thing that can be pressed, and what in it changes. The apps show it at once, and the server comes after.
@@ -184,7 +201,7 @@ impl Page {
     }
 
     pub fn head(&self) -> Page {
-        Page { items: vec![], places: self.places.clone(), scrollers: self.scrollers.clone(), sticky: self.sticky.clone(), films: self.films.clone(), fonts: self.fonts.clone(), touch: self.touch.clone(), reacts: self.reacts.clone(), url: self.url.clone(), over: self.over.clone(), ..*self }
+        Page { items: vec![], places: self.places.clone(), scrollers: self.scrollers.clone(), sticky: self.sticky.clone(), films: self.films.clone(), fonts: self.fonts.clone(), touch: self.touch.clone(), reacts: self.reacts.clone(), field: self.field.clone(), url: self.url.clone(), over: self.over.clone(), ..*self }
     }
 
     pub fn next(&self, u: Update) -> Option<Page> {

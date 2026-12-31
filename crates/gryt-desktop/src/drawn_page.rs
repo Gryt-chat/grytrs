@@ -385,7 +385,10 @@ pub fn view(page: Arc<Page>, site: Site, me: u32, stream: Option<u64>, area: imp
             }
             c.as_ref().map(|(_, all)| dressed(&page, all, &spots)).unwrap_or_default()
         });
-        let shown = Shown { area, scroll, zoom, gliding, lit: crate::page_tools::lit(&page), looks };
+        let shown = Shown { area, scroll, zoom, gliding, lit: crate::page_tools::lit(&page), looks, typed: crate::typed::shown(&page, Instant::now()) };
+        if shown.typed.is_some() {
+            window.request_animation_frame();
+        }
         paint_list::paint(&page, &shown, &source, window, cx)
     }).absolute().size_full()
 }

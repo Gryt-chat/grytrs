@@ -5,7 +5,7 @@ use std::time::{Duration, Instant};
 
 use gpui::{App, Bounds, Corners, Edges, Pixels, RenderImage, SharedString, Window, point, px, size};
 use gryt_core::http::get_with;
-use gryt_core::page_list::{Face, Fit, Item, Page, Rect, Text, Turn, What, font_name};
+use gryt_core::page_list::{Face, Field, Fit, Item, Page, Rect, Text, Turn, What, font_name};
 
 use crate::theme::rgba;
 
@@ -42,6 +42,8 @@ pub struct Shown {
     pub lit: HashMap<usize, Vec<(std::ops::Range<usize>, u32)>>,
     // Those that look different because of where somebody's cursor is.
     pub looks: HashMap<usize, Item>,
+    // What's written in the page's field, when that's further than the page is.
+    pub typed: Option<crate::typed::Typed>,
 }
 
 // SVGs are drawn at twice their size.
@@ -116,9 +118,16 @@ pub fn paint(page: &Page, shown: &Shown, source: &dyn Source, window: &mut Windo
     FACES.with_borrow_mut(|f| if *f != page.fonts { f.clone_from(&page.fonts) });
     window.with_content_mask(Some(gpui::ContentMask { bounds }), |window| {
         window.paint_quad(gpui::fill(bounds, gpui::white()));
+        let field = page.field.as_ref().zip(shown.typed.as_ref());
         for (n, item) in page.items.iter().enumerate() {
             let item = shown.looks.get(&n).unwrap_or(item);
-            if item.fade <= 0.0 {
+            let retyped = field.is_some_and(|(f, _)| match &item.what {
+                What::Text(t) => t.loose && item.at[..2] == f.at[..2],
+                // The text cursor comes last of all.
+                What::Box { .. } => n + 1 == page.items.len() && item.at[2] == CARET,
+                _ => false,
+            });
+            if item.fade <= 0.0 || retyped {
                 continue;
             }
             let on_its_way = shown.gliding.get(&n).map(|p| Item { at: p.at, clip: p.clip, fade: p.fade, ..item.clone() });
@@ -154,6 +163,12 @@ pub fn paint(page: &Page, shown: &Shown, source: &dyn Source, window: &mut Windo
             });
         }
     });
+    if let Some((f, typed)) = page.field.as_ref().zip(shown.typed.as_ref()) {
+        let [aside, up] = if f.fixed { [0.0; 2] } else { scroll };
+        let place = |[x, y, w, h]: Rect| Bounds::new(bounds.origin + point(px((x - aside) * zoom), px((y - up) * zoom)), size(px(w * zoom), px(h * zoom)));
+        let clip = place(f.room).intersect(&bounds);
+        window.with_content_mask(Some(gpui::ContentMask { bounds: clip }), |window| write(f, typed, zoom, place(f.at), window, cx));
+    }
     let kept = PICTURES.with_borrow(|p| p.iter().map(|(name, k)| (name.clone(), k.bytes(), k.drawn.elapsed())).collect());
     too_many(kept, MAX_KEPT, MAX_BYTES).iter().for_each(|name| let_go(name, window));
 }
@@ -330,13 +345,31 @@ fn lay(p: &Picture, fit: Fit, at: Rect, round: Corners<Pixels>, place: &dyn Fn(R
     }
 }
 
-fn words(text: &Text, item: &Item, zoom: f32, at: Bounds<Pixels>, clip: Bounds<Pixels>, lit: Lit, window: &mut Window, cx: &mut App) {
-    let font = gpui::Font {
+const CARET: f32 = 1.5;
+
+fn font_of(text: &Text, window: &Window) -> gpui::Font {
+    let font = || gpui::Font {
         weight: gpui::FontWeight(text.weight as f32),
         style: if text.italic { gpui::FontStyle::Italic } else { gpui::FontStyle::Normal },
         ..gpui::font(family(&text.family, window))
     };
-    let font = own_font(text).unwrap_or(font);
+    own_font(text).unwrap_or_else(font)
+}
+
+// The words in a field and the text cursor after them. A line that's too long moves along, as it does in a browser.
+fn write(f: &Field, typed: &crate::typed::Typed, zoom: f32, at: Bounds<Pixels>, window: &mut Window, cx: &mut App) {
+    let run = gpui::TextRun { len: typed.text.len(), font: font_of(&f.words, window), color: faded(f.words.color, 1.0), background_color: None, underline: None, strikethrough: None, font_size: None, letter_spacing: None };
+    let line = window.text_system().shape_line(typed.text.clone().into(), px(f.words.size * zoom), &[run], None);
+    let byte = typed.text.char_indices().nth(typed.at).map_or(typed.text.len(), |(i, _)| i);
+    let caret = line.x_for_index(byte);
+    let over = (caret + px(CARET * zoom) - at.size.width).max(px(0.0));
+    let start = at.origin - point(over, px(0.0));
+    let _ = line.paint(start, at.size.height, gpui::TextAlign::Left, None, window, cx);
+    window.paint_quad(gpui::fill(Bounds::new(start + point(caret, px(0.0)), size(px(CARET * zoom), at.size.height)), faded(f.ink, 1.0)));
+}
+
+fn words(text: &Text, item: &Item, zoom: f32, at: Bounds<Pixels>, clip: Bounds<Pixels>, lit: Lit, window: &mut Window, cx: &mut App) {
+    let font = font_of(text, window);
     let shape = |s: &str, spacing: Option<Pixels>, window: &Window| {
         let underline = text.under.map(|c| gpui::UnderlineStyle { color: Some(faded(c, item.fade)), thickness: px((text.size * zoom / 16.0).max(1.0)), wavy: false });
         let run = gpui::TextRun { len: s.len(), font: font.clone(), color: faded(text.color, item.fade), background_color: None, underline, strikethrough: None, font_size: None, letter_spacing: spacing };

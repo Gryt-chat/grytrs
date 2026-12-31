@@ -848,6 +848,7 @@ pub fn surface(page: Page, people: HashMap<u32, Person>, site: (String, String),
         act(host, track, (0, 0), &Action::Place { x: x as u32, y: y as u32 });
     }
     let on_wheel = page_drawn.clone();
+    let on_key = page_drawn.clone();
     let handle = focus(cx);
     let on_click = handle.clone();
     // Shown before the server has heard of it.
@@ -861,6 +862,7 @@ pub fn surface(page: Page, people: HashMap<u32, Person>, site: (String, String),
     let (on_move, on_press, on_lift, on_leave) = (point_at.clone(), point_at.clone(), point_at.clone(), point_at);
     let press = move |e: &gpui::MouseDownEvent, window: &mut gpui::Window, cx: &mut gpui::App| {
         on_press(on_page(e.position, picture_of(underlay), false), true, window);
+        crate::typed::forget();
         cx.stop_propagation();
         window.focus(&on_click, cx);
         crate::browser_page_menu::pressed(e.position);
@@ -939,6 +941,10 @@ pub fn surface(page: Page, people: HashMap<u32, Person>, site: (String, String),
                 None => {}
             }
             let text = k.key_char.clone().filter(|_| !k.modifiers.control && !k.modifiers.platform).unwrap_or_default();
+            let plain = !k.modifiers.control && !k.modifiers.platform && (!k.modifiers.alt || !text.is_empty()) && !(k.modifiers.shift && text.is_empty());
+            if on_key.as_ref().is_some_and(|p| crate::typed::key(p, &k.key, &text, plain, Instant::now())) {
+                window.refresh();
+            }
             act(host, track, (0, 0), &Action::KeyDown { key: k.key.clone(), text, mods: mods_of(&k.modifiers) });
         })
         .on_key_up(move |e, _, cx| {

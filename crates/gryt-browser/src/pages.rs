@@ -77,7 +77,7 @@ enum Read {
 }
 
 // What's selected, and where the text cursor stands. Chromium's picture of the page doesn't tell.
-const MARKED: &str = r#"(()=>{const X=scrollX,Y=scrollY,out={rows:[],caret:null};
+const MARKED: &str = r#"(()=>{const X=scrollX,Y=scrollY,out={rows:[],caret:null,field:null};
 const cut=(r,c)=>{if(!c)return null;const l=Math.max(r[0],c[0]),t=Math.max(r[1],c[1]),R=Math.min(r[2],c[2]),B=Math.min(r[3],c[3]);return R>l&&B>t?[l,t,R,B]:null};
 const mark=(l,t,R,B,c)=>{const q=out.rows.length<400&&cut([l,t,R,B],c);if(!q)return;const x=q[0]+X,y=q[1]+Y,w=q[2]-q[0],h=q[3]-q[1],o=out.rows.find(o=>Math.abs(o[1]-y)<o[3]/2&&x<=o[0]+o[2]+1&&x+w>=o[0]-1);
 if(o){const l=Math.min(o[0],x),t=Math.min(o[1],y);o[2]=Math.max(o[0]+o[2],x+w)-l;o[3]=Math.max(o[1]+o[3],y+h)-t;o[0]=l;o[1]=t}else out.rows.push([x,y,w,h])};
@@ -93,6 +93,7 @@ if(e&&(e.tagName==='INPUT'||e.tagName==='TEXTAREA')){let from=null,to=null;try{f
 if(from!==null){const c=w.getComputedStyle(e),b=e.getBoundingClientRect(),n=parseFloat,g=d.createElement('canvas').getContext('2d');g.font=`${c.fontStyle} ${c.fontWeight} ${c.fontSize} ${c.fontFamily}`;
 const v=e.type==='password'?'•'.repeat(e.value.length):e.value,before=v.slice(0,from),line=before.lastIndexOf('\n')+1,row=before.split('\n').length-1,wide=t=>g.measureText(t).width,h=n(c.fontSize)*1.2,inside=room(e,clip(e.parentElement));
 const x=ox+b.x+n(c.borderLeftWidth)+n(c.paddingLeft)-e.scrollLeft+wide(v.slice(line,from)),y=oy+(e.tagName==='INPUT'?b.y+(b.height-h)/2:b.y+n(c.borderTopWidth)+n(c.paddingTop)-e.scrollTop+row*h);
+if(!deep&&!v.includes('\n')){const long=t=>[...t].length;out.field={at:[b.x+X,b.y+Y,b.width,b.height],text:v,from:long(before),to:long(v.slice(0,to)),ink:c.caretColor,secret:e.type==='password',scrolled:e.scrollLeft>0||h>0&&e.tagName==='TEXTAREA'&&e.scrollHeight>e.clientHeight+2}}
 if(to>from)mark(x,y,x+wide(v.slice(from,to)),y+h,inside);else stand(x,y,h,inside,c.caretColor)}}
 else if(s&&s.rangeCount&&s.isCollapsed&&e&&e.isContentEditable){const r=s.getRangeAt(0).getClientRects()[0];if(r)stand(r.x+ox,r.y+oy,r.height,clip(e),w.getComputedStyle(e).caretColor)}
 else if(e&&e.tagName==='IFRAME'&&deep<4){let i=null;try{i=e.contentWindow;i.document.body||(i=null)}catch{i=null}const c=i&&room(e,clip(e.parentElement)),v=c&&w.getComputedStyle(e),b=c&&e.getBoundingClientRect();if(c)look(i,ox+b.x+e.clientLeft+parseFloat(v.paddingLeft),oy+b.y+e.clientTop+parseFloat(v.paddingTop),c,deep+1)}};

@@ -1,7 +1,7 @@
 use std::collections::{HashMap, HashSet};
 use std::hash::{Hash, Hasher};
 
-use gryt_core::page_list::{Fit, Item, Length, Page, Point, Rect, Sticky, Text, Touch, Turn, What};
+use gryt_core::page_list::{Field, Fit, Item, Length, Page, Point, Rect, Sticky, Text, Touch, Turn, What};
 use serde_json::{Value, json};
 
 // What Chromium is asked to tell about each box. `look` finds them by place, so the order is part of the format.
@@ -414,6 +414,12 @@ pub fn page_of(snapshot: &Value, frames: &Frames, ghosts: Ghosts) -> (Page, Vec<
         (t.at[0], t.at[1]) = (t.at[0] - scroll[0], t.at[1] - scroll[1]);
     }
     out.touch = Some(aside.touch);
+    out.field = aside.field;
+    if let Some(f) = out.field.as_mut().filter(|f| f.fixed) {
+        for r in [&mut f.at, &mut f.room] {
+            (r[0], r[1]) = (r[0] - scroll[0], r[1] - scroll[1]);
+        }
+    }
     let marked = marks(&snapshot["marked"], (0.0, 0.0), all);
     for item in out.items.iter_mut().filter(|i| i.fixed) {
         if item.clip == all {
@@ -515,6 +521,7 @@ struct Aside {
     // For each thing in the list.
     whose: Vec<Whose>,
     ghosts: Ghosts,
+    field: Option<Field>,
 }
 
 // What's only seen while something is hovered, by the element it's drawn for.
@@ -798,6 +805,14 @@ fn document(snapshot: &Value, others: &Frames, which: usize, shift: (f32, f32), 
                 };
                 let size = px(look("font-size"));
                 let line = size * 1.2;
+                let told = &snapshot["marked"]["field"];
+                let here = deep == 0 && told["scrolled"] == false && numbers(&told["at"]).iter().zip(at).all(|(a, b)| (*a as f32 - b).abs() < 1.0);
+                if here && let Some(written) = told["text"].as_str() {
+                    let n = |k: &str| told[k].as_u64().unwrap_or(0) as u32;
+                    let top = if name == "INPUT" { content[1] + (content[3] - line) / 2.0 } else { content[1] };
+                    let words = Text { text: written.into(), family: family(look("font-family"), look("font-stretch"), look("font-variation-settings")), size, weight: look("font-weight").parse().unwrap_or(400), italic: look("font-style") == "italic", color: ink, under: None, cut: false, loose: true };
+                    aside.field = Some(Field { room: cross(outer.clip, content), at: [content[0], top, content[2], line], fixed, words, chosen: [n("from"), n("to")], ink: told["ink"].as_str().and_then(self::color).unwrap_or(ink), secret: told["secret"] == true });
+                }
                 let first = if name == "INPUT" { content[1] + (content[3] - line) / 2.0 } else { content[1] };
                 for (i, row) in words.lines().enumerate().filter(|(_, r)| !r.trim().is_empty()) {
                     let text = Text { text: row.into(), family: family(look("font-family"), look("font-stretch"), look("font-variation-settings")), size, weight: look("font-weight").parse().unwrap_or(400), italic: look("font-style") == "italic", color, under: None, cut: false, loose: true };
