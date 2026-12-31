@@ -17,10 +17,10 @@ fn b8(d: &[u8], at: usize) -> Option<u64> {
 }
 
 pub(crate) fn unzip(d: &[u8]) -> Option<Vec<(String, Vec<u8>)>> {
-    unzip_capped(d, TOTAL_MAX)
+    unzip_capped(d, TOTAL_MAX, ENTRIES_MAX)
 }
 
-fn unzip_capped(d: &[u8], total_max: u64) -> Option<Vec<(String, Vec<u8>)>> {
+pub(crate) fn unzip_capped(d: &[u8], total_max: u64, entries_max: u64) -> Option<Vec<(String, Vec<u8>)>> {
     let mut e = d.len().checked_sub(22)?;
     while b4(d, e)? != 0x0605_4b50 {
         if e == 0 || d.len() - e > 65558 {
@@ -42,7 +42,7 @@ fn unzip_capped(d: &[u8], total_max: u64) -> Option<Vec<(String, Vec<u8>)>> {
             at = b8(d, ze + 48)? as usize;
         }
     }
-    if count > ENTRIES_MAX {
+    if count > entries_max {
         return None;
     }
     let mut out: Vec<(String, Vec<u8>)> = Vec::new();
@@ -119,7 +119,8 @@ mod tests {
         let got: Vec<(String, usize)> = super::unzip(Z).unwrap().into_iter().map(|(n, d)| (n, d.len())).collect();
         assert_eq!(got, vec![("a.png".into(), 2), ("dir/b.gif".into(), 150), ("bl\u{e5}.webp".into(), 1)]);
         assert_eq!(super::unzip(b"not a zip"), None);
-        assert!(super::unzip_capped(Z, 153).is_some());
-        assert_eq!(super::unzip_capped(Z, 152), None);
+        assert!(super::unzip_capped(Z, 153, 3).is_some());
+        assert_eq!(super::unzip_capped(Z, 152, 3), None);
+        assert_eq!(super::unzip_capped(Z, 153, 2), None);
     }
 }

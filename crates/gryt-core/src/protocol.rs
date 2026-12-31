@@ -10,6 +10,7 @@ pub mod events {
     pub const CHAT_SEND: &str = "chat:send";
     pub const POLL_VOTE: &str = "poll:vote";
     pub const MEMBERS_FETCH: &str = "members:fetch";
+    pub const MEMBERS_CHANGED: &str = "members:changed";
     pub const PRESENCE_ACTIVITY: &str = "presence:activity";
     pub const PROFILE_UPDATE: &str = "profile:update";
     pub const PROFILE_MEDIA_REFUSED: &str = "profile:media-refused";
@@ -35,6 +36,7 @@ pub mod events {
     pub const SERVER_LEFT: &str = "server:left";
     pub const DM_ERROR: &str = "dm:error";
     pub const SERVER_CLIENTS: &str = "server:clients";
+    pub const SERVER_CLIENTS_CHANGED: &str = "server:clients:changed";
     pub const VOICE_CALL_MEMBERS: &str = "voice:call:members";
     pub const VOICE_FRAMING: &str = "voice:framing";
     pub const CALL_RING: &str = "call:ring";

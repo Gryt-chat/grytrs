@@ -41,10 +41,6 @@ pub(crate) fn record(p: &Participant, room: &str) -> Value {
     })
 }
 
-pub(crate) fn hash() -> String {
-    Value::Array(all().iter().map(|p| json!({ "serverUserId": p.server_user_id, "name": p.name, "avatarId": p.avatar_id, "channelId": p.channel_id })).collect()).to_string()
-}
-
 #[cfg(test)]
 mod tests {
     use std::collections::{HashMap, HashSet};
@@ -60,7 +56,7 @@ mod tests {
         assert_eq!(r.as_object().unwrap().keys().last().map(String::as_str), Some("discord"));
         assert_eq!((r["nickname"].as_str(), r["voiceChannelId"].as_str(), r["discord"]["avatarId"].as_str()), (Some("Kari K"), Some("voice-1"), Some("lp-7")));
         assert!(crate::details::public_client_list(&HashMap::new(), Some(&HashSet::from(["other"]))).is_empty());
-        assert!(super::hash().contains(r#""channelId":"voice-1""#));
+        assert!(super::all().iter().any(|p| p.channel_id == "voice-1"));
         assert!(super::remove("discord:7") && !super::remove("discord:7"));
     }
 }

@@ -29,7 +29,7 @@ impl Handler for State {
             "server:info" => session::send_info(self, conn),
             "server:identify" => identify(self, conn, &payload),
             "server:details" => crate::details::send_details(self, conn),
-            "members:fetch" => crate::members::fetch(self, conn),
+            "members:fetch" => crate::members::fetch(self, conn, &payload),
             "chat:fetch" => crate::chat::fetch(self, conn, &payload),
             "chat:send" => crate::send::send(self, conn, &payload),
             "chat:react" => crate::edits::react(self, conn, &payload),
