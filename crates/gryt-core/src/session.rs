@@ -215,7 +215,7 @@ pub enum Event {
 pub enum Command {
     RefreshToken,
     FetchHistory { conversation_id: String, limit: u32 },
-    FetchBefore { conversation_id: String, limit: u32, before: String },
+    FetchBefore { conversation_id: String, limit: u32, before: String, before_id: Option<String> },
     FetchAround { conversation_id: String, limit: u32, around: String },
     FetchAfter { conversation_id: String, limit: u32, after: String },
     Poll {
@@ -914,9 +914,9 @@ impl Session {
             Command::FetchHistory { conversation_id, limit } => {
                 self.fetch_history(&conversation_id, limit)
             }
-            Command::FetchBefore { conversation_id, limit, before } => self.emit(
+            Command::FetchBefore { conversation_id, limit, before, before_id } => self.emit(
                 events::CHAT_FETCH,
-                json!({ "conversationId": conversation_id, "limit": limit, "before": before }),
+                json!({ "conversationId": conversation_id, "limit": limit, "before": before, "beforeMessageId": before_id }),
             ),
             Command::FetchAround { conversation_id, limit, around } => self.emit(
                 events::CHAT_FETCH,

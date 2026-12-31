@@ -67,10 +67,10 @@ pub fn message_by_id(db: &Connection, conversation_id: &str, message_id: &str) -
 // Left out in the query and not after it, or a page with blocked people in it would look like the last one.
 const SHOWN: &str = "sender_server_id NOT IN (SELECT value FROM json_each(?1)) AND IFNULL(mls_sender_server_id, '') NOT IN (SELECT value FROM json_each(?1))";
 
-pub fn list_messages(db: &Connection, conversation_id: &str, limit: i64, before: Option<&str>, hidden: &HashSet<String>) -> rusqlite::Result<Vec<Message>> {
+pub fn list_messages(db: &Connection, conversation_id: &str, limit: i64, before: Option<&str>, before_id: Option<&str>, hidden: &HashSet<String>) -> rusqlite::Result<Vec<Message>> {
     let hidden = json!(hidden).to_string();
     let mut rows = match before {
-        Some(b) => collect(db, &format!("SELECT * FROM messages WHERE conversation_id = ?2 AND thread_id IS NULL AND created_at < ?3 AND {SHOWN} ORDER BY created_at DESC, message_id DESC LIMIT ?4"), &[&hidden, &conversation_id, &b, &limit])?,
+        Some(b) => collect(db, &format!("SELECT * FROM messages WHERE conversation_id = ?2 AND thread_id IS NULL AND (created_at < ?3 OR (created_at = ?3 AND message_id < ?5)) AND {SHOWN} ORDER BY created_at DESC, message_id DESC LIMIT ?4"), &[&hidden, &conversation_id, &b, &limit, &before_id])?,
         None => collect(db, &format!("SELECT * FROM messages WHERE conversation_id = ?2 AND thread_id IS NULL AND {SHOWN} ORDER BY created_at DESC, message_id DESC LIMIT ?3"), &[&hidden, &conversation_id, &limit])?,
     };
     rows.reverse();

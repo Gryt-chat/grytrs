@@ -10535,16 +10535,17 @@ impl Client {
             if st.loading_older || st.exhausted {
                 return;
             }
-            let oldest = st.messages.first().and_then(|m| m.fetch_cursor());
+            let oldest = gryt_core::chat_view::older_cursor(&st.messages, false, false);
             st.loading_older = true;
             (st.open.clone(), oldest)
         };
         match (open, oldest) {
-            (Some(conversation_id), Some(before)) => {
+            (Some(conversation_id), Some((before, before_id))) => {
                 let _ = self.commands.send(Command::FetchBefore {
                     conversation_id,
                     limit: PAGE,
                     before,
+                    before_id: Some(before_id),
                 });
             }
             _ => self.shared.lock().expect("ui state").loading_older = false,

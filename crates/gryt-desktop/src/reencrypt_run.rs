@@ -97,7 +97,7 @@ impl Deps for Desktop {
         WAITING.lock().expect("waiters").push((self.t.host.clone(), self.t.conversation_id.clone(), before.clone(), tx));
         let conversation_id = self.t.conversation_id.clone();
         let _ = self.commands.send(match before {
-            Some(before) => Command::FetchBefore { conversation_id, limit: re::PAGE as u32, before },
+            Some(before) => Command::FetchBefore { conversation_id, limit: re::PAGE as u32, before, before_id: None },
             None => Command::FetchHistory { conversation_id, limit: re::PAGE as u32 },
         });
         let of = rx.recv_timeout(FETCH_TIMEOUT).map_err(|_| tr("The server didn\u{2019}t send the older messages.").to_string())?;

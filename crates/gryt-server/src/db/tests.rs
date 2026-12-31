@@ -306,3 +306,18 @@ fn a_book_turned_off_keeps_its_pages() {
     assert_eq!(crate::readme::describe(&db, "general").unwrap().unwrap()["pages"], serde_json::json!([]), "a page whose message is gone");
     let _ = std::fs::remove_dir_all(dir);
 }
+
+#[test]
+fn two_messages_sent_at_the_same_moment_across_a_page_boundary_both_get_listed() {
+    let db = Connection::open_in_memory().unwrap();
+    db.execute_batch(include_str!("schema.sql")).unwrap();
+    for (id, at) in [("m0", "00"), ("m1", "01"), ("m2", "01"), ("m3", "02")] {
+        db.execute("INSERT INTO messages (conversation_id, message_id, sender_server_id, text, created_at) VALUES ('c', ?1, 's', 'x', ?2)", rusqlite::params![id, format!("2026-01-01T00:00:{at}.000Z")]).unwrap();
+    }
+    let page = |before: Option<&str>, id: Option<&str>| -> Vec<String> {
+        messages::list_messages(&db, "c", 2, before, id, &Default::default()).unwrap().iter().map(|m| m["message_id"].as_str().unwrap().to_string()).collect()
+    };
+    assert_eq!(page(None, None), ["m2", "m3"]);
+    assert_eq!(page(Some("2026-01-01T00:00:01.000Z"), Some("m2")), ["m0", "m1"]);
+    assert_eq!(page(Some("2026-01-01T00:00:01.000Z"), None), ["m0"], "a date-only cursor from an older client still works");
+}

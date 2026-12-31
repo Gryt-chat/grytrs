@@ -116,9 +116,9 @@ pub fn load_older(st: &Shared, conversation_id: &str) -> Option<Command> {
     let mut all = OLDER.lock().expect("group older");
     let (loading, exhausted) = all.get(&key).copied().unwrap_or_default();
     let rows = st.state.cache.get(conversation_id).map(Vec::as_slice).unwrap_or_default();
-    let before = gryt_core::chat_view::older_cursor(rows, loading, exhausted)?;
+    let (before, before_id) = gryt_core::chat_view::older_cursor(rows, loading, exhausted)?;
     all.insert(key, (true, false));
-    Some(Command::FetchBefore { conversation_id: conversation_id.to_string(), limit: crate::PAGE, before })
+    Some(Command::FetchBefore { conversation_id: conversation_id.to_string(), limit: crate::PAGE, before, before_id: Some(before_id) })
 }
 
 pub fn fetch_refused(host: &str) {

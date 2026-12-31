@@ -93,7 +93,7 @@ pub(crate) fn messages(state: &State, auth: Option<&str>, host: &str, method: &M
     if !limit.is_finite() || limit.fract() != 0.0 {
         return json(StatusCode::INTERNAL_SERVER_ERROR, &json!({ "error": "ERR_SQLITE_ERROR", "message": "datatype mismatch" }));
     }
-    match crate::db::messages::list_messages(&db, &id, limit as i64, before.as_deref(), &Default::default()) {
+    match crate::db::messages::list_messages(&db, &id, limit as i64, before.as_deref(), None, &Default::default()) {
         Ok(items) => {
             let now = crate::time::now_ms();
             let items: Vec<_> = items.into_iter().map(|m| crate::chat::poll_for_viewer(m, Some(&p.server_user_id), now)).collect();
