@@ -2109,16 +2109,16 @@ pub const SEARCH: Msg = msg("Search Google or type an address");
 
 // The pictures from Gryt City, each with its own colours, three across and two down, to show while it loads.
 const CITY: [(&[u8], [u32; 6]); 10] = [
-    (include_bytes!("../assets/gryt-city/coffee-in-the-rain.webp"), [0xba7a67, 0xc98581, 0xc89c90, 0xa18074, 0xaf7a77, 0xa8908b]),
-    (include_bytes!("../assets/gryt-city/dawn-market.webp"), [0xdab3a8, 0xdab19a, 0xbca98b, 0xb59b99, 0xc6a186, 0xb4906f]),
-    (include_bytes!("../assets/gryt-city/downhill-delivery.webp"), [0xcea394, 0xc2a79b, 0xcbb4a9, 0xc49992, 0xac9d9c, 0xafaca6]),
-    (include_bytes!("../assets/gryt-city/duck-crossing.webp"), [0xb79d95, 0xbb9ea1, 0xc69e9c, 0xbaa79a, 0xc7a29e, 0xcea29c]),
-    (include_bytes!("../assets/gryt-city/gryt-city.webp"), [0xaf8e82, 0xaf988a, 0xb89b88, 0xa78875, 0x9f9084, 0xa48c7a]),
-    (include_bytes!("../assets/gryt-city/gryt-on-air.webp"), [0xac8aa3, 0xa593b4, 0xac9abd, 0xaa86ab, 0xaf8ea1, 0xb895a5]),
-    (include_bytes!("../assets/gryt-city/night-tram.webp"), [0xb3746f, 0xb67c7a, 0xa27887, 0xa67b83, 0xbb7272, 0xa8737e]),
-    (include_bytes!("../assets/gryt-city/rooftop-band.webp"), [0xcba1a5, 0xc29180, 0xc09a94, 0xb09395, 0xb28480, 0xb77d87]),
-    (include_bytes!("../assets/gryt-city/slow-snail.webp"), [0xc4a188, 0xcfb8a3, 0xcdb2a5, 0xc8a891, 0xbfa791, 0xcab8a4]),
-    (include_bytes!("../assets/gryt-city/the-endless-scarf.webp"), [0xc6ae9e, 0xc8b4a4, 0xc8b6ad, 0xbc877a, 0xb2746f, 0xbda499]),
+    (include_bytes!("../assets/gryt-city/kite-rescue.webp"), [0x9cc8f4, 0x9cc1eb, 0xb2a7aa, 0xbdaeb4, 0xb9aa9e, 0xbe9c7e]),
+    (include_bytes!("../assets/gryt-city/lighthouse-keeper.webp"), [0xf1b1ad, 0xecb1ad, 0xd29794, 0xc7a19b, 0xb68f85, 0xad836c]),
+    (include_bytes!("../assets/gryt-city/first-school-day.webp"), [0xfccfbc, 0xf4b7a2, 0xd08471, 0xbe9d9a, 0xb98a83, 0xbf8174]),
+    (include_bytes!("../assets/gryt-city/lily-pond.webp"), [0x72947a, 0x909076, 0xa58d7b, 0x749174, 0x818f71, 0x958773]),
+    (include_bytes!("../assets/gryt-city/egg-painters.webp"), [0xfad2b9, 0xdab294, 0xc49e94, 0xecc5ac, 0xd09f8b, 0xd3a699]),
+    (include_bytes!("../assets/gryt-city/northern-lights.webp"), [0x5e5590, 0x71789f, 0x7e84a6, 0xae8e9e, 0xb79baf, 0xc9a2b2]),
+    (include_bytes!("../assets/gryt-city/midnight-sun.webp"), [0xe9a9bd, 0xdaa3b5, 0xca98a4, 0xd59cb2, 0xb98ca3, 0xac7d84]),
+    (include_bytes!("../assets/gryt-city/mushroom-walk.webp"), [0xdfc4c2, 0xd2b4ad, 0xb57d6f, 0xb7a195, 0xa97e8e, 0xa88367]),
+    (include_bytes!("../assets/gryt-city/blossom-ferry.webp"), [0xf0c7bc, 0xdeb0ac, 0xc68e8c, 0xbbabb7, 0xa495a4, 0xa48a8e]),
+    (include_bytes!("../assets/gryt-city/first-skates.webp"), [0xcad9f8, 0xc9bbcf, 0xc8a4b3, 0xc0afc4, 0xbb9ebd, 0xb396bf]),
 ];
 
 // Each new tab gets the next picture, and it stays while the tab does.
