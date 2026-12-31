@@ -10870,7 +10870,7 @@ fn sidebar_row(
             )
             .children(channel_badges(&c))
             .children(sessions.get(&c.id).map(|time| session_time(&c.id, time, if selected && !apple { t::ON_ACCENT } else { t::MUTED })))
-            .child(div().flex_none().children(indicator.map(|(count, named)| ui::badge(count, named))))
+            .children(indicator.map(|(count, named)| div().flex_none().child(ui::badge(count, named))))
             .on_release(
                 cx.listener(move |this, _, _, cx| {
                     this.shared.lock().expect("ui state").left_fold.shut(now_ms());
