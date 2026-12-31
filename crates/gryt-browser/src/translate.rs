@@ -236,6 +236,8 @@ struct Doc<'a> {
     bounds: Vec<Vec<f64>>,
     shift: (f32, f32),
     scroll: f32,
+    // Not a page inside another one, where nothing stays put by itself.
+    outer: bool,
     sticky: std::cell::RefCell<Vec<Sticky>>,
 }
 
@@ -283,10 +285,10 @@ impl<'a> Doc<'a> {
                 a.turn = times(a.turn, t);
             }
             if self.look(l, "position") == "fixed" {
-                (a.fixed, a.clip, a.sticky) = (true, top.clip, None);
+                (a.fixed, a.clip, a.sticky) = (self.outer || a.fixed, top.clip, None);
             }
             let top_at = self.look(l, "top");
-            if self.look(l, "position") == "sticky" && top_at.ends_with("px") && !a.fixed && a.sticky.is_none() && a.clip == top.clip {
+            if self.outer && self.look(l, "position") == "sticky" && top_at.ends_with("px") && !a.fixed && a.sticky.is_none() && a.clip == top.clip {
                 let (at, home) = (self.at(l), parent.and_then(|p| self.of_node.get(&p)).map_or(top.clip, |p| self.at(*p)));
                 // Once it follows along, where it came from isn't told, so that's taken to be the top of its box.
                 let loose = at[1] > self.scroll + px(top_at) + 0.5;
@@ -309,7 +311,29 @@ impl<'a> Doc<'a> {
     }
 }
 
-pub fn page(snapshot: &Value) -> Page {
+// Another site's page inside this one. Chromium runs it on its own, so it has a snapshot of its own.
+pub struct Frame {
+    pub shot: Value,
+    // Whom to ask for its pictures.
+    pub session: String,
+    pub frames: Frames,
+}
+
+// By Chromium's number for the element it's in.
+pub type Frames = HashMap<i64, Frame>;
+
+const INSIDE: &str = "in:";
+
+// Whom a picture belongs to when it's in another site's page, and its own name.
+pub fn owner(name: &str) -> (Option<&str>, &str) {
+    let (mut session, mut rest) = (None, name);
+    while let Some((s, r)) = rest.strip_prefix(INSIDE).and_then(|r| r.split_once(':')) {
+        (session, rest) = (Some(s), r);
+    }
+    (session, rest)
+}
+
+pub fn page(snapshot: &Value, frames: &Frames) -> Page {
     let strings = snapshot["strings"].as_array().map(Vec::as_slice).unwrap_or_default();
     let main = &snapshot["documents"][0];
     let long = |k: &str| main[k].as_f64().unwrap_or(0.0) as f32;
@@ -319,7 +343,7 @@ pub fn page(snapshot: &Value) -> Page {
     let scroll = [long("scrollOffsetX"), long("scrollOffsetY")];
     let mut out = Page { width: long("contentWidth").max(view[0]), height: long("contentHeight").max(view[1]), view, scroll, doc: main["nodes"]["backendNodeId"][0].as_i64().unwrap_or(0), scrollers: scrollers(main, strings), url: main["documentURL"].as_u64().and_then(|i| strings.get(i as usize)).and_then(Value::as_str).unwrap_or_default().into(), ..Default::default() };
     let all = [0.0, 0.0, out.width, out.height];
-    document(snapshot, strings, 0, (0.0, 0.0), Around { clip: all, fade: 1.0, fixed: false, icon: false, cut: false, sticky: None, turn: STRAIGHT }, 0, &mut out.items, &mut out.sticky);
+    document(snapshot, frames, 0, (0.0, 0.0), Around { clip: all, fade: 1.0, fixed: false, icon: false, cut: false, sticky: None, turn: STRAIGHT }, 0, &mut out.items, &mut out.sticky);
     for item in out.items.iter_mut().filter(|i| i.fixed) {
         if item.clip == all {
             item.clip = [scroll[0], scroll[1], view[0], view[1]];
@@ -371,7 +395,8 @@ fn scrollers(doc: &Value, strings: &[Value]) -> Vec<Rect> {
         .collect()
 }
 
-fn document(snapshot: &Value, strings: &[Value], which: usize, shift: (f32, f32), top: Around, deep: usize, out: &mut Vec<Item>, sticky: &mut Vec<Sticky>) {
+fn document(snapshot: &Value, others: &Frames, which: usize, shift: (f32, f32), top: Around, deep: usize, out: &mut Vec<Item>, sticky: &mut Vec<Sticky>) {
+    let strings = snapshot["strings"].as_array().map(Vec::as_slice).unwrap_or_default();
     let doc = &snapshot["documents"][which];
     let layout = &doc["layout"];
     let on: Vec<usize> = numbers(&layout["nodeIndex"]).into_iter().map(|n| n.max(0.0) as usize).collect();
@@ -380,7 +405,7 @@ fn document(snapshot: &Value, strings: &[Value], which: usize, shift: (f32, f32)
         of_node.entry(*n).or_insert(l);
     }
     let nodes = &doc["nodes"];
-    let d = Doc { strings, doc, parent: numbers(&nodes["parentIndex"]), names: numbers(&nodes["nodeName"]), kinds: numbers(&nodes["nodeType"]), of_node, bounds: layout["bounds"].as_array().into_iter().flatten().map(numbers).collect(), shift, scroll: if deep == 0 { doc["scrollOffsetY"].as_f64().unwrap_or(0.0) as f32 } else { f32::MIN }, sticky: Default::default() };
+    let d = Doc { strings, doc, parent: numbers(&nodes["parentIndex"]), names: numbers(&nodes["nodeName"]), kinds: numbers(&nodes["nodeType"]), of_node, bounds: layout["bounds"].as_array().into_iter().flatten().map(numbers).collect(), shift, scroll: if deep == 0 { doc["scrollOffsetY"].as_f64().unwrap_or(0.0) as f32 } else { f32::MIN }, outer: deep == 0, sticky: Default::default() };
     let (sources, frames, ids) = (d.rare("currentSourceURL"), d.rare("contentDocumentIndex"), numbers(&nodes["backendNodeId"]));
     let written: HashMap<&str, _> = ["inputValue", "textValue"].map(|k| (k, d.rare(k))).into();
     let attributes = |n: usize| {
@@ -542,7 +567,18 @@ fn document(snapshot: &Value, strings: &[Value], which: usize, shift: (f32, f32)
                     let inner = inner as usize;
                     let scrolled = |k: &str| snapshot["documents"][inner][k].as_f64().unwrap_or(0.0) as f32;
                     let shift = (content[0] - scrolled("scrollOffsetX"), content[1] - scrolled("scrollOffsetY"));
-                    document(snapshot, strings, inner, shift, Around { clip: cross(outer.clip, content), ..own }, deep + 1, &mut out.borrow_mut(), sticky);
+                    document(snapshot, others, inner, shift, Around { clip: cross(outer.clip, content), ..own }, deep + 1, &mut out.borrow_mut(), sticky);
+                } else if let Some(f) = ids.get(n).and_then(|id| others.get(&(*id as i64))).filter(|_| deep < 4) {
+                    let scrolled = |k: &str| f.shot["documents"][0][k].as_f64().unwrap_or(0.0) as f32;
+                    let shift = (content[0] - scrolled("scrollOffsetX"), content[1] - scrolled("scrollOffsetY"));
+                    let mut out = out.borrow_mut();
+                    let first = out.len();
+                    document(&f.shot, &f.frames, 0, shift, Around { clip: cross(outer.clip, content), ..own }, deep + 1, &mut out, sticky);
+                    for item in &mut out[first..] {
+                        if let What::Picture { picture, .. } | What::Stencil { picture, .. } = &mut item.what {
+                            *picture = format!("{INSIDE}{}:{picture}", f.session);
+                        }
+                    }
                 }
             }
             _ => {}
@@ -600,10 +636,30 @@ mod tests {
                 "styles": [style(&[("background-color", 5), ("overflow-x", 7), ("text-overflow", 8)]), style(&[("color", 6), ("font-size", 9)])] },
             "textBoxes": { "layoutIndex": [1], "bounds": [[10, 12, 90, 16]], "start": [0], "length": [10] }
         }] });
-        let p = page(&snapshot);
+        let p = page(&snapshot, &Frames::new());
         assert_eq!(p.items.len(), 2);
         assert_eq!((p.items[0].at, &p.items[0].what), ([10.0, 10.0, 50.0, 20.0], &What::Box { round: [0.0; 4], fill: 0xff0000ff }));
         let What::Text(t) = &p.items[1].what else { panic!("{:?}", p.items[1]) };
         assert_eq!((t.text.as_str(), t.size, t.cut, p.items[1].clip), ("Hello owls", 16.0, true, [10.0, 10.0, 50.0, 20.0]));
+    }
+
+    #[test]
+    fn a_page_from_another_site_goes_where_its_frame_is() {
+        let look = || vec![0; STYLES.len()];
+        let one = |tags: &[&str], boxes: Value, extra: Value| {
+            let mut strings = vec![json!("")];
+            strings.extend(tags.iter().map(|t| json!(t)));
+            strings.extend([json!("rgb(1, 2, 3)"), json!("https://b.example/x.png")]);
+            let n = tags.len();
+            let styles: Vec<_> = (0..n).map(|i| { let mut l = look(); if i + 1 == n && extra == "red" { l[STYLES.iter().position(|s| *s == "background-color").unwrap()] = n + 1; } l }).collect();
+            json!({ "strings": strings, "documents": [{ "contentWidth": 100, "contentHeight": 100, "nodes": { "backendNodeId": (0..n).map(|i| 10 + i).collect::<Vec<_>>(), "nodeType": vec![1; n], "nodeName": (1..=n).collect::<Vec<_>>(), "parentIndex": (0..n).map(|i| i as i64 - 1).collect::<Vec<_>>() }, "layout": { "nodeIndex": (0..n).collect::<Vec<_>>(), "bounds": boxes, "styles": styles, "paintOrders": (0..n).collect::<Vec<_>>() } }] })
+        };
+        let inner = one(&["HTML", "DIV"], json!([[0, 0, 40, 40], [5, 5, 500, 10]]), json!("red"));
+        let outer = one(&["HTML", "IFRAME"], json!([[0, 0, 100, 100], [20, 30, 40, 40]]), json!(null));
+        let frames = Frames::from([(11, Frame { shot: inner, session: "S1".into(), frames: Frames::new() })]);
+        assert!(page(&outer, &Frames::new()).items.is_empty());
+        let got = page(&outer, &frames).items;
+        assert_eq!((got.len(), got[0].at, got[0].clip), (1, [25.0, 35.0, 500.0, 10.0], [20.0, 30.0, 40.0, 40.0]), "{got:?}");
+        assert_eq!((owner("in:S1:in:S2:icon:5:"), owner("https://a.example/in:x")), ((Some("S2"), "icon:5:"), (None, "https://a.example/in:x")));
     }
 }
