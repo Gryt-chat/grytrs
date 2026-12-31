@@ -16,10 +16,15 @@ fn error(conn: &Conn, error: &str, message: &str) {
     conn.emit("server:error", json!({ "error": error, "message": message }));
 }
 
+// Behind a proxy without hops every client has the proxy's address, so a ban stays with the socket that earned it.
+fn join_bucket(conn: &Conn) -> Option<&str> {
+    (!conn.own_address).then_some(conn.id.as_str())
+}
+
 pub fn join(state: &State, conn: &Conn, p: &Value) {
     // The server's own browser joins once for every opening, whoever opens it.
     if !state.cfg.has_browser_pass(p["browserPass"].as_str()) {
-        let v = crate::rate::check_as(state, "server:join", None, Some(&conn.ip), &crate::rate::JOIN);
+        let v = crate::rate::check_as(state, "server:join", join_bucket(conn), Some(&conn.ip), &crate::rate::JOIN);
         if !v.allowed {
             return conn.emit("server:error", crate::rate::refusal(&v));
         }
@@ -603,5 +608,27 @@ pub fn leave(state: &State, conn: &Conn) {
             eprintln!("server:leave failed {e}");
             error(conn, "leave_failed", "Could not leave this server.");
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn one_proxied_socket_tripping_the_join_limit_leaves_the_others_alone() {
+        let state = State::new(crate::Config::from_map(&Default::default()), None);
+        let at = |id: &str, own: bool| {
+            let mut c = Conn::test(id);
+            (c.ip, c.own_address) = ("10.0.0.5".into(), own);
+            c
+        };
+        let check = |c: &Conn| crate::rate::check_as(&state, "server:join", join_bucket(c), Some(&c.ip), &crate::rate::JOIN).allowed;
+        let (a, b) = (at("a", false), at("b", false));
+        while check(&a) {}
+        assert!(check(&b));
+        let (c, d) = (at("c", true), at("d", true));
+        while check(&c) {}
+        assert!(!check(&d));
     }
 }

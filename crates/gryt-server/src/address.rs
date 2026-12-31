@@ -49,6 +49,11 @@ pub fn is_public(raw: &str) -> bool {
     !raw.contains('%') && raw.parse().is_ok_and(gryt_core::public_ip::is_public)
 }
 
+// A proxy on the same machine that adds no X-Forwarded-For shows every client as loopback.
+pub fn capped(ip: &str, own: bool) -> bool {
+    is_public(ip) || own && !ip.parse::<std::net::IpAddr>().is_ok_and(|a| a.to_canonical().is_loopback())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -66,5 +71,13 @@ mod tests {
         for ip in ["8.8.8.8", "172.32.0.1", "unknown", "", "::ffff:8.8.8.8", "2001:db8::1", "1.2.3", "300.1.1.1", "1.2.3.x"] {
             assert!(!is_private(ip), "{ip}");
         }
+    }
+
+    #[test]
+    fn sockets_are_capped_wherever_the_address_is_the_clients_own() {
+        assert!(capped("8.8.8.8", false) && capped("8.8.8.8", true));
+        assert!(capped("192.168.1.20", true) && capped("fd00::1", true));
+        assert!(!capped("192.168.1.20", false));
+        assert!(!capped("127.0.0.1", true) && !capped("::1", true) && !capped("::ffff:127.0.0.1", true));
     }
 }
