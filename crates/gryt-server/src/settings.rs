@@ -48,6 +48,7 @@ fn view(state: &State, r: &Row, server_id: &str, is_owner: bool) -> rusqlite::Re
         ("profanityCensorStyle", pick(text("profanity_censor_style")?, &CENSOR_STYLES, true, "emoji").into()),
         ("systemChannelId", text("system_channel_id")?.into()),
         ("lanOpen", (int("lan_open")? == Some(1)).into()),
+        ("lanJoin", state.cfg.lan_join.into()),
         ("joinPolicy", pick(text("join_policy")?, &JOIN_POLICIES, true, "invite").into()),
         ("discoverable", (state.cfg.discoverable && not_zero("discoverable")?).into()),
         ("spamFilter", not_zero("spam_filter")?.into()),
@@ -292,6 +293,22 @@ mod tests {
             let state = crate::http::State::new(cfg, Some(db));
             let view = super::read_view(&state, &state.db.as_ref().unwrap().lock().unwrap(), true).unwrap().unwrap();
             assert_eq!(view["discoverable"], want, "SERVER_DISCOVERABLE={env}");
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn settings_say_when_the_host_turned_lan_joins_off() {
+        let dir = std::env::temp_dir().join(format!("gryt-settings-lan-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        for (env, want) in [("false", false), ("true", true)] {
+            let db = crate::db::open(&dir).unwrap();
+            crate::db::members::seed_server_config(&db, 0, None, None, true).unwrap();
+            let mut cfg = crate::Config::from_map(&[("GRYT_LAN_JOIN".to_string(), env.to_string())].into());
+            cfg.data_dir = dir.clone();
+            let state = crate::http::State::new(cfg, Some(db));
+            let view = super::read_view(&state, &state.db.as_ref().unwrap().lock().unwrap(), true).unwrap().unwrap();
+            assert_eq!(view["lanJoin"], want, "GRYT_LAN_JOIN={env}");
         }
         let _ = std::fs::remove_dir_all(&dir);
     }

@@ -389,7 +389,8 @@ pub fn tab(view: &Shared, fields: &Fields, only: &str, cx: &mut Context<Client>)
             .child(
                 section(tr(so::LAN))
                     .child(note(tr(so::LAN_NOTE), t::TEXT))
-                    .child(switch_row("ov-lan", s.lan_open, tr(so::LAN_SWITCH), can_edit, cx)),
+                    .when(s.lan_join_off, |d| d.child(note(tr(so::LAN_OFF), t::TEXT)))
+                    .child(switch_row("ov-lan", s.lan_open && !s.lan_join_off, tr(so::LAN_SWITCH), can_edit && !s.lan_join_off, cx)),
             )
             .child(
                 section(tr(so::DISCOVERABILITY))

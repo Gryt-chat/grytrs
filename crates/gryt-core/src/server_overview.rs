@@ -317,6 +317,7 @@ pub const REQUESTS_NOTE: Msg = msg("People who ask show up under Requests. Nobod
 pub const LAN: Msg = msg("LAN access");
 pub const LAN_NOTE: Msg = msg("When enabled, clients on the same local network can join without an invite code. Remote connections still require an invite.");
 pub const LAN_SWITCH: Msg = msg("Allow anyone on LAN to join");
+pub const LAN_OFF: Msg = msg("LAN joins are turned off where this server runs (GRYT_LAN_JOIN).");
 
 pub const DISCOVERABILITY: Msg = msg("Discoverability");
 pub const DISCOVERABILITY_NOTE: Msg = msg("When disabled, the server\u{2019}s public info endpoint is hidden. Non-members will not be able to see the server name, description, or member count before joining.");
@@ -347,6 +348,7 @@ pub struct Settings {
     pub censor: CensorStyle,
     pub system_channel: Option<String>,
     pub lan_open: bool,
+    pub lan_join_off: bool,
     pub join: JoinPolicy,
     pub discoverable: bool,
     pub spam_filter: bool,
@@ -388,6 +390,7 @@ impl Settings {
             censor: text("profanityCensorStyle").map(CensorStyle::parse).unwrap_or_default(),
             system_channel: text("systemChannelId").map(str::to_string),
             lan_open: flag("lanOpen") == Some(true),
+            lan_join_off: flag("lanJoin") == Some(false),
             join: text("joinPolicy").map(JoinPolicy::parse).unwrap_or_default(),
             discoverable: flag("discoverable") != Some(false),
             spam_filter: flag("spamFilter") != Some(false),
@@ -559,7 +562,7 @@ mod tests {
         assert_eq!(s.profanity, Profanity::Flag);
         assert_eq!(s.censor, CensorStyle::Hearts);
         assert_eq!(s.system_channel.as_deref(), Some("c1"));
-        assert!(s.lan_open && !s.discoverable && !s.spam_filter);
+        assert!(s.lan_open && !s.lan_join_off && !s.discoverable && !s.spam_filter);
         assert_eq!(s.join, JoinPolicy::Request);
         assert_eq!(s.sensitivity, Sensitivity::High);
         assert_eq!(s.external_emojis, Some(false));
@@ -580,6 +583,8 @@ mod tests {
         assert_eq!(s.link_history, None);
         assert!(!s.wire().contains_key("linkHistory"));
         assert_eq!(s.media, None);
+        p["lanJoin"] = json!(false);
+        assert!(Settings::from_value(&p).unwrap().lan_join_off);
         assert_eq!(s.system_channel, None);
     }
 

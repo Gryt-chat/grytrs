@@ -18016,6 +18016,11 @@ msgstr ""
 
 #. Everywhere
 #: crates/gryt-core/src/server_overview.rs
+msgid "LAN joins are turned off where this server runs (GRYT_LAN_JOIN)."
+msgstr ""
+
+#. Everywhere
+#: crates/gryt-core/src/server_overview.rs
 msgid "Leave blank for defaults. These affect uploads and voice bandwidth."
 msgstr ""
 
