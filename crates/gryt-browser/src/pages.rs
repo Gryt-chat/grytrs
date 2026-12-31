@@ -368,7 +368,11 @@ impl Reader {
             if last.as_ref() != Some(&page) {
                 let whole = steps >= WHOLE_EVERY || last.is_none();
                 let old = last.as_ref().filter(|_| !whole).map(|p| p.items.as_slice()).unwrap_or_default();
-                let update = Update { head: page.head(), steps: if whole { vec![Step::New(page.items.clone())] } else { changes(old, &page.items) } };
+                let mut head = page.head();
+                if !whole && last.as_ref().is_some_and(|l| l.touch == page.touch) {
+                    head.touch = None;
+                }
+                let update = Update { head, steps: if whole { vec![Step::New(page.items.clone())] } else { changes(old, &page.items) } };
                 let took = give(&format!("?room={}&tab={}&whole={}", self.room, self.tab, u8::from(whole)), &pack(&update)).await?;
                 steps = if !took { WHOLE_EVERY } else if whole { 0 } else { steps + 1 };
                 (last, wait) = (Some(page), QUICKEST);
