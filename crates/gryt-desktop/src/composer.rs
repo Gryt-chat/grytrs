@@ -2905,9 +2905,10 @@ impl Render for Composer {
                     d.pl(px(if small { 12.0 } else if plain { 16.0 } else if self.roomy { 14.0 } else { 10.0 }))
                         .pr(px(self.pad_right.unwrap_or(if plain && !small { 16.0 } else { 12.0 })))
                         .rounded(px(t::radius_field()))
-                        .bg(rgb(t::SURFACE_RAISED))
+                        .bg(rgb(t::NEUTRAL_1))
                         .border_1()
-                        .border_color(rgb(if has_focus { t::ACCENT_8 } else { t::BORDER }))
+                        // Stands out 3 to 1 from the page, as WCAG asks of a field.
+                        .border_color(rgb(if has_focus { t::ACCENT_9 } else { t::NEUTRAL_9 }))
                 })
                 .children(self.icon.map(|glyph| crate::icons::icon(glyph, if apple { 13.0 } else if self.roomy { 15.0 } else { 17.0 }, t::MUTED)))
                 .child(
