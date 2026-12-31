@@ -5,7 +5,7 @@ use std::time::{Duration, Instant};
 use base64::Engine as _;
 use futures_util::{SinkExt, StreamExt};
 use gryt_core::http::{Body, send};
-use gryt_core::page_list::{Page, Step, Update, What, changes};
+use gryt_core::page_list::{Item, Page, Step, Update, What, changes};
 use serde_json::{Value, json};
 use sha2::Digest;
 use tokio::sync::watch;
@@ -31,6 +31,18 @@ const WHOLE_EVERY: u32 = 200;
 const ICON: &str = r#"function(){const k=this.cloneNode(true),of=e=>[e,...e.querySelectorAll('*')],to=of(k);of(this).forEach((e,i)=>{const s=getComputedStyle(e);for(const p of ['fill','stroke','stroke-width','opacity','color','fill-rule','clip-rule','display','stroke-linecap','stroke-linejoin'])to[i].style.setProperty(p,s.getPropertyValue(p))});
 k.querySelectorAll('use').forEach(u=>{const h=u.getAttribute('href')||u.getAttribute('xlink:href'),t=h&&h[0]==='#'&&this.ownerDocument.querySelector(h);if(t)u.replaceWith(...t.cloneNode(true).childNodes)});
 const r=this.getBoundingClientRect();k.setAttribute('xmlns','http://www.w3.org/2000/svg');k.setAttribute('width',r.width);k.setAttribute('height',r.height);k.style.cssText+=';margin:0;position:static;transform:none';return new XMLSerializer().serializeToString(k)}"#;
+
+// What's selected, and where the text cursor stands. Chromium's picture of the page doesn't tell.
+const MARKED: &str = r#"(()=>{const X=scrollX,Y=scrollY,s=getSelection(),e=document.activeElement,out={rows:[],caret:null};
+if(s&&s.rangeCount&&!s.isCollapsed){for(const r of s.getRangeAt(0).getClientRects()){if(out.rows.length>400)break;if(!(r.width>0&&r.bottom>-innerHeight&&r.top<innerHeight*2))continue;const x=r.x+X,y=r.y+Y,o=out.rows.find(o=>Math.abs(o[1]-y)<o[3]/2&&x<=o[0]+o[2]+1&&x+r.width>=o[0]-1);if(o){const l=Math.min(o[0],x),t=Math.min(o[1],y);o[2]=Math.max(o[0]+o[2],x+r.width)-l;o[3]=Math.max(o[1]+o[3],y+r.height)-t;o[0]=l;o[1]=t}else out.rows.push([x,y,r.width,r.height])}}
+if(e&&(e.tagName==='INPUT'||e.tagName==='TEXTAREA')){let from=null,to=null;try{from=e.selectionStart;to=e.selectionEnd}catch{}
+if(from!==null){const c=getComputedStyle(e),b=e.getBoundingClientRect(),n=parseFloat,g=document.createElement('canvas').getContext('2d');g.font=`${c.fontStyle} ${c.fontWeight} ${c.fontSize} ${c.fontFamily}`;
+const v=e.type==='password'?'•'.repeat(e.value.length):e.value,before=v.slice(0,from),line=before.lastIndexOf('\n')+1,row=before.split('\n').length-1,wide=t=>g.measureText(t).width,h=n(c.fontSize)*1.2;
+const x=b.x+n(c.borderLeftWidth)+n(c.paddingLeft)-e.scrollLeft+wide(v.slice(line,from)),y=e.tagName==='INPUT'?b.y+(b.height-h)/2:b.y+n(c.borderTopWidth)+n(c.paddingTop)-e.scrollTop+row*h;
+if(to>from)out.rows.push([x+X,y+Y,wide(v.slice(from,to)),h]);else if(x>=b.x&&x<=b.right)out.caret=[x+X,y+Y,h,c.caretColor]}}
+else if(s&&s.rangeCount&&s.isCollapsed&&e&&e.isContentEditable){const r=s.getRangeAt(0).getClientRects()[0];if(r)out.caret=[r.x+X,r.y+Y,r.height,getComputedStyle(e).caretColor]}
+return out})()"#;
+const SELECTED: u32 = 0x3b82_f659;
 
 // Reads every tab somebody looks at and gives the server what changed.
 pub struct Source {
@@ -103,6 +115,16 @@ impl Devtools {
         let text = got["content"].as_str()?;
         if got["base64Encoded"] == true { base64::engine::general_purpose::STANDARD.decode(text).ok() } else { Some(text.as_bytes().to_vec()) }
     }
+}
+
+fn marks(v: &Value, width: f32, height: f32) -> Vec<Item> {
+    let n = |v: &Value| v.as_f64().unwrap_or(0.0) as f32;
+    let item = |at: [f32; 4], fill: u32| Item { at, clip: [0.0, 0.0, width, height], fade: 1.0, fixed: false, sticky: None, turn: None, what: What::Box { round: [0.0; 4], fill } };
+    let mut out: Vec<Item> = v["rows"].as_array().into_iter().flatten().map(|r| item([0, 1, 2, 3].map(|i| n(&r[i])), SELECTED)).collect();
+    if let Some(c) = v["caret"].as_array() {
+        out.push(item([n(&c[0]), n(&c[1]), 1.5, n(&c[2])], translate::color(c[3].as_str().unwrap_or_default()).unwrap_or(0xff)));
+    }
+    out
 }
 
 // A picture written into the page itself, after its "data:".
@@ -185,6 +207,9 @@ impl Reader {
             let mut page = translate::page(&now);
             shot = Some(now);
             self.here.people.lock().unwrap().meet(&mut page, asked);
+            if let Ok(marked) = d.ask("Runtime.evaluate", json!({ "expression": MARKED, "returnByValue": true })).await {
+                page.items.extend(marks(&marked["result"]["value"], page.width, page.height));
+            }
             let mut missing = vec![];
             for item in &mut page.items {
                 if let What::Picture { picture, .. } | What::Stencil { picture, .. } = &mut item.what {
