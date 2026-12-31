@@ -144,4 +144,4 @@ PolyForm Noncommercial 1.0.0. See [LICENSE](LICENSE).
 
 You can read, run, change and share the code for personal and other noncommercial use. Making money with it needs a commercial licence. That covers selling it, hosting it as a paid service, using it inside a company and building it into another product. See [licensing](https://docs.gryt.chat/docs/about/licensing) for how to get one.
 
-The license gives no rights to the Gryt name or logos. The GPUI fork stays Apache-2.0.
+Code from before 2026-12-31 was released under AGPL-3.0-or-later, and copies of it stay under that licence. The license gives no rights to the Gryt name or logos. The GPUI fork stays Apache-2.0.
