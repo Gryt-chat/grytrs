@@ -169,6 +169,8 @@ fn merge_in_transaction(db: &Connection, guest_gryt: &str, account_gryt: &str) -
     db.execute("UPDATE refresh_tokens SET revoked = 1 WHERE gryt_user_id = ? AND revoked = 0", [guest_gryt])?;
     db.execute("DELETE FROM push_devices WHERE server_user_id = ?", [from])?;
     db.execute("DELETE FROM dm_key_asks WHERE server_user_id = ?", [from])?;
+    db.execute("UPDATE OR IGNORE gif_favorites SET server_user_id = ? WHERE server_user_id = ?", [to, from])?;
+    db.execute("DELETE FROM gif_favorites WHERE server_user_id = ?", [from])?;
     db.execute("DELETE FROM users WHERE server_user_id = ?", [from])?;
     Ok(Some(Merge { guest_server_user_id: from.into(), account_server_user_id: to.into(), owner_moved, conversation_ids }))
 }

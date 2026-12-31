@@ -483,6 +483,14 @@ async fn settled(mut rx: Pending) -> Result<Map<String, Value>, String> {
     }
 }
 
+// What's known about a page, or what it says now.
+pub(crate) async fn card(state: &Arc<State>, url: &str) -> Option<Map<String, Value>> {
+    if let Some(card) = hot(url).or_else(|| crate::link_store::load(state, url).map(|(card, _)| card)) {
+        return Some(card);
+    }
+    settled(begin(state, url, true)).await.ok()
+}
+
 pub(crate) fn warm(state: &State, db: &rusqlite::Connection, p: &crate::auth::tokens::TokenPayload, text: &str) {
     if text.is_empty() || crate::api::may(db, p, "use_link_previews").is_err() {
         return;

@@ -565,6 +565,12 @@ async fn refused_requests_are_answered_before_their_body_is_read() {
     assert_eq!(http(&addr, "POST", "/api/discord/link", Some(member), "{nope").await.0, 400);
     assert_eq!(http(&addr, "POST", "/api/imports/discord", Some(owner), "{nope").await.0, 400);
 
+    let page = "/api/gifs/favorites?page=https%3A%2F%2Fexample.com%2Fgifs%2Fowl";
+    for method in ["GET", "PUT", "DELETE"] {
+        assert_eq!(http(&addr, method, page, None, "").await.0, 401, "{method}");
+        assert_eq!(http(&addr, method, page, Some(member), "").await.0, if method == "GET" { 200 } else { 400 }, "{method}");
+    }
+
     let same = r#"{"name":"owl"}"#;
     assert_eq!(http(&addr, "PATCH", "/api/emojis/owl", Some(member), same).await.0, 403);
     assert_eq!(http(&addr, "PATCH", "/api/emojis/owl", Some(owner), same).await.1["error"], "not_found");

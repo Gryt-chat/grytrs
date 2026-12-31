@@ -1,7 +1,7 @@
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use hyper::StatusCode;
+use hyper::{Method, StatusCode};
 use rusqlite::{Connection, OptionalExtension};
 use serde_json::{Value, json};
 
@@ -11,6 +11,7 @@ use crate::safe_fetch::Limit;
 const ANSWER_MAX: usize = 2 * 1024 * 1024;
 const PAGE: usize = 24;
 const FURTHEST: usize = 4999;
+const FAVORITES_MAX: i64 = 200;
 // A new Giphy key only allows 100 searches an hour, so the same one isn't asked for twice in a while.
 const FRESH: Duration = Duration::from_secs(20 * 60);
 const KEPT: usize = 200;
@@ -74,16 +75,19 @@ fn remember(gifs: &Value) {
     shown.drain(..over);
 }
 
+fn find_shown(page: &str) -> Option<Value> {
+    SHOWN.lock().unwrap().iter().rev().find(|(p, _)| p == page).map(|(_, g)| g.clone())
+}
+
 // The picture, its size and what's in it, for the page of a gif somebody was shown.
 pub(crate) fn shown(page: &str) -> Option<(String, u64, u64, String)> {
-    let all = SHOWN.lock().unwrap();
-    let g = &all.iter().rev().find(|(p, _)| p == page)?.1;
+    let g = find_shown(page)?;
     Some((g["big"].as_str()?.into(), g["bigWidth"].as_u64()?, g["bigHeight"].as_u64()?, g["alt"].as_str().unwrap_or_default().into()))
 }
 
 // The small ones are fetched before the app asks, as it will for every one of them.
 fn fetch_ahead(gifs: &Value) {
-    for url in gifs.as_array().into_iter().flatten().filter_map(|g| g["picture"].as_str().map(String::from)) {
+    for url in gifs.as_array().into_iter().flatten().take(PAGE).filter_map(|g| g["picture"].as_str().map(String::from)) {
         tokio::spawn(async move { drop(crate::link_preview::fetch_url(&url).await) });
     }
 }
@@ -125,19 +129,101 @@ async fn ask(key: &str, words: &str, from: usize) -> Result<Value, &'static str>
     Ok(json!({ "gifs": gifs, "next": next }))
 }
 
+fn allowed(state: &State, db: &Connection, auth: Option<&str>, host: &str) -> Result<String, Res> {
+    let p = crate::api::bearer(state, db, auth, host)?;
+    crate::api::may(db, &p, "use_link_previews")?;
+    Ok(p.server_user_id)
+}
+
+// Remembered and fetched ahead, with ids the app can ask this server for instead of Giphy's addresses.
+fn told(mut gifs: Value) -> Value {
+    remember(&gifs);
+    fetch_ahead(&gifs);
+    for g in gifs.as_array_mut().into_iter().flatten() {
+        for k in ["picture", "big"] {
+            g[k] = crate::link_preview::remember_url(g[k].as_str().unwrap_or_default()).into();
+        }
+    }
+    gifs
+}
+
+fn favorites_of(db: &Connection, who: &str) -> rusqlite::Result<Vec<Value>> {
+    let mut all = db.prepare("SELECT gif FROM gif_favorites WHERE server_user_id = ? ORDER BY added_at DESC, rowid DESC")?;
+    let all = all.query_map([who], |r| r.get::<_, String>(0))?;
+    all.filter_map(|g| g.map(|g| serde_json::from_str(&g).ok()).transpose()).collect()
+}
+
+// False when there's no room for another.
+fn add_favorite(db: &Connection, who: &str, page: &str, gif: &Value) -> rusqlite::Result<bool> {
+    let (had, count): (bool, i64) = db.query_row("SELECT coalesce(max(page = ?2), 0), count(*) FROM gif_favorites WHERE server_user_id = ?1", [who, page], |r| Ok((r.get(0)?, r.get(1)?)))?;
+    if !had && count < FAVORITES_MAX {
+        db.execute("INSERT INTO gif_favorites (server_user_id, page, gif, added_at) VALUES (?, ?, ?, ?)", [who, page, &gif.to_string(), &crate::time::iso_now()])?;
+    }
+    Ok(had || count < FAVORITES_MAX)
+}
+
+// One that was posted, from the preview of its page.
+fn from_card(page: &str, card: &serde_json::Map<String, Value>) -> Option<Value> {
+    let picture = card.get("image")?.as_str().filter(|u| from_giphy(u))?;
+    let side = |k: &str| card.get(k).and_then(Value::as_u64).filter(|n| (1..=4096).contains(n));
+    let (width, height) = (side("imageWidth")?, side("imageHeight")?);
+    let words = ["imageAlt", "title"].iter().find_map(|k| card.get(*k)?.as_str()).unwrap_or_default();
+    Some(json!({ "page": page, "picture": picture, "width": width, "height": height, "big": picture, "bigWidth": width, "bigHeight": height, "alt": words.chars().take(300).collect::<String>() }))
+}
+
+fn page_of(asked: &str) -> Option<String> {
+    crate::link_preview::normalise(asked).filter(|p| p.len() <= 500 && from_giphy(p) && gryt_core::links::is_gif(p))
+}
+
+// Only the page is taken from the app, and the pictures are looked up here.
+pub(crate) async fn favorites(state: &Arc<State>, method: &Method, auth: Option<&str>, host: &str, query: Option<&str>, ip: &str) -> Res {
+    let refuse = |status: StatusCode, error: &str, message: &str| json(status, &json!({ "error": error, "message": message }));
+    let broken = || json(StatusCode::INTERNAL_SERVER_ERROR, &json!({ "error": "internal_error" }));
+    let Some(db) = &state.db else { return broken() };
+    let who = match allowed(state, &db.lock().unwrap(), auth, host) {
+        Ok(who) => who,
+        Err(res) => return res,
+    };
+    let page = crate::uploads::query(query).remove("page").flatten().and_then(|p| page_of(&p));
+    let changed = match (method, page) {
+        (&Method::PUT | &Method::DELETE, None) => return refuse(StatusCode::BAD_REQUEST, "bad_page", "Only gifs from GIPHY can be favorites."),
+        (&Method::PUT, Some(page)) => {
+            let mut gif = find_shown(&page);
+            if gif.is_none() {
+                if let Some(res) = crate::api::limited(state, ip, "http:outbound", &crate::api::OUTBOUND) {
+                    return res;
+                }
+                gif = crate::link_preview::card(state, &page).await.and_then(|card| from_card(&page, &card));
+            }
+            let Some(gif) = gif else { return refuse(StatusCode::BAD_GATEWAY, "unreachable", "Couldn't get that gif from GIPHY.") };
+            add_favorite(&db.lock().unwrap(), &who, &page, &gif)
+        }
+        (&Method::DELETE, Some(page)) => db.lock().unwrap().execute("DELETE FROM gif_favorites WHERE server_user_id = ? AND page = ?", [&who, &page]).map(|_| true),
+        _ => Ok(true),
+    };
+    if let Ok(false) = changed {
+        return refuse(StatusCode::CONFLICT, "full", "You have 200 favorite gifs. Remove one to add another.");
+    }
+    let gifs = changed.and_then(|_| favorites_of(&db.lock().unwrap(), &who));
+    match gifs {
+        Ok(gifs) => json(StatusCode::OK, &json!({ "gifs": told(gifs.into()) })),
+        Err(e) => {
+            eprintln!("[gifs] favorites failed {e}");
+            broken()
+        }
+    }
+}
+
 // The server asks and fetches, so Giphy never meets the people here.
 pub(crate) async fn get(state: &Arc<State>, auth: Option<&str>, host: &str, query: Option<&str>, ip: &str) -> Res {
     let (key, who) = {
         let Some(db) = &state.db else { return json(StatusCode::INTERNAL_SERVER_ERROR, &json!({ "error": "internal_error" })) };
         let db = db.lock().unwrap();
-        let p = match crate::api::bearer(state, &db, auth, host) {
-            Ok(p) => p,
+        let who = match allowed(state, &db, auth, host) {
+            Ok(who) => who,
             Err(res) => return res,
         };
-        if let Err(res) = crate::api::may(&db, &p, "use_link_previews") {
-            return res;
-        }
-        (key(state, &db), p.server_user_id)
+        (key(state, &db), who)
     };
     let Some(key) = key else { return json(StatusCode::NOT_FOUND, &json!({ "error": "no_key", "message": "This server has no Giphy key" })) };
     let q = crate::uploads::query(query);
@@ -159,13 +245,7 @@ pub(crate) async fn get(state: &Arc<State>, auth: Option<&str>, host: &str, quer
     };
     match answer {
         Ok(mut answer) => {
-            remember(&answer["gifs"]);
-            fetch_ahead(&answer["gifs"]);
-            for g in answer["gifs"].as_array_mut().into_iter().flatten() {
-                let id = crate::link_preview::remember_url(g["picture"].as_str().unwrap_or_default());
-                g["picture"] = id.into();
-                g["big"] = crate::link_preview::remember_url(g["big"].as_str().unwrap_or_default()).into();
-            }
+            answer["gifs"] = told(answer["gifs"].take());
             json(StatusCode::OK, &answer)
         }
         Err(why) => json(StatusCode::BAD_GATEWAY, &json!({ "error": why, "message": "Giphy didn't answer the search" })),
@@ -197,6 +277,31 @@ mod tests {
         assert_eq!(to, "https://api.giphy.com/v1/gifs/search?api_key=k1&limit=24&offset=24&rating=pg-13&q=a%26api_key%3Db+%23c");
         assert!(address("k1", "", 0).starts_with("https://api.giphy.com/v1/gifs/trending?"));
         assert!(looks_right("abcDEF1234567890") && !looks_right("short") && !looks_right("abcDEF1234567890&x=1"));
+    }
+
+    #[test]
+    fn favorites_are_kept_per_person_newest_first_up_to_a_limit() {
+        let db = Connection::open_in_memory().unwrap();
+        db.execute_batch(include_str!("db/schema.sql")).unwrap();
+        let add = |who: &str, page: &str| add_favorite(&db, who, page, &json!({ "page": page })).unwrap();
+        let pages = |who: &str| favorites_of(&db, who).unwrap().iter().map(|g| g["page"].as_str().unwrap().to_string()).collect::<Vec<_>>();
+        assert!(add("mia", "a") && add("mia", "b") && add("mia", "a") && add("tor", "c"));
+        assert_eq!((pages("mia"), pages("tor")), (vec!["b".to_string(), "a".into()], vec!["c".to_string()]));
+        assert!((2..FAVORITES_MAX).all(|n| add("mia", &n.to_string())));
+        assert!(!add("mia", "one more") && add("mia", "a") && add("tor", "d"));
+        assert_eq!(pages("mia").len(), 200);
+    }
+
+    #[test]
+    fn a_favorite_is_a_giphy_page_with_a_giphy_picture() {
+        assert_eq!(page_of("https://giphy.com/gifs/owl-1#x").as_deref(), Some("https://giphy.com/gifs/owl-1"));
+        for bad in ["http://giphy.com/gifs/owl-1", "https://giphy.com.example/gifs/owl-1", "https://tenor.com/view/owl-1", "https://giphy.com/", "owl"] {
+            assert_eq!(page_of(bad), None, "{bad}");
+        }
+        let card = |image: &str, width: u64| json!({ "image": image, "imageWidth": width, "imageHeight": 90, "title": "Owl" }).as_object().unwrap().clone();
+        let got = from_card("p", &card("https://i.giphy.com/1.webp", 100)).unwrap();
+        assert_eq!((&got["picture"], &got["bigWidth"], &got["alt"]), (&json!("https://i.giphy.com/1.webp"), &json!(100), &json!("Owl")));
+        assert!(from_card("p", &card("https://example.com/1.webp", 100)).is_none() && from_card("p", &card("https://i.giphy.com/1.webp", 0)).is_none());
     }
 
     #[test]

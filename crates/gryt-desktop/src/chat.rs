@@ -1632,7 +1632,7 @@ fn picker(
     let triggers = if card || writes { vec![message_id.to_string()] } else { picker_triggers(message_id) };
     div()
         .on_mouse_down_out(cx.listener(move |this, e: &gpui::MouseDownEvent, _, cx| {
-            if triggers.iter().any(|k| crate::probe::bounds(k).is_some_and(|b| b.contains(&e.position))) {
+            if crate::gifs::menu_open() || triggers.iter().any(|k| crate::probe::bounds(k).is_some_and(|b| b.contains(&e.position))) {
                 return;
             }
             this.shared.lock().expect("ui state").picking_for = None;
@@ -2396,6 +2396,8 @@ fn link_card(
     };
 
     if let Some((src, sized)) = gif(&data, view).filter(|_| links::is_gif(url)) {
+        // Asked for now, so it's known by the time the menu opens.
+        crate::gifs::is_favorite(view, url);
         return Some(crate::embeds::gif(n, url, &src, sized, &data.image_palette, large(view), cx));
     }
 
@@ -2789,6 +2791,7 @@ pub fn context_menu(view: &Shared, search: &gpui::Entity<crate::composer::Compos
         }
     }
 
+    items.extend(gryt_core::links::extract_urls(&body).iter().find_map(|url| crate::gifs::favorite_item(view, url, cx)));
     if let Some(selected) = crate::text_select::copied_in(&id) {
         items.push(menu_item(
             "menu-copy-selection",
