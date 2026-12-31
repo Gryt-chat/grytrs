@@ -498,21 +498,19 @@ fn payload_rules(p: &Value) -> rusqlite::Result<Vec<(String, String, String)>> {
         .collect()
 }
 
-// Rules already on the scope stay; a new or dropped one needs the editor to outrank its role, and an allow needs the permission.
+// Custom rules, a template and "none" all replace what old_scope applies, so every choice goes through the same rank check.
 fn may_set_rules(db: &Connection, conn: &Conn, st: &Standing, old_scope: Option<&str>, p: &Value) -> rusqlite::Result<bool> {
-    if st.is_owner || !crate::js::truthy(p.get("custom")) {
+    let Some(new) = target_rules(db, p)? else { return Ok(true) };
+    may_change_rules(db, conn, st, &scope_rule_keys(db, old_scope)?, &new)
+}
+
+// A new or dropped rule needs the editor to outrank its role, and an allow needs the permission.
+fn may_change_rules(db: &Connection, conn: &Conn, st: &Standing, old: &[RuleKey], new: &[RuleKey]) -> rusqlite::Result<bool> {
+    if st.is_owner {
         return Ok(true);
     }
-    let key = |role: &str, perm: &str, allow: bool| (crate::js::slice(crate::js::trim(role), 64).to_string(), perm.to_string(), allow);
-    let old: Vec<RuleKey> =
-        old_scope.and_then(|s| channels::all_permission_rules(db).ok()?.remove(s)).unwrap_or_default().iter().map(|r| key(&r.role_id, &r.permission, r.allow)).collect();
-    let new: Vec<RuleKey> = payload_rules(p)?
-        .iter()
-        .filter(|(_, perm, effect)| crate::permissions::CHANNEL_PERMISSIONS.contains(&perm.as_str()) && (effect == "allow" || effect == "deny"))
-        .map(|(role, perm, effect)| key(role, perm, effect == "allow"))
-        .collect();
     let ranks: HashMap<String, i64> = crate::db::roles::list_role_definitions(db)?.into_iter().map(|d| (d.role_id, d.rank)).collect();
-    match rules_refusal(&old, &new, |r| ranks.get(r).copied(), st) {
+    match rules_refusal(old, new, |r| ranks.get(r).copied(), st) {
         Some(why) => {
             fail(conn, "forbidden", why);
             Ok(false)
@@ -522,6 +520,40 @@ fn may_set_rules(db: &Connection, conn: &Conn, st: &Standing, old_scope: Option<
 }
 
 type RuleKey = (String, String, bool);
+
+fn rule_key(role: &str, perm: &str, allow: bool) -> RuleKey {
+    (crate::js::slice(crate::js::trim(role), 64).to_string(), perm.to_string(), allow)
+}
+
+fn scope_rule_keys(db: &Connection, scope: Option<&str>) -> rusqlite::Result<Vec<RuleKey>> {
+    let Some(scope) = scope.filter(|s| !s.is_empty()) else { return Ok(Vec::new()) };
+    Ok(channels::all_permission_rules(db)?.remove(scope).unwrap_or_default().iter().map(|r| rule_key(&r.role_id, &r.permission, r.allow)).collect())
+}
+
+// None for a templateId that isn't a template, so the caller's not-found reply wins.
+fn target_rules(db: &Connection, p: &Value) -> rusqlite::Result<Option<Vec<RuleKey>>> {
+    if crate::js::truthy(p.get("custom")) {
+        let rules = payload_rules(p)?
+            .iter()
+            .filter(|(_, perm, effect)| crate::permissions::CHANNEL_PERMISSIONS.contains(&perm.as_str()) && (effect == "allow" || effect == "deny"))
+            .map(|(role, perm, effect)| rule_key(role, perm, effect == "allow"))
+            .collect();
+        return Ok(Some(rules));
+    }
+    if let Some(t) = p.get("templateId").filter(|t| crate::js::truthy(Some(t))) {
+        let Some(id) = t.as_str() else { return Ok(None) };
+        if !channels::scope(db, id)?.is_some_and(|s| s.is_template) {
+            return Ok(None);
+        }
+        return scope_rule_keys(db, Some(id)).map(Some);
+    }
+    Ok(Some(Vec::new()))
+}
+
+fn resolved_scope(db: &Connection, channel_id: &str) -> rusqlite::Result<Option<ResolvedScope>> {
+    let scopes = channels::resolve_scopes(&channels::list_channels(db)?, &channels::list_sidebar_items(db)?);
+    Ok(scopes.into_iter().find(|(c, _)| c == channel_id).map(|(_, r)| r))
+}
 
 // Added rules in payload order, then dropped ones, as TS walks them, so the same edit always gives the same refusal.
 fn rules_refusal(old: &[RuleKey], new: &[RuleKey], rank: impl Fn(&str) -> Option<i64>, st: &Standing) -> Option<&'static str> {
@@ -667,7 +699,8 @@ pub(crate) fn scope_set(state: &State, conn: &Conn, p: &Value) {
             fail(conn, "not_found", "No such channel.");
             return Ok(None);
         };
-        if !may_set_rules(&db, conn, &st, channel.permission_scope_id.as_deref(), p)? {
+        let applied = resolved_scope(&db, &channel_id)?.and_then(|r| r.scope_id);
+        if !may_set_rules(&db, conn, &st, applied.as_deref(), p)? {
             return Ok(None);
         }
         let now = crate::time::iso_now();
@@ -702,9 +735,16 @@ pub(crate) fn scope_follow(state: &State, conn: &Conn, p: &Value) {
     let Some(db) = &state.db else { return };
     let done = (|| -> rusqlite::Result<Option<bool>> {
         let db = db.lock().unwrap();
-        let Some((auth, _)) = auth_with(state, &db, conn, p, Some("manage_channels"))? else { return Ok(None) };
+        let Some((auth, st)) = auth_with(state, &db, conn, p, Some("manage_channels"))? else { return Ok(None) };
         if !channels::list_channels(&db)?.iter().any(|c| c.channel_id == channel_id) {
             fail(conn, "not_found", "No such channel.");
+            return Ok(None);
+        }
+        let applied = resolved_scope(&db, &channel_id)?;
+        let items = channels::list_sidebar_items(&db)?;
+        let folder = applied.as_ref().and_then(|r| r.folder_id.as_deref()).and_then(|f| items.iter().find(|i| i.item_id == f));
+        let old = scope_rule_keys(&db, applied.as_ref().and_then(|r| r.scope_id.as_deref()))?;
+        if !may_change_rules(&db, conn, &st, &old, &scope_rule_keys(&db, folder.and_then(|f| f.permission_scope_id.as_deref()))?)? {
             return Ok(None);
         }
         channels::set_channel_scope(&db, &channel_id, None, true, &crate::time::iso_now())?;
@@ -827,6 +867,25 @@ mod rule_tests {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn every_scope_choice_names_the_rules_it_applies() {
+        let dir = std::env::temp_dir().join(crate::db::members::random_uuid());
+        let db = crate::db::open(&dir).unwrap();
+        let staff = channels::create_scope(&db, None, Some("Staff"), true, "x").unwrap();
+        channels::replace_rules(&db, &staff, &[("admin".into(), "read_messages".into(), "deny".into())], "x").unwrap();
+        let own = channels::create_scope(&db, None, None, false, "x").unwrap();
+        let deny = vec![rule_key("admin", "read_messages", false)];
+        assert_eq!(target_rules(&db, &json!({ "templateId": staff })).unwrap(), Some(deny.clone()));
+        assert_eq!(target_rules(&db, &json!({ "templateId": own })).unwrap(), None);
+        assert_eq!(target_rules(&db, &json!({ "templateId": null })).unwrap(), Some(Vec::new()));
+        let custom = json!({ "custom": true, "rules": [{ "roleId": "member", "permission": "send_messages", "effect": "allow" }] });
+        assert_eq!(target_rules(&db, &custom).unwrap(), Some(vec![rule_key("member", "send_messages", true)]));
+        assert_eq!(scope_rule_keys(&db, Some(&staff)).unwrap(), deny);
+        assert_eq!(scope_rule_keys(&db, None).unwrap(), Vec::<RuleKey>::new());
+        drop(db);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
 
     #[test]
     fn whoever_loses_a_channel_leaves_its_call_held_or_live() {
