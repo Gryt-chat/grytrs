@@ -188,7 +188,22 @@ fn through(size: (u32, u32), zoom: u16) -> (u32, u32) {
 
 fn looked_at(session: &str, size: (u32, u32), zoom: u16) -> Value {
     let (width, height) = through(size, zoom);
-    on(session, "Emulation.setDeviceMetricsOverride", json!({ "width": width, "height": height, "deviceScaleFactor": f64::from(size.0) / f64::from(width), "mobile": false }))
+    on(session, "Emulation.setDeviceMetricsOverride", json!({ "width": width, "height": height, "deviceScaleFactor": 1, "scale": shrunk(size, zoom), "mobile": false }))
+}
+
+// Scaled as a whole: with a finer or coarser screen instead, Chromium gives frames from other sites the wrong width.
+fn shrunk(size: (u32, u32), zoom: u16) -> f64 {
+    f64::from(size.0) / f64::from(through(size, zoom).0)
+}
+
+// The mouse is told by the window rather than by the page.
+fn in_window(mut params: Value, k: f64) -> Value {
+    for name in ["x", "y", "deltaX", "deltaY"] {
+        if let Some(n) = params[name].as_f64() {
+            params[name] = (n * k).into();
+        }
+    }
+    params
 }
 
 pub async fn drive(socket: &str, run: &mut Run) -> Result<(), String> {
@@ -298,6 +313,10 @@ pub async fn drive(socket: &str, run: &mut Run) -> Result<(), String> {
             let root = method.starts_with("Target.") || method.starts_with("Browser.") || method == "Storage.clearCookies";
             match session {
                 _ if root => lines.push(json!({ "method": method, "params": params })),
+                Some(session) if method.starts_with("Input.dispatch") => {
+                    let zoom = tabs.all.iter().find(|t| t.session == session).map_or(100, |t| t.zoom);
+                    lines.push(on(&session, method, in_window(params, shrunk(size, zoom))));
+                }
                 Some(session) => lines.push(on(&session, method, params)),
                 None => {}
             }
@@ -917,6 +936,9 @@ mod tests {
         assert_eq!([(1920, 1080), (1280, 720), (2560, 1440)].map(|s| through(s, 100)), [(1920, 1080); 3]);
         assert_eq!((through((1280, 720), 200), through((1920, 1200), 100)), ((960, 540), (1920, 1200)));
         let small = looked_at("s", (1280, 720), 100);
-        assert!(small["params"]["width"] == 1920 && (small["params"]["deviceScaleFactor"].as_f64().unwrap() - 0.6667).abs() < 0.001);
+        assert!(small["params"]["width"] == 1920 && (small["params"]["scale"].as_f64().unwrap() - 0.6667).abs() < 0.001);
+        let k = shrunk((1280, 720), 200);
+        let click = in_window(json!({ "type": "mousePressed", "x": 480.0, "y": 270.0 }), k);
+        assert_eq!((click["x"].as_f64(), click["y"].as_f64(), &click["deltaX"]), (Some(640.0), Some(360.0), &Value::Null), "the middle stays the middle");
     }
 }
