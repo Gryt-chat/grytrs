@@ -1,0 +1,295 @@
+use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
+use gryt_core::fmp4;
+use gryt_core::http::get_with;
+use gryt_core::page_list::{Film, Part};
+use gryt_core::video_wire::Codec;
+
+use crate::h264::Decoder;
+use crate::video_presenter::Presenter;
+
+#[cfg(target_os = "macos")]
+type Frame = crate::h264::Picture;
+#[cfg(not(target_os = "macos"))]
+type Frame = crate::h264::Nv12;
+
+// The bit that says a surface belongs to a film.
+pub const FILM: u64 = 1 << 55;
+const SURFACES: u64 = 16;
+const UNSEEN: Duration = Duration::from_secs(2);
+// The sound comes through the call and is this far behind.
+const BEHIND: f64 = 0.12;
+const READY: usize = 8;
+const MAX_PART: usize = 32 << 20;
+// Further off than this and it's quicker to start from a whole picture.
+const JUMP: f64 = 1.5;
+
+type Site = (String, String);
+type Bytes = Arc<Vec<u8>>;
+
+struct Player {
+    surface: u64,
+    film: Film,
+    site: Site,
+    seen: Instant,
+    size: Option<(u32, u32)>,
+}
+
+static PLAYERS: Mutex<Option<HashMap<String, Player>>> = Mutex::new(None);
+
+// Plays it for as long as somebody asks. Gives the surface it's on, and how big it is once that's known.
+pub fn show(film: &Film, site: &Site) -> Option<(u64, (u32, u32))> {
+    let mut all = PLAYERS.lock().unwrap();
+    let all = all.get_or_insert_with(Default::default);
+    if let Some(p) = all.get_mut(&film.id) {
+        if p.film != *film {
+            p.film = film.clone();
+        }
+        (p.site, p.seen) = (site.clone(), Instant::now());
+        return p.size.map(|s| (p.surface, s));
+    }
+    let surface = (1..=SURFACES).map(|n| FILM | n << 8 | 1).find(|s| all.values().all(|p| p.surface != *s))?;
+    all.insert(film.id.clone(), Player { surface, film: film.clone(), site: site.clone(), seen: Instant::now(), size: None });
+    let id = film.id.clone();
+    std::thread::Builder::new()
+        .name("film".into())
+        .spawn(move || {
+            if let Err(e) = play(&id, surface) {
+                eprintln!("film     {e}");
+            }
+            if let Some(all) = PLAYERS.lock().unwrap().as_mut() {
+                all.remove(&id);
+            }
+        })
+        .ok()?;
+    None
+}
+
+// The pieces that are here or on their way. An empty one couldn't be had.
+#[derive(Clone, Default)]
+struct Store(Arc<Mutex<HashMap<String, Option<Bytes>>>>);
+
+impl Store {
+    fn get(&self, name: &str, site: &Site) -> Option<Bytes> {
+        let mut all = self.0.lock().unwrap();
+        if let Some(known) = all.get(name) {
+            return known.clone().filter(|b| !b.is_empty());
+        }
+        all.insert(name.into(), None);
+        let (store, name, (base, token)) = (self.clone(), name.to_string(), site.clone());
+        std::thread::spawn(move || {
+            let got = crate::updater::block_on(get_with(&format!("{base}/api/browser/page/{name}"), MAX_PART, Some(&token)));
+            let bytes = got.ok().filter(|r| r.status == 200).map(|r| r.body.to_vec()).unwrap_or_default();
+            if bytes.is_empty() {
+                // It can still come. Asking again right away would only be asking a lot.
+                std::thread::sleep(Duration::from_millis(500));
+                store.0.lock().unwrap().remove(&name);
+            } else {
+                store.0.lock().unwrap().insert(name, Some(Arc::new(bytes)));
+            }
+        });
+        None
+    }
+
+    fn keep(&self, wanted: &[&str]) {
+        self.0.lock().unwrap().retain(|n, b| b.is_none() || wanted.contains(&n.as_str()));
+    }
+}
+
+fn micros(t: f64) -> i64 {
+    (t * 1e6).round() as i64
+}
+
+// Which part has this moment, or the one right after a small gap.
+fn part_at(parts: &[Part], t: f64) -> Option<usize> {
+    parts.iter().position(|p| t >= p.from - 0.3 && t < p.to)
+}
+
+struct Reading {
+    part: Part,
+    bytes: Bytes,
+    samples: Vec<fmp4::Sample>,
+    next: usize,
+}
+
+struct Reel {
+    head_name: String,
+    head: fmp4::Head,
+    decoder: Decoder,
+    reading: Reading,
+    // Times that went in and haven't come out. Only a Mac gives each picture back at once.
+    owed: BTreeSet<i64>,
+    ready: BTreeMap<i64, Frame>,
+}
+
+impl Reel {
+    fn open(film: &Film, t: f64, store: &Store, site: &Site) -> Option<Result<Reel, String>> {
+        let part = &film.parts[part_at(&film.parts, t)?];
+        let (head, bytes) = (store.get(&part.head, site)?, store.get(&part.name, site)?);
+        let head = fmp4::head(&head)?;
+        let mut reading = Reading::new(&head, part, bytes)?;
+        let whole = reading.samples.iter().rposition(|s| s.whole && s.time + part.shift <= t).or(reading.samples.iter().position(|s| s.whole))?;
+        reading.next = whole;
+        Some(Decoder::film(Codec::H264 as u8).map_err(|e| e.to_string()).map(|decoder| Reel { head_name: part.head.clone(), head, decoder, reading, owed: BTreeSet::new(), ready: BTreeMap::new() }))
+    }
+
+    // How far it has read, in the order pictures are stored.
+    fn at(&self) -> f64 {
+        self.reading.samples.get(self.reading.next).map_or(self.reading.part.to, |s| s.time + self.reading.part.shift)
+    }
+
+    // One more picture. False when the next part isn't here yet, or belongs to another head.
+    fn step(&mut self, film: &Film, store: &Store, site: &Site) -> Result<bool, String> {
+        if self.reading.next >= self.reading.samples.len() {
+            let end = self.reading.part.to;
+            let Some(next) = film.parts.iter().find(|p| p.from >= end - 0.05 && p.from < end + 0.5) else { return Ok(false) };
+            if next.head != self.head_name {
+                let Some(head) = store.get(&next.head, site).as_deref().and_then(|h| fmp4::head(h)) else { return Ok(false) };
+                (self.head, self.head_name) = (head, next.head.clone());
+            }
+            let Some(bytes) = store.get(&next.name, site) else { return Ok(false) };
+            self.reading = Reading::new(&self.head, next, bytes).ok_or("a part that can't be read")?;
+        }
+        let r = &mut self.reading;
+        let s = &r.samples[r.next];
+        r.next += 1;
+        let data = fmp4::picture(&self.head, &r.bytes, s).ok_or("a picture that's cut short")?;
+        let at = micros(s.time + r.part.shift);
+        self.owed.insert(at);
+        for frame in self.decoder.decode(&data).map_err(|e| e.to_string())? {
+            let shown = if cfg!(target_os = "macos") { self.owed.take(&at) } else { self.owed.pop_first() };
+            self.ready.insert(shown.unwrap_or(at), frame);
+        }
+        Ok(true)
+    }
+
+    // The picture for this moment, when it's another one than last time.
+    fn due(&mut self, t: f64) -> Option<Frame> {
+        let later = self.ready.split_off(&(micros(t) + 1));
+        std::mem::replace(&mut self.ready, later).pop_last().map(|(_, f)| f)
+    }
+}
+
+impl Reading {
+    fn new(head: &fmp4::Head, part: &Part, bytes: Bytes) -> Option<Reading> {
+        let samples = fmp4::samples(head, &bytes).filter(|s| !s.is_empty())?;
+        Some(Reading { part: part.clone(), bytes, samples, next: 0 })
+    }
+}
+
+fn play(id: &str, surface: u64) -> Result<(), String> {
+    let mut presenter = Presenter::new(surface).map_err(|e| e.to_string())?;
+    let (store, mut reel, mut shown) = (Store::default(), None::<Reel>, None::<f64>);
+    static ONCE: AtomicBool = AtomicBool::new(false);
+    loop {
+        let Some((film, site)) = PLAYERS.lock().unwrap().as_ref().and_then(|a| a.get(id)).filter(|p| p.seen.elapsed() < UNSEEN).map(|p| (p.film.clone(), p.site.clone())) else { return Ok(()) };
+        let mut t = film.clock.now(crate::video_receive::server_now_us());
+        if film.clock.rate > 0.0 {
+            t -= BEHIND * f64::from(film.clock.rate);
+        }
+        // The part that's shown and the two after it are always fetched ahead of time.
+        if let Some(i) = part_at(&film.parts, t) {
+            let near = &film.parts[i..film.parts.len().min(i + 3)];
+            let names: Vec<&str> = near.iter().flat_map(|p| [p.head.as_str(), p.name.as_str()]).collect();
+            store.keep(&names);
+            names.iter().for_each(|n| drop(store.get(n, &site)));
+        }
+        let lost = reel.as_ref().is_none_or(|r| {
+            let first = r.ready.first_key_value().map_or(r.at(), |(k, _)| *k as f64 / 1e6);
+            shown.map_or(t < first - 0.1, |s| t < s - 0.1) || t > r.at() + JUMP
+        });
+        if lost {
+            match Reel::open(&film, t.max(0.0), &store, &site) {
+                Some(Ok(r)) => {
+                    let size = r.head.size;
+                    if let Some(p) = PLAYERS.lock().unwrap().as_mut().and_then(|a| a.get_mut(id)) {
+                        p.size = Some(size);
+                    }
+                    if !ONCE.swap(true, Ordering::Relaxed) {
+                        eprintln!("film     playing the site's own {}x{}", size.0, size.1);
+                    }
+                    (reel, shown) = (Some(r), None);
+                    crate::wake();
+                }
+                Some(Err(e)) => return Err(e),
+                None => {
+                    std::thread::sleep(Duration::from_millis(30));
+                    continue;
+                }
+            }
+        }
+        let Some(r) = &mut reel else { continue };
+        let mut more = true;
+        while more && (r.ready.len() < READY || r.at() < t) && r.at() < t + 2.0 {
+            more = r.step(&film, &store, &site)?;
+            // On the way to where it should be, only the last one matters.
+            if r.ready.len() > READY * 2 {
+                let last = r.due(t);
+                if let Some(f) = last {
+                    presenter.present(&f).map_err(|e| e.to_string())?;
+                }
+            }
+        }
+        // The very first one is shown even if it's a little early, so there's never a black box.
+        let due = r.due(t).or_else(|| if shown.is_none() { r.ready.pop_first().map(|(_, f)| f) } else { None });
+        if let Some(f) = due {
+            presenter.present(&f).map_err(|e| e.to_string())?;
+            shown = Some(t);
+        }
+        let next = r.ready.first_key_value().map_or(0.01, |(k, _)| (*k as f64 / 1e6 - t) / f64::from(film.clock.rate.max(0.1)));
+        std::thread::sleep(Duration::from_secs_f64(next.clamp(0.001, if film.clock.rate > 0.0 { 0.02 } else { 0.05 })));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const FILM: &[u8] = include_bytes!("../../gryt-core/tests/film.mp4");
+
+    fn film() -> (Film, Store) {
+        let store = Store::default();
+        let pieces = fmp4::Cutter::default().push(FILM);
+        let mut parts = vec![];
+        let mut head = None;
+        for (i, p) in pieces.into_iter().enumerate() {
+            let (name, bytes) = match p {
+                fmp4::Piece::Head(b) => {
+                    head = fmp4::head(&b);
+                    ("head".to_string(), b)
+                }
+                fmp4::Piece::Part(b) => {
+                    let (from, to) = fmp4::span(&fmp4::samples(head.as_ref().unwrap(), &b).unwrap()).unwrap();
+                    parts.push(Part { name: i.to_string(), head: "head".into(), from: from + 10.0, to: to + 10.0, shift: 10.0 });
+                    (i.to_string(), b)
+                }
+            };
+            store.0.lock().unwrap().insert(name, Some(Arc::new(bytes)));
+        }
+        (Film { id: "a".into(), clock: Default::default(), parts }, store)
+    }
+
+    #[test]
+    fn every_picture_comes_out_once_and_in_order() {
+        let (film, store) = film();
+        let site = Site::default();
+        let mut r = Reel::open(&film, 10.0, &store, &site).unwrap().unwrap();
+        while r.step(&film, &store, &site).unwrap() {}
+        let times: Vec<i64> = r.ready.keys().copied().collect();
+        // Those that wait for a later one can still be inside at the end.
+        assert!(times.len() >= 16 && times.windows(2).all(|p| (p[1] - p[0] - 100_000).abs() < 2_000), "{times:?}");
+        assert!(r.due(9.0).is_none());
+        assert!(r.due(film.parts[0].from + 0.55).is_some() && r.ready.len() == times.len() - 6, "only the last one due is shown");
+    }
+
+    #[test]
+    fn it_starts_from_the_whole_picture_before_the_moment() {
+        let (film, store) = film();
+        let r = Reel::open(&film, film.parts[1].from + 0.5, &store, &Site::default()).unwrap().unwrap();
+        assert_eq!((r.reading.part.name.as_str(), r.reading.next), (film.parts[1].name.as_str(), 0));
+        assert!(Reel::open(&film, 99.0, &store, &Site::default()).is_none());
+    }
+}

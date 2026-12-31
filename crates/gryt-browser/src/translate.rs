@@ -511,7 +511,8 @@ fn document(snapshot: &Value, strings: &[Value], which: usize, shift: (f32, f32)
                     put(content, What::Picture { round, picture: u.into(), fit });
                 }
             }
-            "VIDEO" | "CANVAS" => put(content, What::Video),
+            "VIDEO" => put(content, What::Video(attributes(n).find(|(k, _)| *k == "data-gryt-film").map(|(_, v)| v.to_string()))),
+            "CANVAS" => put(content, What::Video(None)),
             name @ ("INPUT" | "TEXTAREA") => {
                 let of = |key: &str| attributes(n).find(|(k, _)| *k == key).map(|(_, v)| v);
                 let kind = of("type").unwrap_or("text");

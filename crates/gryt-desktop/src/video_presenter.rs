@@ -180,6 +180,11 @@ pub fn video_tile_in(id: u64, top: f32, bottom: f32) -> impl IntoElement {
 
 // Part of a stream. A surface here is as big as its tile, black bars and all, so the tile is what moves.
 pub fn video_part(id: u64, hole: Bounds<Pixels>, tile: Bounds<Pixels>, _picture: Bounds<Pixels>, window: &mut gpui::Window) {
+    if id & crate::film::FILM != 0 {
+        let scale = window.scale_factor();
+        let size = (((f32::from(tile.size.width) * scale) as u32 & !1).max(2), ((f32::from(tile.size.height) * scale) as u32 & !1).max(2));
+        TILES.lock().unwrap().get_or_insert_with(Default::default).insert(id, size);
+    }
     window.with_content_mask(Some(gpui::ContentMask { bounds: hole }), |window| window.paint_windows_surface(tile, gpui::SurfaceSource::Underlay(id), gpui::Corners::default()));
 }
 

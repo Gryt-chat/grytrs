@@ -25,7 +25,40 @@ pub struct Page {
     // Boxes in the page that scroll on their own.
     pub scrollers: Vec<Rect>,
     pub sticky: Vec<Sticky>,
+    pub films: Vec<Film>,
     pub items: Vec<Item>,
+}
+
+// A film as the site's own player got it, in parts the apps fetch, unpack and play themselves.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Film {
+    pub id: String,
+    pub clock: Clock,
+    pub parts: Vec<Part>,
+}
+
+// From and to are seconds in the film. Shift is added to the times inside the part.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Part {
+    pub name: String,
+    pub head: String,
+    pub from: f64,
+    pub to: f64,
+    pub shift: f64,
+}
+
+// Where the film was, how fast it goes, and when that was: the server's clock in microseconds.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct Clock {
+    pub at: f64,
+    pub rate: f32,
+    pub when: u32,
+}
+
+impl Clock {
+    pub fn now(&self, server_us: u32) -> f64 {
+        self.at + f64::from(server_us.wrapping_sub(self.when) as i32) / 1e6 * f64::from(self.rate)
+    }
 }
 
 // Something that follows along for part of the page. Its things say which one they belong to.
@@ -54,7 +87,7 @@ pub struct Update {
 
 impl Page {
     pub fn head(&self) -> Page {
-        Page { items: vec![], places: self.places.clone(), scrollers: self.scrollers.clone(), sticky: self.sticky.clone(), url: self.url.clone(), over: self.over.clone(), ..*self }
+        Page { items: vec![], places: self.places.clone(), scrollers: self.scrollers.clone(), sticky: self.sticky.clone(), films: self.films.clone(), url: self.url.clone(), over: self.over.clone(), ..*self }
     }
 
     pub fn next(&self, u: Update) -> Option<Page> {
@@ -97,7 +130,8 @@ pub enum What {
     Picture { round: [f32; 4], picture: String, fit: Fit },
     // A picture used as a stencil for a colour.
     Stencil { picture: String, color: u32, fit: Fit },
-    Video,
+    // Named when the site handed its film over. Anything else that moves has no name.
+    Video(Option<String>),
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -234,6 +268,13 @@ mod tests {
         // Seen while Chromium is at the top: it's at 100, stops 10 from the top, and its box ends at 500.
         let s = Sticky { at: 100.0, top: 10.0, first: 100.0, last: 500.0 };
         assert_eq!([0.0, 90.0, 200.0, 900.0].map(|at| s.shift(at)), [0.0, 0.0, 110.0, 400.0]);
+    }
+
+    #[test]
+    fn a_film_goes_on_between_the_servers_words() {
+        let c = Clock { at: 10.0, rate: 2.0, when: u32::MAX - 499_999 };
+        assert!((c.now(500_000) - 12.0).abs() < 1e-6, "also when the clock starts over");
+        assert_eq!(Clock { rate: 0.0, ..c }.now(9), 10.0);
     }
 
     #[test]
