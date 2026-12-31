@@ -37,6 +37,12 @@ fn tiling(desktop: &str) -> bool {
     desktop.to_lowercase().split(':').any(|name| TILING_DESKTOPS.contains(&name.trim()))
 }
 
+// Windows 10 only has the older one, with the same signs.
+fn glyph_font() -> &'static str {
+    static NEW: LazyLock<bool> = LazyLock::new(|| std::path::Path::new(&std::env::var_os("SystemRoot").unwrap_or("C:\\Windows".into())).join("Fonts\\SegoeIcons.ttf").exists());
+    if *NEW { "Segoe Fluent Icons" } else { "Segoe MDL2 Assets" }
+}
+
 fn button(id: &'static str, glyph: &'static str, icon: &'static str, area: WindowControlArea) -> gpui::Stateful<gpui::Div> {
     let close = matches!(area, WindowControlArea::Close);
     div()
@@ -53,7 +59,7 @@ fn button(id: &'static str, glyph: &'static str, icon: &'static str, area: Windo
         .window_control_area(area)
         .map(|d| {
             if cfg!(windows) {
-                d.font_family("Segoe Fluent Icons").text_size(px(10.0)).child(glyph)
+                d.font_family(glyph_font()).text_size(px(10.0)).child(glyph)
             } else {
                 let icon = svg().path(icon).size(px(14.0)).flex_none().text_color(rgb(t::NEUTRAL_12));
                 d.child(if close { icon.group_hover(id, |s| s.text_color(gpui::white())) } else { icon })
