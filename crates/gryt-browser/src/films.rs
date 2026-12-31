@@ -14,19 +14,24 @@ const AHEAD: f64 = 40.0;
 const MAX_KEPT: usize = 160 << 20;
 const MAX_FILMS: usize = 6;
 
-// Catches a film's pieces as the site's player gets them. Sites are told only H.264 works, as the apps play nothing else.
+// Catches a film's pieces as the site's player gets them. Sites are told only H.264 works, and AV1 for what H.264 is too small for.
 pub const SCRIPT: &str = r#"(() => {
   const raw = window.grytFilm;
   if (!raw || !window.MediaSource) return;
   delete window.grytFilm;
   const tell = (v) => raw(JSON.stringify(v));
-  const other = (t) => /vp0?[89]|av01|hev1|hvc1|dvh/i.test(String(t));
+  const other = (t, wide) => {
+    if (/vp0?[89]|hev1|hvc1|dvh/i.test(String(t))) return true;
+    if (!/av01/i.test(String(t))) return false;
+    wide ??= Number(/width=(\d+)/.exec(t)?.[1] ?? 0);
+    return /av01\.\d\.\d\d.\.1[02]/i.test(t) || (wide > 0 && wide <= 1920);
+  };
   const can = MediaSource.isTypeSupported;
   MediaSource.isTypeSupported = (t) => !other(t) && can.call(MediaSource, t);
   const play = HTMLMediaElement.prototype.canPlayType;
   HTMLMediaElement.prototype.canPlayType = function (t) { return other(t) ? '' : play.call(this, t); };
   const info = navigator.mediaCapabilities?.decodingInfo;
-  if (info) navigator.mediaCapabilities.decodingInfo = (c) => (other(c?.video?.contentType) ? Promise.resolve({ supported: false, smooth: false, powerEfficient: false }) : info.call(navigator.mediaCapabilities, c));
+  if (info) navigator.mediaCapabilities.decodingInfo = (c) => (other(c?.video?.contentType, c?.video?.width) ? Promise.resolve({ supported: false, smooth: false, powerEfficient: false }) : info.call(navigator.mediaCapabilities, c));
   const films = new WeakMap(), links = new Map(), direct = new WeakMap(), buffers = new WeakMap();
   const name = (m) => films.get(m) ?? (films.set(m, Math.random().toString(36).slice(2, 12)), films.get(m));
   const link = URL.createObjectURL;
