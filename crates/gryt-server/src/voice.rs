@@ -199,6 +199,7 @@ pub(crate) fn state_update(state: &State, conn: &Conn, p: &Value) {
         }
     }
     let mut now = None;
+    let was_afk = c.voice.is_afk;
     update(state, conn, |c| {
         c.voice.is_muted = muted;
         c.voice.is_deafened = crate::js::truthy(p.get("isDeafened"));
@@ -206,6 +207,10 @@ pub(crate) fn state_update(state: &State, conn: &Conn, p: &Value) {
         now = Some(c.clone());
     });
     crate::members::sync_all_clients(state);
+    // The member list says AFK too.
+    if was_afk != crate::js::truthy(p.get("isAFK")) {
+        crate::members::broadcast_member_list(state);
+    }
     if let (Some(sfu), Some(c)) = (state.sfu.get(), now.filter(|c| c.voice.has_joined_channel)) {
         let v = &c.voice;
         sfu.audio_state(&sfu_room_id(state, &v.voice_channel_id), c.server_user_id.as_deref().unwrap_or(""), v.is_muted || c.is_server_muted, v.is_deafened || c.is_server_deafened);
