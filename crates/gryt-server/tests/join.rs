@@ -1029,5 +1029,10 @@ async fn only_the_member_that_changed_is_sent_to_an_app_that_asked_for_that() {
     let changed = &seen.last().unwrap().1;
     assert_eq!((changed["members"].as_array().unwrap().len(), &changed["members"][0]["nickname"], &changed["members"][0]["status"]), (1, &json!("Tor"), &json!("afk")));
     assert_eq!(changed["gone"], json!([]));
+    let calls = tor.ask("voice:state:update", json!({ "isMuted": true, "isDeafened": false, "isAFK": true }), "server:clients").await;
+    assert_eq!(calls.as_object().unwrap().len(), 2, "an older app still gets everybody");
+    let changed = until(&mut owner.ws, "server:clients:changed").await.pop().unwrap().1;
+    let muted: Vec<_> = changed["clients"].as_object().unwrap().values().filter(|c| c["isMuted"] == true).map(|c| c["nickname"].clone()).collect();
+    assert_eq!(muted, [json!("Tor")]);
     let _ = std::fs::remove_dir_all(&dir);
 }

@@ -287,9 +287,9 @@ fn send_member_list(state: &State) {
     let per_socket = scoped_in_use(&db, list.iter().map(|m| m["voiceChannelId"].as_str().unwrap_or("").to_string()));
     for conn in sockets(state) {
         let Some(c) = clients.get(&conn.id).filter(|c| c.permissions.as_ref().is_some_and(|p| p.contains(&"view_members"))) else { continue };
-        let rows = if whole || !c.member_changes { &list } else { &changed };
+        let rows = if whole || !c.only_changes { &list } else { &changed };
         let rows = Value::Array(if per_socket { seen_by(&db, c, rows) } else { rows.clone() });
-        if whole || !c.member_changes {
+        if whole || !c.only_changes {
             conn.emit("members:list", rows);
         } else {
             conn.emit("members:changed", json!({ "members": rows, "gone": gone }));
@@ -321,37 +321,37 @@ fn send_client_list(state: &State) {
     let db = state.db.as_ref().map(|d| d.lock().unwrap());
     let clients = state.clients.lock().unwrap();
     let starts = crate::voice_sessions::starts(state, &clients);
-    let mut ids: Vec<&String> = clients.iter().filter(|(_, c)| joined(c)).map(|(id, _)| id).collect();
-    ids.sort();
-    let hash = json!(ids.iter().map(|id| {
-        let c = &clients[*id];
-        let v = &c.voice;
-        let room = if v.voice_channel_id.starts_with("dm_") { "" } else { v.voice_channel_id.as_str() };
-        json!([id, c.server_user_id, c.nickname, v.has_joined_channel, room, v.is_connected_to_voice, v.is_muted, v.is_deafened, v.is_afk,
-            v.camera_enabled, v.camera_stream_id, v.screen_share_enabled, v.screen_share_video_stream_id, v.screen_share_audio_stream_id, v.screen_shares,
-            c.is_server_muted, c.is_server_deafened])
-    }).collect::<Vec<_>>()).to_string() + &crate::discord::voice_participants::hash();
-    {
-        let mut last = state.last_clients.lock().unwrap();
-        if *last == hash {
-            return;
-        }
-        *last = hash;
-    }
     let mut everyone = public_client_list(&clients, None);
+    let now: HashMap<String, String> = everyone.iter().map(|(id, c)| (id.clone(), c.to_string())).collect();
+    let last = std::mem::replace(&mut *state.last_clients.lock().unwrap(), now.clone());
+    if last == now {
+        return;
+    }
+    let whole = last.is_empty();
+    let moved: HashSet<&String> = now.iter().filter(|(id, c)| last.get(*id) != Some(c)).map(|(id, _)| id).collect();
+    let left: Vec<&String> = last.keys().filter(|id| !now.contains_key(*id)).collect();
+    // Somebody who went where the viewer can't see is gone to them.
+    let tell = |conn: &Conn, only: bool, mut list: Map<String, Value>| {
+        if whole || !only {
+            return conn.emit("server:clients", Value::Object(list));
+        }
+        let gone: Vec<&String> = left.iter().copied().chain(moved.iter().copied().filter(|id| !list.contains_key(*id))).collect();
+        list.retain(|id, _| moved.contains(id));
+        conn.emit("server:clients:changed", json!({ "clients": list, "gone": gone }));
+    };
     crate::voice_sessions::stamp(&mut everyone, &starts);
     let rooms = everyone.values().map(|c| c["voiceChannelId"].as_str().unwrap_or("").to_string());
     let per_socket = db.as_ref().is_some_and(|db| scoped_in_use(db, rooms.filter(|r| !r.is_empty())));
     for conn in sockets(state) {
         let Some(c) = clients.get(&conn.id).filter(|c| c.permissions.is_some()) else { continue };
         if !per_socket {
-            conn.emit("server:clients", Value::Object(everyone.clone()));
+            tell(&conn, c.only_changes, everyone.clone());
             continue;
         }
         let visible = permissions::visible_channel_ids(db.as_ref().unwrap(), c.server_user_id.as_deref(), c.gryt_user_id.as_deref());
         let mut list = public_client_list(&clients, Some(&visible.iter().map(String::as_str).collect()));
         crate::voice_sessions::stamp(&mut list, &starts);
-        conn.emit("server:clients", Value::Object(list));
+        tell(&conn, c.only_changes, list);
     }
 }
 
@@ -360,7 +360,7 @@ pub(crate) fn fetch(state: &State, conn: &Conn, p: &Value) {
     let db = db.lock().unwrap();
     let mut clients = state.clients.lock().unwrap();
     if let Some(c) = clients.get_mut(&conn.id) {
-        c.member_changes = p["changes"] == true;
+        c.only_changes = p["changes"] == true;
     }
     let Some(c) = clients.get(&conn.id).filter(|c| c.gryt_user_id.as_deref().is_some_and(|g| !g.is_empty())) else { return };
     if !joined(c) || !permissions::effective_standing(&db, c.server_user_id.as_deref().unwrap(), c.gryt_user_id.as_deref()).has("view_members") {

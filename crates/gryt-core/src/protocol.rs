@@ -36,6 +36,7 @@ pub mod events {
     pub const SERVER_LEFT: &str = "server:left";
     pub const DM_ERROR: &str = "dm:error";
     pub const SERVER_CLIENTS: &str = "server:clients";
+    pub const SERVER_CLIENTS_CHANGED: &str = "server:clients:changed";
     pub const VOICE_CALL_MEMBERS: &str = "voice:call:members";
     pub const VOICE_FRAMING: &str = "voice:framing";
     pub const CALL_RING: &str = "call:ring";

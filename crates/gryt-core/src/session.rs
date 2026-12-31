@@ -509,6 +509,7 @@ pub struct Session {
     access_token: Option<String>,
     refresh_token: Option<String>,
     members: Vec<Member>,
+    clients: serde_json::Map<String, Value>,
     info: Option<protocol::ServerInfo>,
     sfu_hosts: Vec<String>,
     silence_ms: u64,
@@ -571,6 +572,7 @@ impl Session {
             access_token: None,
             refresh_token: None,
             members: Vec::new(),
+            clients: Default::default(),
             info: None,
             sfu_hosts: Vec::new(),
             file_access: crate::files::Access::None,
@@ -2314,24 +2316,15 @@ impl Session {
                 })]
             }
             events::SERVER_CLIENTS => {
-                let clients: Vec<crate::protocol::PublicClient> = first
-                    .as_object()
-                    .map(|m| {
-                        m.values()
-                            .filter_map(|v| serde_json::from_value(v.clone()).ok())
-                            .collect()
-                    })
-                    .unwrap_or_default();
-                let mine = self
-                    .sid
-                    .as_deref()
-                    .and_then(|sid| first.get(sid))
-                    .and_then(|v| serde_json::from_value::<crate::protocol::PublicClient>(v.clone()).ok());
-                let roster: crate::held_presence::Roster =
-                    first.as_object().map(|m| m.iter().map(|(k, v)| (k.clone(), v.clone())).collect()).unwrap_or_default();
-                let mut out = vec![Action::Event(Event::Clients(clients)), Action::Event(Event::Roster(roster))];
-                out.extend(mine.map(|c| Action::Event(Event::OwnClient(c))));
-                out
+                self.clients = first.as_object().cloned().unwrap_or_default();
+                self.told_clients()
+            }
+            events::SERVER_CLIENTS_CHANGED => {
+                for id in first["gone"].as_array().into_iter().flatten().filter_map(Value::as_str) {
+                    self.clients.remove(id);
+                }
+                self.clients.extend(first["clients"].as_object().cloned().unwrap_or_default());
+                self.told_clients()
             }
             events::VOICE_CALL_MEMBERS => {
                 let conversation = first.get("conversation_id").and_then(Value::as_str).filter(|c| !c.is_empty());
@@ -2543,6 +2536,14 @@ impl Session {
             answer["link"] = json!(link);
         }
         vec![Action::Send(socketio::encode_event(events::VERIFY, &[answer]))]
+    }
+
+    fn told_clients(&self) -> Vec<Action> {
+        let read = |v: &Value| serde_json::from_value::<crate::protocol::PublicClient>(v.clone()).ok();
+        let roster: crate::held_presence::Roster = self.clients.iter().map(|(k, v)| (k.clone(), v.clone())).collect();
+        let mut out = vec![Action::Event(Event::Clients(self.clients.values().filter_map(read).collect())), Action::Event(Event::Roster(roster))];
+        out.extend(self.sid.as_deref().and_then(|sid| self.clients.get(sid)).and_then(read).map(|c| Action::Event(Event::OwnClient(c))));
+        out
     }
 
     fn absorb_details(&mut self, payload: Value) -> Vec<Action> {
@@ -3729,6 +3730,21 @@ mod tests {
             panic!("expected members")
         };
         assert_eq!(m[0].nickname, "A");
+    }
+
+    #[test]
+    fn somebody_who_mutes_changes_only_their_own_place_in_the_call() {
+        let mut s = session();
+        let one = |id: &str, muted: bool| json!({ "serverUserId": id, "isMuted": muted });
+        let read = |out: &[Action]| match &events(out)[..] {
+            [Event::Clients(all), Event::Roster(r), ..] => (r.len(), all.iter().filter(|c| c.is_muted).count()),
+            other => panic!("{other:?}"),
+        };
+        let out = s.on_frame(&socketio::encode_event("server:clients", &[json!({ "a": one("u1", false), "b": one("u2", false) })]));
+        assert_eq!(read(&out), (2, 0));
+        let out = s.on_frame(&socketio::encode_event("server:clients:changed", &[json!({ "clients": { "b": one("u2", true), "c": one("u3", false) }, "gone": [] })]));
+        assert_eq!(read(&out), (3, 1));
+        assert_eq!(read(&s.on_frame(&socketio::encode_event("server:clients:changed", &[json!({ "clients": {}, "gone": ["b"] })]))), (2, 0));
     }
 
     #[test]
