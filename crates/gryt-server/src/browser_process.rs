@@ -229,7 +229,9 @@ mod tests {
         let mut a = cfg(&[("GRYT_BROWSER", "on"), ("GRYT_BROWSER_PROGRAM", here.to_str().unwrap()), ("DATA_DIR", dir.to_str().unwrap())]);
         let mut b = a.clone();
         let first = Browser::prepare(&mut a, 1).unwrap();
-        assert!(Browser::prepare(&mut b, 1).unwrap().iter().zip(&first).all(|(b, a)| a.line == b.line));
+        let again = Browser::prepare(&mut b, 1).unwrap();
+        let rest = |of: &Browser, c: &Config| of.line.replace(c.browser_pass.as_deref().unwrap(), "");
+        assert!(again.iter().zip(&first).all(|(n, o)| n.line != o.line && rest(n, &b) == rest(o, &a)), "only the pass is new");
         assert!(first.len() == 3 && a.browser_ids == b.browser_ids && a.browser_ids.iter().all(|i| a.is_browser(i)));
         assert!(a.browser_ids[0] != a.browser_ids[1] && first[0].line != first[1].line);
         let pass = a.browser_pass.as_deref();
