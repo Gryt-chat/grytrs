@@ -83,6 +83,7 @@ mod capture_sources;
 #[cfg_attr(not(any(windows, target_os = "macos", target_os = "linux")), path = "share_ui_off.rs")]
 mod share_ui;
 mod browser_backgrounds;
+mod gifs;
 mod browser_page_menu;
 mod shared_browser;
 mod browser_tile;
@@ -10092,6 +10093,13 @@ impl Client {
         window.focus(&handle, cx);
     }
 
+    fn restart_picker(&self, window: &mut Window, cx: &mut App) {
+        self.emoji_scroll.set_offset(gpui::point(px(0.0), px(0.0)));
+        let field = self.emoji_search.clone();
+        field.update(cx, |f, cx| f.clear(window, cx));
+        window.focus(&field.read(cx).focus_handle.clone(), cx);
+    }
+
     fn toggle_picker(&self, message_id: &str, window: &mut Window, cx: &mut App) {
         let (open, thread) = {
             let mut st = self.shared.lock().expect("ui state");
@@ -15910,6 +15918,7 @@ fn main() {
                     avatar: overview_field(msg("e.g. 5").english(), 0, cx),
                     upload: overview_field(msg("e.g. 25").english(), 0, cx),
                     emoji: overview_field(msg("e.g. 5").english(), 0, cx),
+                    giphy: cx.new(|cx| composer::Composer::masked(cx, target.clone(), gryt_core::gifs::KEY.english())),
                     role_name: {
                         let f = overview_field(gryt_core::role_order::NAME_PLACEHOLDER.english(), 0, cx);
                         f.update(cx, |f, _| f.max_utf16 = Some(gryt_core::role_order::MAX_NAME));
