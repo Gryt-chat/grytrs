@@ -644,11 +644,13 @@ pub fn revealing(src: Option<&str>, picture: Option<Arc<Image>>, palette: &[Pale
     let Some(key) = src.map(gryt_core::files::cache_key) else { return Vec::new() };
     let shown = revealed(&key);
     let wash = [PalettePoint { x: 0.5, y: 0.5, colour: 0xffffff }];
-    let (points, mesh_key, strength) = if palette.is_empty() { (&wash[..], "wash".to_string(), 0x17 as f32 / 255.0) } else { (palette, key.clone(), 1.0) };
+    // Every picture without a palette shares the wash, so it's kept per shape.
+    let wash_key = |(w, h): (u32, u32)| format!("wash:{:?}", gryt_core::palette_mesh::size(w, h));
+    let (points, mesh_key, strength) = if palette.is_empty() { (&wash[..], sized.map_or_else(|| "wash".into(), wash_key), 0x17 as f32 / 255.0) } else { (palette, key.clone(), 1.0) };
     let under = sized
         .filter(|_| shown < 1.0)
         .and_then(|(w, h)| mesh_image(&mesh_key, points, w, h))
-        .map(|mesh| shape(gpui::img(mesh)).absolute().top_0().left_0().opacity(strength * loading_pulse()).into_any_element());
+        .map(|mesh| shape(gpui::img(mesh)).object_fit(gpui::ObjectFit::Fill).absolute().top_0().left_0().opacity(strength * loading_pulse()).into_any_element());
     let over = picture.map(|image| {
         let id = gpui::ElementId::Name(format!("picture:{key}").into());
         let source = gpui::ImageSource::Custom(Arc::new(move |window: &mut gpui::Window, cx: &mut gpui::App| {
