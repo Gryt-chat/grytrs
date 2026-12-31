@@ -504,6 +504,10 @@ pub struct ForumTopics {
     pub conversation_id: String,
     #[serde(default)]
     pub topics: Vec<crate::forum::Topic>,
+    #[serde(rename = "hasMore", default)]
+    pub has_more: Option<bool>,
+    #[serde(default)]
+    pub before: Option<String>,
 }
 
 #[derive(Debug, Clone, Deserialize, PartialEq, Default)]
