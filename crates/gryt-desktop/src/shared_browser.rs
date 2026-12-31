@@ -792,6 +792,61 @@ fn paint_of([r, g, b]: [u8; 3]) -> gpui::Rgba {
     gpui::rgb(u32::from_be_bytes([0, r, g, b]))
 }
 
+pub static HIDE_CURSORS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+// How far from the edge the picture of somebody out of view sits, and how close two of them can be.
+const EDGE: f32 = 30.0;
+const APART: f32 = 46.0;
+
+// Where on the edge someone out of view is shown, and which way the arrow points. Everything is in this window's own pixels.
+fn edge(at: (f32, f32), size: (f32, f32)) -> ((f32, f32), f32) {
+    let inside = |v: f32, long: f32| v.clamp(EDGE.min(long / 2.0), (long - EDGE).max(long / 2.0));
+    let spot = (inside(at.0, size.0), inside(at.1, size.1));
+    (spot, (at.1 - spot.1).atan2(at.0 - spot.0))
+}
+
+// Two people the same way out sit next to each other rather than on top.
+fn spread(spots: &mut [((f32, f32), f32)], size: (f32, f32)) {
+    for i in 1..spots.len() {
+        let (done, rest) = spots.split_at_mut(i);
+        let at = &mut rest[0].0;
+        while done.iter().any(|(d, _)| (d.0 - at.0).hypot(d.1 - at.1) < APART - 0.5) {
+            // Along the edge it's on, and back from the other end when there's no more room.
+            let across = at.1 <= EDGE + 0.5 || at.1 >= size.1 - EDGE - 0.5;
+            let (v, long) = if across { (&mut at.0, size.0) } else { (&mut at.1, size.1) };
+            *v += APART;
+            if *v > long - EDGE {
+                *v = EDGE;
+                break;
+            }
+        }
+    }
+}
+
+fn out_of_view(who: &Person, look: &CursorLook, angle: f32) -> gpui::Stateful<gpui::Div> {
+    let color = paint_of(who.color(look));
+    let far = px(25.0);
+    let turn = gpui::Transformation::rotate(gpui::radians(angle)).with_translation(point(far * angle.cos(), far * angle.sin()));
+    div()
+        .id("cursor-out-of-view")
+        .role(gpui::Role::Button)
+        .aria_label(who.name.clone())
+        .relative()
+        .size(px(36.0))
+        .cursor_pointer()
+        .child(gpui::svg().path(crate::icons::CARET_RIGHT_FILL).absolute().top(px(10.0)).left(px(10.0)).size(px(16.0)).text_color(color).with_transformation(turn))
+        .child(
+            div()
+                .absolute()
+                .inset_0()
+                .rounded_full()
+                .border(px(3.0))
+                .border_color(color)
+                .bg(color)
+                .shadow(vec![gpui::BoxShadow { color: gpui::black().opacity(0.3), offset: point(px(0.0), px(2.0)), blur_radius: px(6.0), spread_radius: px(0.0), inset: false }])
+                .child(crate::ui::avatar_for(&who.name, who.worn.as_deref(), who.picture.clone(), 30.0)),
+        )
+}
+
 const SIDES: [f32; 3] = [22.0, 28.0, 36.0];
 
 fn art(shape: Shape) -> (&'static str, &'static str) {
@@ -852,16 +907,20 @@ fn pointer(who: &Person, look: &CursorLook) -> gpui::Div {
 
 fn cursors(host: u32, underlay: u64, people: HashMap<u32, Person>, page: Option<std::sync::Arc<gryt_core::page_list::Page>>) -> impl IntoElement {
     // Someone further down the page points at what's there, not at what's in this window.
+    let there = page.clone();
     let on_screen = move |id: u32, (x, y): (f32, f32)| {
-        let Some(p) = &page else { return Some((x, y)) };
+        let Some(p) = &page else { return (x, y) };
         let (theirs, mine) = (p.place_of(id), crate::drawn_page::scrolled());
-        let at = (x + (theirs[0] - mine[0]) / p.view[0].max(1.0), y + (theirs[1] - mine[1]) / p.view[1].max(1.0));
-        ((0.0..=1.0).contains(&at.0) && (0.0..=1.0).contains(&at.1)).then_some(at)
+        (x + (theirs[0] - mine[0]) / p.view[0].max(1.0), y + (theirs[1] - mine[1]) / p.view[1].max(1.0))
     };
     canvas(
         move |bounds, window, cx| {
+            if HIDE_CURSORS.load(std::sync::atomic::Ordering::Relaxed) {
+                return vec![];
+            }
             let now = Instant::now();
             let area = picture_in(bounds, picture_of(underlay));
+            let size = (f32::from(area.size.width), f32::from(area.size.height));
             let (drawn, moving) = room(|r| {
                 let dt = r.painted.replace(now).map_or(0.0, |t| now.duration_since(t).as_secs_f32()).min(0.1);
                 let k = 1.0 - (-dt / GLIDE).exp();
@@ -884,16 +943,33 @@ fn cursors(host: u32, underlay: u64, people: HashMap<u32, Person>, page: Option<
             if moving {
                 window.request_animation_frame();
             }
-            drawn
+            let (here, out): (Vec<_>, Vec<_>) = drawn.into_iter().map(|(id, at, look, alpha)| (id, on_screen(id, at), look, alpha)).partition(|(_, (x, y), ..)| (0.0..=1.0).contains(x) && (0.0..=1.0).contains(y));
+            let mut spots: Vec<_> = out.iter().map(|(_, (x, y), ..)| edge((x * size.0, y * size.1), size)).collect();
+            spread(&mut spots, size);
+            let far = out.into_iter().zip(spots).filter_map(|((id, _, look, alpha), ((x, y), angle))| {
+                let page = there.clone()?;
+                let mut drawing = out_of_view(people.get(&id)?, &look, angle)
+                    .opacity(alpha)
+                    .on_mouse_down(gpui::MouseButton::Left, move |_, window, cx| {
+                        cx.stop_propagation();
+                        crate::drawn_page::go(&page, page.place_of(id));
+                        window.refresh();
+                    })
+                    .into_any_element();
+                let room = gpui::size(gpui::AvailableSpace::MinContent, gpui::AvailableSpace::MinContent);
+                drawing.prepaint_as_root(area.origin + point(px(x - 18.0), px(y - 18.0)), room, window, cx);
+                Some(drawing)
+            }).collect::<Vec<_>>();
+            here
                 .into_iter()
-                .filter_map(|(id, at, look, alpha)| {
-                    let (x, y) = on_screen(id, at)?;
+                .filter_map(|(id, (x, y), look, alpha)| {
                     let (dx, dy) = tip_of(look.shape, SIDES[usize::from(look.size.min(2))]);
                     let at = area.origin + point(area.size.width * x - px(dx), area.size.height * y - px(dy));
                     let mut drawing = pointer(people.get(&id)?, &look).opacity(alpha).into_any_element();
                     drawing.prepaint_as_root(at, gpui::size(gpui::AvailableSpace::MinContent, gpui::AvailableSpace::MinContent), window, cx);
                     Some(drawing)
                 })
+                .chain(far)
                 .collect::<Vec<_>>()
         },
         |_, drawings, window, cx| {
@@ -1662,6 +1738,13 @@ fn menu(host: u32, track: u8, b: &ChannelBrowser, role: &Role, cx: &mut Context<
         rows.push(line());
     }
     rows.push(item("browser-look", icons::PALETTE_FILL, tr("Your cursor"), false).on_click(cx.listener(goes(Panel::Cursor))).into_any_element());
+    let hidden = HIDE_CURSORS.load(std::sync::atomic::Ordering::Relaxed);
+    let (eye, label) = if hidden { (icons::EYE_FILL, tr("Show cursors")) } else { (icons::EYE_SLASH_FILL, tr("Hide cursors")) };
+    rows.push(item("browser-hide-cursors", eye, label, false).on_click(cx.listener(move |_, _, _, cx| {
+        crate::prefs::set(&HIDE_CURSORS, !hidden);
+        shut();
+        cx.notify();
+    })).into_any_element());
     rows.push(item("browser-motion-open", icons::SPARKLE_FILL, tr("Animations"), false).on_click(cx.listener(goes(Panel::Motion))).into_any_element());
     if role.mine || !role.private {
         rows.push(item("browser-clear-data", icons::TRASH_SIMPLE_BOLD, tr("Clear browsing data"), false).on_click(cx.listener(goes(Panel::Clear))).into_any_element());
@@ -2060,5 +2143,18 @@ mod tests {
         let b = |here: &[&str], owner: Option<&str>| ChannelBrowser { here: here.iter().map(|h| h.to_string()).collect(), owner: owner.map(String::from), users: vec!["mia".into(), "leo".into()], ..Default::default() };
         assert!(closes_behind(&b(&["mia"], None), "mia") && closes_behind(&b(&["mia"], Some("mia")), "mia"));
         assert!(!closes_behind(&b(&["mia", "leo"], None), "mia") && !closes_behind(&b(&["leo"], Some("mia")), "leo") && !closes_behind(&b(&["tor"], None), "tor"));
+    }
+
+    #[test]
+    fn someone_out_of_view_is_shown_at_the_edge_they_went_out() {
+        let size = (1000.0, 500.0);
+        let (spot, angle) = edge((400.0, 3000.0), size);
+        assert_eq!(spot, (400.0, 470.0));
+        assert!((angle - std::f32::consts::FRAC_PI_2).abs() < 0.01, "straight down");
+        assert_eq!(edge((400.0, -900.0), size).0, (400.0, 30.0));
+        assert_eq!(edge((5000.0, 250.0), size), ((970.0, 250.0), 0.0));
+        let mut two = [edge((400.0, 3000.0), size), edge((410.0, 900.0), size), edge((990.0, 900.0), size)];
+        spread(&mut two, size);
+        assert!(two[1].0.0 - two[0].0.0 >= APART && two[1].0.1 == 470.0, "{two:?}");
     }
 }

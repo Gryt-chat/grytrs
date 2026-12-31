@@ -26129,6 +26129,11 @@ msgstr ""
 
 #. Desktop
 #: crates/gryt-desktop/src/shared_browser.rs
+msgid "Hide cursors"
+msgstr ""
+
+#. Desktop
+#: crates/gryt-desktop/src/shared_browser.rs
 msgid "If someone signs in to a site, everyone in the browser can use that account until it closes."
 msgstr ""
 
@@ -26211,6 +26216,11 @@ msgstr ""
 #. Desktop
 #: crates/gryt-desktop/src/shared_browser.rs
 msgid "Sharp for reading, smooth when a video plays."
+msgstr ""
+
+#. Desktop
+#: crates/gryt-desktop/src/shared_browser.rs
+msgid "Show cursors"
 msgstr ""
 
 #. Desktop

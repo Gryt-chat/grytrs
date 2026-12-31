@@ -84,6 +84,10 @@ pub fn scrolled() -> [f32; 2] {
     mine(|m| m.shown)
 }
 
+pub fn go(page: &Page, to: [f32; 2]) {
+    mine(|m| m.to = clamped(page, to));
+}
+
 // The wheel, with the pointer as a part of the window. False when it's for something inside the page, or there's nowhere to go.
 pub fn wheel(page: &Page, at: (f32, f32), by: [f32; 2], smooth: bool) -> bool {
     mine(|m| {
