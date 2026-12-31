@@ -198,13 +198,13 @@ fn open_browser(s: &Setup, room: &HostRoom, hub: Arc<Hub>, out: UnboundedSender<
         }
     });
     let (shown, watching) = tokio::sync::watch::channel(None);
-    let (poked, pointers) = (Arc::new(tokio::sync::Notify::new()), crate::hover::Shared::default());
-    let source = crate::pages::Source { socket: socket.clone(), room: room.profile.clone().unwrap_or("public".into()), shown: watching, poked: poked.clone(), pointers: pointers.clone() };
+    let (poked, people) = (Arc::new(tokio::sync::Notify::new()), crate::hover::Shared::default());
+    let source = crate::pages::Source { socket: socket.clone(), room: room.profile.clone().unwrap_or("public".into()), shown: watching, poked: poked.clone(), people: people.clone() };
     std::thread::Builder::new()
         .name("browser-pages".into())
         .spawn(move || tokio::runtime::Builder::new_current_thread().enable_all().build().expect("runtime").block_on(source.run()))
         .map_err(|e| e.to_string())?;
-    let mut run = Run { hub, out, first, front, saved: String::new(), size, inbox: profile.join(INBOX), profile, sound, looks, recorded: HashSet::new(), visited, resize, shown, poked, pointers };
+    let mut run = Run { hub, out, first, front, saved: String::new(), size, inbox: profile.join(INBOX), profile, sound, looks, recorded: HashSet::new(), visited, resize, shown, poked, people };
     std::thread::Builder::new()
         .name("browser-drive".into())
         .spawn(move || {

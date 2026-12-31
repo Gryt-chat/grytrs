@@ -11,23 +11,55 @@ pub struct Page {
     pub width: f32,
     pub height: f32,
     pub view: [f32; 2],
+    // Where Chromium itself has scrolled to. Everybody else has a place of their own.
     pub scroll: [f32; 2],
+    // Another number is another page.
+    pub doc: i64,
+    // How many times the page has scrolled by itself, and for whom: a link inside it, or the space bar.
+    pub jumps: u32,
+    pub jumped: u32,
+    pub places: Vec<(u32, [f32; 2])>,
+    // Boxes in the page that scroll on their own.
+    pub scrollers: Vec<Rect>,
+    pub sticky: Vec<Sticky>,
     pub items: Vec<Item>,
 }
 
-// What the server sends each time. Whoever has no page yet starts from an empty list.
+// Something that follows along for part of the page. Its things say which one they belong to.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Sticky {
+    // Where it is in the list's own places, and how far from the top it stops.
+    pub at: f32,
+    pub top: f32,
+    pub first: f32,
+    pub last: f32,
+}
+
+impl Sticky {
+    // How much further down it is for someone who has scrolled to here.
+    pub fn shift(&self, scroll: f32) -> f32 {
+        (scroll + self.top).min(self.last).max(self.first) - self.at
+    }
+}
+
+// What the server sends each time: the page without its things, and how to get those from the ones before.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Update {
-    pub width: f32,
-    pub height: f32,
-    pub view: [f32; 2],
-    pub scroll: [f32; 2],
+    pub head: Page,
     pub steps: Vec<Step>,
 }
 
 impl Page {
-    pub fn next(&self, u: &Update) -> Option<Page> {
-        Some(Page { width: u.width, height: u.height, view: u.view, scroll: u.scroll, items: follow(&self.items, &u.steps)? })
+    pub fn head(&self) -> Page {
+        Page { items: vec![], places: self.places.clone(), scrollers: self.scrollers.clone(), sticky: self.sticky.clone(), ..*self }
+    }
+
+    pub fn next(&self, u: Update) -> Option<Page> {
+        Some(Page { items: follow(&self.items, &u.steps)?, ..u.head })
+    }
+
+    pub fn place_of(&self, who: u32) -> [f32; 2] {
+        self.places.iter().find(|(w, _)| *w == who).map_or(self.scroll, |(_, at)| *at)
     }
 }
 
@@ -40,6 +72,8 @@ pub struct Item {
     // Counted from the screen rather than the page, so it stays when the page scrolls.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub fixed: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sticky: Option<u16>,
     pub what: What,
 }
 
@@ -161,7 +195,7 @@ mod tests {
     use super::*;
 
     fn item(n: u32) -> Item {
-        Item { at: [n as f32, 0.0, 1.0, 1.0], clip: [0.0, 0.0, 9.0, 9.0], fade: 1.0, fixed: false, what: What::Box { round: [0.0; 4], fill: n } }
+        Item { at: [n as f32, 0.0, 1.0, 1.0], clip: [0.0, 0.0, 9.0, 9.0], fade: 1.0, fixed: false, sticky: None, what: What::Box { round: [0.0; 4], fill: n } }
     }
 
     #[test]
@@ -184,6 +218,13 @@ mod tests {
         for new in [vec![item(1), item(1), item(3)], vec![item(3), item(1), item(2)], vec![]] {
             assert_eq!(follow(&old, &changes(&old, &new)), Some(new));
         }
+    }
+
+    #[test]
+    fn a_sticky_header_follows_until_its_box_ends() {
+        // Seen while Chromium is at the top: it's at 100, stops 10 from the top, and its box ends at 500.
+        let s = Sticky { at: 100.0, top: 10.0, first: 100.0, last: 500.0 };
+        assert_eq!([0.0, 90.0, 200.0, 900.0].map(|at| s.shift(at)), [0.0, 0.0, 110.0, 400.0]);
     }
 
     #[test]

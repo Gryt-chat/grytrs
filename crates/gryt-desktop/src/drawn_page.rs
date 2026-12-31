@@ -31,6 +31,88 @@ const UNSEEN: Duration = Duration::from_secs(2);
 pub static ON: AtomicBool = AtomicBool::new(false);
 static LIVE: Mutex<Option<Live>> = Mutex::new(None);
 
+// Where this person is on the page. It moves at once, and the server hears about it after.
+#[derive(Clone, Copy, Default)]
+struct Mine {
+    doc: i64,
+    jumps: u32,
+    to: [f32; 2],
+    shown: [f32; 2],
+    told: [f32; 2],
+    told_at: Option<Instant>,
+    painted: Option<Instant>,
+}
+
+static MINE: Mutex<Option<Mine>> = Mutex::new(None);
+const GLIDE: f32 = 0.055;
+const TELL_EVERY: Duration = Duration::from_millis(80);
+
+impl Mine {
+    fn meet(&mut self, page: &Page, me: u32) {
+        let mine = page.jumped == me && page.jumps != self.jumps;
+        if self.doc != page.doc || mine {
+            // On a new page somebody else can have scrolled already.
+            let theirs = !mine && page.places.iter().any(|(who, at)| *who != me && *at == page.scroll);
+            let to = if theirs { [0.0; 2] } else { page.scroll };
+            *self = Mine { doc: page.doc, to, shown: to, told: to, ..*self };
+        }
+        self.jumps = page.jumps;
+        self.to = clamped(page, self.to);
+    }
+
+    fn step(&mut self, now: Instant) -> bool {
+        let dt = self.painted.replace(now).map_or(0.0, |t| now.duration_since(t).as_secs_f32()).min(0.1);
+        let k = 1.0 - (-dt / GLIDE).exp();
+        for i in [0, 1] {
+            let far = self.to[i] - self.shown[i];
+            self.shown[i] = if far.abs() < 0.5 { self.to[i] } else { self.shown[i] + far * k };
+        }
+        self.shown != self.to
+    }
+}
+
+fn clamped(page: &Page, at: [f32; 2]) -> [f32; 2] {
+    [at[0].clamp(0.0, (page.width - page.view[0]).max(0.0)), at[1].clamp(0.0, (page.height - page.view[1]).max(0.0))]
+}
+
+fn mine<T>(f: impl FnOnce(&mut Mine) -> T) -> T {
+    f(MINE.lock().unwrap().get_or_insert_with(Default::default))
+}
+
+// Where on the page the window's top left corner is for this person.
+pub fn scrolled() -> [f32; 2] {
+    mine(|m| m.shown)
+}
+
+// The wheel, with the pointer as a part of the window. False when it's for something inside the page, or there's nowhere to go.
+pub fn wheel(page: &Page, at: (f32, f32), by: [f32; 2], smooth: bool) -> bool {
+    mine(|m| {
+        let on = [m.shown[0] + at.0 * page.view[0], m.shown[1] + at.1 * page.view[1]];
+        if page.scrollers.iter().any(|r| on[0] >= r[0] && on[0] < r[0] + r[2] && on[1] >= r[1] && on[1] < r[1] + r[3]) {
+            return false;
+        }
+        if page.height <= page.view[1] + 1.0 && page.width <= page.view[0] + 1.0 {
+            return false;
+        }
+        m.to = clamped(page, [m.to[0] + by[0], m.to[1] + by[1]]);
+        if !smooth {
+            m.shown = m.to;
+        }
+        true
+    })
+}
+
+// The place to tell the server about, when it's time to.
+pub fn news(now: Instant) -> Option<[f32; 2]> {
+    mine(|m| {
+        if m.told == m.to || m.told_at.is_some_and(|t| now.duration_since(t) < TELL_EVERY) {
+            return None;
+        }
+        (m.told, m.told_at) = (m.to, Some(now));
+        Some(m.to)
+    })
+}
+
 // The server's address and what to show it.
 type Site = (String, String);
 
@@ -101,22 +183,35 @@ fn read_steps(mut b: &[u8], page: &Page) -> Option<(u64, Page)> {
         let n = u32::from_be_bytes(b.split_off(..4)?.try_into().ok()?) as usize;
         let mut text = vec![];
         flate2::read::GzDecoder::new(b.split_off(..n)?).take(MAX_STEPS as u64).read_to_end(&mut text).ok()?;
-        page = page.next(&serde_json::from_slice::<Update>(&text).ok()?)?;
+        page = page.next(serde_json::from_slice::<Update>(&text).ok()?)?;
     }
     Some((last, page))
 }
 
-pub fn view(page: Arc<Page>, site: Site, area: impl Fn(Bounds<Pixels>) -> Bounds<Pixels> + 'static) -> impl IntoElement {
-    gpui::canvas(|_, _, _| (), move |bounds, _, window, cx| paint(&page, &site, area(bounds), window, cx)).absolute().size_full()
+pub fn view(page: Arc<Page>, site: Site, me: u32, area: impl Fn(Bounds<Pixels>) -> Bounds<Pixels> + 'static) -> impl IntoElement {
+    gpui::canvas(|_, _, _| (), move |bounds, _, window, cx| {
+        let (scroll, moving) = mine(|m| {
+            m.meet(&page, me);
+            let moving = m.step(Instant::now());
+            (m.shown, moving)
+        });
+        if moving || mine(|m| m.told != m.to) {
+            window.request_animation_frame();
+        }
+        paint(&page, scroll, &site, area(bounds), window, cx)
+    }).absolute().size_full()
 }
 
-fn paint(page: &Page, site: &Site, bounds: Bounds<Pixels>, window: &mut Window, cx: &mut App) {
+fn paint(page: &Page, scroll: [f32; 2], site: &Site, bounds: Bounds<Pixels>, window: &mut Window, cx: &mut App) {
     let zoom = f32::from(bounds.size.width) / page.view[0].max(1.0);
     let tall = f32::from(bounds.size.height) / zoom;
     window.with_content_mask(Some(gpui::ContentMask { bounds }), |window| {
         window.paint_quad(gpui::fill(bounds, gpui::white()));
         for item in &page.items {
-            let [aside, up] = if item.fixed { [0.0; 2] } else { page.scroll };
+            let [aside, mut up] = if item.fixed { [0.0; 2] } else { scroll };
+            if let Some(s) = item.sticky.and_then(|i| page.sticky.get(usize::from(i))) {
+                up -= s.shift(scroll[1]);
+            }
             let top = item.at[1].max(item.clip[1]) - up;
             let bottom = (item.at[1] + item.at[3]).min(item.clip[1] + item.clip[3]) - up;
             // A shadow reaches outside its box.
@@ -302,14 +397,14 @@ mod tests {
 
     fn packed(steps: Vec<Step>) -> Vec<u8> {
         let mut z = flate2::write::GzEncoder::new(vec![], flate2::Compression::fast());
-        z.write_all(&serde_json::to_vec(&Update { width: 9.0, height: 9.0, view: [9.0, 9.0], scroll: [0.0, 3.0], steps }).unwrap()).unwrap();
+        z.write_all(&serde_json::to_vec(&Update { head: Page { scroll: [0.0, 3.0], ..Default::default() }, steps }).unwrap()).unwrap();
         let b = z.finish().unwrap();
         [&(b.len() as u32).to_be_bytes()[..], &b].concat()
     }
 
     #[test]
     fn steps_are_followed_and_a_broken_one_starts_over() {
-        let item = |x: f32| Item { at: [x, 0.0, 1.0, 1.0], clip: [0.0, 0.0, 9.0, 9.0], fade: 1.0, fixed: false, what: What::Video };
+        let item = |x: f32| Item { at: [x, 0.0, 1.0, 1.0], clip: [0.0, 0.0, 9.0, 9.0], fade: 1.0, fixed: false, sticky: None, what: What::Video };
         let whole = packed(vec![Step::New(vec![item(1.0), item(2.0)])]);
         let next = packed(vec![Step::Keep(1, 1), Step::New(vec![item(3.0)])]);
         let all = [&7u64.to_be_bytes()[..], &whole, &next].concat();
@@ -317,5 +412,29 @@ mod tests {
         assert_eq!((last, page.items, page.scroll), (7, vec![item(2.0), item(3.0)], [0.0, 3.0]));
         assert!(read_steps(&[&8u64.to_be_bytes()[..], &next].concat(), &Page::default()).is_none(), "a change to a page it never got");
         assert!(read_steps(&all[..all.len() - 1], &Page::default()).is_none() && read_steps(&[1, 2], &Page::default()).is_none());
+    }
+
+    #[test]
+    fn only_a_link_i_followed_moves_my_window() {
+        let mut page = Page { doc: 1, width: 100.0, height: 1000.0, view: [100.0, 100.0], ..Default::default() };
+        let mut m = Mine::default();
+        m.meet(&page, 7);
+        m.to = [0.0, 400.0];
+        (page.scroll, page.jumps, page.jumped) = ([0.0, 800.0], 1, 8);
+        m.meet(&page, 7);
+        assert_eq!(m.to, [0.0, 400.0], "somebody else's link");
+        (page.scroll, page.jumps, page.jumped) = ([0.0, 850.0], 2, 7);
+        m.meet(&page, 7);
+        assert_eq!(m.to, [0.0, 850.0]);
+        page.height = 500.0;
+        m.meet(&page, 7);
+        assert_eq!(m.to, [0.0, 400.0], "the page got shorter");
+        page.doc = 2;
+        page.scroll = [0.0; 2];
+        m.meet(&page, 7);
+        assert_eq!(m.shown, [0.0; 2]);
+        (page.doc, page.scroll, page.places) = (3, [0.0, 200.0], vec![(8, [0.0, 200.0])]);
+        m.meet(&page, 7);
+        assert_eq!(m.shown, [0.0; 2], "somebody else was quicker to scroll");
     }
 }
