@@ -9778,7 +9778,27 @@ msgstr ""
 
 #. Everywhere
 #: crates/gryt-core/src/debug_overlay.rs
+msgid "A floating overlay with what the server draws and sends, and what arrives here."
+msgstr ""
+
+#. Everywhere
+#: crates/gryt-core/src/debug_overlay.rs
+msgid "Draw shared pages in Gryt"
+msgstr ""
+
+#. Everywhere
+#: crates/gryt-core/src/debug_overlay.rs
 msgid "Reveals diagnostics and internals across every section. They appear in a different colour so you can tell them apart."
+msgstr ""
+
+#. Everywhere
+#: crates/gryt-core/src/debug_overlay.rs
+msgid "Sharp text at any size, and a tab each. Turn it off to get a video of the page instead, if one looks wrong."
+msgstr ""
+
+#. Everywhere
+#: crates/gryt-core/src/debug_overlay.rs
+msgid "Show shared browser debug overlay"
 msgstr ""
 
 #. Everywhere
