@@ -36,6 +36,8 @@ pub struct Shown {
     pub area: Bounds<Pixels>,
     pub scroll: [f32; 2],
     pub zoom: f32,
+    // Those that aren't where the list says yet.
+    pub gliding: crate::glide::Places,
     // Words to mark, by the number of their item.
     pub lit: HashMap<usize, Vec<(std::ops::Range<usize>, u32)>>,
 }
@@ -72,6 +74,8 @@ pub fn paint(page: &Page, shown: &Shown, source: &dyn Source, window: &mut Windo
     window.with_content_mask(Some(gpui::ContentMask { bounds }), |window| {
         window.paint_quad(gpui::fill(bounds, gpui::white()));
         for (n, item) in page.items.iter().enumerate() {
+            let on_its_way = shown.gliding.get(&n).map(|p| Item { at: p.at, clip: p.clip, fade: p.fade, ..item.clone() });
+            let item = on_its_way.as_ref().unwrap_or(item);
             let [aside, mut up] = if item.fixed { [0.0; 2] } else { scroll };
             if let Some(s) = item.sticky.and_then(|i| page.sticky.get(usize::from(i))) {
                 up -= s.shift(scroll[1]);
@@ -86,7 +90,7 @@ pub fn paint(page: &Page, shown: &Shown, source: &dyn Source, window: &mut Windo
             let place = |[x, y, w, h]: Rect| Bounds::new(bounds.origin + point(px((x - aside) * zoom), px((y - up) * zoom)), size(px(w * zoom), px(h * zoom)));
             window.with_content_mask(Some(gpui::ContentMask { bounds: place(item.clip) }), |window| {
                 let (still, moves) = match &item.what {
-                    What::Canvas { id, picture: Some(name), busy } => (canvas_picture(id, name, source, window, cx), *busy),
+                    What::Canvas { id, picture: Some(name), busy } => (latest(id, name, None, None, source, window, cx), *busy),
                     What::Canvas { .. } | What::Video(_) => (None, true),
                     _ => (None, false),
                 };
@@ -152,31 +156,56 @@ fn thing(item: &Item, source: &dyn Source, zoom: f32, place: &dyn Fn(Rect) -> Bo
     }
 }
 
+// The same name at every angle: its middle stays about where it is, or moves a little.
+fn spinning(known: &mut Vec<(String, [f32; 2], u64)>, what: &str, middle: [f32; 2]) -> String {
+    let near = |at: &[f32; 2]| (at[0] - middle[0]).hypot(at[1] - middle[1]) < NEAR;
+    let n = if let Some(k) = known.iter_mut().find(|(k, at, _)| k == what && near(at)) {
+        k.1 = middle;
+        k.2
+    } else {
+        let n = known.last().map_or(0, |k| k.2 + 1);
+        if known.len() >= MAX_CANVASES {
+            known.remove(0);
+        }
+        known.push((what.into(), middle, n));
+        n
+    };
+    format!("spinning {n}")
+}
+
+const NEAR: f32 = 8.0;
+
+thread_local! {
+    static SPINNING: RefCell<Vec<(String, [f32; 2], u64)>> = const { RefCell::new(vec![]) };
+}
+
 // Turned things are made into a picture, as nothing here can be drawn at an angle.
 fn turned(item: &Item, turn: Turn, source: &dyn Source, zoom: f32, place: &dyn Fn(Rect) -> Bounds<Pixels>, window: &mut Window, cx: &mut App) {
     let [x, y, w, h] = item.at;
+    let id = SPINNING.with_borrow_mut(|s| spinning(s, &format!("{:?}", item.what), [x + w / 2.0, y + h / 2.0]));
     let [a, b, c, d] = turn.map(f32::abs);
     let (wide, tall) = (a * w + c * h, b * w + d * h);
-    let around = [x + (w - wide) / 2.0, y + (h - tall) / 2.0, wide, tall];
+    // As big as the picture is, which can still be the one of the angle before.
+    let around = |p: &Picture, by: f32| [x + (w - p.size.0 / by) / 2.0, y + (h - p.size.1 / by) / 2.0, p.size.0 / by, p.size.1 / by];
     let ink = |c: u32| {
         let c = rgba(c);
         format!("rgb({},{},{})\" fill-opacity=\"{}", (c.r * 255.0) as u8, (c.g * 255.0) as u8, (c.b * 255.0) as u8, c.a * item.fade)
     };
     let part = |[x, y, w, h]: Rect, c: u32| format!("<rect x=\"{x}\" y=\"{y}\" width=\"{w}\" height=\"{h}\" fill=\"{}\"/>", ink(c));
     let shape = match &item.what {
-        What::Box { fill, .. } => part([0.0, 0.0, w, h], *fill),
+        What::Box { fill, round } => format!("<rect width=\"{w}\" height=\"{h}\" rx=\"{}\" fill=\"{}\"/>", round[0], ink(*fill)),
         What::Border { wide: s, color, .. } => [([0.0, 0.0, w, s[0]], 0), ([w - s[1], 0.0, s[1], h], 1), ([0.0, h - s[2], w, s[2]], 2), ([0.0, 0.0, s[3], h], 3)].into_iter().filter(|(_, i)| s[*i] > 0.0).map(|(r, i)| part(r, color[i])).collect(),
         What::Picture { picture, fit, .. } => {
             let make = Make::Turned { turn, size: (w, h), fit: *fit };
-            if let Some(p) = picture_of(picture, None, Some(make), source, window, cx) {
-                lay(&p, Fit::Stretch, around, Corners::default(), place, window);
+            if let Some(p) = latest(&id, picture, None, Some(make), source, window, cx) {
+                lay(&p, Fit::Stretch, around(&p, 1.0), Corners::default(), place, window);
             }
             return;
         }
         What::Stencil { picture, color, fit } => {
             let make = Make::Turned { turn, size: (w, h), fit: *fit };
-            if let Some(p) = picture_of(picture, Some(*color), Some(make), source, window, cx) {
-                lay(&p, Fit::Stretch, around, Corners::default(), place, window);
+            if let Some(p) = latest(&id, picture, Some(*color), Some(make), source, window, cx) {
+                lay(&p, Fit::Stretch, around(&p, 1.0), Corners::default(), place, window);
             }
             return;
         }
@@ -184,8 +213,8 @@ fn turned(item: &Item, turn: Turn, source: &dyn Source, zoom: f32, place: &dyn F
     };
     let [a, b, c, d] = turn;
     let svg = format!("<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"{}\" height=\"{}\"><g transform=\"scale({zoom}) translate({} {}) matrix({a} {b} {c} {d} 0 0) translate({} {})\">{shape}</g></svg>", (wide * zoom).max(1.0), (tall * zoom).max(1.0), wide / 2.0, tall / 2.0, -w / 2.0, -h / 2.0);
-    if let Some(p) = picture_of(&svg, None, Some(Make::Written), source, window, cx) {
-        lay(&p, Fit::Stretch, around, Corners::default(), place, window);
+    if let Some(p) = latest(&id, &svg, None, Some(Make::Written), source, window, cx) {
+        lay(&p, Fit::Stretch, around(&p, zoom), Corners::default(), place, window);
     }
 }
 
@@ -334,12 +363,18 @@ fn family(css: &str, window: &Window) -> SharedString {
     })
 }
 
-fn picture_of(name: &str, color: Option<u32>, make: Option<Make>, source: &dyn Source, window: &Window, cx: &mut App) -> Option<Picture> {
+fn key_of(name: &str, color: Option<u32>, make: Option<Make>) -> String {
     let key = color.map_or_else(|| name.to_string(), |c| format!("{c:08x} {name}"));
-    let key = make.map_or(key.clone(), |m| format!("{m:?} {key}"));
+    make.map_or(key.clone(), |m| format!("{m:?} {key}"))
+}
+
+fn picture_of(name: &str, color: Option<u32>, make: Option<Make>, source: &dyn Source, window: &Window, cx: &mut App) -> Option<Picture> {
+    let key = key_of(name, color, make);
     if let Some(known) = PICTURES.with_borrow(|p| p.get(&key).cloned()) {
         return known;
     }
+    // It's turned from the one that's here, and not fetched again for every angle.
+    let straight = if let Some(Make::Turned { .. }) = make { Some(picture_of(name, color, None, source, window, cx)?) } else { None };
     PICTURES.with_borrow_mut(|p| {
         if p.len() >= MAX_KEPT {
             p.clear();
@@ -352,12 +387,11 @@ fn picture_of(name: &str, color: Option<u32>, make: Option<Make>, source: &dyn S
         if let Some(own) = written {
             return read(&own, None, svg);
         }
-        let got = crate::updater::block_on(get_with(&url, MAX_PICTURE, Some(&token))).ok()?;
-        let straight = if got.status == 200 { read(&got.body, color, svg) } else { None }?;
-        match make {
-            Some(Make::Turned { turn, size, fit }) => turn_picture(&straight, turn, size, fit),
-            _ => Some(straight),
+        if let (Some(p), Some(Make::Turned { turn, size, fit })) = (straight, make) {
+            return turn_picture(&p, turn, size, fit);
         }
+        let got = crate::updater::block_on(get_with(&url, MAX_PICTURE, Some(&token))).ok()?;
+        if got.status == 200 { read(&got.body, color, svg) } else { None }
     });
     window.spawn(cx, async move |cx| {
         let done = read.await;
@@ -367,7 +401,7 @@ fn picture_of(name: &str, color: Option<u32>, make: Option<Make>, source: &dyn S
     None
 }
 
-// The one that's shown of each canvas, and the one on its way with when it was asked for.
+// The one that's shown of each thing that keeps changing, and the one on its way with when it was asked for.
 #[derive(Default)]
 struct Frames {
     shown: Option<String>,
@@ -381,7 +415,8 @@ thread_local! {
 const GIVE_UP: Duration = Duration::from_secs(2);
 
 // The last one that's here, so it doesn't blink while the next is on its way. Only one is asked for at a time.
-fn canvas_picture(id: &str, name: &str, source: &dyn Source, window: &mut Window, cx: &mut App) -> Option<Picture> {
+fn latest(id: &str, name: &str, color: Option<u32>, make: Option<Make>, source: &dyn Source, window: &mut Window, cx: &mut App) -> Option<Picture> {
+    let key = key_of(name, color, make);
     let have = |n: &str| PICTURES.with_borrow(|p| p.get(n).cloned().flatten());
     let forget = |n: &str, window: &mut Window| {
         if let Some(Some(old)) = PICTURES.with_borrow_mut(|p| p.remove(n)) {
@@ -405,9 +440,9 @@ fn canvas_picture(id: &str, name: &str, source: &dyn Source, window: &mut Window
             forget(&next, window);
         }
     }
-    if f.asked.is_none() && f.shown.as_deref() != Some(name) {
-        let _ = picture_of(name, None, None, source, window, cx);
-        f.asked = Some((name.into(), Instant::now()));
+    if f.asked.is_none() && f.shown.as_deref() != Some(&key) {
+        let _ = picture_of(name, color, make, source, window, cx);
+        f.asked = Some((key, Instant::now()));
     }
     let shown = f.shown.as_deref().and_then(have);
     CANVASES.with_borrow_mut(|c| c.insert(id.into(), f));
@@ -438,4 +473,17 @@ fn read(file: &[u8], color: Option<u32>, svg: gpui::SvgRenderer) -> Option<Pictu
     }
     let image = Arc::new(RenderImage::new(vec![image::Frame::new(image::RgbaImage::from_raw(w, h, pixels)?)]));
     Some(Picture { image, size: (w as f32 / scale, h as f32 / scale) })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_spinner_keeps_its_name_while_it_wobbles_and_two_alike_have_their_own() {
+        let mut known = vec![];
+        let (a, b) = (spinning(&mut known, "ring", [100.0, 50.0]), spinning(&mut known, "ring", [140.0, 50.0]));
+        assert!(a != b && spinning(&mut known, "square", [100.0, 50.0]) != a);
+        assert_eq!((spinning(&mut known, "ring", [101.2, 49.4]), spinning(&mut known, "ring", [139.0, 50.6])), (a, b));
+    }
 }
