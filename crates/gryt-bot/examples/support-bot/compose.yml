@@ -1,0 +1,22 @@
+# `docker compose up -d && docker compose logs -f`. GRYT_HOST is where your server is,
+# and everything else has a default.
+services:
+  support-bot:
+    build:
+      context: ../../../..
+      dockerfile: crates/gryt-bot/examples/support-bot/Dockerfile
+    container_name: gryt-support-bot
+    restart: unless-stopped
+    environment:
+      GRYT_HOST: ${GRYT_HOST:?set GRYT_HOST to your server, e.g. chat.example.com}
+      GRYT_NICKNAME: ${GRYT_NICKNAME:-Support}
+      # Only when an admin made the registration in advance. Unset, the bot knocks instead.
+      GRYT_BOT_TOKEN: ${GRYT_BOT_TOKEN:-}
+      # Only if a proxy in between makes the server name a different host than GRYT_HOST.
+      GRYT_EXPECTED_HOST: ${GRYT_EXPECTED_HOST:-}
+    volumes:
+      # The key file is the bot. Keep it and the bot keeps its permissions across restarts.
+      - support-bot-identity:/data
+
+volumes:
+  support-bot-identity:
