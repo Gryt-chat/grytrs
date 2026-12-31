@@ -472,10 +472,13 @@ pub fn refresh(state: &State, conn: &Conn, p: &Value) {
     }
 }
 
+const REFRESH_REUSE_GRACE_MS: i64 = 30_000;
+
 fn refresh_with(state: &State, conn: &Conn, db: &Connection, p: &Value, now: i64) -> rusqlite::Result<bool> {
     let token_version = members::server_config(db)?.map_or(0, |c| c.token_version);
     let host = conn.host.as_deref();
     let mut moderation = None;
+    let mut rotated = None;
     let renewed = if js::truthy(p.get("refreshToken")) {
         let record = match p["refreshToken"].as_str() {
             Some(id) => members::refresh_token(db, id)?,
@@ -489,6 +492,22 @@ fn refresh_with(state: &State, conn: &Conn, db: &Connection, p: &Value, now: i64
             token_error(conn, json!({ "error": "refresh_token_expired", "message": "Refresh token expired. Please rejoin." }));
             return Ok(false);
         }
+        // Two refreshes in flight carry the same token, so a reuse within the grace gets the successor back.
+        let successor = match &record.replaced_by {
+            None => None,
+            Some(next) => {
+                let recent = record.replaced_at.as_deref().is_some_and(|at| at >= iso(now - REFRESH_REUSE_GRACE_MS).as_str());
+                match members::refresh_token(db, next)?.filter(|n| recent && !n.revoked && n.replaced_by.is_none()) {
+                    Some(n) => Some(n.token_id),
+                    None => {
+                        eprintln!("A used refresh token for {} came back, so every token from that sign-in is revoked", record.gryt_user_id);
+                        members::revoke_refresh_family(db, &record.family_id)?;
+                        token_error(conn, json!({ "error": "refresh_token_invalid", "message": "Refresh token is invalid or revoked. Please rejoin." }));
+                        return Ok(false);
+                    }
+                }
+            }
+        };
         let user = match members::check_session(db, &record.gryt_user_id, &record.server_user_id, now)? {
             Ok(u) => u,
             Err((error, message)) => {
@@ -497,6 +516,11 @@ fn refresh_with(state: &State, conn: &Conn, db: &Connection, p: &Value, now: i64
             }
         };
         moderation = Some(user.moderation(now));
+        rotated = match successor {
+            Some(s) => Some(s),
+            None if p["rotate"] == true => Some(members::rotate_refresh_token(db, &record, now)?),
+            None => None,
+        };
         TokenPayload {
             gryt_user_id: record.gryt_user_id,
             server_user_id: record.server_user_id,
@@ -553,11 +577,15 @@ fn refresh_with(state: &State, conn: &Conn, db: &Connection, p: &Value, now: i64
         c.permissions = Some(crate::permissions::effective_standing(db, &renewed.server_user_id, Some(&renewed.gryt_user_id)).permissions);
     }
     drop(clients);
-    conn.emit("token:refreshed", json!({
+    let mut refreshed = json!({
         "accessToken": access,
         "fileToken": tokens::file_token(&renewed, secret, now / 1000),
         "fileKey": tokens::file_url_key(&renewed, secret, now),
-    }));
+    });
+    if let Some(r) = rotated {
+        refreshed["refreshToken"] = r.into();
+    }
+    conn.emit("token:refreshed", refreshed);
     Ok(changed)
 }
 
@@ -630,5 +658,26 @@ mod tests {
         let (c, d) = (at("c", true), at("d", true));
         while check(&c) {}
         assert!(!check(&d));
+    }
+
+    #[test]
+    fn a_refresh_token_used_again_after_rotating_ends_every_token_from_that_sign_in() {
+        let state = State::new(crate::Config::from_map(&Default::default()), None);
+        let db = Connection::open_in_memory().unwrap();
+        db.execute_batch(include_str!("db/schema.sql")).unwrap();
+        let user = members::upsert_user(&db, "key:a", "A", None, 0).unwrap();
+        let first = members::create_refresh_token(&db, "key:a", &user.server_user_id, 7, 0).unwrap();
+        let ask = |token: &str, rotate: bool, at: i64| refresh_with(&state, &Conn::test(&format!("c{at}")), &db, &json!({ "refreshToken": token, "rotate": rotate }), at).unwrap();
+        let next_of = |token: &str| members::refresh_token(&db, token).unwrap().unwrap().replaced_by;
+        assert!(ask(&first, false, 1_000));
+        assert_eq!(next_of(&first), None);
+        assert!(ask(&first, true, 2_000));
+        let second = next_of(&first).unwrap();
+        assert!(ask(&first, true, 2_000 + REFRESH_REUSE_GRACE_MS));
+        assert_eq!(next_of(&first).as_deref(), Some(second.as_str()));
+        assert_eq!(next_of(&second), None);
+        assert!(!ask(&first, true, 3_000 + REFRESH_REUSE_GRACE_MS));
+        assert!(members::refresh_token(&db, &second).unwrap().unwrap().revoked);
+        assert!(!ask(&second, true, 4_000 + REFRESH_REUSE_GRACE_MS));
     }
 }

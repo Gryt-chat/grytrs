@@ -302,25 +302,46 @@ pub struct RefreshToken {
     pub server_user_id: String,
     pub expires_at: String,
     pub revoked: bool,
+    pub family_id: String,
+    pub replaced_by: Option<String>,
+    pub replaced_at: Option<String>,
 }
 
 pub fn create_refresh_token(db: &Connection, gryt_user_id: &str, server_user_id: &str, ttl_days: i64, now_ms: i64) -> rusqlite::Result<String> {
     let id = random_uuid();
     db.execute(
-        "INSERT INTO refresh_tokens (token_id, gryt_user_id, server_user_id, created_at, expires_at, revoked) VALUES (?, ?, ?, ?, ?, 0)",
+        "INSERT INTO refresh_tokens (token_id, gryt_user_id, server_user_id, created_at, expires_at, revoked, family_id) VALUES (?1, ?2, ?3, ?4, ?5, 0, ?1)",
         params![id, gryt_user_id, server_user_id, iso(now_ms), iso(now_ms + ttl_days * 86_400_000)],
     )?;
     Ok(id)
 }
 
+// The successor keeps the sign-in's expiry, so rotating never stretches a session.
+pub fn rotate_refresh_token(db: &Connection, old: &RefreshToken, now_ms: i64) -> rusqlite::Result<String> {
+    let id = random_uuid();
+    db.execute(
+        "INSERT INTO refresh_tokens (token_id, gryt_user_id, server_user_id, created_at, expires_at, revoked, family_id) VALUES (?, ?, ?, ?, ?, 0, ?)",
+        params![id, old.gryt_user_id, old.server_user_id, iso(now_ms), old.expires_at, old.family_id],
+    )?;
+    db.execute("UPDATE refresh_tokens SET replaced_by = ?, replaced_at = ? WHERE token_id = ?", params![id, iso(now_ms), old.token_id])?;
+    Ok(id)
+}
+
+pub fn revoke_refresh_family(db: &Connection, family_id: &str) -> rusqlite::Result<()> {
+    db.execute("UPDATE refresh_tokens SET revoked = 1 WHERE COALESCE(family_id, token_id) = ?", [family_id]).map(drop)
+}
+
 pub fn refresh_token(db: &Connection, token_id: &str) -> rusqlite::Result<Option<RefreshToken>> {
-    db.query_row("SELECT * FROM refresh_tokens WHERE token_id = ?", [token_id], |r| {
+    db.query_row("SELECT *, COALESCE(family_id, token_id) AS family FROM refresh_tokens WHERE token_id = ?", [token_id], |r| {
         Ok(RefreshToken {
             token_id: r.get("token_id")?,
             gryt_user_id: r.get("gryt_user_id")?,
             server_user_id: r.get("server_user_id")?,
             expires_at: r.get("expires_at")?,
             revoked: r.get::<_, i64>("revoked")? == 1,
+            family_id: r.get("family")?,
+            replaced_by: r.get("replaced_by")?,
+            replaced_at: r.get("replaced_at")?,
         })
     })
     .optional()
