@@ -10140,6 +10140,9 @@ impl Client {
             st.picking_from = st.picking_for.as_ref().and_then(|id| {
                 chat::picker_triggers(id).into_iter().find(|k| crate::probe::bounds(k).is_some_and(|b| b.contains(&mouse)))
             });
+            if st.picking_for.is_some() {
+                gifs::opened(&st);
+            }
             (st.picking_for.is_some(), thread)
         };
         self.emoji_scroll.set_offset(gpui::point(px(0.0), px(0.0)));

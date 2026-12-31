@@ -1,23 +1,29 @@
-use std::sync::Mutex;
+use std::collections::{BTreeMap, BTreeSet};
+use std::sync::{Arc, Mutex};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
-use gpui::{AnyElement, Context, Entity, Window, div, prelude::*, px};
+use gpui::{AnyElement, Context, Entity, Pixels, Point, Window, div, prelude::*, px};
 use gryt_core::gifs::{self as g, Found, Gif};
 use gryt_core::lang::tr;
 
 use crate::composer::Composer;
 use crate::theme::{self as t, rgb};
 use crate::ui::Release;
-use crate::{Client, Shared, images};
+use crate::{Client, Shared, icons, images};
 
 const ANSWER_MAX: usize = 512 * 1024;
 const PAUSE: Duration = Duration::from_millis(450);
 const GAP: f32 = 8.0;
+const HEADING: f32 = 28.0;
 
 // Which side of the picker was open last.
 static CHOSEN: AtomicBool = AtomicBool::new(false);
 static LOOK: Mutex<Option<Look>> = Mutex::new(None);
+// Each server's favorites, once it has told them.
+static KEPT: Mutex<BTreeMap<String, Vec<Gif>>> = Mutex::new(BTreeMap::new());
+static ASKED: Mutex<BTreeSet<String>> = Mutex::new(BTreeSet::new());
+static MENU: Mutex<Option<(Point<Pixels>, Gif)>> = Mutex::new(None);
 static CHECK: Mutex<Option<Check>> = Mutex::new(None);
 
 struct Look {
@@ -60,9 +66,9 @@ pub fn choose(gifs: bool) {
     CHOSEN.store(gifs, Ordering::Relaxed);
 }
 
-fn fetch(base: String, token: String, words: String, from: usize, done: impl FnOnce(Result<Found, String>) + Send + 'static) {
+fn fetch(method: &'static str, address: String, token: String, done: impl FnOnce(Result<Found, String>) + Send + 'static) {
     std::thread::spawn(move || {
-        let got = crate::updater::block_on(gryt_core::http::get_with(&g::address(&base, &words, from), ANSWER_MAX, Some(&token)));
+        let got = crate::updater::block_on(gryt_core::http::send(method, &address, ANSWER_MAX, Some(&token), None));
         done(got.map_err(|_| String::new()).and_then(|r| g::read(r.status, &r.body)));
         crate::wake();
     });
@@ -71,7 +77,7 @@ fn fetch(base: String, token: String, words: String, from: usize, done: impl FnO
 fn ask(look: &mut Look, token: &str, from: usize) {
     (look.asked, look.busy, look.trouble) = (true, true, None);
     let (base, words) = (look.base.clone(), look.words.clone());
-    fetch(base.clone(), token.into(), words.clone(), from, move |got| {
+    fetch("GET", g::address(&base, &words, from), token.into(), move |got| {
         let mut all = LOOK.lock().unwrap();
         let Some(look) = all.as_mut().filter(|l| l.base == base && l.words == words) else { return };
         look.busy = false;
@@ -83,6 +89,63 @@ fn ask(look: &mut Look, token: &str, from: usize) {
             Err(why) => look.trouble = Some(why),
         }
     });
+}
+
+fn ask_favorites(view: &Shared) {
+    let base = view.http_base();
+    ASKED.lock().unwrap().insert(base.clone());
+    fetch("GET", g::favorites_address(&base, None), view.token.clone(), move |got| {
+        if let Ok(found) = got {
+            KEPT.lock().unwrap().insert(base, found.gifs);
+        }
+    });
+}
+
+// Asked again each time, as they may have changed on another device.
+pub fn opened(view: &Shared) {
+    *MENU.lock().unwrap() = None;
+    if offered(view) {
+        ask_favorites(view);
+    }
+}
+
+// None while it isn't known, and for a gif or a server that can't.
+pub fn is_favorite(view: &Shared, page: &str) -> Option<bool> {
+    if !g::can_keep(page) || !offered(view) || view.token.is_empty() {
+        return None;
+    }
+    let base = view.http_base();
+    if !ASKED.lock().unwrap().contains(&base) {
+        ask_favorites(view);
+    }
+    KEPT.lock().unwrap().get(&base).map(|all| all.iter().any(|g| g.page == page))
+}
+
+pub fn favorite_item(view: &Shared, page: &str, cx: &mut Context<Client>) -> Option<AnyElement> {
+    let had = is_favorite(view, page)?;
+    let (base, token, page) = (view.http_base(), view.token.clone(), page.to_string());
+    let label = tr(if had { g::REMOVE } else { g::ADD }).to_string();
+    Some(crate::chat::menu_item("menu-favorite", icons::HEART_FILL, label, t::TEXT, move |this, _, _| {
+        *MENU.lock().unwrap() = None;
+        let (base, shared) = (base.clone(), Arc::clone(&this.shared));
+        fetch(if had { "DELETE" } else { "PUT" }, g::favorites_address(&base, Some(&page)), token.clone(), move |got| match got {
+            Ok(found) => drop(KEPT.lock().unwrap().insert(base, found.gifs)),
+            Err(why) => crate::toasts::push(&mut shared.lock().expect("ui state"), crate::toasts::line("gif-favorite", g::trouble(&why), crate::toasts::Tone::Bad, crate::now_ms())),
+        });
+    }, cx))
+}
+
+pub fn menu_open() -> bool {
+    MENU.lock().unwrap().is_some()
+}
+
+fn menu(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
+    let (at, gif) = MENU.lock().unwrap().clone()?;
+    let popup = crate::ui::popover("gif-menu").p(px(4.0)).min_w(px(180.0)).occlude().on_mouse_down_out(cx.listener(|_, _, _, cx| {
+        *MENU.lock().unwrap() = None;
+        cx.notify();
+    })).child(favorite_item(view, &gif.page, cx)?);
+    Some(gpui::deferred(crate::ui::edge_padded(at, gpui::Anchor::TopLeft, popup)).with_priority(2).into_any_element())
 }
 
 pub fn tabs(cx: &mut Context<Client>) -> AnyElement {
@@ -140,6 +203,10 @@ pub fn grid(on: &str, view: &Shared, search: &Entity<Composer>, scroll: &gpui::S
             cx.notify();
         })).into_any_element()
     };
+    let kept = if words.is_empty() { KEPT.lock().unwrap().get(&view.http_base()).cloned().unwrap_or_default() } else { vec![] };
+    let (top, tall) = (-f32::from(scroll.offset().y), f32::from(scroll.bounds().size.height));
+    let kept = (!kept.is_empty()).then(|| rows("gif-kept", &kept, column, (top - HEADING, tall), on, view, cx));
+    let above = kept.as_ref().map_or(0.0, |(_, height)| height + 2.0 * HEADING);
     let inside = if let Some(why) = trouble.filter(|_| gifs.is_empty()) {
         let button = retry(cx);
         middle(g::trouble(&why), Some(button))
@@ -149,22 +216,11 @@ pub fn grid(on: &str, view: &Shared, search: &Entity<Composer>, scroll: &gpui::S
         let bones = |tall: [f32; 3]| div().flex().flex_col().gap(px(GAP)).children(tall.map(|h| div().w(px(column)).h(px(h)).rounded(px(t::radius_md())).bg(rgb(t::NEUTRAL_5)).opacity(crate::skeletons::pulse(crate::now_ms()))));
         div().flex().gap(px(GAP)).child(bones([150.0, 110.0, 170.0])).child(bones([110.0, 170.0, 150.0])).into_any_element()
     } else {
-        // Asked for in the order they're in, or one side would be done before the other has begun.
-        gifs.iter().filter_map(|g| view.preview_image_url(&g.picture)).for_each(|src| drop(images::cache().get(&src)));
-        let columns = g::columns(&gifs, 2, column, GAP);
-        let shown = (-f32::from(scroll.offset().y), f32::from(scroll.bounds().size.height));
-        div()
-            .flex()
-            .gap(px(GAP))
-            .children(columns.into_iter().map(|each| {
-                let mut y = 0.0;
-                div().flex().flex_col().gap(px(GAP)).children(each.into_iter().map(|(n, tall)| {
-                    let at = y;
-                    y += tall + GAP;
-                    if seen((at, tall), shown) { tile(n, &gifs[n], (column, tall), on, view, cx) } else { div().w(px(column)).h(px(tall)).into_any_element() }
-                }).collect::<Vec<_>>())
-            }).collect::<Vec<_>>())
-            .into_any_element()
+        rows("gif", &gifs, column, (top - above, tall), on, view, cx).0
+    };
+    let inside = match kept {
+        Some((kept, _)) => div().flex().flex_col().child(heading(tr(g::FAVORITES))).child(kept).child(heading(tr(g::TRENDING))).child(inside).into_any_element(),
+        None => inside,
     };
     let ideas = words.is_empty().then(|| {
         div().id("gif-ideas").flex().flex_none().gap(px(6.0)).px_3().pb_2().overflow_x_scroll().children(g::IDEAS.iter().enumerate().map(|(n, (words, label))| {
@@ -193,7 +249,39 @@ pub fn grid(on: &str, view: &Shared, search: &Entity<Composer>, scroll: &gpui::S
         .min_h(px(0.0))
         .children(ideas)
         .child(div().relative().flex().flex_1().min_h(px(0.0)).child(div().id("gif-grid").flex().flex_col().flex_1().px_3().pb_2().overflow_y_scroll().track_scroll(scroll).child(inside)).children(crate::ui::scrollbar("gif-bar", scroll)))
+        .children(menu(view, cx))
         .into_any_element()
+}
+
+fn heading(label: &str) -> gpui::Div {
+    div()
+        .flex()
+        .flex_none()
+        .items_center()
+        .h(px(HEADING))
+        .text_size(px(t::TEXT_XS))
+        .font_family(t::font_body_bold())
+        .font_weight(gpui::FontWeight::BOLD)
+        .text_color(rgb(t::MUTED))
+        .child(crate::ui::lift(label.to_uppercase()))
+}
+
+// The gifs in two columns, and how tall they are together.
+fn rows(id: &'static str, gifs: &[Gif], column: f32, shown: (f32, f32), on: &str, view: &Shared, cx: &mut Context<Client>) -> (AnyElement, f32) {
+    // Asked for in the order they're in, or one side would be done before the other has begun.
+    gifs.iter().filter_map(|g| view.preview_image_url(&g.picture)).for_each(|src| drop(images::cache().get(&src)));
+    let mut height = 0.0f32;
+    let columns = g::columns(gifs, 2, column, GAP).into_iter().map(|each| {
+        let mut y = 0.0;
+        let tiles: Vec<_> = each.into_iter().map(|(n, tall)| {
+            let at = y;
+            y += tall + GAP;
+            if seen((at, tall), shown) { tile(id, n, &gifs[n], (column, tall), on, view, cx) } else { div().w(px(column)).h(px(tall)).into_any_element() }
+        }).collect();
+        height = height.max(y - GAP);
+        div().flex().flex_col().gap(px(GAP)).children(tiles)
+    }).collect::<Vec<_>>();
+    (div().flex().gap(px(GAP)).children(columns).into_any_element(), height)
 }
 
 // One that only touches the edge would be a line of its colours along it.
@@ -201,12 +289,13 @@ fn seen((y, h): (f32, f32), (top, tall): (f32, f32)) -> bool {
     tall <= 0.0 || y + h > top + 1.0 && y < top + tall - 1.0
 }
 
-fn tile(n: usize, gif: &Gif, size: (f32, f32), on: &str, view: &Shared, cx: &mut Context<Client>) -> AnyElement {
+fn tile(id: &'static str, n: usize, gif: &Gif, size: (f32, f32), on: &str, view: &Shared, cx: &mut Context<Client>) -> AnyElement {
     let src = view.preview_image_url(&gif.picture);
     let picture = src.as_deref().and_then(|s| images::cache().get(s));
-    let (gif_now, on, r) = (gif.clone(), on.to_string(), px(t::radius_md()));
+    let keeps = is_favorite(view, &gif.page).is_some();
+    let (gif_now, gif_menu, on, r) = (gif.clone(), gif.clone(), on.to_string(), px(t::radius_md()));
     div()
-        .id(("gif", n as u64))
+        .id((id, n as u64))
         .role(gpui::Role::Button)
         .aria_label(if gif.alt.is_empty() { tr("Gifs").to_string() } else { gif.alt.clone() })
         .relative()
@@ -219,6 +308,10 @@ fn tile(n: usize, gif: &Gif, size: (f32, f32), on: &str, view: &Shared, cx: &mut
         .hover(|d| d.opacity(0.85))
         .children(images::revealing(src.as_deref(), picture, &[], Some((gif.width, gif.height)), |i| i.size_full().rounded(r).object_fit(gpui::ObjectFit::Cover)))
         .on_release(cx.listener(move |this, _, window, cx| this.post_gif(&on, &gif_now, window, cx)))
+        .when(keeps, |d| d.on_mouse_down(gpui::MouseButton::Right, cx.listener(move |_, e: &gpui::MouseDownEvent, _, cx| {
+            *MENU.lock().unwrap() = Some((e.position, gif_menu.clone()));
+            cx.notify();
+        })))
         .into_any_element()
 }
 
@@ -264,7 +357,7 @@ pub fn setting(view: &Shared, field: &Entity<Composer>, can_edit: bool, cx: &mut
             let (token, key) = (view.token.clone(), typed.clone());
             std::thread::spawn(move || {
                 std::thread::sleep(Duration::from_millis(600));
-                fetch(base.clone(), token, String::new(), 0, move |got| {
+                fetch("GET", g::address(&base, "", 0), token, move |got| {
                     if let Some(c) = CHECK.lock().unwrap().as_mut().filter(|c| c.base == base && c.key == key) {
                         c.state = got.map_or_else(State::Bad, |_| State::Fine);
                     }

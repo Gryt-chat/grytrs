@@ -688,3 +688,11 @@ CREATE TABLE browser_backgrounds (
       added_at TEXT NOT NULL,
       position INTEGER NOT NULL
     );
+
+CREATE TABLE gif_favorites (
+      server_user_id TEXT NOT NULL,
+      page TEXT NOT NULL,
+      gif TEXT NOT NULL,
+      added_at TEXT NOT NULL,
+      PRIMARY KEY (server_user_id, page)
+    );

@@ -27,6 +27,10 @@ pub struct Found {
 }
 
 pub const SEARCH: Msg = msg("Search GIPHY");
+pub const FAVORITES: Msg = msg("Favorites");
+pub const TRENDING: Msg = msg("Trending");
+pub const ADD: Msg = msg("Add to favorites");
+pub const REMOVE: Msg = msg("Remove from favorites");
 pub const BY: &str = "Powered by GIPHY";
 // What's searched for, and what the button says.
 pub const IDEAS: [(&str, Msg); 6] = [("laugh", msg("Laugh")), ("facepalm", msg("Facepalm")), ("yes", msg("Yes")), ("applause", msg("Applause")), ("party", msg("Party")), ("crying", msg("Crying"))];
@@ -48,6 +52,7 @@ pub fn trouble(code: &str) -> &'static str {
     match code {
         "bad_key" => tr("GIPHY doesn\u{2019}t accept this server\u{2019}s key."),
         "busy" | "enough" | "rate_limited" => tr("That\u{2019}s a lot of gif searches. Try again in a while."),
+        "full" => tr("You have 200 favorite gifs. Remove one to add another."),
         _ => tr("Couldn\u{2019}t reach GIPHY."),
     }
 }
@@ -55,6 +60,17 @@ pub fn trouble(code: &str) -> &'static str {
 pub fn address(base: &str, words: &str, from: usize) -> String {
     let words = crate::invites::encode_uri_component(words);
     format!("{base}/api/gifs?q={words}&from={from}")
+}
+
+// All of them, or one to add or remove.
+pub fn favorites_address(base: &str, page: Option<&str>) -> String {
+    let page = page.map(|p| format!("?page={}", crate::invites::encode_uri_component(p))).unwrap_or_default();
+    format!("{base}/api/gifs/favorites{page}")
+}
+
+// Favorites are Giphy's, as the search is.
+pub fn can_keep(url: &str) -> bool {
+    crate::links::is_gif(url) && crate::links::hostname_of(url).to_lowercase().trim_start_matches("www.") == "giphy.com"
 }
 
 pub fn read(status: u16, body: &[u8]) -> Result<Found, String> {
@@ -89,6 +105,14 @@ mod tests {
         assert_eq!(read(502, br#"{"error":"bad_key"}"#), Err("bad_key".into()));
         assert_eq!(read(500, b"oops"), Err(String::new()));
         assert_eq!(address("https://a.example", "owl & cat", 24), "https://a.example/api/gifs?q=owl%20%26%20cat&from=24");
+    }
+
+    #[test]
+    fn favorites_have_an_address_each_and_come_from_giphy() {
+        assert_eq!(favorites_address("https://a.example", None), "https://a.example/api/gifs/favorites");
+        assert_eq!(favorites_address("https://a.example", Some("https://giphy.com/gifs/owl-1")), "https://a.example/api/gifs/favorites?page=https%3A%2F%2Fgiphy.com%2Fgifs%2Fowl-1");
+        assert_eq!(read(200, br#"{"gifs":[]}"#), Ok(Found::default()));
+        assert!(can_keep("https://giphy.com/gifs/owl-1") && !can_keep("https://tenor.com/view/owl-1") && !can_keep("https://giphy.com/"));
     }
 
     #[test]

@@ -11692,6 +11692,11 @@ msgstr ""
 
 #. Everywhere
 #: crates/gryt-core/src/gifs.rs
+msgid "Add to favorites"
+msgstr ""
+
+#. Everywhere
+#: crates/gryt-core/src/gifs.rs
 msgid "Applause"
 msgstr ""
 
@@ -11713,6 +11718,11 @@ msgstr ""
 #. Everywhere
 #: crates/gryt-core/src/gifs.rs
 msgid "Facepalm"
+msgstr ""
+
+#. Everywhere
+#: crates/gryt-core/src/gifs.rs
+msgid "Favorites"
 msgstr ""
 
 #. Everywhere
@@ -11768,12 +11778,27 @@ msgstr ""
 
 #. Everywhere
 #: crates/gryt-core/src/gifs.rs
+msgid "Remove from favorites"
+msgstr ""
+
+#. Everywhere
+#: crates/gryt-core/src/gifs.rs
 msgid "Search GIPHY"
 msgstr ""
 
 #. Everywhere
 #: crates/gryt-core/src/gifs.rs
 msgid "That’s a lot of gif searches. Try again in a while."
+msgstr ""
+
+#. Everywhere
+#: crates/gryt-core/src/gifs.rs
+msgid "Trending"
+msgstr ""
+
+#. Everywhere
+#: crates/gryt-core/src/gifs.rs
+msgid "You have 200 favorite gifs. Remove one to add another."
 msgstr ""
 
 #. Everywhere
@@ -29985,7 +30010,19 @@ msgstr ""
 #. Server
 #: crates/gryt-server/src/gifs.rs
 msgctxt "server"
+msgid "Couldn't get that gif from GIPHY."
+msgstr ""
+
+#. Server
+#: crates/gryt-server/src/gifs.rs
+msgctxt "server"
 msgid "Giphy didn't answer the search"
+msgstr ""
+
+#. Server
+#: crates/gryt-server/src/gifs.rs
+msgctxt "server"
+msgid "Only gifs from GIPHY can be favorites."
 msgstr ""
 
 #. Server
@@ -29998,6 +30035,12 @@ msgstr ""
 #: crates/gryt-server/src/gifs.rs
 msgctxt "server"
 msgid "This server has no Giphy key"
+msgstr ""
+
+#. Server
+#: crates/gryt-server/src/gifs.rs
+msgctxt "server"
+msgid "You have 200 favorite gifs. Remove one to add another."
 msgstr ""
 
 #. Server
