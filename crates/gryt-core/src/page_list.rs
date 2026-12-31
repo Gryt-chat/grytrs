@@ -184,6 +184,8 @@ pub enum What {
     Stencil { picture: String, color: u32, fit: Fit },
     // Named when the site handed its film over. Anything else that moves has no name.
     Video(Option<String>),
+    // What a page draws by itself. No picture when the site doesn't let it be read. Busy when it never stands still.
+    Canvas { id: String, picture: Option<String>, busy: bool },
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
