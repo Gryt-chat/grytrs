@@ -76,6 +76,13 @@ pub fn video_tile_in(id: u64, top: f32, radius: f32) -> impl IntoElement {
         .child(canvas(move |_, window, _| sweep(id, window), |_, _, _, _| {}).absolute().size_full())
 }
 
+// Part of a stream: the picture lies where `picture` is, and only `hole` of it is seen.
+pub fn video_part(id: u64, hole: Bounds<gpui::Pixels>, _tile: Bounds<gpui::Pixels>, picture: Bounds<gpui::Pixels>, window: &mut gpui::Window) {
+    if let Some(image) = SHOWN.lock().unwrap().as_ref().and_then(|s| s.get(&id)).map(|s| s.image.clone()) {
+        let _ = window.paint_image(hole, picture, Corners::default(), image, 0, false);
+    }
+}
+
 fn sweep(id: u64, window: &mut gpui::Window) {
     let here = window.window_handle().window_id();
     let mine: Vec<_> = {
