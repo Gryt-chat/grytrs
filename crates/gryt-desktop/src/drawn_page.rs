@@ -220,14 +220,18 @@ impl Source for Browser<'_> {
         (crate::shared_browser::page_url(&self.site.0, &format!("/{name}")), self.site.1.clone())
     }
 
-    fn moving(&self, item: &Item, &Placed { at, seen }: &Placed, window: &mut Window) {
+    fn streams(&self) -> bool {
+        self.stream.is_some()
+    }
+
+    fn moving(&self, item: &Item, &Placed { at, seen }: &Placed, window: &mut Window) -> bool {
         let film = match &item.what {
             What::Video(Some(id)) => self.page.films.iter().find(|f| f.id == *id),
             _ => None,
         };
         let visible = |b: Bounds<Pixels>| b.size.width > px(1.0) && b.size.height > px(1.0);
         if let Some(film) = film {
-            let Some((surface, (w, h))) = crate::film::show(film, self.site) else { return };
+            let Some((surface, (w, h))) = crate::film::show(film, self.site) else { return false };
             // As big as fits, in the middle, like a browser does.
             let by = (f32::from(at.size.width) / w.max(1) as f32).min(f32::from(at.size.height) / h.max(1) as f32);
             let size = size(px(w as f32 * by), px(h as f32 * by));
@@ -236,7 +240,7 @@ impl Source for Browser<'_> {
             if visible(hole) {
                 crate::video_presenter::video_part(surface, hole, picture, picture, window);
             }
-            return;
+            return true;
         }
         // Where it is in Chromium's window, against where it is in this one.
         let there = if item.fixed { [0.0; 2] } else { self.page.scroll };
@@ -247,6 +251,7 @@ impl Source for Browser<'_> {
         if let Some(id) = self.stream.filter(|_| visible(hole)) {
             crate::video_presenter::video_part(id, hole, moved(self.tile), moved(self.area), window);
         }
+        self.stream.is_some()
     }
 }
 
@@ -261,6 +266,8 @@ pub fn view(page: Arc<Page>, site: Site, me: u32, stream: Option<u64>, area: imp
             window.request_animation_frame();
         }
         let area = area(bounds);
+        // Beside a page of another shape than the window.
+        window.paint_quad(gpui::fill(bounds, crate::theme::rgb(crate::theme::NEUTRAL_2)));
         let zoom = f32::from(area.size.width) / page.view[0].max(1.0);
         let shown = Shown { area, scroll, zoom, lit: crate::page_tools::lit(&page) };
         paint_list::paint(&page, &shown, &Browser { page: &page, site: &site, stream, tile: bounds, area, zoom }, window, cx)

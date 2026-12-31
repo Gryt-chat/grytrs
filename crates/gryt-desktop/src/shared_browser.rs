@@ -230,7 +230,6 @@ fn from_page(host: u32, action: Action) {
 
 // A new connection to the call. What the browser shows is still the same, and so is what's waiting to be done in it.
 pub fn reset() {
-    *TOLD.lock().unwrap() = None;
     cursors::clear();
     room(|r| {
         let old = std::mem::take(r);
@@ -806,33 +805,6 @@ fn tab_key(k: &gpui::Keystroke, site: &Site) -> Option<Action> {
     }
 }
 
-struct Told {
-    host: u32,
-    size: (u16, u16),
-    since: Instant,
-    sent: bool,
-}
-
-static TOLD: Mutex<Option<Told>> = Mutex::new(None);
-const SETTLED: Duration = Duration::from_millis(250);
-
-// Tells the browser how big its page is here, once that has stopped changing. Returns whether to look again.
-fn fits(host: u32, track: u8, size: (u16, u16)) -> bool {
-    let mut told = TOLD.lock().unwrap();
-    let t = match told.as_mut().filter(|t| t.host == host && t.size == size) {
-        Some(t) => t,
-        None => told.insert(Told { host, size, since: Instant::now(), sent: false }),
-    };
-    if t.sent || NOT_YOURS.lock().unwrap().is_some() {
-        return false;
-    }
-    t.sent = t.since.elapsed() >= SETTLED;
-    if t.sent {
-        act(host, track, (0, 0), &Action::Window { width: size.0, height: size.1 });
-    }
-    !t.sent
-}
-
 fn focus(cx: &mut gpui::App) -> gpui::FocusHandle {
     FOCUS.with(|f| f.borrow_mut().get_or_insert_with(|| cx.focus_handle()).clone())
 }
@@ -874,11 +846,8 @@ pub fn surface(page: Page, people: HashMap<u32, Person>, site: (String, String),
         .cursor(crate::browser_page_menu::pointer(over.as_ref().map_or(0, |o| o.0)))
         .child(
             canvas(
-                move |b, window, _| {
+                |b, _, _| {
                     *AREA.lock().unwrap() = Some(b);
-                    if fits(host, track, (f32::from(b.size.width) as u16, f32::from(b.size.height) as u16)) {
-                        window.request_animation_frame();
-                    }
                 },
                 |_, _, _, _| {},
             )
