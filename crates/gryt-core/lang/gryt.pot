@@ -29833,6 +29833,24 @@ msgid "You have too many friend requests waiting. Cancel some first."
 msgstr ""
 
 #. Server
+#: crates/gryt-server/src/gifs.rs
+msgctxt "server"
+msgid "Giphy didn't answer the search"
+msgstr ""
+
+#. Server
+#: crates/gryt-server/src/gifs.rs
+msgctxt "server"
+msgid "That's a lot of gif searches. Try again in a while."
+msgstr ""
+
+#. Server
+#: crates/gryt-server/src/gifs.rs
+msgctxt "server"
+msgid "This server has no Giphy key"
+msgstr ""
+
+#. Server
 #: crates/gryt-server/src/image_check.rs
 msgctxt "server"
 msgid "HEIC photos aren't supported yet. Send it as a JPEG or PNG."
