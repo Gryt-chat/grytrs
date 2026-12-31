@@ -13,6 +13,7 @@ use crate::paint_list::{self, Placed, Shown, Source};
 const MAX_STEPS: usize = 128 << 20;
 // Without a frame for this long the page isn't on screen any more.
 const UNSEEN: Duration = Duration::from_secs(2);
+const FROZEN: Duration = Duration::from_secs(4);
 
 pub static ON: AtomicBool = AtomicBool::new(false);
 static LIVE: Mutex<Option<Live>> = Mutex::new(None);
@@ -197,10 +198,23 @@ pub fn figures() -> Option<Figures> {
 
 async fn follow(host: u32, tab: u32) {
     let (mut after, mut page) = (0, Page::default());
+    let mut failing: Option<Instant> = None;
     loop {
         let Some((base, token)) = LIVE.lock().unwrap().as_ref().filter(|l| l.host == host && l.tab == tab && l.seen.elapsed() < UNSEEN).map(|l| l.site.clone()) else { return };
         let again = tokio::time::sleep(Duration::from_secs(1));
-        match get_with(&crate::shared_browser::page_url(&base, &format!("?tab={tab}&after={after}")), MAX_STEPS, Some(&token)).await {
+        let got = get_with(&crate::shared_browser::page_url(&base, &format!("?tab={tab}&after={after}")), MAX_STEPS, Some(&token)).await;
+        if got.as_ref().is_ok_and(|r| r.status == 200 || r.status == 204) {
+            failing = None;
+        } else if failing.get_or_insert_with(Instant::now).elapsed() >= FROZEN && page != Page::default() {
+            // The video takes over from a page that has stopped.
+            (after, page) = (0, Page::default());
+            SEEN.lock().unwrap().as_mut().map(|all| all.remove(&(host, tab)));
+            if let Some(l) = LIVE.lock().unwrap().as_mut().filter(|l| l.host == host && l.tab == tab) {
+                l.page = None;
+            }
+            crate::wake();
+        }
+        match got {
             Ok(r) if r.status == 204 => {}
             Ok(r) if r.status == 200 => {
                 let Some((last, next)) = read_steps(&r.body, &page) else {
