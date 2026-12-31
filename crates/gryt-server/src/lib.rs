@@ -42,6 +42,7 @@ mod invites;
 mod js;
 mod link_history;
 pub mod mdns;
+mod gifs;
 mod link_preview;
 mod link_store;
 mod lock;

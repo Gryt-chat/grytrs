@@ -22,7 +22,7 @@ const ROUTES: &[(&str, &str)] = &[
     ("GET", "/api/emojis/bttv/file/:emoteId"), ("GET", "/api/emojis/bttv/emote/:emoteId"), ("GET", "/api/emojis/bttv/user/:userId"), ("GET", "/api/emojis/bttv/twitch/:login"), ("POST", "/api/emojis/bttv/import"),
     ("GET", "/api/emojis/emojigg/user/:username"), ("GET", "/api/emojis/emojigg/pack/:slug"), ("GET", "/api/emojis/emojigg/emoji/:slug"), ("GET", "/api/emojis/emojigg/file"),
     ("GET", "/api/emojis/"), ("POST", "/api/emojis/"), ("GET", "/api/emojis/img/:name"), ("PATCH", "/api/emojis/:name"), ("DELETE", "/api/emojis/all"), ("DELETE", "/api/emojis/:name"),
-    ("GET", "/api/link-preview/"), ("GET", "/api/link-preview/image/:id"),
+    ("GET", "/api/gifs/"), ("GET", "/api/link-preview/"), ("GET", "/api/link-preview/image/:id"),
     ("GET", "/api/oembed/"), ("GET", "/api/media/metadata/"),
     ("POST", "/api/webhooks/:webhookId/:token"), ("GET", "/api/webhooks/"), ("POST", "/api/webhooks/"), ("GET", "/api/webhooks/:webhookId"), ("PATCH", "/api/webhooks/:webhookId"), ("DELETE", "/api/webhooks/:webhookId"),
     ("GET", "/api/imports/discord/folders"), ("GET", "/api/imports/discord/"), ("GET", "/api/imports/discord/:importId"), ("POST", "/api/imports/discord/"),

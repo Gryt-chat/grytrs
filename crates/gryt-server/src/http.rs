@@ -380,6 +380,15 @@ async fn route_inner(req: Request<Incoming>, state: &Arc<State>, peer: std::net:
         cors::apply(res.headers_mut(), origin.as_deref(), &state.cfg.cors_origins, host.as_deref());
         return res;
     }
+    if matches!(*req.method(), Method::GET | Method::HEAD)
+        && mounted(req.uri().path(), "/api/gifs").is_some_and(|rest| rest.is_empty() || rest == "/")
+    {
+        let origin = header(&req, "origin").map(String::from);
+        let host = header(&req, "host").map(String::from);
+        let mut res = crate::gifs::get(state, header(&req, "authorization"), host.as_deref().unwrap_or("unknown"), req.uri().query(), &request_ip(&req, state, peer)).await;
+        cors::apply(res.headers_mut(), origin.as_deref(), &state.cfg.cors_origins, host.as_deref());
+        return res;
+    }
     if state.cfg.theme_art
         && matches!(*req.method(), Method::GET | Method::HEAD)
         && let Some(sha256) = mounted(req.uri().path(), "/api/theme-art").and_then(|rest| rest.strip_prefix('/')).filter(|rest| !rest.is_empty() && !rest.contains('/'))

@@ -1,0 +1,196 @@
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
+use hyper::StatusCode;
+use rusqlite::{Connection, OptionalExtension};
+use serde_json::{Value, json};
+
+use crate::http::{Res, State, json};
+use crate::safe_fetch::Limit;
+
+const ANSWER_MAX: usize = 2 * 1024 * 1024;
+const PAGE: usize = 24;
+const FURTHEST: usize = 4999;
+// A new Giphy key only allows 100 searches an hour, so the same one isn't asked for twice in a while.
+const FRESH: Duration = Duration::from_secs(20 * 60);
+const KEPT: usize = 200;
+
+// So one person can't use up the server's whole hour.
+const EACH_AN_HOUR: usize = 25;
+
+static ASKED: Mutex<Vec<(String, Instant)>> = Mutex::new(Vec::new());
+static ANSWERS: Mutex<Vec<(String, Value, Instant)>> = Mutex::new(Vec::new());
+
+pub(crate) fn looks_right(key: &str) -> bool {
+    (16..=200).contains(&key.len()) && key.chars().all(|c| c.is_ascii_alphanumeric())
+}
+
+pub(crate) fn key(state: &State, db: &Connection) -> Option<String> {
+    let own: Option<String> = db.query_row("SELECT giphy_key FROM server_config WHERE id = 'config'", [], |r| r.get(0)).optional().ok().flatten().flatten();
+    own.or_else(|| state.cfg.giphy_key.clone()).filter(|k| looks_right(k))
+}
+
+fn address(key: &str, words: &str, from: usize) -> String {
+    let mut to = url::Url::parse(if words.is_empty() { "https://api.giphy.com/v1/gifs/trending" } else { "https://api.giphy.com/v1/gifs/search" }).expect("a fixed address");
+    to.query_pairs_mut().append_pair("api_key", key).append_pair("limit", &PAGE.to_string()).append_pair("offset", &from.to_string()).append_pair("rating", "pg-13");
+    if !words.is_empty() {
+        to.query_pairs_mut().append_pair("q", words);
+    }
+    to.into()
+}
+
+fn from_giphy(address: &str) -> bool {
+    url::Url::parse(address).is_ok_and(|u| u.scheme() == "https" && u.host_str().is_some_and(|h| h == "giphy.com" || h.ends_with(".giphy.com")))
+}
+
+// What the app needs of each: the page to post, and a small moving picture with its size.
+fn list(answer: &Value) -> Vec<Value> {
+    let side = |v: &Value| v.as_str().and_then(|s| s.parse::<u32>().ok()).or_else(|| v.as_u64().map(|n| n as u32)).filter(|n| (1..=4096).contains(n));
+    let one = |g: &Value| {
+        let small = &g["images"]["fixed_width"];
+        let page = g["url"].as_str().filter(|u| from_giphy(u))?;
+        let picture = small["webp"].as_str().or_else(|| small["url"].as_str()).filter(|u| from_giphy(u))?;
+        let words = g["alt_text"].as_str().filter(|t| !t.is_empty()).or_else(|| g["title"].as_str()).unwrap_or_default();
+        Some(json!({ "page": page, "picture": picture, "width": side(&small["width"])?, "height": side(&small["height"])?, "alt": words.chars().take(300).collect::<String>() }))
+    };
+    answer["data"].as_array().into_iter().flatten().filter_map(one).collect()
+}
+
+fn may_ask(asked: &mut Vec<(String, Instant)>, who: &str, now: Instant) -> bool {
+    asked.retain(|(_, at)| now.duration_since(*at) < Duration::from_secs(3600));
+    let fits = asked.iter().filter(|(w, _)| w == who).count() < EACH_AN_HOUR;
+    if fits {
+        asked.push((who.into(), now));
+    }
+    fits
+}
+
+fn known(asked: &str) -> Option<Value> {
+    ANSWERS.lock().unwrap().iter().find(|(q, _, at)| q == asked && at.elapsed() < FRESH).map(|(_, v, _)| v.clone())
+}
+
+fn keep(asked: String, answer: Value) {
+    let mut all = ANSWERS.lock().unwrap();
+    all.retain(|(q, _, at)| *q != asked && at.elapsed() < FRESH);
+    if all.len() >= KEPT {
+        all.remove(0);
+    }
+    all.push((asked, answer, Instant::now()));
+}
+
+async fn ask(key: &str, words: &str, from: usize) -> Result<Value, &'static str> {
+    let got = crate::safe_fetch::get(&address(key, words, from), "application/json", Limit::Refuse(ANSWER_MAX)).await.map_err(|_| "unreachable")?;
+    match got.status {
+        200..=299 => {}
+        401 | 403 => return Err("bad_key"),
+        429 => return Err("busy"),
+        _ => return Err("unreachable"),
+    }
+    let answer: Value = serde_json::from_slice(&got.body).map_err(|_| "unreachable")?;
+    let gifs = list(&answer);
+    let total = answer["pagination"]["total_count"].as_u64().unwrap_or(0) as usize;
+    let next = (from + PAGE < total && from + PAGE <= FURTHEST && !gifs.is_empty()).then_some(from + PAGE);
+    Ok(json!({ "gifs": gifs, "next": next }))
+}
+
+// The server asks and fetches, so Giphy never meets the people here.
+pub(crate) async fn get(state: &Arc<State>, auth: Option<&str>, host: &str, query: Option<&str>, ip: &str) -> Res {
+    let (key, who) = {
+        let Some(db) = &state.db else { return json(StatusCode::INTERNAL_SERVER_ERROR, &json!({ "error": "internal_error" })) };
+        let db = db.lock().unwrap();
+        let p = match crate::api::bearer(state, &db, auth, host) {
+            Ok(p) => p,
+            Err(res) => return res,
+        };
+        if let Err(res) = crate::api::may(&db, &p, "use_link_previews") {
+            return res;
+        }
+        (key(state, &db), p.server_user_id)
+    };
+    let Some(key) = key else { return json(StatusCode::NOT_FOUND, &json!({ "error": "no_key", "message": "This server has no Giphy key" })) };
+    let q = crate::uploads::query(query);
+    let text = |k: &str| q.get(k).cloned().flatten().unwrap_or_default();
+    let words: String = text("q").trim().to_lowercase().chars().take(50).collect();
+    let from = text("from").parse().unwrap_or(0).min(FURTHEST);
+    let asked = format!("{key} {from} {words}");
+    let answer = match known(&asked) {
+        Some(answer) => Ok(answer),
+        None => {
+            if let Some(res) = crate::api::limited(state, ip, "http:outbound", &crate::api::OUTBOUND) {
+                return res;
+            }
+            if !may_ask(&mut ASKED.lock().unwrap(), &who, Instant::now()) {
+                return json(StatusCode::TOO_MANY_REQUESTS, &json!({ "error": "enough", "message": "That's a lot of gif searches. Try again in a while." }));
+            }
+            ask(&key, &words, from).await.inspect(|answer| keep(asked, answer.clone()))
+        }
+    };
+    match answer {
+        Ok(mut answer) => {
+            for g in answer["gifs"].as_array_mut().into_iter().flatten() {
+                let id = crate::link_preview::remember_url(g["picture"].as_str().unwrap_or_default());
+                g["picture"] = id.into();
+            }
+            json(StatusCode::OK, &answer)
+        }
+        Err(why) => json(StatusCode::BAD_GATEWAY, &json!({ "error": why, "message": "Giphy didn't answer the search" })),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_whole_gifs_from_giphy_are_passed_on() {
+        let gif = |page: &str, picture: &str, width: Value| json!({ "url": page, "title": "Owl GIF", "alt_text": "", "images": { "fixed_width": { "webp": picture, "width": width, "height": "113" } } });
+        let (page, picture) = ("https://giphy.com/gifs/owl-1", "https://media2.giphy.com/media/1/200w.webp?cid=x");
+        let answer = json!({ "data": [
+            gif(page, picture, "200".into()),
+            gif("https://giphy.com.example/gifs/owl", picture, "200".into()),
+            gif(page, "http://media2.giphy.com/1.webp", "200".into()),
+            gif(page, picture, "0".into()),
+        ] });
+        assert_eq!(list(&answer), [json!({ "page": page, "picture": picture, "width": 200, "height": 113, "alt": "Owl GIF" })]);
+    }
+
+    #[test]
+    fn a_search_is_one_address_whatever_is_typed() {
+        let to = address("k1", "a&api_key=b #c", 24);
+        assert_eq!(to, "https://api.giphy.com/v1/gifs/search?api_key=k1&limit=24&offset=24&rating=pg-13&q=a%26api_key%3Db+%23c");
+        assert!(address("k1", "", 0).starts_with("https://api.giphy.com/v1/gifs/trending?"));
+        assert!(looks_right("abcDEF1234567890") && !looks_right("short") && !looks_right("abcDEF1234567890&x=1"));
+    }
+
+    #[test]
+    fn one_person_cant_use_up_everybodys_searches() {
+        let (mut asked, now) = (Vec::new(), Instant::now());
+        assert!((0..EACH_AN_HOUR).all(|_| may_ask(&mut asked, "mia", now)));
+        assert!(!may_ask(&mut asked, "mia", now) && may_ask(&mut asked, "tor", now));
+        assert!(may_ask(&mut asked, "mia", now + Duration::from_secs(3601)));
+    }
+
+    #[test]
+    fn the_key_is_kept_but_never_told() {
+        let dir = std::env::temp_dir().join(format!("gryt-giphy-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let db = crate::db::open(&dir).unwrap();
+        crate::db::members::seed_server_config(&db, 0, None, None, true).unwrap();
+        let mut cfg = crate::Config::from_map(&Default::default());
+        cfg.data_dir = dir.clone();
+        let state = State::new(cfg, Some(db));
+        let db = state.db.as_ref().unwrap().lock().unwrap();
+        let set = |v: Value| crate::settings::apply(&db, &json!({ "giphyKey": v }), None, "client").unwrap();
+        let view = || crate::settings::read_view_as(&state, &db, "s", true).unwrap().unwrap();
+        assert_eq!((key(&state, &db), &view()["giphyKeySet"]), (None, &json!(false)));
+        set("abcDEF1234567890".into());
+        assert_eq!((key(&state, &db).as_deref(), &view()["giphyKeySet"]), (Some("abcDEF1234567890"), &json!(true)));
+        assert!(!Value::Object(view()).to_string().contains("abcDEF1234567890"));
+        set("not a key".into());
+        assert!(key(&state, &db).is_some(), "junk changes nothing");
+        set(Value::Null);
+        assert_eq!(key(&state, &db), None);
+        drop(db);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}
