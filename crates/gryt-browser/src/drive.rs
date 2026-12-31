@@ -15,7 +15,7 @@ use tokio_tungstenite::tungstenite::Message;
 
 use crate::carry::Out;
 use crate::groups::{self, Making};
-use crate::hover::{Seats, Sitting};
+use crate::hover::{People, Seats, Sitting};
 use crate::hub::{Hub, HostEvent};
 use crate::page::{Driver, MAX_TABS, PAGE_SCRIPT, Tab, Tabs, copy_script, origin_of, paste_files_script, paste_script, safe_name, trouble_of};
 
@@ -180,20 +180,30 @@ fn alone(seats: &Seats, strangers: &HashMap<u32, Instant>, shown: u32, to: u32, 
 // Every page is laid out this wide, for everyone and in any window. The apps only scale it.
 const WIDE: u32 = 1920;
 
-// The page's own size: at 200 % it has half the room. The video of it can be smaller.
-fn through(size: (u32, u32), zoom: u16) -> (u32, u32) {
-    let width = (WIDE * 100 / u32::from(zoom.max(1))).max(1);
-    (width, (width * size.1 / size.0.max(1)).max(1))
+const TALLEST: u32 = 3840;
+
+// The page's own size: at 200 % it has half the room. The video of it can be smaller, and has a taller page in its corner.
+fn through(size: (u32, u32), zoom: u16, tall: u32) -> (u32, u32) {
+    let zoom = u32::from(zoom.max(1));
+    let width = (WIDE * 100 / zoom).max(1);
+    let usual = (width * size.1 / size.0.max(1)).max(1);
+    (width, usual.max(tall.min(TALLEST) * 100 / zoom))
 }
 
-fn looked_at(session: &str, size: (u32, u32), zoom: u16) -> Value {
-    let (width, height) = through(size, zoom);
-    on(session, "Emulation.setDeviceMetricsOverride", json!({ "width": width, "height": height, "deviceScaleFactor": 1, "scale": shrunk(size, zoom), "mobile": false }))
+fn looked_at(session: &str, size: (u32, u32), zoom: u16, tall: u32) -> Value {
+    let (width, height) = through(size, zoom, tall);
+    on(session, "Emulation.setDeviceMetricsOverride", json!({ "width": width, "height": height, "deviceScaleFactor": 1, "scale": shrunk(size, zoom, tall), "mobile": false }))
+}
+
+// Nobody's window should be too low for the page, so the lowest one decides.
+fn room(people: &People) -> u32 {
+    people.tall.values().min().copied().unwrap_or(0)
 }
 
 // Scaled as a whole: with a finer or coarser screen instead, Chromium gives frames from other sites the wrong width.
-fn shrunk(size: (u32, u32), zoom: u16) -> f64 {
-    f64::from(size.0) / f64::from(through(size, zoom).0)
+fn shrunk(size: (u32, u32), zoom: u16, tall: u32) -> f64 {
+    let (width, height) = through(size, zoom, tall);
+    (f64::from(size.0) / f64::from(width)).min(f64::from(size.1) / f64::from(height))
 }
 
 // The mouse is told by the window rather than by the page.
@@ -295,6 +305,18 @@ pub async fn drive(socket: &str, run: &mut Run) -> Result<(), String> {
             }
             run.tell(&tabs, &seats);
         }
+        let (shown, watched) = (tabs.shown, strangers.values().any(|at| at.elapsed() < WATCHING));
+        for t in tabs.all.iter_mut().filter(|t| !t.asleep()) {
+            // The video is for windows of its own shape.
+            let tall = if t.id == shown && watched { 0 } else { seats.tabs.get(&t.id).map_or(t.tall, |s| room(&s.people.lock().unwrap())) };
+            if tall != t.tall {
+                t.tall = tall;
+                ask(looked_at(&t.session, size, t.zoom, tall));
+                if let Some(d) = drivers.get_mut(&t.id) {
+                    d.size = through(size, t.zoom, tall);
+                }
+            }
+        }
         let mut lines = vec![];
         if first.is_some_and(|(_, at)| at.elapsed() > PATIENCE) {
             first = None;
@@ -314,8 +336,8 @@ pub async fn drive(socket: &str, run: &mut Run) -> Result<(), String> {
             match session {
                 _ if root => lines.push(json!({ "method": method, "params": params })),
                 Some(session) if method.starts_with("Input.dispatch") => {
-                    let zoom = tabs.all.iter().find(|t| t.session == session).map_or(100, |t| t.zoom);
-                    lines.push(on(&session, method, in_window(params, shrunk(size, zoom))));
+                    let (zoom, tall) = tabs.all.iter().find(|t| t.session == session).map_or((100, 0), |t| (t.zoom, t.tall));
+                    lines.push(on(&session, method, in_window(params, shrunk(size, zoom, tall))));
                 }
                 Some(session) => lines.push(on(&session, method, params)),
                 None => {}
@@ -425,7 +447,7 @@ pub async fn drive(socket: &str, run: &mut Run) -> Result<(), String> {
                                 frames.insert(child.into(), tab);
                             }
                             if page {
-                                ask(looked_at(child, size, 100));
+                                ask(looked_at(child, size, 100, 0));
                                 ask(on(child, "Input.setInterceptDrags", json!({ "enabled": true })));
                                 let target = info["targetId"].as_str().unwrap_or_default();
                                 let restoring = !run.first.is_empty();
@@ -443,8 +465,8 @@ pub async fn drive(socket: &str, run: &mut Run) -> Result<(), String> {
                                 } else if let Some(t) = waking.and_then(|id| tabs.get(id)) {
                                     (t.target, t.session, t.waking) = (target.into(), child.into(), false);
                                     going.insert(child.into(), t.url.clone());
-                                    if t.zoom != 100 {
-                                        ask(looked_at(child, size, t.zoom));
+                                    if t.zoom != 100 || t.tall != 0 {
+                                        ask(looked_at(child, size, t.zoom, t.tall));
                                     }
                                     t.id
                                 } else {
@@ -613,7 +635,7 @@ pub async fn drive(socket: &str, run: &mut Run) -> Result<(), String> {
                     }
                     let tab = seats.at.get(&who).copied().unwrap_or(tabs.shown);
                     let Some(session) = tabs.all.iter().find(|t| t.id == tab && !t.asleep()).map(|t| t.session.clone()) else { continue };
-                    let driver = drivers.entry(tab).or_insert_with(|| Driver::new(through(size, tabs.all.iter().find(|t| t.id == tab).map_or(100, |t| t.zoom))));
+                    let driver = drivers.entry(tab).or_insert_with(|| Driver::new(tabs.all.iter().find(|t| t.id == tab).map_or(size, |t| through(size, t.zoom, t.tall))));
                     let here = seats.tabs.entry(tab).or_default();
                     let mut people = here.people.lock().unwrap();
                     match &e {
@@ -627,6 +649,9 @@ pub async fn drive(socket: &str, run: &mut Run) -> Result<(), String> {
                         HostEvent::Act { who, action, .. } => {
                             if let Action::Place { x, y } = action {
                                 people.places.insert(*who, [*x as f32, *y as f32]);
+                            }
+                            if let Action::Tall(h) = action {
+                                people.tall.insert(*who, u32::from(*h));
                             }
                             let there = matches!(action, Action::Place { .. } | Action::KeyDown { .. } | Action::Copy { .. }) || action.is_pointer();
                             if let Some([x, y]) = (there && driver.held().is_none()).then(|| people.follow(*who)).flatten() {
@@ -747,10 +772,10 @@ pub async fn drive(socket: &str, run: &mut Run) -> Result<(), String> {
                                     if let Some(t) = tabs.get(tab) {
                                         t.zoom = percent.clamp(ZOOMS[0], ZOOMS[ZOOMS.len() - 1]);
                                         if !t.asleep() {
-                                            ask(looked_at(&t.session, size, t.zoom));
+                                            ask(looked_at(&t.session, size, t.zoom, t.tall));
                                         }
                                         if let Some(d) = drivers.get_mut(&tab) {
-                                            d.size = through(size, t.zoom);
+                                            d.size = through(size, t.zoom, t.tall);
                                         }
                                     }
                                 }
@@ -933,11 +958,16 @@ mod tests {
 
     #[test]
     fn a_page_is_as_wide_whatever_the_size_of_its_video() {
-        assert_eq!([(1920, 1080), (1280, 720), (2560, 1440)].map(|s| through(s, 100)), [(1920, 1080); 3]);
-        assert_eq!((through((1280, 720), 200), through((1920, 1200), 100)), ((960, 540), (1920, 1200)));
-        let small = looked_at("s", (1280, 720), 100);
+        assert_eq!([(1920, 1080), (1280, 720), (2560, 1440)].map(|s| through(s, 100, 0)), [(1920, 1080); 3]);
+        assert_eq!((through((1280, 720), 200, 0), through((1920, 1200), 100, 0)), ((960, 540), (1920, 1200)));
+        assert_eq!([through((1920, 1080), 100, 1400), through((1920, 1080), 200, 1400), through((1920, 1080), 100, 700)], [(1920, 1400), (960, 700), (1920, 1080)]);
+        assert!((shrunk((1920, 1080), 100, 2160) - 0.5).abs() < 1e-9, "all of a tall page is in the video");
+        let mut people = People::default();
+        people.tall.extend([(1, 1500), (2, 1200)]);
+        assert_eq!((room(&people), room(&People::default())), (1200, 0));
+        let small = looked_at("s", (1280, 720), 100, 0);
         assert!(small["params"]["width"] == 1920 && (small["params"]["scale"].as_f64().unwrap() - 0.6667).abs() < 0.001);
-        let k = shrunk((1280, 720), 200);
+        let k = shrunk((1280, 720), 200, 0);
         let click = in_window(json!({ "type": "mousePressed", "x": 480.0, "y": 270.0 }), k);
         assert_eq!((click["x"].as_f64(), click["y"].as_f64(), &click["deltaX"]), (Some(640.0), Some(360.0), &Value::Null), "the middle stays the middle");
     }

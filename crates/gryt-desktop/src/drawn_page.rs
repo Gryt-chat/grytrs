@@ -106,6 +106,45 @@ pub fn wheel(page: &Page, at: (f32, f32), by: [f32; 2], smooth: bool) -> bool {
 // For a server that has forgotten where this person is.
 pub fn tell_again() {
     mine(|m| m.told = [-1.0; 2]);
+    *TALL.lock().unwrap() = Tall::default();
+}
+
+// How tall a page would fill my window, told once the window has stopped changing.
+#[derive(Default)]
+struct Tall {
+    tab: u32,
+    told: u16,
+    next: Option<(u16, Instant)>,
+}
+
+static TALL: Mutex<Tall> = Mutex::new(Tall { tab: 0, told: 0, next: None });
+const STEADY: Duration = Duration::from_millis(250);
+
+impl Tall {
+    // What to tell the server now, and whether there's something to come back for.
+    fn news(&mut self, tab: u32, window: (f32, f32), now: Instant) -> (Option<u16>, bool) {
+        if self.tab != tab {
+            *self = Tall { tab, ..Default::default() };
+        }
+        let want = (PAGE_WIDE * window.1 / window.0.max(1.0)).clamp(0.0, 4000.0) as u16;
+        if want == self.told || window.0 < 1.0 || window.1 < 1.0 {
+            self.next = None;
+            return (None, false);
+        }
+        let since = self.next.filter(|(w, _)| *w == want).map_or(now, |(_, at)| at);
+        self.next = Some((want, since));
+        if self.told != 0 && now.duration_since(since) < STEADY {
+            return (None, true);
+        }
+        (self.told, self.next) = (want, None);
+        (Some(want), false)
+    }
+}
+
+const PAGE_WIDE: f32 = 1920.0;
+
+pub fn tall_news(window: (f32, f32), now: Instant) -> (Option<u16>, bool) {
+    TALL.lock().unwrap().news(TAB.load(Ordering::Relaxed), window, now)
 }
 
 // The place to tell the server about, when it's time to.
@@ -315,6 +354,15 @@ struct Browser<'a> {
     zoom: f32,
 }
 
+impl Browser<'_> {
+    // Where all of the video would go. A page that's taller than it lies in its corner, and is as tall as it.
+    fn video(&self, id: u64) -> Bounds<Pixels> {
+        let (w, h) = crate::video_receive::stats_of(id).filter(|s| s.width > 0).map_or((16.0, 9.0), |s| (s.width as f32, s.height as f32));
+        let more = (self.page.view[1] / self.page.view[0].max(1.0) * w / h).max(1.0);
+        Bounds::new(self.area.origin, size(self.area.size.width * more, self.area.size.height))
+    }
+}
+
 impl Source for Browser<'_> {
     fn file(&self, name: &str) -> (String, String) {
         (crate::shared_browser::page_url(&self.site.0, &format!("/{name}")), self.site.1.clone())
@@ -349,7 +397,7 @@ impl Source for Browser<'_> {
         let moved = |b: Bounds<Pixels>| Bounds::new(b.origin + by, b.size);
         let hole = seen.intersect(&moved(self.area));
         if let Some(id) = self.stream.filter(|_| visible(hole)) {
-            crate::video_presenter::video_part(id, hole, moved(self.tile), moved(self.area), window);
+            crate::video_presenter::video_part(id, hole, moved(self.tile), moved(self.video(id)), window);
         }
         self.stream.is_some()
     }
@@ -416,6 +464,15 @@ mod tests {
         assert_eq!((last, page.items, page.scroll), (7, vec![item(2.0), item(3.0)], [0.0, 3.0]));
         assert!(read_steps(&[&8u64.to_be_bytes()[..], &next].concat(), &Page::default()).is_none(), "a change to a page it never got");
         assert!(read_steps(&all[..all.len() - 1], &Page::default()).is_none() && read_steps(&[1, 2], &Page::default()).is_none());
+    }
+
+    #[test]
+    fn the_server_hears_how_tall_my_window_is_once_it_stands_still() {
+        let (mut t, start) = (Tall::default(), Instant::now());
+        let at = |ms: u64| start + Duration::from_millis(ms);
+        assert_eq!(t.news(1, (960.0, 700.0), at(0)), (Some(1400), false));
+        assert_eq!([t.news(1, (960.0, 700.0), at(1)), t.news(1, (960.0, 600.0), at(2)), t.news(1, (960.0, 500.0), at(200)), t.news(1, (960.0, 500.0), at(300))], [(None, false), (None, true), (None, true), (None, true)]);
+        assert_eq!((t.news(1, (960.0, 500.0), at(460)), t.news(2, (960.0, 500.0), at(470)).0), ((Some(1000), false), Some(1000)));
     }
 
     #[test]

@@ -847,6 +847,15 @@ pub fn surface(page: Page, people: HashMap<u32, Person>, site: (String, String),
     if let Some([x, y]) = page_drawn.as_ref().and_then(|_| crate::drawn_page::news(Instant::now())) {
         act(host, track, (0, 0), &Action::Place { x: x as u32, y: y as u32 });
     }
+    if let Some(area) = page_drawn.as_ref().and_then(|_| *AREA.lock().unwrap()) {
+        let (tall, soon) = crate::drawn_page::tall_news((f32::from(area.size.width), f32::from(area.size.height)), Instant::now());
+        if let Some(h) = tall {
+            act(host, track, (0, 0), &Action::Tall(h));
+        }
+        if soon {
+            crate::redraw_at(Some((crate::now_ms() + 260) as f64));
+        }
+    }
     let on_wheel = page_drawn.clone();
     let on_key = page_drawn.clone();
     let handle = focus(cx);

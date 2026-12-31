@@ -18,6 +18,8 @@ pub struct People {
     at: HashMap<u32, ((f64, f64), Instant)>,
     pub mover: Option<u32>,
     pub places: HashMap<u32, [f32; 2]>,
+    // How tall a page would fill each one's window.
+    pub tall: HashMap<u32, u32>,
     // Chromium's own window.
     pub scroll: [f32; 2],
     // Chromium was told to move and hasn't answered, or when it did.
@@ -93,6 +95,7 @@ impl People {
     pub fn left(&mut self, who: u32) {
         self.at.remove(&who);
         self.places.remove(&who);
+        self.tall.remove(&who);
     }
 
     // Whether what this person sees is what's in Chromium's window.
