@@ -19,6 +19,9 @@ pub struct Page {
     pub jumps: u32,
     pub jumped: u32,
     pub places: Vec<(u32, [f32; 2])>,
+    pub url: String,
+    // Who has the mouse, which pointer it is there, and the link under it.
+    pub over: (u32, u8, String),
     // Boxes in the page that scroll on their own.
     pub scrollers: Vec<Rect>,
     pub sticky: Vec<Sticky>,
@@ -51,7 +54,7 @@ pub struct Update {
 
 impl Page {
     pub fn head(&self) -> Page {
-        Page { items: vec![], places: self.places.clone(), scrollers: self.scrollers.clone(), sticky: self.sticky.clone(), ..*self }
+        Page { items: vec![], places: self.places.clone(), scrollers: self.scrollers.clone(), sticky: self.sticky.clone(), url: self.url.clone(), over: self.over.clone(), ..*self }
     }
 
     pub fn next(&self, u: Update) -> Option<Page> {
