@@ -8,7 +8,7 @@ use std::time::{Duration, Instant};
 use futures_util::{SinkExt, StreamExt};
 use gryt_core::channel_browser::sound_track;
 use gryt_core::shared_input::{self as si, Action, Blob, TabAsk};
-use gryt_core::tab_book::{Book, Wish};
+use gryt_core::tab_book::{Book, Wish, ZOOMS};
 use serde_json::{Value, json};
 use tokio::sync::mpsc::UnboundedSender;
 use tokio_tungstenite::tungstenite::Message;
@@ -175,6 +175,20 @@ fn alone(seats: &Seats, strangers: &HashMap<u32, Instant>, shown: u32, to: u32, 
     if shown != to && seats.empty(shown) && strangers.values().all(|at| at.elapsed() > WATCHING) {
         *show = Some(to);
     }
+}
+
+// The page's own size when it's zoomed: at 200 % it has half the room.
+fn through(size: (u32, u32), zoom: u16) -> (u32, u32) {
+    let by = |n: u32| (n * 100 / u32::from(zoom.max(1))).max(1);
+    (by(size.0), by(size.1))
+}
+
+fn looked_at(session: &str, size: (u32, u32), zoom: u16) -> Value {
+    if zoom == 100 {
+        return on(session, "Emulation.clearDeviceMetricsOverride", json!({}));
+    }
+    let (width, height) = through(size, zoom);
+    on(session, "Emulation.setDeviceMetricsOverride", json!({ "width": width, "height": height, "deviceScaleFactor": f64::from(zoom) / 100.0, "mobile": false }))
 }
 
 pub async fn drive(socket: &str, run: &mut Run) -> Result<(), String> {
@@ -407,6 +421,9 @@ pub async fn drive(socket: &str, run: &mut Run) -> Result<(), String> {
                                 } else if let Some(t) = waking.and_then(|id| tabs.get(id)) {
                                     (t.target, t.session, t.waking) = (target.into(), child.into(), false);
                                     going.insert(child.into(), t.url.clone());
+                                    if t.zoom != 100 {
+                                        ask(looked_at(child, size, t.zoom));
+                                    }
                                     t.id
                                 } else {
                                     let near = asker.and_then(|w| seats.at.get(&w).copied()).or(opener);
@@ -575,7 +592,7 @@ pub async fn drive(socket: &str, run: &mut Run) -> Result<(), String> {
                     }
                     let tab = seats.at.get(&who).copied().unwrap_or(tabs.shown);
                     let Some(session) = tabs.all.iter().find(|t| t.id == tab && !t.asleep()).map(|t| t.session.clone()) else { continue };
-                    let driver = drivers.entry(tab).or_insert_with(|| Driver::new(size));
+                    let driver = drivers.entry(tab).or_insert_with(|| Driver::new(through(size, tabs.all.iter().find(|t| t.id == tab).map_or(100, |t| t.zoom))));
                     let here = seats.tabs.entry(tab).or_default();
                     let mut people = here.people.lock().unwrap();
                     match &e {
@@ -615,6 +632,7 @@ pub async fn drive(socket: &str, run: &mut Run) -> Result<(), String> {
                     let user = hub.name(who);
                     let sat = seats.at.get(&who).copied();
                     let about_tabs = matches!(action, Action::NewTab | Action::Open(_) | Action::CloseTab(_) | Action::MoveTab { .. } | Action::Wish(_) | Action::Tab { ask: TabAsk::Duplicate | TabAsk::Reopen, .. });
+                    let about_tabs = about_tabs && !matches!(&action, Action::Wish(w) if w.for_all());
                     if about_tabs && tabs.owner.as_ref().is_some_and(|o| *o != user) {
                         note(&hub, who, "Only the person who opened a private browser can open and close tabs here.");
                         continue;
@@ -706,6 +724,20 @@ pub async fn drive(socket: &str, run: &mut Run) -> Result<(), String> {
                                     }
                                 }
                                 Wish::Forget(id) => tabs.forget(id),
+                                Wish::Zoom { tab, percent } => {
+                                    if let Some(t) = tabs.get(tab) {
+                                        t.zoom = percent.clamp(ZOOMS[0], ZOOMS[ZOOMS.len() - 1]);
+                                        if !t.asleep() {
+                                            ask(looked_at(&t.session, size, t.zoom));
+                                        }
+                                        if let Some(d) = drivers.get_mut(&tab) {
+                                            d.size = through(size, t.zoom);
+                                        }
+                                    }
+                                }
+                                Wish::Mark(tab) => tabs.mark(tab),
+                                Wish::Unmark(url) => tabs.unmark(&url),
+                                Wish::ClearPast => tabs.past.clear(),
                             }
                             tabs.tidy(|g| opening.iter().any(|m| m.group == g));
                             run.read(&tabs, &seats);
@@ -748,6 +780,7 @@ pub async fn drive(socket: &str, run: &mut Run) -> Result<(), String> {
                             for origin in run.visited.drain() {
                                 ask(on(&shown, "Storage.clearDataForOrigin", json!({ "origin": origin, "storageTypes": "all" })));
                             }
+                            tabs.past.clear();
                             let _ = std::fs::remove_file(run.profile.join(VISITED));
                             queue.extend([("Storage.clearCookies", json!({})), ("Network.clearBrowserCache", json!({})), ("Page.reload", json!({}))].map(|(m, p)| (Some(shown.clone()), m, p)));
                             for url in tabs.all.iter().map(|t| t.url.clone()).collect::<Vec<_>>() {
@@ -794,7 +827,14 @@ pub async fn drive(socket: &str, run: &mut Run) -> Result<(), String> {
                 }
                 if let Some(new) = resized {
                     size = new;
-                    drivers.values_mut().for_each(|d| d.size = new);
+                    for t in tabs.all.iter().filter(|t| !t.asleep()) {
+                        if let Some(d) = drivers.get_mut(&t.id) {
+                            d.size = through(new, t.zoom);
+                        }
+                        if t.zoom != 100 {
+                            ask(looked_at(&t.session, new, t.zoom));
+                        }
+                    }
                     (run.resize)(new);
                 }
                 let blobs: Vec<_> = drivers.iter_mut().flat_map(|(tab, d)| d.blobs.drain(..).map(|(who, what, bytes)| (*tab, who, what, bytes)).collect::<Vec<_>>()).collect();
@@ -862,6 +902,10 @@ pub async fn drive(socket: &str, run: &mut Run) -> Result<(), String> {
                 // A page naming itself later sends no event.
                 queue.push_back((None, "Target.getTargets", json!({})));
                 tabs.wear(&run.looks.lock().unwrap());
+                let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis() as i64);
+                for id in tabs.all.iter().map(|t| t.id).collect::<Vec<_>>() {
+                    tabs.been(id, now);
+                }
                 tabs.figures = crate::control::figures();
                 run.tell(&tabs, &seats);
                 for piece in tabs.icon_pieces(2) {

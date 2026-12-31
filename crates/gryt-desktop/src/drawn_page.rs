@@ -127,6 +127,9 @@ pub fn news(now: Instant) -> Option<[f32; 2]> {
 // The server's address and what to show it.
 type Site = (String, String);
 
+// Which letters of some words are found, and the colour behind them.
+type Lit<'a> = &'a [(std::ops::Range<usize>, u32)];
+
 struct Live {
     host: u32,
     tab: u32,
@@ -170,7 +173,7 @@ pub fn tab() -> u32 {
     if LIVE.lock().unwrap().is_some() { TAB.load(Ordering::Relaxed) } else { 0 }
 }
 
-fn seen(host: u32, tab: u32) -> Option<Arc<Page>> {
+pub fn seen(host: u32, tab: u32) -> Option<Arc<Page>> {
     SEEN.lock().unwrap().as_ref()?.get(&(host, tab)).cloned()
 }
 
@@ -257,7 +260,8 @@ fn paint(page: &Page, scroll: [f32; 2], site: &Site, stream: Stream, window: &mu
     FACES.with_borrow_mut(|f| if *f != page.fonts { f.clone_from(&page.fonts) });
     window.with_content_mask(Some(gpui::ContentMask { bounds }), |window| {
         window.paint_quad(gpui::fill(bounds, gpui::white()));
-        for item in &page.items {
+        let lit = crate::page_tools::lit(page);
+        for (n, item) in page.items.iter().enumerate() {
             let [aside, mut up] = if item.fixed { [0.0; 2] } else { scroll };
             if let Some(s) = item.sticky.and_then(|i| page.sticky.get(usize::from(i))) {
                 up -= s.shift(scroll[1]);
@@ -301,7 +305,7 @@ fn paint(page: &Page, scroll: [f32; 2], site: &Site, stream: Stream, window: &mu
                         crate::video_presenter::video_part(id, hole, moved(stream.tile), moved(bounds), window);
                     }
                 } else {
-                    thing(item, site, zoom, &place, window, cx);
+                    thing(item, site, zoom, &place, lit.get(&n).map_or(&[], Vec::as_slice), window, cx);
                 }
             });
         }
@@ -312,7 +316,7 @@ fn faded(color: u32, by: f32) -> gpui::Hsla {
     gpui::Hsla::from(rgba(color)).opacity(by)
 }
 
-fn thing(item: &Item, site: &Site, zoom: f32, place: &dyn Fn(Rect) -> Bounds<Pixels>, window: &mut Window, cx: &mut App) {
+fn thing(item: &Item, site: &Site, zoom: f32, place: &dyn Fn(Rect) -> Bounds<Pixels>, lit: Lit, window: &mut Window, cx: &mut App) {
     let at = place(item.at);
     let ink = |c: u32| faded(c, item.fade);
     let corners = |[a, b, c, d]: [f32; 4]| Corners { top_left: px(a * zoom), top_right: px(b * zoom), bottom_right: px(c * zoom), bottom_left: px(d * zoom) };
@@ -340,7 +344,7 @@ fn thing(item: &Item, site: &Site, zoom: f32, place: &dyn Fn(Rect) -> Bounds<Pix
             let shadow = gpui::BoxShadow { color: ink(*color), offset: point(px(x * zoom), px(y * zoom)), blur_radius: px(blur * zoom), spread_radius: px(spread * zoom), inset: false };
             window.paint_drop_shadows(at, corners(*round), &[shadow]);
         }
-        What::Text(text) => words(text, item, zoom, at, place(item.clip), window, cx),
+        What::Text(text) => words(text, item, zoom, at, place(item.clip), lit, window, cx),
         What::Picture { round, picture, fit } => {
             if let Some(p) = picture_of(picture, None, None, site, window, cx) {
                 lay(&p, *fit, item.at, corners(*round), place, window);
@@ -445,7 +449,7 @@ fn lay(p: &Picture, fit: Fit, at: Rect, round: Corners<Pixels>, place: &dyn Fn(R
     }
 }
 
-fn words(text: &Text, item: &Item, zoom: f32, at: Bounds<Pixels>, clip: Bounds<Pixels>, window: &mut Window, cx: &mut App) {
+fn words(text: &Text, item: &Item, zoom: f32, at: Bounds<Pixels>, clip: Bounds<Pixels>, lit: Lit, window: &mut Window, cx: &mut App) {
     let font = gpui::Font {
         weight: gpui::FontWeight(text.weight as f32),
         style: if text.italic { gpui::FontStyle::Italic } else { gpui::FontStyle::Normal },
@@ -468,6 +472,10 @@ fn words(text: &Text, item: &Item, zoom: f32, at: Bounds<Pixels>, clip: Bounds<P
         let room = clip.right() - at.left() - shape("\u{2026}", None, window).width();
         let end = line.index_for_x(room.max(px(0.0))).unwrap_or(text.text.len());
         line = shape(&format!("{}\u{2026}", text.text[..end].trim_end()), Some(px(off)), window);
+    }
+    for (part, color) in lit {
+        let (from, to) = (line.x_for_index(part.start), line.x_for_index(part.end));
+        window.paint_quad(gpui::fill(Bounds::new(at.origin + point(from, px(0.0)), size(to - from, at.size.height)), crate::theme::rgb(*color)));
     }
     let _ = line.paint(at.origin, at.size.height, gpui::TextAlign::Left, None, window, cx);
 }

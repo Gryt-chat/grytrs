@@ -683,6 +683,7 @@ msgstr ""
 #: crates/gryt-desktop/src/language_add.rs
 #: crates/gryt-desktop/src/linking.rs
 #: crates/gryt-desktop/src/new_message.rs
+#: crates/gryt-desktop/src/page_tools.rs
 #: crates/gryt-desktop/src/plan_mode.rs
 #: crates/gryt-desktop/src/readme.rs
 #: crates/gryt-desktop/src/search_window.rs
@@ -3745,6 +3746,7 @@ msgstr ""
 #: crates/gryt-core/src/hosted_servers.rs
 #: crates/gryt-core/src/hotkeys.rs
 #: crates/gryt-desktop/src/inbox.rs
+#: crates/gryt-desktop/src/page_tools.rs
 #: crates/gryt-desktop/src/shared_browser.rs
 #: crates/gryt-desktop/src/welcome.rs
 msgid "Clear"
@@ -9193,6 +9195,7 @@ msgstr ""
 #. Everywhere, Desktop
 #: crates/gryt-core/src/card_editor.rs
 #: crates/gryt-desktop/src/app_menu.rs
+#: crates/gryt-desktop/src/page_tools.rs
 msgid "Zoom"
 msgstr ""
 
@@ -21757,6 +21760,7 @@ msgstr[1] ""
 
 #. Everywhere, Desktop
 #: crates/gryt-core/src/whats_new.rs
+#: crates/gryt-desktop/src/page_tools.rs
 #: crates/gryt-desktop/src/search_panel.rs
 msgid "{month} {day}"
 msgstr ""
@@ -24476,6 +24480,11 @@ msgstr ""
 
 #. Desktop
 #: crates/gryt-desktop/src/main.rs
+msgid "Find on this page"
+msgstr ""
+
+#. Desktop
+#: crates/gryt-desktop/src/main.rs
 msgid "Flood: 40 messages in 12 seconds."
 msgstr ""
 
@@ -24717,6 +24726,7 @@ msgstr ""
 
 #. Desktop
 #: crates/gryt-desktop/src/main.rs
+#: crates/gryt-desktop/src/page_tools.rs
 #: crates/gryt-desktop/src/search_panel.rs
 msgid "{hour}:{minute} {ampm}"
 msgstr ""
@@ -25097,6 +25107,47 @@ msgstr ""
 #. Desktop
 #: crates/gryt-desktop/src/owl_designer.rs
 msgid "Couldn't draw your owl. Try again."
+msgstr ""
+
+#. Desktop
+#: crates/gryt-desktop/src/page_tools.rs
+msgid "Back to 100%"
+msgstr ""
+
+#. Desktop
+#: crates/gryt-desktop/src/page_tools.rs
+msgid "Bigger"
+msgstr ""
+
+#. Desktop
+#: crates/gryt-desktop/src/page_tools.rs
+#: crates/gryt-desktop/src/shared_browser.rs
+msgid "History"
+msgstr ""
+
+#. Desktop
+#: crates/gryt-desktop/src/page_tools.rs
+msgid "No matches"
+msgstr ""
+
+#. Desktop
+#: crates/gryt-desktop/src/page_tools.rs
+msgid "Nothing here yet."
+msgstr ""
+
+#. Desktop
+#: crates/gryt-desktop/src/page_tools.rs
+msgid "Smaller"
+msgstr ""
+
+#. Desktop
+#: crates/gryt-desktop/src/page_tools.rs
+msgid "The next one"
+msgstr ""
+
+#. Desktop
+#: crates/gryt-desktop/src/page_tools.rs
+msgid "The one before"
 msgstr ""
 
 #. Desktop, Phones
@@ -26103,6 +26154,11 @@ msgstr ""
 
 #. Desktop
 #: crates/gryt-desktop/src/shared_browser.rs
+msgid "Bookmark this page"
+msgstr ""
+
+#. Desktop
+#: crates/gryt-desktop/src/shared_browser.rs
 msgid "Can't join browsers"
 msgstr ""
 
@@ -26149,6 +26205,11 @@ msgstr ""
 #. Desktop
 #: crates/gryt-desktop/src/shared_browser.rs
 msgid "Exit the browser"
+msgstr ""
+
+#. Desktop
+#: crates/gryt-desktop/src/shared_browser.rs
+msgid "Find on the page"
 msgstr ""
 
 #. Desktop
@@ -26226,6 +26287,11 @@ msgstr ""
 #. Desktop
 #: crates/gryt-desktop/src/shared_browser.rs
 msgid "Public browser"
+msgstr ""
+
+#. Desktop
+#: crates/gryt-desktop/src/shared_browser.rs
+msgid "Remove the bookmark"
 msgstr ""
 
 #. Desktop
