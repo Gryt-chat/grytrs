@@ -205,7 +205,9 @@ pub(crate) fn delete(state: &State, conn: &Conn, p: &Value) {
         }
         let own = message["sender_server_id"] == sid.as_str();
         let may = |perm| permissions::may_in_channel(db, &conversation_id, Some(&sid), perm, Some(&gryt));
-        let allowed = if own { may("delete_own_messages") || may("manage_messages") } else { may("manage_messages") };
+        // A DM has no moderators: manage_messages is a server permission and doesn't reach into it.
+        let in_dm = crate::dm::is_conversation_id(&conversation_id);
+        let allowed = if own { may("delete_own_messages") || may("manage_messages") } else { !in_dm && may("manage_messages") };
         if !allowed {
             let (message, permission) = if own {
                 ("You do not have permission to delete messages here.", "delete_own_messages")
