@@ -1376,6 +1376,16 @@ impl Composer {
         cx.notify();
     }
 
+    // Sent by itself, or put into what's already being written.
+    pub fn post(&mut self, text: &str, window: &mut Window, cx: &mut Context<Self>) {
+        if self.content.trim().is_empty() && self.staged.is_empty() && !self.editing_files {
+            self.set_text(text.to_string(), window, cx);
+            self.submit(&Submit, window, cx);
+        } else {
+            self.insert_at_caret(&format!(" {text} "), window, cx);
+        }
+    }
+
     pub fn set_text_quietly(&mut self, text: impl Into<SharedString>, cx: &mut Context<Self>) {
         self.content = text.into();
         self.history.clear();

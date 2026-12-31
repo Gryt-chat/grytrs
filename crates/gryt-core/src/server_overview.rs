@@ -354,6 +354,9 @@ pub struct Settings {
     pub video_profiles: bool,
     pub external_emojis: Option<bool>,
     pub keep_emojis: Option<bool>,
+    // Whether it has a key for gifs, and whether its host brings one.
+    pub giphy_key: Option<bool>,
+    pub gifs_from_host: bool,
     pub link_history: Option<bool>,
     pub media: Option<(bool, bool)>,
     pub has_icon: bool,
@@ -392,6 +395,8 @@ impl Settings {
             video_profiles: flag("videoProfiles") != Some(false),
             external_emojis: flag("externalEmojis"),
             keep_emojis: flag("keepEmojis"),
+            giphy_key: flag("giphyKeySet"),
+            gifs_from_host: flag("gifsFromHost") == Some(true),
             link_history: flag("linkHistory"),
             message_count: v.get("messageCount").and_then(Value::as_u64),
             media: v.get("media").filter(|m| m.is_object()).map(|m| {

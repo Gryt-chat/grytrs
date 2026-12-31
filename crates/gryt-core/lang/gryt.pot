@@ -645,6 +645,7 @@ msgstr ""
 #: android/app/src/main/kotlin/chat/gryt/app/Attachments.kt
 #: apple/App/Gryt/Attachments.swift
 #: crates/gryt-core/src/hosted_servers.rs
+#: crates/gryt-desktop/src/gifs.rs
 #: crates/gryt-desktop/src/updates_page.rs
 msgid "Checking…"
 msgstr ""
@@ -2796,6 +2797,7 @@ msgstr ""
 #. Android, iPhone, Everywhere
 #: android/app/src/main/kotlin/chat/gryt/app/DmTheme.kt
 #: apple/App/Gryt/DmTheme.swift
+#: crates/gryt-core/src/gifs.rs
 #: crates/gryt-core/src/server_theme.rs
 msgid "Yes"
 msgstr ""
@@ -2833,7 +2835,7 @@ msgstr ""
 msgid "Conversation info"
 msgstr ""
 
-#. Android, iPhone, Everywhere, Phones
+#. Android, iPhone, Everywhere, Desktop, Phones
 #: android/app/src/main/kotlin/chat/gryt/app/DmView.kt
 #: android/app/src/main/kotlin/chat/gryt/app/EmojiPicker.kt
 #: android/app/src/main/kotlin/chat/gryt/app/SettingsParts.kt
@@ -2843,6 +2845,7 @@ msgstr ""
 #: apple/App/Gryt/SettingsParts.swift
 #: crates/gryt-core/src/server_settings.rs
 #: crates/gryt-core/src/storage.rs
+#: crates/gryt-desktop/src/gifs.rs
 #: crates/gryt-ffi/src/editors.rs
 #: crates/gryt-ffi/src/moderation_pages.rs
 #: crates/gryt-ffi/src/profile_editors.rs
@@ -3015,6 +3018,7 @@ msgstr ""
 
 #. Android, Desktop
 #: android/app/src/main/kotlin/chat/gryt/app/EmojiPicker.kt
+#: crates/gryt-desktop/src/chat.rs
 #: crates/gryt-desktop/src/main.rs
 msgid "Search emoji"
 msgstr ""
@@ -3654,6 +3658,7 @@ msgstr ""
 #: crates/gryt-desktop/src/chat.rs
 #: crates/gryt-desktop/src/cloud_away.rs
 #: crates/gryt-desktop/src/discord_import.rs
+#: crates/gryt-desktop/src/gifs.rs
 #: crates/gryt-desktop/src/media_player.rs
 #: crates/gryt-desktop/src/noise_model.rs
 #: crates/gryt-desktop/src/pairing.rs
@@ -11678,6 +11683,97 @@ msgstr ""
 #. Everywhere
 #: crates/gryt-core/src/game_detect.rs
 msgid "Wrong game?"
+msgstr ""
+
+#. Everywhere
+#: crates/gryt-core/src/gifs.rs
+msgid "A new key allows 100 searches an hour for the whole server."
+msgstr ""
+
+#. Everywhere
+#: crates/gryt-core/src/gifs.rs
+msgid "Applause"
+msgstr ""
+
+#. Everywhere
+#: crates/gryt-core/src/gifs.rs
+msgid "Couldn’t reach GIPHY."
+msgstr ""
+
+#. Everywhere
+#: crates/gryt-core/src/gifs.rs
+msgid "Create an app there, choose API, and copy its key"
+msgstr ""
+
+#. Everywhere
+#: crates/gryt-core/src/gifs.rs
+msgid "Crying"
+msgstr ""
+
+#. Everywhere
+#: crates/gryt-core/src/gifs.rs
+msgid "Facepalm"
+msgstr ""
+
+#. Everywhere
+#: crates/gryt-core/src/gifs.rs
+msgid "GIPHY doesn’t accept this server’s key."
+msgstr ""
+
+#. Everywhere
+#: crates/gryt-core/src/gifs.rs
+msgid "GIPHY key"
+msgstr ""
+
+#. Everywhere, Desktop
+#: crates/gryt-core/src/gifs.rs
+#: crates/gryt-desktop/src/gifs.rs
+msgid "Gifs"
+msgstr ""
+
+#. Everywhere
+#: crates/gryt-core/src/gifs.rs
+msgid "Gifs are on"
+msgstr ""
+
+#. Everywhere
+#: crates/gryt-core/src/gifs.rs
+msgid "Gifs come with this server."
+msgstr ""
+
+#. Everywhere
+#: crates/gryt-core/src/gifs.rs
+msgid "Laugh"
+msgstr ""
+
+#. Everywhere
+#: crates/gryt-core/src/gifs.rs
+msgid "Lets everyone search for gifs in chat. They come from GIPHY through this server, so GIPHY doesn’t see who is searching."
+msgstr ""
+
+#. Everywhere
+#: crates/gryt-core/src/gifs.rs
+msgid "Open GIPHY for developers and make an account"
+msgstr ""
+
+#. Everywhere
+#: crates/gryt-core/src/gifs.rs
+msgid "Party"
+msgstr ""
+
+#. Everywhere
+#: crates/gryt-core/src/gifs.rs
+msgid "Paste the key here"
+msgstr ""
+
+#. Everywhere
+#: crates/gryt-core/src/gifs.rs
+msgid "Search GIPHY"
+msgstr ""
+
+#. Everywhere
+#: crates/gryt-core/src/gifs.rs
+msgid "That’s a lot of gif searches. Try again in a while."
 msgstr ""
 
 #. Everywhere
@@ -24241,6 +24337,21 @@ msgstr ""
 #. Desktop
 #: crates/gryt-desktop/src/friend_menu.rs
 msgid "Open card"
+msgstr ""
+
+#. Desktop
+#: crates/gryt-desktop/src/gifs.rs
+msgid "No gifs found"
+msgstr ""
+
+#. Desktop
+#: crates/gryt-desktop/src/gifs.rs
+msgid "Remove the key"
+msgstr ""
+
+#. Desktop
+#: crates/gryt-desktop/src/gifs.rs
+msgid "That isn’t a whole key."
 msgstr ""
 
 #. Desktop

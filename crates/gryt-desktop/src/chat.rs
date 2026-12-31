@@ -1575,6 +1575,11 @@ fn picker(
     let card = message_id == CARD_EMOJI;
     let customs = crate::custom_emoji::cache().get(&view.http_base());
     let writes = message_id == COMPOSER_EMOJI || message_id == THREAD_EMOJI;
+    let (tabs, gifs) = (writes && crate::gifs::offered(view), writes && crate::gifs::on(view));
+    let hint = tr(if gifs { gryt_core::gifs::SEARCH } else { msg("Search emoji") });
+    if search.read(cx).placeholder() != hint {
+        search.update(cx, |f, _| f.set_placeholder(hint));
+    }
     let foreign = if writes { view.foreign_emojis() } else { Vec::new() };
     let query = search.read(cx).text().trim().to_string();
     let searching = !query.is_empty();
@@ -1641,15 +1646,17 @@ fn picker(
         .rounded(px(t::radius_popup()))
         .map(crate::ui::dialog)
         .text_color(rgb(t::TEXT))
+        .children(tabs.then(|| crate::gifs::tabs(cx)))
         .child(
             div()
                 .flex_none()
                 .p_3()
-                .border_b_1()
+                .when(!gifs, |d| d.border_b_1())
                 .border_color(rgb(t::BORDER))
                 .child(search.clone()),
         )
-        .child(
+        .children(gifs.then(|| crate::gifs::grid(message_id, view, search, scroll, cx)))
+        .children((!gifs).then(|| {
             div()
                 .flex()
                 .flex_1()
@@ -1751,8 +1758,8 @@ fn picker(
                             children
                         }),
                     ).children(crate::ui::scrollbar("emoji-bar", scroll)),
-                ),
-        )
+                )
+        }))
         .child(
             div()
                 .flex()
@@ -1763,7 +1770,8 @@ fn picker(
                 .px(px(14.0))
                 .border_t_1()
                 .border_color(rgb(t::BORDER))
-                .child(
+                .children(gifs.then(crate::gifs::foot))
+                .children((!gifs).then(||
                     div()
                         .text_size(px(t::TEXT_XS))
                         .text_color(rgb(t::MUTED))
@@ -1772,7 +1780,7 @@ fn picker(
                         } else {
                             trf!("{count} emoji", count)
                         }),
-                ),
+                )),
         )
         .into_any_element()
 }

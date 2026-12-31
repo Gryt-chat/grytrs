@@ -20,6 +20,7 @@ pub struct Fields {
     pub avatar: Entity<Composer>,
     pub upload: Entity<Composer>,
     pub emoji: Entity<Composer>,
+    pub giphy: Entity<Composer>,
     pub role_name: Entity<Composer>,
     pub role_auto: [Entity<Composer>; 2],
     pub webhook_name: Entity<Composer>,
@@ -320,6 +321,7 @@ pub fn tab(view: &Shared, fields: &Fields, only: &str, cx: &mut Context<Client>)
                     .child(note(tr(so::LINK_HISTORY_NOTE), t::MUTED)),
             );
         }
+        page = page.children(crate::gifs::setting(view, &fields.giphy, can_edit, cx));
         let cell = || div().flex_1().flex_basis(px(180.0)).min_w_0();
         page = page
             .child({

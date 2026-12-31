@@ -272,6 +272,7 @@ pub mod settings_index_data;
 pub mod sfu;
 pub mod signed_out;
 pub mod browser_backgrounds;
+pub mod gifs;
 pub mod channel_browser;
 pub mod public_ip;
 pub mod cursor_look;
