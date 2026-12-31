@@ -243,7 +243,6 @@ impl Decoder {
     pub fn decode(&mut self, data: &[u8]) -> Result<Vec<Nv12>> {
         let a = &self.lib.api;
         let len = c_int::try_from(data.len()).map_err(|_| "frame too large")?;
-        let mut out = Vec::new();
         // SAFETY: the buffer has FFmpeg's padding zeroed, and av_packet_from_data owns it from then on.
         unsafe {
             let buf = (a.av_malloc)(data.len() + PADDING) as *mut u8;
@@ -261,6 +260,22 @@ impl Decoder {
             if r < 0 && r != EAGAIN {
                 return Err(format!("avcodec_send_packet: {r}"));
             }
+        }
+        self.take()
+    }
+
+    // The pictures it still holds. After this it takes no more.
+    pub fn finish(&mut self) -> Result<Vec<Nv12>> {
+        // SAFETY: a null packet is FFmpeg's way to say that was all.
+        unsafe { (self.lib.api.avcodec_send_packet)(self.ctx, ptr::null_mut()) };
+        self.take()
+    }
+
+    fn take(&mut self) -> Result<Vec<Nv12>> {
+        let a = &self.lib.api;
+        let mut out = Vec::new();
+        // SAFETY: the context and both frames live as long as this decoder, and each frame is let go before the next.
+        unsafe {
             loop {
                 match (a.avcodec_receive_frame)(self.ctx, self.frame) {
                     EAGAIN | EOF => return Ok(out),
