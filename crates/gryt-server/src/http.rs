@@ -708,6 +708,10 @@ pub(crate) fn server_name(cfg: &Config, row: Option<&db::members::ServerConfig>)
     row.and_then(|r| r.display_name.clone()).filter(|v| !v.is_empty()).or_else(|| cfg.server_name.clone()).unwrap_or_else(|| "Unknown Server".into())
 }
 
+fn still_member(db: &rusqlite::Connection, p: &crate::auth::tokens::TokenPayload) -> bool {
+    matches!(db::members::check_session(db, &p.gryt_user_id, &p.server_user_id, time::now_ms()), Ok(Ok(u)) if p.user_token_version.unwrap_or(0) == u.token_version)
+}
+
 fn info(state: &State, auth: Option<&str>, host: Option<&str>) -> Res {
     let cfg = &state.cfg;
     let db = state.db.as_ref().map(|d| d.lock().unwrap());
@@ -716,7 +720,7 @@ fn info(state: &State, auth: Option<&str>, host: Option<&str>) -> Res {
     let member = row.as_ref().is_some_and(|row| {
         bearer(auth)
             .and_then(|t| crate::auth::tokens::verify_access_token(t, &cfg.jwt_secret, now, true))
-            .is_some_and(|p| p.server_host == host.unwrap_or("unknown") && p.token_version == row.token_version)
+            .is_some_and(|p| p.server_host == host.unwrap_or("unknown") && p.token_version == row.token_version && db.as_deref().is_some_and(|db| still_member(db, &p)))
     });
     if (!cfg.discoverable || row.as_ref().is_some_and(|r| !r.discoverable)) && !member {
         return json(StatusCode::NOT_FOUND, &json!({ "error": "not_found" }));
@@ -832,4 +836,35 @@ fn socket_io(req: &mut Request<Incoming>, state: Arc<State>, peer: std::net::Soc
     h.insert("connection", HeaderValue::from_static("Upgrade"));
     h.insert("sec-websocket-accept", HeaderValue::from_str(&accept).expect("base64 is a valid header"));
     res
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn info_on_a_hidden_server_is_for_current_members_only() {
+        let dir = std::env::temp_dir().join(format!("gryt-http-info-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let db = crate::db::open(&dir).unwrap();
+        let version = db::members::seed_server_config(&db, 0, None, None, false).unwrap().token_version;
+        let user = db::members::upsert_user(&db, "acct-mia", "mia", None, 0).unwrap();
+        let mut cfg = Config::from_map(&[("JWT_SECRET".to_string(), "test-only".to_string())].into());
+        cfg.data_dir = dir.clone();
+        let state = State::new(cfg, Some(db));
+        let p = crate::auth::tokens::TokenPayload {
+            gryt_user_id: user.gryt_user_id.clone(),
+            server_user_id: user.server_user_id.clone(),
+            nickname: "mia".into(),
+            server_host: "chat.test".into(),
+            token_version: version,
+            user_token_version: Some(user.token_version),
+        };
+        let auth = format!("Bearer {}", crate::auth::tokens::access_token(&p, &state.cfg.jwt_secret, time::now_ms() / 1000));
+        assert_eq!(info(&state, Some(&auth), Some("chat.test")).status(), StatusCode::OK);
+        assert_eq!(info(&state, None, Some("chat.test")).status(), StatusCode::NOT_FOUND);
+        state.db.as_ref().unwrap().lock().unwrap().execute("UPDATE users SET is_active = 0 WHERE server_user_id = ?", [&user.server_user_id]).unwrap();
+        assert_eq!(info(&state, Some(&auth), Some("chat.test")).status(), StatusCode::NOT_FOUND);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }

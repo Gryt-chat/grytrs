@@ -8,6 +8,10 @@ use crate::socket::Conn;
 use crate::time::now_ms;
 
 pub fn send_info(state: &State, conn: &Conn) {
+    conn.emit("server:info", info(state, conn));
+}
+
+fn info(state: &State, conn: &Conn) -> Value {
     let (members, is_member) = {
         let clients = state.clients.lock().unwrap();
         let count = clients.values().filter(|c| c.server_user_id.is_some()).count();
@@ -16,20 +20,24 @@ pub fn send_info(state: &State, conn: &Conn) {
     let row = state.db.as_ref().and_then(|db| members::server_config(&db.lock().unwrap()).ok().flatten());
     let cfg = &state.cfg;
     let pick = |v: Option<&String>, env: &Option<String>, d: &str| v.filter(|v| !v.is_empty()).or(env.as_ref()).map_or(d.to_string(), Clone::clone);
-    let mut info = json!({
-        "name": pick(row.as_ref().and_then(|r| r.display_name.as_ref()), &cfg.server_name, "Unknown Server"),
-        "description": pick(row.as_ref().and_then(|r| r.description.as_ref()), &cfg.description, "A Gryt server"),
-        "members": members.to_string(),
-    });
+    let listed = is_member || cfg.discoverable && row.as_ref().is_none_or(|r| r.discoverable);
+    let mut info = json!({});
+    if listed {
+        info["name"] = pick(row.as_ref().and_then(|r| r.display_name.as_ref()), &cfg.server_name, "Unknown Server").into();
+        info["description"] = pick(row.as_ref().and_then(|r| r.description.as_ref()), &cfg.description, "A Gryt server").into();
+        info["members"] = members.to_string().into();
+    }
     if is_member {
         info["version"] = cfg.server_version.clone().into();
     }
     info["identityTiers"] = json!(cfg.identity_tiers);
-    info["joinPolicy"] = row.as_ref().map_or("invite", |r| r.join_policy).into();
+    if listed {
+        info["joinPolicy"] = row.as_ref().map_or("invite", |r| r.join_policy).into();
+    }
     info["encryptedDirectMessages"] = true.into();
     info["mls"] = json!({ "version": 1, "ciphersuites": [1], "retentionDays": cfg.mls_retention_days, "reports": true });
     info["messageRequests"] = true.into();
-    conn.emit("server:info", info);
+    info
 }
 
 pub fn restore(state: &State, conn: &Conn, token: &str) {
@@ -151,5 +159,26 @@ pub(crate) fn revoke_others(state: &State, conn: &Conn, p: &Value) {
     if let Err(e) = result {
         eprintln!("session:revoke_others failed {e}");
         conn.emit("server:error", json!({ "error": "revoke_failed", "message": "Could not sign out your other devices." }));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn a_hidden_server_tells_a_stranger_its_protocol_but_not_its_name() {
+        let dir = std::env::temp_dir().join(format!("gryt-session-info-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let db = crate::db::open(&dir).unwrap();
+        crate::db::members::seed_server_config(&db, 0, Some("Den"), None, false).unwrap();
+        let mut cfg = crate::Config::from_map(&Default::default());
+        cfg.data_dir = dir.clone();
+        let state = crate::http::State::new(cfg, Some(db));
+        let conn = crate::socket::Conn::test("c");
+        let stranger = super::info(&state, &conn);
+        assert!(stranger.get("name").is_none() && stranger.get("members").is_none() && stranger.get("joinPolicy").is_none());
+        assert_eq!(stranger["mls"]["version"], 1);
+        state.clients.lock().unwrap().insert("c".into(), crate::http::Client { gryt_user_id: Some("acct-mia".into()), ..Default::default() });
+        assert_eq!(super::info(&state, &conn)["name"], "Den");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }
