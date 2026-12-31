@@ -1,0 +1,440 @@
+use std::cell::RefCell;
+use std::collections::{HashMap, HashSet};
+use std::io::Read;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
+use gpui::{App, Bounds, Corners, Edges, Pixels, RenderImage, SharedString, Window, point, prelude::*, px, size};
+use gryt_core::http::get_with;
+use gryt_core::page_list::{Fit, Item, Page, Rect, Text, Update, What};
+
+use crate::theme::rgba;
+
+// SVGs are drawn at twice their size.
+const SVG_SCALE: f32 = 2.0;
+// A tiny picture behind a whole page would be drawn a million times.
+const MAX_TILES: f32 = 4000.0;
+
+#[derive(Clone)]
+struct Picture {
+    image: Arc<RenderImage>,
+    size: (f32, f32),
+}
+
+const MAX_STEPS: usize = 128 << 20;
+const MAX_PICTURE: usize = 16 << 20;
+const MAX_KEPT: usize = 600;
+// Without a frame for this long the page isn't on screen any more.
+const UNSEEN: Duration = Duration::from_secs(2);
+
+pub static ON: AtomicBool = AtomicBool::new(false);
+static LIVE: Mutex<Option<Live>> = Mutex::new(None);
+
+// Where this person is on the page. It moves at once, and the server hears about it after.
+#[derive(Clone, Copy, Default)]
+struct Mine {
+    doc: i64,
+    jumps: u32,
+    to: [f32; 2],
+    shown: [f32; 2],
+    told: [f32; 2],
+    told_at: Option<Instant>,
+    painted: Option<Instant>,
+}
+
+static MINE: Mutex<Option<Mine>> = Mutex::new(None);
+const GLIDE: f32 = 0.055;
+const TELL_EVERY: Duration = Duration::from_millis(80);
+
+impl Mine {
+    fn meet(&mut self, page: &Page, me: u32) {
+        let mine = page.jumped == me && page.jumps != self.jumps;
+        if self.doc != page.doc || mine {
+            // On a new page somebody else can have scrolled already.
+            let theirs = !mine && page.places.iter().any(|(who, at)| *who != me && *at == page.scroll);
+            let to = if theirs { [0.0; 2] } else { page.scroll };
+            *self = Mine { doc: page.doc, to, shown: to, told: to, ..*self };
+        }
+        self.jumps = page.jumps;
+        self.to = clamped(page, self.to);
+    }
+
+    fn step(&mut self, now: Instant) -> bool {
+        let dt = self.painted.replace(now).map_or(0.0, |t| now.duration_since(t).as_secs_f32()).min(0.1);
+        let k = 1.0 - (-dt / GLIDE).exp();
+        for i in [0, 1] {
+            let far = self.to[i] - self.shown[i];
+            self.shown[i] = if far.abs() < 0.5 { self.to[i] } else { self.shown[i] + far * k };
+        }
+        self.shown != self.to
+    }
+}
+
+fn clamped(page: &Page, at: [f32; 2]) -> [f32; 2] {
+    [at[0].clamp(0.0, (page.width - page.view[0]).max(0.0)), at[1].clamp(0.0, (page.height - page.view[1]).max(0.0))]
+}
+
+fn mine<T>(f: impl FnOnce(&mut Mine) -> T) -> T {
+    f(MINE.lock().unwrap().get_or_insert_with(Default::default))
+}
+
+// Where on the page the window's top left corner is for this person.
+pub fn scrolled() -> [f32; 2] {
+    mine(|m| m.shown)
+}
+
+// The wheel, with the pointer as a part of the window. False when it's for something inside the page, or there's nowhere to go.
+pub fn wheel(page: &Page, at: (f32, f32), by: [f32; 2], smooth: bool) -> bool {
+    mine(|m| {
+        let on = [m.shown[0] + at.0 * page.view[0], m.shown[1] + at.1 * page.view[1]];
+        if page.scrollers.iter().any(|r| on[0] >= r[0] && on[0] < r[0] + r[2] && on[1] >= r[1] && on[1] < r[1] + r[3]) {
+            return false;
+        }
+        if page.height <= page.view[1] + 1.0 && page.width <= page.view[0] + 1.0 {
+            return false;
+        }
+        m.to = clamped(page, [m.to[0] + by[0], m.to[1] + by[1]]);
+        if !smooth {
+            m.shown = m.to;
+        }
+        true
+    })
+}
+
+// The place to tell the server about, when it's time to.
+pub fn news(now: Instant) -> Option<[f32; 2]> {
+    mine(|m| {
+        if m.told == m.to || m.told_at.is_some_and(|t| now.duration_since(t) < TELL_EVERY) {
+            return None;
+        }
+        (m.told, m.told_at) = (m.to, Some(now));
+        Some(m.to)
+    })
+}
+
+// The server's address and what to show it.
+type Site = (String, String);
+
+struct Live {
+    host: u32,
+    site: Site,
+    page: Option<Arc<Page>>,
+    seen: Instant,
+}
+
+thread_local! {
+    // None while a picture is being read, and when it can't be.
+    static PICTURES: RefCell<HashMap<String, Option<Picture>>> = RefCell::new(HashMap::new());
+    static FONTS: RefCell<(HashSet<String>, HashMap<String, SharedString>)> = RefCell::new(Default::default());
+}
+
+// The shared browser's page as it is now. None until it has arrived, and when the server is too old to send it.
+pub fn live(host: u32, site: &Site) -> Option<Arc<Page>> {
+    if !ON.load(Ordering::Relaxed) {
+        return None;
+    }
+    let mut live = LIVE.lock().unwrap();
+    if let Some(l) = live.as_mut().filter(|l| l.host == host && l.site.0 == site.0) {
+        l.seen = Instant::now();
+        l.site.1.clone_from(&site.1);
+        return l.page.clone();
+    }
+    *live = Some(Live { host, site: site.clone(), page: None, seen: Instant::now() });
+    std::thread::spawn(move || {
+        crate::updater::block_on(follow(host));
+        let mut live = LIVE.lock().unwrap();
+        if live.as_ref().is_some_and(|l| l.host == host) {
+            *live = None;
+        }
+    });
+    None
+}
+
+async fn follow(host: u32) {
+    let (mut after, mut page) = (0, Page::default());
+    loop {
+        let Some((base, token)) = LIVE.lock().unwrap().as_ref().filter(|l| l.host == host && l.seen.elapsed() < UNSEEN).map(|l| l.site.clone()) else { return };
+        let again = tokio::time::sleep(Duration::from_secs(1));
+        match get_with(&format!("{base}/api/browser/page?after={after}"), MAX_STEPS, Some(&token)).await {
+            Ok(r) if r.status == 204 => {}
+            Ok(r) if r.status == 200 => {
+                let Some((last, next)) = read_steps(&r.body, &page) else {
+                    (after, page) = (0, Page::default());
+                    again.await;
+                    continue;
+                };
+                (after, page) = (last, next);
+                if let Some(l) = LIVE.lock().unwrap().as_mut().filter(|l| l.host == host) {
+                    l.page = Some(Arc::new(page.clone()));
+                }
+                crate::wake();
+            }
+            _ => again.await,
+        }
+    }
+}
+
+// The number of the last step, then each step with its length in front.
+fn read_steps(mut b: &[u8], page: &Page) -> Option<(u64, Page)> {
+    let last = u64::from_be_bytes(b.split_off(..8)?.try_into().ok()?);
+    let mut page = page.clone();
+    while !b.is_empty() {
+        let n = u32::from_be_bytes(b.split_off(..4)?.try_into().ok()?) as usize;
+        let mut text = vec![];
+        flate2::read::GzDecoder::new(b.split_off(..n)?).take(MAX_STEPS as u64).read_to_end(&mut text).ok()?;
+        page = page.next(serde_json::from_slice::<Update>(&text).ok()?)?;
+    }
+    Some((last, page))
+}
+
+pub fn view(page: Arc<Page>, site: Site, me: u32, area: impl Fn(Bounds<Pixels>) -> Bounds<Pixels> + 'static) -> impl IntoElement {
+    gpui::canvas(|_, _, _| (), move |bounds, _, window, cx| {
+        let (scroll, moving) = mine(|m| {
+            m.meet(&page, me);
+            let moving = m.step(Instant::now());
+            (m.shown, moving)
+        });
+        if moving || mine(|m| m.told != m.to) {
+            window.request_animation_frame();
+        }
+        paint(&page, scroll, &site, area(bounds), window, cx)
+    }).absolute().size_full()
+}
+
+fn paint(page: &Page, scroll: [f32; 2], site: &Site, bounds: Bounds<Pixels>, window: &mut Window, cx: &mut App) {
+    let zoom = f32::from(bounds.size.width) / page.view[0].max(1.0);
+    let tall = f32::from(bounds.size.height) / zoom;
+    window.with_content_mask(Some(gpui::ContentMask { bounds }), |window| {
+        window.paint_quad(gpui::fill(bounds, gpui::white()));
+        for item in &page.items {
+            let [aside, mut up] = if item.fixed { [0.0; 2] } else { scroll };
+            if let Some(s) = item.sticky.and_then(|i| page.sticky.get(usize::from(i))) {
+                up -= s.shift(scroll[1]);
+            }
+            let top = item.at[1].max(item.clip[1]) - up;
+            let bottom = (item.at[1] + item.at[3]).min(item.clip[1] + item.clip[3]) - up;
+            // A shadow reaches outside its box.
+            let reach = if matches!(item.what, What::Shadow { .. }) { 100.0 } else { 0.0 };
+            if bottom + reach < 0.0 || top - reach > tall {
+                continue;
+            }
+            let place = |[x, y, w, h]: Rect| Bounds::new(bounds.origin + point(px((x - aside) * zoom), px((y - up) * zoom)), size(px(w * zoom), px(h * zoom)));
+            window.with_content_mask(Some(gpui::ContentMask { bounds: place(item.clip) }), |window| thing(item, site, zoom, &place, window, cx));
+        }
+    });
+}
+
+fn faded(color: u32, by: f32) -> gpui::Hsla {
+    gpui::Hsla::from(rgba(color)).opacity(by)
+}
+
+fn thing(item: &Item, site: &Site, zoom: f32, place: &dyn Fn(Rect) -> Bounds<Pixels>, window: &mut Window, cx: &mut App) {
+    let at = place(item.at);
+    let ink = |c: u32| faded(c, item.fade);
+    let corners = |[a, b, c, d]: [f32; 4]| Corners { top_left: px(a * zoom), top_right: px(b * zoom), bottom_right: px(c * zoom), bottom_left: px(d * zoom) };
+    match &item.what {
+        What::Box { round, fill } => window.paint_quad(gpui::fill(at, ink(*fill)).corner_radii(corners(*round))),
+        What::Gradient { round, angle, from, to } => {
+            let stop = |(c, at): (u32, f32)| gpui::linear_color_stop(ink(c), at);
+            window.paint_quad(gpui::fill(at, gpui::linear_gradient(*angle, stop(*from), stop(*to))).corner_radii(corners(*round)));
+        }
+        What::Border { round, wide, color } => {
+            let line = |i: usize, on: bool| if on { px(wide[i] * zoom) } else { px(0.0) };
+            let edges = |on: &dyn Fn(usize) -> bool| Edges { top: line(0, on(0)), right: line(1, on(1)), bottom: line(2, on(2)), left: line(3, on(3)) };
+            let mut draw = |edges, c| window.paint_quad(gpui::quad(at, corners(*round), gpui::transparent_black(), edges, ink(c), gpui::BorderStyle::Solid));
+            let seen: Vec<usize> = (0..4).filter(|i| wide[*i] > 0.0).collect();
+            if seen.windows(2).all(|p| color[p[0]] == color[p[1]]) {
+                draw(edges(&|_| true), color[seen.first().copied().unwrap_or(0)]);
+            } else {
+                seen.iter().for_each(|i| draw(edges(&|n| n == *i), color[*i]));
+            }
+        }
+        What::Shadow { round, color, x, y, blur, spread } => {
+            let shadow = gpui::BoxShadow { color: ink(*color), offset: point(px(x * zoom), px(y * zoom)), blur_radius: px(blur * zoom), spread_radius: px(spread * zoom), inset: false };
+            window.paint_drop_shadows(at, corners(*round), &[shadow]);
+        }
+        What::Text(text) => words(text, item, zoom, at, place(item.clip), window, cx),
+        What::Picture { round, picture, fit } => {
+            if let Some(p) = picture_of(picture, None, site, window, cx) {
+                lay(&p, *fit, item.at, corners(*round), place, window);
+            }
+        }
+        What::Stencil { picture, color, fit } => {
+            if let Some(p) = picture_of(picture, Some(*color), site, window, cx) {
+                lay(&p, *fit, item.at, Corners::default(), place, window);
+            }
+        }
+        What::Video => window.paint_quad(gpui::fill(at, gpui::black())),
+    }
+}
+
+fn lay(p: &Picture, fit: Fit, at: Rect, round: Corners<Pixels>, place: &dyn Fn(Rect) -> Bounds<Pixels>, window: &mut Window) {
+    let one = fit.lay(at, p.size);
+    let mut draw = |to: Rect| drop(window.paint_image(place(at), place(to), round, p.image.clone(), 0, false));
+    let [x, y, w, h] = one;
+    if !matches!(fit, Fit::Tile { repeat: true, .. }) || w < 1.0 || h < 1.0 || (at[2] / w + 1.0) * (at[3] / h + 1.0) > MAX_TILES {
+        return draw(one);
+    }
+    let first = |from: f32, start: f32, step: f32| from - ((from - start) / step).ceil() * step;
+    let (left, mut top) = (first(x, at[0], w), first(y, at[1], h));
+    while top < at[1] + at[3] {
+        let mut x = left;
+        while x < at[0] + at[2] {
+            draw([x, top, w, h]);
+            x += w;
+        }
+        top += h;
+    }
+}
+
+fn words(text: &Text, item: &Item, zoom: f32, at: Bounds<Pixels>, clip: Bounds<Pixels>, window: &mut Window, cx: &mut App) {
+    let font = gpui::Font {
+        weight: gpui::FontWeight(text.weight as f32),
+        style: if text.italic { gpui::FontStyle::Italic } else { gpui::FontStyle::Normal },
+        ..gpui::font(family(&text.family, window))
+    };
+    let shape = |s: &str, spacing: Option<Pixels>, window: &Window| {
+        let underline = text.under.map(|c| gpui::UnderlineStyle { color: Some(faded(c, item.fade)), thickness: px((text.size * zoom / 16.0).max(1.0)), wavy: false });
+        let run = gpui::TextRun { len: s.len(), font: font.clone(), color: faded(text.color, item.fade), background_color: None, underline, strikethrough: None, font_size: None, letter_spacing: spacing };
+        window.text_system().shape_line(s.to_string().into(), px(text.size * zoom), &[run], None)
+    };
+    let mut line = shape(&text.text, None, window);
+    let letters = text.text.chars().count().max(1) as f32;
+    // The page's own width is right. Another font, or letters set apart, is made to fit it.
+    let off = (f32::from(at.size.width) - f32::from(line.width())) / letters;
+    if !text.loose && off.abs() > 0.01 {
+        line = shape(&text.text, Some(px(off)), window);
+    }
+    if text.cut {
+        let room = clip.right() - at.left() - shape("\u{2026}", None, window).width();
+        let end = line.index_for_x(room.max(px(0.0))).unwrap_or(text.text.len());
+        line = shape(&format!("{}\u{2026}", text.text[..end].trim_end()), Some(px(off)), window);
+    }
+    let _ = line.paint(at.origin, at.size.height, gpui::TextAlign::Left, None, window, cx);
+}
+
+// The first of the page's fonts this computer has.
+fn family(css: &str, window: &Window) -> SharedString {
+    FONTS.with_borrow_mut(|(here, known)| {
+        if let Some(f) = known.get(css) {
+            return f.clone();
+        }
+        if here.is_empty() {
+            here.extend(window.text_system().all_font_names());
+        }
+        let own = |name: &str| here.contains(name).then(|| name.to_string());
+        let any = |names: &[&str]| names.iter().find_map(|n| own(n));
+        let found = css.split(',').map(|f| f.trim().trim_matches(['"', '\''])).find_map(|name| match name {
+            "system-ui" | "-apple-system" | "BlinkMacSystemFont" | "ui-sans-serif" => Some(".SystemUIFont".to_string()),
+            "sans-serif" => any(&["Helvetica", "Arial", "Liberation Sans", "DejaVu Sans"]),
+            "serif" | "ui-serif" => any(&["Times", "Times New Roman", "Liberation Serif", "DejaVu Serif"]),
+            "monospace" | "ui-monospace" => any(&["Menlo", "Consolas", "Liberation Mono", "DejaVu Sans Mono"]),
+            name => own(name),
+        });
+        let found: SharedString = found.or_else(|| any(&["Times", "Times New Roman", "Liberation Serif", "DejaVu Serif"])).unwrap_or(".SystemUIFont".into()).into();
+        known.insert(css.to_string(), found.clone());
+        found
+    })
+}
+
+fn picture_of(name: &str, color: Option<u32>, (base, token): &Site, window: &Window, cx: &mut App) -> Option<Picture> {
+    let key = color.map_or_else(|| name.to_string(), |c| format!("{c:08x} {name}"));
+    if let Some(known) = PICTURES.with_borrow(|p| p.get(&key).cloned()) {
+        return known;
+    }
+    PICTURES.with_borrow_mut(|p| {
+        if p.len() >= MAX_KEPT {
+            p.clear();
+        }
+        p.insert(key.clone(), None);
+    });
+    let (url, token) = (format!("{base}/api/browser/page/{name}"), token.clone());
+    let svg = cx.svg_renderer();
+    let read = cx.background_executor().spawn(async move {
+        let got = crate::updater::block_on(get_with(&url, MAX_PICTURE, Some(&token))).ok()?;
+        if got.status == 200 { read(&got.body, color, svg) } else { None }
+    });
+    window.spawn(cx, async move |cx| {
+        let done = read.await;
+        PICTURES.with_borrow_mut(|p| p.insert(key, done));
+        let _ = cx.update(|window, _| window.refresh());
+    }).detach();
+    None
+}
+
+fn read(file: &[u8], color: Option<u32>, svg: gpui::SvgRenderer) -> Option<Picture> {
+    let head = String::from_utf8_lossy(&file[..file.len().min(400)]).to_lowercase();
+    let (mut pixels, w, h, scale) = if head.contains("<svg") {
+        // One that points at another picture could make this computer open any file.
+        let text = String::from_utf8_lossy(file).to_lowercase();
+        if text.contains("<image") || text.contains("<feimage") {
+            return None;
+        }
+        let image = gpui::Image::from_bytes(gpui::ImageFormat::Svg, file.to_vec()).to_image_data(svg).ok()?;
+        let side = image.size(0);
+        (image.as_bytes(0)?.to_vec(), side.width.0 as u32, side.height.0 as u32, SVG_SCALE)
+    } else {
+        let image = crate::images::decode(file)?.into_rgba8();
+        let (w, h) = image.dimensions();
+        let mut pixels = image.into_raw();
+        pixels.chunks_exact_mut(4).for_each(|p| p.swap(0, 2));
+        (pixels, w, h, 1.0)
+    };
+    if let Some(color) = color {
+        let [r, g, b, a] = color.to_be_bytes();
+        pixels.chunks_exact_mut(4).for_each(|p| p.copy_from_slice(&[b, g, r, (p[3] as u32 * a as u32 / 255) as u8]));
+    }
+    let image = Arc::new(RenderImage::new(vec![image::Frame::new(image::RgbaImage::from_raw(w, h, pixels)?)]));
+    Some(Picture { image, size: (w as f32 / scale, h as f32 / scale) })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use gryt_core::page_list::Step;
+    use std::io::Write;
+
+    fn packed(steps: Vec<Step>) -> Vec<u8> {
+        let mut z = flate2::write::GzEncoder::new(vec![], flate2::Compression::fast());
+        z.write_all(&serde_json::to_vec(&Update { head: Page { scroll: [0.0, 3.0], ..Default::default() }, steps }).unwrap()).unwrap();
+        let b = z.finish().unwrap();
+        [&(b.len() as u32).to_be_bytes()[..], &b].concat()
+    }
+
+    #[test]
+    fn steps_are_followed_and_a_broken_one_starts_over() {
+        let item = |x: f32| Item { at: [x, 0.0, 1.0, 1.0], clip: [0.0, 0.0, 9.0, 9.0], fade: 1.0, fixed: false, sticky: None, what: What::Video };
+        let whole = packed(vec![Step::New(vec![item(1.0), item(2.0)])]);
+        let next = packed(vec![Step::Keep(1, 1), Step::New(vec![item(3.0)])]);
+        let all = [&7u64.to_be_bytes()[..], &whole, &next].concat();
+        let (last, page) = read_steps(&all, &Page::default()).unwrap();
+        assert_eq!((last, page.items, page.scroll), (7, vec![item(2.0), item(3.0)], [0.0, 3.0]));
+        assert!(read_steps(&[&8u64.to_be_bytes()[..], &next].concat(), &Page::default()).is_none(), "a change to a page it never got");
+        assert!(read_steps(&all[..all.len() - 1], &Page::default()).is_none() && read_steps(&[1, 2], &Page::default()).is_none());
+    }
+
+    #[test]
+    fn only_a_link_i_followed_moves_my_window() {
+        let mut page = Page { doc: 1, width: 100.0, height: 1000.0, view: [100.0, 100.0], ..Default::default() };
+        let mut m = Mine::default();
+        m.meet(&page, 7);
+        m.to = [0.0, 400.0];
+        (page.scroll, page.jumps, page.jumped) = ([0.0, 800.0], 1, 8);
+        m.meet(&page, 7);
+        assert_eq!(m.to, [0.0, 400.0], "somebody else's link");
+        (page.scroll, page.jumps, page.jumped) = ([0.0, 850.0], 2, 7);
+        m.meet(&page, 7);
+        assert_eq!(m.to, [0.0, 850.0]);
+        page.height = 500.0;
+        m.meet(&page, 7);
+        assert_eq!(m.to, [0.0, 400.0], "the page got shorter");
+        page.doc = 2;
+        page.scroll = [0.0; 2];
+        m.meet(&page, 7);
+        assert_eq!(m.shown, [0.0; 2]);
+        (page.doc, page.scroll, page.places) = (3, [0.0, 200.0], vec![(8, [0.0, 200.0])]);
+        m.meet(&page, 7);
+        assert_eq!(m.shown, [0.0; 2], "somebody else was quicker to scroll");
+    }
+}

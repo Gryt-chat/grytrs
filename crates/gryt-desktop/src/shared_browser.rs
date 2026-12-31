@@ -678,9 +678,15 @@ fn focus(cx: &mut gpui::App) -> gpui::FocusHandle {
 pub fn surface(page: Page, people: HashMap<u32, Person>, site: (String, String), cx: &mut Context<Client>) -> AnyElement {
     let Page { host, track, underlay } = page;
     run_todo(page, &site, cx);
-    let (this, pasting) = (cx.weak_entity(), site.clone());
+    let (this, pasting, drawn_from) = (cx.weak_entity(), site.clone(), site.clone());
     let over = page_of(host).over;
     let over = crate::video_receive::sender_of(&ME.lock().unwrap()).is_some_and(|me| me == over.0).then_some((over.1, over.2));
+    let me = crate::video_receive::sender_of(&ME.lock().unwrap()).unwrap_or(0);
+    let page_drawn = crate::drawn_page::live(host, &drawn_from);
+    if let Some([x, y]) = page_drawn.as_ref().and_then(|_| crate::drawn_page::news(Instant::now())) {
+        act(host, track, (0, 0), &Action::Place { x: x as u32, y: y as u32 });
+    }
+    let on_wheel = page_drawn.clone();
     let handle = focus(cx);
     let on_click = handle.clone();
     let press = move |e: &gpui::MouseDownEvent, window: &mut gpui::Window, cx: &mut gpui::App| {
@@ -720,10 +726,18 @@ pub fn surface(page: Page, people: HashMap<u32, Person>, site: (String, String),
                 moved(host, track, at);
             }
         })
-        .on_scroll(move |e, _, cx| {
+        .on_scroll(move |e, window, cx| {
             cx.stop_propagation();
             let Some(at) = on_page(e.position, picture_of(underlay), false) else { return };
             let delta = e.delta.pixel_delta(px(40.0));
+            if let Some(p) = on_wheel.as_ref().filter(|_| !e.modifiers.control && !e.modifiers.platform) {
+                let zoom = f32::from(picture_in(AREA.lock().unwrap().unwrap_or_default(), picture_of(underlay)).size.width) / p.view[0].max(1.0);
+                let by = [-f32::from(delta.x) / zoom, -f32::from(delta.y) / zoom];
+                if crate::drawn_page::wheel(p, (f32::from(at.0) / 65535.0, f32::from(at.1) / 65535.0), by, matches!(e.delta, gpui::ScrollDelta::Lines(_))) {
+                    window.refresh();
+                    return;
+                }
+            }
             let steps = |v: Pixels| (-f32::from(v)).clamp(-32_000.0, 32_000.0) as i16;
             act(host, track, at, &Action::Wheel { dx: steps(delta.x), dy: steps(delta.y), mods: mods_of(&e.modifiers) });
         })
@@ -753,7 +767,8 @@ pub fn surface(page: Page, people: HashMap<u32, Person>, site: (String, String),
         d = d.on_mouse_down(b, press.clone()).on_mouse_up(b, lift).on_mouse_up_out(b, lift);
     }
     let link = over.filter(|o| !o.1.is_empty()).map(|o| crate::browser_page_menu::link(o.1));
-    d.child(cursors(host, underlay, people)).children(link).children(crate::browser_page_menu::menu(page, site, cx)).into_any_element()
+    let drawn = page_drawn.clone().map(|p| crate::drawn_page::view(p, drawn_from, me, move |b| picture_in(b, picture_of(underlay))));
+    d.children(drawn).child(cursors(host, underlay, people, page_drawn)).children(link).children(crate::browser_page_menu::menu(page, site, cx)).into_any_element()
 }
 
 #[derive(Clone)]
@@ -835,7 +850,14 @@ fn pointer(who: &Person, look: &CursorLook) -> gpui::Div {
     div().relative().size(px(side)).child(shape_art(look.shape, side, paint_of(color))).child(tag)
 }
 
-fn cursors(host: u32, underlay: u64, people: HashMap<u32, Person>) -> impl IntoElement {
+fn cursors(host: u32, underlay: u64, people: HashMap<u32, Person>, page: Option<std::sync::Arc<gryt_core::page_list::Page>>) -> impl IntoElement {
+    // Someone further down the page points at what's there, not at what's in this window.
+    let on_screen = move |id: u32, (x, y): (f32, f32)| {
+        let Some(p) = &page else { return Some((x, y)) };
+        let (theirs, mine) = (p.place_of(id), crate::drawn_page::scrolled());
+        let at = (x + (theirs[0] - mine[0]) / p.view[0].max(1.0), y + (theirs[1] - mine[1]) / p.view[1].max(1.0));
+        ((0.0..=1.0).contains(&at.0) && (0.0..=1.0).contains(&at.1)).then_some(at)
+    };
     canvas(
         move |bounds, window, cx| {
             let now = Instant::now();
@@ -864,7 +886,8 @@ fn cursors(host: u32, underlay: u64, people: HashMap<u32, Person>) -> impl IntoE
             }
             drawn
                 .into_iter()
-                .filter_map(|(id, (x, y), look, alpha)| {
+                .filter_map(|(id, at, look, alpha)| {
+                    let (x, y) = on_screen(id, at)?;
                     let (dx, dy) = tip_of(look.shape, SIDES[usize::from(look.size.min(2))]);
                     let at = area.origin + point(area.size.width * x - px(dx), area.size.height * y - px(dy));
                     let mut drawing = pointer(people.get(&id)?, &look).opacity(alpha).into_any_element();

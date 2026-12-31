@@ -97,6 +97,8 @@ pub enum Action {
     // How big the page's picture is on this person's screen.
     Window { width: u16, height: u16 },
     Quality(Quality),
+    // Where on the page this person has scrolled to, in its own pixels.
+    Place { x: u32, y: u32 },
     Choose { id: u32, multiple: bool },
     Part { what: Blob, last: bool, bytes: Vec<u8> },
 }
@@ -168,6 +170,7 @@ impl Action {
             Action::ClearData => vec![16],
             Action::Window { width, height } => [&[17], &width.to_be_bytes()[..], &height.to_be_bytes()].concat(),
             Action::Quality(q) => vec![18, *q as u8],
+            Action::Place { x, y } => [&[23], &x.to_be_bytes()[..], &y.to_be_bytes()].concat(),
             Action::Choose { id, multiple } => [&[11, *multiple as u8], &id.to_be_bytes()[..]].concat(),
             Action::Part { what, last, bytes } => [&[12, *what as u8, *last as u8], &bytes[..]].concat(),
         }
@@ -198,6 +201,7 @@ impl Action {
             [16] => Action::ClearData,
             [17, a, b, c, d] => Action::Window { width: u16::from_be_bytes([a, b]), height: u16::from_be_bytes([c, d]) },
             [18, q] => Action::Quality(Quality::from_byte(q)?),
+            [23, a, b, c, d, e, f, g, h] => Action::Place { x: u32::from_be_bytes([a, b, c, d]), y: u32::from_be_bytes([e, f, g, h]) },
             [10, cut] => Action::Copy { cut: cut != 0 },
             [11, multiple, a, b, c, d] => Action::Choose { id: u32::from_be_bytes([a, b, c, d]), multiple: multiple != 0 },
             [12, what, last, ref bytes @ ..] => Action::Part { what: *[Blob::Copied, Blob::Pasted, Blob::Files, Blob::Note, Blob::Menu].get(what as usize)?, last: last != 0, bytes: bytes.to_vec() },
@@ -411,7 +415,7 @@ impl Turn {
                 had
             }
             Action::Goto(_) | Action::Open(_) | Action::Back | Action::Forward | Action::Reload | Action::Copy { .. } | Action::NewTab | Action::CloseTab(_) | Action::ShowTab(_) | Action::MoveTab { .. } | Action::MuteTab { .. } | Action::Tab { .. } | Action::ClearData => !typing_by_other,
-            Action::Part { .. } | Action::Window { .. } | Action::Quality(_) => true,
+            Action::Part { .. } | Action::Window { .. } | Action::Quality(_) | Action::Place { .. } => true,
             Action::Choose { .. } => false,
         }
     }
