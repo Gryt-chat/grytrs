@@ -1,6 +1,5 @@
-use std::collections::HashSet;
+use std::collections::{BTreeMap, HashSet};
 use std::io::Write;
-use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use base64::Engine as _;
@@ -9,18 +8,19 @@ use gryt_core::http::{Body, send};
 use gryt_core::page_list::{Page, Step, Update, What, changes};
 use serde_json::{Value, json};
 use sha2::Digest;
-use tokio::sync::{Notify, watch};
+use tokio::sync::watch;
 use tokio_tungstenite::tungstenite::Message;
 use tokio_tungstenite::tungstenite::protocol::WebSocketConfig;
 
 use crate::drive::SITE;
+use crate::hover::Sitting;
 use crate::translate;
 
 type Socket = tokio_tungstenite::WebSocketStream<tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>>;
 
 const QUICKEST: Duration = Duration::from_millis(16);
 const SLOWEST: Duration = Duration::from_millis(200);
-const ASK_AGAIN: Duration = Duration::from_secs(1);
+const AGAIN: Duration = Duration::from_millis(300);
 const ANSWER: Duration = Duration::from_secs(10);
 const MAX_ANSWER: usize = 256 << 20;
 const MAX_PICTURE: usize = 16 << 20;
@@ -32,15 +32,21 @@ const ICON: &str = r#"function(){const k=this.cloneNode(true),of=e=>[e,...e.quer
 k.querySelectorAll('use').forEach(u=>{const h=u.getAttribute('href')||u.getAttribute('xlink:href'),t=h&&h[0]==='#'&&this.ownerDocument.querySelector(h);if(t)u.replaceWith(...t.cloneNode(true).childNodes)});
 const r=this.getBoundingClientRect();k.setAttribute('xmlns','http://www.w3.org/2000/svg');k.setAttribute('width',r.width);k.setAttribute('height',r.height);k.style.cssText+=';margin:0;position:static;transform:none';return new XMLSerializer().serializeToString(k)}"#;
 
-// Reads the page that's shown and gives the server what changed, for as long as somebody asks for it.
+// Reads every tab somebody looks at and gives the server what changed.
 pub struct Source {
     pub socket: String,
     // Whose browser this is, as the server names it.
     pub room: String,
-    pub shown: watch::Receiver<Option<String>>,
-    // Somebody did something, so the page is likely about to change.
-    pub poked: Arc<Notify>,
-    pub people: crate::hover::Shared,
+    // The tabs to read, and Chromium's name for each.
+    pub tabs: watch::Receiver<BTreeMap<u32, (String, Sitting)>>,
+}
+
+struct Reader {
+    socket: String,
+    room: String,
+    tab: u32,
+    target: String,
+    here: Sitting,
 }
 
 pub struct Devtools {
@@ -123,49 +129,62 @@ fn pack(update: &Update) -> Vec<u8> {
     z.finish().unwrap_or_default()
 }
 
-struct Answer {
-    took: bool,
-    looking: bool,
-}
-
-async fn give(path: &str, body: &[u8]) -> Result<Answer, String> {
+async fn give(path: &str, body: &[u8]) -> Result<bool, String> {
     let (server, token) = SITE.lock().unwrap().clone().ok_or("not signed in yet")?;
     let r = send("POST", &format!("http://{server}/api/browser/page{path}"), 64 * 1024, Some(&token), Some(&Body { content_type: "application/octet-stream", bytes: body })).await.map_err(|e| e.to_string())?;
     let v: Value = serde_json::from_slice(&r.body).unwrap_or_default();
-    if r.status == 200 { Ok(Answer { took: v["took"] == true, looking: v["looking"] == true }) } else { Err(format!("the server answered {}", r.status)) }
+    if r.status == 200 { Ok(v["took"] == true) } else { Err(format!("the server answered {}", r.status)) }
 }
 
 impl Source {
     pub async fn run(mut self) {
+        let mut reading: BTreeMap<u32, (String, tokio::task::JoinHandle<()>)> = BTreeMap::new();
         loop {
-            let looking = give(&format!("?room={}", self.room), &[]).await.is_ok_and(|a| a.looking);
-            let target = self.shown.borrow_and_update().clone();
-            if let (true, Some(target)) = (looking, target) {
-                if let Err(e) = self.show(&target).await {
-                    eprintln!("browser  the page couldn't be read: {e}");
+            let wanted = self.tabs.borrow_and_update().clone();
+            reading.retain(|tab, (target, job)| {
+                let keep = wanted.get(tab).is_some_and(|(t, _)| t == target);
+                if !keep {
+                    job.abort();
                 }
-                if !self.shown.has_changed().unwrap_or(false) {
-                    tokio::time::sleep(Duration::from_millis(200)).await;
-                }
-            } else {
-                tokio::time::sleep(ASK_AGAIN).await;
+                keep
+            });
+            for (tab, (target, here)) in wanted {
+                reading.entry(tab).or_insert_with(|| {
+                    let r = Reader { socket: self.socket.clone(), room: self.room.clone(), tab, target: target.clone(), here };
+                    (target, tokio::spawn(r.run()))
+                });
+            }
+            if self.tabs.changed().await.is_err() {
+                return;
             }
         }
     }
+}
 
-    async fn show(&mut self, target: &str) -> Result<(), String> {
+impl Reader {
+    async fn run(self) {
+        loop {
+            if let Err(e) = self.show().await {
+                eprintln!("browser  the page couldn't be read: {e}");
+            }
+            tokio::time::sleep(AGAIN).await;
+        }
+    }
+
+    async fn show(&self) -> Result<(), String> {
+        let target = &self.target;
         let mut d = Devtools::open(&self.socket, target).await?;
         let (mut last, mut steps, mut wait) = (None::<Page>, WHOLE_EVERY, QUICKEST);
         let mut sent: HashSet<String> = HashSet::new();
         let (mut hover, mut shot) = (crate::hover::Hover::default(), None::<Value>);
         loop {
             let started = Instant::now();
-            hover.hold(&mut d, &self.people, shot.as_ref()).await?;
+            hover.hold(&mut d, &self.here.people, shot.as_ref()).await?;
             let asked = Instant::now();
             let now = d.ask("DOMSnapshot.captureSnapshot", translate::ask()).await?;
             let mut page = translate::page(&now);
             shot = Some(now);
-            self.people.lock().unwrap().meet(&mut page, asked);
+            self.here.people.lock().unwrap().meet(&mut page, asked);
             let mut missing = vec![];
             for item in &mut page.items {
                 if let What::Picture { picture, .. } | What::Stencil { picture, .. } = &mut item.what {
@@ -180,11 +199,8 @@ impl Source {
                 let whole = steps >= WHOLE_EVERY || last.is_none();
                 let old = last.as_ref().filter(|_| !whole).map(|p| p.items.as_slice()).unwrap_or_default();
                 let update = Update { head: page.head(), steps: if whole { vec![Step::New(page.items.clone())] } else { changes(old, &page.items) } };
-                let answer = give(&format!("?room={}&whole={}", self.room, u8::from(whole)), &pack(&update)).await?;
-                if !answer.looking {
-                    return Ok(());
-                }
-                steps = if !answer.took { WHOLE_EVERY } else if whole { 0 } else { steps + 1 };
+                let took = give(&format!("?room={}&tab={}&whole={}", self.room, self.tab, u8::from(whole)), &pack(&update)).await?;
+                steps = if !took { WHOLE_EVERY } else if whole { 0 } else { steps + 1 };
                 (last, wait) = (Some(page), QUICKEST);
             } else {
                 wait = (wait * 3 / 2).min(SLOWEST);
@@ -200,11 +216,7 @@ impl Source {
             tokio::select! {
                 // Half the time at most goes to reading, so the page itself gets to run.
                 () = tokio::time::sleep(wait.max(started.elapsed())) => {}
-                () = self.poked.notified() => wait = QUICKEST,
-                changed = self.shown.changed() => {
-                    changed.map_err(|_| "the browser closed")?;
-                    return Ok(());
-                }
+                () = self.here.poked.notified() => wait = QUICKEST,
             }
         }
     }
