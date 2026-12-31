@@ -14,15 +14,25 @@ pub(crate) struct Shared(Mutex<Inner>);
 
 #[derive(Default)]
 struct Inner {
+    // One for each browser program this server runs, open or not.
+    slots: Vec<Slot>,
+    // What each connection was last told.
+    sent: HashMap<String, String>,
+    // Whose pictures the SFU was last told to keep from each person.
+    kept: HashMap<String, BTreeSet<String>>,
+}
+
+#[derive(Default)]
+struct Slot {
+    // The program's identity, and who it is on this server while it's signed in.
+    id: String,
+    host: Option<String>,
     open: Option<Open>,
     // Which connection the host was last heard on, and what it was told.
     told: Option<(String, String)>,
-    sent: HashMap<String, String>,
     // Who may join it and who may use it, as of the last look.
     joiners: HashSet<String>,
     users: BTreeSet<String>,
-    // Whom the SFU was last told to keep the browser's picture from.
-    kept_from: HashSet<String>,
 }
 
 struct Open {
@@ -88,6 +98,27 @@ impl Open {
 }
 
 impl Inner {
+    fn fill(&mut self, ids: &[String]) {
+        for id in ids.iter().skip(self.slots.len()) {
+            self.slots.push(Slot { id: id.clone(), ..Default::default() });
+        }
+    }
+
+    // The one somebody means: the one they name, or the one they're in, or any in their channel.
+    fn meant(&mut self, host: Option<&str>, channel: &str, sid: &str) -> Option<&mut Slot> {
+        let there = |s: &Slot| s.open.as_ref().is_some_and(|o| o.channel == channel);
+        let at = match host {
+            Some(h) => self.slots.iter().position(|s| s.host.as_deref() == Some(h) && there(s)),
+            None => {
+                let within = |s: &Slot| there(s) && s.open.as_ref().is_some_and(|o| o.here.contains(sid));
+                self.slots.iter().position(within).or(self.slots.iter().position(there))
+            }
+        };
+        at.map(|i| &mut self.slots[i])
+    }
+}
+
+impl Slot {
     // Returns how long to wait before looking again, while the ones it is open for are gone.
     fn settle(&mut self, people: &HashSet<String>, linger: Duration, now: Instant) -> Option<Duration> {
         let open = self.open.as_mut()?;
@@ -110,15 +141,19 @@ impl Inner {
 
 impl Shared {
     pub(crate) fn may_use(&self, sid: &str) -> bool {
-        self.0.lock().unwrap().users.contains(sid)
+        self.0.lock().unwrap().slots.iter().any(|s| s.users.contains(sid))
     }
 
-    pub(crate) fn may_join(&self, sid: &str) -> bool {
-        self.0.lock().unwrap().joiners.contains(sid)
+    // The browser whose pages somebody asks for: the one they name, or the one they're in. None when it isn't for them.
+    pub(crate) fn seen_by(&self, sid: &str, host: Option<&str>) -> Option<String> {
+        let inner = self.0.lock().unwrap();
+        let within = |s: &&Slot| s.open.as_ref().is_some_and(|o| o.here.contains(sid));
+        let mut may = inner.slots.iter().filter(|s| s.joiners.contains(sid) && host.is_none_or(|h| s.host.as_deref() == Some(h)));
+        may.clone().find(within).or_else(|| may.next()).and_then(|s| s.host.clone())
     }
 
-    pub(crate) fn is_in(&self, channel: &str) -> bool {
-        self.0.lock().unwrap().open.as_ref().is_some_and(|o| o.channel == channel)
+    pub(crate) fn is_in(&self, channel: &str, id: Option<&str>) -> bool {
+        self.0.lock().unwrap().slots.iter().any(|s| Some(s.id.as_str()) == id && s.open.as_ref().is_some_and(|o| o.channel == channel))
     }
 }
 
@@ -130,8 +165,8 @@ fn people_in(clients: &HashMap<String, Client>, channel: &str) -> HashSet<String
     clients.values().filter(|c| !c.browser && channel_of(c) == Some(channel)).filter_map(|c| c.server_user_id.clone()).collect()
 }
 
-fn host_in(clients: &HashMap<String, Client>) -> Option<(&String, &Client)> {
-    clients.iter().filter(|(_, c)| c.browser && c.server_user_id.is_some()).max_by_key(|(_, c)| c.seq)
+fn host_in<'a>(clients: &'a HashMap<String, Client>, id: &str) -> Option<(&'a String, &'a Client)> {
+    clients.iter().filter(|(_, c)| c.browser && c.gryt_user_id.as_deref() == Some(id) && c.server_user_id.is_some()).max_by_key(|(_, c)| c.seq)
 }
 
 fn joiners_of(state: &State, clients: &HashMap<String, Client>, o: &Open, people: &HashSet<String>) -> HashSet<String> {
@@ -141,44 +176,100 @@ fn joiners_of(state: &State, clients: &HashMap<String, Client>, o: &Open, people
     o.joiners(people, |sid, p| crate::permissions::may_in_channel(&db, &o.channel, Some(sid), p, gryt(sid)))
 }
 
-fn keep(state: &State, inner: &mut Inner, room: &str, sid: &str, host: &str, out: bool) {
+// Someone gets no picture and no sound from these browsers.
+fn keep(state: &State, inner: &mut Inner, room: &str, sid: &str, hosts: BTreeSet<String>) {
     let Some(sfu) = state.sfu.get() else { return };
-    let from: &[String] = if out { &[host.to_string()] } else { &[] };
-    if sfu.hidden_peers(&crate::voice::sfu_room_id(state, room), sid, from) {
-        if out { inner.kept_from.insert(sid.into()) } else { inner.kept_from.remove(sid) };
+    let from: Vec<String> = hosts.iter().cloned().collect();
+    if sfu.hidden_peers(&crate::voice::sfu_room_id(state, room), sid, &from) {
+        if hosts.is_empty() { inner.kept.remove(sid) } else { inner.kept.insert(sid.into(), hosts) };
     }
 }
 
 // For someone on their way into a call, before they can receive anything from it.
 pub(crate) fn keep_from(state: &State, room: &str, sid: &str, gryt: Option<&str>) {
-    if state.cfg.browser_id.is_none() {
-        return;
-    }
-    let host = host_id(state);
+    let all: BTreeSet<String> = hosts(state).into_iter().collect();
+    let Some(db) = state.db.as_ref().filter(|_| !all.is_empty()) else { return };
     let mut inner = state.browser.0.lock().unwrap();
-    inner.kept_from.remove(sid);
-    let (Some(host), Some(db)) = (host, &state.db) else { return };
+    inner.kept.remove(sid);
     let out = !crate::permissions::may_in_channel(&db.lock().unwrap(), room, Some(sid), "join_browser", gryt);
-    keep(state, &mut inner, room, sid, &host, out);
+    keep(state, &mut inner, room, sid, if out { all } else { BTreeSet::new() });
 }
 
-pub(crate) fn host_id(state: &State) -> Option<String> {
-    host_in(&state.clients.lock().unwrap()).and_then(|(_, c)| c.server_user_id.clone())
+// Every browser that's signed in, as this server names them.
+pub(crate) fn hosts(state: &State) -> Vec<String> {
+    let clients = state.clients.lock().unwrap();
+    state.cfg.browser_ids.iter().filter_map(|id| host_in(&clients, id)?.1.server_user_id.clone()).collect()
+}
+
+struct Look {
+    channel: Option<String>,
+    here: BTreeSet<String>,
+    told: Value,
 }
 
 pub(crate) fn settle(state: &State) {
-    if state.cfg.browser_id.is_none() {
+    if state.cfg.browser_ids.is_empty() {
         return;
     }
     let mut clients = state.clients.lock().unwrap().clone();
     clients.retain(|_, c| c.permissions.is_some());
     let sockets: HashMap<String, Conn> = state.sockets.lock().unwrap().clone();
-    let host = host_in(&clients).map(|(id, c)| (id.clone(), c.clone()));
     let mut inner = state.browser.0.lock().unwrap();
-    let was = inner.open.as_ref().map(|o| o.channel.clone());
-    let people = was.as_deref().map(|c| people_in(&clients, c)).unwrap_or_default();
-    let joiners = inner.open.as_ref().map(|o| joiners_of(state, &clients, o, &people)).unwrap_or_default();
-    if let Some(left) = inner.settle(&joiners, state.cfg.browser_linger, Instant::now())
+    inner.fill(&state.cfg.browser_ids);
+    let looks: Vec<Look> = inner.slots.iter_mut().map(|s| settle_one(state, &clients, &sockets, s)).collect();
+    let mut away: HashMap<String, (String, BTreeSet<String>)> = HashMap::new();
+    for s in &inner.slots {
+        let (Some(o), Some(host)) = (&s.open, &s.host) else { continue };
+        for p in people_in(&clients, &o.channel) {
+            let kept = &mut away.entry(p.clone()).or_insert_with(|| (o.channel.clone(), BTreeSet::new())).1;
+            if !s.joiners.contains(&p) {
+                kept.insert(host.clone());
+            }
+        }
+    }
+    for (sid, (room, hosts)) in away {
+        if inner.kept.get(&sid).cloned().unwrap_or_default() != hosts {
+            keep(state, &mut inner, &room, &sid, hosts);
+        }
+    }
+    let available = inner.slots.iter().any(|s| s.host.is_some());
+    let free = inner.slots.iter().any(|s| s.host.is_some() && s.open.is_none());
+    let mut out = vec![];
+    {
+        let db = state.db.as_ref().map(|d| d.lock().unwrap());
+        for (id, c) in clients.iter().filter(|(_, c)| !c.browser) {
+            let sees = |l: &&Look| {
+                let Some((channel, db)) = l.channel.as_ref().zip(db.as_ref()) else { return false };
+                channel_of(c) == Some(channel) || crate::permissions::visible_channel_ids(db, c.server_user_id.as_deref(), c.gryt_user_id.as_deref()).contains(channel)
+            };
+            let all: Vec<&Look> = looks.iter().filter(sees).collect();
+            // An older app knows of one: the one this person is in, or one in their channel.
+            let near = |l: &&&Look| (c.server_user_id.as_ref().is_some_and(|s| l.here.contains(s)), l.channel.as_deref() == channel_of(c));
+            let mut told = all.iter().rev().max_by_key(near).map_or_else(|| json!({}), |l| l.told.clone());
+            (told["available"], told["free"]) = (available.into(), free.into());
+            told["all"] = all.iter().map(|l| l.told.clone()).collect();
+            let text = told.to_string();
+            if inner.sent.get(id) != Some(&text)
+                && let Some(conn) = sockets.get(id)
+            {
+                inner.sent.insert(id.clone(), text);
+                out.push((conn.clone(), told));
+            }
+        }
+    }
+    inner.sent.retain(|id, _| clients.contains_key(id));
+    drop(inner);
+    for (conn, told) in out {
+        conn.emit("browser:state", told);
+    }
+}
+
+fn settle_one(state: &State, clients: &HashMap<String, Client>, sockets: &HashMap<String, Conn>, slot: &mut Slot) -> Look {
+    let host = host_in(clients, &slot.id).map(|(id, c)| (id.clone(), c.clone()));
+    slot.host = host.as_ref().and_then(|(_, c)| c.server_user_id.clone());
+    let people = slot.open.as_ref().map(|o| people_in(clients, &o.channel)).unwrap_or_default();
+    let joiners = slot.open.as_ref().map(|o| joiners_of(state, clients, o, &people)).unwrap_or_default();
+    if let Some(left) = slot.settle(&joiners, state.cfg.browser_linger, Instant::now())
         && let (Some(weak), Ok(rt)) = (state.this.get().cloned(), tokio::runtime::Handle::try_current())
     {
         rt.spawn(async move {
@@ -188,59 +279,30 @@ pub(crate) fn settle(state: &State) {
             }
         });
     }
-    let channel = inner.open.as_ref().map(|o| o.channel.clone());
-    if let (Some(room), Some(sid)) = (&channel, host.as_ref().and_then(|(_, c)| c.server_user_id.as_ref())) {
-        for p in &people {
-            if inner.kept_from.contains(p) == joiners.contains(p) {
-                keep(state, &mut inner, room, p, sid, !joiners.contains(p));
-            }
-        }
-    }
-    let owner = inner.open.as_ref().and_then(|o| o.owner.as_ref());
-    let owner_id = owner.map(|o| &o.sid);
-    let users = inner.open.as_ref().map(|o| o.users(&joiners)).unwrap_or_default();
-    let everyone = inner.open.as_ref().is_some_and(|o| o.everyone);
+    let o = slot.open.as_ref();
+    let channel = o.map(|o| o.channel.clone());
+    let owner = o.and_then(|o| o.owner.as_ref());
+    let users = o.map(|o| o.users(&joiners)).unwrap_or_default();
     if let Some((id, _)) = &host {
-        let room = json!({ "channelId": channel, "profile": owner.map(|o| crate::browser_process::profile_of(&o.gryt)), "key": owner.map(|o| o.key.text()), "ownerId": owner_id, "users": users });
+        let room = json!({ "channelId": channel, "profile": owner.map(|o| crate::browser_process::profile_of(&o.gryt)), "key": owner.map(|o| o.key.text()), "ownerId": owner.map(|o| &o.sid), "users": users });
         let told = Some((id.clone(), room.to_string()));
-        if inner.told != told
+        if slot.told != told
             && let Some(conn) = sockets.get(id)
         {
             conn.emit("browser:room", room);
-            inner.told = told;
+            slot.told = told;
         }
     }
-    let owner_id = inner.open.as_ref().and_then(|o| o.owner.as_ref()).map(|o| &o.sid);
     let live = host.as_ref().is_some_and(|(_, c)| channel.is_some() && channel_of(c) == channel.as_deref() && c.voice.screen_share_enabled);
-    let here: Vec<&String> = inner.open.iter().flat_map(|o| &o.here).collect();
-    let listening: Vec<&String> = inner.open.iter().flat_map(|o| &o.listening).collect();
     let kept_out: BTreeSet<&String> = if channel.is_some() { people.difference(&joiners).collect() } else { BTreeSet::new() };
-    let away = json!({ "available": host.is_some() }).to_string();
-    let shown = json!({ "available": host.is_some(), "channelId": channel, "openedAt": inner.open.as_ref().map(|o| o.opened), "hostId": host.as_ref().map(|(_, c)| &c.server_user_id), "live": live, "here": here, "listening": listening, "ownerId": owner_id, "users": users, "keptOut": kept_out, "everyone": everyone }).to_string();
-    let mut out = vec![];
-    {
-        let db = state.db.as_ref().map(|d| d.lock().unwrap());
-        for (id, c) in clients.iter().filter(|(_, c)| !c.browser) {
-            let sees = channel.as_ref().zip(db.as_ref()).is_some_and(|(channel, db)| {
-                channel_of(c) == Some(channel) || crate::permissions::visible_channel_ids(db, c.server_user_id.as_deref(), c.gryt_user_id.as_deref()).contains(channel)
-            });
-            let text = if sees { &shown } else { &away };
-            if inner.sent.get(id) != Some(text)
-                && let Some(conn) = sockets.get(id)
-            {
-                inner.sent.insert(id.clone(), text.clone());
-                out.push((conn.clone(), text.clone()));
-            }
-        }
+    let here = o.map(|o| o.here.clone()).unwrap_or_default();
+    let told = json!({ "available": host.is_some(), "channelId": channel, "openedAt": o.map(|o| o.opened), "openerId": o.map(|o| &o.opener), "hostId": slot.host, "live": live, "here": here, "listening": o.map(|o| &o.listening), "ownerId": owner.map(|o| &o.sid), "users": users, "keptOut": kept_out, "everyone": o.is_some_and(|o| o.everyone) });
+    if let Some(host) = &slot.host {
+        let room = o.map(|o| o.owner.as_ref().map_or("public".into(), |o| crate::browser_process::profile_of(&o.gryt).as_str().unwrap_or_default().to_string()));
+        state.browser_page.of(host).settle(room);
     }
-    (inner.joiners, inner.users) = (joiners.clone(), users);
-    let room = inner.open.as_ref().map(|o| o.owner.as_ref().map_or("public".into(), |o| crate::browser_process::profile_of(&o.gryt).as_str().unwrap_or_default().to_string()));
-    state.browser_page.settle(room);
-    inner.sent.retain(|id, _| clients.contains_key(id));
-    drop(inner);
-    for (conn, text) in out {
-        conn.emit("browser:state", serde_json::from_str(&text).unwrap_or_default());
-    }
+    (slot.joiners, slot.users) = (joiners, users);
+    Look { channel, here, told }
 }
 
 #[track_caller]
@@ -274,7 +336,9 @@ pub(crate) fn open(state: &State, conn: &Conn, p: &Value) {
     };
     {
         let clients = state.clients.lock().unwrap().clone();
-        if host_in(&clients).is_none() {
+        let mut inner = state.browser.0.lock().unwrap();
+        inner.fill(&state.cfg.browser_ids);
+        if !inner.slots.iter().any(|s| host_in(&clients, &s.id).is_some()) {
             return refuse(conn, "The browser isn't running on this server.");
         }
         let key = DataKey::parse(&p["key"]);
@@ -286,72 +350,102 @@ pub(crate) fn open(state: &State, conn: &Conn, p: &Value) {
             Some((key, gryt)) => Some(Owner { sid: sid.clone(), gryt, key }),
             None => return refuse(conn, "You're not signed in to this server."),
         };
-        let mut inner = state.browser.0.lock().unwrap();
-        let joiners = inner.open.as_ref().map(|o| joiners_of(state, &clients, o, &people_in(&clients, &o.channel))).unwrap_or_default();
-        match &mut inner.open {
-            Some(o) if o.wanted(&joiners) => {
-                if o.channel != channel {
-                    return refuse(conn, "The browser is in use in another channel.");
-                }
-                if !joiners.contains(&sid) {
-                    return refuse(conn, "Someone has opened the browser already, and you don't have permission to join it.");
-                }
-                o.here.insert(sid);
+        let mut old = None;
+        for (i, s) in inner.slots.iter_mut().enumerate() {
+            let joiners = s.open.as_ref().map(|o| joiners_of(state, &clients, o, &people_in(&clients, &o.channel))).unwrap_or_default();
+            let Some(o) = s.open.as_mut().filter(|o| o.wanted(&joiners)) else { continue };
+            let theirs = private && o.owner.as_ref().is_some_and(|w| w.sid == sid);
+            // Somebody's own browser can only be open once, as two would save over each other.
+            if theirs && o.channel != channel {
+                return refuse(conn, "Your private browser is open in another channel.");
             }
-            _ => inner.open = Some(Open { channel, opened: crate::time::now_ms(), opener: sid.clone(), here: BTreeSet::from([sid]), listening: BTreeSet::new(), empty: None, owner, everyone: false, let_in: BTreeSet::new() }),
+            // An older app doesn't know there can be another one.
+            if theirs || p["another"] != true && o.channel == channel {
+                old = Some((i, joiners.contains(&sid)));
+                break;
+            }
+        }
+        // Nobody is in two at once.
+        let leave = |s: &mut Slot| s.open.iter_mut().for_each(|o| drop((o.here.remove(&sid), o.listening.remove(&sid))));
+        if let Some((i, may)) = old {
+            if !may {
+                return refuse(conn, "Someone has opened the browser already, and you don't have permission to join it.");
+            }
+            inner.slots.iter_mut().for_each(leave);
+            inner.slots[i].open.iter_mut().for_each(|o| drop(o.here.insert(sid.clone())));
+        } else {
+            let unused = |s: &Slot| {
+                let joiners = s.open.as_ref().map(|o| joiners_of(state, &clients, o, &people_in(&clients, &o.channel))).unwrap_or_default();
+                host_in(&clients, &s.id).is_some() && s.open.as_ref().is_none_or(|o| !o.wanted(&joiners))
+            };
+            let Some(i) = inner.slots.iter().position(unused) else {
+                return refuse(conn, "Every browser on this server is in use. Close one first.");
+            };
+            inner.slots.iter_mut().for_each(leave);
+            inner.slots[i].open = Some(Open { channel, opened: crate::time::now_ms(), opener: sid.clone(), here: BTreeSet::from([sid]), listening: BTreeSet::new(), empty: None, owner, everyone: false, let_in: BTreeSet::new() });
         }
     }
     settle(state);
 }
 
-pub(crate) fn close(state: &State, conn: &Conn) {
-    if !owns(state, conn) {
+// Runs this for the browser somebody means, when it's theirs.
+fn owned(state: &State, conn: &Conn, p: &Value, work: impl FnOnce(&mut Slot)) -> bool {
+    let Some(c) = state.clients.lock().unwrap().get(&conn.id).cloned().filter(|c| !c.browser) else { return false };
+    let Some(sid) = c.server_user_id else { return false };
+    let mut inner = state.browser.0.lock().unwrap();
+    let theirs = |s: &&mut Slot| s.open.as_ref().and_then(|o| o.owner.as_ref()).is_some_and(|o| o.sid == sid) && p["hostId"].as_str().is_none_or(|h| s.host.as_deref() == Some(h));
+    inner.slots.iter_mut().find(theirs).map(work).is_some()
+}
+
+pub(crate) fn close(state: &State, conn: &Conn, p: &Value) {
+    if !owned(state, conn, p, |s| s.open = None) {
         match may(state, conn, "join_browser") {
-            Ok((_, channel)) => {
+            Ok((sid, channel)) => {
                 let mut inner = state.browser.0.lock().unwrap();
-                match &inner.open {
-                    Some(o) if o.owner.is_some() => return refuse(conn, "Only the person who opened a private browser can close it."),
-                    Some(o) if o.channel == channel => inner.open = None,
-                    _ => {}
+                if let Some(s) = inner.meant(p["hostId"].as_str(), &channel, &sid) {
+                    if s.open.as_ref().is_some_and(|o| o.owner.is_some()) {
+                        return refuse(conn, "Only the person who opened a private browser can close it.");
+                    }
+                    s.open = None;
                 }
             }
             Err(e) => return refuse(conn, e),
         }
-    } else {
-        state.browser.0.lock().unwrap().open = None;
     }
     settle(state);
 }
 
-fn owns(state: &State, conn: &Conn) -> bool {
-    let me = state.clients.lock().unwrap().get(&conn.id).filter(|c| !c.browser).and_then(|c| c.server_user_id.clone());
-    let inner = state.browser.0.lock().unwrap();
-    me.is_some() && inner.open.as_ref().and_then(|o| o.owner.as_ref()).map(|o| &o.sid) == me.as_ref()
-}
-
 // Letting everyone in the channel use a private browser, or no longer.
 pub(crate) fn share(state: &State, conn: &Conn, p: &Value) {
-    if !owns(state, conn) {
+    let shared = owned(state, conn, p, |s| {
+        if let Some(o) = &mut s.open {
+            o.everyone = p["everyone"] == true;
+            o.let_in.clear();
+        }
+    });
+    if !shared {
         return refuse(conn, "Only the person who opened a private browser can let others use it.");
-    }
-    if let Some(o) = &mut state.browser.0.lock().unwrap().open {
-        o.everyone = p["everyone"] == true;
-        o.let_in.clear();
     }
     settle(state);
 }
 
 pub(crate) fn let_in(state: &State, conn: &Conn, p: &Value) {
-    if !owns(state, conn) {
+    let clients = state.clients.lock().unwrap().clone();
+    let mut may = true;
+    let theirs = owned(state, conn, p, |s| {
+        if let (Some(o), Some(who)) = (&mut s.open, p["userId"].as_str()) {
+            let joiners = joiners_of(state, &clients, o, &people_in(&clients, &o.channel));
+            may = p["on"] != true || joiners.contains(who);
+            if may {
+                o.let_in(who, p["on"] == true, &joiners);
+            }
+        }
+    });
+    if !theirs {
         return refuse(conn, "Only the person who opened a private browser can let others use it.");
     }
-    let clients = state.clients.lock().unwrap().clone();
-    if let (Some(o), Some(who)) = (&mut state.browser.0.lock().unwrap().open, p["userId"].as_str()) {
-        let joiners = joiners_of(state, &clients, o, &people_in(&clients, &o.channel));
-        if p["on"] == true && !joiners.contains(who) {
-            return refuse(conn, "They don't have permission to join a browser here.");
-        }
-        o.let_in(who, p["on"] == true, &joiners);
+    if !may {
+        return refuse(conn, "They don't have permission to join a browser here.");
     }
     settle(state);
 }
@@ -360,12 +454,16 @@ pub(crate) fn here(state: &State, conn: &Conn, p: &Value) {
     let Some(c) = state.clients.lock().unwrap().get(&conn.id).cloned().filter(|c| !c.browser) else { return };
     let (Some(sid), Some(channel)) = (c.server_user_id.clone(), channel_of(&c)) else { return };
     let mut inner = state.browser.0.lock().unwrap();
-    let joins = inner.joiners.contains(&sid);
-    if let Some(o) = inner.open.as_mut().filter(|o| o.channel == channel) {
-        if p["in"] == true && joins {
+    let on = p["in"] == true;
+    let host = inner.meant(p["hostId"].as_str(), channel, &sid).and_then(|s| s.host.clone());
+    for s in &mut inner.slots {
+        let (meant, joins) = (s.host == host, s.joiners.contains(&sid));
+        let Some(o) = s.open.as_mut().filter(|_| host.is_some()) else { continue };
+        if meant && on && joins {
             if p["listening"] == true { o.listening.insert(sid.clone()) } else { o.listening.remove(&sid) };
-            o.here.insert(sid);
-        } else {
+            o.here.insert(sid.clone());
+        } else if meant || on {
+            // Nobody is in two at once.
             o.listening.remove(&sid);
             o.here.remove(&sid);
         }
@@ -380,11 +478,11 @@ mod tests {
 
     const LINGER: Duration = Duration::from_secs(300);
 
-    fn opened() -> Inner {
-        Inner { open: Some(Open { channel: "voice".into(), opened: 1, opener: "mia".into(), here: BTreeSet::from(["mia".into(), "leo".into()]), listening: BTreeSet::from(["leo".into()]), empty: None, owner: None, everyone: false, let_in: BTreeSet::new() }), ..Default::default() }
+    fn opened() -> Slot {
+        Slot { open: Some(Open { channel: "voice".into(), opened: 1, opener: "mia".into(), here: BTreeSet::from(["mia".into(), "leo".into()]), listening: BTreeSet::from(["leo".into()]), empty: None, owner: None, everyone: false, let_in: BTreeSet::new() }), ..Default::default() }
     }
 
-    fn private() -> Inner {
+    fn private() -> Slot {
         let mut b = opened();
         let o = b.open.as_mut().unwrap();
         o.owner = Some(Owner { sid: "mia".into(), gryt: "g".into(), key: [7; 32].into() });
@@ -488,10 +586,37 @@ mod tests {
     fn the_browser_is_not_one_of_the_people() {
         let mut person = Client { server_user_id: Some("mia".into()), ..Default::default() };
         (person.voice.has_joined_channel, person.voice.voice_channel_id) = (true, "voice".into());
-        let host = Client { server_user_id: Some("host".into()), browser: true, ..person.clone() };
+        let host = Client { server_user_id: Some("host".into()), gryt_user_id: Some("one".into()), browser: true, ..person.clone() };
         let clients = HashMap::from([("a".to_string(), person), ("b".to_string(), host)]);
         assert_eq!(people_in(&clients, "voice"), HashSet::from(["mia".into()]));
-        assert_eq!(host_in(&clients).unwrap().0, "b");
+        assert_eq!(host_in(&clients, "one").unwrap().0, "b");
+        assert!(host_in(&clients, "two").is_none());
         assert_eq!(crate::details::public_client_list(&clients, None).len(), 1);
+    }
+
+    #[test]
+    fn everyone_means_the_browser_they_are_in() {
+        let slot = |host: &str, channel: &str, here: &[&str]| {
+            let mut s = opened();
+            s.host = Some(host.into());
+            s.joiners = group(&["mia", "leo"]);
+            let o = s.open.as_mut().unwrap();
+            (o.channel, o.here) = (channel.into(), here.iter().map(|h| h.to_string()).collect());
+            s
+        };
+        let mut i = Inner { slots: vec![slot("a", "voice", &["leo"]), slot("b", "voice", &["mia"]), slot("c", "other", &[])], ..Default::default() };
+        let mut host = |named: Option<&str>, channel: &str, who: &str| i.meant(named, channel, who).and_then(|s| s.host.clone()).unwrap_or_default();
+        assert_eq!([host(None, "voice", "mia"), host(None, "voice", "kim"), host(Some("a"), "voice", "mia"), host(Some("c"), "voice", "mia"), host(None, "third", "mia")], ["b", "a", "a", "", ""]);
+        let all = Shared(Mutex::new(i));
+        assert_eq!((all.seen_by("mia", None), all.seen_by("mia", Some("a")), all.seen_by("kim", Some("a"))), (Some("b".into()), Some("a".into()), None));
+    }
+
+    #[test]
+    fn a_slot_is_made_once_for_each_program() {
+        let mut i = Inner::default();
+        i.fill(&["one".into()]);
+        i.slots[0].open = opened().open;
+        i.fill(&["one".into(), "two".into()]);
+        assert!(i.slots.len() == 2 && i.slots[0].open.is_some() && i.slots[1].id == "two");
     }
 }

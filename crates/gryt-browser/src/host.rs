@@ -2,7 +2,7 @@ use std::collections::{HashMap, HashSet};
 use std::io::{BufRead, Read};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
 use base64::Engine as _;
@@ -26,7 +26,13 @@ static CLOSED: AtomicBool = AtomicBool::new(false);
 static SCREEN: Mutex<Option<Screen>> = Mutex::new(None);
 static VAULT: Mutex<Option<Vault>> = Mutex::new(None);
 // Memory rather than disk. Only one browser runs at a time, and what the last one left is deleted first.
-const LIVE: &str = "/dev/shm/gryt-browser";
+static LIVE: OnceLock<PathBuf> = OnceLock::new();
+
+// The first keeps the name it had when there was only one.
+fn live() -> &'static Path {
+    LIVE.get().map_or(Path::new("/dev/shm/gryt-browser"), PathBuf::as_path)
+}
+
 const ROOM: u64 = 512 << 20;
 
 #[derive(Clone)]
@@ -40,6 +46,8 @@ struct Setup {
     kbps: u32,
     gpu: Gpu,
     allowed: Vec<String>,
+    // Which of this server's browsers it is.
+    number: u32,
 }
 
 fn setup(line: &str) -> Option<Setup> {
@@ -59,6 +67,7 @@ fn setup(line: &str) -> Option<Setup> {
             Some("off") => Gpu::Off,
             Some(node) => Gpu::Node(node.into()),
         },
+        number: number("number").unwrap_or(1),
         allowed: v["allow"].as_array().into_iter().flatten().filter_map(|a| a.as_str().map(String::from)).collect(),
     })
 }
@@ -84,6 +93,15 @@ fn enough_memory() -> Result<(), String> {
     if size >= ROOM { Ok(()) } else { Err(format!("/dev/shm has {} MB and the browser needs {}. Give the container shm_size: 1gb.", size >> 20, ROOM >> 20)) }
 }
 
+fn memory_left() -> Result<(), String> {
+    // SAFETY: the path is a C string, and the struct is plain numbers that the call fills in.
+    let left = unsafe {
+        let mut s: libc::statvfs = std::mem::zeroed();
+        if libc::statvfs(c"/dev/shm".as_ptr(), &mut s) == 0 { s.f_bavail * s.f_frsize } else { 0 }
+    };
+    if left >= ROOM / 2 { Ok(()) } else { Err(format!("/dev/shm has {} MB left, which is too little for one more browser. Give the container a bigger shm_size.", left >> 20)) }
+}
+
 // Closing the browser itself, rather than its process, is what writes cookies and site data to its profile.
 fn quit(code: i32) -> ! {
     if CLOSING.swap(true, Ordering::Relaxed) {
@@ -99,7 +117,7 @@ fn quit(code: i32) -> ! {
         std::thread::sleep(Duration::from_millis(50));
     }
     drop(SCREEN.lock().unwrap().take());
-    let live = Path::new(LIVE);
+    let live = live();
     if let Some(Err(e)) = VAULT.lock().unwrap().take().map(|v| v.save(live)) {
         eprintln!("browser  what changed this time wasn't saved: {e}");
     }
@@ -118,12 +136,15 @@ pub fn run() -> i32 {
         return 2;
     };
     drop(stdin);
+    if s.number > 1 {
+        let _ = LIVE.set(format!("/dev/shm/gryt-browser-{}", s.number).into());
+    }
     // The server never writes more: its end closing means it is gone, however that happened.
     std::thread::spawn(|| {
         while std::io::stdin().read(&mut [0; 64]).is_ok_and(|n| n > 0) {}
         quit(0)
     });
-    if let Err(e) = enough_memory().and_then(|()| vault::clear(Path::new(LIVE))).and_then(|()| host(&s)) {
+    if let Err(e) = enough_memory().and_then(|()| vault::clear(live())).and_then(|()| host(&s)) {
         eprintln!("browser  {e}");
         quit(1);
     }
@@ -167,7 +188,9 @@ fn now_us() -> u32 {
 }
 
 fn open_browser(s: &Setup, room: &HostRoom, hub: Arc<Hub>, out: UnboundedSender<Out>) -> Result<(), String> {
-    let profile = PathBuf::from(LIVE);
+    // Another browser can have taken what there was.
+    memory_left()?;
+    let profile = live().to_path_buf();
     match vault_of(&s.data, room)? {
         None => vault::fresh(&profile)?,
         Some(v) => {

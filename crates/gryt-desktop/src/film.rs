@@ -107,7 +107,7 @@ impl Store {
         all.insert(name.into(), None);
         let (store, name, (base, token)) = (self.clone(), name.to_string(), site.clone());
         std::thread::spawn(move || {
-            let got = crate::updater::block_on(get_with(&format!("{base}/api/browser/page/{name}"), MAX_PART, Some(&token)));
+            let got = crate::updater::block_on(get_with(&crate::shared_browser::page_url(&base, &format!("/{name}")), MAX_PART, Some(&token)));
             let bytes = got.ok().filter(|r| r.status == 200).map(|r| r.body.to_vec()).unwrap_or_default();
             if bytes.is_empty() {
                 // It can still come. Asking again right away would only be asking a lot.

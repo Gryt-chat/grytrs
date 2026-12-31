@@ -1,5 +1,5 @@
 use std::collections::{HashMap, VecDeque};
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use bytes::Bytes;
@@ -89,6 +89,16 @@ impl Inner {
     }
 }
 
+// One for each browser, by who it is on this server.
+#[derive(Default)]
+pub(crate) struct Relays(Mutex<HashMap<String, Arc<Relay>>>);
+
+impl Relays {
+    pub(crate) fn of(&self, host: &str) -> Arc<Relay> {
+        self.0.lock().unwrap().entry(host.into()).or_default().clone()
+    }
+}
+
 impl Relay {
     // A new room starts empty, and none at all forgets everything. The count goes on, so nobody takes a new page for an old one.
     pub(crate) fn settle(&self, room: Option<String>) {
@@ -124,19 +134,19 @@ pub(crate) async fn handle(state: &State, req: Request<Incoming>, host: &str, pi
     };
     let query = crate::uploads::query(req.uri().query());
     let asked = |k: &str| query.get(k).cloned().flatten().unwrap_or_default();
-    let relay = &state.browser_page;
     let tab = asked("tab").parse().unwrap_or(0);
     if !picture.is_empty() && (picture.len() != 64 || !picture.bytes().all(|b| b.is_ascii_hexdigit())) {
         return unread(req, error(StatusCode::NOT_FOUND, "not_found", "No such picture"));
     }
     if req.method() == Method::POST {
-        if crate::browser::host_id(state).as_ref() != Some(&who) {
+        if !crate::browser::hosts(state).contains(&who) {
             return unread(req, error(StatusCode::FORBIDDEN, "forbidden", "Only the shared browser sends pages."));
         }
         let most = if picture.is_empty() { MAX_STEP } else { MAX_PICTURE };
         let Ok(body) = http_body_util::Limited::new(req.into_body(), most).collect().await else {
             return error(StatusCode::PAYLOAD_TOO_LARGE, "too_big", "Too big");
         };
+        let relay = state.browser_page.of(&who);
         let mut i = relay.inner.lock().unwrap();
         let took = if picture.is_empty() { i.step(&asked("room"), tab, asked("whole") == "1", body.to_bytes()) } else { i.picture(&asked("room"), picture, body.to_bytes()) };
         drop(i);
@@ -144,9 +154,9 @@ pub(crate) async fn handle(state: &State, req: Request<Incoming>, host: &str, pi
         return json(StatusCode::OK, &json!({ "took": took }));
     }
     let gone = || error(StatusCode::FORBIDDEN, "forbidden", "You're not in the shared browser.");
-    if !state.browser.may_join(&who) {
-        return gone();
-    }
+    let named = Some(asked("host")).filter(|h| !h.is_empty());
+    let Some(its) = state.browser.seen_by(&who, named.as_deref()) else { return gone() };
+    let relay = state.browser_page.of(&its);
     let seen = asked("after").parse().unwrap_or(0);
     let until = tokio::time::Instant::now() + WAIT;
     loop {
@@ -165,7 +175,7 @@ pub(crate) async fn handle(state: &State, req: Request<Incoming>, host: &str, pi
             return plain(StatusCode::NO_CONTENT, Bytes::new());
         }
         // The wait can be long enough to be taken out of the browser.
-        if !state.browser.may_join(&who) {
+        if state.browser.seen_by(&who, Some(&its)).is_none() {
             return gone();
         }
     }

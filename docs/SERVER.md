@@ -112,6 +112,7 @@ Pages can't reach the server itself or its local network.
 |---|---|
 | `GRYT_BROWSER_SIZE` | Size of the page. `2560x1440` unless set. |
 | `GRYT_BROWSER_FPS` | Most frames a second. `120` unless set. |
+| `GRYT_BROWSER_COUNT` | How many browsers can be open at once, 1 to 8. `3` unless set. Each one takes memory of its own, so give the container more of it, and a bigger `shm_size`, if you raise this. |
 | `GRYT_BROWSER_KBPS` | Most bandwidth for the picture, per viewer. `40000` unless set. |
 | `GRYT_BROWSER_GPU` | `auto`, `off`, or a device such as `/dev/dri/renderD128`. |
 | `GRYT_BROWSER_LINGER_SECONDS` | How long it stays after the last person leaves. `15` unless set. |

@@ -184,7 +184,7 @@ async fn follow(host: u32, tab: u32) {
     loop {
         let Some((base, token)) = LIVE.lock().unwrap().as_ref().filter(|l| l.host == host && l.tab == tab && l.seen.elapsed() < UNSEEN).map(|l| l.site.clone()) else { return };
         let again = tokio::time::sleep(Duration::from_secs(1));
-        match get_with(&format!("{base}/api/browser/page?tab={tab}&after={after}"), MAX_STEPS, Some(&token)).await {
+        match get_with(&crate::shared_browser::page_url(&base, &format!("?tab={tab}&after={after}")), MAX_STEPS, Some(&token)).await {
             Ok(r) if r.status == 204 => {}
             Ok(r) if r.status == 200 => {
                 let Some((last, next)) = read_steps(&r.body, &page) else {
@@ -505,7 +505,7 @@ fn picture_of(name: &str, color: Option<u32>, make: Option<Make>, (base, token):
         }
         p.insert(key.clone(), None);
     });
-    let (url, token, written) = (format!("{base}/api/browser/page/{name}"), token.clone(), matches!(make, Some(Make::Written)).then(|| name.as_bytes().to_vec()));
+    let (url, token, written) = (crate::shared_browser::page_url(base, &format!("/{name}")), token.clone(), matches!(make, Some(Make::Written)).then(|| name.as_bytes().to_vec()));
     let svg = cx.svg_renderer();
     let read = cx.background_executor().spawn(async move {
         if let Some(own) = written {

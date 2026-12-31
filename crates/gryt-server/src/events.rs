@@ -149,7 +149,7 @@ impl Handler for State {
             "browser:open" => crate::browser::open(self, conn, &payload),
             "browser:share" => crate::browser::share(self, conn, &payload),
             "browser:let" => crate::browser::let_in(self, conn, &payload),
-            "browser:close" => crate::browser::close(self, conn),
+            "browser:close" => crate::browser::close(self, conn, &payload),
             "browser:here" => crate::browser::here(self, conn, &payload),
             "browser:backgrounds:remove" => crate::backgrounds::remove(self, conn, &payload),
             "voice:framing:set" => crate::voice::framing(self, conn, &payload),
