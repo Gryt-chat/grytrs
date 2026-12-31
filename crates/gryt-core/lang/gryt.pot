@@ -4539,9 +4539,10 @@ msgstr ""
 msgid "Group chat"
 msgstr ""
 
-#. Android, iPhone
+#. Android, iPhone, Desktop
 #: android/app/src/main/kotlin/chat/gryt/app/NewMessage.kt
 #: apple/App/Gryt/NewMessage.swift
+#: crates/gryt-desktop/src/main.rs
 msgid "Group name"
 msgstr ""
 
@@ -13696,8 +13697,9 @@ msgstr ""
 msgid "Everybody in a group has to be on the same server, so people from other servers can’t be added to this one."
 msgstr ""
 
-#. Everywhere
+#. Everywhere, Desktop
 #: crates/gryt-core/src/new_message.rs
+#: crates/gryt-desktop/src/tab_book.rs
 msgid "New group"
 msgstr ""
 
@@ -22418,6 +22420,11 @@ msgstr ""
 
 #. Desktop
 #: crates/gryt-desktop/src/browser_tab_menu.rs
+msgid "Close for everyone"
+msgstr ""
+
+#. Desktop
+#: crates/gryt-desktop/src/browser_tab_menu.rs
 msgid "Close other tabs"
 msgstr ""
 
@@ -22435,6 +22442,11 @@ msgstr ""
 #. Desktop
 #: crates/gryt-desktop/src/browser_tab_menu.rs
 msgid "Duplicate"
+msgstr ""
+
+#. Desktop
+#: crates/gryt-desktop/src/browser_tab_menu.rs
+msgid "Move to a new group"
 msgstr ""
 
 #. Desktop
@@ -22497,6 +22509,12 @@ msgstr ""
 #. Desktop
 #: crates/gryt-desktop/src/browser_tile.rs
 msgid "Unmute the browser"
+msgstr ""
+
+#. Desktop
+#: crates/gryt-desktop/src/browser_tile.rs
+#: crates/gryt-desktop/src/shared_browser.rs
+msgid "{name}’s browser"
 msgstr ""
 
 #. Desktop
@@ -26150,6 +26168,7 @@ msgstr ""
 
 #. Desktop
 #: crates/gryt-desktop/src/shared_browser.rs
+#: crates/gryt-desktop/src/tab_book.rs
 msgid "New tab"
 msgstr ""
 
@@ -26326,11 +26345,6 @@ msgstr ""
 #. Desktop
 #: crates/gryt-desktop/src/shared_browser.rs
 msgid "{name} is over 100 MB."
-msgstr ""
-
-#. Desktop
-#: crates/gryt-desktop/src/shared_browser.rs
-msgid "{name}’s browser"
 msgstr ""
 
 #. Desktop
@@ -26603,6 +26617,31 @@ msgstr ""
 #. Desktop
 #: crates/gryt-desktop/src/storage_files.rs
 msgid "Thread: {title}"
+msgstr ""
+
+#. Desktop
+#: crates/gryt-desktop/src/tab_book.rs
+msgid "Close group"
+msgstr ""
+
+#. Desktop
+#: crates/gryt-desktop/src/tab_book.rs
+msgid "Closed groups"
+msgstr ""
+
+#. Desktop
+#: crates/gryt-desktop/src/tab_book.rs
+msgid "Rename group"
+msgstr ""
+
+#. Desktop
+#: crates/gryt-desktop/src/tab_book.rs
+msgid "Tab groups"
+msgstr ""
+
+#. Desktop
+#: crates/gryt-desktop/src/tab_book.rs
+msgid "Tabs others have open"
 msgstr ""
 
 #. Desktop
