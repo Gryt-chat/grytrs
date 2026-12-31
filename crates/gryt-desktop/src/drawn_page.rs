@@ -188,7 +188,15 @@ fn read_steps(mut b: &[u8], page: &Page) -> Option<(u64, Page)> {
     Some((last, page))
 }
 
-pub fn view(page: Arc<Page>, site: Site, me: u32, area: impl Fn(Bounds<Pixels>) -> Bounds<Pixels> + 'static) -> impl IntoElement {
+// The stream of Chromium's own window. What moves in the page is shown from there.
+#[derive(Clone, Copy)]
+struct Stream {
+    id: u64,
+    tile: Bounds<Pixels>,
+    picture: Bounds<Pixels>,
+}
+
+pub fn view(page: Arc<Page>, site: Site, me: u32, stream: u64, area: impl Fn(Bounds<Pixels>) -> Bounds<Pixels> + 'static) -> impl IntoElement {
     gpui::canvas(|_, _, _| (), move |bounds, _, window, cx| {
         let (scroll, moving) = mine(|m| {
             m.meet(&page, me);
@@ -198,11 +206,13 @@ pub fn view(page: Arc<Page>, site: Site, me: u32, area: impl Fn(Bounds<Pixels>) 
         if moving || mine(|m| m.told != m.to) {
             window.request_animation_frame();
         }
-        paint(&page, scroll, &site, area(bounds), window, cx)
+        let stream = Stream { id: stream, tile: bounds, picture: area(bounds) };
+        paint(&page, scroll, &site, stream, window, cx)
     }).absolute().size_full()
 }
 
-fn paint(page: &Page, scroll: [f32; 2], site: &Site, bounds: Bounds<Pixels>, window: &mut Window, cx: &mut App) {
+fn paint(page: &Page, scroll: [f32; 2], site: &Site, stream: Stream, window: &mut Window, cx: &mut App) {
+    let bounds = stream.picture;
     let zoom = f32::from(bounds.size.width) / page.view[0].max(1.0);
     let tall = f32::from(bounds.size.height) / zoom;
     window.with_content_mask(Some(gpui::ContentMask { bounds }), |window| {
@@ -220,7 +230,23 @@ fn paint(page: &Page, scroll: [f32; 2], site: &Site, bounds: Bounds<Pixels>, win
                 continue;
             }
             let place = |[x, y, w, h]: Rect| Bounds::new(bounds.origin + point(px((x - aside) * zoom), px((y - up) * zoom)), size(px(w * zoom), px(h * zoom)));
-            window.with_content_mask(Some(gpui::ContentMask { bounds: place(item.clip) }), |window| thing(item, site, zoom, &place, window, cx));
+            window.with_content_mask(Some(gpui::ContentMask { bounds: place(item.clip) }), |window| {
+                if item.what == What::Video {
+                    let there = if item.fixed { [0.0; 2] } else { page.scroll };
+                    let seen = place(item.at).intersect(&place(item.clip)).intersect(&bounds);
+                    // Where it is in Chromium's window, against where it is in this one.
+                    let from = bounds.origin + point(px((item.at[0] - there[0]) * zoom), px((item.at[1] - there[1]) * zoom));
+                    let by = place(item.at).origin - from;
+                    let moved = |b: Bounds<Pixels>| Bounds::new(b.origin + by, b.size);
+                    window.paint_quad(gpui::fill(seen, gpui::black()));
+                    let hole = seen.intersect(&moved(bounds));
+                    if hole.size.width > px(1.0) && hole.size.height > px(1.0) {
+                        crate::video_presenter::video_part(stream.id, hole, moved(stream.tile), moved(bounds), window);
+                    }
+                } else {
+                    thing(item, site, zoom, &place, window, cx);
+                }
+            });
         }
     });
 }
@@ -265,7 +291,7 @@ fn thing(item: &Item, site: &Site, zoom: f32, place: &dyn Fn(Rect) -> Bounds<Pix
                 lay(&p, *fit, item.at, Corners::default(), place, window);
             }
         }
-        What::Video => window.paint_quad(gpui::fill(at, gpui::black())),
+        What::Video => {}
     }
 }
 

@@ -113,6 +113,8 @@ struct Stream {
     size: (f64, f64),
     framing: (f64, f64),
     last: i64,
+    #[cfg(feature = "shot")]
+    frame: Option<Picture>,
 }
 // SAFETY: the layer takes frames from any thread; only video_tile on the main thread makes one, and only the window moves it.
 unsafe impl Send for Stream {}
@@ -128,6 +130,8 @@ const POPOUT: u64 = 1 << 49;
 
 const PREVIEW: u64 = 1 << 50;
 
+const PART: u64 = 1 << 51;
+
 pub fn second_view(id: u64) -> Option<u64> {
     Some(id | SECOND)
 }
@@ -142,7 +146,7 @@ pub fn preview_view(id: u64) -> u64 {
 }
 
 fn views(streams: &mut HashMap<u64, Stream>, id: u64) -> impl Iterator<Item = &mut Stream> {
-    streams.iter_mut().filter(move |(k, _)| **k & !(SECOND | POPOUT | PREVIEW) == id).map(|(_, s)| s)
+    streams.iter_mut().filter(move |(k, _)| **k & !(SECOND | POPOUT | PREVIEW | PART) == id).map(|(_, s)| s)
 }
 
 pub fn video_tile(id: u64, radius: f32) -> impl IntoElement {
@@ -157,13 +161,48 @@ pub fn video_tile_in(id: u64, top: f32, bottom: f32) -> impl IntoElement {
             let layer = if id & 0xff == 0 && id & POPOUT == 0 { camera_box(&video) } else { video.clone() };
             gpui_macos::register_underlay(id, layer.clone());
             let framing = streams.get(&(id & !(SECOND | POPOUT | PREVIEW))).map_or((0.5, 0.5), |s| s.framing);
-            streams.insert(id, Stream { layer, video, size: (0.0, 0.0), framing, last: 0 });
+            streams.insert(id, Stream { layer, video, size: (0.0, 0.0), framing, last: 0, #[cfg(feature = "shot")] frame: None });
         }
     }
     if let Some(stream) = streams.get(&id) {
         fit(stream);
     }
     div().size_full().child(gpui::surface(gpui::SurfaceSource::Underlay(id)).size_full().rounded_t(gpui::px(top)).rounded_b(gpui::px(bottom)))
+}
+
+// Part of a stream: the picture lies where `picture` is, and only `hole` of it is seen.
+pub fn video_part(id: u64, hole: gpui::Bounds<gpui::Pixels>, _tile: gpui::Bounds<gpui::Pixels>, picture: gpui::Bounds<gpui::Pixels>, window: &mut gpui::Window) {
+    let id = id | PART;
+    let mut streams = STREAMS.lock().unwrap();
+    let streams = streams.get_or_insert_with(Default::default);
+    if !streams.contains_key(&id) {
+        let Some(video) = new_layer() else { return };
+        let layer = camera_box(&video);
+        // SAFETY: a CALayer setter, on the layer made above, on the main thread.
+        unsafe {
+            let _: () = msg_send![&*video, setAutoresizingMask: 0u32];
+        }
+        gpui_macos::register_underlay(id, layer.clone());
+        streams.insert(id, Stream { layer, video, size: (0.0, 0.0), framing: (0.5, 0.5), last: 0, #[cfg(feature = "shot")] frame: None });
+    }
+    let of = |p: gpui::Pixels| f64::from(f32::from(p));
+    let (w, h) = (of(picture.size.width), of(picture.size.height));
+    // Core Animation counts from the bottom.
+    let origin = CGPoint { x: of(picture.origin.x - hole.origin.x), y: of(hole.size.height) - of(picture.origin.y - hole.origin.y) - h };
+    // SAFETY: CALayer geometry on a layer this module made, on the main thread, with animation off.
+    unsafe {
+        let _: () = msg_send![class!(CATransaction), begin];
+        let _: () = msg_send![class!(CATransaction), setDisableActions: Bool::YES];
+        let _: () = msg_send![&*streams[&id].video, setFrame: CGRect { origin, size: CGSize { width: w, height: h } }];
+        let _: () = msg_send![class!(CATransaction), commit];
+    }
+    // A screenshot can't see what lies under the window.
+    #[cfg(feature = "shot")]
+    if let Some(frame) = streams[&id].frame.clone() {
+        window.with_content_mask(Some(gpui::ContentMask { bounds: hole }), |window| window.paint_surface(picture, frame));
+        return;
+    }
+    window.paint_underlay(hole, id, gpui::Corners::default());
 }
 
 pub fn set_mirrored(id: u64, on: bool) {
@@ -182,7 +221,7 @@ pub fn set_mirrored(id: u64, on: bool) {
 pub fn set_framing(id: u64, x: f64, y: f64) {
     let mut streams = STREAMS.lock().unwrap();
     let Some(streams) = streams.as_mut() else { return };
-    for stream in views(streams, id) {
+    for stream in views(streams, id).filter(|s| !std::ptr::eq(&*s.layer, &*s.video)) {
         if stream.framing != (x, y) {
             stream.framing = (x, y);
             fit(stream);
@@ -309,6 +348,8 @@ impl Presenter {
             for stream in views.iter_mut() {
                 stream.last = at;
                 stream.size = size;
+                #[cfg(feature = "shot")]
+                (stream.frame = Some(picture.clone()));
                 let status: isize = msg_send![&*stream.video, status];
                 if status == 2 {
                     let _: () = msg_send![&*stream.video, flush];

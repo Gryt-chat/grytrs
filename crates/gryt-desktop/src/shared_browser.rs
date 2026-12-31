@@ -767,7 +767,7 @@ pub fn surface(page: Page, people: HashMap<u32, Person>, site: (String, String),
         d = d.on_mouse_down(b, press.clone()).on_mouse_up(b, lift).on_mouse_up_out(b, lift);
     }
     let link = over.filter(|o| !o.1.is_empty()).map(|o| crate::browser_page_menu::link(o.1));
-    let drawn = page_drawn.clone().map(|p| crate::drawn_page::view(p, drawn_from, me, move |b| picture_in(b, picture_of(underlay))));
+    let drawn = page_drawn.clone().map(|p| crate::drawn_page::view(p, drawn_from, me, underlay, move |b| picture_in(b, picture_of(underlay))));
     d.children(drawn).child(cursors(host, underlay, people, page_drawn)).children(link).children(crate::browser_page_menu::menu(page, site, cx)).into_any_element()
 }
 
