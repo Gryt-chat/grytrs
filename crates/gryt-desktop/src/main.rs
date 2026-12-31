@@ -29,6 +29,7 @@ mod sealed_files;
 mod av1;
 mod cursors;
 mod drawn_page;
+mod paint_list;
 mod page_tools;
 mod tab_book;
 mod film;

@@ -1,0 +1,378 @@
+use std::cell::RefCell;
+use std::collections::{HashMap, HashSet};
+use std::sync::Arc;
+
+use gpui::{App, Bounds, Corners, Edges, Pixels, RenderImage, SharedString, Window, point, px, size};
+use gryt_core::http::get_with;
+use gryt_core::page_list::{Face, Fit, Item, Page, Rect, Text, Turn, What, font_name};
+
+use crate::theme::rgba;
+
+// Where a list comes from: a site in the shared browser, a document, a board.
+pub trait Source {
+    // The address of one of its pictures or fonts, and the token to ask with.
+    fn file(&self, name: &str) -> (String, String);
+
+    // Something that moves by itself, like a film. It's black without this.
+    fn moving(&self, _item: &Item, _at: &Placed, _window: &mut Window) {}
+}
+
+pub struct Placed {
+    // All of it, and the part that's seen.
+    pub at: Bounds<Pixels>,
+    pub seen: Bounds<Pixels>,
+}
+
+// What part of the list is shown, and how big.
+pub struct Shown {
+    pub area: Bounds<Pixels>,
+    pub scroll: [f32; 2],
+    pub zoom: f32,
+    // Words to mark, by the number of their item.
+    pub lit: HashMap<usize, Vec<(std::ops::Range<usize>, u32)>>,
+}
+
+// SVGs are drawn at twice their size.
+const SVG_SCALE: f32 = 2.0;
+// A tiny picture behind a whole page would be drawn a million times.
+const MAX_TILES: f32 = 4000.0;
+
+#[derive(Clone)]
+struct Picture {
+    image: Arc<RenderImage>,
+    size: (f32, f32),
+}
+
+const MAX_PICTURE: usize = 16 << 20;
+const MAX_KEPT: usize = 600;
+
+// Which letters of some words are found, and the colour behind them.
+type Lit<'a> = &'a [(std::ops::Range<usize>, u32)];
+
+thread_local! {
+    // None while a picture is being read, and when it can't be.
+    static PICTURES: RefCell<HashMap<String, Option<Picture>>> = RefCell::new(HashMap::new());
+    static FONTS: RefCell<(HashSet<String>, HashMap<String, SharedString>)> = RefCell::new(Default::default());
+}
+
+pub fn paint(page: &Page, shown: &Shown, source: &dyn Source, window: &mut Window, cx: &mut App) {
+    let (bounds, scroll, zoom) = (shown.area, shown.scroll, shown.zoom);
+    let tall = f32::from(bounds.size.height) / zoom;
+    page.fonts.iter().flat_map(|f| &f.files).for_each(|file| fetch_font(file, source, window, cx));
+    FACES.with_borrow_mut(|f| if *f != page.fonts { f.clone_from(&page.fonts) });
+    window.with_content_mask(Some(gpui::ContentMask { bounds }), |window| {
+        window.paint_quad(gpui::fill(bounds, gpui::white()));
+        for (n, item) in page.items.iter().enumerate() {
+            let [aside, mut up] = if item.fixed { [0.0; 2] } else { scroll };
+            if let Some(s) = item.sticky.and_then(|i| page.sticky.get(usize::from(i))) {
+                up -= s.shift(scroll[1]);
+            }
+            let top = item.at[1].max(item.clip[1]) - up;
+            let bottom = (item.at[1] + item.at[3]).min(item.clip[1] + item.clip[3]) - up;
+            // A shadow reaches outside its box.
+            let reach = if matches!(item.what, What::Shadow { .. }) { 100.0 } else { 0.0 };
+            if bottom + reach < 0.0 || top - reach > tall {
+                continue;
+            }
+            let place = |[x, y, w, h]: Rect| Bounds::new(bounds.origin + point(px((x - aside) * zoom), px((y - up) * zoom)), size(px(w * zoom), px(h * zoom)));
+            window.with_content_mask(Some(gpui::ContentMask { bounds: place(item.clip) }), |window| {
+                if matches!(item.what, What::Video(_)) {
+                    let at = place(item.at);
+                    let placed = Placed { at, seen: at.intersect(&place(item.clip)).intersect(&bounds) };
+                    window.paint_quad(gpui::fill(placed.seen, gpui::black()));
+                    source.moving(item, &placed, window);
+                } else {
+                    thing(item, source, zoom, &place, shown.lit.get(&n).map_or(&[], Vec::as_slice), window, cx);
+                }
+            });
+        }
+    });
+}
+
+fn faded(color: u32, by: f32) -> gpui::Hsla {
+    gpui::Hsla::from(rgba(color)).opacity(by)
+}
+
+fn thing(item: &Item, source: &dyn Source, zoom: f32, place: &dyn Fn(Rect) -> Bounds<Pixels>, lit: Lit, window: &mut Window, cx: &mut App) {
+    let at = place(item.at);
+    let ink = |c: u32| faded(c, item.fade);
+    let corners = |[a, b, c, d]: [f32; 4]| Corners { top_left: px(a * zoom), top_right: px(b * zoom), bottom_right: px(c * zoom), bottom_left: px(d * zoom) };
+    if let Some(turn) = item.turn {
+        return turned(item, turn, source, zoom, place, window, cx);
+    }
+    match &item.what {
+        What::Box { round, fill } => window.paint_quad(gpui::fill(at, ink(*fill)).corner_radii(corners(*round))),
+        What::Gradient { round, angle, from, to } => {
+            let stop = |(c, at): (u32, f32)| gpui::linear_color_stop(ink(c), at);
+            window.paint_quad(gpui::fill(at, gpui::linear_gradient(*angle, stop(*from), stop(*to))).corner_radii(corners(*round)));
+        }
+        What::Border { round, wide, color } => {
+            let line = |i: usize, on: bool| if on { px(wide[i] * zoom) } else { px(0.0) };
+            let edges = |on: &dyn Fn(usize) -> bool| Edges { top: line(0, on(0)), right: line(1, on(1)), bottom: line(2, on(2)), left: line(3, on(3)) };
+            let mut draw = |edges, c| window.paint_quad(gpui::quad(at, corners(*round), gpui::transparent_black(), edges, ink(c), gpui::BorderStyle::Solid));
+            let seen: Vec<usize> = (0..4).filter(|i| wide[*i] > 0.0).collect();
+            if seen.windows(2).all(|p| color[p[0]] == color[p[1]]) {
+                draw(edges(&|_| true), color[seen.first().copied().unwrap_or(0)]);
+            } else {
+                seen.iter().for_each(|i| draw(edges(&|n| n == *i), color[*i]));
+            }
+        }
+        What::Shadow { round, color, x, y, blur, spread } => {
+            let shadow = gpui::BoxShadow { color: ink(*color), offset: point(px(x * zoom), px(y * zoom)), blur_radius: px(blur * zoom), spread_radius: px(spread * zoom), inset: false };
+            window.paint_drop_shadows(at, corners(*round), &[shadow]);
+        }
+        What::Text(text) => words(text, item, zoom, at, place(item.clip), lit, window, cx),
+        What::Picture { round, picture, fit } => {
+            if let Some(p) = picture_of(picture, None, None, source, window, cx) {
+                lay(&p, *fit, item.at, corners(*round), place, window);
+            }
+        }
+        What::Stencil { picture, color, fit } => {
+            if let Some(p) = picture_of(picture, Some(*color), None, source, window, cx) {
+                lay(&p, *fit, item.at, Corners::default(), place, window);
+            }
+        }
+        What::Video(_) => {}
+    }
+}
+
+// Turned things are made into a picture, as nothing here can be drawn at an angle.
+fn turned(item: &Item, turn: Turn, source: &dyn Source, zoom: f32, place: &dyn Fn(Rect) -> Bounds<Pixels>, window: &mut Window, cx: &mut App) {
+    let [x, y, w, h] = item.at;
+    let [a, b, c, d] = turn.map(f32::abs);
+    let (wide, tall) = (a * w + c * h, b * w + d * h);
+    let around = [x + (w - wide) / 2.0, y + (h - tall) / 2.0, wide, tall];
+    let ink = |c: u32| {
+        let c = rgba(c);
+        format!("rgb({},{},{})\" fill-opacity=\"{}", (c.r * 255.0) as u8, (c.g * 255.0) as u8, (c.b * 255.0) as u8, c.a * item.fade)
+    };
+    let part = |[x, y, w, h]: Rect, c: u32| format!("<rect x=\"{x}\" y=\"{y}\" width=\"{w}\" height=\"{h}\" fill=\"{}\"/>", ink(c));
+    let shape = match &item.what {
+        What::Box { fill, .. } => part([0.0, 0.0, w, h], *fill),
+        What::Border { wide: s, color, .. } => [([0.0, 0.0, w, s[0]], 0), ([w - s[1], 0.0, s[1], h], 1), ([0.0, h - s[2], w, s[2]], 2), ([0.0, 0.0, s[3], h], 3)].into_iter().filter(|(_, i)| s[*i] > 0.0).map(|(r, i)| part(r, color[i])).collect(),
+        What::Picture { picture, fit, .. } => {
+            let make = Make::Turned { turn, size: (w, h), fit: *fit };
+            if let Some(p) = picture_of(picture, None, Some(make), source, window, cx) {
+                lay(&p, Fit::Stretch, around, Corners::default(), place, window);
+            }
+            return;
+        }
+        What::Stencil { picture, color, fit } => {
+            let make = Make::Turned { turn, size: (w, h), fit: *fit };
+            if let Some(p) = picture_of(picture, Some(*color), Some(make), source, window, cx) {
+                lay(&p, Fit::Stretch, around, Corners::default(), place, window);
+            }
+            return;
+        }
+        _ => return,
+    };
+    let [a, b, c, d] = turn;
+    let svg = format!("<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"{}\" height=\"{}\"><g transform=\"scale({zoom}) translate({} {}) matrix({a} {b} {c} {d} 0 0) translate({} {})\">{shape}</g></svg>", (wide * zoom).max(1.0), (tall * zoom).max(1.0), wide / 2.0, tall / 2.0, -w / 2.0, -h / 2.0);
+    if let Some(p) = picture_of(&svg, None, Some(Make::Written), source, window, cx) {
+        lay(&p, Fit::Stretch, around, Corners::default(), place, window);
+    }
+}
+
+// A picture that isn't used as it came.
+#[derive(Clone, Copy, Debug)]
+enum Make {
+    // The name is the picture itself, as SVG.
+    Written,
+    Turned { turn: Turn, size: (f32, f32), fit: Fit },
+}
+
+// Looks up, for every dot of the turned picture, which dot of the straight one goes there.
+fn turn_picture(p: &Picture, [a, b, c, d]: Turn, (w, h): (f32, f32), fit: Fit) -> Option<Picture> {
+    let (wide, tall) = (a.abs() * w + c.abs() * h, b.abs() * w + d.abs() * h);
+    let (out_w, out_h) = (((wide * SVG_SCALE) as u32).clamp(1, 2048), ((tall * SVG_SCALE) as u32).clamp(1, 2048));
+    let (from, side) = (p.image.as_bytes(0)?, p.image.size(0));
+    let (in_w, in_h) = (side.width.0 as usize, side.height.0 as usize);
+    let at = fit.lay([0.0, 0.0, w, h], p.size);
+    let by = a * d - b * c;
+    let mut pixels = vec![0u8; (out_w * out_h * 4) as usize];
+    for (i, dot) in pixels.chunks_exact_mut(4).enumerate() {
+        let (x, y) = ((i as u32 % out_w) as f32 + 0.5, (i as u32 / out_w) as f32 + 0.5);
+        let (x, y) = (x / out_w as f32 * wide - wide / 2.0, y / out_h as f32 * tall - tall / 2.0);
+        let (x, y) = ((d * x - c * y) / by + w / 2.0, (a * y - b * x) / by + h / 2.0);
+        if x < 0.0 || y < 0.0 || x >= w || y >= h {
+            continue;
+        }
+        let (u, v) = ((x - at[0]) / at[2] * in_w as f32, (y - at[1]) / at[3] * in_h as f32);
+        if u >= 0.0 && v >= 0.0 && (u as usize) < in_w && (v as usize) < in_h {
+            let n = (v as usize * in_w + u as usize) * 4;
+            dot.copy_from_slice(&from[n..n + 4]);
+        }
+    }
+    let image = Arc::new(RenderImage::new(vec![image::Frame::new(image::RgbaImage::from_raw(out_w, out_h, pixels)?)]));
+    Some(Picture { image, size: (wide, tall) })
+}
+
+fn lay(p: &Picture, fit: Fit, at: Rect, round: Corners<Pixels>, place: &dyn Fn(Rect) -> Bounds<Pixels>, window: &mut Window) {
+    let one = fit.lay(at, p.size);
+    let mut draw = |to: Rect| drop(window.paint_image(place(at), place(to), round, p.image.clone(), 0, false));
+    let [x, y, w, h] = one;
+    if !matches!(fit, Fit::Tile { repeat: true, .. }) || w < 1.0 || h < 1.0 || (at[2] / w + 1.0) * (at[3] / h + 1.0) > MAX_TILES {
+        return draw(one);
+    }
+    let first = |from: f32, start: f32, step: f32| from - ((from - start) / step).ceil() * step;
+    let (left, mut top) = (first(x, at[0], w), first(y, at[1], h));
+    while top < at[1] + at[3] {
+        let mut x = left;
+        while x < at[0] + at[2] {
+            draw([x, top, w, h]);
+            x += w;
+        }
+        top += h;
+    }
+}
+
+fn words(text: &Text, item: &Item, zoom: f32, at: Bounds<Pixels>, clip: Bounds<Pixels>, lit: Lit, window: &mut Window, cx: &mut App) {
+    let font = gpui::Font {
+        weight: gpui::FontWeight(text.weight as f32),
+        style: if text.italic { gpui::FontStyle::Italic } else { gpui::FontStyle::Normal },
+        ..gpui::font(family(&text.family, window))
+    };
+    let font = own_font(text).unwrap_or(font);
+    let shape = |s: &str, spacing: Option<Pixels>, window: &Window| {
+        let underline = text.under.map(|c| gpui::UnderlineStyle { color: Some(faded(c, item.fade)), thickness: px((text.size * zoom / 16.0).max(1.0)), wavy: false });
+        let run = gpui::TextRun { len: s.len(), font: font.clone(), color: faded(text.color, item.fade), background_color: None, underline, strikethrough: None, font_size: None, letter_spacing: spacing };
+        window.text_system().shape_line(s.to_string().into(), px(text.size * zoom), &[run], None)
+    };
+    let mut line = shape(&text.text, None, window);
+    let letters = text.text.chars().count().max(1) as f32;
+    // The page's own width is right. Another font, or letters set apart, is made to fit it.
+    let off = (f32::from(at.size.width) - f32::from(line.width())) / letters;
+    if !text.loose && off.abs() > 0.01 {
+        line = shape(&text.text, Some(px(off)), window);
+    }
+    if text.cut {
+        let room = clip.right() - at.left() - shape("\u{2026}", None, window).width();
+        let end = line.index_for_x(room.max(px(0.0))).unwrap_or(text.text.len());
+        line = shape(&format!("{}\u{2026}", text.text[..end].trim_end()), Some(px(off)), window);
+    }
+    for (part, color) in lit {
+        let (from, to) = (line.x_for_index(part.start), line.x_for_index(part.end));
+        window.paint_quad(gpui::fill(Bounds::new(at.origin + point(from, px(0.0)), size(to - from, at.size.height)), crate::theme::rgb(*color)));
+    }
+    let _ = line.paint(at.origin, at.size.height, gpui::TextAlign::Left, None, window, cx);
+}
+
+thread_local! {
+    // The site's own fonts on the page that's being drawn, and whether each file is here.
+    static FACES: RefCell<Vec<Face>> = const { RefCell::new(vec![]) };
+    static FILES: RefCell<HashMap<String, bool>> = RefCell::new(HashMap::new());
+}
+
+// The app can't let go of a font again, so there's a limit to how many it takes.
+const MAX_FONTS: usize = 400;
+
+fn fetch_font(file: &str, source: &dyn Source, window: &Window, cx: &mut App) {
+    if FILES.with_borrow(|f| f.contains_key(file) || f.len() >= MAX_FONTS) {
+        return;
+    }
+    FILES.with_borrow_mut(|f| f.insert(file.into(), false));
+    let ((url, token), file) = (source.file(file), file.to_string());
+    let got = cx.background_executor().spawn(async move { crate::updater::block_on(get_with(&url, MAX_PICTURE, Some(&token))) });
+    window.spawn(cx, async move |cx| {
+        let bytes = got.await.ok().filter(|r| r.status == 200).map(|r| r.body.to_vec()).unwrap_or_default();
+        let _ = cx.update(|window, cx| {
+            if !bytes.is_empty() && cx.text_system().add_fonts(vec![bytes.into()]).is_ok() {
+                FILES.with_borrow_mut(|f| f.insert(file, true));
+                window.refresh();
+            }
+        });
+    }).detach();
+}
+
+// The first file has the ordinary letters, and the others what it lacks.
+fn own_font(text: &Text) -> Option<gpui::Font> {
+    let files = FACES.with_borrow(|f| f.iter().find(|f| f.weight == text.weight && f.italic == text.italic && f.family == text.family).map(|f| f.files.clone()))?;
+    let mut here = files.iter().filter(|f| FILES.with_borrow(|all| all.get(*f) == Some(&true))).map(|f| font_name(f));
+    let mut font = gpui::font(here.next()?);
+    let rest: Vec<String> = here.collect();
+    font.fallbacks = (!rest.is_empty()).then(|| gpui::FontFallbacks::from_fonts(rest));
+    Some(font)
+}
+
+// The first of the page's fonts this computer has.
+fn family(css: &str, window: &Window) -> SharedString {
+    FONTS.with_borrow_mut(|(here, known)| {
+        if let Some(f) = known.get(css) {
+            return f.clone();
+        }
+        if here.is_empty() {
+            here.extend(window.text_system().all_font_names());
+        }
+        let own = |name: &str| here.contains(name).then(|| name.to_string());
+        let any = |names: &[&str]| names.iter().find_map(|n| own(n));
+        let found = css.split(',').map(|f| f.trim().trim_matches(['"', '\''])).find_map(|name| match name {
+            "system-ui" | "-apple-system" | "BlinkMacSystemFont" | "ui-sans-serif" => Some(".SystemUIFont".to_string()),
+            "sans-serif" => any(&["Helvetica", "Arial", "Liberation Sans", "DejaVu Sans"]),
+            "serif" | "ui-serif" => any(&["Times", "Times New Roman", "Liberation Serif", "DejaVu Serif"]),
+            "monospace" | "ui-monospace" => any(&["Menlo", "Consolas", "Liberation Mono", "DejaVu Sans Mono"]),
+            name => own(name),
+        });
+        let found: SharedString = found.or_else(|| any(&["Times", "Times New Roman", "Liberation Serif", "DejaVu Serif"])).unwrap_or(".SystemUIFont".into()).into();
+        known.insert(css.to_string(), found.clone());
+        found
+    })
+}
+
+fn picture_of(name: &str, color: Option<u32>, make: Option<Make>, source: &dyn Source, window: &Window, cx: &mut App) -> Option<Picture> {
+    let key = color.map_or_else(|| name.to_string(), |c| format!("{c:08x} {name}"));
+    let key = make.map_or(key.clone(), |m| format!("{m:?} {key}"));
+    if let Some(known) = PICTURES.with_borrow(|p| p.get(&key).cloned()) {
+        return known;
+    }
+    PICTURES.with_borrow_mut(|p| {
+        if p.len() >= MAX_KEPT {
+            p.clear();
+        }
+        p.insert(key.clone(), None);
+    });
+    let ((url, token), written) = (source.file(name), matches!(make, Some(Make::Written)).then(|| name.as_bytes().to_vec()));
+    let svg = cx.svg_renderer();
+    let read = cx.background_executor().spawn(async move {
+        if let Some(own) = written {
+            return read(&own, None, svg);
+        }
+        let got = crate::updater::block_on(get_with(&url, MAX_PICTURE, Some(&token))).ok()?;
+        let straight = if got.status == 200 { read(&got.body, color, svg) } else { None }?;
+        match make {
+            Some(Make::Turned { turn, size, fit }) => turn_picture(&straight, turn, size, fit),
+            _ => Some(straight),
+        }
+    });
+    window.spawn(cx, async move |cx| {
+        let done = read.await;
+        PICTURES.with_borrow_mut(|p| p.insert(key, done));
+        let _ = cx.update(|window, _| window.refresh());
+    }).detach();
+    None
+}
+
+fn read(file: &[u8], color: Option<u32>, svg: gpui::SvgRenderer) -> Option<Picture> {
+    let head = String::from_utf8_lossy(&file[..file.len().min(400)]).to_lowercase();
+    let (mut pixels, w, h, scale) = if head.contains("<svg") {
+        // One that points at another picture could make this computer open any file.
+        let text = String::from_utf8_lossy(file).to_lowercase();
+        if text.contains("<image") || text.contains("<feimage") {
+            return None;
+        }
+        let image = gpui::Image::from_bytes(gpui::ImageFormat::Svg, file.to_vec()).to_image_data(svg).ok()?;
+        let side = image.size(0);
+        (image.as_bytes(0)?.to_vec(), side.width.0 as u32, side.height.0 as u32, SVG_SCALE)
+    } else {
+        let image = crate::images::decode(file)?.into_rgba8();
+        let (w, h) = image.dimensions();
+        let mut pixels = image.into_raw();
+        pixels.chunks_exact_mut(4).for_each(|p| p.swap(0, 2));
+        (pixels, w, h, 1.0)
+    };
+    if let Some(color) = color {
+        let [r, g, b, a] = color.to_be_bytes();
+        pixels.chunks_exact_mut(4).for_each(|p| p.copy_from_slice(&[b, g, r, (p[3] as u32 * a as u32 / 255) as u8]));
+    }
+    let image = Arc::new(RenderImage::new(vec![image::Frame::new(image::RgbaImage::from_raw(w, h, pixels)?)]));
+    Some(Picture { image, size: (w as f32 / scale, h as f32 / scale) })
+}
