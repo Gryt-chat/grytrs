@@ -6,7 +6,7 @@ use std::time::{Duration, Instant};
 
 use gpui::{AnyElement, Bounds, Context, Pixels, canvas, div, point, prelude::*, px};
 use gryt_core::browser_icons::Icons;
-use gryt_core::channel_browser::{ChannelBrowser, TRACK};
+use gryt_core::channel_browser::{ChannelBrowser, TRACK, sound_track};
 use gryt_core::session::Command;
 use gryt_core::cursor_look::{self, CursorLook, SHAPES, SIZES, Shape};
 use gryt_core::spring::{Preset, Spring};
@@ -434,10 +434,30 @@ fn me() -> u32 {
 // The tab this person just chose, until the server says so too.
 static CHOSEN: Mutex<Option<(u32, Instant)>> = Mutex::new(None);
 const ANSWERS: Duration = Duration::from_secs(1);
+const SAY_AGAIN: Duration = Duration::from_secs(3);
 
 fn own_tab(site: &Site) -> Option<u32> {
     let chosen = CHOSEN.lock().unwrap().filter(|(_, at)| at.elapsed() < ANSWERS).map(|(id, _)| id);
     chosen.or(site.looks.get(&me()).copied()).filter(|id| site.tabs.iter().any(|t| t.id == *id))
+}
+
+// The track this person hears: their own tab's, or the one with every tab in it.
+pub fn sound_of(host: u32) -> u8 {
+    let site = page_of(host);
+    if drawing() && site.looks.contains_key(&me()) { sound_track(site.at) } else { TRACK }
+}
+
+// Everybody is sent every sound until they say what they don't want. It's said again now and then, as it can get lost.
+pub fn pick_sound(host: u32, inside: bool) {
+    static SAID: Mutex<Option<(Vec<(u8, bool)>, Instant)>> = Mutex::new(None);
+    let (own, site) = (sound_of(host), page_of(host));
+    let want: Vec<(u8, bool)> = std::iter::once(TRACK).chain(site.tabs.iter().map(|t| sound_track(t.id))).map(|t| (t, inside && t == own)).collect();
+    let mut said = SAID.lock().unwrap();
+    if said.as_ref().is_some_and(|(w, at)| *w == want && at.elapsed() < SAY_AGAIN) {
+        return;
+    }
+    want.iter().for_each(|(track, on)| crate::video_receive::hear(host, *track, *on));
+    *said = Some((want, Instant::now()));
 }
 
 // Which tab each of the others is in.

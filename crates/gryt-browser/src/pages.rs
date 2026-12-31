@@ -13,6 +13,7 @@ use tokio_tungstenite::tungstenite::Message;
 use tokio_tungstenite::tungstenite::protocol::WebSocketConfig;
 
 use crate::drive::SITE;
+use crate::films;
 use crate::hover::Sitting;
 use crate::translate;
 
@@ -51,6 +52,7 @@ pub struct Source {
     pub room: String,
     // The tabs to read, and Chromium's name for each.
     pub tabs: watch::Receiver<BTreeMap<u32, (String, Sitting)>>,
+    pub films: films::Shared,
 }
 
 struct Reader {
@@ -59,6 +61,7 @@ struct Reader {
     tab: u32,
     target: String,
     here: Sitting,
+    films: films::Shared,
 }
 
 pub struct Devtools {
@@ -172,7 +175,7 @@ impl Source {
             });
             for (tab, (target, here)) in wanted {
                 reading.entry(tab).or_insert_with(|| {
-                    let r = Reader { socket: self.socket.clone(), room: self.room.clone(), tab, target: target.clone(), here };
+                    let r = Reader { socket: self.socket.clone(), room: self.room.clone(), tab, target: target.clone(), here, films: self.films.clone() };
                     (target, tokio::spawn(r.run()))
                 });
             }
@@ -198,6 +201,8 @@ impl Reader {
         let mut d = Devtools::open(&self.socket, target).await?;
         let (mut last, mut steps, mut wait) = (None::<Page>, WHOLE_EVERY, QUICKEST);
         let mut sent: HashSet<String> = HashSet::new();
+        // The pieces of films the server has now. They're big, so they're taken back when they've been shown.
+        let mut lent: HashSet<String> = HashSet::new();
         let (mut hover, mut shot) = (crate::hover::Hover::default(), None::<Value>);
         loop {
             let started = Instant::now();
@@ -211,6 +216,18 @@ impl Reader {
                 page.items.extend(marks(&marked["result"]["value"], page.width, page.height));
             }
             let mut missing = vec![];
+            page.films = self.films.lock().unwrap().of(self.tab);
+            let mut wanted: HashSet<String> = HashSet::new();
+            for part in page.films.iter_mut().flat_map(|f| &mut f.parts) {
+                for name in [&mut part.head, &mut part.name] {
+                    let known = name_of(target, name);
+                    let name = std::mem::replace(name, known.clone());
+                    if !lent.contains(&known) {
+                        missing.push((known.clone(), name));
+                    }
+                    wanted.insert(known);
+                }
+            }
             for item in &mut page.items {
                 if let What::Picture { picture, .. } | What::Stencil { picture, .. } = &mut item.what {
                     let known = name_of(target, picture);
@@ -233,10 +250,22 @@ impl Reader {
             if !missing.is_empty() {
                 let frame = d.ask("Page.getFrameTree", json!({})).await?["frameTree"]["frame"]["id"].as_str().unwrap_or_default().to_string();
                 for (known, name) in missing {
+                    if name.starts_with("film:") {
+                        let bytes = self.films.lock().unwrap().bytes(self.tab, &name);
+                        if let Some(b) = bytes.filter(|b| lent.insert(known.clone()) && b.len() <= MAX_PICTURE) {
+                            give(&format!("/{known}?room={}", self.room), &b).await?;
+                        }
+                        continue;
+                    }
                     // One that can't be had is told too, or the apps would wait for it.
                     let b = d.picture(&frame, &name).await.filter(|b| b.len() <= MAX_PICTURE).unwrap_or_default();
                     give(&format!("/{known}?room={}", self.room), &b).await?;
                 }
+            }
+            let shown: Vec<String> = lent.difference(&wanted).cloned().collect();
+            for known in shown {
+                lent.remove(&known);
+                give(&format!("/{known}?room={}", self.room), &[]).await?;
             }
             tokio::select! {
                 // Half the time at most goes to reading, so the page itself gets to run.

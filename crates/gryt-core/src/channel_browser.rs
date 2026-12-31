@@ -100,6 +100,11 @@ impl HostRoom {
 
 pub const TRACK: u8 = 1;
 
+// A tab's own sound, for those who look at it. The one above has every tab in it.
+pub fn sound_track(tab: u32) -> u8 {
+    2 + (tab % 100) as u8
+}
+
 impl ChannelBrowser {
     pub fn parse(v: &Value) -> ChannelBrowser {
         let text = |k: &str| v[k].as_str().filter(|s| !s.is_empty()).map(String::from);

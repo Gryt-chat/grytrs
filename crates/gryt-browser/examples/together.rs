@@ -6,7 +6,8 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use gryt_core::browser_icons::Icons;
-use gryt_core::channel_browser::{ChannelBrowser, TRACK};
+use gryt_core::channel_browser::{ChannelBrowser, TRACK, sound_track};
+use gryt_core::page_list::{Page, Update, What};
 use gryt_core::identity::Identity;
 use gryt_core::session::{Command, Event, Session};
 use gryt_core::shared_input::{self as si, Action, Button, Head, Inbox, Outbox};
@@ -20,7 +21,10 @@ const n=+(document.cookie.match(/n=(\d+)/)?.[1]??0)+1;document.cookie='n='+n+';m
 const say=()=>document.title=(innerHeight===outerHeight?'':'BAR ')+'visits='+n+' clicks='+c+w+' k='+k+'/'+u;say();onresize=()=>{w=' w'+innerWidth;say()};setInterval(say,300);onkeydown=()=>{k++;say()};onkeyup=()=>{u++;say()};
 fetch('http://site.test:8098/',{mode:'no-cors'}).catch(()=>{});new Image().src='http://site.test:8098/i.png';
 let x=0;(function step(){x=(x+7)%900;b.style.transform=`translateX(${x}px)`;requestAnimationFrame(step)})();
-onmousedown=()=>{c++;say();if(c==1){const a=new AudioContext,o=a.createOscillator();o.connect(a.destination);o.start()}}</script>"#;
+onmousedown=()=>{c++;say();if(c==1){const a=new AudioContext,o=a.createOscillator();o.connect(a.destination);o.start();film()}}
+async function film(){const v=document.createElement('video'),m=new MediaSource();v.muted=true;v.style.cssText='position:fixed;right:0;top:0;width:64px;height:32px;pointer-events:none';v.src=URL.createObjectURL(m);document.body.append(v);await new Promise(r=>m.onsourceopen=r);const s=m.addSourceBuffer('video/mp4; codecs="avc1.64001f"');s.appendBuffer(await(await fetch('/film.mp4')).arrayBuffer());v.play()}</script>"#;
+
+const FILM: &[u8] = include_bytes!("../../gryt-core/tests/film.mp4");
 
 static AGENT: Mutex<String> = Mutex::new(String::new());
 static FORBIDDEN: AtomicUsize = AtomicUsize::new(0);
@@ -39,7 +43,8 @@ fn site(port: u16, hits: Option<&'static AtomicUsize>) {
                 if let Some(a) = String::from_utf8_lossy(&asked[..n]).lines().find_map(|l| l.strip_prefix("User-Agent: ")) {
                     *AGENT.lock().unwrap() = a.into();
                 }
-                let _ = write!(s, "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{PAGE}", PAGE.len());
+                let (kind, body) = if asked.starts_with(b"GET /film.mp4 ") { ("video/mp4", FILM) } else { ("text/html", PAGE.as_bytes()) };
+                let _ = write!(s, "HTTP/1.1 200 OK\r\nContent-Type: {kind}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", body.len()).and_then(|()| s.write_all(body));
             });
         }
     });
@@ -59,6 +64,8 @@ struct Seen {
     inbox: Inbox,
     frames: HashSet<u16>,
     sound: usize,
+    tracks: HashSet<u8>,
+    token: String,
 }
 
 struct Person {
@@ -85,7 +92,7 @@ async fn media(grant: gryt_core::protocol::VoiceGrant, seen: Arc<Mutex<Seen>>, s
                 got = video.recv() => match got.map_err(|e| e.to_string())? {
                     Incoming::Piece { bytes, .. } => if let Some(h) = Header::parse(&bytes) {
                         let mut s = seen.lock().unwrap();
-                        if h.track & AUDIO_TRACK != 0 { s.sound += 1 } else { s.frames.insert(h.frame); }
+                        if h.track & AUDIO_TRACK != 0 { (s.sound, _) = (s.sound + 1, s.tracks.insert(h.track & !AUDIO_TRACK)) } else { s.frames.insert(h.frame); }
                     },
                     Incoming::Input { sender, bytes } => {
                         let Some((head, body)) = si::parse(&bytes) else { continue };
@@ -151,6 +158,7 @@ impl Person {
                 let mut call: Option<tokio::task::JoinHandle<()>> = None;
                 let r = gryt_core::transport::run(&server, false, &mut session, &mut commands, |session, event| {
                     s.lock().unwrap().me = session.server_user_id();
+                    s.lock().unwrap().token = session.access_token().unwrap_or_default().into();
                     match event {
                         Event::Browser(b) => s.lock().unwrap().browser = b,
                         Event::BrowserError(e) => s.lock().unwrap().refused = Some(e),
@@ -250,12 +258,58 @@ fn frames_in(p: &Person, how_long: Duration) -> usize {
     p.see(|s| s.frames.len() + s.sound)
 }
 
+fn fetch(p: &Person, server: &str, what: &str) -> (u16, Vec<u8>) {
+    let (url, token) = (format!("http://{server}/api/browser/page{what}"), p.see(|s| s.token.clone()));
+    let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().expect("runtime");
+    rt.block_on(gryt_core::http::get_with(&url, 64 << 20, Some(&token))).map_or((0, vec![]), |r| (r.status, r.body.to_vec()))
+}
+
+// The page as the apps draw it: every step so far, one after the other.
+fn page_of(p: &Person, server: &str, tab: u64) -> Option<Page> {
+    let (status, body) = fetch(p, server, &format!("?tab={tab}"));
+    let mut rest = body.get(8..).filter(|_| status == 200)?;
+    let mut page = Page::default();
+    while rest.len() > 4 {
+        let n = u32::from_be_bytes(rest[..4].try_into().ok()?) as usize;
+        let mut text = String::new();
+        flate2::read::GzDecoder::new(&rest[4..4 + n]).read_to_string(&mut text).ok()?;
+        (page, rest) = (page.next(serde_json::from_str::<Update>(&text).ok()?)?, &rest[4 + n..]);
+    }
+    Some(page)
+}
+
+fn a_tab_of_her_own(server: &str, mia: &Person, leo: &Person) {
+    println!("a tab of her own");
+    let tab = mia.see(|s| s.page["tabs"][0][0].as_u64().unwrap_or(0));
+    mia.act(Action::Look(tab as u32));
+    leo.wait("which tab Mia is in", 5, |s| s.page["looks"][0][1] == tab);
+    mia.see(|s| s.tracks.clear());
+    mia.wait("the tab's own sound", 10, |s| s.tracks.contains(&sound_track(tab as u32)));
+    let from = Instant::now();
+    let film = loop {
+        let page = page_of(mia, server, tab).unwrap_or_default();
+        if let Some(f) = page.films.first().filter(|_| page.items.iter().any(|i| matches!(i.what, What::Video(Some(_))))) {
+            println!("    the page has {} things in it, and a film in {} parts", page.items.len(), f.parts.len());
+            break f.clone();
+        }
+        check(from.elapsed() < Duration::from_secs(20), &format!("the page comes with its film: {} things, {} films", page.items.len(), page.films.len()));
+        std::thread::sleep(Duration::from_millis(300));
+    };
+    let get = |name: &str| fetch(mia, server, &format!("/{name}")).1;
+    let head = gryt_core::fmp4::head(&get(&film.parts[0].head)).expect("a film's head");
+    let pictures = gryt_core::fmp4::samples(&head, &get(&film.parts[0].name)).map_or(0, |s| s.len());
+    check(head.size == (64, 32) && pictures == 10, "the film arrives as the site sent it");
+    check(fetch(leo, server, &format!("?tab={tab}")).0 == 200, "Leo may look too");
+    mia.act(Action::Look(0));
+    leo.wait("that she is back with the others", 5, |s| s.page["looks"].as_array().is_some_and(Vec::is_empty));
+}
+
 fn someone_without_the_permission(server: String, mia: &Person, leo: &Person) {
     println!("someone who may not join browsers");
     let role = |id: &str, permissions: &[&str]| mia.send(Command::SaveRole(json!({ "roleId": id, "name": id, "rank": 20, "permissions": permissions })));
     let give = |who: &Person, role: &str, add: bool| mia.send(Command::MemberRole { add, server_user_id: who.see(|s| s.me.clone()).unwrap_or_default(), role: role.into() });
     role("caller", &["read_messages", "view_members", "join_voice", "speak"]);
-    let kim = Person::new("Kim", server, mia.see(|s| s.invite.clone()));
+    let kim = Person::new("Kim", server.clone(), mia.see(|s| s.invite.clone()));
     kim.wait("the server", 20, |s| s.me.is_some());
     (give(&kim, "caller", true), give(&kim, "member", false));
     std::thread::sleep(Duration::from_secs(1));
@@ -266,6 +320,7 @@ fn someone_without_the_permission(server: String, mia: &Person, leo: &Person) {
     println!("    Kim got {hers} packets of picture and sound in 3 s, and Leo {his}");
     check(hers == 0 && his > 100, "Kim gets no picture and no sound");
     check(kim.see(|s| s.page.is_null() && s.host == 0), "nor the address");
+    check(fetch(&kim, &server, "?tab=1").0 == 403, "nor the page");
     let before = mia.see(|s| title(&s.page));
     kim.see(|s| s.host = mia.see(|m| m.host));
     kim.click();
@@ -372,6 +427,7 @@ fn main() {
     let (frames, now) = leo.see(|s| (s.frames.len(), s.sound));
     println!("    Leo gets {:.1} frames and {:.1} sound packets a second ({before} and {sound} before)", frames as f64 / at.elapsed().as_secs_f64(), now as f64 / at.elapsed().as_secs_f64());
     check(frames > 20 && now > 50, "picture and sound arrive");
+    a_tab_of_her_own(&server, &mia, &leo);
 
     mia.send(Command::ShareBrowser(true));
     leo.wait("that he may use it", 5, |s| s.browser.everyone);
