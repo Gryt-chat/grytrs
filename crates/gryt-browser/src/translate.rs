@@ -220,6 +220,15 @@ fn sized([x, y, w, h]: Rect, turn: Turn, own: [f32; 2]) -> Option<Rect> {
     Some([x + (w - own[0] * k) / 2.0, y + (h - own[1] * k) / 2.0, own[0] * k, own[1] * k])
 }
 
+// Something that lies right in the corner of a box that cuts it off is as round as that box is there.
+fn rounded(own: [f32; 4], at: Rect, curve: Option<(Rect, [f32; 4])>) -> [f32; 4] {
+    let Some((by, round)) = curve else { return own };
+    let near = |a: f32, b: f32| (a - b).abs() < 1.5;
+    let [left, top, right, bottom] = [near(at[0], by[0]), near(at[1], by[1]), near(at[0] + at[2], by[0] + by[2]), near(at[1] + at[3], by[1] + by[3])];
+    let there = [left && top, right && top, right && bottom, left && bottom];
+    [0, 1, 2, 3].map(|i| if there[i] { own[i].max(round[i]).min(at[2].min(at[3]) / 2.0) } else { own[i] })
+}
+
 // What a box hands down to everything in it.
 #[derive(Clone, Copy)]
 struct Around {
@@ -231,6 +240,8 @@ struct Around {
     cut: bool,
     sticky: Option<u16>,
     turn: Turn,
+    // The nearest box around it that cuts with rounded corners.
+    curve: Option<(Rect, [f32; 4])>,
 }
 
 const STRAIGHT: Turn = [1.0, 0.0, 0.0, 1.0];
@@ -283,6 +294,13 @@ impl<'a> Doc<'a> {
         v["index"].as_array().into_iter().flatten().zip(values).filter_map(|(n, v)| Some((n.as_u64()? as usize, v))).collect()
     }
 
+    fn round(&self, l: usize, at: Rect) -> [f32; 4] {
+        ["top-left", "top-right", "bottom-right", "bottom-left"].map(|c| {
+            let r = self.look(l, &format!("border-{c}-radius"));
+            (if r.ends_with('%') { at[2].min(at[3]) * px(r) / 100.0 } else { px(r) }).min(at[2].min(at[3]) / 2.0)
+        })
+    }
+
     fn around(&self, node: Option<usize>, top: Around, known: &mut HashMap<usize, Around>) -> Around {
         let Some(n) = node else { return top };
         if let Some(a) = known.get(&n) {
@@ -298,7 +316,7 @@ impl<'a> Doc<'a> {
                 a.turn = times(a.turn, t);
             }
             if self.look(l, "position") == "fixed" {
-                (a.fixed, a.clip, a.sticky) = (self.outer || a.fixed, top.clip, None);
+                (a.fixed, a.clip, a.sticky, a.curve) = (self.outer || a.fixed, top.clip, None, None);
             }
             let top_at = self.look(l, "top");
             if self.outer && self.look(l, "position") == "sticky" && top_at.ends_with("px") && !a.fixed && a.sticky.is_none() && a.clip == top.clip {
@@ -315,6 +333,10 @@ impl<'a> Doc<'a> {
                 a.clip = [0.0; 4];
             } else if cut && !["HTML", "BODY"].contains(&name) {
                 a.clip = cross(a.clip, self.at(l));
+                let round = self.round(l, self.at(l));
+                if round.iter().any(|r| *r > 0.0) {
+                    a.curve = Some((self.at(l), round));
+                }
                 a.cut = self.look(l, "text-overflow") == "ellipsis";
             }
         }
@@ -357,7 +379,7 @@ pub fn page(snapshot: &Value, frames: &Frames) -> Page {
     let mut out = Page { width: long("contentWidth").max(view[0]), height: long("contentHeight").max(view[1]), view, scroll, doc: main["nodes"]["backendNodeId"][0].as_i64().unwrap_or(0), scrollers: scrollers(main, strings), url: main["documentURL"].as_u64().and_then(|i| strings.get(i as usize)).and_then(Value::as_str).unwrap_or_default().into(), ..Default::default() };
     let all = [0.0, 0.0, out.width, out.height];
     let mut aside = Aside::default();
-    document(snapshot, frames, 0, (0.0, 0.0), Around { clip: all, fade: 1.0, fixed: false, icon: false, cut: false, sticky: None, turn: STRAIGHT }, 0, &mut out.items, &mut aside);
+    document(snapshot, frames, 0, (0.0, 0.0), Around { clip: all, fade: 1.0, fixed: false, icon: false, cut: false, sticky: None, turn: STRAIGHT, curve: None }, 0, &mut out.items, &mut aside);
     out.sticky = aside.sticky;
     for t in aside.touch.iter_mut().filter(|t| t.fixed) {
         (t.at[0], t.at[1]) = (t.at[0] - scroll[0], t.at[1] - scroll[1]);
@@ -511,10 +533,7 @@ fn document(snapshot: &Value, others: &Frames, which: usize, shift: (f32, f32), 
         let (all, out) = (top.clip, std::cell::RefCell::new(&mut *out));
         let within = |clip: Rect, at: Rect, what: What| out.borrow_mut().push(Item { at, clip: cross(outer.clip, clip), fade: own.fade, fixed, sticky: stuck, turn: turned.then_some(own.turn), what });
         let put = |at: Rect, what: What| within(all, at, what);
-        let round = ["top-left", "top-right", "bottom-right", "bottom-left"].map(|c| {
-            let r = look(&format!("border-{c}-radius"));
-            (if r.ends_with('%') { at[2].min(at[3]) * px(r) / 100.0 } else { px(r) }).min(at[2].min(at[3]) / 2.0)
-        });
+        let round = rounded(d.round(l, at), at, outer.curve);
         let fill = color(look("background-color"));
         // The page's own background is behind everything, wherever its element ends.
         let root = deep == 0 && ["HTML", "BODY"].contains(&d.name(n));
@@ -691,6 +710,15 @@ mod tests {
             assert!((got[2] - 60.0).abs() < 0.01 && (got[3] - 20.0).abs() < 0.01 && (got[0] + 30.0 - around[2] / 2.0).abs() < 0.01, "{degrees}: {got:?}");
         }
         assert!(sized([0.0, 0.0, 9.0, 9.0], STRAIGHT, [0.0, 5.0]).is_none());
+    }
+
+    #[test]
+    fn a_picture_takes_the_corners_of_the_card_that_cuts_it() {
+        let card = Some(([10.0, 10.0, 200.0, 300.0], [16.0; 4]));
+        assert_eq!(rounded([0.0; 4], [10.0, 10.0, 200.0, 120.0], card), [16.0, 16.0, 0.0, 0.0], "the picture on top of it");
+        assert_eq!(rounded([4.0; 4], [10.4, 9.8, 199.6, 300.0], card), [16.0; 4]);
+        assert_eq!(rounded([4.0; 4], [30.0, 30.0, 50.0, 50.0], card), [4.0; 4]);
+        assert_eq!((rounded([2.0; 4], [10.0, 10.0, 200.0, 20.0], card)[0], rounded([2.0; 4], [0.0; 4], None)), (10.0, [2.0; 4]));
     }
 
     #[test]
