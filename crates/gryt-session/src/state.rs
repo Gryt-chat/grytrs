@@ -1454,7 +1454,7 @@ impl ServerState {
         self.exhausted = has_cache && next.as_ref().is_some_and(|id| self.ended.contains(id));
         self.messages = cached.unwrap_or_default();
         self.open = next.clone();
-        let Some(id) = next else { return false };
+        let Some(id) = next.filter(|id| !self.has_no_chat(id)) else { return false };
         let fetch = gryt_core::message_cache::should_fetch_history(&id, true, has_cache, self.cache_meta.get(&id), now);
         if fetch {
             self.cache_meta.entry(id).or_default().last_fetched_at_ms = Some(now);
@@ -1481,9 +1481,16 @@ impl ServerState {
             if fetch {
                 fetches.push(Command::FetchHistory { conversation_id: id.clone(), limit: page });
             }
-            fetches.push(Command::FetchPins { conversation_id: id });
+            if !self.has_no_chat(&id) {
+                fetches.push(Command::FetchPins { conversation_id: id });
+            }
         }
         Some(fetches)
+    }
+
+    // A voice channel with its text chat turned off. The server refuses to read or write there.
+    pub fn has_no_chat(&self, id: &str) -> bool {
+        self.channels.iter().any(|c| c.id == id && c.kind == "voice" && !c.text_in_voice)
     }
 
     pub fn mentions_me(&self, m: &Message, suppress_everyone: bool) -> bool {
@@ -1980,6 +1987,15 @@ mod tests {
         st.apply_scope(answer(), Some("c".into()));
         assert!(!st.scope.loading && st.scope.follows_folder);
         assert_eq!(st.scope.permissions, vec!["send_messages".to_string()]);
+    }
+
+    #[test]
+    fn a_voice_channel_without_chat_is_asked_for_nothing() {
+        let voice = |id: &str, chat: bool| -> Channel { serde_json::from_value(serde_json::json!({ "id": id, "type": "voice", "textInVoice": chat })).unwrap() };
+        let mut st = ServerState::default();
+        st.apply_channels(vec![voice("quiet", false), voice("loud", true)]);
+        assert!(st.has_no_chat("quiet") && !st.has_no_chat("loud"));
+        assert!(st.switch_open(Some("loud".into()), 2.0) && !st.switch_open(Some("quiet".into()), 3.0));
     }
 
     #[test]
