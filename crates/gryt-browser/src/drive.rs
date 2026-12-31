@@ -105,14 +105,15 @@ impl Run {
 
     fn read(&mut self, tabs: &Tabs, seats: &Seats) {
         if let Some(sound) = &self.sound {
+            // Everybody hears every tab, not only the one they look at.
+            let on = !seats.at.is_empty();
             for t in &tabs.all {
-                let on = !seats.empty(t.id);
                 if on != self.voiced.contains(&t.id) {
                     let _ = sound.send(crate::sound::Ask::Own { target: t.target.clone(), track: on.then(|| sound_track(t.id)) });
                 }
             }
         }
-        self.voiced = tabs.all.iter().map(|t| t.id).filter(|t| !seats.empty(*t)).collect();
+        self.voiced = tabs.all.iter().map(|t| t.id).filter(|_| !seats.at.is_empty()).collect();
         let wanted: BTreeMap<u32, (String, Sitting)> = tabs.all.iter().filter(|t| !seats.empty(t.id)).filter_map(|t| Some((t.id, (t.target.clone(), seats.tabs.get(&t.id)?.clone())))).collect();
         self.reading.send_if_modified(|now| {
             let new = now.len() != wanted.len() || now.iter().zip(&wanted).any(|(a, b)| (a.0, &a.1.0) != (b.0, &b.1.0));
