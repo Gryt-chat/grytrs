@@ -3,7 +3,6 @@ pub mod compositor;
 pub mod console;
 pub mod control;
 pub mod devtools;
-pub mod fit;
 pub mod drive;
 pub mod films;
 pub mod gate;

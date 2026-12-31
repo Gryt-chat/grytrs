@@ -39,7 +39,7 @@ impl Settings {
         Some(Settings {
             program: get("GRYT_BROWSER_PROGRAM").unwrap_or("gryt-browser").into(),
             exe: get("GRYT_BROWSER_CHROMIUM").unwrap_or("chromium").into(),
-            size: size.filter(|(w, h)| (320..=3840).contains(w) && (240..=2160).contains(h)).unwrap_or((2560, 1440)),
+            size: size.filter(|(w, h)| (320..=3840).contains(w) && (240..=2160).contains(h)).unwrap_or((1920, 1080)),
             fps: number("GRYT_BROWSER_FPS", 120, 240),
             kbps: number("GRYT_BROWSER_KBPS", 40_000, 200_000),
             gpu: get("GRYT_BROWSER_GPU").unwrap_or("auto").into(),
@@ -216,7 +216,7 @@ mod tests {
         assert!(cfg(&[]).browser.is_none() && cfg(&[("GRYT_BROWSER", "off")]).browser.is_none());
         let s = cfg(&[("GRYT_BROWSER", "on"), ("GRYT_BROWSER_SIZE", "1280x720"), ("GRYT_BROWSER_ALLOW", "a:1, b:2")]).browser.unwrap();
         assert_eq!((s.size, s.fps, s.allow), ((1280, 720), 120, vec!["a:1".to_string(), "b:2".into()]));
-        assert_eq!(cfg(&[("GRYT_BROWSER", "on"), ("GRYT_BROWSER_SIZE", "9x9")]).browser.unwrap().size, (2560, 1440));
+        assert_eq!(cfg(&[("GRYT_BROWSER", "on"), ("GRYT_BROWSER_SIZE", "9x9")]).browser.unwrap().size, (1920, 1080));
     }
 
     #[test]

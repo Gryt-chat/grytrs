@@ -282,19 +282,6 @@ impl<F> Compositor<F> {
         }
     }
 
-    // The screen changes size, and every window on it with it.
-    pub fn resize(&mut self, output: Output) {
-        self.output = output;
-        for (id, version) in self.outputs.clone() {
-            self.describe(id, version);
-        }
-        let mut windows: Vec<u32> = self.objects.iter().filter(|(_, o)| matches!(o, Object::Surface(s) if s.configured && matches!(s.role, Role::Toplevel(_)))).map(|(id, _)| *id).collect();
-        windows.sort_unstable();
-        for w in windows {
-            self.configure(w);
-        }
-    }
-
     // The window a surface is part of. Only the first one is streamed: a second would flicker over it.
     fn window(&self, mut id: u32) -> Option<u32> {
         for _ in 0..16 {
@@ -718,38 +705,6 @@ mod tests {
         c.sent();
         c.say(10, 6, &[]);
         assert!(is(&c.sent(), 13, 0));
-    }
-
-    #[test]
-    fn a_new_size_reaches_the_window_and_only_pictures_of_it_are_shown() {
-        let mut c = Client::window(false);
-        c.shm_buffer(20, 21, (64, 32));
-        c.sent();
-        c.c.resize(Output { width: 48, height: 40, ..c.c.output });
-        let sent = c.sent();
-        let words_of = |object, opcode| words(&sent.iter().find(|m| (m.0, m.1) == (object, opcode)).unwrap().2);
-        assert_eq!((&words_of(12, 0)[..2], &words_of(6, 1)[1..3]), (&[48, 40][..], &[48, 40][..]));
-        assert!(is(&sent, 11, 0) && is(&sent, 6, 2) && !is(&sent, 10, 0), "it's on that screen already");
-        c.draw(21, 30);
-        assert!(c.c.pictures.is_empty());
-        assert!(!c.c.replaced, "nothing was up yet");
-        c.shm_buffer(22, 23, (48, 40));
-        c.draw(23, 34);
-        assert_eq!(c.c.pictures.pop_front().map(|p| (p.width, p.height)), Some((48, 40)));
-    }
-
-    #[test]
-    fn a_picture_left_out_still_takes_the_place_of_the_last_one() {
-        let mut c = Client::window(false);
-        c.shm_buffer(20, 21, (64, 32));
-        c.draw(21, 30);
-        c.c.resize(Output { width: 48, height: 40, ..c.c.output });
-        c.shm_buffer(22, 23, (64, 32));
-        c.draw(23, 34);
-        assert!(c.c.replaced && c.c.pictures.len() == 1);
-        c.shm_buffer(24, 25, (48, 40));
-        c.draw(25, 38);
-        assert!(!c.c.replaced, "the new picture sends the old one back itself");
     }
 
     #[test]

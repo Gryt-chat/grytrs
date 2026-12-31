@@ -243,7 +243,7 @@ impl Driver {
                             self.menu_for = Some((who, now));
                         }
                     }
-                    Action::Copy { .. } | Action::Open(_) | Action::NewTab | Action::CloseTab(_) | Action::ShowTab(_) | Action::MoveTab { .. } | Action::MuteTab { .. } | Action::Tab { .. } | Action::ClearData | Action::Window { .. } | Action::Quality(_) | Action::Look(_) | Action::Wish(_) => self.asked.push((who, action.clone())),
+                    Action::Copy { .. } | Action::Open(_) | Action::NewTab | Action::CloseTab(_) | Action::ShowTab(_) | Action::MoveTab { .. } | Action::MuteTab { .. } | Action::Tab { .. } | Action::ClearData | Action::Quality(_) | Action::Look(_) | Action::Wish(_) => self.asked.push((who, action.clone())),
                     Action::Up { button, mods, .. } => self.quiet = (*button == Button::Middle || mods & 2 != 0).then_some(now),
                     Action::Part { what, last, bytes } => {
                         if let Some(whole) = self.joiner.take(who, *what, *last, bytes) {
