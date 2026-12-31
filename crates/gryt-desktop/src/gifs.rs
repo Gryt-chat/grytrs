@@ -14,6 +14,7 @@ use crate::{Client, Shared, images};
 const ANSWER_MAX: usize = 512 * 1024;
 const PAUSE: Duration = Duration::from_millis(450);
 const GAP: f32 = 8.0;
+const EDGE: f32 = 6.0;
 
 // Which side of the picker was open last.
 static CHOSEN: AtomicBool = AtomicBool::new(false);
@@ -196,9 +197,9 @@ pub fn grid(on: &str, view: &Shared, search: &Entity<Composer>, scroll: &gpui::S
         .into_any_element()
 }
 
-// One that only touches the edge would be a line of its colours along it.
+// A few pixels of one at the edge would only be a line of its colours.
 fn seen((y, h): (f32, f32), (top, tall): (f32, f32)) -> bool {
-    tall <= 0.0 || y + h > top + 1.0 && y < top + tall - 1.0
+    tall <= 0.0 || y + h > top + EDGE && y < top + tall - EDGE
 }
 
 fn tile(n: usize, gif: &Gif, size: (f32, f32), on: &str, view: &Shared, cx: &mut Context<Client>) -> AnyElement {
@@ -331,7 +332,7 @@ mod tests {
     #[test]
     fn a_gif_that_only_touches_the_edge_isnt_drawn() {
         let at = |y| seen((y, 100.0), (200.0, 300.0));
-        assert_eq!([at(0.0), at(100.5), at(102.0), at(498.0), at(499.5), at(600.0)], [false, false, true, true, false, false]);
+        assert_eq!([at(0.0), at(105.0), at(107.0), at(493.0), at(495.0), at(600.0)], [false, false, true, true, false, false]);
         assert!(seen((900.0, 100.0), (0.0, 0.0)), "before it's been laid out");
     }
 }
