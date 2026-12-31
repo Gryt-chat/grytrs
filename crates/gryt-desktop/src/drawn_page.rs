@@ -76,6 +76,14 @@ pub fn go(page: &Page, to: [f32; 2]) {
     mine(|m| m.to = clamped(page, to));
 }
 
+// Straight there, as when the scrollbar is dragged.
+pub fn put(page: &Page, down: f32) {
+    mine(|m| {
+        m.to = clamped(page, [m.to[0], down]);
+        m.shown = m.to;
+    });
+}
+
 // The wheel, with the pointer as a part of the window. False when it's for something inside the page, or there's nowhere to go.
 pub fn wheel(page: &Page, at: (f32, f32), by: [f32; 2], smooth: bool) -> bool {
     mine(|m| {

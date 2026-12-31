@@ -8,6 +8,7 @@ const COMMON: &[&str] = &[
     "--ozone-platform=wayland",
     "--remote-debugging-port=0",
     "--force-device-scale-factor=1",
+    "--hide-scrollbars",
     "--no-first-run",
     "--no-default-browser-check",
     "--noerrdialogs",
