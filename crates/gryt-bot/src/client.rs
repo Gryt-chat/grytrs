@@ -104,6 +104,7 @@ pub struct SendOptions {
 pub struct Page {
     pub limit: Option<u32>,
     pub before: Option<String>,
+    pub before_message_id: Option<String>,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -237,6 +238,12 @@ fn set_some(payload: &mut Value, key: &str, value: &Option<String>) {
     if let Some(v) = value {
         payload[key] = v.as_str().into();
     }
+}
+
+fn paged(mut payload: Value, page: &Page) -> Value {
+    set_some(&mut payload, "before", &page.before);
+    set_some(&mut payload, "beforeMessageId", &page.before_message_id);
+    payload
 }
 
 fn to_thread(raw: &Value) -> Option<ThreadSummary> {
@@ -419,8 +426,7 @@ impl GrytBot {
 
     pub async fn history(&self, conversation_id: &str, page: Page) -> Result<History, Error> {
         self.require("read_messages")?;
-        let mut payload = json!({ "conversationId": conversation_id, "limit": page.limit.unwrap_or(50) });
-        set_some(&mut payload, "before", &page.before);
+        let payload = paged(json!({ "conversationId": conversation_id, "limit": page.limit.unwrap_or(50) }), &page);
         let (id, before) = (conversation_id.to_string(), page.before);
         let raw = self
             .request("chat:history", &["chat:error"], move |raw| raw["conversation_id"] == id.as_str() && str_of(&raw["before"]) == before, || {
@@ -437,8 +443,7 @@ impl GrytBot {
 
     pub async fn thread(&self, conversation_id: &str, thread_id: &str, page: Page) -> Result<ThreadPage, Error> {
         self.require("read_messages")?;
-        let mut payload = json!({ "conversationId": conversation_id, "threadId": thread_id, "limit": page.limit.unwrap_or(50) });
-        set_some(&mut payload, "before", &page.before);
+        let payload = paged(json!({ "conversationId": conversation_id, "threadId": thread_id, "limit": page.limit.unwrap_or(50) }), &page);
         let (id, before) = (thread_id.to_string(), page.before);
         let raw = self
             .request(
@@ -923,6 +928,13 @@ impl GrytBot {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_older_page_sends_the_oldest_message_id_next_to_its_time() {
+        let page = Page { limit: None, before: Some("2026-01-01T00:00:01.000Z".into()), before_message_id: Some("m2".into()) };
+        assert_eq!(paged(json!({ "limit": 50 }), &page), json!({ "limit": 50, "before": "2026-01-01T00:00:01.000Z", "beforeMessageId": "m2" }));
+        assert_eq!(paged(json!({ "limit": 50 }), &Page::default()), json!({ "limit": 50 }));
+    }
 
     #[test]
     fn errors_only_resolve_a_correlated_or_unambiguous_waiter() {
