@@ -14,7 +14,7 @@ const MAX_STEPS: usize = 128 << 20;
 // Without a frame for this long the page isn't on screen any more.
 const UNSEEN: Duration = Duration::from_secs(2);
 
-pub static ON: AtomicBool = AtomicBool::new(false);
+pub static ON: AtomicBool = AtomicBool::new(true);
 static LIVE: Mutex<Option<Live>> = Mutex::new(None);
 
 // Where this person is on the page. It moves at once, and the server hears about it after.
