@@ -660,6 +660,10 @@ pub async fn drive(socket: &str, run: &mut Run) -> Result<(), String> {
                             if let Action::Tall(h) = action {
                                 people.tall.insert(*who, u32::from(*h));
                             }
+                            // They'd rather go here than where the tab was.
+                            if let Action::Goto(_) = action {
+                                going.remove(&session);
+                            }
                             let there = matches!(action, Action::Place { .. } | Action::KeyDown { .. } | Action::Copy { .. }) || action.is_pointer();
                             if let Some([x, y]) = (there && driver.held().is_none()).then(|| people.follow(*who)).flatten() {
                                 queue.push_back((Some(session.clone()), FIRST, json!({ "expression": format!("scrollTo({{left:{x},top:{y},behavior:'instant'}})") })));
