@@ -103,6 +103,11 @@ impl Previews {
         Self { held, asked: Mutex::new(HashSet::new()), tx }
     }
 
+    // What's known already, so the server isn't asked.
+    pub fn put(&self, base: &str, url: &str, data: Preview) {
+        self.held.lock().expect("previews").insert(key(base, url), Some(data));
+    }
+
     pub fn get(&self, base: &str, token: &str, url: &str) -> Option<Preview> {
         if let Some(slot) = self.held.lock().expect("previews").get(&key(base, url)) {
             return slot.clone();

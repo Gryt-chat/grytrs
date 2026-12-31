@@ -264,6 +264,13 @@ async fn twitch(url: &str) -> Option<Map<String, Value>> {
 }
 
 async fn fetch_preview(url: &str) -> Result<Map<String, Value>, String> {
+    if let Some((image, width, height, alt)) = crate::gifs::shown(url) {
+        let mut card = empty(url, Some(200));
+        for (k, v) in [("image", json!(image)), ("imageWidth", json!(width)), ("imageHeight", json!(height)), ("imageAlt", json!(alt)), ("siteName", json!("GIPHY"))] {
+            card.insert(k.into(), v);
+        }
+        return Ok(card);
+    }
     if let Some(card) = twitch(url).await {
         return Ok(card);
     }

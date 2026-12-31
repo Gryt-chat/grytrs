@@ -9,6 +9,13 @@ pub struct Gif {
     pub picture: String,
     pub width: u32,
     pub height: u32,
+    // The whole one, as it's shown once it's posted.
+    #[serde(default)]
+    pub big: String,
+    #[serde(default, rename = "bigWidth")]
+    pub big_width: u32,
+    #[serde(default, rename = "bigHeight")]
+    pub big_height: u32,
     #[serde(default)]
     pub alt: String,
 }
@@ -86,7 +93,7 @@ mod tests {
 
     #[test]
     fn gifs_fill_the_shortest_column() {
-        let gif = |height| Gif { page: String::new(), picture: String::new(), width: 100, height, alt: String::new() };
+        let gif = |height| Gif { page: String::new(), picture: String::new(), width: 100, height, big: String::new(), big_width: 0, big_height: 0, alt: String::new() };
         let got = columns(&[gif(200), gif(100), gif(50), gif(100), gif(9000)], 2, 100.0, 10.0);
         assert_eq!(got, [vec![(0, 200.0), (4, 200.0)], vec![(1, 100.0), (2, 60.0), (3, 100.0)]]);
     }

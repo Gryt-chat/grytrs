@@ -2361,6 +2361,9 @@ fn embed(
         Some(provider) if !own && !crate::embeds::asked(view, url, &provider) => crate::embeds::consent(n, url, &provider, large(view), cx),
         _ => crate::embeds::image(n, url, large(view), cx),
     };
+    if gryt_core::links::is_gif(url) && gif_only(m, view) {
+        return Some(card);
+    }
     Some(div().relative().max_w(px(width)).group(crate::embeds::EMBED_GROUP).child(card).child(crate::embeds::dismiss(n, &m.message_id, url, cx)).into_any_element())
 }
 
@@ -2382,6 +2385,9 @@ fn link_card(
     let Some(data) = previews::cache().get(&base, &view.token, url) else {
         if previews::cache().refused(&base, url) {
             return None;
+        }
+        if links::is_gif(url) {
+            return Some(crate::embeds::gif_coming(n));
         }
         if t::cupertino() {
             return Some(imessage::rich_link(None, None, links::hostname_of(url), own, tail).into_any_element());
@@ -3861,12 +3867,16 @@ fn row_inner(
 fn gif_only(m: &Message, view: &Shared) -> bool {
     use gryt_core::links;
     let in_mls_dm = view.panel == crate::Panel::Messages && view.dm_open.is_some() && view.mls.is_some();
-    if in_mls_dm || m.waiting || !links::link_only(m.body()) || !view.may_here("use_link_previews") {
+    if in_mls_dm || view.token.is_empty() || !links::link_only(m.body()) || !view.may_here("use_link_previews") {
         return false;
     }
     let urls = links::extract_urls(m.body());
     urls.first().is_some_and(|url| {
-        links::is_gif(url) && !crate::embeds::is_dismissed(&m.message_id, url) && previews::cache().get(&view.http_base(), &view.token, url).and_then(|data| gif(&data, view)).is_some()
+        links::is_gif(url) && !crate::embeds::is_dismissed(&m.message_id, url) && match previews::cache().get(&view.http_base(), &view.token, url) {
+            Some(data) => gif(&data, view).is_some(),
+            // On its way, and it will be a gif.
+            None => !previews::cache().refused(&view.http_base(), url),
+        }
     })
 }
 
@@ -3879,7 +3889,7 @@ fn gif(data: &gryt_core::links::Preview, view: &Shared) -> Option<(String, (u32,
 
 pub(crate) fn link_cards(ix: usize, m: &Message, mine: bool, draws_text: bool, tail_last: bool, view: &Shared, cx: &mut Context<Client>) -> Option<Vec<AnyElement>> {
     let in_mls_dm = view.panel == crate::Panel::Messages && view.dm_open.is_some() && view.mls.is_some();
-    let previews = !in_mls_dm && !m.waiting && (draws_text || gif_only(m, view)) && view.may_here("use_link_previews");
+    let previews = !in_mls_dm && (!m.waiting && draws_text || gif_only(m, view)) && view.may_here("use_link_previews");
     let found = if m.text_fallback || m.poll.is_some() { Vec::new() } else { gryt_core::links::extract_urls(m.body()) };
     let invites: Vec<_> = found.iter().filter_map(|u| Some((u, gryt_core::add_server::posted_invite(u)?))).take(2).collect();
     let themes: Vec<_> = found.iter().filter(|u| gryt_core::theme::library::is_theme_link(u)).take(2).collect();
