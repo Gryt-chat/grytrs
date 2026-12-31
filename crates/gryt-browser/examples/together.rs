@@ -6,7 +6,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use gryt_core::browser_icons::Icons;
-use gryt_core::channel_browser::{ChannelBrowser, TRACK, sound_track};
+use gryt_core::channel_browser::{Access, ChannelBrowser, TRACK, sound_track};
 use gryt_core::page_list::{Page, Update, What};
 use gryt_core::identity::Identity;
 use gryt_core::session::{Command, Event, Session};
@@ -234,6 +234,13 @@ impl Person {
         self.see(|s| (s.page, s.host) = (Value::Null, 0));
         self.send(Command::OpenBrowser { private, incognito });
         self.wait("its browser live", 60, |s| s.browser.live && s.page["tabs"].is_array());
+        if private && !incognito {
+            self.show(None, Access::Watch);
+        }
+    }
+
+    fn show(&self, user: Option<&str>, access: Access) {
+        self.send(Command::ShowBrowser { host: self.browser(), user: user.map(String::from), access });
     }
 
     // Who the browser they see is.
@@ -266,6 +273,10 @@ fn frames_in(p: &Person, how_long: Duration) -> usize {
     p.see(|s| (s.frames.clear(), s.sound = 0));
     std::thread::sleep(how_long);
     p.see(|s| s.frames.len() + s.sound)
+}
+
+fn me(s: &Seen) -> String {
+    s.me.clone().unwrap_or_default()
 }
 
 fn fetch(p: &Person, server: &str, what: &str) -> (u16, Vec<u8>) {
@@ -342,6 +353,31 @@ fn two_at_once(server: &str, mia: &Person, leo: &Person) {
     leo.wait("the call to be empty but for him", 10, |s| s.browser.channel.is_none());
 }
 
+fn hidden_until_shown(server: &str, mia: &Person, leo: &Person) {
+    println!("a private browser nobody has been shown");
+    leo.see(|s| s.page = Value::Null);
+    mia.open_as(true, true);
+    mia.goto();
+    leo.wait("that there is one he can't see", 10, |s| s.browser.live && s.browser.is_hidden_from(&me(s)));
+    let blind = |when: &str| {
+        leo.see(|s| s.page = Value::Null);
+        check(frames_in(leo, Duration::from_secs(3)) == 0 && leo.see(|s| s.page.is_null()), when);
+        check(fetch(leo, server, &format!("?tab=0&host={}", mia.browser())).0 != 200, "and the server keeps its tabs from him");
+    };
+    blind("he gets no picture and no address");
+    leo.send(Command::AskForBrowser { host: leo.browser() });
+    let him = leo.see(|s| me(s));
+    mia.wait("that he asks", 5, |s| s.browser.asking.contains(&him));
+    mia.show(Some(&him), Access::Watch);
+    leo.wait("the picture and the tabs", 10, |s| s.page["tabs"].is_array() && s.browser.access(&me(s)) == Access::Watch);
+    check(frames_in(leo, Duration::from_secs(3)) > 0, "he sees it once she shows it");
+    check(mia.see(|s| s.browser.asking.is_empty()), "and isn't asking any more");
+    mia.show(Some(&him), Access::No);
+    leo.wait("that it's hidden again", 5, |s| s.browser.is_hidden_from(&me(s)));
+    blind("nothing more comes");
+    mia.close();
+}
+
 fn what_stays(mia: &Person) {
     println!("a public browser that remembers, and incognito");
     mia.open_as(false, false);
@@ -373,7 +409,6 @@ fn someone_without_the_permission(server: String, mia: &Person, leo: &Person) {
     (give(&kim, "caller", true), give(&kim, "member", false));
     std::thread::sleep(Duration::from_secs(1));
     kim.call();
-    let me = |s: &Seen| s.me.clone().unwrap_or_default();
     kim.wait("that a browser is open and closed to her", 10, |s| s.browser.live && !s.browser.may_join(&me(s)));
     let (hers, his) = (frames_in(&kim, Duration::from_secs(3)), frames_in(leo, Duration::from_secs(3)));
     println!("    Kim got {hers} packets of picture and sound in 3 s, and Leo {his}");
@@ -384,7 +419,7 @@ fn someone_without_the_permission(server: String, mia: &Person, leo: &Person) {
     kim.see(|s| s.host = mia.see(|m| m.host));
     kim.click();
     still(mia, &before, "Kim's clicks do nothing");
-    mia.send(Command::LetIntoBrowser { host: mia.browser(), user: kim.see(|s| me(s)), on: true });
+    mia.show(Some(&kim.see(|s| me(s))), Access::Use);
     mia.wait("that Kim can't be let in", 5, |s| s.refused.take().is_some());
     kim.see(|s| (s.host = 0, s.out = Default::default()));
     give(&kim, "member", true);
@@ -400,14 +435,14 @@ fn someone_without_the_permission(server: String, mia: &Person, leo: &Person) {
 fn let_in_and_out(mia: &Person, leo: &Person) {
     println!("letting one person in and out");
     let him = leo.see(|s| s.me.clone()).unwrap_or_default();
-    mia.send(Command::LetIntoBrowser { host: mia.browser(), user: him.clone(), on: true });
-    leo.wait("that he was let in", 5, |s| s.browser.users.contains(&him) && !s.browser.everyone);
+    mia.show(Some(&him), Access::Use);
+    leo.wait("that he was let in", 5, |s| s.browser.users.contains(&him));
     let key = |down: bool, key: &str| leo.act(if down { Action::KeyDown { key: key.into(), text: key.into(), mods: 0 } } else { Action::KeyUp { key: key.into(), mods: 0 } });
     key(true, "h");
     for n in 0..200 {
         (key(true, "a"), key(false, "a"));
         if n == 50 {
-            mia.send(Command::LetIntoBrowser { host: mia.browser(), user: him.clone(), on: false });
+            mia.show(Some(&him), Access::Watch);
         }
         if n > 50 && leo.see(|s| !s.browser.users.contains(&him)) {
             println!("    out after {} more keys", n - 50);
@@ -486,19 +521,19 @@ fn main() {
     check(frames > 20 && now > 50, "picture and sound arrive");
     a_tab_of_her_own(&server, &mia, &leo);
 
-    mia.send(Command::ShareBrowser { host: mia.browser(), everyone: true });
-    leo.wait("that he may use it", 5, |s| s.browser.everyone);
+    mia.show(None, Access::Use);
+    leo.wait("that he may use it", 5, |s| s.browser.users.contains(&me(s)));
     leo.click();
     leo.title("clicks=2");
-    mia.send(Command::ShareBrowser { host: mia.browser(), everyone: false });
-    leo.wait("that he may not any more", 5, |s| !s.browser.everyone);
+    mia.show(None, Access::Watch);
+    leo.wait("that he may not any more", 5, |s| !s.browser.users.contains(&me(s)));
     leo.click();
     still(&mia, "clicks=2", "Leo's clicks do nothing again");
-    leo.send(Command::ShareBrowser { host: leo.browser(), everyone: true });
+    leo.show(None, Access::Use);
     leo.wait("a refusal to let himself in", 5, |s| s.refused.take().is_some());
     leo.send(Command::CloseBrowser { host: leo.browser() });
     leo.wait("a refusal to close it", 5, |s| s.refused.take().is_some());
-    check(mia.see(|s| s.browser.live && !s.browser.everyone), "it is still Mia's");
+    check(mia.see(|s| s.browser.live && s.browser.users.len() == 1), "it is still Mia's");
     let_in_and_out(&mia, &leo);
     someone_without_the_permission(server.clone(), &mia, &leo);
     mia.close();
@@ -538,7 +573,10 @@ fn main() {
     leo.title("visits=1");
     leo.close();
     two_at_once(&server, &mia, &leo);
+    mia.call();
     what_stays(&mia);
+    hidden_until_shown(&server, &mia, &leo);
+    mia.send(Command::VoiceJoined(false));
     // The sound page hangs about once in ten openings.
     println!("open and close, over and over");
     for _ in 0..10 {

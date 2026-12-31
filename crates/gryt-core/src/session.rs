@@ -438,8 +438,9 @@ pub enum Command {
     Framing { x: f64, y: f64 },
     OpenBrowser { private: bool, incognito: bool },
     // Each names the browser it's about, by who that is on the server.
-    ShareBrowser { host: String, everyone: bool },
-    LetIntoBrowser { host: String, user: String, on: bool },
+    // For one person, or for everyone in the call and whoever comes later.
+    ShowBrowser { host: String, user: Option<String>, access: crate::channel_browser::Access },
+    AskForBrowser { host: String },
     CloseBrowser { host: String },
     BrowserHere { host: String, on: bool, listening: bool },
     RemoveBrowserBackgrounds(Vec<String>),
@@ -963,8 +964,8 @@ impl Session {
                 let key = private.then(|| crate::channel_browser::DataKey::of(&self.identity).text());
                 self.emit("browser:open", json!({ "private": private, "key": key, "another": true, "incognito": incognito }))
             }
-            Command::ShareBrowser { host, everyone } => self.emit("browser:share", json!({ "hostId": host, "everyone": everyone })),
-            Command::LetIntoBrowser { host, user, on } => self.emit("browser:let", json!({ "hostId": host, "userId": user, "on": on })),
+            Command::ShowBrowser { host, user, access } => self.emit("browser:show", json!({ "hostId": host, "userId": user, "access": access as u8 })),
+            Command::AskForBrowser { host } => self.emit("browser:ask", json!({ "hostId": host })),
             Command::CloseBrowser { host } => self.emit("browser:close", json!({ "hostId": host })),
             Command::BrowserHere { host, on, listening } => self.emit("browser:here", json!({ "hostId": host, "in": on, "listening": listening })),
             Command::RemoveBrowserBackgrounds(ids) => self.emit("browser:backgrounds:remove", json!({ "ids": ids })),

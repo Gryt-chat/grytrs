@@ -32,8 +32,10 @@ pub struct ChannelBrowser {
     pub users: Vec<String>,
     // People in the channel who may not join browsers. They get no picture of it.
     pub kept_out: Vec<String>,
-    // The owner has let in everyone in the channel, and whoever comes later.
-    pub everyone: bool,
+    // Those the owner of a private one hasn't shown it to. They get no picture of it either.
+    pub hidden_from: Vec<String>,
+    // Those of them who have asked to see it.
+    pub asking: Vec<String>,
     pub opener: String,
     // Nothing in it is there next time.
     pub incognito: bool,
@@ -81,6 +83,23 @@ impl DataKey {
 
     pub fn bytes(&self) -> &[u8] {
         &self.0
+    }
+}
+
+// What the owner of a private browser lets somebody do.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Access {
+    #[default]
+    No,
+    Watch,
+    Use,
+}
+
+impl Access {
+    pub const ALL: [Access; 3] = [Access::No, Access::Watch, Access::Use];
+
+    pub fn parse(v: &Value) -> Option<Access> {
+        Self::ALL.get(usize::try_from(v.as_u64()?).ok()?).copied()
     }
 }
 
@@ -133,7 +152,8 @@ impl ChannelBrowser {
             owner: text("ownerId"),
             users: list(&v["users"]),
             kept_out: list(&v["keptOut"]),
-            everyone: v["everyone"] == true,
+            hidden_from: list(&v["hiddenFrom"]),
+            asking: list(&v["asking"]),
             opener: text("openerId").unwrap_or_default(),
             incognito: v["incognito"] == true,
             free: v["free"] == true,
@@ -155,7 +175,15 @@ impl ChannelBrowser {
     }
 
     pub fn may_join(&self, me: &str) -> bool {
-        !self.kept_out.iter().any(|p| p == me)
+        !self.kept_out.iter().any(|p| p == me) && !self.is_hidden_from(me)
+    }
+
+    pub fn is_hidden_from(&self, me: &str) -> bool {
+        self.hidden_from.iter().any(|p| p == me)
+    }
+
+    pub fn access(&self, who: &str) -> Access {
+        if self.is_hidden_from(who) { Access::No } else if self.may_use(who) { Access::Use } else { Access::Watch }
     }
 
     pub fn is_open_in(&self, channel: &str) -> bool {
@@ -194,8 +222,9 @@ mod tests {
 
     #[test]
     fn a_state_reads_back_and_an_empty_one_is_closed() {
-        let b = ChannelBrowser::parse(&serde_json::json!({ "available": true, "channelId": "v", "hostId": "h", "live": true, "here": ["mia", "kim"], "listening": ["kim"], "ownerId": "mia", "users": ["mia", "kim"], "keptOut": ["tor"], "everyone": false }));
-        assert!(b.may_use("mia") && b.may_use("kim") && !b.may_use("leo") && b.may_join("leo") && !b.may_join("tor"));
+        let b = ChannelBrowser::parse(&serde_json::json!({ "available": true, "channelId": "v", "hostId": "h", "live": true, "here": ["mia", "kim"], "listening": ["kim"], "ownerId": "mia", "users": ["mia", "kim"], "keptOut": ["tor"], "hiddenFrom": ["pip"], "asking": ["pip"] }));
+        assert!(b.may_use("mia") && b.may_use("kim") && !b.may_use("leo") && b.may_join("leo") && !b.may_join("tor") && !b.may_join("pip"));
+        assert_eq!(["mia", "leo", "pip"].map(|p| b.access(p)), [Access::Use, Access::Watch, Access::No]);
         assert!(b.available && b.live && b.is_open_in("v") && b.host == "h" && b.here == ["mia", "kim"] && b.listening == ["kim"]);
         assert_eq!(ChannelBrowser::parse(&serde_json::json!({ "channelId": null })), ChannelBrowser::default());
     }

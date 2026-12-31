@@ -2,7 +2,7 @@ use std::collections::{BTreeSet, HashMap, HashSet};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
-use gryt_core::channel_browser::DataKey;
+use gryt_core::channel_browser::{Access, DataKey};
 use serde_json::{Value, json};
 
 use crate::http::{Client, State};
@@ -44,9 +44,10 @@ struct Open {
     listening: BTreeSet<String>,
     empty: Option<Instant>,
     owner: Option<Owner>,
-    // Who the owner has let use a private browser: everyone in the channel, or these.
-    everyone: bool,
-    let_in: BTreeSet<String>,
+    // What the owner of a private one lets each person do, and everyone they haven't said anything about.
+    access: HashMap<String, Access>,
+    others: Access,
+    asking: BTreeSet<String>,
     // What's in it is there next time. Not in incognito, and not for a second public one in a channel.
     kept: bool,
 }
@@ -60,13 +61,19 @@ struct Owner {
 }
 
 impl Open {
+    fn access_of(&self, who: &str) -> Access {
+        match &self.owner {
+            Some(o) if o.sid != who => self.access.get(who).copied().unwrap_or(self.others),
+            _ => Access::Use,
+        }
+    }
+
     // Nobody uses someone's browser while they're out of the channel, even if they had let others in.
     fn users(&self, people: &HashSet<String>) -> BTreeSet<String> {
-        let Some(o) = &self.owner else { return people.iter().cloned().collect() };
-        if !people.contains(&o.sid) {
+        if self.owner.as_ref().is_some_and(|o| !people.contains(&o.sid)) {
             return BTreeSet::new();
         }
-        people.iter().filter(|p| **p == o.sid || self.everyone || self.let_in.contains(*p)).cloned().collect()
+        people.iter().filter(|p| self.access_of(p) == Access::Use).cloned().collect()
     }
 
     fn opens_with(&self) -> Permission {
@@ -78,20 +85,7 @@ impl Open {
         if self.owner.as_ref().is_some_and(|o| !may(&o.sid, "open_private_browser")) {
             return HashSet::new();
         }
-        people.iter().filter(|p| may(p, "join_browser") || **p == self.opener && may(p, self.opens_with())).cloned().collect()
-    }
-
-    // Taking one person out while everyone is in leaves the others in, but nobody who comes later.
-    fn let_in(&mut self, who: &str, on: bool, people: &HashSet<String>) {
-        if self.everyone && !on {
-            self.everyone = false;
-            self.let_in = people.iter().cloned().collect();
-        }
-        if !on {
-            self.let_in.remove(who);
-        } else if people.contains(who) {
-            self.let_in.insert(who.into());
-        }
+        people.iter().filter(|p| self.access_of(p) > Access::No).filter(|p| may(p, "join_browser") || **p == self.opener && may(p, self.opens_with())).cloned().collect()
     }
 
     fn wanted(&self, people: &HashSet<String>) -> bool {
@@ -122,11 +116,13 @@ impl Inner {
 
 impl Slot {
     // Returns how long to wait before looking again, while the ones it is open for are gone.
-    fn settle(&mut self, people: &HashSet<String>, linger: Duration, now: Instant) -> Option<Duration> {
+    fn settle(&mut self, people: &HashSet<String>, there: &HashSet<String>, linger: Duration, now: Instant) -> Option<Duration> {
         let open = self.open.as_mut()?;
         open.here.retain(|p| people.contains(p));
         open.listening.retain(|p| people.contains(p));
-        open.let_in.retain(|p| people.contains(p));
+        // Someone who was told no doesn't get in by leaving the call and coming back.
+        open.access.retain(|p, a| there.contains(p) || *a == Access::No);
+        open.asking = open.asking.iter().filter(|p| there.contains(*p) && open.access_of(p) == Access::No).cloned().collect();
         if open.wanted(people) {
             open.empty = None;
             return None;
@@ -194,7 +190,9 @@ pub(crate) fn keep_from(state: &State, room: &str, sid: &str, gryt: Option<&str>
     let mut inner = state.browser.0.lock().unwrap();
     inner.kept.remove(sid);
     let out = !crate::permissions::may_in_channel(&db.lock().unwrap(), room, Some(sid), "join_browser", gryt);
-    keep(state, &mut inner, room, sid, if out { all } else { BTreeSet::new() });
+    let hidden = |s: &Slot| s.open.as_ref().is_some_and(|o| o.channel == room && o.access_of(sid) == Access::No);
+    let from = if out { all } else { inner.slots.iter().filter(|s| hidden(s)).filter_map(|s| s.host.clone()).collect() };
+    keep(state, &mut inner, room, sid, from);
 }
 
 // Every browser that's signed in, as this server names them.
@@ -271,7 +269,7 @@ fn settle_one(state: &State, clients: &HashMap<String, Client>, sockets: &HashMa
     slot.host = host.as_ref().and_then(|(_, c)| c.server_user_id.clone());
     let people = slot.open.as_ref().map(|o| people_in(clients, &o.channel)).unwrap_or_default();
     let joiners = slot.open.as_ref().map(|o| joiners_of(state, clients, o, &people)).unwrap_or_default();
-    if let Some(left) = slot.settle(&joiners, state.cfg.browser_linger, Instant::now())
+    if let Some(left) = slot.settle(&joiners, &people, state.cfg.browser_linger, Instant::now())
         && let (Some(weak), Ok(rt)) = (state.this.get().cloned(), tokio::runtime::Handle::try_current())
     {
         rt.spawn(async move {
@@ -296,9 +294,9 @@ fn settle_one(state: &State, clients: &HashMap<String, Client>, sockets: &HashMa
         }
     }
     let live = host.as_ref().is_some_and(|(_, c)| channel.is_some() && channel_of(c) == channel.as_deref() && c.voice.screen_share_enabled);
-    let kept_out: BTreeSet<&String> = if channel.is_some() { people.difference(&joiners).collect() } else { BTreeSet::new() };
+    let (hidden, kept_out): (BTreeSet<&String>, BTreeSet<&String>) = if channel.is_some() { people.difference(&joiners).partition(|p| o.is_some_and(|o| o.access_of(p) == Access::No)) } else { Default::default() };
     let here = o.map(|o| o.here.clone()).unwrap_or_default();
-    let told = json!({ "available": host.is_some(), "channelId": channel, "openedAt": o.map(|o| o.opened), "openerId": o.map(|o| &o.opener), "hostId": slot.host, "live": live, "here": here, "listening": o.map(|o| &o.listening), "ownerId": owner.map(|o| &o.sid), "users": users, "keptOut": kept_out, "everyone": o.is_some_and(|o| o.everyone), "incognito": o.is_some_and(|o| !o.kept) });
+    let told = json!({ "available": host.is_some(), "channelId": channel, "openedAt": o.map(|o| o.opened), "openerId": o.map(|o| &o.opener), "hostId": slot.host, "live": live, "here": here, "listening": o.map(|o| &o.listening), "ownerId": owner.map(|o| &o.sid), "users": users, "keptOut": kept_out, "hiddenFrom": hidden, "asking": o.map(|o| &o.asking), "incognito": o.is_some_and(|o| !o.kept) });
     if let Some(host) = &slot.host {
         let room = o.map(|o| o.owner.as_ref().map_or("public".into(), |o| crate::browser_process::profile_of(&o.gryt).as_str().unwrap_or_default().to_string()));
         state.browser_page.of(host).settle(room);
@@ -386,7 +384,7 @@ pub(crate) fn open(state: &State, conn: &Conn, p: &Value) {
             let taken = inner.slots.iter().filter_map(|s| s.open.as_ref()).any(|o| o.kept && o.owner.is_none() && o.channel == channel);
             let kept = !incognito && (private || !taken);
             inner.slots.iter_mut().for_each(leave);
-            inner.slots[i].open = Some(Open { channel, opened: crate::time::now_ms(), opener: sid.clone(), here: BTreeSet::from([sid]), listening: BTreeSet::new(), empty: None, owner, everyone: false, let_in: BTreeSet::new(), kept });
+            inner.slots[i].open = Some(Open { channel, opened: crate::time::now_ms(), opener: sid.clone(), here: BTreeSet::from([sid]), listening: BTreeSet::new(), empty: None, owner, access: HashMap::new(), others: Access::No, asking: BTreeSet::new(), kept });
         }
     }
     settle(state);
@@ -431,37 +429,41 @@ pub(crate) fn close(state: &State, conn: &Conn, p: &Value) {
     settle(state);
 }
 
-// Letting everyone in the channel use a private browser, or no longer.
-pub(crate) fn share(state: &State, conn: &Conn, p: &Value) {
-    let shared = owned(state, conn, p, |s| {
-        if let Some(o) = &mut s.open {
-            o.everyone = p["everyone"] == true;
-            o.let_in.clear();
+// The owner of a private browser says what one person may do with it, or everyone.
+pub(crate) fn show(state: &State, conn: &Conn, p: &Value) {
+    let Some(access) = Access::parse(&p["access"]) else { return };
+    let clients = state.clients.lock().unwrap().clone();
+    let mut may = true;
+    let theirs = owned(state, conn, p, |s| {
+        let Some(o) = &mut s.open else { return };
+        if let Some(who) = p["userId"].as_str() {
+            o.asking.remove(who);
+            o.access.insert(who.into(), access);
+            may = access == Access::No || joiners_of(state, &clients, o, &people_in(&clients, &o.channel)).contains(who);
+            if !may {
+                o.access.remove(who);
+            }
+        } else {
+            o.asking.clear();
+            (o.access, o.others) = (HashMap::new(), access);
         }
     });
-    if !shared {
-        return refuse(conn, "Only the person who opened a private browser can let others use it.");
+    if !theirs {
+        return refuse(conn, "Only the person who opened a private browser can show it to others.");
+    }
+    if !may {
+        return refuse(conn, "They don't have permission to join a browser here.");
     }
     settle(state);
 }
 
-pub(crate) fn let_in(state: &State, conn: &Conn, p: &Value) {
-    let clients = state.clients.lock().unwrap().clone();
-    let mut may = true;
-    let theirs = owned(state, conn, p, |s| {
-        if let (Some(o), Some(who)) = (&mut s.open, p["userId"].as_str()) {
-            let joiners = joiners_of(state, &clients, o, &people_in(&clients, &o.channel));
-            may = p["on"] != true || joiners.contains(who);
-            if may {
-                o.let_in(who, p["on"] == true, &joiners);
-            }
-        }
-    });
-    if !theirs {
-        return refuse(conn, "Only the person who opened a private browser can let others use it.");
-    }
-    if !may {
-        return refuse(conn, "They don't have permission to join a browser here.");
+pub(crate) fn ask(state: &State, conn: &Conn, p: &Value) {
+    let (sid, channel) = match may(state, conn, "join_browser") {
+        Ok(m) => m,
+        Err(e) => return refuse(conn, e),
+    };
+    if let Some(o) = state.browser.0.lock().unwrap().meant(p["hostId"].as_str(), &channel, &sid).and_then(|s| s.open.as_mut()).filter(|o| o.access_of(&sid) == Access::No) {
+        o.asking.insert(sid);
     }
     settle(state);
 }
@@ -495,7 +497,7 @@ mod tests {
     const LINGER: Duration = Duration::from_secs(300);
 
     fn opened() -> Slot {
-        Slot { open: Some(Open { channel: "voice".into(), opened: 1, opener: "mia".into(), here: BTreeSet::from(["mia".into(), "leo".into()]), listening: BTreeSet::from(["leo".into()]), empty: None, owner: None, everyone: false, let_in: BTreeSet::new(), kept: true }), ..Default::default() }
+        Slot { open: Some(Open { channel: "voice".into(), opened: 1, opener: "mia".into(), here: BTreeSet::from(["mia".into(), "leo".into()]), listening: BTreeSet::from(["leo".into()]), empty: None, owner: None, access: HashMap::new(), others: Access::No, asking: BTreeSet::new(), kept: true }), ..Default::default() }
     }
 
     fn private() -> Slot {
@@ -508,9 +510,9 @@ mod tests {
     #[test]
     fn a_private_browser_goes_when_its_owner_does() {
         let (mut b, t, leo) = (private(), Instant::now(), HashSet::from(["leo".to_string()]));
-        assert!(b.settle(&HashSet::from(["mia".into(), "leo".into()]), LINGER, t).is_none());
-        assert_eq!(b.settle(&leo, LINGER, t), Some(LINGER), "leo staying doesn't keep it open");
-        b.settle(&leo, LINGER, t + LINGER);
+        assert!(b.settle(&group(&["mia", "leo"]), &group(&["mia", "leo"]), LINGER, t).is_none());
+        assert_eq!(b.settle(&leo, &leo, LINGER, t), Some(LINGER), "leo staying doesn't keep it open");
+        b.settle(&leo, &leo, LINGER, t + LINGER);
         assert!(b.open.is_none());
     }
 
@@ -519,34 +521,29 @@ mod tests {
         let (mut b, both, leo) = (private(), group(&["mia", "leo"]), group(&["leo"]));
         let o = b.open.as_mut().unwrap();
         assert_eq!(users(o, &both), ["mia"]);
-        o.everyone = true;
+        o.others = Access::Watch;
+        assert_eq!(users(o, &both), ["mia"]);
+        o.others = Access::Use;
         assert_eq!((users(o, &both), users(o, &leo)), (vec!["leo".to_string(), "mia".into()], vec![]));
         assert_eq!(users(&opened().open.unwrap(), &leo), ["leo"]);
     }
 
     #[test]
-    fn the_owner_picks_people_one_by_one() {
-        let (mut b, all) = (private(), group(&["mia", "leo", "kim"]));
+    fn the_owner_says_for_each_person() {
+        let (mut b, all, t) = (private(), group(&["mia", "leo", "kim", "tor"]), Instant::now());
         let o = b.open.as_mut().unwrap();
-        o.let_in("leo", true, &all);
-        o.let_in("someone-elsewhere", true, &all);
-        assert_eq!((users(o, &all), o.let_in.len()), (vec!["leo".to_string(), "mia".into()], 1));
-        o.let_in("leo", false, &all);
-        assert_eq!(users(o, &all), ["mia"]);
-        o.everyone = true;
-        o.let_in("leo", false, &all);
-        assert_eq!((users(o, &all), o.everyone), (vec!["kim".to_string(), "mia".into()], false));
-        assert_eq!(users(o, &group(&["mia", "kim", "tor"])), ["kim", "mia"], "who comes later isn't let in");
-    }
-
-    #[test]
-    fn leaving_the_call_takes_someone_off_the_list() {
-        let (mut b, all, t) = (private(), group(&["mia", "leo"]), Instant::now());
-        b.open.as_mut().unwrap().let_in("leo", true, &all);
-        b.settle(&group(&["mia"]), LINGER, t);
-        b.settle(&all, LINGER, t);
-        assert!(b.open.as_ref().unwrap().listening.is_empty());
-        assert_eq!(users(b.open.as_ref().unwrap(), &all), ["mia"]);
+        let sees = |o: &Open| o.joiners(&all, |_, _| true).into_iter().collect::<BTreeSet<_>>().into_iter().collect::<Vec<_>>();
+        assert_eq!(sees(o), ["mia"], "nobody sees it until it's shown");
+        o.access = HashMap::from([("leo".into(), Access::Use), ("kim".into(), Access::Watch)]);
+        assert_eq!((sees(o), users(o, &all)), (vec!["kim".into(), "leo".into(), "mia".into()], vec!["leo".to_string(), "mia".into()]));
+        (o.others, o.access) = (Access::Watch, HashMap::from([("tor".into(), Access::No), ("leo".into(), Access::Use)]));
+        o.asking = BTreeSet::from(["tor".into(), "kim".into()]);
+        b.settle(&group(&["mia", "kim", "leo"]), &all, LINGER, t);
+        assert_eq!(b.open.as_ref().unwrap().asking, BTreeSet::from(["tor".into()]), "Kim sees it already");
+        // Tor and Leo leave the call and come back.
+        b.settle(&group(&["mia", "kim"]), &group(&["mia", "kim"]), LINGER, t);
+        let o = b.open.as_ref().unwrap();
+        assert!(o.asking.is_empty() && users(o, &all) == ["mia"] && !sees(o).contains(&"tor".to_string()) && sees(o).contains(&"leo".to_string()));
     }
 
     #[test]
@@ -557,7 +554,8 @@ mod tests {
             j.sort();
             j
         };
-        let (public, private) = (opened().open.unwrap(), private().open.unwrap());
+        let (public, mut private) = (opened().open.unwrap(), private().open.unwrap());
+        private.others = Access::Watch;
         assert_eq!(joiners(&public, &[("leo", "join_browser"), ("mia", "open_public_browser"), ("kim", "share_screen")]), ["leo", "mia"]);
         assert!(joiners(&public, &[("mia", "open_private_browser"), ("kim", "open_public_browser")]).is_empty(), "only for the one they opened");
         assert_eq!(joiners(&private, &[("leo", "join_browser"), ("mia", "open_private_browser")]), ["leo", "mia"]);
@@ -575,26 +573,26 @@ mod tests {
     #[test]
     fn it_stays_a_while_after_the_last_person_leaves() {
         let (mut b, t) = (opened(), Instant::now());
-        assert_eq!(b.settle(&HashSet::new(), LINGER, t), Some(LINGER));
-        assert_eq!(b.settle(&HashSet::new(), LINGER, t + LINGER / 2), None);
+        assert_eq!(b.settle(&HashSet::new(), &HashSet::new(), LINGER, t), Some(LINGER));
+        assert_eq!(b.settle(&HashSet::new(), &HashSet::new(), LINGER, t + LINGER / 2), None);
         assert!(b.open.is_some());
-        b.settle(&HashSet::new(), LINGER, t + LINGER);
+        b.settle(&HashSet::new(), &HashSet::new(), LINGER, t + LINGER);
         assert!(b.open.is_none());
     }
 
     #[test]
     fn someone_coming_back_starts_the_wait_over() {
         let (mut b, t) = (opened(), Instant::now());
-        b.settle(&HashSet::new(), LINGER, t);
-        b.settle(&HashSet::from(["mia".into()]), LINGER, t + LINGER / 2);
-        assert_eq!(b.settle(&HashSet::new(), LINGER, t + LINGER), Some(LINGER));
+        b.settle(&HashSet::new(), &HashSet::new(), LINGER, t);
+        b.settle(&group(&["mia"]), &group(&["mia"]), LINGER, t + LINGER / 2);
+        assert_eq!(b.settle(&HashSet::new(), &HashSet::new(), LINGER, t + LINGER), Some(LINGER));
         assert!(b.open.is_some());
     }
 
     #[test]
     fn leaving_the_channel_leaves_the_browser() {
         let mut b = opened();
-        b.settle(&HashSet::from(["leo".into()]), LINGER, Instant::now());
+        b.settle(&group(&["leo"]), &group(&["leo"]), LINGER, Instant::now());
         assert_eq!(b.open.unwrap().here, BTreeSet::from(["leo".into()]));
     }
 
