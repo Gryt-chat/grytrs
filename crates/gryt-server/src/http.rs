@@ -66,6 +66,7 @@ pub(crate) struct State {
     pub sfu: OnceLock<Arc<crate::sfu::Sfu>>,
     pub rooms: Mutex<HashMap<String, std::collections::HashSet<String>>>,
     pub last_call_members: Mutex<HashMap<String, String>>,
+    pub voice_since: Mutex<HashMap<String, i64>>,
     pub stash: Mutex<HashMap<String, crate::voice::Stash>>,
     pub grace: Mutex<HashMap<String, i64>>,
     pub caps_sent: Mutex<HashMap<String, String>>,
@@ -126,7 +127,7 @@ pub(crate) struct Voice {
 
 impl State {
     pub(crate) fn new(cfg: Config, db: Option<rusqlite::Connection>) -> State {
-        State { browser_files: Default::default(), browser_page: Default::default(), browser: Default::default(), cfg, db: db.map(Mutex::new), probed: Mutex::new((None, true)), challenges: Challenges::default(), clients: Mutex::default(), sockets: Mutex::default(), last_clients: Mutex::default(), last_members: Mutex::default(), clients_paced: Mutex::default(), members_paced: Mutex::default(), limiter: Mutex::default(), invite_cooldowns: Mutex::default(), push_sent: Mutex::default(), server_key: Mutex::default(), spam: Mutex::default(), typing: Mutex::default(), drafts: Mutex::default(), approve_asks: Mutex::default(), rings: Mutex::default(), sfu: OnceLock::new(), rooms: Mutex::default(), last_call_members: Mutex::default(), stash: Mutex::default(), grace: Mutex::default(), caps_sent: Mutex::default(), unrecognised: Mutex::default(), add_asks: Mutex::default(), messages: Mutex::default(), theme_art: Arc::new(tokio::sync::Semaphore::new(crate::theme_art::AT_ONCE)), this: Default::default() }
+        State { browser_files: Default::default(), browser_page: Default::default(), browser: Default::default(), cfg, db: db.map(Mutex::new), probed: Mutex::new((None, true)), challenges: Challenges::default(), clients: Mutex::default(), sockets: Mutex::default(), last_clients: Mutex::default(), last_members: Mutex::default(), clients_paced: Mutex::default(), members_paced: Mutex::default(), limiter: Mutex::default(), invite_cooldowns: Mutex::default(), push_sent: Mutex::default(), server_key: Mutex::default(), spam: Mutex::default(), typing: Mutex::default(), drafts: Mutex::default(), approve_asks: Mutex::default(), rings: Mutex::default(), sfu: OnceLock::new(), rooms: Mutex::default(), last_call_members: Mutex::default(), voice_since: Mutex::default(), stash: Mutex::default(), grace: Mutex::default(), caps_sent: Mutex::default(), unrecognised: Mutex::default(), add_asks: Mutex::default(), messages: Mutex::default(), theme_art: Arc::new(tokio::sync::Semaphore::new(crate::theme_art::AT_ONCE)), this: Default::default() }
     }
 }
 

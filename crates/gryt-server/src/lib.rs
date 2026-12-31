@@ -103,6 +103,7 @@ mod uploads;
 mod version;
 mod video_dims;
 mod voice;
+mod voice_sessions;
 mod zip;
 mod webhook_media;
 mod webhook_schema;

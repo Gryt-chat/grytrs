@@ -2690,6 +2690,7 @@ msgstr ""
 #. Android, iPhone, Everywhere
 #: android/app/src/main/kotlin/chat/gryt/app/DmList.kt
 #: apple/App/Gryt/DmList.swift
+#: crates/gryt-core/src/call_clock.rs
 #: crates/gryt-core/src/dm_rows.rs
 #: crates/gryt-core/src/forum.rs
 #: crates/gryt-core/src/invites.rs
@@ -2699,6 +2700,7 @@ msgstr ""
 #. Android, iPhone, Everywhere
 #: android/app/src/main/kotlin/chat/gryt/app/DmList.kt
 #: apple/App/Gryt/DmList.swift
+#: crates/gryt-core/src/call_clock.rs
 #: crates/gryt-core/src/dm_rows.rs
 #: crates/gryt-core/src/forum.rs
 #: crates/gryt-core/src/invites.rs
@@ -24568,6 +24570,11 @@ msgstr ""
 #. Desktop
 #: crates/gryt-desktop/src/main.rs
 msgid "Agree to the rules to talk here."
+msgstr ""
+
+#. Desktop
+#: crates/gryt-desktop/src/main.rs
+msgid "Call running for {time}"
 msgstr ""
 
 #. Desktop

@@ -360,7 +360,7 @@ async fn main() {
             true
         }
         Event::Roster(_) => true,
-        Event::CallMembers { conversation_id, server_user_ids } => {
+        Event::CallMembers { conversation_id, server_user_ids, .. } => {
             println!("call     {conversation_id}: {}", server_user_ids.join(", "));
             true
         }

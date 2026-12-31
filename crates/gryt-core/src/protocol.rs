@@ -1295,6 +1295,8 @@ pub struct PublicClient {
     pub screen_share_audio_stream_id: String,
     #[serde(rename = "screenShares", default)]
     pub screen_shares: Vec<ScreenShare>,
+    #[serde(rename = "voiceSessionMs", default)]
+    pub voice_session_ms: Option<u64>,
 }
 
 #[derive(Debug, Clone, Default, Deserialize, PartialEq, Eq)]

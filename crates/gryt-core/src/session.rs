@@ -161,7 +161,7 @@ pub enum Event {
     BotRegistered { nickname: String, claim_token: String },
     Clients(Vec<crate::protocol::PublicClient>),
     Roster(crate::held_presence::Roster),
-    CallMembers { conversation_id: String, server_user_ids: Vec<String> },
+    CallMembers { conversation_id: String, server_user_ids: Vec<String>, session_ms: Option<u64> },
     CallIncoming(crate::dm_call::Ring),
     CallRinging(crate::dm_call::Ring),
     CallWithdrawn(crate::dm_call::Withdrawn),
@@ -2317,6 +2317,7 @@ impl Session {
                     (Some(c), Some(ids)) => vec![Action::Event(Event::CallMembers {
                         conversation_id: c.to_string(),
                         server_user_ids: ids.iter().filter_map(Value::as_str).map(str::to_string).collect(),
+                        session_ms: first.get("session_ms").and_then(Value::as_u64),
                     })],
                     _ => vec![],
                 }
@@ -3503,10 +3504,10 @@ mod tests {
     #[test]
     fn call_members_need_a_conversation_and_a_list() {
         let mut s = session();
-        let out = s.on_frame(r#"42["voice:call:members",{"conversation_id":"dm_a","server_user_ids":["u1","u2"]}]"#);
-        assert_eq!(events(&out), vec![Event::CallMembers { conversation_id: "dm_a".into(), server_user_ids: vec!["u1".into(), "u2".into()] }]);
+        let out = s.on_frame(r#"42["voice:call:members",{"conversation_id":"dm_a","server_user_ids":["u1","u2"],"session_ms":61000}]"#);
+        assert_eq!(events(&out), vec![Event::CallMembers { conversation_id: "dm_a".into(), server_user_ids: vec!["u1".into(), "u2".into()], session_ms: Some(61_000) }]);
         let out = s.on_frame(r#"42["voice:call:members",{"conversation_id":"dm_a","server_user_ids":[]}]"#);
-        assert_eq!(events(&out), vec![Event::CallMembers { conversation_id: "dm_a".into(), server_user_ids: vec![] }]);
+        assert_eq!(events(&out), vec![Event::CallMembers { conversation_id: "dm_a".into(), server_user_ids: vec![], session_ms: None }]);
         assert!(events(&s.on_frame(r#"42["voice:call:members",{"conversation_id":"","server_user_ids":["u1"]}]"#)).is_empty());
         assert!(events(&s.on_frame(r#"42["voice:call:members",{"conversation_id":"dm_a"}]"#)).is_empty());
         assert_eq!(events(&s.on_frame(r#"42["voice:framing",{"clientId":"c1","x":0.25,"y":0.4}]"#)), vec![Event::Framing { client_id: "c1".into(), x: 0.25, y: 0.4 }]);
