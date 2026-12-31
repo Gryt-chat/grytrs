@@ -98,9 +98,10 @@ pub struct Reader {
 
 impl Reader {
     pub async fn next(&mut self) -> Read {
+        let mut until = tokio::time::Instant::now() + self.deadline;
         loop {
             let read = async {
-                if self.deadline.is_zero() { Ok(self.rx.next().await) } else { tokio::time::timeout(self.deadline, self.rx.next()).await }
+                if self.deadline.is_zero() { Ok(self.rx.next().await) } else { tokio::time::timeout_at(until, self.rx.next()).await }
             };
             let got = tokio::select! {
                 g = read => g,
@@ -119,6 +120,8 @@ impl Reader {
                     let _ = tokio::time::timeout(Duration::from_millis(500), self.rx.next()).await;
                     return if code == 1000 || code == 1001 { Read::Closed } else { Read::Failed };
                 }
+                // As gorilla does: messages and pongs show the peer is there, its own pings don't.
+                Ok(Some(Ok(Message::Pong(_)))) => until = tokio::time::Instant::now() + self.deadline,
                 Ok(Some(Ok(_))) => continue,
                 _ => return Read::Failed,
             }
@@ -221,5 +224,48 @@ mod tests {
         }
         let read = tokio::time::timeout(Duration::from_secs(600), reader.next()).await;
         assert!(matches!(read, Ok(Read::Failed)) && reader.done, "the reader outlived a writer that gave up");
+    }
+
+    #[tokio::test]
+    async fn pongs_keep_a_quiet_peer_alive_and_its_own_pings_do_not() {
+        for frame in [Message::Ping(Vec::new().into()), Message::Pong(Vec::new().into())] {
+            let pong = matches!(frame, Message::Pong(_));
+            let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let addr = listener.local_addr().unwrap();
+            let (tx, rx) = tokio::sync::oneshot::channel();
+            let tx = Arc::new(std::sync::Mutex::new(Some(tx)));
+            tokio::spawn(async move {
+                let (stream, _) = listener.accept().await.unwrap();
+                let svc = hyper::service::service_fn(move |req| {
+                    let tx = tx.clone();
+                    async move {
+                        let res = crate::http::upgrade(req, None, move |ws| async move {
+                            let _ = tx.lock().unwrap().take().map(|t| t.send(ws));
+                        });
+                        Ok::<_, std::convert::Infallible>(res.unwrap())
+                    }
+                });
+                let _ = hyper::server::conn::http1::Builder::new().serve_connection(TokioIo::new(stream), svc).with_upgrades().await;
+            });
+            let (mut client, _) = tokio_tungstenite::connect_async(format!("ws://{addr}")).await.unwrap();
+            let (_conn, mut reader, _writer) = open(rx.await.unwrap(), "c".into(), Duration::from_millis(250), Duration::from_millis(500));
+            let started = tokio::time::Instant::now();
+            let sender = tokio::spawn(async move {
+                for _ in 0..30 {
+                    let _ = client.send(frame.clone()).await;
+                    tokio::time::sleep(Duration::from_millis(50)).await;
+                }
+                std::future::pending::<()>().await
+            });
+            let read = tokio::time::timeout(Duration::from_secs(5), reader.next()).await;
+            let lasted = started.elapsed();
+            sender.abort();
+            assert!(matches!(read, Ok(Read::TimedOut)), "a peer that never answered our pings was still read after 5 s");
+            if pong {
+                assert!(lasted >= Duration::from_millis(1500), "pongs every 50 ms timed out after {lasted:?}");
+            } else {
+                assert!(lasted < Duration::from_millis(1200), "the peer's own pings kept it alive for {lasted:?}");
+            }
+        }
     }
 }
