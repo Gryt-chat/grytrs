@@ -11,7 +11,7 @@ path = "src/lib.rs"
 name = "gryt-browser"
 path = "src/main.rs"
 
-# Everything here is already in the workspace; the crate adds nothing to the tree, and never GPUI.
+# Everything here but wuff is already in the workspace, and never GPUI. wuff reads the fonts sites send (WOFF, WOFF2).
 [dependencies]
 gryt-core = { path = "../gryt-core" }
 serde_json = "1"
@@ -21,6 +21,8 @@ sha2 = "0.10"
 tokio = { version = "1", default-features = false, features = ["rt", "net", "time", "sync", "macros", "io-util"] }
 futures-util = { version = "0.3.34", default-features = false, features = ["sink", "std"] }
 tokio-tungstenite = { version = "0.30.0", default-features = false, features = ["connect"] }
+wuff = "0.2.10"
+skrifa = "0.44"
 
 [target.'cfg(target_os = "linux")'.dependencies]
 libc = "0.2"
