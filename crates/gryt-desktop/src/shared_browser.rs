@@ -447,6 +447,12 @@ pub fn sound_of(host: u32) -> u8 {
     if drawing() && site.looks.contains_key(&me()) { sound_track(site.at) } else { TRACK }
 }
 
+// The same, for a packet that came from somebody. None when that isn't the shared browser.
+pub fn sound_from(user: &str) -> Option<u8> {
+    let host = crate::video_receive::sender_of(user)?;
+    room(|r| r.pages.contains_key(&host)).then(|| sound_of(host))
+}
+
 // Everybody is sent every sound until they say what they don't want. It's said again now and then, as it can get lost.
 pub fn pick_sound(host: u32, inside: bool) {
     static SAID: Mutex<Option<(Vec<(u8, bool)>, Instant)>> = Mutex::new(None);
