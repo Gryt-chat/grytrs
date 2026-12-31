@@ -135,6 +135,11 @@ pub fn keep_field(field: gpui::Entity<Composer>) {
     FIELD.with(|f| *f.borrow_mut() = Some(field));
 }
 
+// Whether a menu or a name being written was open.
+pub fn shut() -> bool {
+    OPEN.lock().unwrap().take().is_some() | NAMING.lock().unwrap().take().is_some()
+}
+
 fn open(at: Point<Pixels>, menu: Menu, cx: &mut Context<Client>) {
     let mut now = OPEN.lock().unwrap();
     *now = if now.is_some_and(|(_, m)| m == menu) { None } else { Some((at, menu)) };

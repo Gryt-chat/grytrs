@@ -338,11 +338,14 @@ pub struct Tab {
     pub used: std::time::Instant,
     // It has no page yet, and one is on its way.
     pub waking: bool,
+    pub zoom: u16,
+    // The address that's in the history already.
+    pub noted: String,
 }
 
 impl Tab {
     pub fn new(id: u32) -> Tab {
-        Tab { id, target: String::new(), session: String::new(), url: String::new(), title: String::new(), icon: vec![], playing: false, muted: false, by: 0, group: 0, open: BTreeSet::new(), used: std::time::Instant::now(), waking: false }
+        Tab { id, target: String::new(), session: String::new(), url: String::new(), title: String::new(), icon: vec![], playing: false, muted: false, by: 0, group: 0, open: BTreeSet::new(), used: std::time::Instant::now(), waking: false, zoom: 100, noted: String::new() }
     }
 }
 
@@ -365,6 +368,8 @@ pub struct Tabs {
     pub kept: Vec<crate::groups::Kept>,
     // The tab the owner looked at last.
     pub last: u32,
+    pub marks: Vec<(String, String, Vec<u8>)>,
+    pub past: std::collections::VecDeque<(String, String, Vec<u8>, i64)>,
 }
 
 impl Tabs {
