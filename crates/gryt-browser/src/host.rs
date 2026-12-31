@@ -53,6 +53,7 @@ struct Setup {
     allowed: Vec<String>,
     // Which of this server's browsers it is.
     number: u32,
+    pass: Option<String>,
 }
 
 fn setup(line: &str) -> Option<Setup> {
@@ -73,6 +74,7 @@ fn setup(line: &str) -> Option<Setup> {
             Some(node) => Gpu::Node(node.into()),
         },
         number: number("number").unwrap_or(1),
+        pass: text("pass"),
         allowed: v["allow"].as_array().into_iter().flatten().filter_map(|a| a.as_str().map(String::from)).collect(),
     })
 }
@@ -319,7 +321,7 @@ fn host(s: &Setup) -> Result<(), String> {
     let mut room: Option<HostRoom> = None;
     let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().map_err(|e| e.to_string())?;
     rt.block_on(async {
-        let mut session = Session::new(identity, "Shared browser", &s.server).with_pins(Default::default());
+        let mut session = Session::new(identity, "Shared browser", &s.server).with_pins(Default::default()).with_browser_pass(s.pass.clone());
         let (tx, mut commands) = unbounded_channel();
         let result = gryt_core::transport::run(&s.server, false, &mut session, &mut commands, |session, event| {
             if let Some(token) = session.access_token() {

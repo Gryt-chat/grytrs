@@ -1599,6 +1599,7 @@ msgstr ""
 #: crates/gryt-desktop/src/compare_codes.rs
 #: crates/gryt-desktop/src/discord_import.rs
 #: crates/gryt-desktop/src/mls_desktop.rs
+#: crates/gryt-desktop/src/shared_browser.rs
 msgid "Not now"
 msgstr ""
 
@@ -2744,9 +2745,10 @@ msgstr ""
 msgid "Default"
 msgstr ""
 
-#. Android, iPhone
+#. Android, iPhone, Desktop
 #: android/app/src/main/kotlin/chat/gryt/app/DmTheme.kt
 #: apple/App/Gryt/DmTheme.swift
+#: crates/gryt-desktop/src/shared_browser.rs
 msgid "No"
 msgstr ""
 
@@ -6695,6 +6697,7 @@ msgstr ""
 #. Android, iPhone, Desktop
 #: android/app/src/main/kotlin/chat/gryt/app/Voice.kt
 #: apple/App/Gryt/Voice.swift
+#: crates/gryt-desktop/src/shared_browser.rs
 #: crates/gryt-desktop/src/voice_view.rs
 msgid "Watch"
 msgstr ""
@@ -26149,6 +26152,16 @@ msgstr ""
 
 #. Desktop
 #: crates/gryt-desktop/src/shared_browser.rs
+msgid "Ask to see the browser"
+msgstr ""
+
+#. Desktop
+#: crates/gryt-desktop/src/shared_browser.rs
+msgid "Ask to watch"
+msgstr ""
+
+#. Desktop
+#: crates/gryt-desktop/src/shared_browser.rs
 msgid "Best for video and games."
 msgstr ""
 
@@ -26239,6 +26252,21 @@ msgstr ""
 
 #. Desktop
 #: crates/gryt-desktop/src/shared_browser.rs
+msgid "It's private, so {name} decides who sees it."
+msgstr ""
+
+#. Desktop
+#: crates/gryt-desktop/src/shared_browser.rs
+msgid "Let them use it"
+msgstr ""
+
+#. Desktop
+#: crates/gryt-desktop/src/shared_browser.rs
+msgid "Let them watch"
+msgstr ""
+
+#. Desktop
+#: crates/gryt-desktop/src/shared_browser.rs
 msgid "Listening"
 msgstr ""
 
@@ -26260,12 +26288,12 @@ msgstr ""
 
 #. Desktop
 #: crates/gryt-desktop/src/shared_browser.rs
-msgid "Only people {owner} lets in can use this browser."
+msgid "Nobody sees it until you show it to them."
 msgstr ""
 
 #. Desktop
 #: crates/gryt-desktop/src/shared_browser.rs
-msgid "Only you can use it until you let someone in."
+msgid "Only people {owner} lets in can use this browser."
 msgstr ""
 
 #. Desktop
@@ -26276,11 +26304,6 @@ msgstr ""
 #. Desktop
 #: crates/gryt-desktop/src/shared_browser.rs
 msgid "Open to everyone here"
-msgstr ""
-
-#. Desktop
-#: crates/gryt-desktop/src/shared_browser.rs
-msgid "People in the channel can join and watch."
 msgstr ""
 
 #. Desktop
@@ -26367,12 +26390,27 @@ msgstr ""
 
 #. Desktop
 #: crates/gryt-desktop/src/shared_browser.rs
-msgid "Who can use it"
+msgid "Use"
+msgstr ""
+
+#. Desktop
+#: crates/gryt-desktop/src/shared_browser.rs
+msgid "Who can see it"
+msgstr ""
+
+#. Desktop
+#: crates/gryt-desktop/src/shared_browser.rs
+msgid "Whoever can use it can also use the sites you're signed in to."
 msgstr ""
 
 #. Desktop
 #: crates/gryt-desktop/src/shared_browser.rs
 msgid "You can't join browsers here."
+msgstr ""
+
+#. Desktop
+#: crates/gryt-desktop/src/shared_browser.rs
+msgid "You choose who can watch and who can use it."
 msgstr ""
 
 #. Desktop
@@ -26430,12 +26468,22 @@ msgstr ""
 
 #. Desktop
 #: crates/gryt-desktop/src/shared_browser.rs
+msgid "{name} has been asked."
+msgstr ""
+
+#. Desktop
+#: crates/gryt-desktop/src/shared_browser.rs
 msgid "{name} is here"
 msgstr ""
 
 #. Desktop
 #: crates/gryt-desktop/src/shared_browser.rs
 msgid "{name} is over 100 MB."
+msgstr ""
+
+#. Desktop
+#: crates/gryt-desktop/src/shared_browser.rs
+msgid "{name} wants to see your browser."
 msgstr ""
 
 #. Desktop
@@ -28673,7 +28721,7 @@ msgstr ""
 #. Server
 #: crates/gryt-server/src/browser.rs
 msgctxt "server"
-msgid "Only the person who opened a private browser can let others use it."
+msgid "Only the person who opened a private browser can show it to others."
 msgstr ""
 
 #. Server

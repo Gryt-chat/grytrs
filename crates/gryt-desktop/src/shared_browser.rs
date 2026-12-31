@@ -6,7 +6,7 @@ use std::time::{Duration, Instant};
 
 use gpui::{AnyElement, Bounds, Context, Pixels, canvas, div, point, prelude::*, px};
 use gryt_core::browser_icons::Icons;
-use gryt_core::channel_browser::{ChannelBrowser, TRACK, sound_track};
+use gryt_core::channel_browser::{Access, ChannelBrowser, TRACK, sound_track};
 use gryt_core::page_list::Point;
 use gryt_core::session::Command;
 use gryt_core::cursor_look::{self, CursorLook, Doing, SHAPES, SIZES};
@@ -545,12 +545,8 @@ pub fn verb(line: &str) -> serde_json::Value {
         }
         Some("share") => {
             if let Some((_, commands)) = SERVER.lock().unwrap().clone() {
-                let _ = commands.send(Command::ShareBrowser { host: host_id(), everyone: words.get(1) == Some(&"on") });
-            }
-        }
-        Some("let") => {
-            if let (Some((_, commands)), Some(user)) = (SERVER.lock().unwrap().clone(), words.get(1)) {
-                let _ = commands.send(Command::LetIntoBrowser { host: host_id(), user: user.to_string(), on: words.get(2) != Some(&"out") });
+                let access = Access::ALL[words.get(1).and_then(|w| w.parse::<usize>().ok()).unwrap_or(0).min(2)];
+                let _ = commands.send(Command::ShowBrowser { host: host_id(), user: words.get(2).map(|u| u.to_string()), access });
             }
         }
         Some(word @ ("choose" | "open" | "join" | "agree" | "leave" | "close")) => {
@@ -611,7 +607,7 @@ pub fn verb(line: &str) -> serde_json::Value {
             "host": host,
             "copied": copied,
             "url": r.pages.get(&host).map(|p| p.url.clone()),
-            "server": SERVER.lock().unwrap().as_ref().map(|(b, _)| json!({ "available": b.available, "channel": b.channel, "live": b.live, "here": b.here, "users": b.users, "keptOut": b.kept_out })),
+            "server": SERVER.lock().unwrap().as_ref().map(|(b, _)| json!({ "available": b.available, "channel": b.channel, "live": b.live, "here": b.here, "users": b.users, "keptOut": b.kept_out, "hiddenFrom": b.hidden_from, "asking": b.asking, "host": b.host })),
             "tabs": r.pages.get(&host).map(|p| p.tabs.iter().map(|t| json!([t.id, t.title, t.icon, t.playing])).collect::<Vec<_>>()),
             "book": book,
             "icons": r.pictures.len(),
@@ -1012,6 +1008,12 @@ pub fn go_to(st: &mut crate::Shared, host: &str) {
     }
 }
 
+fn ask_to_see(b: &ChannelBrowser) {
+    if let Some((_, commands)) = SERVER.lock().unwrap().as_ref() {
+        let _ = commands.send(Command::AskForBrowser { host: b.host.clone() });
+    }
+}
+
 pub fn choose() {
     INCOGNITO.store(false, std::sync::atomic::Ordering::Relaxed);
     CHOOSING.store(true, std::sync::atomic::Ordering::Relaxed);
@@ -1114,6 +1116,43 @@ pub fn warning(view: &crate::Shared, cx: &mut Context<Client>) -> Option<AnyElem
     c.width = 440.0;
     c.description = Some(div().flex().flex_col().gap_3().text_color(t::rgb(t::TEXT)).children(cb::WARNING.map(|w| div().child(tr(w)))).into_any_element());
     Some(crate::confirm_dialog::confirm(c))
+}
+
+// Someone wants to see this person's private browser.
+pub fn request(view: &crate::Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
+    use crate::{theme as t, ui};
+    let b = view.browser.all.iter().chain([&view.browser]).find(|b| b.owner.as_deref() == Some(view.me.as_str()) && !b.asking.is_empty())?;
+    let who = view.members.iter().find(|m| b.asking.contains(&m.id))?;
+    let answer = |id: &'static str, tone: ui::Tone, label: &'static str, access: Access, cx: &mut Context<Client>| {
+        let (host, user) = (b.host.clone(), who.id.clone());
+        ui::button(id, tone, ui::Size::Small).child(label).on_release(cx.listener(move |this, _, _, cx| {
+            let _ = this.call_server().1.send(Command::ShowBrowser { host: host.clone(), user: Some(user.clone()), access });
+            cx.notify();
+        }))
+    };
+    let card = ui::popover("browser-request")
+        .w(px(420.0))
+        .max_w(px(420.0))
+        .occlude()
+        .child(
+            div()
+                .flex()
+                .items_center()
+                .gap_3()
+                .child(ui::avatar_for(&who.name, who.worn.as_deref(), crate::voice_view::person(view, who).picture, 32.0))
+                .child(div().flex_1().min_w(px(0.0)).text_color(t::rgb(t::TEXT)).child(trf!("{name} wants to see your browser.", name = &who.name))),
+        )
+        .child(
+            div()
+                .mt_4()
+                .flex()
+                .justify_end()
+                .gap_2()
+                .child(answer("browser-request-no", ui::Tone::Ghost, tr("Not now"), Access::No, cx))
+                .child(answer("browser-request-use", ui::Tone::Neutral, tr("Let them use it"), Access::Use, cx))
+                .child(answer("browser-request-watch", ui::Tone::Primary, tr("Let them watch"), Access::Watch, cx)),
+        );
+    Some(div().absolute().top(px(64.0)).left_0().right_0().flex().justify_center().child(card).into_any_element())
 }
 
 fn watch(b: &ChannelBrowser, on: bool) {
@@ -1266,8 +1305,8 @@ pub fn dialog(view: &crate::Shared, cx: &mut Context<Client>) -> Option<AnyEleme
 
 const PRIVATE: [Msg; 3] = [
     msg("Your own tabs and sign-ins, saved on this server and locked with your key. Whoever runs the server can still get to them while it's open."),
-    msg("Only you can use it until you let someone in."),
-    msg("People in the channel can join and watch."),
+    msg("Nobody sees it until you show it to them."),
+    msg("You choose who can watch and who can use it."),
 ];
 const PUBLIC: [Msg; 3] = [
     msg("Everyone who joins can use it. Tabs, bookmarks and history stay for next time."),
@@ -1285,7 +1324,7 @@ pub fn watch_changed(user: &str, on: bool) {
 pub fn shows_call_button(view: &crate::Shared) -> bool {
     let b = &view.browser;
     let open = view.in_voice.as_deref().is_some_and(|v| b.is_open_in(v));
-    if open { b.may_join(&view.me) } else { b.available && ["open_private_browser", "open_public_browser"].iter().any(|p| view.may_in_call(p)) }
+    if open { b.may_join(&view.me) || b.is_hidden_from(&view.me) } else { b.available && ["open_private_browser", "open_public_browser"].iter().any(|p| view.may_in_call(p)) }
 }
 
 pub fn call_button(view: &crate::Shared, small: bool, cx: &mut Context<Client>) -> Option<AnyElement> {
@@ -1296,8 +1335,10 @@ pub fn call_button(view: &crate::Shared, small: bool, cx: &mut Context<Client>) 
     let b = view.browser.clone();
     let open = view.in_voice.as_deref().is_some_and(|v| b.is_open_in(v));
     let inside = open && b.live && crate::browser_tile::inside(&b);
+    let hidden = b.is_hidden_from(&view.me);
     let label = match (open, inside) {
         (false, _) => tr("Open a browser"),
+        (true, false) if hidden => tr("Ask to see the browser"),
         (true, false) => tr("Join the browser"),
         (true, true) => tr("The browser: hide it, stop watching or change its volume"),
     };
@@ -1306,6 +1347,7 @@ pub fn call_button(view: &crate::Shared, small: bool, cx: &mut Context<Client>) 
     let click = cx.listener(move |_: &mut Client, e: &gpui::MouseDownEvent, _, cx| {
         match (open, inside) {
             (_, true) => crate::browser_tile::open_from_button(e.position),
+            (true, _) if hidden => ask_to_see(&b),
             (true, _) => join(&b),
             _ => choose(),
         }
@@ -1328,9 +1370,13 @@ fn faces(people: &[Person], side: f32, rim: u32) -> gpui::Div {
 }
 
 // Gryt's own surface with the faces of everyone inside, where a member's share wears that member's colour.
-pub fn door(b: &ChannelBrowser, owner: Option<&str>, people: Vec<Person>, kept_out: bool, can_join: bool, small: bool, cx: &mut Context<Client>) -> gpui::Div {
+pub fn door(b: &ChannelBrowser, me: &str, owner: Option<&str>, people: Vec<Person>, can_join: bool, small: bool, cx: &mut Context<Client>) -> gpui::Div {
     use crate::{icons, theme as t, ui};
+    let (hidden, asked) = (b.is_hidden_from(me), b.asking.iter().any(|p| p == me));
+    let kept_out = !b.may_join(me);
     let who = match people.as_slice() {
+        _ if asked => trf!("{name} has been asked.", name = owner.unwrap_or_default()),
+        _ if hidden => trf!("It's private, so {name} decides who sees it.", name = owner.unwrap_or_default()),
         _ if kept_out => tr("You can't join browsers here.").to_string(),
         [] if owner.is_some() => tr("Nobody is watching").to_string(),
         [] => tr("Open to everyone here").to_string(),
@@ -1342,15 +1388,21 @@ pub fn door(b: &ChannelBrowser, owner: Option<&str>, people: Vec<Person>, kept_o
     if small {
         return base.child(icons::icon(icons::GLOBE_BOLD, 24.0, t::TEXT));
     }
-    let b = b.clone();
+    let (b, wanted) = (b.clone(), b.clone());
     base.child(icons::icon(icons::GLOBE_BOLD, 32.0, t::TEXT))
         .child(div().text_size(px(t::TEXT_SM)).font_weight(gpui::FontWeight::BOLD).text_color(t::rgb(t::TEXT)).child(owner.map_or(tr("Public browser").to_string(), |o| trf!("{name}\u{2019}s browser", name = o))))
         .when(b.incognito, |d| d.child(div().text_size(px(t::TEXT_XS)).text_color(t::rgb(t::MUTED)).child(tr("Incognito"))))
-        .when(!people.is_empty(), |d| d.child(faces(&people, 24.0, t::SURFACE_RAISED)))
+        .when(!people.is_empty() && !hidden, |d| d.child(faces(&people, 24.0, t::SURFACE_RAISED)))
         .child(div().max_w_full().px_2().text_center().when(!kept_out, |d| d.truncate()).text_size(px(t::TEXT_XS)).text_color(t::rgb(t::MUTED)).child(if b.live { who } else { tr("Starting\u{2026}").into() }))
         .when(can_join && !kept_out && b.live, |d| {
             d.child(ui::button("browser-join", ui::Tone::Primary, ui::Size::Small).child(tr("Join")).on_release(cx.listener(move |_, _, _, cx| {
                 join(&b);
+                cx.notify();
+            })))
+        })
+        .when(hidden && !asked, |d| {
+            d.child(ui::button("browser-ask", ui::Tone::Primary, ui::Size::Small).child(tr("Ask to watch")).on_release(cx.listener(move |_, _, _, cx| {
+                ask_to_see(&wanted);
                 cx.notify();
             })))
         })
@@ -1742,30 +1794,59 @@ fn clear_panel(host: u32, track: u8, cx: &mut Context<Client>) -> AnyElement {
         .into_any_element()
 }
 
-fn let_in(role: &Role, cx: &mut Context<Client>) -> Vec<AnyElement> {
-    use crate::{theme as t, ui};
-    let row = |face: Option<AnyElement>, name: String, end: AnyElement| {
-        div().flex().items_center().gap_3().min_h(px(42.0)).px(px(10.0)).children(face).child(div().flex_1().min_w(px(0.0)).truncate().child(name)).child(div().flex_none().child(end)).into_any_element()
-    };
-    let switch = |id: gpui::ElementId, on: bool, command: Command, cx: &mut Context<Client>| {
-        ui::switch(id, on)
+const ACCESS: [Msg; 3] = [msg("No"), msg("Watch"), msg("Use")];
+
+// A few choices side by side, one of them picked. None is when they aren't all alike.
+fn segments(id: &str, labels: [Msg; 3], picked: Option<usize>, height: f32, pick: impl Fn(usize, &mut Client, &mut Context<Client>) + Clone + 'static, cx: &mut Context<Client>) -> gpui::Div {
+    use crate::theme as t;
+    div().flex().flex_none().gap(px(2.0)).p(px(4.0)).rounded(px(t::radius_md())).bg(t::rgb(t::NEUTRAL_1)).children(labels.into_iter().enumerate().map(|(i, label)| {
+        let pick = pick.clone();
+        div()
+            .id(gpui::ElementId::Name(format!("{id}-{i}").into()))
+            .role(gpui::Role::RadioButton)
+            .aria_label(tr(label))
+            .flex()
+            .flex_1()
+            .h(px(height))
+            .px(px(8.0))
+            .items_center()
+            .justify_center()
+            .rounded(px(9.0))
             .cursor_pointer()
+            .font_family(t::font_body_semibold())
+            .font_weight(gpui::FontWeight::SEMIBOLD)
+            .map(|d| if picked == Some(i) { d.bg(t::rgb(t::NEUTRAL_6)) } else { d.text_color(t::rgb(t::MUTED)).hover(|s| s.bg(t::rgb(t::NEUTRAL_4))) })
+            .child(tr(label))
             .on_click(cx.listener(move |this, _, _, cx| {
-                let _ = this.call_server().1.send(command.clone());
+                pick(i, this, cx);
                 cx.notify();
             }))
-            .into_any_element()
+    }))
+}
+
+fn shown_to(role: &Role, cx: &mut Context<Client>) -> Vec<AnyElement> {
+    use crate::{theme as t, ui};
+    let row = |face: Option<AnyElement>, name: String, end: AnyElement| {
+        div().flex().items_center().gap_2().min_h(px(42.0)).px(px(10.0)).children(face).child(div().flex_1().min_w(px(0.0)).truncate().child(name)).child(div().flex_none().child(end)).into_any_element()
+    };
+    let choice = |id: String, user: Option<String>, now: Option<Access>, cx: &mut Context<Client>| {
+        let pick = move |i: usize, this: &mut Client, _: &mut Context<Client>| {
+            let _ = this.call_server().1.send(Command::ShowBrowser { host: host_id(), user: user.clone(), access: Access::ALL[i] });
+        };
+        segments(&id, ACCESS, now.map(|a| a as usize), 26.0, pick, cx).text_size(px(t::TEXT_XS)).into_any_element()
     };
     if role.others.is_empty() {
         return vec![div().px(px(10.0)).py(px(6.0)).text_color(t::rgb(t::MUTED)).child(tr("You're the only one in the call.")).into_any_element()];
     }
-    let mut rows = vec![row(None, tr("Everyone here").into(), switch("browser-everyone".into(), role.everyone, Command::ShareBrowser { host: host_id(), everyone: !role.everyone }, cx))];
+    let first = role.others.iter().find(|o| !o.kept_out).map(|o| o.access);
+    let alike = first.filter(|a| role.others.iter().all(|o| o.kept_out || o.access == *a));
+    let mut rows = vec![row(None, tr("Everyone here").into(), choice("browser-everyone".into(), None, alike, cx))];
     rows.extend(role.others.iter().map(|o| {
         let face = ui::avatar_for(&o.who.name, o.who.worn.as_deref(), o.who.picture.clone(), 26.0).into_any_element();
         let end = if o.kept_out {
             div().text_size(px(t::TEXT_XS)).text_color(t::rgb(t::MUTED)).child(tr("Can't join browsers")).into_any_element()
         } else {
-            switch(gpui::ElementId::Name(format!("browser-let-{}", o.id).into()), o.uses, Command::LetIntoBrowser { host: host_id(), user: o.id.clone(), on: !o.uses }, cx)
+            choice(format!("browser-access-{}", o.id), Some(o.id.clone()), Some(o.access), cx)
         };
         row(Some(face), o.who.name.clone(), end)
     }));
@@ -1803,40 +1884,11 @@ fn menu(host: u32, track: u8, b: &ChannelBrowser, role: &Role, cx: &mut Context<
     // An older server doesn't say what it is, and can't change it.
     if let Some(now) = page_of(host).quality.filter(|_| role.may_close) {
         rows.push(title(tr("Picture")));
-        rows.push(
-            div()
-                .flex()
-                .flex_none()
-                .gap(px(2.0))
-                .mx(px(6.0))
-                .p(px(4.0))
-                .rounded(px(t::radius_md()))
-                .bg(t::rgb(t::NEUTRAL_1))
-                .children(PICTURES.iter().enumerate().map(|(i, (label, _))| {
-                    let (q, on) = (Quality::ALL[i], Quality::ALL[i] == now);
-                    div()
-                        .id(("browser-quality", i as u64))
-                        .role(gpui::Role::RadioButton)
-                        .aria_label(tr(*label))
-                        .flex()
-                        .flex_1()
-                        .h(px(34.0))
-                        .items_center()
-                        .justify_center()
-                        .rounded(px(9.0))
-                        .cursor_pointer()
-                        .font_family(t::font_body_semibold())
-                        .font_weight(gpui::FontWeight::SEMIBOLD)
-                        .map(|d| if on { d.bg(t::rgb(t::NEUTRAL_6)) } else { d.text_color(t::rgb(t::MUTED)).hover(|s| s.bg(t::rgb(t::NEUTRAL_4))) })
-                        .child(tr(*label))
-                        .on_click(cx.listener(move |_, _, _, cx| {
-                            act(host, track, (0, 0), &Action::Quality(q));
-                            room(|r| r.pages.get_mut(&host).map(|p| p.quality = Some(q)));
-                            cx.notify();
-                        }))
-                }))
-                .into_any_element(),
-        );
+        let pick = move |i: usize, _: &mut Client, _: &mut Context<Client>| {
+            act(host, track, (0, 0), &Action::Quality(Quality::ALL[i]));
+            room(|r| r.pages.get_mut(&host).map(|p| p.quality = Some(Quality::ALL[i])));
+        };
+        rows.push(segments("browser-quality", PICTURES.map(|p| p.0), Quality::ALL.iter().position(|q| *q == now), 34.0, pick, cx).mx(px(6.0)).into_any_element());
         rows.push(div().px(px(10.0)).pt(px(7.0)).text_size(px(13.0)).text_color(t::rgb(t::MUTED)).child(tr(PICTURES[now as usize].1)).into_any_element());
         rows.push(line());
     }
@@ -1846,8 +1898,9 @@ fn menu(host: u32, track: u8, b: &ChannelBrowser, role: &Role, cx: &mut Context<
         rows.push(line());
     }
     if role.mine {
-        rows.push(title(tr("Who can use it")));
-        rows.extend(let_in(role, cx));
+        rows.push(title(tr("Who can see it")));
+        rows.extend(shown_to(role, cx));
+        rows.push(div().px(px(10.0)).pt(px(4.0)).text_size(px(13.0)).text_color(t::rgb(t::MUTED)).child(tr("Whoever can use it can also use the sites you're signed in to.")).into_any_element());
         rows.push(line());
     }
     let tab = page_of(host).at;
@@ -1900,7 +1953,7 @@ fn menu(host: u32, track: u8, b: &ChannelBrowser, role: &Role, cx: &mut Context<
         rows.push(item("browser-close-all", icons::X_BOLD, tr("Close it for everyone"), true).on_click(cx.listener(goes(Panel::Close))).into_any_element());
     }
     ui::popover("browser-menu")
-        .w(px(300.0))
+        .w(px(if role.mine { 340.0 } else { 300.0 }))
         .max_h(px((crate::voice_view::panel_height() - 130.0).clamp(200.0, 720.0)))
         .overflow_y_scroll()
         .p(px(8.0))
@@ -1918,7 +1971,7 @@ fn menu(host: u32, track: u8, b: &ChannelBrowser, role: &Role, cx: &mut Context<
 pub struct Other {
     pub id: String,
     pub who: Person,
-    pub uses: bool,
+    pub access: Access,
     pub kept_out: bool,
 }
 
@@ -1926,7 +1979,6 @@ pub struct Other {
 pub struct Role {
     pub private: bool,
     pub mine: bool,
-    pub everyone: bool,
     pub may_close: bool,
     pub others: Vec<Other>,
 }

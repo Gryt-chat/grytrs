@@ -437,9 +437,9 @@ pub enum Command {
     CameraState(bool),
     Framing { x: f64, y: f64 },
     OpenBrowser { private: bool, incognito: bool },
-    // Each names the browser it's about, by who that is on the server.
-    ShareBrowser { host: String, everyone: bool },
-    LetIntoBrowser { host: String, user: String, on: bool },
+    // Each names the browser it's about, by who that is on the server. Without a user it's for everyone, and whoever comes later.
+    ShowBrowser { host: String, user: Option<String>, access: crate::channel_browser::Access },
+    AskForBrowser { host: String },
     CloseBrowser { host: String },
     BrowserHere { host: String, on: bool, listening: bool },
     RemoveBrowserBackgrounds(Vec<String>),
@@ -519,6 +519,7 @@ pub struct Session {
     rich: Option<Value>,
     pins: Option<std::sync::Arc<std::sync::Mutex<crate::server_pins::Pins>>>,
     seed: Option<[u8; crate::seed::SEED_BYTES]>,
+    browser_pass: Option<String>,
     imported: std::collections::BTreeMap<String, Vec<u8>>,
     account: Option<(Identity, String)>,
     claim_link: bool,
@@ -545,6 +546,7 @@ impl Session {
             rich: None,
             pins: None,
             seed: None,
+            browser_pass: None,
             imported: Default::default(),
             account: None,
             claim_link: false,
@@ -576,6 +578,12 @@ impl Session {
     pub fn with_pins(mut self, pins: std::sync::Arc<std::sync::Mutex<crate::server_pins::Pins>>) -> Self {
         self.pins = Some(pins);
         self.gate = Gate::AwaitingConnect;
+        self
+    }
+
+    // For the shared browser itself, which its own server lets in without counting how often.
+    pub fn with_browser_pass(mut self, pass: Option<String>) -> Self {
+        self.browser_pass = pass;
         self
     }
 
@@ -836,6 +844,9 @@ impl Session {
 
     fn join_payload(&self) -> Value {
         let mut payload = json!({ "nickname": self.nickname });
+        if let Some(pass) = &self.browser_pass {
+            payload["browserPass"] = pass.as_str().into();
+        }
         if let (Some(code), Value::Object(map)) = (&self.invite_code, &mut payload) {
             map.insert("inviteCode".into(), json!(code));
         }
@@ -963,8 +974,8 @@ impl Session {
                 let key = private.then(|| crate::channel_browser::DataKey::of(&self.identity).text());
                 self.emit("browser:open", json!({ "private": private, "key": key, "another": true, "incognito": incognito }))
             }
-            Command::ShareBrowser { host, everyone } => self.emit("browser:share", json!({ "hostId": host, "everyone": everyone })),
-            Command::LetIntoBrowser { host, user, on } => self.emit("browser:let", json!({ "hostId": host, "userId": user, "on": on })),
+            Command::ShowBrowser { host, user, access } => self.emit("browser:show", json!({ "hostId": host, "userId": user, "access": access as u8 })),
+            Command::AskForBrowser { host } => self.emit("browser:ask", json!({ "hostId": host })),
             Command::CloseBrowser { host } => self.emit("browser:close", json!({ "hostId": host })),
             Command::BrowserHere { host, on, listening } => self.emit("browser:here", json!({ "hostId": host, "in": on, "listening": listening })),
             Command::RemoveBrowserBackgrounds(ids) => self.emit("browser:backgrounds:remove", json!({ "ids": ids })),
