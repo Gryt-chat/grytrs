@@ -533,7 +533,9 @@ fn notify(message: u32, hwnd: isize, state: &VoiceState, icon: isize) {
     }
     // SAFETY: a fully initialised NOTIFYICONDATAW for this thread's own window.
     let ok = unsafe { Shell_NotifyIconW(message, &mut data) } != 0;
-    println!("tray     {} {:?} -> {}", ["add", "modify", "delete"][message as usize], rules::tooltip(state), if ok { "ok" } else { "refused" });
+    if !ok {
+        println!("tray     {} refused", ["add", "modify", "delete"][message as usize]);
+    }
 }
 
 #[cfg(windows)]

@@ -6940,6 +6940,7 @@ msgstr ""
 #: android/app/src/main/kotlin/chat/gryt/app/You.kt
 #: apple/App/Gryt/You.swift
 #: crates/gryt-core/src/update_toast.rs
+#: crates/gryt-desktop/src/browser_backgrounds.rs
 #: crates/gryt-desktop/src/language.rs
 msgid "Downloading…"
 msgstr ""
@@ -8308,14 +8309,30 @@ msgstr ""
 msgid "{name} wants new permissions"
 msgstr ""
 
-#. Everywhere
+#. Everywhere, Phones
 #: crates/gryt-core/src/browser_backgrounds.rs
-msgid "That didn't work. Try again."
+#: crates/gryt-ffi/src/server_editors.rs
+msgid "Couldn’t reach the server."
 msgstr ""
 
 #. Everywhere
 #: crates/gryt-core/src/browser_backgrounds.rs
 msgid "That file is too big. A picture can be 10 MB, and a zip 200 MB."
+msgstr ""
+
+#. Everywhere
+#: crates/gryt-core/src/browser_backgrounds.rs
+msgid "The server couldn’t add the pictures (error {status})."
+msgstr ""
+
+#. Everywhere
+#: crates/gryt-core/src/browser_backgrounds.rs
+msgid "The server didn’t answer. Try again in a moment."
+msgstr ""
+
+#. Everywhere
+#: crates/gryt-core/src/browser_backgrounds.rs
+msgid "The server is still working on it. The pictures show up as they’re ready."
 msgstr ""
 
 #. Everywhere
@@ -22478,6 +22495,11 @@ msgstr ""
 
 #. Desktop
 #: crates/gryt-desktop/src/browser_backgrounds.rs
+msgid "Send it in on GitHub"
+msgstr ""
+
+#. Desktop
+#: crates/gryt-desktop/src/browser_backgrounds.rs
 msgid "The pictures behind a new tab in the shared browser. Everyone on the server gets the same ones."
 msgstr ""
 
@@ -22489,6 +22511,11 @@ msgstr ""
 #. Desktop
 #: crates/gryt-desktop/src/browser_backgrounds.rs
 msgid "Use PNG, JPEG, WebP or AVIF pictures, or a zip of them."
+msgstr ""
+
+#. Desktop
+#: crates/gryt-desktop/src/browser_backgrounds.rs
+msgid "Want your own art in a pack?"
 msgstr ""
 
 #. Desktop
@@ -28311,11 +28338,6 @@ msgstr ""
 
 #. Phones
 #: crates/gryt-ffi/src/server_editors.rs
-msgid "Couldn’t reach the server."
-msgstr ""
-
-#. Phones
-#: crates/gryt-ffi/src/server_editors.rs
 msgid "Delete emoji"
 msgstr ""
 
@@ -28758,6 +28780,12 @@ msgstr ""
 #: crates/gryt-server/src/backgrounds.rs
 msgctxt "server"
 msgid "That pack is being added already."
+msgstr ""
+
+#. Server
+#: crates/gryt-server/src/backgrounds.rs
+msgctxt "server"
+msgid "The server couldn't keep the pictures."
 msgstr ""
 
 #. Server
