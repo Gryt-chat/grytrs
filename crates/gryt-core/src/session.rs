@@ -495,6 +495,11 @@ fn jwt_claim(token: &str, claim: &str) -> Option<String> {
     Some(value.get(claim)?.as_str()?.to_string())
 }
 
+// The whole list once, and after that only the members that change.
+fn fetch_members() -> String {
+    socketio::encode_event(events::MEMBERS_FETCH, &[json!({ "changes": true })])
+}
+
 pub struct Session {
     identity: Identity,
     nickname: String,
@@ -503,6 +508,7 @@ pub struct Session {
     state: State,
     access_token: Option<String>,
     refresh_token: Option<String>,
+    members: Vec<Member>,
     info: Option<protocol::ServerInfo>,
     sfu_hosts: Vec<String>,
     silence_ms: u64,
@@ -564,6 +570,7 @@ impl Session {
             state: State::New,
             access_token: None,
             refresh_token: None,
+            members: Vec::new(),
             info: None,
             sfu_hosts: Vec::new(),
             file_access: crate::files::Access::None,
@@ -916,7 +923,7 @@ impl Session {
                 events::CHAT_FETCH,
                 json!({ "conversationId": conversation_id, "limit": limit, "after": after }),
             ),
-            Command::FetchMembers => self.emit(events::MEMBERS_FETCH, json!({})),
+            Command::FetchMembers => self.emit(events::MEMBERS_FETCH, json!({ "changes": true })),
             Command::React { conversation_id, message_id, src } => self.emit(
                 events::CHAT_REACT,
                 json!({
@@ -1684,7 +1691,7 @@ impl Session {
                         self.refresh_token = t.refresh_token;
                         self.state = State::Joined;
                         // Every join: the server broadcasts the list only when it changes, so a rejoin otherwise gets none.
-                        let mut out = vec![Action::Send(socketio::encode_event(events::MEMBERS_FETCH, &[]))];
+                        let mut out = vec![Action::Send(fetch_members())];
                         out.extend(self.message_requests_action());
                         out.extend(self.contact_prefs_action());
                         out.extend(self.presence_action());
@@ -1702,7 +1709,7 @@ impl Session {
                 self.absorb_file_access(&first);
                 let mut out = vec![Action::Event(Event::TokenRefreshed)];
                 if self.info.is_none() {
-                    out.extend([events::DETAILS, events::MEMBERS_FETCH].map(|e| Action::Send(socketio::encode_event(e, &[]))));
+                    out.extend([socketio::encode_event(events::DETAILS, &[]), fetch_members()].map(Action::Send));
                 }
                 out
             }
@@ -1758,12 +1765,28 @@ impl Session {
             }
             events::MEMBERS_LIST => {
                 match serde_json::from_value::<Vec<Member>>(first) {
-                    Ok(m) => vec![Action::Event(Event::Members(m))],
+                    Ok(m) => {
+                        self.members.clone_from(&m);
+                        vec![Action::Event(Event::Members(m))]
+                    }
                     Err(e) => vec![Action::Event(Event::Undecodable(format!(
                         "members:list unreadable: {e}"
                     )))],
                 }
             }
+            events::MEMBERS_CHANGED => match serde_json::from_value::<Vec<Member>>(first["members"].clone()) {
+                Ok(changed) => {
+                    self.members.retain(|m| !first["gone"].as_array().is_some_and(|g| g.iter().any(|id| id == m.server_user_id.as_str())));
+                    for m in changed {
+                        match self.members.iter_mut().find(|old| old.server_user_id == m.server_user_id) {
+                            Some(old) => *old = m,
+                            None => self.members.push(m),
+                        }
+                    }
+                    vec![Action::Event(Event::Members(self.members.clone()))]
+                }
+                Err(e) => vec![Action::Event(Event::Undecodable(format!("members:changed unreadable: {e}"))), Action::Send(fetch_members())],
+            },
             events::CHAT_ATTACHMENTS => match serde_json::from_value::<protocol::AttachmentsSettled>(first) {
                 Ok(a) if !a.conversation_id.is_empty() && !a.message_id.is_empty() => vec![Action::Event(Event::AttachmentsSettled(a))],
                 _ => Vec::new(),
@@ -3043,7 +3066,7 @@ mod tests {
         assert!(v[1]["certificate"].is_string());
 
         let out = s.on_frame(r#"42["server:joined",{"accessToken":"at","refreshToken":"rt"}]"#);
-        assert_eq!(sent(&out), vec![r#"42["members:fetch"]"#.to_string()]);
+        assert_eq!(sent(&out), vec![r#"42["members:fetch",{"changes":true}]"#.to_string()]);
         assert_eq!(s.state(), State::Joined);
         assert_eq!(s.access_token(), Some("at"));
 
@@ -3446,7 +3469,7 @@ mod tests {
         let out = s.on_token_revoked(&json!({}), 2);
         assert!(matches!(&out[..], [Action::SendLater { delay_ms: 1000, .. }, _]));
         let out = s.on_frame(r#"42["token:refreshed",{"accessToken":"at2"}]"#);
-        assert_eq!(out, vec![Action::Event(Event::TokenRefreshed), Action::Send(r#"42["server:details"]"#.into()), Action::Send(r#"42["members:fetch"]"#.into())]);
+        assert_eq!(out, vec![Action::Event(Event::TokenRefreshed), Action::Send(r#"42["server:details"]"#.into()), Action::Send(r#"42["members:fetch",{"changes":true}]"#.into())]);
         s.on_frame(r#"42["server:details",{"server_info":{"server_id":"s","name":"Home"}}]"#);
         assert_eq!(s.on_frame(r#"42["token:refreshed",{"accessToken":"at3"}]"#), vec![Action::Event(Event::TokenRefreshed)]);
         let out = s.on_token_revoked(&json!({ "reason": "signed_out_elsewhere", "message": "" }), 3);
@@ -3706,6 +3729,22 @@ mod tests {
             panic!("expected members")
         };
         assert_eq!(m[0].nickname, "A");
+    }
+
+    #[test]
+    fn a_changed_member_goes_into_the_list_and_a_gone_one_leaves_it() {
+        let mut s = session();
+        let names = |out: &[Action]| match &events(out)[..] {
+            [Event::Members(all)] => all.iter().map(|m| (m.nickname.clone(), m.status.clone())).collect::<Vec<_>>(),
+            other => panic!("{other:?}"),
+        };
+        let one = |id: &str, name: &str, status: &str| json!({ "serverUserId": id, "nickname": name, "role": "member", "status": status });
+        s.on_frame(&socketio::encode_event("members:list", &[json!([one("u1", "Mia", "online"), one("u2", "Tor", "online")])]));
+        let out = s.on_frame(&socketio::encode_event("members:changed", &[json!({ "members": [one("u2", "Tor", "afk"), one("u3", "Kim", "online")], "gone": [] })]));
+        assert_eq!(names(&out), [("Mia", "online"), ("Tor", "afk"), ("Kim", "online")].map(|(n, s)| (n.to_string(), s.to_string())));
+        let out = s.on_frame(&socketio::encode_event("members:changed", &[json!({ "members": [], "gone": ["u1"] })]));
+        assert_eq!(names(&out).len(), 2);
+        assert!(!sent(&s.on_frame(r#"42["members:changed",{"members":7}]"#)).is_empty(), "asks for the whole list again");
     }
 
     #[test]

@@ -145,16 +145,16 @@ pub(crate) fn build_member_list(db: &Connection, clients: &HashMap<String, Clien
         .collect())
 }
 
-fn member_state_hash(members: &[Value]) -> String {
+// What each member looks like to the others, to tell who has changed.
+fn shown(members: &[Value]) -> HashMap<String, String> {
     const KEYS: &[&str] = &[
         "serverUserId", "nickname", "identityFingerprint", "dmKeyBinding", "personKeyBinding", "nicknameChangedAt", "avatarFileId",
         "avatarColor", "bannerFileId", "avatarVideo", "bannerVideo", "avatarWorn", "cardStyle", "bio", "pronouns", "statusLine", "role",
         "isBot", "status", "activity", "richActivity", "isConnectedToVoice", "streamID", "hasJoinedChannel", "voiceChannelId", "isMuted",
         "isDeafened", "isServerMuted", "isServerDeafened",
     ];
-    let mut rows: Vec<Value> = members.iter().map(|m| KEYS.iter().filter_map(|k| m.get(*k).map(|v| (k.to_string(), v.clone()))).collect::<Map<_, _>>().into()).collect();
-    rows.sort_by(|a, b| a["serverUserId"].as_str().cmp(&b["serverUserId"].as_str()));
-    Value::Array(rows).to_string()
+    let look = |m: &Value| Value::from(KEYS.iter().filter_map(|k| m.get(*k).map(|v| (k.to_string(), v.clone()))).collect::<Map<_, _>>()).to_string();
+    members.iter().map(|m| (m["serverUserId"].as_str().unwrap_or("").to_string(), look(m))).collect()
 }
 
 fn scoped_in_use(db: &Connection, rooms: impl Iterator<Item = String>) -> bool {
@@ -274,22 +274,26 @@ fn send_member_list(state: &State) {
         Ok(l) => l,
         Err(e) => return eprintln!("Failed to broadcast member list: {e}"),
     };
-    let hash = member_state_hash(&list);
-    {
-        let mut last = state.last_members.lock().unwrap();
-        if *last == hash {
-            return;
-        }
-        *last = hash;
+    let now = shown(&list);
+    let last = std::mem::replace(&mut *state.last_members.lock().unwrap(), now.clone());
+    if last == now {
+        return;
     }
+    // Nothing remembered means what people may see has changed, so everybody gets the whole list.
+    let whole = last.is_empty();
+    let id = |m: &Value| m["serverUserId"].as_str().unwrap_or("").to_string();
+    let changed: Vec<Value> = list.iter().filter(|m| last.get(&id(m)) != now.get(&id(m))).cloned().collect();
+    let gone: Vec<&String> = last.keys().filter(|k| !now.contains_key(*k)).collect();
     let per_socket = scoped_in_use(&db, list.iter().map(|m| m["voiceChannelId"].as_str().unwrap_or("").to_string()));
     for conn in sockets(state) {
         let Some(c) = clients.get(&conn.id).filter(|c| c.permissions.as_ref().is_some_and(|p| p.contains(&"view_members"))) else { continue };
-        if !per_socket {
-            conn.emit("members:list", Value::Array(list.clone()));
-            continue;
+        let rows = if whole || !c.member_changes { &list } else { &changed };
+        let rows = Value::Array(if per_socket { seen_by(&db, c, rows) } else { rows.clone() });
+        if whole || !c.member_changes {
+            conn.emit("members:list", rows);
+        } else {
+            conn.emit("members:changed", json!({ "members": rows, "gone": gone }));
         }
-        conn.emit("members:list", Value::Array(seen_by(&db, c, &list)));
     }
 }
 
@@ -351,10 +355,13 @@ fn send_client_list(state: &State) {
     }
 }
 
-pub(crate) fn fetch(state: &State, conn: &Conn) {
+pub(crate) fn fetch(state: &State, conn: &Conn, p: &Value) {
     let Some(db) = &state.db else { return conn.emit("members:error", "Failed to fetch member list".into()) };
     let db = db.lock().unwrap();
-    let clients = state.clients.lock().unwrap();
+    let mut clients = state.clients.lock().unwrap();
+    if let Some(c) = clients.get_mut(&conn.id) {
+        c.member_changes = p["changes"] == true;
+    }
     let Some(c) = clients.get(&conn.id).filter(|c| c.gryt_user_id.as_deref().is_some_and(|g| !g.is_empty())) else { return };
     if !joined(c) || !permissions::effective_standing(&db, c.server_user_id.as_deref().unwrap(), c.gryt_user_id.as_deref()).has("view_members") {
         return;

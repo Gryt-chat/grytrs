@@ -52,7 +52,7 @@ pub(crate) struct State {
     pub clients: Mutex<HashMap<String, Client>>,
     pub sockets: Mutex<HashMap<String, socket::Conn>>,
     pub last_clients: Mutex<String>,
-    pub last_members: Mutex<String>,
+    pub last_members: Mutex<HashMap<String, String>>,
     pub clients_paced: Mutex<crate::members::Paced>,
     pub members_paced: Mutex<crate::members::Paced>,
     pub limiter: Mutex<crate::rate::Limiter>,
@@ -102,6 +102,8 @@ pub(crate) struct Client {
     pub voice: Voice,
     pub latency: Option<Value>,
     pub app_in_background: bool,
+    // Asked for only the members that change, after the whole list once.
+    pub member_changes: bool,
     pub message_requests: bool,
     pub activity: Option<String>,
     pub rich_activity: Option<Value>,
