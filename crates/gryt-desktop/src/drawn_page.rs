@@ -355,11 +355,12 @@ struct Browser<'a> {
 }
 
 impl Browser<'_> {
-    // Where all of the video would go. A page that's taller than it lies in its corner, and is as tall as it.
+    // Where all of the video would go. The page lies in its top left corner, as big as it fits.
     fn video(&self, id: u64) -> Bounds<Pixels> {
         let (w, h) = crate::video_receive::stats_of(id).filter(|s| s.width > 0).map_or((16.0, 9.0), |s| (s.width as f32, s.height as f32));
-        let more = (self.page.view[1] / self.page.view[0].max(1.0) * w / h).max(1.0);
-        Bounds::new(self.area.origin, size(self.area.size.width * more, self.area.size.height))
+        let [pw, ph] = self.page.view.map(|v| v.max(1.0));
+        let k = (w / pw).min(h / ph);
+        Bounds::new(self.area.origin, size(self.area.size.width * (w / (pw * k)), self.area.size.height * (h / (ph * k))))
     }
 }
 

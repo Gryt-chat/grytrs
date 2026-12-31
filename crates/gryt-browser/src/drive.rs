@@ -180,6 +180,7 @@ fn alone(seats: &Seats, strangers: &HashMap<u32, Instant>, shown: u32, to: u32, 
 // Every page is laid out this wide, for everyone and in any window. The apps only scale it.
 const WIDE: u32 = 1920;
 
+const LOWEST: u32 = 480;
 const TALLEST: u32 = 3840;
 
 // The page's own size: at 200 % it has half the room. The video of it can be smaller, and has a taller page in its corner.
@@ -187,7 +188,7 @@ fn through(size: (u32, u32), zoom: u16, tall: u32) -> (u32, u32) {
     let zoom = u32::from(zoom.max(1));
     let width = (WIDE * 100 / zoom).max(1);
     let usual = (width * size.1 / size.0.max(1)).max(1);
-    (width, usual.max(tall.min(TALLEST) * 100 / zoom))
+    (width, if tall == 0 { usual } else { tall.clamp(LOWEST, TALLEST) * 100 / zoom })
 }
 
 fn looked_at(session: &str, size: (u32, u32), zoom: u16, tall: u32) -> Value {
@@ -195,7 +196,7 @@ fn looked_at(session: &str, size: (u32, u32), zoom: u16, tall: u32) -> Value {
     on(session, "Emulation.setDeviceMetricsOverride", json!({ "width": width, "height": height, "deviceScaleFactor": 1, "scale": shrunk(size, zoom, tall), "mobile": false }))
 }
 
-// Nobody's window should be too low for the page, so the lowest one decides.
+// The lowest window decides, so everybody sees all of it.
 fn room(people: &People) -> u32 {
     people.tall.values().min().copied().unwrap_or(0)
 }
@@ -960,7 +961,7 @@ mod tests {
     fn a_page_is_as_wide_whatever_the_size_of_its_video() {
         assert_eq!([(1920, 1080), (1280, 720), (2560, 1440)].map(|s| through(s, 100, 0)), [(1920, 1080); 3]);
         assert_eq!((through((1280, 720), 200, 0), through((1920, 1200), 100, 0)), ((960, 540), (1920, 1200)));
-        assert_eq!([through((1920, 1080), 100, 1400), through((1920, 1080), 200, 1400), through((1920, 1080), 100, 700)], [(1920, 1400), (960, 700), (1920, 1080)]);
+        assert_eq!([through((1920, 1080), 100, 1400), through((1920, 1080), 200, 1400), through((1920, 1080), 100, 700), through((1920, 1080), 100, 9)], [(1920, 1400), (960, 700), (1920, 700), (1920, 480)]);
         assert!((shrunk((1920, 1080), 100, 2160) - 0.5).abs() < 1e-9, "all of a tall page is in the video");
         let mut people = People::default();
         people.tall.extend([(1, 1500), (2, 1200)]);
