@@ -224,10 +224,15 @@ impl Person {
         self.wait("the call", 20, |s| s.in_call);
     }
 
+    // A public one that starts empty, unless a test is about what stays.
     fn open(&self, private: bool) {
+        self.open_as(private, !private);
+    }
+
+    fn open_as(&self, private: bool, incognito: bool) {
         self.wait("a browser that is ready", 60, |s| s.browser.available && s.browser.channel.is_none());
         self.see(|s| (s.page, s.host) = (Value::Null, 0));
-        self.send(Command::OpenBrowser { private });
+        self.send(Command::OpenBrowser { private, incognito });
         self.wait("its browser live", 60, |s| s.browser.live && s.page["tabs"].is_array());
     }
 
@@ -314,7 +319,7 @@ fn two_at_once(server: &str, mia: &Person, leo: &Person) {
     mia.call();
     mia.open(false);
     leo.wait("Mia's browser", 10, |s| s.browser.live);
-    leo.send(Command::OpenBrowser { private: true });
+    leo.send(Command::OpenBrowser { private: true, incognito: false });
     let both = |s: &Seen| s.browser.all.len() == 2 && s.browser.all.iter().all(|b| b.live);
     leo.wait("his own beside hers", 60, |s| both(s) && s.browser.owner.is_some());
     mia.wait("both", 10, |s| both(s));
@@ -327,7 +332,7 @@ fn two_at_once(server: &str, mia: &Person, leo: &Person) {
     };
     let ((a, hers), (b, his)) = (book(mia), book(leo));
     check(a == 200 && b == 200 && hers["owner"].is_null() && his["owner"].is_string(), "and gets the tabs of that one");
-    leo.send(Command::OpenBrowser { private: true });
+    leo.send(Command::OpenBrowser { private: true, incognito: false });
     std::thread::sleep(Duration::from_secs(1));
     check(leo.see(|s| both(s)), "his own isn't opened twice");
     leo.send(Command::CloseBrowser { host: leo.browser() });
@@ -335,6 +340,27 @@ fn two_at_once(server: &str, mia: &Person, leo: &Person) {
     mia.close();
     mia.send(Command::VoiceJoined(false));
     leo.wait("the call to be empty but for him", 10, |s| s.browser.channel.is_none());
+}
+
+fn what_stays(mia: &Person) {
+    println!("a public browser that remembers, and incognito");
+    mia.open_as(false, false);
+    mia.goto();
+    mia.title("visits=1");
+    // Long enough for its cookie to be there next time, if it were kept.
+    mia.click();
+    mia.title("visits=1 clicks=1");
+    mia.close();
+    mia.open_as(false, false);
+    mia.title("visits=1 clicks=0");
+    mia.close();
+    mia.open_as(true, true);
+    std::thread::sleep(Duration::from_secs(2));
+    check(!mia.see(|s| title(&s.page)).contains("visits") && mia.see(|s| s.browser.incognito), "incognito starts empty, though her own has tabs");
+    mia.close();
+    mia.open_as(true, false);
+    mia.title("visits=");
+    mia.close();
 }
 
 fn someone_without_the_permission(server: String, mia: &Person, leo: &Person) {
@@ -477,7 +503,7 @@ fn main() {
     someone_without_the_permission(server.clone(), &mia, &leo);
     mia.close();
 
-    leo.send(Command::OpenBrowser { private: true });
+    leo.send(Command::OpenBrowser { private: true, incognito: false });
     leo.wait("a refusal to open one", 5, |s| s.refused.take().is_some());
     mia.send(Command::SaveRole(json!({ "roleId": "opener", "name": "Opener", "rank": 30, "permissions": ["open_private_browser", "open_public_browser"] })));
     mia.send(Command::MemberRole { add: true, server_user_id: leo.see(|s| s.me.clone()).unwrap_or_default(), role: "opener".into() });
@@ -512,6 +538,7 @@ fn main() {
     leo.title("visits=1");
     leo.close();
     two_at_once(&server, &mia, &leo);
+    what_stays(&mia);
     // The sound page hangs about once in ten openings.
     println!("open and close, over and over");
     for _ in 0..10 {

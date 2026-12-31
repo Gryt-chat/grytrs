@@ -92,7 +92,10 @@ Don't run it with `--no-sandbox` instead.
 
 - **Private** keeps its opener's tabs and sign-ins. Only they can use it until they let someone in,
   one by one or everyone in the channel. It closes when they leave the channel.
-- **Public** starts empty and everyone who joins can use it. It's deleted when everyone has left.
+- **Public** belongs to the channel, and everyone who joins can use it. Its tabs, bookmarks and history
+  stay for next time, unencrypted in `DATA_DIR/browser/channels`. Sign-ins and site data are deleted
+  when everyone has left.
+- **Incognito** is a choice for both. It starts empty, and everything in it is deleted when it closes.
 
 A browser runs from memory (`/dev/shm`), so the container needs `shm_size: 1gb`. When a private one
 closes, it's encrypted and saved as one file in `DATA_DIR/browser/people`. The key comes from the

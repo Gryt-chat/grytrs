@@ -1,5 +1,6 @@
 use std::io::{Read, Write};
 use std::path::{Component, Path, PathBuf};
+use std::time::{Duration, Instant};
 
 use flate2::{Compression, read::GzDecoder, write::GzEncoder};
 use gryt_core::channel_browser::DataKey;
@@ -104,6 +105,36 @@ pub fn clear(live: &Path) -> Result<(), String> {
     }
 }
 
+fn writable() -> std::fs::OpenOptions {
+    let mut o = std::fs::OpenOptions::new();
+    o.write(true).create(true);
+    #[cfg(unix)]
+    std::os::unix::fs::OpenOptionsExt::mode(&mut o, 0o600);
+    o
+}
+
+// The old copy stays until the new one is whole.
+pub fn replace(file: &Path, bytes: &[u8]) -> Result<(), String> {
+    private(file.parent().ok_or("no folder to save the browser in")?).map_err(say("saving the browser"))?;
+    let new = file.with_extension("new");
+    let written = writable().truncate(true).open(&new).and_then(|mut f| f.write_all(bytes).and_then(|()| f.sync_all()));
+    written.and_then(|()| std::fs::rename(&new, file)).map_err(say("saving the browser"))
+}
+
+// For as long as this is held nobody else opens what's saved here. One that just closed is still saving it.
+pub fn hold(file: &Path, wait: Duration) -> Result<std::fs::File, String> {
+    private(file.parent().ok_or("no folder to save the browser in")?).map_err(say("the saved browser"))?;
+    let lock = writable().truncate(false).open(file.with_extension("lock")).map_err(say("the saved browser"))?;
+    let until = Instant::now() + wait;
+    while let Err(e) = lock.try_lock() {
+        if Instant::now() > until {
+            return Err(format!("the saved browser is still in use: {e}"));
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    Ok(lock)
+}
+
 impl Vault {
     fn with(&self, end: &str) -> PathBuf {
         self.file.with_extension(end)
@@ -125,17 +156,8 @@ impl Vault {
         Ok(())
     }
 
-    // The old copy stays until the new one is whole.
     pub fn save(&self, live: &Path) -> Result<(), String> {
-        let sealed = seal_as(LABEL, self.key.bytes(), &self.name, &pack(live)?);
-        private(self.file.parent().ok_or("no folder to save the browser in")?).map_err(say("saving the browser"))?;
-        let new = self.with("new");
-        let mut o = std::fs::OpenOptions::new();
-        o.write(true).create(true).truncate(true);
-        #[cfg(unix)]
-        std::os::unix::fs::OpenOptionsExt::mode(&mut o, 0o600);
-        let written = o.open(&new).and_then(|mut f| f.write_all(&sealed).and_then(|()| f.sync_all()));
-        written.and_then(|()| std::fs::rename(&new, &self.file)).map_err(say("saving the browser"))
+        replace(&self.file, &seal_as(LABEL, self.key.bytes(), &self.name, &pack(live)?))
     }
 }
 
@@ -157,6 +179,19 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("gryt-vault-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         (dir.join("live"), dir)
+    }
+
+    #[test]
+    fn what_is_saved_is_only_open_in_one_place() {
+        let dir = std::env::temp_dir().join(format!("gryt-hold-{}", std::process::id()));
+        let file = dir.join("channels").join("a1");
+        let first = hold(&file, Duration::ZERO).unwrap();
+        assert!(hold(&file, Duration::ZERO).is_err());
+        replace(&file, b"saved").unwrap();
+        drop(first);
+        let _second = hold(&file, Duration::ZERO).unwrap();
+        assert_eq!(std::fs::read(&file).unwrap(), b"saved");
+        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]
