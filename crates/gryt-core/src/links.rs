@@ -175,6 +175,17 @@ pub fn card_only(body: &str) -> bool {
     link_only(body) && extract_urls(body).first().is_some_and(|u| crate::add_server::posted_invite(u).is_some() || crate::theme::library::is_theme_link(u))
 }
 
+// A page that is only there to show one gif.
+pub fn is_gif(url: &str) -> bool {
+    let host = hostname_of(url).to_lowercase();
+    let path = url.split_once("://").and_then(|(_, rest)| rest.split_once('/')).map_or("", |(_, path)| path);
+    match host.trim_start_matches("www.") {
+        "tenor.com" => path.split(['?', '#']).next().unwrap_or("").split('/').any(|part| part == "view") && !path.ends_with("view/"),
+        "giphy.com" | "klipy.com" => path.strip_prefix("gifs/").is_some_and(|name| !name.is_empty()),
+        _ => false,
+    }
+}
+
 fn strip(text: &str) -> String {
     let mut out = String::new();
     let mut rest = text;
@@ -450,6 +461,16 @@ mod tests {
         assert!(!card_only("come here https://gryt.chat/invite?host=a.gryt.host&code=x"));
         assert!(!card_only("https://evil.example/invite?host=a.gryt.host&code=x"));
         assert!(!card_only("https://gryt.chat/invite"));
+    }
+
+    #[test]
+    fn a_gif_page_is_told_from_the_rest_of_its_site() {
+        for url in ["https://tenor.com/view/owl-gif-512", "https://www.tenor.com/nb/view/owl-gif-512", "https://giphy.com/gifs/owl-3o7", "https://klipy.com/gifs/owl"] {
+            assert!(is_gif(url), "{url}");
+        }
+        for url in ["https://tenor.com/", "https://tenor.com/search/view-gifs", "https://giphy.com/gifs/", "https://tenor.com.example/view/owl", "https://example.com/view/owl"] {
+            assert!(!is_gif(url), "{url}");
+        }
     }
 
     #[test]
