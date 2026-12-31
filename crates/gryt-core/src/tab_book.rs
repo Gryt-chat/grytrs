@@ -1,0 +1,145 @@
+use std::collections::{BTreeSet, HashMap};
+
+use serde::{Deserialize, Serialize};
+
+// The number the server hands the book out under, where a page has its tab's.
+pub const PAGE: u32 = 0;
+
+// Every tab of a shared browser, the groups they're in, and who has which open.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Book {
+    // Whose browser it is. Nobody's when it's public.
+    pub owner: Option<String>,
+    pub groups: Vec<Group>,
+    pub tabs: Vec<Leaf>,
+    // Groups the owner closed and can open again.
+    pub closed: Vec<Closed>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Group {
+    pub id: u32,
+    // Empty until somebody names it.
+    pub name: String,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Leaf {
+    pub id: u32,
+    pub group: u32,
+    pub title: String,
+    pub url: String,
+    pub icon: u16,
+    pub playing: bool,
+    pub muted: bool,
+    pub asleep: bool,
+    pub open: BTreeSet<String>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Closed {
+    pub id: u32,
+    pub name: String,
+    // Each tab's title and icon.
+    pub tabs: Vec<(String, u16)>,
+}
+
+// What somebody wants done with tabs, beyond what the page's own input can say.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Wish {
+    // Closes a tab for whoever asks. It's gone when nobody has it open.
+    Leave(u32),
+    LeaveGroup(u32),
+    NewGroup,
+    // Into this group, or a new one.
+    Move { tab: u32, group: Option<u32> },
+    Rename { group: u32, name: String },
+    // A closed group, by its number.
+    Reopen(u32),
+    Forget(u32),
+}
+
+pub const MAX_NAME: usize = 40;
+
+impl Book {
+    // Whoever is let into a private browser sees all of it, and decides nothing.
+    pub fn decides(&self, me: &str) -> bool {
+        self.owner.as_deref().is_none_or(|o| o == me)
+    }
+
+    fn has(&self, me: &str, t: &Leaf) -> bool {
+        self.owner.is_some() || t.open.contains(me)
+    }
+
+    pub fn mine(&self, me: &str, group: u32) -> Vec<&Leaf> {
+        self.tabs.iter().filter(|t| t.group == group && self.has(me, t)).collect()
+    }
+
+    // What the others in this group have open and I don't.
+    pub fn others(&self, me: &str, group: u32) -> Vec<&Leaf> {
+        self.tabs.iter().filter(|t| t.group == group && !self.has(me, t)).collect()
+    }
+
+    pub fn group_of(&self, tab: u32) -> Option<u32> {
+        self.tabs.iter().find(|t| t.id == tab).map(|t| t.group)
+    }
+
+    // Its own name, or the title of the tab most people in it look at. Empty for a new one.
+    pub fn name_of(&self, group: u32, looks: &HashMap<u32, u32>) -> &str {
+        let Some(g) = self.groups.iter().find(|g| g.id == group) else { return "" };
+        if !g.name.is_empty() {
+            return &g.name;
+        }
+        self.front(group, looks).map_or("", |t| &t.title)
+    }
+
+    pub fn front(&self, group: u32, looks: &HashMap<u32, u32>) -> Option<&Leaf> {
+        let on = |t: &Leaf| looks.values().filter(|l| **l == t.id).count();
+        // The first of those with the most.
+        self.tabs.iter().filter(|t| t.group == group).rev().max_by_key(|t| on(t))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn tab(id: u32, group: u32, open: &[&str]) -> Leaf {
+        Leaf { id, group, title: format!("t{id}"), open: open.iter().map(|o| o.to_string()).collect(), ..Default::default() }
+    }
+
+    fn ids(tabs: Vec<&Leaf>) -> Vec<u32> {
+        tabs.iter().map(|t| t.id).collect()
+    }
+
+    #[test]
+    fn a_tab_is_mine_when_i_have_it_open_and_a_private_ones_are_everybodys() {
+        let mut b = Book { groups: vec![Group { id: 1, name: String::new() }], tabs: vec![tab(1, 1, &["mia"]), tab(2, 1, &["leo", "mia"]), tab(3, 1, &["leo"]), tab(4, 2, &["mia"])], ..Default::default() };
+        assert_eq!((ids(b.mine("mia", 1)), ids(b.others("mia", 1))), (vec![1, 2], vec![3]));
+        assert!(b.decides("mia") && b.decides("leo"));
+        b.owner = Some("leo".into());
+        assert_eq!((ids(b.mine("mia", 1)), b.others("mia", 1).len()), (vec![1, 2, 3], 0));
+        assert!(!b.decides("mia") && b.decides("leo"));
+    }
+
+    #[test]
+    fn a_group_without_a_name_has_the_one_of_the_tab_most_look_at() {
+        let mut b = Book { groups: vec![Group { id: 1, name: String::new() }], tabs: vec![tab(1, 1, &[]), tab(2, 1, &[])], ..Default::default() };
+        let looks = |l: &[(u32, u32)]| l.iter().copied().collect::<HashMap<_, _>>();
+        assert_eq!((b.name_of(1, &looks(&[])), b.name_of(1, &looks(&[(7, 2)])), b.name_of(9, &looks(&[]))), ("t1", "t2", ""));
+        b.groups[0].name = "Daily".into();
+        assert_eq!(b.name_of(1, &looks(&[(7, 2)])), "Daily");
+    }
+
+    #[test]
+    fn a_newer_book_is_still_read() {
+        let b: Book = serde_json::from_str(r#"{"tabs":[{"id":3,"later":1}],"later":[]}"#).unwrap();
+        assert_eq!((b.tabs[0].id, b.owner), (3, None));
+        let w = Wish::Move { tab: 3, group: None };
+        assert_eq!(serde_json::from_slice::<Wish>(&serde_json::to_vec(&w).unwrap()).unwrap(), w);
+    }
+}
