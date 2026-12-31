@@ -31,9 +31,7 @@ fn info(state: &State, conn: &Conn) -> Value {
         info["version"] = cfg.server_version.clone().into();
     }
     info["identityTiers"] = json!(cfg.identity_tiers);
-    if listed {
-        info["joinPolicy"] = row.as_ref().map_or("invite", |r| r.join_policy).into();
-    }
+    info["joinPolicy"] = row.as_ref().map_or("invite", |r| r.join_policy).into();
     info["encryptedDirectMessages"] = true.into();
     info["mls"] = json!({ "version": 1, "ciphersuites": [1], "retentionDays": cfg.mls_retention_days, "reports": true });
     info["messageRequests"] = true.into();
@@ -175,7 +173,8 @@ mod tests {
         let state = crate::http::State::new(cfg, Some(db));
         let conn = crate::socket::Conn::test("c");
         let stranger = super::info(&state, &conn);
-        assert!(stranger.get("name").is_none() && stranger.get("members").is_none() && stranger.get("joinPolicy").is_none());
+        assert!(stranger.get("name").is_none() && stranger.get("members").is_none() && stranger.get("description").is_none());
+        assert_eq!(stranger["joinPolicy"], "invite");
         assert_eq!(stranger["mls"]["version"], 1);
         state.clients.lock().unwrap().insert("c".into(), crate::http::Client { gryt_user_id: Some("acct-mia".into()), ..Default::default() });
         assert_eq!(super::info(&state, &conn)["name"], "Den");
