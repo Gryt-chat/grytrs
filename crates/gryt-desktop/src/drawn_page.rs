@@ -15,7 +15,7 @@ const MAX_STEPS: usize = 128 << 20;
 const UNSEEN: Duration = Duration::from_secs(2);
 const FROZEN: Duration = Duration::from_secs(4);
 
-pub static ON: AtomicBool = AtomicBool::new(false);
+pub static ON: AtomicBool = AtomicBool::new(true);
 static LIVE: Mutex<Option<Live>> = Mutex::new(None);
 
 // Where this person is on the page. It moves at once, and the server hears about it after.
