@@ -23,12 +23,60 @@ pub struct People {
     // Chromium was told to move and hasn't answered, or when it did.
     going: bool,
     went: Option<Instant>,
+    pub over: (u32, u8, String),
     doc: i64,
     jumps: u32,
     jumped: u32,
 }
 
 pub type Shared = Arc<Mutex<People>>;
+
+// One tab that somebody looks at: who's there, and a nudge when one of them does something.
+#[derive(Clone, Default)]
+pub struct Sitting {
+    pub people: Shared,
+    pub poked: Arc<tokio::sync::Notify>,
+}
+
+// Who looks at which tab, and each of those tabs.
+#[derive(Default)]
+pub struct Seats {
+    pub at: HashMap<u32, u32>,
+    pub tabs: HashMap<u32, Sitting>,
+}
+
+impl Seats {
+    pub fn sit(&mut self, who: u32, tab: u32) {
+        if self.at.insert(who, tab) != Some(tab) {
+            self.tabs.values().for_each(|t| t.people.lock().unwrap().left(who));
+        }
+        let here = self.tabs.entry(tab).or_default();
+        let mut people = here.people.lock().unwrap();
+        let now = people.scroll;
+        people.places.entry(who).or_insert(now);
+    }
+
+    pub fn left(&mut self, who: u32) {
+        self.at.remove(&who);
+        self.tabs.values().for_each(|t| t.people.lock().unwrap().left(who));
+    }
+
+    // Everybody in a tab that closed goes to the one next to it.
+    pub fn closed(&mut self, tab: u32, next: Option<u32>) {
+        self.tabs.remove(&tab);
+        let moved: Vec<u32> = self.at.iter().filter(|(_, t)| **t == tab).map(|(w, _)| *w).collect();
+        for who in moved {
+            match next {
+                Some(n) => self.sit(who, n),
+                None => drop(self.at.remove(&who)),
+            }
+        }
+    }
+
+    pub fn empty(&self, tab: u32) -> bool {
+        !self.at.values().any(|t| *t == tab)
+    }
+}
 
 impl People {
     pub fn moved(&mut self, who: u32, at: (f64, f64), now: Instant) {
@@ -60,7 +108,8 @@ impl People {
     pub fn meet(&mut self, page: &mut Page, asked: Instant) {
         if self.doc != page.doc {
             (self.doc, self.scroll) = (page.doc, page.scroll);
-            self.places.clear();
+            // Everybody starts a new page together, and stays there until they scroll themselves.
+            self.places.values_mut().for_each(|p| *p = page.scroll);
         }
         // What was read before Chromium had moved says nothing about where it is.
         let old = self.going || self.went.is_some_and(|at| at > asked);
@@ -74,6 +123,7 @@ impl People {
         (page.jumps, page.jumped) = (self.jumps, self.jumped);
         page.places = self.places.iter().map(|(who, at)| (*who, *at)).collect();
         page.places.sort_by_key(|p| p.0);
+        page.over.clone_from(&self.over);
     }
 
     fn others(&self, now: Instant) -> Vec<(f64, f64)> {
@@ -207,7 +257,22 @@ mod tests {
         assert_eq!((page.jumps, page.jumped, page.place_of(1), page.place_of(2)), (1, 1, [0.0, 4000.0], [0.0, 0.0]));
         page.doc = 2;
         p.meet(&mut page, t);
-        assert!(page.places.is_empty(), "everybody starts on a new page together");
+        assert_eq!(page.places, [(1, page.scroll), (2, page.scroll)], "everybody starts on a new page together");
+    }
+
+    #[test]
+    fn everybody_has_a_tab_and_a_closed_one_moves_them_along() {
+        let mut s = Seats::default();
+        s.sit(1, 10);
+        s.sit(2, 10);
+        s.sit(3, 11);
+        s.tabs[&10].people.lock().unwrap().places.insert(1, [0.0, 5.0]);
+        s.sit(1, 11);
+        assert!(!s.tabs[&10].people.lock().unwrap().places.contains_key(&1) && !s.empty(10));
+        s.closed(10, Some(11));
+        assert_eq!((s.at[&2], s.tabs.len()), (11, 1));
+        s.closed(11, None);
+        assert!(s.at.is_empty() && s.tabs.is_empty());
     }
 
     #[test]

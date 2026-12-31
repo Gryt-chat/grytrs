@@ -35,6 +35,9 @@ struct Site {
     url: String,
     tabs: Vec<Tab>,
     at: u32,
+    // The tab the picture is of, and who looks at another one on their own.
+    streamed: u32,
+    looks: HashMap<u32, u32>,
     quality: Option<Quality>,
     // Whose pointer is on the page, what it looks like there, and the link under it.
     over: (u32, u8, String),
@@ -201,7 +204,7 @@ pub fn incoming(sender: u32, bytes: &[u8]) {
         si::STATE => {
             let Ok(v) = serde_json::from_slice::<serde_json::Value>(body) else { return };
             let text = |k: &str| v[k].as_str().unwrap_or_default().to_string();
-            let page = Site { url: text("url"), tabs: v["tabs"].as_array().into_iter().flatten().filter_map(Tab::read).take(40).collect(), at: v["at"].as_u64().unwrap_or(0) as u32, quality: v["quality"].as_u64().and_then(|q| Quality::from_byte(q as u8)), stats: v["stats"].as_array().into_iter().flatten().filter_map(|n| n.as_u64().map(|n| n as u32)).collect(), trouble: (v["trouble"][0].as_u64().unwrap_or(0) as u32, v["trouble"][1].as_str().unwrap_or_default().into()), over: (v["over"][0].as_u64().unwrap_or(0) as u32, v["over"][1].as_u64().unwrap_or(0) as u8, v["over"][2].as_str().unwrap_or_default().into()) };
+            let page = Site { url: text("url"), tabs: v["tabs"].as_array().into_iter().flatten().filter_map(Tab::read).take(40).collect(), at: v["at"].as_u64().unwrap_or(0) as u32, streamed: v["at"].as_u64().unwrap_or(0) as u32, looks: v["looks"].as_array().into_iter().flatten().filter_map(|l| Some((l[0].as_u64()? as u32, l[1].as_u64()? as u32))).collect(), quality: v["quality"].as_u64().and_then(|q| Quality::from_byte(q as u8)), stats: v["stats"].as_array().into_iter().flatten().filter_map(|n| n.as_u64().map(|n| n as u32)).collect(), trouble: (v["trouble"][0].as_u64().unwrap_or(0) as u32, v["trouble"][1].as_str().unwrap_or_default().into()), over: (v["over"][0].as_u64().unwrap_or(0) as u32, v["over"][1].as_u64().unwrap_or(0) as u8, v["over"][2].as_str().unwrap_or_default().into()) };
             room(|r| {
                 visit(&mut r.visited, &page);
                 r.pages.insert(sender, page);
@@ -328,6 +331,14 @@ pub fn act(host: u32, track: u8, at: (u16, u16), action: &Action) {
         }
         return;
     }
+    let own = match action {
+        Action::ShowTab(id) if drawing() => {
+            *CHOSEN.lock().unwrap() = Some((*id, Instant::now()));
+            Some(Action::Look(*id))
+        }
+        _ => None,
+    };
+    let action = own.as_ref().unwrap_or(action);
     let send = room(|r| {
         if matches!(action, Action::Down { .. } | Action::KeyDown { .. } | Action::Copy { .. } | Action::Tab { .. }) {
             r.asked = Some((host, Instant::now()));
@@ -350,7 +361,51 @@ pub fn figures(host: u32) -> Option<([u32; 11], u32, String)> {
 }
 
 fn page_of(host: u32) -> Site {
-    room(|r| r.pages.get(&host).cloned().unwrap_or_default())
+    let mut site = room(|r| r.pages.get(&host).cloned().unwrap_or_default());
+    if let Some(tab) = own_tab(&site).filter(|_| drawing()) {
+        site.at = tab;
+        if tab != site.streamed {
+            site.url = crate::drawn_page::url(host, tab);
+        }
+    }
+    site
+}
+
+fn drawing() -> bool {
+    crate::drawn_page::ON.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+fn me() -> u32 {
+    crate::video_receive::sender_of(&ME.lock().unwrap()).unwrap_or(0)
+}
+
+// The tab this person just chose, until the server says so too.
+static CHOSEN: Mutex<Option<(u32, Instant)>> = Mutex::new(None);
+const ANSWERS: Duration = Duration::from_secs(1);
+
+fn own_tab(site: &Site) -> Option<u32> {
+    let chosen = CHOSEN.lock().unwrap().filter(|(_, at)| at.elapsed() < ANSWERS).map(|(id, _)| id);
+    chosen.or(site.looks.get(&me()).copied()).filter(|id| site.tabs.iter().any(|t| t.id == *id))
+}
+
+// Which tab each of the others is in.
+fn tab_of(site: &Site, who: u32) -> u32 {
+    site.looks.get(&who).copied().unwrap_or(site.streamed)
+}
+
+// Whoever draws the page has a tab of their own, and whoever watches the picture has the one it's of.
+fn take_seat(host: u32, track: u8, site: &Site) {
+    static ASKED: Mutex<Option<Instant>> = Mutex::new(None);
+    let want = match (drawing(), site.looks.contains_key(&me())) {
+        (true, false) if site.streamed != 0 => site.streamed,
+        (false, true) => 0,
+        _ => return,
+    };
+    let mut asked = ASKED.lock().unwrap();
+    if asked.is_none_or(|at| at.elapsed() > ANSWERS) {
+        *asked = Some(Instant::now());
+        act(host, track, (0, 0), &Action::Look(want));
+    }
 }
 
 fn percentile(v: &mut [i64], p: f64) -> i64 {
@@ -679,10 +734,11 @@ pub fn surface(page: Page, people: HashMap<u32, Person>, site: (String, String),
     let Page { host, track, underlay } = page;
     run_todo(page, &site, cx);
     let (this, pasting, drawn_from) = (cx.weak_entity(), site.clone(), site.clone());
-    let over = page_of(host).over;
-    let over = crate::video_receive::sender_of(&ME.lock().unwrap()).is_some_and(|me| me == over.0).then_some((over.1, over.2));
-    let me = crate::video_receive::sender_of(&ME.lock().unwrap()).unwrap_or(0);
-    let page_drawn = crate::drawn_page::live(host, &drawn_from);
+    let shared = page_of(host);
+    take_seat(host, track, &shared);
+    let page_drawn = crate::drawn_page::live(host, shared.at, &site);
+    let over = page_drawn.as_ref().map_or(shared.over.clone(), |p| p.over.clone());
+    let over = (me() == over.0).then_some((over.1, over.2));
     if let Some([x, y]) = page_drawn.as_ref().and_then(|_| crate::drawn_page::news(Instant::now())) {
         act(host, track, (0, 0), &Action::Place { x: x as u32, y: y as u32 });
     }
@@ -767,8 +823,8 @@ pub fn surface(page: Page, people: HashMap<u32, Person>, site: (String, String),
         d = d.on_mouse_down(b, press.clone()).on_mouse_up(b, lift).on_mouse_up_out(b, lift);
     }
     let link = over.filter(|o| !o.1.is_empty()).map(|o| crate::browser_page_menu::link(o.1));
-    let drawn = page_drawn.clone().map(|p| crate::drawn_page::view(p, drawn_from, me, underlay, move |b| picture_in(b, picture_of(underlay))));
-    d.children(drawn).child(cursors(host, underlay, people, page_drawn)).children(link).children(crate::browser_page_menu::menu(page, site, cx)).into_any_element()
+    let drawn = page_drawn.clone().map(|p| crate::drawn_page::view(p, drawn_from, me(), (shared.at == shared.streamed).then_some(underlay), move |b| picture_in(b, picture_of(underlay))));
+    d.children(drawn).child(cursors(host, underlay, people.into_iter().filter(|(id, _)| tab_of(&shared, *id) == shared.at).collect(), page_drawn)).children(link).children(crate::browser_page_menu::menu(page, site, cx)).into_any_element()
 }
 
 #[derive(Clone)]
@@ -1423,10 +1479,16 @@ fn move_tab(host: u32, track: u8, from: usize, to: usize) {
     }
 }
 
-fn strip(host: u32, track: u8, site: &Site, here: &[Person], address: gpui::FocusHandle, cx: &mut Context<Client>) -> AnyElement {
+fn strip(host: u32, track: u8, site: &Site, look: &Look, address: gpui::FocusHandle, cx: &mut Context<Client>) -> AnyElement {
     use crate::{icons, theme as t};
     let tab = |tab: &Tab, cx: &mut Context<Client>| {
         let (id, on, title) = (tab.id, tab.id == site.at, tab.name());
+        let mut here: Vec<Person> = look.people.iter().filter(|(who, _)| site.looks.get(who) == Some(&id)).map(|(_, p)| p.clone()).collect();
+        here.sort_by(|a, b| a.name.cmp(&b.name));
+        if id == site.streamed {
+            let placed: Vec<&str> = look.people.iter().filter(|(who, _)| site.looks.contains_key(who)).map(|(_, p)| p.name.as_str()).collect();
+            here.extend(look.here.iter().filter(|p| !placed.contains(&p.name.as_str())).cloned());
+        }
         div()
             .id(("browser-tab", u64::from(id)))
             .group("browser-tab")
@@ -1455,7 +1517,7 @@ fn strip(host: u32, track: u8, site: &Site, here: &[Person], address: gpui::Focu
             .child(site_icon(tab.icon, 16.0))
             .child(div().flex_1().min_w(px(0.0)).truncate().child(title))
             .children((tab.playing || tab.muted == Some(true)).then(|| speaker(host, track, tab, on)))
-            .children((on && !here.is_empty()).then(|| div().id(("browser-tab-here", u64::from(id))).flex_none().tooltip(crate::ui::tip(gryt_core::lang::list(&here.iter().map(|p| p.name.clone()).collect::<Vec<_>>()))).child(faces(&here[..here.len().min(3)], 18.0, t::NEUTRAL_4))))
+            .children((!here.is_empty()).then(|| div().id(("browser-tab-here", u64::from(id))).flex_none().tooltip(crate::ui::tip(gryt_core::lang::list(&here.iter().map(|p| p.name.clone()).collect::<Vec<_>>()))).child(faces(&here[..here.len().min(3)], 18.0, if on { t::NEUTRAL_4 } else { t::NEUTRAL_2 }))))
             .child(
                 div()
                     .id(("browser-tab-close", u64::from(id)))
@@ -2081,7 +2143,7 @@ pub fn bar(host: u32, track: u8, b: &ChannelBrowser, look: Look, cx: &mut Contex
         })))
         .child(round_button("browser-exit", icons::X_BOLD, tr("Exit the browser")).on_click(cx.listener(|this, _, window, cx| exit(this, window, cx))));
     let handle = field.read(cx).focus_handle.clone();
-    let tabs = strip(host, track, &page, &look.here, handle, cx);
+    let tabs = strip(host, track, &page, &look, handle, cx);
     let bar = div().flex().flex_col().flex_none().child(tabs).child(tools).into_any_element();
     (bar, panel.map(|p| gpui::deferred(div().absolute().right(px(10.0)).top(px(104.0)).child(p)).with_priority(2).into_any_element()))
 }

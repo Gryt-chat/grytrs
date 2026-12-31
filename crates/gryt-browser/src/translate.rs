@@ -268,7 +268,7 @@ pub fn page(snapshot: &Value) -> Page {
     let window = numbers(&main["layout"]["bounds"][0]);
     let view = [2, 3].map(|i| window.get(i).copied().unwrap_or(0.0) as f32);
     let scroll = [long("scrollOffsetX"), long("scrollOffsetY")];
-    let mut out = Page { width: long("contentWidth").max(view[0]), height: long("contentHeight").max(view[1]), view, scroll, doc: main["nodes"]["backendNodeId"][0].as_i64().unwrap_or(0), scrollers: scrollers(main, strings), ..Default::default() };
+    let mut out = Page { width: long("contentWidth").max(view[0]), height: long("contentHeight").max(view[1]), view, scroll, doc: main["nodes"]["backendNodeId"][0].as_i64().unwrap_or(0), scrollers: scrollers(main, strings), url: main["documentURL"].as_u64().and_then(|i| strings.get(i as usize)).and_then(Value::as_str).unwrap_or_default().into(), ..Default::default() };
     let all = [0.0, 0.0, out.width, out.height];
     document(snapshot, strings, 0, (0.0, 0.0), Around { clip: all, fade: 1.0, fixed: false, icon: false, cut: false, sticky: None }, 0, &mut out.items, &mut out.sticky);
     for item in out.items.iter_mut().filter(|i| i.fixed) {

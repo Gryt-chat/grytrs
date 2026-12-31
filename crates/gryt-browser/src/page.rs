@@ -1,4 +1,4 @@
-use std::collections::VecDeque;
+use std::collections::{HashMap, VecDeque};
 use std::time::{Duration, Instant};
 
 use gryt_core::browser_icons;
@@ -243,7 +243,7 @@ impl Driver {
                             self.menu_for = Some((who, now));
                         }
                     }
-                    Action::Copy { .. } | Action::Open(_) | Action::NewTab | Action::CloseTab(_) | Action::ShowTab(_) | Action::MoveTab { .. } | Action::MuteTab { .. } | Action::Tab { .. } | Action::ClearData | Action::Window { .. } | Action::Quality(_) => self.asked.push((who, action.clone())),
+                    Action::Copy { .. } | Action::Open(_) | Action::NewTab | Action::CloseTab(_) | Action::ShowTab(_) | Action::MoveTab { .. } | Action::MuteTab { .. } | Action::Tab { .. } | Action::ClearData | Action::Window { .. } | Action::Quality(_) | Action::Look(_) => self.asked.push((who, action.clone())),
                     Action::Up { button, mods, .. } => self.quiet = (*button == Button::Middle || mods & 2 != 0).then_some(now),
                     Action::Part { what, last, bytes } => {
                         if let Some(whole) = self.joiner.take(who, *what, *last, bytes) {
@@ -403,11 +403,19 @@ impl Tabs {
         (0..n.min(all.len())).map(|i| all[(from + i) % all.len()].clone()).collect()
     }
 
-    pub fn datagram(&self, quality: Quality) -> Vec<u8> {
+    pub fn next_to(&self, id: u32) -> Option<u32> {
+        let at = self.all.iter().position(|t| t.id == id)?;
+        self.all.get(at + 1).or(at.checked_sub(1).and_then(|i| self.all.get(i))).map(|t| t.id)
+    }
+
+    // `at` is who looks at which tab on their own.
+    pub fn datagram(&self, quality: Quality, at: &HashMap<u32, u32>) -> Vec<u8> {
         let cut = |s: &str, n: usize| s.chars().take(n).collect::<String>();
         let title = |t: &Tab, n: usize| if t.url.starts_with("about:") || t.url.starts_with("data:") { String::new() } else { cut(&t.title, n) };
         let url = self.shown().map(|t| t.url.as_str()).filter(|u| !u.starts_with("about:") && !u.starts_with("data:")).unwrap_or_default();
-        let body = |n: usize| json!({ "url": cut(url, 160), "at": self.shown, "quality": quality as u8, "stats": self.figures.list(), "trouble": [self.trouble.0, cut(&self.trouble.1, 60)], "over": [self.over.0, self.over.1, cut(&self.over.2, 100)], "tabs": self.all.iter().map(|t| json!([t.id, title(t, n), if t.icon.is_empty() { 0 } else { browser_icons::key_of(&t.icon) }, u8::from(t.playing), t.by, u8::from(t.muted)])).collect::<Vec<_>>() }).to_string();
+        let mut looks: Vec<(u32, u32)> = at.iter().map(|(w, t)| (*w, *t)).collect();
+        looks.sort_unstable();
+        let body = |n: usize| json!({ "url": cut(url, 160), "at": self.shown, "looks": looks, "quality": quality as u8, "stats": self.figures.list(), "trouble": [self.trouble.0, cut(&self.trouble.1, 60)], "over": [self.over.0, self.over.1, cut(&self.over.2, 100)], "tabs": self.all.iter().map(|t| json!([t.id, title(t, n), if t.icon.is_empty() { 0 } else { browser_icons::key_of(&t.icon) }, u8::from(t.playing), t.by, u8::from(t.muted)])).collect::<Vec<_>>() }).to_string();
         let body = [32, 16, 8, 0].into_iter().map(body).find(|b| b.len() <= si::MAX_PAYLOAD).unwrap_or_default();
         si::write(Head { kind: si::STATE, track: TRACK, to: 0, seq: 0, x: 0, y: 0 }, body.as_bytes())
     }
@@ -544,7 +552,7 @@ mod tests {
         for t in &mut tabs.all {
             (t.url, t.title) = (format!("https://example.com/{}", "ø".repeat(300)), "映".repeat(90));
         }
-        let b = tabs.datagram(Quality::Auto);
+        let b = tabs.datagram(Quality::Auto, &HashMap::new());
         let (_, body) = si::parse(&b).unwrap();
         assert_eq!(serde_json::from_slice::<Value>(body).unwrap()["tabs"].as_array().unwrap().len(), MAX_TABS);
     }
@@ -580,7 +588,7 @@ mod tests {
         let mut icons = browser_icons::Icons::default();
         let whole: usize = (0..3).flat_map(|_| tabs.icon_pieces(1)).filter(|b| si::parse(b).is_some_and(|(h, body)| icons.take(&h, body))).count();
         assert_eq!(whole, 2);
-        let b = tabs.datagram(Quality::Auto);
+        let b = tabs.datagram(Quality::Auto, &HashMap::new());
         let v: Value = serde_json::from_slice(si::parse(&b).unwrap().1).unwrap();
         assert_eq!((&v["tabs"][0][3], icons.get(v["tabs"][0][2].as_u64().unwrap() as u16)), (&json!(1), Some(&[1u8; 1500][..])));
         assert!(Tabs::default().icon_pieces(2).is_empty());
