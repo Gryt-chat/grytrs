@@ -28564,6 +28564,12 @@ msgstr ""
 #. Server
 #: crates/gryt-server/src/browser.rs
 msgctxt "server"
+msgid "Every browser on this server is in use. Close one first."
+msgstr ""
+
+#. Server
+#: crates/gryt-server/src/browser.rs
+msgctxt "server"
 msgid "Join a voice channel first."
 msgstr ""
 
@@ -28583,12 +28589,6 @@ msgstr ""
 #: crates/gryt-server/src/browser.rs
 msgctxt "server"
 msgid "Someone has opened the browser already, and you don't have permission to join it."
-msgstr ""
-
-#. Server
-#: crates/gryt-server/src/browser.rs
-msgctxt "server"
-msgid "The browser is in use in another channel."
 msgstr ""
 
 #. Server
@@ -28643,6 +28643,12 @@ msgstr ""
 #: crates/gryt-server/src/browser.rs
 msgctxt "server"
 msgid "You're not signed in to this server."
+msgstr ""
+
+#. Server
+#: crates/gryt-server/src/browser.rs
+msgctxt "server"
+msgid "Your private browser is open in another channel."
 msgstr ""
 
 #. Server

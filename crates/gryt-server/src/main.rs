@@ -32,18 +32,18 @@ async fn main() -> std::io::Result<()> {
     eprintln!("gryt-server listening on {}", listener.local_addr()?);
     let mut browser = gryt_server::browser_process::Browser::prepare(&mut cfg, listener.local_addr()?.port()).unwrap_or_else(|e| {
         eprintln!("The shared browser is off: {e}");
-        None
+        vec![]
     });
-    if let Some(b) = &mut browser {
-        b.start();
-    }
+    browser.iter_mut().for_each(|b| b.start());
     let r = tokio::select! {
         r = serve(listener, cfg, db) => r,
         _ = tokio::signal::ctrl_c() => Ok(()),
         _ = terminated() => Ok(()),
     };
-    if let Some(mut b) = browser {
-        let _ = tokio::task::spawn_blocking(move || b.stop()).await;
+    // At the same time, as each can take a while to save.
+    let stopping: Vec<_> = browser.into_iter().map(|mut b| tokio::task::spawn_blocking(move || b.stop())).collect();
+    for s in stopping {
+        let _ = s.await;
     }
     gryt_server::mdns::stop().await;
     r
