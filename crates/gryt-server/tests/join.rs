@@ -1013,3 +1013,26 @@ async fn going_afk_reaches_the_member_list_at_once() {
     }
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[tokio::test]
+async fn only_the_member_that_changed_is_sent_to_an_app_that_asked_for_that() {
+    let (dir, url, mut owner) = open_server().await;
+    let mut tor = Person::join(&url, "Tor", true).await;
+    assert_eq!(owner.ask("members:fetch", json!({ "changes": true }), "members:list").await.as_array().unwrap().len(), 2);
+    tokio::time::sleep(std::time::Duration::from_millis(400)).await;
+    owner.heard().await;
+    tor.heard().await;
+    let whole = tor.ask("voice:state:update", json!({ "isMuted": false, "isDeafened": false, "isAFK": true }), "members:list").await;
+    assert_eq!(whole.as_array().unwrap().len(), 2, "an older app still gets everybody");
+    let seen = until(&mut owner.ws, "members:changed").await;
+    assert!(!names(&seen).contains(&"members:list"));
+    let changed = &seen.last().unwrap().1;
+    assert_eq!((changed["members"].as_array().unwrap().len(), &changed["members"][0]["nickname"], &changed["members"][0]["status"]), (1, &json!("Tor"), &json!("afk")));
+    assert_eq!(changed["gone"], json!([]));
+    let calls = tor.ask("voice:state:update", json!({ "isMuted": true, "isDeafened": false, "isAFK": true }), "server:clients").await;
+    assert_eq!(calls.as_object().unwrap().len(), 2, "an older app still gets everybody");
+    let changed = until(&mut owner.ws, "server:clients:changed").await.pop().unwrap().1;
+    let muted: Vec<_> = changed["clients"].as_object().unwrap().values().filter(|c| c["isMuted"] == true).map(|c| c["nickname"].clone()).collect();
+    assert_eq!(muted, [json!("Tor")]);
+    let _ = std::fs::remove_dir_all(&dir);
+}
