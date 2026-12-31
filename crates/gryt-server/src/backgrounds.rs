@@ -1,3 +1,4 @@
+use std::sync::Arc;
 use std::sync::atomic::Ordering;
 
 use gryt_image_worker::reencode::{Use, reencode};
@@ -329,7 +330,7 @@ fn allowed(state: &State, req: &Request<Incoming>) -> Result<(TokenPayload, usiz
     Ok((p, room))
 }
 
-async fn upload(state: &State, req: Request<Incoming>) -> Res {
+async fn upload(state: &Arc<State>, req: Request<Incoming>) -> Res {
     let (p, room) = match allowed(state, &req) {
         Ok(v) => v,
         Err(res) => return crate::upload_post::unread(req, res),
@@ -345,10 +346,26 @@ async fn upload(state: &State, req: Request<Incoming>) -> Res {
     if entries.is_empty() {
         return error(StatusCode::BAD_REQUEST, "no_valid_files", "No pictures found. Backgrounds can be PNG, JPEG, WebP or AVIF, up to 10 MB each.");
     }
-    import(state, &entries, room, &p.server_user_id, &|| false).await
+    import(state, entries, false, room, &p.server_user_id, None).await
 }
 
-async fn import(state: &State, entries: &[Entry], room: usize, by: &str, stopped: &(dyn Fn() -> bool + Sync)) -> Res {
+// A pack's pictures are ready to show, and are the ones its pinned sha256 says.
+fn as_it_is(data: Vec<u8>, mime: String) -> Result<Shrunk, String> {
+    let (_, ext) = mime.split_once('/').ok_or("no kind")?;
+    let picture = gryt_image_worker::decode::still(&data, gryt_image_worker::decode::format(&data)?, true)?.img;
+    let palette = gryt_image_worker::colour::to_json(&gryt_image_worker::colour::palette(&picture)).to_string();
+    let ext = ext.into();
+    Ok(Shrunk { body: data, mime, ext, width: Some(picture.width().into()), height: Some(picture.height().into()), palette: Some(palette) })
+}
+
+// It goes on by itself: a proxy may give up on the request long before a slow server is done.
+async fn import(state: &Arc<State>, entries: Vec<Entry>, ready: bool, room: usize, by: &str, busy: Option<Busy>) -> Res {
+    let (state, by) = (state.clone(), by.to_string());
+    let work = tokio::spawn(async move { import_all(&state, &entries, ready, room, &by, &|| busy.as_ref().is_some_and(|b| Busy::stopped(b.0))).await });
+    work.await.unwrap_or_else(|_| error(StatusCode::INTERNAL_SERVER_ERROR, "processing_failed", "The server couldn't keep the pictures."))
+}
+
+async fn import_all(state: &State, entries: &[Entry], ready: bool, room: usize, by: &str, stopped: &(dyn Fn() -> bool + Sync)) -> Res {
     let mut results = Vec::new();
     let mut told = std::time::Instant::now();
     for (i, e) in entries.iter().enumerate() {
@@ -359,7 +376,11 @@ async fn import(state: &State, entries: &[Entry], room: usize, by: &str, stopped
             results.push(json!({ "name": e.name, "group": e.group, "ok": false, "error": "too_many" }));
             continue;
         }
-        let kept = match shrink(state, &e.data, &e.mime.to_lowercase()).await {
+        let made = if ready {
+            let (data, mime) = (e.data.clone(), e.mime.clone());
+            tokio::task::spawn_blocking(move || as_it_is(data, mime)).await.unwrap_or_else(|e| Err(e.to_string()))
+        } else { shrink(state, &e.data, &e.mime.to_lowercase()).await };
+        let kept = match made {
             Ok(_) if stopped() => break,
             Ok(s) => keep(state, e, &s, by),
             Err(err) => Err(err),
@@ -440,7 +461,7 @@ async fn fetch_zip(url: &str, sha256: &str, size: usize) -> Result<Vec<u8>, Stri
     Ok(got.body)
 }
 
-async fn add_pack(state: &State, req: Request<Incoming>, id: &str) -> Res {
+async fn add_pack(state: &Arc<State>, req: Request<Incoming>, id: &str) -> Res {
     let (p, room) = match allowed(state, &req) {
         Ok(v) => v,
         Err(res) => return crate::upload_post::unread(req, res),
@@ -479,7 +500,7 @@ async fn add_pack(state: &State, req: Request<Incoming>, id: &str) -> Res {
     if entries.is_empty() {
         return json(StatusCode::OK, &json!({ "results": [] }));
     }
-    import(state, &entries, room, &p.server_user_id, &|| Busy::stopped(pack.id)).await
+    import(state, entries, true, room, &p.server_user_id, busy).await
 }
 
 struct Busy(&'static str);
@@ -505,7 +526,7 @@ impl Drop for Busy {
     }
 }
 
-pub(crate) async fn route(state: &State, req: Request<Incoming>, rest: &str) -> Res {
+pub(crate) async fn route(state: &Arc<State>, req: Request<Incoming>, rest: &str) -> Res {
     let rest = rest.trim_end_matches('/');
     if req.method() == Method::POST && rest.is_empty() {
         return upload(state, req).await;
@@ -595,6 +616,15 @@ mod tests {
         drop(db);
         drop(state);
         let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn a_packs_picture_is_kept_byte_for_byte() {
+        let mut png = Vec::new();
+        image::RgbImage::from_pixel(32, 18, image::Rgb([200, 30, 30])).write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png).unwrap();
+        let kept = as_it_is(png.clone(), "image/png".into()).unwrap();
+        assert_eq!((kept.body == png, kept.ext.as_str(), kept.width, kept.height), (true, "png", Some(32), Some(18)));
+        assert!(kept.palette.unwrap().contains("#c81e1e") && as_it_is(b"junk".to_vec(), "image/png".into()).is_err());
     }
 
     #[test]

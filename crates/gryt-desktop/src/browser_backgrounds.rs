@@ -287,7 +287,8 @@ fn standing(view: &Shared, pack: &Pack, base: &str, token: &str, cx: &mut Contex
             let _ = this.commands.send(Command::StopBrowserBackgrounds(name.clone()));
             cx.notify();
         }));
-        return (small(trf!("{have} of {all}", have = have, all = all), t::MUTED), stop.into_any_element(), Some(have as f32 / all.max(1) as f32));
+        let text = if have == 0 { tr("Downloading\u{2026}").to_string() } else { trf!("{have} of {all}", have = have, all = all) };
+        return (small(text, t::MUTED), stop.into_any_element(), Some(have as f32 / all.max(1) as f32));
     }
     if have > 0 && !failed {
         let text = if have == all { tr("On this server").to_string() } else { trf!("{have} of {all} on this server", have = have, all = all) };
@@ -302,12 +303,28 @@ fn standing(view: &Shared, pack: &Pack, base: &str, token: &str, cx: &mut Contex
     (text, add.into_any_element(), None)
 }
 
+// The shape of a card until the packs are here.
+fn bones(width: f32) -> AnyElement {
+    let bone = |w: f32, h: f32| div().w(px(w)).h(px(h)).rounded(px(t::radius_sm())).bg(rgb(t::NEUTRAL_6));
+    div()
+        .flex()
+        .flex_col()
+        .w(px(width))
+        .rounded(px(t::radius_md() + 4.0))
+        .overflow_hidden()
+        .bg(rgb(t::NEUTRAL_4))
+        .opacity(crate::skeletons::pulse(crate::now_ms()))
+        .child(div().w_full().h(px(width * 9.0 / 16.0)).bg(rgb(t::NEUTRAL_5)))
+        .child(div().flex().flex_col().gap_2().px_3().py_3().child(bone(width * 0.5, 14.0)).child(bone(width * 0.3, 11.0)))
+        .into_any_element()
+}
+
 fn card(view: &Shared, pack: &Pack, cover: Option<&Art>, width: f32, base: &str, token: &str, cx: &mut Context<Client>) -> AnyElement {
     let (text, button, done) = standing(view, pack, base, token, cx);
     let round = t::radius_md() + 4.0;
     let (b, k, id) = (base.to_string(), token.to_string(), pack.id.clone());
     let bar = done.map(|k| {
-        div().absolute().left(px(12.0)).right(px(12.0)).bottom(px(12.0)).h(px(6.0)).rounded_full().bg(gpui::black().opacity(0.6)).child(div().h_full().rounded_full().w(gpui::relative(k)).bg(rgb(t::ACCENT_9)))
+        div().absolute().left(px(12.0)).right(px(12.0)).bottom(px(12.0)).h(px(6.0)).rounded_full().bg(gpui::black().opacity(0.6)).child(div().h_full().rounded_full().map(|d| if k > 0.0 { d.w(gpui::relative(k)) } else { d.w_full().opacity(crate::skeletons::pulse(crate::now_ms()) * 0.6) }).bg(rgb(t::ACCENT_9)))
     });
     div()
         .flex()
@@ -422,6 +439,7 @@ pub fn tab(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
     let room = crate::server_settings::page_width(view) - 16.0;
     let across = ((room + 14.0) / (CARD + 14.0)).floor().max(1.0);
     let width = ((room - 14.0 * (across - 1.0)) / across).floor();
+    let waiting = shown.is_empty() && !failed;
     let cards: Vec<AnyElement> = shown.iter().map(|(p, cover)| card(view, p, cover.as_ref(), width, &base, &token, cx)).collect();
     let again = failed.then(|| {
         div().flex().items_center().gap_3().child(muted(tr("Couldn\u{2019}t get the packs.")).flex_1()).child(ui::button("backgrounds-packs-again", Tone::Neutral, Size::Small).child(ui::lift(tr("Try again"))).on_release(cx.listener(move |_, _, _, cx| {
@@ -435,6 +453,9 @@ pub fn tab(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
         .children(mine)
         .child(title(tr("Packs").into()))
         .children(again)
-        .child(div().flex().flex_wrap().gap(px(14.0)).children(cards))
+        .child(div().flex().flex_wrap().gap(px(14.0)).children(cards).children(waiting.then(|| (0..9).map(|_| bones(width)).collect::<Vec<_>>()).into_iter().flatten()))
+        .child(div().flex().flex_wrap().gap_1().child(muted(tr("Want your own art in a pack?"))).child(
+            muted(tr("Send it in on GitHub")).id("backgrounds-repo").role(gpui::Role::Link).cursor_pointer().underline().text_color(rgb(t::ACCENT_11)).on_release(cx.listener(|_, _, _, cx| cx.open_url(bb::REPO))),
+        ))
         .into_any_element()
 }

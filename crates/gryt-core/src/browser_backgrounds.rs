@@ -4,8 +4,13 @@ use crate::http::{Body, boundary, multipart, send_patient};
 use crate::lang::{Msg, msg, tr};
 use crate::links::PalettePoint;
 
-const FAILED: Msg = msg("That didn't work. Try again.");
+const UNREACHED: Msg = msg("Couldn\u{2019}t reach the server.");
+const SLOW: Msg = msg("The server is still working on it. The pictures show up as they\u{2019}re ready.");
+const SILENT: Msg = msg("The server didn\u{2019}t answer. Try again in a moment.");
 const TYPES: [(&str, &str); 6] = [("png", "image/png"), ("jpg", "image/jpeg"), ("jpeg", "image/jpeg"), ("webp", "image/webp"), ("avif", "image/avif"), ("zip", "application/zip")];
+
+// Where the packs are made, and where anybody can add to them.
+pub const REPO: &str = "https://github.com/Gryt-chat/backgrounds";
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Background {
@@ -57,7 +62,13 @@ pub fn outcome(status: u16, v: &Value) -> Result<(usize, usize), String> {
             Ok((good, all.len() - good))
         }
         None if status == 413 => Err(tr(msg("That file is too big. A picture can be 10 MB, and a zip 200 MB.")).into()),
-        None => Err(v["message"].as_str().filter(|m| !m.is_empty()).map_or_else(|| tr(FAILED).into(), crate::lang::server)),
+        None => Err(match v["message"].as_str().filter(|m| !m.is_empty()) {
+            Some(said) => crate::lang::server(said),
+            // What a proxy in front of the server says when it's tired of waiting.
+            None if [408, 504, 524].contains(&status) => tr(SLOW).into(),
+            None if [502, 503, 520, 521, 522, 523].contains(&status) => tr(SILENT).into(),
+            None => crate::trf!("The server couldn\u{2019}t add the pictures (error {status}).", status = status),
+        }),
     }
 }
 
@@ -76,7 +87,7 @@ pub fn groups<'a>(all: &[&'a Background]) -> Vec<(&'a str, Vec<&'a Background>)>
 
 async fn ask(method: &str, url: &str, token: &str, body: &Body<'_>) -> Result<(usize, usize), String> {
     let auth = format!("Bearer {token}");
-    let r = send_patient(method, url, 256 * 1024, body, &[("Authorization", &auth)]).await.map_err(|_| tr(FAILED).to_string())?;
+    let r = send_patient(method, url, 256 * 1024, body, &[("Authorization", &auth)]).await.map_err(|_| tr(UNREACHED).to_string())?;
     outcome(r.status, &serde_json::from_slice(&r.body).unwrap_or_default())
 }
 
@@ -149,7 +160,8 @@ mod tests {
         use super::outcome;
         assert_eq!(outcome(201, &json!({ "results": [{ "ok": true }, { "ok": false, "error": "too_many" }, { "ok": true }] })), Ok((2, 1)));
         assert_eq!(outcome(409, &json!({ "error": "too_many", "message": "A server can have 100 backgrounds." })), Err("A server can have 100 backgrounds.".into()));
-        assert!(outcome(413, &json!(null)).unwrap_err().contains("too big") && outcome(500, &json!({})).is_err());
+        assert!(outcome(413, &json!(null)).unwrap_err().contains("too big") && outcome(500, &json!({})).unwrap_err().contains("500"));
+        assert!(outcome(524, &json!(null)).unwrap_err().contains("still working") && outcome(502, &json!(null)).unwrap_err().contains("answer"));
         assert_eq!((super::mime_of("/a/Mushroom.JPG"), super::mime_of("a.gif"), super::mime_of("jpg")), (Some("image/jpeg"), None, None));
     }
 
