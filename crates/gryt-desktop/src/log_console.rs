@@ -13,8 +13,22 @@ static OPENED: AtomicU32 = AtomicU32::new(0);
 static FRESH: AtomicBool = AtomicBool::new(false);
 thread_local! {
     static SCROLL: gpui::ScrollHandle = gpui::ScrollHandle::new();
-    static LAST: std::cell::RefCell<Option<String>> = const { std::cell::RefCell::new(None) };
+    static FOLLOW: std::cell::Cell<Follow> = const { std::cell::Cell::new(Follow { on: true, at: 0.0 }) };
 }
+// Stays at the latest line until somebody scrolls up, and again once they're back down.
+#[derive(Clone, Copy, PartialEq, Debug)]
+struct Follow {
+    on: bool,
+    at: f32,
+}
+
+impl Follow {
+    fn step(self, at: f32, most: f32) -> Follow {
+        let left = most - at;
+        Follow { on: left < 2.0 || self.on && at > self.at - 1.0, at }
+    }
+}
+
 // What was typed when the arrows last moved, and the row they moved to.
 static AT: Mutex<(String, usize)> = Mutex::new((String::new(), usize::MAX));
 
@@ -233,6 +247,7 @@ fn entries(log: &[String]) -> Vec<Entry> {
 }
 
 const KEY: &str = "log-console";
+const CORNER: f32 = 8.0;
 const LEAST: (f32, f32) = (360.0, 220.0);
 
 pub fn panel(field: &Entity<crate::composer::Composer>, window: &mut gpui::Window, cx: &mut Context<Client>) -> Option<AnyElement> {
@@ -254,12 +269,11 @@ pub fn panel(field: &Entity<crate::composer::Composer>, window: &mut gpui::Windo
         });
     }
     let scroll = SCROLL.with(Clone::clone);
-    // New lines keep it at the bottom, until somebody scrolls up to read.
-    let at_bottom = scroll.max_offset().y + scroll.offset().y < px(2.0);
     let fresh = FRESH.swap(false, Ordering::Relaxed);
     let log = crate::log_capture::recent();
-    let grew = LAST.with(|l| l.replace(log.last().cloned()) != log.last().cloned());
-    if fresh || grew && at_bottom {
+    let follow = if fresh { Follow { on: true, at: 0.0 } } else { FOLLOW.get().step(-f32::from(scroll.offset().y), f32::from(scroll.max_offset().y)) };
+    FOLLOW.set(follow);
+    if follow.on {
         scroll.scroll_to_bottom();
     }
     // Only a field that has been drawn keeps the focus.
@@ -281,12 +295,12 @@ pub fn panel(field: &Entity<crate::composer::Composer>, window: &mut gpui::Windo
             .flex_none()
             .items_center()
             .justify_center()
-            .size(px(32.0))
-            .rounded(px(9.0))
+            .size(px(26.0))
+            .rounded(px(6.0))
             .cursor_pointer()
             .hover(|s| s.bg(rgb(t::NEUTRAL_6)))
             .stop_press()
-            .child(icons::icon(icon, 16.0, t::MUTED))
+            .child(icons::icon(icon, 14.0, t::MUTED))
     };
     let bar = div()
         .id("log-console-bar")
@@ -294,14 +308,16 @@ pub fn panel(field: &Entity<crate::composer::Composer>, window: &mut gpui::Windo
         .flex_none()
         .items_center()
         .gap(px(4.0))
-        .h(px(46.0))
-        .pl(px(16.0))
-        .pr(px(8.0))
+        .h(px(36.0))
+        .pl(px(12.0))
+        .pr(px(5.0))
+        .rounded_t(px(CORNER - 1.0))
+        .bg(rgb(t::NEUTRAL_1))
         .border_b_1()
-        .border_color(rgb(t::NEUTRAL_4))
+        .border_color(rgb(t::NEUTRAL_6))
         .cursor_grab()
         .on_mouse_down(gpui::MouseButton::Left, fw::grab(KEY, at, (0, 0), LEAST))
-        .child(div().flex_1().truncate().font_family(t::font_body_semibold()).font_weight(gpui::FontWeight::SEMIBOLD).child("Gryt Console"))
+        .child(div().flex_1().truncate().text_size(px(t::TEXT_SM)).font_family(t::font_body_semibold()).font_weight(gpui::FontWeight::SEMIBOLD).child("Gryt Console"))
         .child(button("log-console-copy", icons::COPY_FILL, "Copy the log").on_release(|_, _, cx| cx.write_to_clipboard(ClipboardItem::new_string(crate::log_capture::recent().join("\n")))))
         .child(button("log-console-close", icons::X_BOLD, "Close").on_release(cx.listener(|this, _, window, cx| toggle(this, window, cx))));
     let (mut before, narrow) = (String::new(), at.2 < 560.0);
@@ -321,9 +337,10 @@ pub fn panel(field: &Entity<crate::composer::Composer>, window: &mut gpui::Windo
         })
         .collect();
     let lines = div().id("log-console-lines").size_full().overflow_y_scroll().track_scroll(&scroll).px(px(8.0)).pt(px(12.0)).pb(px(14.0)).font_family(t::font_mono()).text_size(px(13.0)).line_height(px(20.0)).children(rows);
-    let jump = (!at_bottom && !fresh).then(|| {
+    let jump = (!follow.on).then(|| {
         div().absolute().bottom(px(10.0)).left_0().right_0().flex().justify_center().child(
             ui::button("log-console-latest", ui::Tone::Neutral, ui::Size::Small).shadow_md().child("Jump to latest").on_release(cx.listener(move |_, _, _, cx| {
+                FOLLOW.set(Follow { on: true, at: 0.0 });
                 latest.scroll_to_bottom();
                 cx.notify();
             })),
@@ -335,10 +352,10 @@ pub fn panel(field: &Entity<crate::composer::Composer>, window: &mut gpui::Windo
         .flex_none()
         .items_center()
         .gap(px(10.0))
-        .h(px(48.0))
-        .px(px(16.0))
+        .h(px(42.0))
+        .px(px(14.0))
         .border_t_1()
-        .border_color(rgb(t::NEUTRAL_4))
+        .border_color(rgb(t::NEUTRAL_6))
         .font_family(t::font_mono())
         .capture_key_down(cx.listener(move |_, e: &gpui::KeyDownEvent, _, cx| {
             let by = match e.keystroke.key.as_str() {
@@ -368,7 +385,7 @@ pub fn panel(field: &Entity<crate::composer::Composer>, window: &mut gpui::Windo
         .opacity(seen)
         .flex()
         .flex_col()
-        .rounded(px(t::radius_lg()))
+        .rounded(px(CORNER))
         .bg(rgb(t::NEUTRAL_2))
         .border_1()
         .border_color(rgb(t::NEUTRAL_7))
@@ -378,7 +395,10 @@ pub fn panel(field: &Entity<crate::composer::Composer>, window: &mut gpui::Windo
         .child(div().relative().flex_1().min_h(px(0.0)).child(lines).children(ui::scrollbar("log-console-scroll", &scroll)).children(jump))
         .child(ask)
         .children(fw::edges(KEY, at, LEAST));
-    Some(div().absolute().inset_0().child(fw::tracker(KEY)).child(frame).into_any_element())
+    let dim = div().id("log-console-behind").absolute().inset_0().occlude().bg(gpui::black().opacity(t::backdrop_opacity() * seen)).when(open, |d| {
+        d.on_mouse_down(gpui::MouseButton::Left, cx.listener(|this, _, window, cx| toggle(this, window, cx)))
+    });
+    Some(div().absolute().inset_0().child(dim).child(fw::tracker(KEY)).child(frame).into_any_element())
 }
 
 #[cfg(test)]
@@ -405,6 +425,16 @@ mod tests {
         assert_eq!(shown(), None);
         let seen: Vec<_> = [-1, -1, -1, 1, 1].map(|by| { step("", by); shown() }).into();
         assert_eq!(seen, [Some("help".into()), Some("copy".into()), Some("copy".into()), Some("help".into()), None], "up goes back, and down past the latest closes it");
+    }
+
+    #[test]
+    fn it_follows_new_lines_until_somebody_scrolls_up() {
+        let follow = Follow { on: true, at: 0.0 };
+        let follow = follow.step(100.0, 100.0).step(100.0, 180.0);
+        assert!(follow.on, "new lines came in below");
+        let up = follow.step(120.0, 180.0).step(80.0, 180.0);
+        assert!(!up.on && !up.step(80.0, 260.0).on && !up.step(150.0, 260.0).on);
+        assert!(up.step(259.0, 260.0).on, "back at the bottom");
     }
 
     #[test]
