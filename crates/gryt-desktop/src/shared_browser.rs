@@ -634,7 +634,7 @@ pub fn verb(line: &str) -> serde_json::Value {
         Some("cleardata") => act(host, 1, (0, 0), &Action::ClearData),
         Some("look") => set_look(|l| *l = CursorLook::from_json(&serde_json::from_str(line.trim_start().trim_start_matches("look ")).unwrap_or_default())),
         Some("panel") => {
-            *PANEL.lock().unwrap() = words.get(1).map(|w| match *w { "clear" => Panel::Clear, "menu" => Panel::Menu, "close" => Panel::Close, _ => Panel::Cursor });
+            *PANEL.lock().unwrap() = words.get(1).map(|w| match *w { "history" => Panel::History, "clear" => Panel::Clear, "menu" => Panel::Menu, "close" => Panel::Close, _ => Panel::Cursor });
             crate::wake();
         }
         Some("goto") => {
@@ -958,6 +958,10 @@ pub fn surface(page: Page, people: HashMap<u32, Person>, site: (String, String),
         .on_key_down(move |e, window, cx| {
             cx.stop_propagation();
             let k = &e.keystroke;
+            if crate::page_tools::key(host, track, page_of(host).at, k) {
+                window.refresh();
+                return;
+            }
             if let Some(action) = tab_key(k, &page_of(host)) {
                 if matches!(action, Action::CloseTab(id) if is_last(host, id)) {
                     let _ = this.update(cx, |c, cx| exit(c, window, cx));
@@ -1632,6 +1636,7 @@ enum Panel {
     Close,
     Menu,
     Motion,
+    History,
 }
 
 static PANEL: Mutex<Option<Panel>> = Mutex::new(None);
@@ -1899,6 +1904,11 @@ fn cursor_panel(me: &Person, cx: &mut Context<Client>) -> AnyElement {
         .into_any_element()
 }
 
+// Closes what's open over the page, if anything is. Escape does this before it leaves the browser.
+pub fn shut_top() -> bool {
+    PANEL.lock().unwrap().take().is_some() || crate::tab_book::shut() || crate::page_tools::shut_find()
+}
+
 fn shut_panel() {
     *PANEL.lock().unwrap() = None;
 }
@@ -2064,6 +2074,28 @@ fn menu(host: u32, track: u8, b: &ChannelBrowser, role: &Role, cx: &mut Context<
     if role.mine {
         rows.push(title(tr("Who can use it")));
         rows.extend(let_in(role, cx));
+        rows.push(line());
+    }
+    let tab = page_of(host).at;
+    if drawing() {
+        rows.extend(crate::page_tools::zoom_row(host, track, tab));
+        if !page_of(host).is_empty_tab() {
+            rows.push(item("browser-find-open", icons::MAGNIFYING_GLASS_BOLD, tr("Find on the page"), false).on_click(cx.listener(move |_, _, _, cx| {
+                shut();
+                crate::page_tools::open_find(tab);
+                cx.notify();
+            })).into_any_element());
+        }
+        if let Some(on) = crate::page_tools::marked(host, tab) {
+            rows.push(item("browser-mark", icons::BOOKMARK_SIMPLE_FILL, if on { tr("Remove the bookmark") } else { tr("Bookmark this page") }, false).on_click(cx.listener(move |_, _, _, cx| {
+                shut();
+                crate::page_tools::mark(host, track, tab);
+                cx.notify();
+            })).into_any_element());
+        }
+        if crate::tab_book::of(host).is_some() {
+            rows.push(item("browser-history-open", icons::CLOCK_CLOCKWISE_FILL, tr("History"), false).on_click(cx.listener(goes(Panel::History))).into_any_element());
+        }
         rows.push(line());
     }
     rows.push(item("browser-look", icons::PALETTE_FILL, tr("Your cursor"), false).on_click(cx.listener(goes(Panel::Cursor))).into_any_element());
@@ -2255,9 +2287,15 @@ pub fn over_page(host: u32, track: u8, edge: f32, cx: &mut Context<Client>) -> O
     let field = FIELD.with(|f| f.borrow().clone())?;
     let (seen, scale) = crate::tab_motion::page(host, page.at);
     if !page.is_empty_tab() {
+        let tools = drawing().then(|| crate::page_tools::find_bar(page.at, crate::drawn_page::seen(host, page.at), cx)).flatten();
+        if tools.is_some() {
+            return tools;
+        }
         return (seen < 1.0).then(|| div().absolute().inset_0().rounded_b(px(edge)).bg(gpui::Rgba { a: 1.0 - seen, ..t::rgb(t::NEUTRAL_2) }).into_any_element());
     }
-    let visited = room(|r| r.visited.clone());
+    // Bookmarks, or where they've been until there are any.
+    let marks: Vec<Visited> = crate::tab_book::of(host).map(|b| b.marks.iter().take(12).map(|m| Visited { url: m.url.clone(), title: m.title.clone(), icon: m.icon }).collect()).unwrap_or_default();
+    let visited = if marks.is_empty() { room(|r| r.visited.clone()) } else { marks };
     let beside = focus(cx);
     let (width, height) = AREA.lock().unwrap().map_or((1184.0, 572.0), |a| (f32::from(a.size.width), f32::from(a.size.height)));
     let k = if width >= 1600.0 { 1.3 } else { 1.0 };
@@ -2343,6 +2381,7 @@ pub fn follow_focus(window: &mut gpui::Window, cx: &mut gpui::App) {
     if LET_GO.with(|l| l.take()) {
         window.focus(&focus(cx), cx);
     }
+    crate::page_tools::follow_focus(window, cx);
     let typing = field.read(cx).focus_handle.is_focused(window);
     FIELD_FOCUSED.with(|f| f.set(typing));
 }
@@ -2372,6 +2411,7 @@ pub fn bar(host: u32, track: u8, b: &ChannelBrowser, look: Look, cx: &mut Contex
         Panel::Close => close_panel(look.role.private, shut_panel, cx),
         Panel::Menu => menu(host, track, b, &look.role, cx),
         Panel::Motion => crate::tab_motion::panel(shut_panel, cx),
+        Panel::History => crate::page_tools::history(host, track, shut_panel, cx),
     });
     let full = look.fullscreen;
     // The slider is always there to be found. A narrow bar has room for the button, and the menu has the rest.

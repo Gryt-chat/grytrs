@@ -28,6 +28,7 @@ mod mls_desktop;
 mod sealed_files;
 mod av1;
 mod drawn_page;
+mod page_tools;
 mod tab_book;
 mod film;
 mod embedded_server;
@@ -13846,6 +13847,11 @@ impl Render for Client {
                     cx.notify();
                     return;
                 }
+                if shared_browser::shut_top() {
+                    cx.stop_propagation();
+                    cx.notify();
+                    return;
+                }
                 this.terms_not_now(cx);
                 if voice_view::leave_focus() {
                     cx.notify();
@@ -15953,6 +15959,12 @@ fn main() {
                     filled_with: Default::default(),
                 };
                 shared_browser::keep_field(overview_fields.browser_address.clone());
+                page_tools::keep_field(cx.new(|cx| {
+                    let mut f = composer::Composer::bare(cx, target.clone(), tr("Find on this page"));
+                    f.roomy = true;
+                    f.height = Some(34.0);
+                    f
+                }));
                 tab_book::keep_field(cx.new(|cx| {
                     let mut f = composer::Composer::bare(cx, target.clone(), tr("Group name"));
                     f.roomy = true;
