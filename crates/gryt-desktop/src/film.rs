@@ -122,6 +122,8 @@ struct Reel {
     reading: Reading,
     // Times that went in and haven't come out. Only a Mac gives each picture back at once.
     owed: BTreeSet<i64>,
+    // It gave up what it held, so the next part needs a new decoder.
+    finished: bool,
     ready: BTreeMap<i64, Frame>,
 }
 
@@ -133,7 +135,7 @@ impl Reel {
         let mut reading = Reading::new(&head, part, bytes)?;
         let whole = reading.samples.iter().rposition(|s| s.whole && s.time + part.shift <= t).or(reading.samples.iter().position(|s| s.whole))?;
         reading.next = whole;
-        Some(Decoder::film(Codec::H264 as u8).map_err(|e| e.to_string()).map(|decoder| Reel { head_name: part.head.clone(), head, decoder, reading, owed: BTreeSet::new(), ready: BTreeMap::new() }))
+        Some(Decoder::film(Codec::H264 as u8).map_err(|e| e.to_string()).map(|decoder| Reel { head_name: part.head.clone(), head, decoder, reading, owed: BTreeSet::new(), finished: false, ready: BTreeMap::new() }))
     }
 
     // How far it has read, in the order pictures are stored.
@@ -145,13 +147,17 @@ impl Reel {
     fn step(&mut self, film: &Film, store: &Store, site: &Site) -> Result<bool, String> {
         if self.reading.next >= self.reading.samples.len() {
             let end = self.reading.part.to;
-            let Some(next) = film.parts.iter().find(|p| p.from >= end - 0.05 && p.from < end + 0.5) else { return Ok(false) };
+            let Some(next) = film.parts.iter().find(|p| p.from >= end - 0.05 && p.from < end + 0.5) else { return self.finish() };
             if next.head != self.head_name {
                 let Some(head) = store.get(&next.head, site).as_deref().and_then(|h| fmp4::head(h)) else { return Ok(false) };
                 (self.head, self.head_name) = (head, next.head.clone());
             }
             let Some(bytes) = store.get(&next.name, site) else { return Ok(false) };
             self.reading = Reading::new(&self.head, next, bytes).ok_or("a part that can't be read")?;
+            if std::mem::take(&mut self.finished) {
+                self.decoder = Decoder::film(Codec::H264 as u8).map_err(|e| e.to_string())?;
+                self.owed.clear();
+            }
         }
         let r = &mut self.reading;
         let s = &r.samples[r.next];
@@ -164,6 +170,18 @@ impl Reel {
             self.ready.insert(shown.unwrap_or(at), frame);
         }
         Ok(true)
+    }
+
+    // At the end, once everything else has been shown.
+    fn finish(&mut self) -> Result<bool, String> {
+        if self.ready.is_empty() && !std::mem::replace(&mut self.finished, true) {
+            for frame in self.decoder.finish().map_err(|e| e.to_string())? {
+                if let Some(at) = self.owed.pop_first() {
+                    self.ready.insert(at, frame);
+                }
+            }
+        }
+        Ok(false)
     }
 
     // The picture for this moment, when it's another one than last time.
@@ -277,10 +295,15 @@ mod tests {
         let (film, store) = film();
         let site = Site::default();
         let mut r = Reel::open(&film, 10.0, &store, &site).unwrap().unwrap();
-        while r.step(&film, &store, &site).unwrap() {}
-        let times: Vec<i64> = r.ready.keys().copied().collect();
-        // Those that wait for a later one can still be inside at the end.
-        assert!(times.len() >= 16 && times.windows(2).all(|p| (p[1] - p[0] - 100_000).abs() < 2_000), "{times:?}");
+        let mut all = BTreeMap::new();
+        for _ in 0..2 {
+            while r.step(&film, &store, &site).unwrap() {}
+            all.append(&mut r.ready);
+        }
+        let times: Vec<i64> = all.keys().copied().collect();
+        r.ready = all;
+        r.step(&film, &store, &site).unwrap();
+        assert!(times.len() == 20 && times.windows(2).all(|p| (p[1] - p[0] - 100_000).abs() < 2_000), "{times:?}");
         assert!(r.due(9.0).is_none());
         assert!(r.due(film.parts[0].from + 0.55).is_some() && r.ready.len() == times.len() - 6, "only the last one due is shown");
     }

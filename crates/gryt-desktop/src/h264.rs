@@ -547,6 +547,13 @@ impl Decoder {
         self.feed(data)?.iter().map(|s| Ok(self.crop(&bytes_of(s)?))).collect()
     }
 
+    // The pictures it still holds. After this it takes no more.
+    pub fn finish(&mut self) -> Result<Vec<Nv12>> {
+        unsafe { self.mft.ProcessMessage(MFT_MESSAGE_COMMAND_DRAIN, 0)? };
+        let mft = self.mft.clone();
+        drain(&mft, || self.pick_output())?.iter().map(|s| Ok(self.crop(&bytes_of(s)?))).collect()
+    }
+
     pub fn pictures(&mut self, data: &[u8]) -> Result<Vec<Picture>> {
         if !self.zero_copy {
             return Ok(self.decode(data)?.into_iter().map(Picture::Cpu).collect());
