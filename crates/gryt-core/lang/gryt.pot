@@ -29815,6 +29815,12 @@ msgid "That channel has no BetterTTV emotes."
 msgstr ""
 
 #. Server
+#: crates/gryt-server/src/emoji_imports.rs
+msgctxt "server"
+msgid "The CDN didn't return an image."
+msgstr ""
+
+#. Server
 #: crates/gryt-server/src/emoji_queue.rs
 msgctxt "server"
 msgid "Failed to load emoji queue."
