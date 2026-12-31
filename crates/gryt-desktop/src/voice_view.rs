@@ -2074,4 +2074,18 @@ mod tests {
         st.reopen_call();
         assert_eq!(st.voice_stop, Stop::Full, "a drag down to zero doesn't count as a width");
     }
+
+    #[test]
+    fn an_open_voice_channel_shows_the_call_only_while_you_are_in_it() {
+        use gryt_core::voice_grip::Stop;
+        let voice = |id: &str| gryt_session::state::ChannelRow { id: id.into(), kind: "voice".into(), ..Default::default() };
+        let mut st = crate::Shared { voice_stop: Stop::At(448), ..Default::default() };
+        st.channels = vec![voice("a"), voice("b")];
+        st.open = Some("a".into());
+        assert_eq!(st.server_call(), None, "left the call, so no empty panel");
+        st.in_voice = Some("a".into());
+        assert_eq!(st.server_call(), Some("a"));
+        st.in_voice = Some("b".into());
+        assert_eq!(st.server_call(), Some("b"), "reading another channel keeps your own call beside it");
+    }
 }
