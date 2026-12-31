@@ -229,6 +229,7 @@ pub enum Command {
     },
     EmojiQueue,
     FetchTopics { conversation_id: String },
+    FetchTopicsBefore { conversation_id: String, before: String },
     // One of the `readme:` events with what it takes.
     Readme(&'static str, Value),
     CreateTopic {
@@ -961,7 +962,7 @@ impl Session {
                 let refresh = self.refresh_token.as_deref().filter(|t| !t.is_empty());
                 let access = self.access_token.as_deref().filter(|t| !t.is_empty());
                 let payload = match (refresh, access) {
-                    (Some(t), _) => json!({ "refreshToken": t }),
+                    (Some(t), _) => json!({ "refreshToken": t, "rotate": true }),
                     (None, Some(t)) => json!({ "accessToken": t }),
                     (None, None) => return None,
                 };
@@ -1489,6 +1490,10 @@ impl Session {
                 events::FORUM_TOPICS,
                 json!({ "conversationId": conversation_id }),
             ),
+            Command::FetchTopicsBefore { conversation_id, before } => self.emit(
+                events::FORUM_TOPICS,
+                json!({ "conversationId": conversation_id, "before": before }),
+            ),
             Command::CreateTopic { conversation_id, title, text, tag_ids } => self.emit(
                 events::FORUM_TOPIC_CREATE,
                 json!({
@@ -1603,7 +1608,7 @@ impl Session {
             return vec![Action::Event(Event::TokenError { message, terminal: true })];
         }
         match self.refresh_token.clone().filter(|t| !t.is_empty()) {
-            Some(t) => vec![Action::Send(socketio::encode_event(events::TOKEN_REFRESH, &[json!({ "refreshToken": t })]))],
+            Some(t) => vec![Action::Send(socketio::encode_event(events::TOKEN_REFRESH, &[json!({ "refreshToken": t, "rotate": true })]))],
             None => {
                 self.refresh_token = None;
                 vec![Action::Event(Event::TokenError { message, terminal: false })]
@@ -1630,7 +1635,7 @@ impl Session {
             }
             RecoveryPlan::Retry { delay_ms, retry } => {
                 let frame = match self.refresh_token.as_deref().filter(|t| !t.is_empty()) {
-                    Some(t) => socketio::encode_event(events::TOKEN_REFRESH, &[json!({ "refreshToken": t })]),
+                    Some(t) => socketio::encode_event(events::TOKEN_REFRESH, &[json!({ "refreshToken": t, "rotate": true })]),
                     None => socketio::encode_event(events::JOIN, &[self.join_payload()]),
                 };
                 vec![
@@ -1707,6 +1712,9 @@ impl Session {
                 self.recovery = crate::session_recovery::idle_recovery();
                 if let Some(t) = first.get("accessToken").and_then(Value::as_str) {
                     self.access_token = Some(t.to_string());
+                }
+                if let Some(t) = first.get("refreshToken").and_then(Value::as_str).filter(|t| !t.is_empty()) {
+                    self.refresh_token = Some(t.to_string());
                 }
                 self.absorb_file_access(&first);
                 let mut out = vec![Action::Event(Event::TokenRefreshed)];
@@ -2442,7 +2450,7 @@ impl Session {
                             return Vec::new();
                         }
                         let frame = match self.refresh_token.as_deref().filter(|t| !t.is_empty()) {
-                            Some(t) => socketio::encode_event(events::TOKEN_REFRESH, &[json!({ "refreshToken": t })]),
+                            Some(t) => socketio::encode_event(events::TOKEN_REFRESH, &[json!({ "refreshToken": t, "rotate": true })]),
                             None => socketio::encode_event(events::JOIN, &[self.join_payload()]),
                         };
                         return vec![Action::Send(frame)];
@@ -2551,7 +2559,7 @@ impl Session {
         match payload.get("error").and_then(Value::as_str) {
             Some("join_required") => {
                 let frame = match (&self.access_token, self.refresh_token.as_deref().filter(|t| !t.is_empty())) {
-                    (Some(_), Some(t)) => socketio::encode_event(events::TOKEN_REFRESH, &[json!({ "refreshToken": t })]),
+                    (Some(_), Some(t)) => socketio::encode_event(events::TOKEN_REFRESH, &[json!({ "refreshToken": t, "rotate": true })]),
                     (Some(at), None) => socketio::encode_event(events::TOKEN_REFRESH, &[json!({ "accessToken": at })]),
                     (None, _) => return vec![Action::SendLater { delay_ms: 500, frame: socketio::encode_event(events::JOIN, &[self.join_payload()]) }],
                 };
@@ -2664,6 +2672,19 @@ mod tests {
         let (name, payload) = out[0].strip_prefix("42").and_then(|f| serde_json::from_str::<(String, Value)>(f).ok()).unwrap();
         assert_eq!(name, "voice:latency:report");
         assert_eq!(payload, json!({ "estimatedOneWayMs": 21.5, "networkRttMs": 43.0, "jitterMs": null, "codec": "audio/opus", "bitrateKbps": null, "accessToken": "test" }));
+    }
+
+    #[test]
+    fn an_older_topic_page_asks_below_the_cursor_and_reads_back_whether_more_are_left() {
+        let mut s = session();
+        s.access_token = Some("test".into());
+        let out = sent(&s.apply(Command::FetchTopicsBefore { conversation_id: "f".into(), before: "2026-01-01T00:00:00.000Z".into() }).into_iter().collect::<Vec<_>>());
+        let (name, payload) = out[0].strip_prefix("42").and_then(|f| serde_json::from_str::<(String, Value)>(f).ok()).unwrap();
+        assert_eq!(name, "forum:topics");
+        assert_eq!(payload, json!({ "conversationId": "f", "before": "2026-01-01T00:00:00.000Z", "accessToken": "test" }));
+        let got = s.on_frame(r#"42["forum:topics:list",{"conversation_id":"f","topics":[],"hasMore":false,"before":"2026-01-01T00:00:00.000Z"}]"#);
+        let Some(Event::Topics(list)) = events(&got).pop() else { panic!("no topics") };
+        assert_eq!((list.has_more, list.before.as_deref()), (Some(false), Some("2026-01-01T00:00:00.000Z")));
     }
 
     #[test]
@@ -3199,7 +3220,7 @@ mod tests {
         assert!(matches!(&s.on_frame(ask)[..], [Action::SendLater { delay_ms: 500, frame }] if frame.starts_with(r#"42["server:join""#)));
         assert_ne!(s.state(), State::Failed);
         s.on_frame(r#"42["server:joined",{"accessToken":"at","refreshToken":"rt"}]"#);
-        assert_eq!(s.on_frame(ask), vec![Action::Send(r#"42["token:refresh",{"refreshToken":"rt"}]"#.into())]);
+        assert_eq!(s.on_frame(ask), vec![Action::Send(r#"42["token:refresh",{"refreshToken":"rt","rotate":true}]"#.into())]);
     }
 
     #[test]
@@ -3258,7 +3279,7 @@ mod tests {
         let mut s = session();
         s.on_frame(r#"42["server:joined",{"accessToken":"at","refreshToken":"rt"}]"#);
         let out = s.on_frame(r#"42["server:error",{"error":"token_invalid","message":"Invalid access token."}]"#);
-        assert_eq!(sent(&out), vec![r#"42["token:refresh",{"refreshToken":"rt"}]"#]);
+        assert_eq!(sent(&out), vec![r#"42["token:refresh",{"refreshToken":"rt","rotate":true}]"#]);
         assert!(events(&out).is_empty() && s.access_token().is_none());
         assert!(s.on_frame(r#"42["server:error",{"error":"token_invalid"}]"#).is_empty(), "once per cooldown");
 
@@ -3415,7 +3436,7 @@ mod tests {
         assert!(s.apply(Command::RefreshToken).is_none());
         s.on_frame(r#"42["server:joined",{"accessToken":"at","refreshToken":"rt"}]"#);
         let Some(Action::Send(frame)) = s.apply(Command::RefreshToken) else { panic!("a frame") };
-        assert_eq!(frame, r#"42["token:refresh",{"refreshToken":"rt"}]"#);
+        assert_eq!(frame, r#"42["token:refresh",{"refreshToken":"rt","rotate":true}]"#);
         let mut s = session();
         s.on_frame(r#"42["server:joined",{"accessToken":"at"}]"#);
         let Some(Action::Send(frame)) = s.apply(Command::RefreshToken) else { panic!("a frame") };
@@ -3423,11 +3444,23 @@ mod tests {
     }
 
     #[test]
+    fn a_refresh_keeps_the_rotated_refresh_token_for_the_next_one() {
+        let mut s = session();
+        s.on_frame(r#"42["server:joined",{"accessToken":"at","refreshToken":"rt"}]"#);
+        s.on_frame(r#"42["token:refreshed",{"accessToken":"at2","refreshToken":"rt2"}]"#);
+        let Some(Action::Send(frame)) = s.apply(Command::RefreshToken) else { panic!("a frame") };
+        assert_eq!(frame, r#"42["token:refresh",{"refreshToken":"rt2","rotate":true}]"#);
+        s.on_frame(r#"42["token:refreshed",{"accessToken":"at3"}]"#);
+        let Some(Action::Send(frame)) = s.apply(Command::RefreshToken) else { panic!("a frame") };
+        assert_eq!(frame, r#"42["token:refresh",{"refreshToken":"rt2","rotate":true}]"#);
+    }
+
+    #[test]
     fn a_token_error_refreshes_unless_it_cannot() {
         let mut s = session();
         s.on_frame(r#"42["server:joined",{"accessToken":"at","refreshToken":"rt"}]"#);
         let out = s.on_frame(r#"42["token:error",{"error":"token_expired"}]"#);
-        assert!(matches!(&out[..], [Action::Send(f)] if f == r#"42["token:refresh",{"refreshToken":"rt"}]"#));
+        assert!(matches!(&out[..], [Action::Send(f)] if f == r#"42["token:refresh",{"refreshToken":"rt","rotate":true}]"#));
         assert!(s.access_token().is_none());
         let out = s.on_frame(r#"42["token:error",{"error":"banned","message":"You were banned."}]"#);
         assert!(matches!(&out[..], [Action::Event(Event::TokenError { message: Some(m), terminal: true })] if m == "You were banned."));
@@ -3446,7 +3479,7 @@ mod tests {
             assert!(matches!(&out[..], [
                 Action::SendLater { delay_ms, frame },
                 Action::Event(Event::Revoked { message: Some(_), outcome: Revocation::Retrying { retry } }),
-            ] if *delay_ms == delay && *retry == i as u32 + 1 && frame == r#"42["token:refresh",{"refreshToken":"rt"}]"#));
+            ] if *delay_ms == delay && *retry == i as u32 + 1 && frame == r#"42["token:refresh",{"refreshToken":"rt","rotate":true}]"#));
         }
         let out = s.on_token_revoked(&info, 10_010);
         assert!(matches!(&out[..], [Action::CancelLater, Action::Event(Event::Revoked { outcome: Revocation::GaveUp, .. })]));

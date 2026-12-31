@@ -338,7 +338,7 @@ CREATE TABLE refresh_tokens (
       created_at TEXT NOT NULL,
       expires_at TEXT NOT NULL,
       revoked INTEGER NOT NULL DEFAULT 0
-    );
+    , family_id TEXT, replaced_by TEXT, replaced_at TEXT);
 
 CREATE INDEX idx_refresh_tokens_gryt ON refresh_tokens(gryt_user_id);
 
