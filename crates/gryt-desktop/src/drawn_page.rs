@@ -167,6 +167,32 @@ pub fn url(host: u32, tab: u32) -> String {
     seen(host, tab).map(|p| p.url.clone()).filter(|u| u.starts_with("http")).unwrap_or_default()
 }
 
+// When the last versions of the page came, and how big each was.
+static CAME: Mutex<Vec<(Instant, usize)>> = Mutex::new(vec![]);
+const LATELY: Duration = Duration::from_secs(5);
+
+fn came(now: Instant, bytes: usize) {
+    let mut all = CAME.lock().unwrap();
+    all.retain(|(at, _)| now.duration_since(*at) < LATELY);
+    all.push((now, bytes));
+}
+
+pub struct Figures {
+    pub page: Arc<Page>,
+    // Both for a second, over the last few.
+    pub steps: f32,
+    pub kbps: f32,
+    pub since_ms: Option<u128>,
+}
+
+pub fn figures() -> Option<Figures> {
+    let page = LIVE.lock().unwrap().as_ref()?.page.clone()?;
+    let (now, all) = (Instant::now(), CAME.lock().unwrap());
+    let lately: Vec<usize> = all.iter().filter(|(at, _)| now.duration_since(*at) < LATELY).map(|(_, b)| *b).collect();
+    let secs = LATELY.as_secs_f32();
+    Some(Figures { page, steps: lately.len() as f32 / secs, kbps: lately.iter().sum::<usize>() as f32 * 8.0 / 1000.0 / secs, since_ms: all.last().map(|(at, _)| now.duration_since(*at).as_millis()) })
+}
+
 async fn follow(host: u32, tab: u32) {
     let (mut after, mut page) = (0, Page::default());
     loop {
@@ -181,6 +207,7 @@ async fn follow(host: u32, tab: u32) {
                     continue;
                 };
                 (after, page) = (last, next);
+                came(Instant::now(), r.body.len());
                 let now = Arc::new(page.clone());
                 {
                     let mut all = SEEN.lock().unwrap();

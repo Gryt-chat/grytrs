@@ -222,6 +222,24 @@ pub fn browser(view: &Shared) -> Option<AnyElement> {
             ],
         ));
     }
+    if let Some(f) = crate::drawn_page::figures() {
+        use gryt_core::page_list::What;
+        let p = &f.page;
+        let of = |is: fn(&What) -> bool| p.items.iter().filter(|i| is(&i.what)).count();
+        let (words, canvases) = (of(|w| matches!(w, What::Text(_))), of(|w| matches!(w, What::Canvas { .. })));
+        let (here, missing) = crate::paint_list::pictures();
+        panel = panel.child(section(
+            "Drawn by Gryt:",
+            vec![
+                line(format!("Page: {:.0}x{:.0}, window {:.0}x{:.0}", p.width, p.height, p.view[0], p.view[1])),
+                line(format!("New versions: {:.1} a second, {:.0} kbps", f.steps, f.kbps)),
+                line(format!("Last change: {}", f.since_ms.map_or("-".into(), |ms| format!("{ms} ms ago")))),
+                line(format!("Things: {}, {words} of them text", p.items.len())),
+                line(format!("Pictures: {here} here, {missing} missing")),
+                line(format!("Films: {}, canvases: {canvases}, fonts: {}", p.films.len(), p.fonts.len())),
+            ],
+        ));
+    }
     Some(float("browser", 1020.0, panel))
 }
 
