@@ -491,7 +491,15 @@ pub fn sounds_of(host: u32) -> Vec<u8> {
         None => site.tabs,
     };
     let silenced = SILENCED.lock().unwrap();
-    open.iter().filter(|t| !silenced.contains(&(host, t.id))).map(|t| sound_track(t.id)).collect()
+    // A film with its own sound is heard already.
+    let own = crate::film::heard();
+    open.iter().filter(|t| !silenced.contains(&(host, t.id)) && !own.iter().any(|(tab, ..)| *tab == t.id)).map(|t| sound_track(t.id)).collect()
+}
+
+// The tab whose films may play their own sound: the one that's drawn, unless it's muted.
+pub fn loud_tab(host: u32) -> u32 {
+    let site = page_of(host);
+    site.tabs.iter().find(|t| t.id == site.at && t.muted != Some(true) && t.id == crate::drawn_page::tab()).map_or(0, |t| t.id)
 }
 
 // The same, for a packet that came from somebody. None when that isn't the shared browser.

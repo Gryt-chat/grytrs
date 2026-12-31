@@ -237,7 +237,7 @@ impl Reader {
             let mut missing = vec![];
             page.films = self.films.lock().unwrap().of(self.tab);
             let mut wanted: HashSet<String> = HashSet::new();
-            for part in page.films.iter_mut().flat_map(|f| &mut f.parts) {
+            for part in page.films.iter_mut().flat_map(|f| f.parts.iter_mut().chain(&mut f.sound)) {
                 for name in [&mut part.head, &mut part.name] {
                     let known = name_of(target, name);
                     let name = std::mem::replace(name, known.clone());

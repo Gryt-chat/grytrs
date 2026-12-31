@@ -128,6 +128,36 @@ fn nal_units(data: &[u8]) -> Vec<&[u8]> {
     units
 }
 
+const BIPLANAR_VIDEO_RANGE: u32 = u32::from_be_bytes(*b"420v");
+
+// A picture made here: `fill` writes the light and then the colours, each given where it starts and how long a row is.
+pub fn picture(width: usize, height: usize, full: bool, fill: impl FnOnce([(*mut u8, usize); 2])) -> Result<Picture> {
+    #[link(name = "CoreVideo", kind = "framework")]
+    unsafe extern "C" {
+        fn CVPixelBufferCreate(alloc: CFRef, width: usize, height: usize, format: u32, attrs: CFRef, out: *mut *mut CVPixelBuffer) -> i32;
+        fn CVPixelBufferLockBaseAddress(b: *mut CVPixelBuffer, flags: u64) -> i32;
+        fn CVPixelBufferUnlockBaseAddress(b: *mut CVPixelBuffer, flags: u64) -> i32;
+        fn CVPixelBufferGetBaseAddressOfPlane(b: *mut CVPixelBuffer, plane: usize) -> *mut c_void;
+        fn CVPixelBufferGetBytesPerRowOfPlane(b: *mut CVPixelBuffer, plane: usize) -> usize;
+    }
+    // SAFETY: every Core Foundation object made here is released here, and the planes are only written while locked.
+    unsafe {
+        let none = CFDictionaryCreate(ptr::null(), ptr::null(), ptr::null(), 0, &raw const kCFTypeDictionaryKeyCallBacks, &raw const kCFTypeDictionaryValueCallBacks);
+        let keys = [kCVPixelBufferIOSurfacePropertiesKey, kCVPixelBufferMetalCompatibilityKey];
+        let attrs = CFDictionaryCreate(ptr::null(), keys.as_ptr(), [none, kCFBooleanTrue].as_ptr(), 2, &raw const kCFTypeDictionaryKeyCallBacks, &raw const kCFTypeDictionaryValueCallBacks);
+        let mut made = ptr::null_mut();
+        let status = CVPixelBufferCreate(ptr::null(), width, height, if full { BIPLANAR_FULL_RANGE } else { BIPLANAR_VIDEO_RANGE }, attrs, &mut made);
+        CFRelease(attrs);
+        CFRelease(none);
+        check("pixel buffer", status)?;
+        let picture = CFRetained::from_raw(NonNull::new(made).ok_or("no pixel buffer")?);
+        check("lock", CVPixelBufferLockBaseAddress(made, 0))?;
+        fill([0, 1].map(|p| (CVPixelBufferGetBaseAddressOfPlane(made, p).cast(), CVPixelBufferGetBytesPerRowOfPlane(made, p))));
+        CVPixelBufferUnlockBaseAddress(made, 0);
+        Ok(picture)
+    }
+}
+
 struct Output {
     picture: Option<Picture>,
     status: OSStatus,
