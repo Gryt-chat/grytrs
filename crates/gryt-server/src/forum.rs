@@ -8,6 +8,12 @@ use crate::profanity::{CensorStyle, Outcome, ProfanityMode};
 use crate::send::{attempted_mentions, channel_recipients, dropped_as_spam, mention_rights, require_auth};
 use crate::socket::Conn;
 
+fn topic_ids(db: &rusqlite::Connection, conversation_id: &str, limit: Option<&Value>) -> rusqlite::Result<Vec<String>> {
+    let limit = limit.and_then(Value::as_i64).map_or(100, |l| l.clamp(1, 100));
+    let mut stmt = db.prepare("SELECT thread_id FROM threads WHERE conversation_id = ? ORDER BY last_message_at DESC LIMIT ?")?;
+    stmt.query_map(rusqlite::params![conversation_id, limit], |r| r.get(0))?.collect()
+}
+
 pub(crate) fn topics(state: &State, conn: &Conn, p: &Value) {
     let client = state.clients.lock().unwrap().get(&conn.id).cloned();
     let Some(db) = &state.db else { return conn.emit("forum:error", "Failed to list topics".into()) };
@@ -27,11 +33,7 @@ pub(crate) fn topics(state: &State, conn: &Conn, p: &Value) {
             conn.emit("forum:error", refusal);
             return Ok(());
         }
-        let threads: Vec<Thread> = {
-            let mut stmt = db.prepare("SELECT thread_id FROM threads WHERE conversation_id = ? ORDER BY last_message_at DESC")?;
-            let ids: Vec<String> = stmt.query_map([conversation_id], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?;
-            ids.iter().filter_map(|id| msgs::thread(&db, id).transpose()).collect::<rusqlite::Result<_>>()?
-        };
+        let threads: Vec<Thread> = topic_ids(&db, conversation_id, p.get("limit"))?.iter().filter_map(|id| msgs::thread(&db, id).transpose()).collect::<rusqlite::Result<_>>()?;
         let mut roots = Vec::new();
         for t in &threads {
             if let Some(r) = msgs::message_by_id(&db, conversation_id, &t.root_message_id)? {
@@ -197,5 +199,31 @@ pub(crate) fn create_topic(state: &State, conn: &Conn, p: &Value) {
     }
     if timed_out.get() {
         crate::members::announce(state);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    #[test]
+    fn topics_come_newest_first_and_at_most_a_hundred_at_a_time() {
+        let dir = std::env::temp_dir().join(format!("gryt-forum-topics-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let db = crate::db::open(&dir).unwrap();
+        for n in 0..120 {
+            db.execute(
+                "INSERT INTO threads (thread_id, conversation_id, root_message_id, title, created_by, created_at, last_message_at) VALUES (?1, 'f', ?1, 't', 'u', 'x', ?2)",
+                rusqlite::params![format!("t{n:03}"), format!("2026-01-01T00:{:02}:{:02}Z", n / 60, n % 60)],
+            )
+            .unwrap();
+        }
+        let ids = |limit: Option<&serde_json::Value>| super::topic_ids(&db, "f", limit).unwrap();
+        assert_eq!(ids(None).len(), 100);
+        assert_eq!(ids(None)[0], "t119");
+        assert_eq!(ids(Some(&json!(5))).len(), 5);
+        assert_eq!(ids(Some(&json!(0))).len(), 1);
+        assert_eq!(ids(Some(&json!(1000))).len(), 100);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }
