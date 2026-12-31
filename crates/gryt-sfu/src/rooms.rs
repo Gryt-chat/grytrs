@@ -20,12 +20,14 @@ struct Room {
     peers: Vec<(String, Peer)>,
     deafened: HashSet<String>,
     hidden: HashMap<String, HashSet<String>>,
+    // Users the server hasn't admitted yet: they hear nothing and nobody hears or sees them.
+    pending: HashSet<String>,
     last_activity: Instant,
 }
 
 impl Room {
     fn new(server_id: &str) -> Self {
-        Room { server_id: server_id.into(), peers: Vec::new(), deafened: HashSet::new(), hidden: HashMap::new(), last_activity: Instant::now() }
+        Room { server_id: server_id.into(), peers: Vec::new(), deafened: HashSet::new(), hidden: HashMap::new(), pending: HashSet::new(), last_activity: Instant::now() }
     }
 }
 
@@ -35,6 +37,7 @@ struct State {
     server_rooms: HashMap<String, Vec<String>>,
     servers: HashMap<String, String>,
     server_conns: HashMap<String, Conn>,
+    admitting: HashSet<String>,
     alone_since: HashMap<String, Instant>,
 }
 
@@ -64,7 +67,7 @@ fn allowed(path: &str, server_id: &str, secret: &str) -> Result<(), String> {
 fn withheld_of(room: &Room) -> Withheld {
     let clients = |users: &HashSet<String>| room.peers.iter().filter(|(_, p)| users.contains(&p.user_id)).map(|(c, _)| c.clone()).collect::<HashSet<_>>();
     let hidden = room.peers.iter().filter_map(|(c, p)| room.hidden.get(&p.user_id).map(|h| (c.clone(), clients(h)))).filter(|(_, h)| !h.is_empty()).collect();
-    Withheld { deaf: clients(&room.deafened), hidden }
+    Withheld { deaf: clients(&room.deafened), hidden, pending: clients(&room.pending) }
 }
 
 fn named_for(room_id: &str, server_id: &str) -> bool {
@@ -93,6 +96,23 @@ impl Manager {
         if let Some(c) = conn {
             c.send_json(event, &json!({ "room_id": room_id, "user_id": user_id }));
         }
+    }
+
+    // Only servers that say they admit get new peers held, so an older server keeps working.
+    pub fn set_admitting(&self, server_id: &str, on: bool) {
+        let mut s = self.state.lock().unwrap();
+        if on {
+            s.admitting.insert(server_id.into());
+        } else {
+            s.admitting.remove(server_id);
+        }
+    }
+
+    pub fn admit(&self, room_id: &str, user_id: &str) {
+        if let Some(room) = self.state.lock().unwrap().rooms.get_mut(room_id) {
+            room.pending.remove(user_id);
+        }
+        self.push_withheld(room_id);
     }
 
     pub fn set_server_connection(&self, server_id: &str, conn: Conn) {
@@ -181,7 +201,11 @@ impl Manager {
     pub fn add_peer(&self, room_id: &str, client_id: &str, user_id: &str, conn: Conn, claims: Claims) -> Result<(), String> {
         let (server_id, evicted) = {
             let mut s = self.state.lock().unwrap();
+            let s = &mut *s;
             let Some(room) = s.rooms.get_mut(room_id) else { return Err(format!("room {room_id} does not exist")) };
+            if !user_id.is_empty() && s.admitting.contains(&room.server_id) {
+                room.pending.insert(user_id.into());
+            }
             let mut evicted = None;
             if !user_id.is_empty()
                 && let Some(i) = room.peers.iter().position(|(c, p)| p.user_id == user_id && c != client_id)
@@ -211,6 +235,7 @@ impl Manager {
             let user = room.peers.iter().position(|(c, _)| c == client_id).map(|i| room.peers.remove(i).1.user_id);
             if let Some(u) = user.as_ref().filter(|u| !u.is_empty()) {
                 room.deafened.remove(u);
+                room.pending.remove(u);
             }
             room.last_activity = Instant::now();
             user.filter(|u| !u.is_empty()).map(|u| (room.server_id.clone(), u))
@@ -246,9 +271,17 @@ impl Manager {
             .into_iter()
             .flatten()
             .filter_map(|id| s.rooms.get(id).map(|r| (id, r)))
-            .map(|(id, r)| (id, r.peers.iter().map(|(_, p)| p.user_id.clone()).filter(|u| !u.is_empty()).collect::<Vec<_>>()))
-            .filter(|(_, users)| !users.is_empty())
-            .map(|(id, users)| json!({ "room_id": id, "user_ids": users }))
+            .map(|(id, r)| (id, r.peers.iter().map(|(_, p)| p.user_id.clone()).filter(|u| !u.is_empty()).collect::<Vec<_>>(), r))
+            .filter(|(_, users, _)| !users.is_empty())
+            .map(|(id, users, r)| {
+                let mut room = json!({ "room_id": id, "user_ids": users });
+                if !r.pending.is_empty() {
+                    let mut held: Vec<&String> = r.pending.iter().collect();
+                    held.sort();
+                    room["held_user_ids"] = json!(held);
+                }
+                room
+            })
             .collect();
         json!({ "rooms": rooms })
     }
@@ -363,6 +396,28 @@ impl Manager {
 #[cfg(test)]
 mod tests {
     #[test]
+    fn a_server_that_admits_gets_new_peers_held_until_it_does() {
+        use std::sync::{Arc, Mutex};
+        let m = super::Manager::new(false, None);
+        let got = Arc::new(Mutex::new(vec![]));
+        let g = got.clone();
+        let _ = m.on_withheld.set(Box::new(move |_, w: crate::hub::Withheld| g.lock().unwrap().push(w.pending)));
+        m.register_server("s", "secret", "s_r").unwrap();
+        m.register_server("old", "secret", "old_r").unwrap();
+        m.set_admitting("s", true);
+        m.add_peer("s_r", "ca", "ua", crate::conn::Conn::detached("ca"), Default::default()).unwrap();
+        m.add_peer("old_r", "co", "uo", crate::conn::Conn::detached("co"), Default::default()).unwrap();
+        assert_eq!(got.lock().unwrap().clone(), [["ca".to_string()].into(), Default::default()]);
+        assert_eq!(m.sync_rooms("s")["rooms"][0]["held_user_ids"], serde_json::json!(["ua"]));
+        m.admit("s_r", "ua");
+        assert!(got.lock().unwrap().last().unwrap().is_empty());
+        assert!(m.sync_rooms("s")["rooms"][0].get("held_user_ids").is_none());
+        m.add_peer("s_r", "cb", "ub", crate::conn::Conn::detached("cb"), Default::default()).unwrap();
+        m.remove_peer("s_r", "cb");
+        assert!(m.sync_rooms("s")["rooms"][0].get("held_user_ids").is_none(), "a peer who left is still held");
+    }
+
+    #[test]
     fn withheld_follows_deafen_and_hidden_peers() {
         use std::sync::{Arc, Mutex};
         let m = super::Manager::new(false, None);
@@ -376,7 +431,7 @@ mod tests {
         m.set_deafened("s_r", "ua", true);
         m.set_hidden("s_r", "ub", vec!["ua".into(), "gone".into()]);
         let last = || got.lock().unwrap().last().cloned().unwrap();
-        assert_eq!(last(), ("s_r".into(), crate::hub::Withheld { deaf: ["ca".into()].into(), hidden: [("cb".into(), ["ca".into()].into())].into() }));
+        assert_eq!(last(), ("s_r".into(), crate::hub::Withheld { deaf: ["ca".into()].into(), hidden: [("cb".into(), ["ca".into()].into())].into(), ..Default::default() }));
         m.remove_peer("s_r", "ca");
         assert_eq!(last().1, Default::default(), "a member who left is still withheld from");
     }
