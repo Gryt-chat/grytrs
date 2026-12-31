@@ -25,18 +25,29 @@ const TOKEN_REFRESH: Duration = Duration::from_secs(10 * 60);
 const WAITING_REJOIN: Duration = Duration::from_secs(15);
 const IDENTITY_TIMEOUT: Duration = Duration::from_millis(gryt_core::session::IDENTITY_TIMEOUT_MS);
 
+/// How a bot connects and what it asks for. Only `host` is required.
 pub struct GrytBotOptions {
+    /// The server to join, like `chat.example.com` or `localhost:5001`. The scheme is optional.
     pub host: String,
+    /// The name in the member list. `Bot` when None.
     pub nickname: Option<String>,
+    /// Where the key file lives, created on the first run. `./gryt-bot-identity.json` when None.
     pub identity_path: Option<PathBuf>,
+    /// An identity you load yourself. When set, `identity_path` is ignored.
     pub identity: Option<BotIdentity>,
+    /// Permissions to ask the admin for. Only the first run's request counts.
     pub wants: Vec<Permission>,
+    /// One line shown to the admin beside the request. Say what the bot is for.
     pub description: Option<String>,
+    /// A single-use token from a registration an admin set up, so there's no approval to wait for.
     pub bot_token: Option<String>,
+    /// The command prefix, `!` when None. An empty string turns commands off.
     pub prefix: Option<String>,
+    /// Whether to register the built-in `help` command. True by default.
     pub help_command: bool,
+    /// Force TLS on or off. None uses TLS for anything but localhost, and a scheme in `host` overrides both.
     pub secure: Option<bool>,
-    // The host the server's challenge has to name, for a bot that dials an internal name the server doesn't answer to.
+    /// The host the server's sign-in challenge has to name, when a proxy makes it differ from `host`. None means `host`.
     pub expected_host: Option<String>,
 }
 
@@ -58,29 +69,43 @@ impl Default for GrytBotOptions {
     }
 }
 
+/// What `GrytBot::events` delivers.
 #[derive(Debug, Clone)]
 pub enum Event {
+    /// The bot is in. Sent once, even across reconnects.
     Ready(ServerInfo),
+    /// A new message from anyone but this bot.
     Message(Message),
+    /// The whole member list, each time the server sends it.
     Members(Vec<Member>),
+    /// The channels this bot can see, each time the server sends them.
     Channels(Vec<Channel>),
+    /// Something went wrong, like a refusal from the server, a skipped command or a command handler's error.
     Error(Error),
+    /// Waiting for an admin to approve the bot. Sent once, with the server's message.
     Waiting(String),
+    /// The connection dropped, with the reason. The bot reconnects unless it was stopped or the server closed it.
     Disconnected(String),
 }
 
+/// What a command handler gets.
 pub struct CommandContext {
+    /// The message that invoked the command.
     pub message: Message,
+    /// Everything after the command word, trimmed. Empty when there's nothing.
     pub rest: String,
+    /// `rest` split on whitespace, without empty entries.
     pub args: Vec<String>,
     bot: GrytBot,
 }
 
 impl CommandContext {
+    /// Posts `text` in the command's channel without quoting the message. Needs `send_messages`.
     pub async fn reply(&self, text: &str) -> Result<(), Error> {
         self.bot.send(&self.message.conversation_id, text, SendOptions::default()).await.map(drop)
     }
 
+    /// Reacts to the command's message. Needs `add_reactions`.
     pub fn react(&self, emoji: &str) -> Result<(), Error> {
         self.bot.react(&self.message.conversation_id, &self.message.message_id, emoji)
     }
@@ -94,47 +119,68 @@ struct Registered {
     handler: Handler,
 }
 
+/// Extras for `GrytBot::send`.
 #[derive(Debug, Clone, Default)]
 pub struct SendOptions {
+    /// The id of the message this replies to.
     pub reply_to: Option<String>,
+    /// Posts in this thread instead of the channel.
     pub thread_id: Option<String>,
 }
 
+/// Which page to fetch. The default is the newest 50.
 #[derive(Debug, Clone, Default)]
 pub struct Page {
+    /// How many messages, 50 when None.
     pub limit: Option<u32>,
+    /// An ISO 8601 timestamp. Only older messages come back.
     pub before: Option<String>,
+    /// Sent to the server, but Gryt servers page by `before` only.
     pub before_message_id: Option<String>,
 }
 
+/// Search filters. With no query, sender, date or channel set, the server finds nothing.
 #[derive(Debug, Clone, Default)]
 pub struct SearchOptions {
     pub query: Option<String>,
+    /// Search only this channel.
     pub conversation_id: Option<String>,
+    /// Only messages from this member.
     pub sender_server_user_id: Option<String>,
+    /// Only messages older than this ISO 8601 timestamp.
     pub before: Option<String>,
+    /// Only messages newer than this ISO 8601 timestamp.
     pub after: Option<String>,
+    /// How many hits. The server sends 25 when None and caps it at 50.
     pub limit: Option<u32>,
 }
 
+/// A page of a channel, oldest first.
 #[derive(Debug, Clone)]
 pub struct History {
     pub messages: Vec<Message>,
+    /// The threads started on messages in this page.
     pub threads: Vec<ThreadSummary>,
+    /// Whether there are older messages to fetch.
     pub has_more: bool,
 }
 
+/// A page of a thread's replies, oldest first.
 #[derive(Debug, Clone)]
 pub struct ThreadPage {
     pub thread: Option<ThreadSummary>,
+    /// The message the thread was started on. Only on the first page, None once `before` is set.
     pub root: Option<Message>,
     pub replies: Vec<Message>,
+    /// Whether there are older replies to fetch.
     pub has_more: bool,
 }
 
+/// What `GrytBot::search` found.
 #[derive(Debug, Clone)]
 pub struct SearchResults {
     pub hits: Vec<SearchHit>,
+    /// How many messages matched in all, which can be more than `hits`.
     pub total: u64,
 }
 
@@ -189,6 +235,7 @@ struct Inner {
     stop: Notify,
 }
 
+/// A bot on one Gryt server. Clones share the same connection.
 #[derive(Clone)]
 pub struct GrytBot(Arc<Inner>);
 
@@ -280,6 +327,7 @@ fn server_user_id_of(token: &str) -> Option<String> {
 }
 
 impl GrytBot {
+    /// Sets up the bot and its `help` command. Nothing connects until `start`.
     pub fn new(mut options: GrytBotOptions) -> Self {
         let identity = OnceLock::new();
         if let Some(id) = options.identity.take() {
@@ -302,47 +350,57 @@ impl GrytBot {
         bot
     }
 
+    /// The host as given in the options.
     pub fn host(&self) -> &str {
         &self.0.host
     }
 
+    /// The command prefix in use.
     pub fn prefix(&self) -> &str {
         self.0.options.prefix.as_deref().unwrap_or(DEFAULT_PREFIX)
     }
 
+    /// What the server says this bot may do here. Empty until it's in.
     pub fn permissions(&self) -> Vec<Permission> {
         self.state().permissions.clone()
     }
 
+    /// The last member list the server sent. Empty until it has sent one.
     pub fn members(&self) -> Vec<Member> {
         self.state().members.clone()
     }
 
+    /// The channels this bot can see. Empty until it's in.
     pub fn channels(&self) -> Vec<Channel> {
         self.state().channels.clone()
     }
 
+    /// The server's view of this bot. None until it's in.
     pub fn server_info(&self) -> Option<ServerInfo> {
         self.state().info.clone()
     }
 
+    /// Whether the bot holds `permission`. False until it's in, and true for one the server doesn't know about.
     pub fn can(&self, permission: &str) -> bool {
         let s = self.state();
         s.info.is_some() && (s.permissions.iter().any(|p| p == permission) || !s.server_knows.contains(permission))
     }
 
+    /// A new event channel. Each call gets its own, starting from now.
     pub fn events(&self) -> mpsc::UnboundedReceiver<Event> {
         let (tx, rx) = mpsc::unbounded_channel();
         self.0.subscribers.lock().unwrap().push(tx);
         rx
     }
 
+    /// Every socket event as name and payload, for anything this crate doesn't wrap.
     pub fn raw_events(&self) -> mpsc::UnboundedReceiver<(String, Value)> {
         let (tx, rx) = mpsc::unbounded_channel();
         self.0.raw.lock().unwrap().push(tx);
         rx
     }
 
+    /// Registers a command. Names are case-insensitive, and registering a name again replaces the handler.
     pub fn command<F, Fut>(&self, name: &str, handler: F, options: CommandOptions) -> &Self
     where
         F: Fn(CommandContext) -> Fut + Send + Sync + 'static,
@@ -358,6 +416,7 @@ impl GrytBot {
         self
     }
 
+    /// Connects and returns once the bot is in, which on a first run waits for an admin. The first error before that fails it.
     pub async fn start(&self) -> Result<ServerInfo, Error> {
         if self.0.identity.get().is_none() {
             let path = self.0.options.identity_path.clone().unwrap_or_else(|| DEFAULT_IDENTITY_PATH.into());
@@ -375,11 +434,13 @@ impl GrytBot {
         Err(Error::new("the bot stopped before it was ready"))
     }
 
+    /// Disconnects and stops reconnecting.
     pub fn stop(&self) {
         self.state().stopped = true;
         self.0.stop.notify_one();
     }
 
+    /// Posts `text` in a channel and returns it once the server has saved it. Needs `send_messages`.
     pub async fn send(&self, conversation_id: &str, text: &str, opts: SendOptions) -> Result<Message, Error> {
         self.require("send_messages")?;
         let nonce = uuid_v4();
@@ -396,26 +457,31 @@ impl GrytBot {
         self.to_message(&raw).ok_or_else(|| Error::new("the server sent a message without an id"))
     }
 
+    /// Reacts to a message with an emoji. Needs `add_reactions`, and Ok only means it was sent.
     pub fn react(&self, conversation_id: &str, message_id: &str, reaction_src: &str) -> Result<(), Error> {
         self.require("add_reactions")?;
         self.emit_authed("chat:react", json!({ "conversationId": conversation_id, "messageId": message_id, "reactionSrc": reaction_src }))
     }
 
+    /// Deletes a message, needing `delete_own_messages` when `own` is set and `manage_messages` otherwise. Ok only means it was sent.
     pub fn delete(&self, conversation_id: &str, message_id: &str, own: bool) -> Result<(), Error> {
         self.require(if own { "delete_own_messages" } else { "manage_messages" })?;
         self.emit_authed("chat:delete", json!({ "conversationId": conversation_id, "messageId": message_id }))
     }
 
+    /// Shows the typing indicator in a channel or thread for about 8 seconds. Needs `send_messages`.
     pub fn typing(&self, conversation_id: &str, thread_id: Option<&str>) -> Result<(), Error> {
         self.require("send_messages")?;
         self.emit_raw("chat:typing", json!({ "conversationId": conversation_id, "threadId": thread_id }));
         Ok(())
     }
 
+    /// Takes the typing indicator down now instead of after 8 seconds.
     pub fn stop_typing(&self, conversation_id: &str, thread_id: Option<&str>) {
         self.emit_raw("chat:stop_typing", json!({ "conversationId": conversation_id, "threadId": thread_id }));
     }
 
+    /// Sets the line under the bot's name in the member list. None clears it, and setting one needs `set_activity`.
     pub fn set_activity(&self, text: Option<&str>) -> Result<(), Error> {
         if text.is_some() {
             self.require("set_activity")?;
@@ -424,6 +490,7 @@ impl GrytBot {
         Ok(())
     }
 
+    /// A page of a channel's messages. Needs `read_messages`.
     pub async fn history(&self, conversation_id: &str, page: Page) -> Result<History, Error> {
         self.require("read_messages")?;
         let payload = paged(json!({ "conversationId": conversation_id, "limit": page.limit.unwrap_or(50) }), &page);
@@ -441,6 +508,7 @@ impl GrytBot {
         })
     }
 
+    /// A page of a thread's replies. Needs `read_messages`.
     pub async fn thread(&self, conversation_id: &str, thread_id: &str, page: Page) -> Result<ThreadPage, Error> {
         self.require("read_messages")?;
         let payload = paged(json!({ "conversationId": conversation_id, "threadId": thread_id, "limit": page.limit.unwrap_or(50) }), &page);
@@ -464,6 +532,7 @@ impl GrytBot {
         })
     }
 
+    /// Searches the text channels this bot can read. Needs `read_messages`, and errors if the server refuses.
     pub async fn search(&self, opts: SearchOptions) -> Result<SearchResults, Error> {
         self.require("read_messages")?;
         let request_id = uuid_v4();
@@ -489,6 +558,7 @@ impl GrytBot {
         Ok(SearchResults { hits, total: raw["total"].as_u64().unwrap_or(0) })
     }
 
+    /// Starts a thread on a message, or returns the one it already has. Needs `send_messages`.
     pub async fn start_thread(&self, conversation_id: &str, root_message_id: &str, title: Option<&str>) -> Result<ThreadSummary, Error> {
         self.require("send_messages")?;
         let mut payload = json!({ "conversationId": conversation_id, "rootMessageId": root_message_id });
@@ -504,11 +574,13 @@ impl GrytBot {
         to_thread(&raw).ok_or_else(|| Error::new("the server sent a thread without an id"))
     }
 
+    /// The server's voice room, latency and SFU numbers as raw JSON. Needs `view_diagnostics`.
     pub async fn diagnostics(&self) -> Result<Value, Error> {
         self.require("view_diagnostics")?;
         self.request("server:diagnostics", &["server:error"], |_| true, || self.emit_authed("server:diagnostics", json!({}))).await
     }
 
+    /// Uploads `image` as the bot's avatar and returns its file id. Needs `upload_avatar_image`.
     pub async fn set_avatar(&self, image: &[u8], filename: &str, mime: &str) -> Result<String, Error> {
         self.require("upload_avatar_image")?;
         let token = self.state().access_token.clone().ok_or_else(|| self.not_joined())?;
@@ -528,12 +600,14 @@ impl GrytBot {
         }
     }
 
+    /// Asks for the last `limit` messages without waiting. The answer only comes as a raw `chat:history` event, so `history` is usually what you want.
     pub fn fetch(&self, conversation_id: &str, limit: u32) -> Result<(), Error> {
         self.require("read_messages")?;
         self.emit_raw("chat:fetch", json!({ "conversationId": conversation_id, "limit": limit }));
         Ok(())
     }
 
+    /// Sends a socket event as is, with no access token or permission check. Does nothing while disconnected.
     pub fn emit_raw(&self, event: &str, payload: Value) {
         if let Some(out) = &self.state().out {
             let _ = out.send(socketio::encode_event(event, &[payload]));

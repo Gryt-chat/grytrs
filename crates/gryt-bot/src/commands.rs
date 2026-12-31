@@ -1,17 +1,24 @@
 use gryt_core::js::is_space;
 
+/// How a command shows in `help`, and what the bot needs to run it.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct CommandOptions {
+    /// One line for the help listing.
     pub description: Option<String>,
+    /// Permissions the bot needs. Without them the command is skipped and left out of `help`.
     pub requires: Vec<String>,
 }
 
+/// A command word and the text after it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ParsedCommand {
+    /// The command word, lowercased.
     pub name: String,
+    /// Everything after the command word, trimmed.
     pub rest: String,
 }
 
+/// The command `text` invokes, if it starts with `prefix`. None for an empty prefix or no command word.
 pub fn parse_command(text: &str, prefix: &str) -> Option<ParsedCommand> {
     if prefix.is_empty() {
         return None;
@@ -24,10 +31,12 @@ pub fn parse_command(text: &str, prefix: &str) -> Option<ParsedCommand> {
     Some(ParsedCommand { name: body[..name_end].to_lowercase(), rest: body[name_end..].trim_matches(is_space).to_string() })
 }
 
+/// Splits on whitespace and drops the empty pieces.
 pub fn split_args(rest: &str) -> Vec<String> {
     rest.split(is_space).filter(|s| !s.is_empty()).map(String::from).collect()
 }
 
+/// The help listing: one line per command `can` allows, or "Nothing I can do here." when none are left.
 pub fn build_help_text<'a>(
     commands: impl IntoIterator<Item = (&'a str, &'a CommandOptions)>,
     prefix: &str,
