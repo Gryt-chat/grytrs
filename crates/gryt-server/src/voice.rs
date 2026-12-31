@@ -512,6 +512,13 @@ pub(crate) fn channel_joined(state: &State, conn: &Conn, p: &Value) {
         }
     });
     if joining
+        && let Some(sid) = &c.server_user_id
+        && let Some(sfu) = state.sfu.get()
+        && sfu.tracked(sid).is_some_and(|t| t.room_id == sfu_room_id(state, &channel))
+    {
+        sfu.admit(&sfu_room_id(state, &channel), sid);
+    }
+    if joining
         && is_conversation_id(&channel)
         && let Some(sid) = &c.server_user_id
         && let Err(e) = sync_hidden_peers(state, &db.lock().unwrap(), sid)
@@ -941,6 +948,9 @@ pub(crate) fn on_peer_joined(state: &State, room: &str, user: &str) {
     if let Some(sfu) = state.sfu.get() {
         sfu.untrack(user);
         sfu.track(room, user);
+        if recognised(state, room, user, false) {
+            sfu.admit(room, user);
+        }
     }
     push_capabilities(state, room, user, true);
     // A state update sent before the peer existed was lost at the SFU, and a server deafen must hold from the start.
@@ -990,6 +1000,9 @@ pub(crate) fn on_sync(state: &State, rooms: &[Value]) {
                     sfu.disconnect_user(room_id, uid);
                 }
                 continue;
+            }
+            if r["held_user_ids"].as_array().is_some_and(|h| h.iter().any(|h| h == uid)) {
+                sfu.admit(room_id, uid);
             }
             if !users.iter().any(|u| u == uid) {
                 users.push(uid.into());
@@ -1204,6 +1217,43 @@ mod peer_tests {
         state.clients.lock().unwrap().get_mut("a").unwrap().voice = Default::default();
         super::on_peer_joined(&state, &room("lounge"), "ua");
         assert_eq!(kicked(), [room("lounge|ua")], "a peer kicked from voice got back in");
+    }
+
+    #[test]
+    fn the_sfu_is_told_to_admit_only_members_who_joined_here() {
+        let state = State::new(crate::Config::from_map(&Default::default()), None);
+        let (sfu, mut rx) = crate::sfu::attached(&state.cfg.server_id);
+        let _ = state.sfu.set(sfu.clone());
+        let lounge = super::sfu_room_id(&state, "lounge");
+        let mut admitted = || {
+            let mut out = vec![];
+            while let Ok(m) = rx.try_recv() {
+                let v: serde_json::Value = serde_json::from_str(m.to_text().unwrap()).unwrap();
+                let d: serde_json::Value = serde_json::from_str(v["data"].as_str().unwrap()).unwrap();
+                if v["event"] == "user_admit" {
+                    out.push(d["user_id"].as_str().unwrap().to_string());
+                }
+            }
+            out
+        };
+        let mut c = Client { seq: 1, server_user_id: Some("ua".into()), ..Default::default() };
+        c.voice.voice_channel_id = "lounge".into();
+        state.clients.lock().unwrap().insert("a".into(), c);
+
+        super::on_peer_joined(&state, &lounge, "ua");
+        assert!(admitted().is_empty(), "a token alone let the SFU pass sound");
+        super::on_sync(&state, &[json!({ "room_id": lounge, "user_ids": ["ua"], "held_user_ids": ["ua"] })]);
+        assert!(admitted().is_empty());
+        state.clients.lock().unwrap().get_mut("a").unwrap().voice.has_joined_channel = true;
+        super::on_sync(&state, &[json!({ "room_id": lounge, "user_ids": ["ua"], "held_user_ids": ["ua"] })]);
+        super::on_sync(&state, &[json!({ "room_id": lounge, "user_ids": ["ua"] })]);
+        assert_eq!(admitted(), ["ua"], "a lost admit wasn't sent again, or one was sent for nobody held");
+        super::on_peer_joined(&state, &lounge, "ua");
+        assert_eq!(admitted(), ["ua"], "a member back on the SFU stayed held");
+
+        state.clients.lock().unwrap().get_mut("a").unwrap().voice.has_joined_channel = false;
+        super::on_peer_joined(&state, &lounge, "ua");
+        assert!(admitted().is_empty());
     }
 
     #[test]
