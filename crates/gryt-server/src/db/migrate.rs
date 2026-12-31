@@ -106,6 +106,7 @@ const COLUMNS: &[(&str, &[&str])] = &[
     ("files", &["palette TEXT"]),
     ("files", &["voice TEXT"]),
     ("server_config", &["theme TEXT"]),
+    ("server_config", &["giphy_key TEXT"]),
 ];
 
 fn has_column(conn: &Connection, table: &str, column: &str) -> rusqlite::Result<bool> {

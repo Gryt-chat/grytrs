@@ -299,6 +299,7 @@ pub(crate) fn send_details(state: &State, conn: &Conn) {
         ("video_profiles", (crate::upload_post::VIDEO.load(std::sync::atomic::Ordering::Relaxed) && video_profiles).into()),
         ("external_emojis", external_emojis.into()),
         ("keep_emojis", keep_emojis.into()),
+        ("gifs", crate::gifs::key(state, &db).is_some().into()),
         ("video_max", video_max.unwrap_or(Value::Null)),
         ("plan_mode", plan_mode.into()),
     ] {
