@@ -231,6 +231,11 @@ impl Person {
         self.wait("its browser live", 60, |s| s.browser.live && s.page["tabs"].is_array());
     }
 
+    // Who the browser they see is.
+    fn browser(&self) -> String {
+        self.see(|s| s.browser.host.clone())
+    }
+
     fn goto(&self) {
         self.act(Action::Goto("http://site.test:8099/".into()));
     }
@@ -240,7 +245,7 @@ impl Person {
     }
 
     fn close(&self) {
-        self.send(Command::CloseBrowser);
+        self.send(Command::CloseBrowser { host: self.browser() });
         self.wait("it closed", 10, |s| s.browser.channel.is_none());
     }
 }
@@ -304,6 +309,34 @@ fn a_tab_of_her_own(server: &str, mia: &Person, leo: &Person) {
     leo.wait("that she is back with the others", 5, |s| s.page["looks"].as_array().is_some_and(Vec::is_empty));
 }
 
+fn two_at_once(server: &str, mia: &Person, leo: &Person) {
+    println!("two browsers in one call");
+    mia.call();
+    mia.open(false);
+    leo.wait("Mia's browser", 10, |s| s.browser.live);
+    leo.send(Command::OpenBrowser { private: true });
+    let both = |s: &Seen| s.browser.all.len() == 2 && s.browser.all.iter().all(|b| b.live);
+    leo.wait("his own beside hers", 60, |s| both(s) && s.browser.owner.is_some());
+    mia.wait("both", 10, |s| both(s));
+    check(mia.see(|s| s.browser.owner.is_none()) && mia.browser() != leo.browser(), "each is in their own");
+    let book = |p: &Person| {
+        let (status, body) = fetch(p, server, &format!("?tab=0&host={}", p.browser()));
+        let mut text = String::new();
+        let _ = flate2::read::GzDecoder::new(body.get(12..).unwrap_or_default()).read_to_string(&mut text);
+        (status, serde_json::from_str::<Value>(&text).unwrap_or_default())
+    };
+    let ((a, hers), (b, his)) = (book(mia), book(leo));
+    check(a == 200 && b == 200 && hers["owner"].is_null() && his["owner"].is_string(), "and gets the tabs of that one");
+    leo.send(Command::OpenBrowser { private: true });
+    std::thread::sleep(Duration::from_secs(1));
+    check(leo.see(|s| both(s)), "his own isn't opened twice");
+    leo.send(Command::CloseBrowser { host: leo.browser() });
+    mia.wait("his closed and hers still there", 15, |s| s.browser.all.len() == 1 && s.browser.live && s.browser.owner.is_none());
+    mia.close();
+    mia.send(Command::VoiceJoined(false));
+    leo.wait("the call to be empty but for him", 10, |s| s.browser.channel.is_none());
+}
+
 fn someone_without_the_permission(server: String, mia: &Person, leo: &Person) {
     println!("someone who may not join browsers");
     let role = |id: &str, permissions: &[&str]| mia.send(Command::SaveRole(json!({ "roleId": id, "name": id, "rank": 20, "permissions": permissions })));
@@ -325,7 +358,7 @@ fn someone_without_the_permission(server: String, mia: &Person, leo: &Person) {
     kim.see(|s| s.host = mia.see(|m| m.host));
     kim.click();
     still(mia, &before, "Kim's clicks do nothing");
-    mia.send(Command::LetIntoBrowser { user: kim.see(|s| me(s)), on: true });
+    mia.send(Command::LetIntoBrowser { host: mia.browser(), user: kim.see(|s| me(s)), on: true });
     mia.wait("that Kim can't be let in", 5, |s| s.refused.take().is_some());
     kim.see(|s| (s.host = 0, s.out = Default::default()));
     give(&kim, "member", true);
@@ -341,14 +374,14 @@ fn someone_without_the_permission(server: String, mia: &Person, leo: &Person) {
 fn let_in_and_out(mia: &Person, leo: &Person) {
     println!("letting one person in and out");
     let him = leo.see(|s| s.me.clone()).unwrap_or_default();
-    mia.send(Command::LetIntoBrowser { user: him.clone(), on: true });
+    mia.send(Command::LetIntoBrowser { host: mia.browser(), user: him.clone(), on: true });
     leo.wait("that he was let in", 5, |s| s.browser.users.contains(&him) && !s.browser.everyone);
     let key = |down: bool, key: &str| leo.act(if down { Action::KeyDown { key: key.into(), text: key.into(), mods: 0 } } else { Action::KeyUp { key: key.into(), mods: 0 } });
     key(true, "h");
     for n in 0..200 {
         (key(true, "a"), key(false, "a"));
         if n == 50 {
-            mia.send(Command::LetIntoBrowser { user: him.clone(), on: false });
+            mia.send(Command::LetIntoBrowser { host: mia.browser(), user: him.clone(), on: false });
         }
         if n > 50 && leo.see(|s| !s.browser.users.contains(&him)) {
             println!("    out after {} more keys", n - 50);
@@ -429,21 +462,21 @@ fn main() {
     check(frames > 20 && now > 50, "picture and sound arrive");
     a_tab_of_her_own(&server, &mia, &leo);
 
-    mia.send(Command::ShareBrowser(true));
+    mia.send(Command::ShareBrowser { host: mia.browser(), everyone: true });
     leo.wait("that he may use it", 5, |s| s.browser.everyone);
     leo.click();
     leo.title("clicks=2");
-    mia.send(Command::ShareBrowser(false));
+    mia.send(Command::ShareBrowser { host: mia.browser(), everyone: false });
     leo.wait("that he may not any more", 5, |s| !s.browser.everyone);
     leo.click();
     still(&mia, "clicks=2", "Leo's clicks do nothing again");
-    leo.send(Command::ShareBrowser(true));
+    leo.send(Command::ShareBrowser { host: leo.browser(), everyone: true });
     leo.wait("a refusal to let himself in", 5, |s| s.refused.take().is_some());
-    leo.send(Command::CloseBrowser);
+    leo.send(Command::CloseBrowser { host: leo.browser() });
     leo.wait("a refusal to close it", 5, |s| s.refused.take().is_some());
     check(mia.see(|s| s.browser.live && !s.browser.everyone), "it is still Mia's");
     let_in_and_out(&mia, &leo);
-    someone_without_the_permission(server, &mia, &leo);
+    someone_without_the_permission(server.clone(), &mia, &leo);
     mia.close();
 
     leo.send(Command::OpenBrowser { private: true });
@@ -480,6 +513,7 @@ fn main() {
     leo.goto();
     leo.title("visits=1");
     leo.close();
+    two_at_once(&server, &mia, &leo);
     // The sound page hangs about once in ten openings.
     println!("open and close, over and over");
     for _ in 0..10 {

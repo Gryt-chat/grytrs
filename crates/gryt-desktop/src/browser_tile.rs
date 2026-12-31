@@ -300,6 +300,12 @@ pub fn menu(from: From, view: &Shared, b: &ChannelBrowser, channel: &str, inside
             sb::join(&open);
         }, cx));
     }
+    if b.free && !b.all.is_empty() && ["open_private_browser", "open_public_browser"].iter().any(|p| view.may_in_call(p)) {
+        rows.push(menu_item("browser-row-another", icons::PLUS_BOLD, tr("Open another browser").into(), t::TEXT, move |_, _, _| {
+            shut();
+            sb::choose();
+        }, cx));
+    }
     if sb::may_close(b, &view.me) {
         rows.push(menu_item("browser-row-close", icons::X_BOLD, tr("Close it for everyone").into(), t::DANGER_11, move |_, _, _| {
             *MENU.lock().unwrap() = Some(Menu { closing: true, ..open_now });
@@ -316,8 +322,9 @@ pub fn menu(from: From, view: &Shared, b: &ChannelBrowser, channel: &str, inside
 // Only those in the browser see which page it's on. To anyone else it's just open.
 pub fn row(view: &Shared, channel: &str, cx: &mut Context<Client>) -> Option<AnyElement> {
     let b = view.browser.clone();
+    let others: Vec<AnyElement> = b.all.iter().filter(|o| o.is_open_in(channel) && o.live && o.host != b.host).map(|o| other(view, o, channel, cx)).collect();
     if !b.is_open_in(channel) || !b.live {
-        return None;
+        return (!others.is_empty()).then(|| div().flex().flex_col().w_full().children(others).into_any_element());
     }
     let inside = inside(&b);
     let page = inside.then(|| sb::page_in(&b));
@@ -334,7 +341,7 @@ pub fn row(view: &Shared, channel: &str, cx: &mut Context<Client>) -> Option<Any
         show(&mut c.shared.lock().expect("ui state"));
     }, cx)).unwrap_or_default();
     // With several groups it goes by whose it is, and each of them by what's in it.
-    let title = if groups.is_empty() { title } else { b.owner.as_ref().and_then(|o| view.members.iter().find(|m| m.id == *o)).map_or(title, |m| gryt_core::trf!("{name}\u{2019}s browser", name = m.name)) };
+    let title = if groups.is_empty() && others.is_empty() { title } else { whose(view, &b).unwrap_or(title) };
     Some(div().flex().flex_col().w_full().child(
         div()
             .id("browser-row")
@@ -352,6 +359,7 @@ pub fn row(view: &Shared, channel: &str, cx: &mut Context<Client>) -> Option<Any
             .hover(|s| s.bg(rgb(t::NEUTRAL_4)))
             .child(div().flex().flex_none().items_center().justify_center().size(px(24.0)).child(sb::site_icon(icon, 20.0)))
             .child(div().flex_1().min_w(px(0.0)).truncate().text_size(px(t::TEXT_SM)).child(title))
+            .children(private(&b))
             .children((playing || muted).then(|| row_sound(&b, muted, cx)))
             .on_mouse_down(gpui::MouseButton::Right, cx.listener(move |_, e: &gpui::MouseDownEvent, _, cx| {
                 cx.stop_propagation();
@@ -368,7 +376,47 @@ pub fn row(view: &Shared, channel: &str, cx: &mut Context<Client>) -> Option<Any
                 }
                 cx.notify();
             })),
-    ).children(groups).into_any_element())
+    ).children(groups).children(others).into_any_element())
+}
+
+// It goes by its owner, or by whoever opened it when it's for everyone.
+fn whose(view: &Shared, b: &ChannelBrowser) -> Option<String> {
+    let id = b.owner.as_ref().unwrap_or(&b.opener);
+    view.members.iter().find(|m| m.id == *id).map(|m| gryt_core::trf!("{name}\u{2019}s browser", name = m.name))
+}
+
+fn private(b: &ChannelBrowser) -> Option<AnyElement> {
+    b.owner.is_some().then(|| icons::icon(icons::EYE_SLASH_FILL, 14.0, t::MUTED).into_any_element())
+}
+
+// One that's open beside the one this person is in, or would join first.
+fn other(view: &Shared, b: &ChannelBrowser, channel: &str, cx: &mut Context<Client>) -> AnyElement {
+    let title = whose(view, b).unwrap_or_else(|| tr("Shared browser").into());
+    let (host, channel, in_call) = (b.host.clone(), channel.to_string(), view.in_voice.as_deref() == Some(channel));
+    div()
+        .id(gpui::ElementId::Name(format!("browser-row-{host}").into()))
+        .role(gpui::Role::Button)
+        .aria_label(title.clone())
+        .flex()
+        .items_center()
+        .gap_2()
+        .w_full()
+        .h(px(40.0))
+        .px_3()
+        .rounded(px(14.0))
+        .cursor_pointer()
+        .hover(|s| s.bg(rgb(t::NEUTRAL_4)))
+        .child(div().flex().flex_none().items_center().justify_center().size(px(24.0)).child(sb::site_icon(0, 20.0)))
+        .child(div().flex_1().min_w(px(0.0)).truncate().text_size(px(t::TEXT_SM)).child(title))
+        .children(private(b))
+        .on_release(cx.listener(move |this, _, _, cx| {
+            this.open_channel(&channel);
+            if in_call {
+                sb::go_to(&mut this.shared.lock().expect("ui state"), &host);
+            }
+            cx.notify();
+        }))
+        .into_any_element()
 }
 
 #[cfg(test)]

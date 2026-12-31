@@ -34,6 +34,11 @@ pub struct ChannelBrowser {
     pub kept_out: Vec<String>,
     // The owner has let in everyone in the channel, and whoever comes later.
     pub everyone: bool,
+    pub opener: String,
+    // Another one can be opened beside it.
+    pub free: bool,
+    // Every one that's open, this one too. Empty from a server that only has one.
+    pub all: Vec<ChannelBrowser>,
 }
 
 // Seals what a private browser keeps on the server. The owner's app makes it from their identity there, so their other devices get the same one.
@@ -120,7 +125,19 @@ impl ChannelBrowser {
             users: list(&v["users"]),
             kept_out: list(&v["keptOut"]),
             everyone: v["everyone"] == true,
+            opener: text("openerId").unwrap_or_default(),
+            free: v["free"] == true,
+            all: v["all"].as_array().into_iter().flatten().map(ChannelBrowser::parse).collect(),
         }
+    }
+
+    // The one to show: the one that was picked, or the one this person is in, or one in their channel.
+    pub fn pick(&self, picked: Option<&str>, me: &str, channel: Option<&str>) -> ChannelBrowser {
+        let near = |b: &&ChannelBrowser| channel.is_some_and(|c| b.is_open_in(c));
+        let one = |f: &dyn Fn(&ChannelBrowser) -> bool| self.all.iter().filter(near).find(|b| f(b));
+        let best = one(&|b| picked == Some(b.host.as_str())).or_else(|| one(&|b| b.here.iter().any(|p| p == me))).or_else(|| one(&|_| true)).or(self.all.first());
+        let Some(best) = best else { return self.clone() };
+        ChannelBrowser { available: self.available, free: self.free, all: self.all.clone(), ..best.clone() }
     }
 
     pub fn may_use(&self, me: &str) -> bool {
@@ -151,6 +168,18 @@ mod tests {
         assert_eq!((DataKey::parse(&"c2hvcnQ".into()), DataKey::parse(&Value::Null)), (None, None));
         let room = HostRoom::parse(&serde_json::json!({ "channelId": "v", "key": key.text() })).unwrap();
         assert!(room.key == Some(key.clone()) && !format!("{room:?}").contains(&key.text()));
+    }
+
+    #[test]
+    fn the_one_somebody_is_in_is_picked_out_of_several() {
+        let one = |host: &str, channel: &str, here: &[&str]| serde_json::json!({ "channelId": channel, "hostId": host, "here": here, "openerId": "leo" });
+        let b = ChannelBrowser::parse(&serde_json::json!({ "available": true, "free": true, "hostId": "a", "channelId": "v", "all": [one("a", "v", &[]), one("b", "v", &["mia"]), one("c", "w", &["tor"])] }));
+        let host = |picked: Option<&str>, me: &str, channel: Option<&str>| b.pick(picked, me, channel).host;
+        assert_eq!([host(None, "mia", Some("v")), host(Some("a"), "mia", Some("v")), host(Some("c"), "mia", Some("v")), host(None, "kim", Some("w")), host(None, "kim", None)], ["b", "a", "b", "c", "a"]);
+        let p = b.pick(None, "mia", Some("v"));
+        assert!(p.available && p.free && p.all.len() == 3 && p.opener == "leo" && p.pick(Some("a"), "mia", Some("v")).host == "a");
+        let old = ChannelBrowser { host: "x".into(), ..Default::default() };
+        assert_eq!(old.pick(None, "mia", Some("v")), old);
     }
 
     #[test]

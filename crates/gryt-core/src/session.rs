@@ -437,10 +437,11 @@ pub enum Command {
     CameraState(bool),
     Framing { x: f64, y: f64 },
     OpenBrowser { private: bool },
-    ShareBrowser(bool),
-    LetIntoBrowser { user: String, on: bool },
-    CloseBrowser,
-    BrowserHere { on: bool, listening: bool },
+    // Each names the browser it's about, by who that is on the server.
+    ShareBrowser { host: String, everyone: bool },
+    LetIntoBrowser { host: String, user: String, on: bool },
+    CloseBrowser { host: String },
+    BrowserHere { host: String, on: bool, listening: bool },
     RemoveBrowserBackgrounds(Vec<String>),
     Kick { target_server_user_id: String, reason: Option<String> },
     SidebarReorder(Vec<Value>),
@@ -960,12 +961,12 @@ impl Session {
             Command::CameraState(on) => self.emit("voice:camera:state", json!({ "enabled": on, "streamId": if on { "camera" } else { "" } })),
             Command::OpenBrowser { private } => {
                 let key = private.then(|| crate::channel_browser::DataKey::of(&self.identity).text());
-                self.emit("browser:open", json!({ "private": private, "key": key }))
+                self.emit("browser:open", json!({ "private": private, "key": key, "another": true }))
             }
-            Command::ShareBrowser(everyone) => self.emit("browser:share", json!({ "everyone": everyone })),
-            Command::LetIntoBrowser { user, on } => self.emit("browser:let", json!({ "userId": user, "on": on })),
-            Command::CloseBrowser => self.emit("browser:close", json!({})),
-            Command::BrowserHere { on, listening } => self.emit("browser:here", json!({ "in": on, "listening": listening })),
+            Command::ShareBrowser { host, everyone } => self.emit("browser:share", json!({ "hostId": host, "everyone": everyone })),
+            Command::LetIntoBrowser { host, user, on } => self.emit("browser:let", json!({ "hostId": host, "userId": user, "on": on })),
+            Command::CloseBrowser { host } => self.emit("browser:close", json!({ "hostId": host })),
+            Command::BrowserHere { host, on, listening } => self.emit("browser:here", json!({ "hostId": host, "in": on, "listening": listening })),
             Command::RemoveBrowserBackgrounds(ids) => self.emit("browser:backgrounds:remove", json!({ "ids": ids })),
             Command::Framing { x, y } => self.emit("voice:framing:set", json!({ "x": x, "y": y })),
             Command::DisconnectFromVoice { target_server_user_id } => {

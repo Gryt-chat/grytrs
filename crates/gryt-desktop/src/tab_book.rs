@@ -60,7 +60,7 @@ async fn follow(host: u32) {
             l.site.clone()
         };
         let again = tokio::time::sleep(Duration::from_secs(1));
-        match get_with(&format!("{}/api/browser/page?tab={PAGE}&after={after}", site.0), MOST, Some(&site.1)).await {
+        match get_with(&crate::shared_browser::page_url(&site.0, &format!("?tab={PAGE}&after={after}")), MOST, Some(&site.1)).await {
             Ok(r) if r.status == 204 => {}
             Ok(r) if r.status == 200 => match read(&r.body) {
                 Some((last, book)) => {
