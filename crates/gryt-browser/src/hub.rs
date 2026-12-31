@@ -83,7 +83,9 @@ impl Hub {
                     return;
                 }
                 h.moved.insert(sender, (head.seq, now));
-                h.events.push_back(HostEvent::Move { who: sender, at: (head.x, head.y) });
+                if !gryt_core::cursor_look::Doing::read(body).new_tab {
+                    h.events.push_back(HostEvent::Move { who: sender, at: (head.x, head.y) });
+                }
             }
             // What someone without the right sends is answered all the same, or it would be sent again for ever.
             si::EVENT => {

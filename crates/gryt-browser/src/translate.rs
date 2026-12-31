@@ -1,10 +1,10 @@
 use std::collections::HashMap;
 
-use gryt_core::page_list::{Fit, Item, Length, Page, Rect, Sticky, Text, Turn, What};
+use gryt_core::page_list::{Fit, Item, Length, Page, Point, Rect, Sticky, Text, Touch, Turn, What};
 use serde_json::{Value, json};
 
 // What Chromium is asked to tell about each box. `look` finds them by place, so the order is part of the format.
-const STYLES: [&str; 56] = [
+const STYLES: [&str; 57] = [
     "visibility", "opacity", "color", "background-color", "background-image", "background-size", "background-position", "background-repeat",
     "border-top-width", "border-right-width", "border-bottom-width", "border-left-width",
     "border-top-color", "border-right-color", "border-bottom-color", "border-left-color",
@@ -13,7 +13,7 @@ const STYLES: [&str; 56] = [
     "box-shadow", "font-family", "font-size", "font-weight", "font-style", "text-decoration-line", "text-decoration-color",
     "overflow-x", "overflow-y", "position", "mask-image", "mask-size", "mask-position", "object-fit",
     "padding-top", "padding-right", "padding-bottom", "padding-left", "clip-path", "text-overflow", "clip",
-    "outline-width", "outline-style", "outline-color", "outline-offset", "content-visibility", "text-transform", "top", "pointer-events", "transform", "rotate", "display",
+    "outline-width", "outline-style", "outline-color", "outline-offset", "content-visibility", "text-transform", "top", "pointer-events", "transform", "rotate", "display", "cursor",
 ];
 
 pub fn ask() -> Value {
@@ -343,7 +343,13 @@ pub fn page(snapshot: &Value, frames: &Frames) -> Page {
     let scroll = [long("scrollOffsetX"), long("scrollOffsetY")];
     let mut out = Page { width: long("contentWidth").max(view[0]), height: long("contentHeight").max(view[1]), view, scroll, doc: main["nodes"]["backendNodeId"][0].as_i64().unwrap_or(0), scrollers: scrollers(main, strings), url: main["documentURL"].as_u64().and_then(|i| strings.get(i as usize)).and_then(Value::as_str).unwrap_or_default().into(), ..Default::default() };
     let all = [0.0, 0.0, out.width, out.height];
-    document(snapshot, frames, 0, (0.0, 0.0), Around { clip: all, fade: 1.0, fixed: false, icon: false, cut: false, sticky: None, turn: STRAIGHT }, 0, &mut out.items, &mut out.sticky);
+    let mut aside = Aside::default();
+    document(snapshot, frames, 0, (0.0, 0.0), Around { clip: all, fade: 1.0, fixed: false, icon: false, cut: false, sticky: None, turn: STRAIGHT }, 0, &mut out.items, &mut aside);
+    out.sticky = aside.sticky;
+    for t in aside.touch.iter_mut().filter(|t| t.fixed) {
+        (t.at[0], t.at[1]) = (t.at[0] - scroll[0], t.at[1] - scroll[1]);
+    }
+    out.touch = Some(aside.touch);
     for item in out.items.iter_mut().filter(|i| i.fixed) {
         if item.clip == all {
             item.clip = [scroll[0], scroll[1], view[0], view[1]];
@@ -395,7 +401,18 @@ fn scrollers(doc: &Value, strings: &[Value]) -> Vec<Rect> {
         .collect()
 }
 
-fn document(snapshot: &Value, others: &Frames, which: usize, shift: (f32, f32), top: Around, deep: usize, out: &mut Vec<Item>, sticky: &mut Vec<Sticky>) {
+// What a page has besides the things to draw.
+#[derive(Default)]
+struct Aside {
+    sticky: Vec<Sticky>,
+    touch: Vec<Touch>,
+}
+
+const MAX_TOUCH: usize = 3000;
+// A smaller plain box in front of a link is part of how the link looks.
+const COVERS: f32 = 40_000.0;
+
+fn document(snapshot: &Value, others: &Frames, which: usize, shift: (f32, f32), top: Around, deep: usize, out: &mut Vec<Item>, aside: &mut Aside) {
     let strings = snapshot["strings"].as_array().map(Vec::as_slice).unwrap_or_default();
     let doc = &snapshot["documents"][which];
     let layout = &doc["layout"];
@@ -452,6 +469,23 @@ fn document(snapshot: &Value, others: &Frames, which: usize, shift: (f32, f32), 
         let seen = cross(at, outer.clip);
         if d.kinds.get(n) == Some(&3.0) || (seen[2] <= 0.0 || seen[3] <= 0.0) && shadows == "none" {
             continue;
+        }
+        let of = |key: &str| attributes(n).find(|(k, _)| *k == key).map_or("", |(_, v)| v);
+        let kind = match (look("cursor"), d.name(n)) {
+            _ if look("pointer-events") == "none" => None,
+            ("pointer", _) | (_, "BUTTON" | "SELECT" | "SUMMARY") => Some(Point::Press),
+            (_, "INPUT") if ["button", "submit", "reset", "checkbox", "radio", "file", "image", "color", "range"].contains(&of("type")) => Some(Point::Press),
+            ("text", _) | (_, "INPUT" | "TEXTAREA") => Some(Point::Write),
+            _ if of("role") == "button" => Some(Point::Press),
+            _ if seen[2] * seen[3] > COVERS && color(look("background-color")).is_some_and(|c| c & 0xff == 0xff) => Some(Point::Nothing),
+            _ => None,
+        };
+        if let Some(kind) = kind.filter(|_| aside.touch.len() < MAX_TOUCH && seen[2] > 0.0 && seen[3] > 0.0) {
+            let at = seen.map(f32::round);
+            // Most things in a link say they're a link too.
+            if aside.touch.last().is_none_or(|t| t.kind != kind || t.fixed != fixed || cross(t.at, at) != at) {
+                aside.touch.push(Touch { at, fixed, kind });
+            }
         }
         let turned = own.turn.iter().zip(STRAIGHT).any(|(t, s)| (t - s).abs() > 0.01);
         let at = if turned { unturned(at, own.turn) } else { at };
@@ -567,13 +601,13 @@ fn document(snapshot: &Value, others: &Frames, which: usize, shift: (f32, f32), 
                     let inner = inner as usize;
                     let scrolled = |k: &str| snapshot["documents"][inner][k].as_f64().unwrap_or(0.0) as f32;
                     let shift = (content[0] - scrolled("scrollOffsetX"), content[1] - scrolled("scrollOffsetY"));
-                    document(snapshot, others, inner, shift, Around { clip: cross(outer.clip, content), ..own }, deep + 1, &mut out.borrow_mut(), sticky);
+                    document(snapshot, others, inner, shift, Around { clip: cross(outer.clip, content), ..own }, deep + 1, &mut out.borrow_mut(), aside);
                 } else if let Some(f) = ids.get(n).and_then(|id| others.get(&(*id as i64))).filter(|_| deep < 4) {
                     let scrolled = |k: &str| f.shot["documents"][0][k].as_f64().unwrap_or(0.0) as f32;
                     let shift = (content[0] - scrolled("scrollOffsetX"), content[1] - scrolled("scrollOffsetY"));
                     let mut out = out.borrow_mut();
                     let first = out.len();
-                    document(&f.shot, &f.frames, 0, shift, Around { clip: cross(outer.clip, content), ..own }, deep + 1, &mut out, sticky);
+                    document(&f.shot, &f.frames, 0, shift, Around { clip: cross(outer.clip, content), ..own }, deep + 1, &mut out, aside);
                     for item in &mut out[first..] {
                         if let What::Picture { picture, .. } | What::Stencil { picture, .. } = &mut item.what {
                             *picture = format!("{INSIDE}{}:{picture}", f.session);
@@ -585,7 +619,7 @@ fn document(snapshot: &Value, others: &Frames, which: usize, shift: (f32, f32), 
         }
     }
     if deep == 0 {
-        *sticky = d.sticky.take();
+        aside.sticky = d.sticky.take();
     }
 }
 
