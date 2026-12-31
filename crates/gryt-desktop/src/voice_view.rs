@@ -1028,7 +1028,7 @@ fn focused(view: &Shared, here: &[Tile], shares: &[ShareTile], f: Focus, padding
         .children(browser.zip(underlay).map(|((host, track), id)| {
             crate::shared_browser::surface(crate::shared_browser::Page { host, track, underlay: id }, people(), (view.http_base(), view.token.clone()), cx)
         }))
-        .children(browser.and_then(|(host, track)| crate::shared_browser::over_page(host, track, edge, people(), cx)))
+        .children(browser.and_then(|(host, track)| crate::shared_browser::over_page(view, host, track, edge, people(), cx)))
         .when(browser.is_none(), |d| d.child(
             div()
                 .absolute()

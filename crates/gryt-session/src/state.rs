@@ -28,6 +28,7 @@ pub struct ServerState {
     pub raw_roster: Roster,
     pub framing: HashMap<String, (f64, f64)>,
     pub browser: gryt_core::channel_browser::ChannelBrowser,
+    pub backgrounds: Vec<gryt_core::browser_backgrounds::Background>,
     pub member_roles: HashMap<String, Vec<String>>,
     pub channels: Vec<ChannelRow>,
     pub sidebar: Vec<gryt_core::sidebar::Item>,

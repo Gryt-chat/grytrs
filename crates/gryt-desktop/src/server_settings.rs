@@ -108,6 +108,7 @@ fn page_glyph(tab: &str, page: &str) -> &'static str {
         "uploads" => icons::CLOUD_ARROW_UP_FILL,
         "chat" => icons::CHATS_TEARDROP_FILL,
         "joining" => icons::SIGN_IN_FILL,
+        "browser" => icons::GLOBE_BOLD,
         "waiting" => icons::CLOCK_FILL,
         "channels" => icons::LOCK_FILL,
         "bans" => icons::PROHIBIT_FILL,
@@ -415,6 +416,7 @@ fn page(
         Some("invites") => {
             return page.child(crate::invites::tab(view, overview, cx)).into_any_element()
         }
+        Some("browser-backgrounds") => return page.child(crate::browser_backgrounds::tab(view, cx)).into_any_element(),
         Some("emojis") => {
             return page.child(crate::emoji_upload::tab(view, emoji, cx)).into_any_element()
         }

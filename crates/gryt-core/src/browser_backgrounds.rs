@@ -1,6 +1,11 @@
 use serde_json::Value;
 
+use crate::http::{Body, boundary, multipart, send_patient};
+use crate::lang::{Msg, msg, tr};
 use crate::links::PalettePoint;
+
+const FAILED: Msg = msg("That didn't work. Try again.");
+const TYPES: [(&str, &str); 6] = [("png", "image/png"), ("jpg", "image/jpeg"), ("jpeg", "image/jpeg"), ("webp", "image/webp"), ("avif", "image/avif"), ("zip", "application/zip")];
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Background {
@@ -9,6 +14,72 @@ pub struct Background {
     pub name: String,
     pub group: String,
     pub palette: Vec<PalettePoint>,
+}
+
+// A set of pictures the server can fetch by itself.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Pack {
+    pub id: String,
+    pub name: String,
+    pub bytes: u64,
+}
+
+pub fn read_packs(v: &Value) -> Vec<Pack> {
+    let one = |p: &Value| Some(Pack { id: p["id"].as_str()?.into(), name: p["name"].as_str()?.into(), bytes: p["bytes"].as_u64().unwrap_or(0) });
+    v["packs"].as_array().into_iter().flatten().filter_map(one).collect()
+}
+
+// How many pictures were added and how many weren't, or what the server said instead.
+pub fn outcome(status: u16, v: &Value) -> Result<(usize, usize), String> {
+    match v["results"].as_array() {
+        Some(all) => {
+            let good = all.iter().filter(|r| r["ok"] == true).count();
+            Ok((good, all.len() - good))
+        }
+        None if status == 413 => Err(tr(msg("That file is too big. A picture can be 10 MB, and a zip 200 MB.")).into()),
+        None => Err(v["message"].as_str().filter(|m| !m.is_empty()).map_or_else(|| tr(FAILED).into(), crate::lang::server)),
+    }
+}
+
+// The pictures in the order they came, by group. Those without one are last.
+pub fn groups(all: &[Background]) -> Vec<(&str, Vec<&Background>)> {
+    let mut out: Vec<(&str, Vec<&Background>)> = vec![];
+    for b in all {
+        match out.iter_mut().find(|(g, _)| *g == b.group) {
+            Some((_, list)) => list.push(b),
+            None => out.push((&b.group, vec![b])),
+        }
+    }
+    out.sort_by_key(|(g, _)| g.is_empty());
+    out
+}
+
+async fn ask(method: &str, url: &str, token: &str, body: &Body<'_>) -> Result<(usize, usize), String> {
+    let auth = format!("Bearer {token}");
+    let r = send_patient(method, url, 256 * 1024, body, &[("Authorization", &auth)]).await.map_err(|_| tr(FAILED).to_string())?;
+    outcome(r.status, &serde_json::from_slice(&r.body).unwrap_or_default())
+}
+
+pub fn mime_of(name: &str) -> Option<&'static str> {
+    let end = name.rsplit_once('.')?.1.to_ascii_lowercase();
+    TYPES.iter().find(|(e, _)| *e == end).map(|t| t.1)
+}
+
+pub async fn upload(base: &str, token: &str, name: &str, bytes: &[u8]) -> Result<(usize, usize), String> {
+    let Some(mime) = mime_of(name) else { return Ok((0, 1)) };
+    let edge = boundary();
+    let name: String = name.chars().filter(|c| !c.is_control() && !['"', '\\'].contains(c)).collect();
+    let form = multipart(&[], "file", &name, mime, bytes, &edge);
+    ask("POST", &format!("{base}/api/browser/backgrounds"), token, &Body { content_type: &format!("multipart/form-data; boundary={edge}"), bytes: &form }).await
+}
+
+pub async fn add_pack(base: &str, token: &str, id: &str) -> Result<(usize, usize), String> {
+    ask("POST", &format!("{base}/api/browser/backgrounds/packs/{id}"), token, &Body { content_type: "application/json", bytes: b"{}" }).await
+}
+
+pub async fn packs(base: &str) -> Vec<Pack> {
+    let got = crate::http::get(&format!("{base}/api/browser/backgrounds/packs"), 64 * 1024).await;
+    got.ok().filter(|r| r.status == 200).and_then(|r| serde_json::from_slice(&r.body).ok()).map(|v| read_packs(&v)).unwrap_or_default()
 }
 
 // An empty list means the server has none of its own, so the app shows the ones it ships with.
@@ -32,6 +103,24 @@ pub fn parse(v: &Value) -> Vec<Background> {
 #[cfg(test)]
 mod tests {
     use serde_json::json;
+
+    #[test]
+    fn groups_keep_their_order_and_the_loose_ones_are_last() {
+        let one = |id: &str, group: &str| super::Background { id: id.into(), file_id: "f".into(), name: String::new(), group: group.into(), palette: vec![] };
+        let all = [one("a", ""), one("b", "Winter"), one("c", "Spring"), one("d", "Winter")];
+        let got: Vec<_> = super::groups(&all).into_iter().map(|(g, l)| (g, l.iter().map(|b| b.id.as_str()).collect::<String>())).collect();
+        assert_eq!(got, [("Winter", "bd".to_string()), ("Spring", "c".into()), ("", "a".into())]);
+    }
+
+    #[test]
+    fn an_answer_says_how_many_came_along() {
+        use super::outcome;
+        assert_eq!(outcome(201, &json!({ "results": [{ "ok": true }, { "ok": false, "error": "too_many" }, { "ok": true }] })), Ok((2, 1)));
+        assert_eq!(outcome(409, &json!({ "error": "too_many", "message": "A server can have 100 backgrounds." })), Err("A server can have 100 backgrounds.".into()));
+        assert!(outcome(413, &json!(null)).unwrap_err().contains("too big") && outcome(500, &json!({})).is_err());
+        assert_eq!((super::mime_of("/a/Mushroom.JPG"), super::mime_of("a.gif"), super::mime_of("jpg")), (Some("image/jpeg"), None, None));
+        assert_eq!(super::read_packs(&json!({ "packs": [{ "id": "gryt-city", "name": "Gryt City", "bytes": 5 }, { "name": "no id" }] })).len(), 1);
+    }
 
     #[test]
     fn a_background_needs_an_id_and_a_file() {

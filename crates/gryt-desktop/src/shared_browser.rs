@@ -2136,7 +2136,7 @@ fn city(tab: u32) -> (String, std::sync::Arc<gpui::Image>, Vec<gryt_core::links:
 }
 
 // What lies over the page: the new tab page, or a curtain that lifts from the page of another tab.
-pub fn over_page(host: u32, track: u8, edge: f32, people: HashMap<u32, Person>, cx: &mut Context<Client>) -> Option<AnyElement> {
+pub fn over_page(view: &crate::Shared, host: u32, track: u8, edge: f32, people: HashMap<u32, Person>, cx: &mut Context<Client>) -> Option<AnyElement> {
     use crate::theme as t;
     let page = page_of(host);
     let field = FIELD.with(|f| f.borrow().clone())?;
@@ -2181,8 +2181,11 @@ pub fn over_page(host: u32, track: u8, edge: f32, people: HashMap<u32, Person>, 
             .child(div().w_full().truncate().text_center().text_size(px(t::TEXT_SM * k)).font_family(t::font_body_medium()).child(v.title))
             .on_click(move |_, _, _| act(host, track, (0, 0), &Action::Goto(v.url.clone())))
     };
-    let (key, art, colours) = city(page.at);
-    let picture = crate::images::revealing(Some(&key), Some(art), &colours, Some((1672, 941)), |i| i.absolute().inset_0().size_full().rounded_b(px(edge)).object_fit(gpui::ObjectFit::Cover));
+    let (key, art, colours) = crate::browser_backgrounds::for_tab(view, page.at).unwrap_or_else(|| {
+        let (key, art, colours) = city(page.at);
+        (key, Some(art), colours)
+    });
+    let picture = crate::images::revealing(Some(&key), art, &colours, Some((1672, 941)), |i| i.absolute().inset_0().size_full().rounded_b(px(edge)).object_fit(gpui::ObjectFit::Cover));
     let name = 64.0 * k;
     let logo = div()
         .relative()
