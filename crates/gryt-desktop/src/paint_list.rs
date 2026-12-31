@@ -121,16 +121,17 @@ pub fn paint(page: &Page, shown: &Shown, source: &dyn Source, window: &mut Windo
         let field = page.field.as_ref().zip(shown.typed.as_ref());
         for (n, item) in page.items.iter().enumerate() {
             let item = shown.looks.get(&n).unwrap_or(item);
+            // The text cursor comes last of all, and jumps where everything else glides.
+            let caret = page.field.is_some() && n + 1 == page.items.len() && item.at[2] == CARET;
             let retyped = field.is_some_and(|(f, _)| match &item.what {
                 What::Text(t) => t.loose && item.at[..2] == f.at[..2],
-                // The text cursor comes last of all.
-                What::Box { .. } => n + 1 == page.items.len() && item.at[2] == CARET,
+                What::Box { .. } => caret,
                 _ => false,
             });
             if item.fade <= 0.0 || retyped {
                 continue;
             }
-            let on_its_way = shown.gliding.get(&n).map(|p| Item { at: p.at, clip: p.clip, fade: p.fade, ..item.clone() });
+            let on_its_way = shown.gliding.get(&n).filter(|_| !caret).map(|p| Item { at: p.at, clip: p.clip, fade: p.fade, ..item.clone() });
             let item = on_its_way.as_ref().unwrap_or(item);
             let [aside, mut up] = if item.fixed { [0.0; 2] } else { scroll };
             if let Some(s) = item.sticky.and_then(|i| page.sticky.get(usize::from(i))) {
