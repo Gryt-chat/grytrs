@@ -35,6 +35,8 @@ pub struct ChannelBrowser {
     // The owner has let in everyone in the channel, and whoever comes later.
     pub everyone: bool,
     pub opener: String,
+    // Nothing in it is there next time.
+    pub incognito: bool,
     // Another one can be opened beside it.
     pub free: bool,
     // Every one that's open, this one too. Empty from a server that only has one.
@@ -90,6 +92,13 @@ pub struct HostRoom {
     pub key: Option<DataKey>,
     pub owner: Option<String>,
     pub users: BTreeSet<String>,
+    // What was in it last time is loaded, and what's in it now is saved.
+    pub kept: bool,
+}
+
+// What a channel's public browser is kept under.
+pub fn channel_file(channel: &str) -> String {
+    crate::seed::hkdf_sha256(channel.as_bytes(), b"gryt-browser-v1", b"channel", 16).iter().map(|b| format!("{b:02x}")).collect()
 }
 
 fn list<T: FromIterator<String>>(v: &Value) -> T {
@@ -99,7 +108,7 @@ fn list<T: FromIterator<String>>(v: &Value) -> T {
 impl HostRoom {
     pub fn parse(v: &Value) -> Option<HostRoom> {
         let text = |k: &str| v[k].as_str().filter(|s| !s.is_empty()).map(String::from);
-        Some(HostRoom { channel: text("channelId")?, profile: text("profile"), key: DataKey::parse(&v["key"]), owner: text("ownerId"), users: list(&v["users"]) })
+        Some(HostRoom { channel: text("channelId")?, profile: text("profile"), key: DataKey::parse(&v["key"]), owner: text("ownerId"), users: list(&v["users"]), kept: v["kept"] == true })
     }
 }
 
@@ -126,6 +135,7 @@ impl ChannelBrowser {
             kept_out: list(&v["keptOut"]),
             everyone: v["everyone"] == true,
             opener: text("openerId").unwrap_or_default(),
+            incognito: v["incognito"] == true,
             free: v["free"] == true,
             all: v["all"].as_array().into_iter().flatten().map(ChannelBrowser::parse).collect(),
         }

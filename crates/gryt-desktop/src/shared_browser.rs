@@ -556,7 +556,7 @@ pub fn verb(line: &str) -> serde_json::Value {
         Some(word @ ("choose" | "open" | "join" | "agree" | "leave" | "close")) => {
             let Some((b, commands)) = SERVER.lock().unwrap().clone() else { return json!({ "error": "no browser on this server" }) };
             match word {
-                "choose" => CHOOSING.store(true, std::sync::atomic::Ordering::Relaxed),
+                "choose" => choose(),
                 "open" => start(words.get(1) == Some(&"private")),
                 "agree" => go_on(&commands),
                 "join" => join(&b),
@@ -1013,6 +1013,7 @@ pub fn go_to(st: &mut crate::Shared, host: &str) {
 }
 
 pub fn choose() {
+    INCOGNITO.store(false, std::sync::atomic::Ordering::Relaxed);
     CHOOSING.store(true, std::sync::atomic::Ordering::Relaxed);
 }
 
@@ -1058,7 +1059,7 @@ pub fn changed(st: &mut crate::Shared, b: ChannelBrowser, commands: &Commands) {
 // What someone is about to do when they're warned, and the opening they last said yes to.
 #[derive(Clone, Copy, PartialEq)]
 enum Ask {
-    Open { private: bool },
+    Open { private: bool, incognito: bool },
     Join { opened: i64 },
 }
 
@@ -1070,11 +1071,11 @@ fn go_on(commands: &Commands) {
     use std::sync::atomic::Ordering;
     let Some(ask) = ASKING.lock().unwrap().take() else { return };
     match ask {
-        Ask::Open { private } => {
+        Ask::Open { private, incognito } => {
             *PICKED.lock().unwrap() = None;
             AGREED_TO_OPEN.store(true, Ordering::Relaxed);
             JOIN_WHEN_LIVE.store(true, Ordering::Relaxed);
-            let _ = commands.send(Command::OpenBrowser { private });
+            let _ = commands.send(Command::OpenBrowser { private, incognito });
         }
         Ask::Join { opened } => {
             AGREED.lock().unwrap().insert(opened);
@@ -1172,11 +1173,12 @@ pub fn join(b: &ChannelBrowser) {
     }
 }
 
+static INCOGNITO: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 static CHOOSING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 fn start(private: bool) {
     CHOOSING.store(false, std::sync::atomic::Ordering::Relaxed);
-    *ASKING.lock().unwrap() = Some(Ask::Open { private });
+    *ASKING.lock().unwrap() = Some(Ask::Open { private, incognito: INCOGNITO.swap(false, std::sync::atomic::Ordering::Relaxed) });
 }
 
 pub fn dialog(view: &crate::Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
@@ -1186,7 +1188,8 @@ pub fn dialog(view: &crate::Shared, cx: &mut Context<Client>) -> Option<AnyEleme
         return None;
     }
     crate::confirm_dialog::escape_closes(cx, |_, _, _| CHOOSING.store(false, Ordering::Relaxed));
-    let kind = |id: &'static str, icon: &'static str, title: &'static str, facts: [&'static str; 3], private: bool, cx: &mut Context<Client>| {
+    let incognito = INCOGNITO.load(Ordering::Relaxed);
+    let kind = |id: &'static str, icon: &'static str, title: &'static str, facts: Vec<&'static str>, private: bool, cx: &mut Context<Client>| {
         div()
             .id(id)
             .role(gpui::Role::Button)
@@ -1203,7 +1206,7 @@ pub fn dialog(view: &crate::Shared, cx: &mut Context<Client>) -> Option<AnyEleme
             .cursor_pointer()
             .child(icons::icon(icon, 24.0, t::TEXT))
             .child(div().text_size(px(16.0)).font_weight(gpui::FontWeight::BOLD).child(title))
-            .children(facts.map(|f| div().text_size(px(t::TEXT_SM)).text_color(t::rgb(t::MUTED)).child(f)))
+            .children(facts.into_iter().map(|f| div().text_size(px(t::TEXT_SM)).text_color(t::rgb(t::MUTED)).child(f)))
             .on_click(cx.listener(move |_, _, _, cx| {
                 start(private);
                 cx.notify();
@@ -1225,8 +1228,26 @@ pub fn dialog(view: &crate::Shared, cx: &mut Context<Client>) -> Option<AnyEleme
             div()
                 .flex()
                 .gap_3()
-                .children(view.may_in_call("open_private_browser").then(|| kind("browser-private", icons::EYE_SLASH_FILL, tr("Private"), PRIVATE.map(tr), true, cx)))
-                .children(view.may_in_call("open_public_browser").then(|| kind("browser-public", icons::USERS_THREE_FILL, tr("Public"), PUBLIC.map(tr), false, cx))),
+                .children(view.may_in_call("open_private_browser").then(|| kind("browser-private", icons::EYE_SLASH_FILL, tr("Private"), if incognito { PRIVATE[1..].iter().map(|m| tr(*m)).collect() } else { PRIVATE.map(tr).to_vec() }, true, cx)))
+                .children(view.may_in_call("open_public_browser").then(|| kind("browser-public", icons::USERS_THREE_FILL, tr("Public"), if incognito { vec![tr("Everyone who joins can use it."), tr(PUBLIC[1])] } else { PUBLIC.map(tr).to_vec() }, false, cx))),
+        )
+        .child(
+            div()
+                .flex()
+                .items_center()
+                .gap_3()
+                .px_4()
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w(px(0.0))
+                        .child(div().font_weight(gpui::FontWeight::BOLD).child(tr("Incognito")))
+                        .child(div().text_size(px(t::TEXT_SM)).text_color(t::rgb(t::MUTED)).child(tr("Starts empty. Tabs, history and sign-ins are deleted when it closes."))),
+                )
+                .child(ui::switch("browser-incognito", incognito).flex_none().aria_label(tr("Incognito")).on_release(cx.listener(|_, _, _, cx| {
+                    INCOGNITO.fetch_xor(true, Ordering::Relaxed);
+                    cx.notify();
+                }))),
         )
         .child(
             ui::icon_button("browser-choose-close", ui::Tone::Ghost, ui::Size::XSmall)
@@ -1249,9 +1270,9 @@ const PRIVATE: [Msg; 3] = [
     msg("People in the channel can join and watch."),
 ];
 const PUBLIC: [Msg; 3] = [
-    msg("Starts empty. Everyone who joins can use it."),
+    msg("Everyone who joins can use it. Tabs, bookmarks and history stay for next time."),
     msg("If someone signs in to a site, everyone in the browser can use that account until it closes."),
-    msg("Everything in it is deleted when everyone leaves."),
+    msg("Sign-ins are deleted when everyone leaves."),
 ];
 
 pub fn watch_changed(user: &str, on: bool) {
@@ -1286,7 +1307,7 @@ pub fn call_button(view: &crate::Shared, small: bool, cx: &mut Context<Client>) 
         match (open, inside) {
             (_, true) => crate::browser_tile::open_from_button(e.position),
             (true, _) => join(&b),
-            _ => CHOOSING.store(true, std::sync::atomic::Ordering::Relaxed),
+            _ => choose(),
         }
         cx.notify();
     });
@@ -1324,6 +1345,7 @@ pub fn door(b: &ChannelBrowser, owner: Option<&str>, people: Vec<Person>, kept_o
     let b = b.clone();
     base.child(icons::icon(icons::GLOBE_BOLD, 32.0, t::TEXT))
         .child(div().text_size(px(t::TEXT_SM)).font_weight(gpui::FontWeight::BOLD).text_color(t::rgb(t::TEXT)).child(owner.map_or(tr("Public browser").to_string(), |o| trf!("{name}\u{2019}s browser", name = o))))
+        .when(b.incognito, |d| d.child(div().text_size(px(t::TEXT_XS)).text_color(t::rgb(t::MUTED)).child(tr("Incognito"))))
         .when(!people.is_empty(), |d| d.child(faces(&people, 24.0, t::SURFACE_RAISED)))
         .child(div().max_w_full().px_2().text_center().when(!kept_out, |d| d.truncate()).text_size(px(t::TEXT_XS)).text_color(t::rgb(t::MUTED)).child(if b.live { who } else { tr("Starting\u{2026}").into() }))
         .when(can_join && !kept_out && b.live, |d| {
@@ -1662,7 +1684,7 @@ fn shut_panel() {
 }
 
 // Asks before closing it for everyone, from its own menu and from the channel list.
-pub fn close_panel(private: bool, shut: fn(), cx: &mut Context<Client>) -> AnyElement {
+pub fn close_panel(b: &ChannelBrowser, shut: fn(), cx: &mut Context<Client>) -> AnyElement {
     use crate::ui;
     let close = move |_: &mut Client, cx: &mut Context<Client>| {
         shut();
@@ -1673,7 +1695,11 @@ pub fn close_panel(private: bool, shut: fn(), cx: &mut Context<Client>) -> AnyEl
         .occlude()
         .on_mouse_down_out(cx.listener(move |this, _, _, cx| close(this, cx)))
         .child(ui::popover_title(tr("Close the browser")))
-        .child(ui::popover_description(if private { tr("Your tabs and sign-ins are saved for next time.") } else { tr("Closes it for everyone in the channel and deletes everything in it.") }))
+        .child(ui::popover_description(match (b.owner.is_some(), b.incognito) {
+            (true, false) => tr("Your tabs and sign-ins are saved for next time."),
+            (false, false) => tr("Closes it for everyone in the channel. Tabs, bookmarks and history stay, and sign-ins are deleted."),
+            _ => tr("Closes it for everyone in the channel and deletes everything in it."),
+        }))
         .child(
             div()
                 .mt_4()
@@ -2202,7 +2228,7 @@ pub fn bar(host: u32, track: u8, b: &ChannelBrowser, look: Look, cx: &mut Contex
     let panel = shown.map(|p| match p {
         Panel::Cursor => cursor_panel(&look.me, cx),
         Panel::Clear => clear_panel(host, track, cx),
-        Panel::Close => close_panel(look.role.private, shut_panel, cx),
+        Panel::Close => close_panel(b, shut_panel, cx),
         Panel::Menu => menu(host, track, b, &look.role, cx),
         Panel::Motion => crate::tab_motion::panel(shut_panel, cx),
         Panel::History => crate::page_tools::history(host, track, shut_panel, cx),

@@ -17,7 +17,7 @@ pub static LABELS: &[(&str, Msg, Msg)] = &[
     ("share_video", msg("Share video"), msg("Turn a camera on.")),
     ("share_screen", msg("Share screen"), msg("Start a screen share.")),
     ("open_private_browser", msg("Open a private browser"), msg("Open the server's browser with their own saved tabs, and choose who else can use it.")),
-    ("open_public_browser", msg("Open a public browser"), msg("Open the server's browser empty, for everyone in the channel who may join it.")),
+    ("open_public_browser", msg("Open a public browser"), msg("Open the server's browser for everyone in the channel who may join it.")),
     ("join_browser", msg("Join a browser"), msg("Watch a browser someone opened, and use it when they're let in. Without it, they only see that one is open.")),
     ("start_calls", msg("Start calls"), msg("Ring somebody in a direct message. Answering one is Join voice, so a role without this can still be called.")),
     ("change_nickname", msg("Change nickname"), msg("Rename themselves on this server.")),

@@ -277,6 +277,7 @@ pub(crate) fn delete(state: &State, conn: &Conn, p: &Value) {
         channels::delete_channel(&db, &channel_id)?;
         crate::readme::forget(&db, &channel_id)?;
         crate::message_cache::forget(state, &channel_id);
+        crate::browser::forget_channel(state, &channel_id);
         forget_dedupe(state);
         let now = crate::time::iso_now();
         if let Ok(items) = channels::list_sidebar_items(&db) {

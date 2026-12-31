@@ -6,7 +6,7 @@ use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
 use base64::Engine as _;
-use gryt_core::channel_browser::{HostRoom, TRACK};
+use gryt_core::channel_browser::{HostRoom, TRACK, channel_file};
 #[cfg(test)]
 use gryt_core::channel_browser::DataKey;
 use gryt_core::identity::{Identity, SELF_ISSUER};
@@ -25,6 +25,11 @@ use crate::{Gpu, Opening, Screen, gate, launch, page, sound};
 static CLOSED: AtomicBool = AtomicBool::new(false);
 static SCREEN: Mutex<Option<Screen>> = Mutex::new(None);
 static VAULT: Mutex<Option<Vault>> = Mutex::new(None);
+// Where a public browser's tabs go when it closes.
+static TABS_TO: Mutex<Option<PathBuf>> = Mutex::new(None);
+// Let go of when this process ends, which is after everything is saved.
+static HELD: Mutex<Option<std::fs::File>> = Mutex::new(None);
+const SAVES_WITHIN: Duration = Duration::from_secs(10);
 // Memory rather than disk. Only one browser runs at a time, and what the last one left is deleted first.
 static LIVE: OnceLock<PathBuf> = OnceLock::new();
 
@@ -74,7 +79,7 @@ fn setup(line: &str) -> Option<Setup> {
 
 // The name comes from the server, and is a hash. Anything else never becomes a path.
 fn vault_of(data: &Path, room: &HostRoom) -> Result<Option<Vault>, &'static str> {
-    let Some(p) = &room.profile else { return Ok(None) };
+    let Some(p) = room.profile.as_ref().filter(|_| room.kept) else { return Ok(None) };
     if p.len() != 64 || !p.bytes().all(|b| b.is_ascii_hexdigit()) {
         return Err("the server named no profile");
     }
@@ -120,6 +125,11 @@ fn quit(code: i32) -> ! {
     let live = live();
     if let Some(Err(e)) = VAULT.lock().unwrap().take().map(|v| v.save(live)) {
         eprintln!("browser  what changed this time wasn't saved: {e}");
+    }
+    if let Some(file) = TABS_TO.lock().unwrap().take()
+        && let Err(e) = std::fs::read(live.join(crate::groups::FILE)).map_err(|e| e.to_string()).and_then(|b| vault::replace(&file, &b))
+    {
+        eprintln!("browser  the tabs weren't saved: {e}");
     }
     if let Err(e) = vault::clear(live) {
         eprintln!("browser  {e}");
@@ -167,7 +177,7 @@ fn start_gate(allowed: Vec<String>) -> Result<u16, String> {
 }
 
 fn same(a: &HostRoom, b: &HostRoom) -> bool {
-    (&a.channel, &a.profile) == (&b.channel, &b.profile)
+    (&a.channel, &a.profile, a.kept) == (&b.channel, &b.profile, b.kept)
 }
 
 // The page takes a few seconds to close. Until then it's still the last owner's, so the next room's people get no say in it.
@@ -192,11 +202,21 @@ fn open_browser(s: &Setup, room: &HostRoom, hub: Arc<Hub>, out: UnboundedSender<
     memory_left()?;
     let profile = live().to_path_buf();
     match vault_of(&s.data, room)? {
-        None => vault::fresh(&profile)?,
         Some(v) => {
+            *HELD.lock().unwrap() = Some(vault::hold(&v.file, SAVES_WITHIN)?);
             v.load(&profile)?;
             *VAULT.lock().unwrap() = Some(v);
         }
+        None if room.kept => {
+            vault::fresh(&profile)?;
+            let file = s.data.join("channels").join(channel_file(&room.channel));
+            *HELD.lock().unwrap() = Some(vault::hold(&file, SAVES_WITHIN)?);
+            match std::fs::copy(&file, profile.join(crate::groups::FILE)) {
+                Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(format!("the saved tabs: {e}")),
+                _ => *TABS_TO.lock().unwrap() = Some(file),
+            }
+        }
+        None => vault::fresh(&profile)?,
     }
     let mut extra = launch::through(start_gate(s.allowed.clone())?);
     extra.extend(sound::install(&profile.join("tmp").join("sound"))?);
@@ -312,7 +332,7 @@ fn host(s: &Setup) -> Result<(), String> {
                         (Some(old), Some(new)) if same(old, &new) => {}
                         (None, None) => {}
                         (None, Some(new)) => {
-                            println!("browser  opened, {}", if new.profile.is_some() { "private" } else { "public" });
+                            println!("browser  opened, {}", match (new.profile.is_some(), new.kept) { (true, true) => "private", (true, false) => "private, incognito", (false, true) => "public", (false, false) => "public, incognito" });
                             room = Some(new.clone());
                             let (s, tx, hub, out) = (s.clone(), tx.clone(), hub.clone(), out.clone());
                             std::thread::spawn(move || match open_browser(&s, &new, hub, out) {
@@ -360,7 +380,7 @@ mod tests {
 
     #[test]
     fn only_a_hash_becomes_a_file_and_only_with_a_key() {
-        let room = |p: Option<&str>| HostRoom { profile: p.map(String::from), key: Some([7; 32].into()), ..Default::default() };
+        let room = |p: Option<&str>| HostRoom { profile: p.map(String::from), key: Some([7; 32].into()), kept: true, ..Default::default() };
         let file = |p: Option<&str>| vault_of(Path::new("/d"), &room(p)).ok().map(|v| v.map(|v| v.file));
         assert_eq!(file(None), Some(None));
         assert_eq!(file(Some(&"a1".repeat(32))), Some(Some(Path::new("/d/people").join(format!("{}-{}", "a1".repeat(32), DataKey::from([7; 32]).id())))));

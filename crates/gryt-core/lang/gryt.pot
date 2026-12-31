@@ -15486,7 +15486,7 @@ msgstr ""
 
 #. Everywhere
 #: crates/gryt-core/src/permission_labels.rs
-msgid "Open the server's browser empty, for everyone in the channel who may join it."
+msgid "Open the server's browser for everyone in the channel who may join it."
 msgstr ""
 
 #. Everywhere
@@ -26179,6 +26179,11 @@ msgstr ""
 
 #. Desktop
 #: crates/gryt-desktop/src/shared_browser.rs
+msgid "Closes it for everyone in the channel. Tabs, bookmarks and history stay, and sign-ins are deleted."
+msgstr ""
+
+#. Desktop
+#: crates/gryt-desktop/src/shared_browser.rs
 msgid "Color"
 msgstr ""
 
@@ -26199,7 +26204,12 @@ msgstr ""
 
 #. Desktop
 #: crates/gryt-desktop/src/shared_browser.rs
-msgid "Everything in it is deleted when everyone leaves."
+msgid "Everyone who joins can use it."
+msgstr ""
+
+#. Desktop
+#: crates/gryt-desktop/src/shared_browser.rs
+msgid "Everyone who joins can use it. Tabs, bookmarks and history stay for next time."
 msgstr ""
 
 #. Desktop
@@ -26220,6 +26230,11 @@ msgstr ""
 #. Desktop
 #: crates/gryt-desktop/src/shared_browser.rs
 msgid "If someone signs in to a site, everyone in the browser can use that account until it closes."
+msgstr ""
+
+#. Desktop
+#: crates/gryt-desktop/src/shared_browser.rs
+msgid "Incognito"
 msgstr ""
 
 #. Desktop
@@ -26321,13 +26336,18 @@ msgstr ""
 
 #. Desktop
 #: crates/gryt-desktop/src/shared_browser.rs
+msgid "Sign-ins are deleted when everyone leaves."
+msgstr ""
+
+#. Desktop
+#: crates/gryt-desktop/src/shared_browser.rs
 #: crates/gryt-desktop/src/sound_settings.rs
 msgid "Sound"
 msgstr ""
 
 #. Desktop
 #: crates/gryt-desktop/src/shared_browser.rs
-msgid "Starts empty. Everyone who joins can use it."
+msgid "Starts empty. Tabs, history and sign-ins are deleted when it closes."
 msgstr ""
 
 #. Desktop

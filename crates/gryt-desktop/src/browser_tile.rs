@@ -270,7 +270,7 @@ pub fn menu(from: From, view: &Shared, b: &ChannelBrowser, channel: &str, inside
     let corner = if from == From::Button { gpui::Anchor::BottomCenter } else { gpui::Anchor::TopLeft };
     let place = |popup: AnyElement| Some(gpui::deferred(ui::edge_padded(open_now.at, corner, popup)).with_priority(2).into_any_element());
     if open_now.closing {
-        return place(sb::close_panel(b.owner.is_some(), shut, cx));
+        return place(sb::close_panel(b, shut, cx));
     }
     let mut rows = vec![];
     let (channel, open) = (channel.to_string(), b.clone());

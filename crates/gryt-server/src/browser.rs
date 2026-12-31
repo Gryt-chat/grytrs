@@ -47,6 +47,8 @@ struct Open {
     // Who the owner has let use a private browser: everyone in the channel, or these.
     everyone: bool,
     let_in: BTreeSet<String>,
+    // What's in it is there next time. Not in incognito, and not for a second public one in a channel.
+    kept: bool,
 }
 
 // Whose data a private browser shows. It isn't kept open for anyone else.
@@ -284,7 +286,7 @@ fn settle_one(state: &State, clients: &HashMap<String, Client>, sockets: &HashMa
     let owner = o.and_then(|o| o.owner.as_ref());
     let users = o.map(|o| o.users(&joiners)).unwrap_or_default();
     if let Some((id, _)) = &host {
-        let room = json!({ "channelId": channel, "profile": owner.map(|o| crate::browser_process::profile_of(&o.gryt)), "key": owner.map(|o| o.key.text()), "ownerId": owner.map(|o| &o.sid), "users": users });
+        let room = json!({ "channelId": channel, "profile": owner.map(|o| crate::browser_process::profile_of(&o.gryt)), "key": owner.map(|o| o.key.text()), "ownerId": owner.map(|o| &o.sid), "users": users, "kept": o.is_some_and(|o| o.kept) });
         let told = Some((id.clone(), room.to_string()));
         if slot.told != told
             && let Some(conn) = sockets.get(id)
@@ -296,7 +298,7 @@ fn settle_one(state: &State, clients: &HashMap<String, Client>, sockets: &HashMa
     let live = host.as_ref().is_some_and(|(_, c)| channel.is_some() && channel_of(c) == channel.as_deref() && c.voice.screen_share_enabled);
     let kept_out: BTreeSet<&String> = if channel.is_some() { people.difference(&joiners).collect() } else { BTreeSet::new() };
     let here = o.map(|o| o.here.clone()).unwrap_or_default();
-    let told = json!({ "available": host.is_some(), "channelId": channel, "openedAt": o.map(|o| o.opened), "openerId": o.map(|o| &o.opener), "hostId": slot.host, "live": live, "here": here, "listening": o.map(|o| &o.listening), "ownerId": owner.map(|o| &o.sid), "users": users, "keptOut": kept_out, "everyone": o.is_some_and(|o| o.everyone) });
+    let told = json!({ "available": host.is_some(), "channelId": channel, "openedAt": o.map(|o| o.opened), "openerId": o.map(|o| &o.opener), "hostId": slot.host, "live": live, "here": here, "listening": o.map(|o| &o.listening), "ownerId": owner.map(|o| &o.sid), "users": users, "keptOut": kept_out, "everyone": o.is_some_and(|o| o.everyone), "incognito": o.is_some_and(|o| !o.kept) });
     if let Some(host) = &slot.host {
         let room = o.map(|o| o.owner.as_ref().map_or("public".into(), |o| crate::browser_process::profile_of(&o.gryt).as_str().unwrap_or_default().to_string()));
         state.browser_page.of(host).settle(room);
@@ -329,7 +331,7 @@ fn may(state: &State, conn: &Conn, permission: Permission) -> Result<(String, St
 }
 
 pub(crate) fn open(state: &State, conn: &Conn, p: &Value) {
-    let private = p["private"] == true;
+    let (private, incognito) = (p["private"] == true, p["incognito"] == true);
     let (sid, channel) = match may(state, conn, if private { "open_private_browser" } else { "open_public_browser" }) {
         Ok(m) => m,
         Err(e) => return refuse(conn, e),
@@ -354,7 +356,7 @@ pub(crate) fn open(state: &State, conn: &Conn, p: &Value) {
         for (i, s) in inner.slots.iter_mut().enumerate() {
             let joiners = s.open.as_ref().map(|o| joiners_of(state, &clients, o, &people_in(&clients, &o.channel))).unwrap_or_default();
             let Some(o) = s.open.as_mut().filter(|o| o.wanted(&joiners)) else { continue };
-            let theirs = private && o.owner.as_ref().is_some_and(|w| w.sid == sid);
+            let theirs = private && o.kept != incognito && o.owner.as_ref().is_some_and(|w| w.sid == sid);
             // Somebody's own browser can only be open once, as two would save over each other.
             if theirs && o.channel != channel {
                 return refuse(conn, "Your private browser is open in another channel.");
@@ -381,12 +383,26 @@ pub(crate) fn open(state: &State, conn: &Conn, p: &Value) {
             let Some(i) = inner.slots.iter().position(unused) else {
                 return refuse(conn, "Every browser on this server is in use. Close one first.");
             };
+            let taken = inner.slots.iter().filter_map(|s| s.open.as_ref()).any(|o| o.kept && o.owner.is_none() && o.channel == channel);
+            let kept = !incognito && (private || !taken);
             inner.slots.iter_mut().for_each(leave);
-            inner.slots[i].open = Some(Open { channel, opened: crate::time::now_ms(), opener: sid.clone(), here: BTreeSet::from([sid]), listening: BTreeSet::new(), empty: None, owner, everyone: false, let_in: BTreeSet::new() });
+            inner.slots[i].open = Some(Open { channel, opened: crate::time::now_ms(), opener: sid.clone(), here: BTreeSet::from([sid]), listening: BTreeSet::new(), empty: None, owner, everyone: false, let_in: BTreeSet::new(), kept });
         }
     }
     settle(state);
 }
+
+// What a channel's public browser had saved goes with the channel. An open one saves it once more as it closes.
+pub(crate) fn forget_channel(state: &State, channel: &str) {
+    let file = state.cfg.data_dir.join("browser").join("channels").join(gryt_core::channel_browser::channel_file(channel));
+    let _ = std::fs::remove_file(&file);
+    tokio::spawn(async move {
+        tokio::time::sleep(CLOSED_BY).await;
+        let _ = std::fs::remove_file(file);
+    });
+}
+
+const CLOSED_BY: Duration = Duration::from_secs(30);
 
 // Runs this for the browser somebody means, when it's theirs.
 fn owned(state: &State, conn: &Conn, p: &Value, work: impl FnOnce(&mut Slot)) -> bool {
@@ -479,7 +495,7 @@ mod tests {
     const LINGER: Duration = Duration::from_secs(300);
 
     fn opened() -> Slot {
-        Slot { open: Some(Open { channel: "voice".into(), opened: 1, opener: "mia".into(), here: BTreeSet::from(["mia".into(), "leo".into()]), listening: BTreeSet::from(["leo".into()]), empty: None, owner: None, everyone: false, let_in: BTreeSet::new() }), ..Default::default() }
+        Slot { open: Some(Open { channel: "voice".into(), opened: 1, opener: "mia".into(), here: BTreeSet::from(["mia".into(), "leo".into()]), listening: BTreeSet::from(["leo".into()]), empty: None, owner: None, everyone: false, let_in: BTreeSet::new(), kept: true }), ..Default::default() }
     }
 
     fn private() -> Slot {
