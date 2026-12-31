@@ -396,8 +396,16 @@ fn tab_of(site: &Site, who: u32) -> u32 {
 // Whoever draws the page has a tab of their own, and whoever watches the picture has the one it's of.
 fn take_seat(host: u32, track: u8, site: &Site) {
     static ASKED: Mutex<Option<Instant>> = Mutex::new(None);
+    // A new connection is somebody new to the server, so the tab from before is asked for again.
+    static LAST: Mutex<(u32, u32)> = Mutex::new((0, 0));
+    if let Some(tab) = site.looks.get(&me()) {
+        *LAST.lock().unwrap() = (host, *tab);
+    }
     let want = match (drawing(), site.looks.contains_key(&me())) {
-        (true, false) if site.streamed != 0 => site.streamed,
+        (true, false) if site.streamed != 0 => {
+            let (at, tab) = *LAST.lock().unwrap();
+            if at == host && site.tabs.iter().any(|t| t.id == tab) { tab } else { site.streamed }
+        }
         (false, true) => 0,
         _ => return,
     };
@@ -405,6 +413,7 @@ fn take_seat(host: u32, track: u8, site: &Site) {
     if asked.is_none_or(|at| at.elapsed() > ANSWERS) {
         *asked = Some(Instant::now());
         act(host, track, (0, 0), &Action::Look(want));
+        crate::drawn_page::tell_again();
     }
 }
 
@@ -516,7 +525,7 @@ pub fn verb(line: &str) -> serde_json::Value {
             "tabs": r.pages.get(&host).map(|p| p.tabs.iter().map(|t| json!([t.id, t.title, t.icon, t.playing])).collect::<Vec<_>>()),
             "icons": r.pictures.len(),
             "heardOnly": SERVER.lock().unwrap().as_ref().map(|(b, _)| crate::video_receive::heard_only(&b.host, TRACK)),
-            "at": r.pages.get(&host).map(|p| p.at),
+            "at": r.pages.get(&host).map(|p| p.at), "looks": r.pages.get(&host).map(|p| p.looks.clone()), "me": crate::video_receive::sender_of(&ME.lock().unwrap()),
             "cursors": r.cursors.iter().map(|(id, c)| json!({ "sender": id, "who": crate::video_receive::user_of(*id), "x": c.at.0, "y": c.at.1, "agoMs": c.heard.elapsed().as_millis() as u64 })).collect::<Vec<_>>(),
             "movesOut": r.moves_out, "resent": r.resent, "waiting": r.out.values().map(Outbox::waiting).sum::<usize>(),
             "movesIn": ages.len(),

@@ -7,7 +7,7 @@ use std::time::{Duration, Instant};
 
 use gpui::{App, Bounds, Corners, Edges, Pixels, RenderImage, SharedString, Window, point, prelude::*, px, size};
 use gryt_core::http::get_with;
-use gryt_core::page_list::{Fit, Item, Page, Rect, Text, Update, What};
+use gryt_core::page_list::{Fit, Item, Page, Rect, Text, Turn, Update, What};
 
 use crate::theme::rgba;
 
@@ -106,6 +106,11 @@ pub fn wheel(page: &Page, at: (f32, f32), by: [f32; 2], smooth: bool) -> bool {
         }
         true
     })
+}
+
+// For a server that has forgotten where this person is.
+pub fn tell_again() {
+    mine(|m| m.told = [-1.0; 2]);
 }
 
 // The place to tell the server about, when it's time to.
@@ -287,6 +292,9 @@ fn thing(item: &Item, site: &Site, zoom: f32, place: &dyn Fn(Rect) -> Bounds<Pix
     let at = place(item.at);
     let ink = |c: u32| faded(c, item.fade);
     let corners = |[a, b, c, d]: [f32; 4]| Corners { top_left: px(a * zoom), top_right: px(b * zoom), bottom_right: px(c * zoom), bottom_left: px(d * zoom) };
+    if let Some(turn) = item.turn {
+        return turned(item, turn, site, zoom, place, window, cx);
+    }
     match &item.what {
         What::Box { round, fill } => window.paint_quad(gpui::fill(at, ink(*fill)).corner_radii(corners(*round))),
         What::Gradient { round, angle, from, to } => {
@@ -310,17 +318,88 @@ fn thing(item: &Item, site: &Site, zoom: f32, place: &dyn Fn(Rect) -> Bounds<Pix
         }
         What::Text(text) => words(text, item, zoom, at, place(item.clip), window, cx),
         What::Picture { round, picture, fit } => {
-            if let Some(p) = picture_of(picture, None, site, window, cx) {
+            if let Some(p) = picture_of(picture, None, None, site, window, cx) {
                 lay(&p, *fit, item.at, corners(*round), place, window);
             }
         }
         What::Stencil { picture, color, fit } => {
-            if let Some(p) = picture_of(picture, Some(*color), site, window, cx) {
+            if let Some(p) = picture_of(picture, Some(*color), None, site, window, cx) {
                 lay(&p, *fit, item.at, Corners::default(), place, window);
             }
         }
         What::Video => {}
     }
+}
+
+// Turned things are made into a picture, as nothing here can be drawn at an angle.
+fn turned(item: &Item, turn: Turn, site: &Site, zoom: f32, place: &dyn Fn(Rect) -> Bounds<Pixels>, window: &mut Window, cx: &mut App) {
+    let [x, y, w, h] = item.at;
+    let [a, b, c, d] = turn.map(f32::abs);
+    let (wide, tall) = (a * w + c * h, b * w + d * h);
+    let around = [x + (w - wide) / 2.0, y + (h - tall) / 2.0, wide, tall];
+    let ink = |c: u32| {
+        let c = rgba(c);
+        format!("rgb({},{},{})\" fill-opacity=\"{}", (c.r * 255.0) as u8, (c.g * 255.0) as u8, (c.b * 255.0) as u8, c.a * item.fade)
+    };
+    let part = |[x, y, w, h]: Rect, c: u32| format!("<rect x=\"{x}\" y=\"{y}\" width=\"{w}\" height=\"{h}\" fill=\"{}\"/>", ink(c));
+    let shape = match &item.what {
+        What::Box { fill, .. } => part([0.0, 0.0, w, h], *fill),
+        What::Border { wide: s, color, .. } => [([0.0, 0.0, w, s[0]], 0), ([w - s[1], 0.0, s[1], h], 1), ([0.0, h - s[2], w, s[2]], 2), ([0.0, 0.0, s[3], h], 3)].into_iter().filter(|(_, i)| s[*i] > 0.0).map(|(r, i)| part(r, color[i])).collect(),
+        What::Picture { picture, fit, .. } => {
+            let make = Make::Turned { turn, size: (w, h), fit: *fit };
+            if let Some(p) = picture_of(picture, None, Some(make), site, window, cx) {
+                lay(&p, Fit::Stretch, around, Corners::default(), place, window);
+            }
+            return;
+        }
+        What::Stencil { picture, color, fit } => {
+            let make = Make::Turned { turn, size: (w, h), fit: *fit };
+            if let Some(p) = picture_of(picture, Some(*color), Some(make), site, window, cx) {
+                lay(&p, Fit::Stretch, around, Corners::default(), place, window);
+            }
+            return;
+        }
+        _ => return,
+    };
+    let [a, b, c, d] = turn;
+    let svg = format!("<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"{}\" height=\"{}\"><g transform=\"scale({zoom}) translate({} {}) matrix({a} {b} {c} {d} 0 0) translate({} {})\">{shape}</g></svg>", (wide * zoom).max(1.0), (tall * zoom).max(1.0), wide / 2.0, tall / 2.0, -w / 2.0, -h / 2.0);
+    if let Some(p) = picture_of(&svg, None, Some(Make::Written), site, window, cx) {
+        lay(&p, Fit::Stretch, around, Corners::default(), place, window);
+    }
+}
+
+// A picture that isn't used as it came.
+#[derive(Clone, Copy, Debug)]
+enum Make {
+    // The name is the picture itself, as SVG.
+    Written,
+    Turned { turn: Turn, size: (f32, f32), fit: Fit },
+}
+
+// Looks up, for every dot of the turned picture, which dot of the straight one goes there.
+fn turn_picture(p: &Picture, [a, b, c, d]: Turn, (w, h): (f32, f32), fit: Fit) -> Option<Picture> {
+    let (wide, tall) = (a.abs() * w + c.abs() * h, b.abs() * w + d.abs() * h);
+    let (out_w, out_h) = (((wide * SVG_SCALE) as u32).clamp(1, 2048), ((tall * SVG_SCALE) as u32).clamp(1, 2048));
+    let (from, side) = (p.image.as_bytes(0)?, p.image.size(0));
+    let (in_w, in_h) = (side.width.0 as usize, side.height.0 as usize);
+    let at = fit.lay([0.0, 0.0, w, h], p.size);
+    let by = a * d - b * c;
+    let mut pixels = vec![0u8; (out_w * out_h * 4) as usize];
+    for (i, dot) in pixels.chunks_exact_mut(4).enumerate() {
+        let (x, y) = ((i as u32 % out_w) as f32 + 0.5, (i as u32 / out_w) as f32 + 0.5);
+        let (x, y) = (x / out_w as f32 * wide - wide / 2.0, y / out_h as f32 * tall - tall / 2.0);
+        let (x, y) = ((d * x - c * y) / by + w / 2.0, (a * y - b * x) / by + h / 2.0);
+        if x < 0.0 || y < 0.0 || x >= w || y >= h {
+            continue;
+        }
+        let (u, v) = ((x - at[0]) / at[2] * in_w as f32, (y - at[1]) / at[3] * in_h as f32);
+        if u >= 0.0 && v >= 0.0 && (u as usize) < in_w && (v as usize) < in_h {
+            let n = (v as usize * in_w + u as usize) * 4;
+            dot.copy_from_slice(&from[n..n + 4]);
+        }
+    }
+    let image = Arc::new(RenderImage::new(vec![image::Frame::new(image::RgbaImage::from_raw(out_w, out_h, pixels)?)]));
+    Some(Picture { image, size: (wide, tall) })
 }
 
 fn lay(p: &Picture, fit: Fit, at: Rect, round: Corners<Pixels>, place: &dyn Fn(Rect) -> Bounds<Pixels>, window: &mut Window) {
@@ -392,8 +471,9 @@ fn family(css: &str, window: &Window) -> SharedString {
     })
 }
 
-fn picture_of(name: &str, color: Option<u32>, (base, token): &Site, window: &Window, cx: &mut App) -> Option<Picture> {
+fn picture_of(name: &str, color: Option<u32>, make: Option<Make>, (base, token): &Site, window: &Window, cx: &mut App) -> Option<Picture> {
     let key = color.map_or_else(|| name.to_string(), |c| format!("{c:08x} {name}"));
+    let key = make.map_or(key.clone(), |m| format!("{m:?} {key}"));
     if let Some(known) = PICTURES.with_borrow(|p| p.get(&key).cloned()) {
         return known;
     }
@@ -403,11 +483,18 @@ fn picture_of(name: &str, color: Option<u32>, (base, token): &Site, window: &Win
         }
         p.insert(key.clone(), None);
     });
-    let (url, token) = (format!("{base}/api/browser/page/{name}"), token.clone());
+    let (url, token, written) = (format!("{base}/api/browser/page/{name}"), token.clone(), matches!(make, Some(Make::Written)).then(|| name.as_bytes().to_vec()));
     let svg = cx.svg_renderer();
     let read = cx.background_executor().spawn(async move {
+        if let Some(own) = written {
+            return read(&own, None, svg);
+        }
         let got = crate::updater::block_on(get_with(&url, MAX_PICTURE, Some(&token))).ok()?;
-        if got.status == 200 { read(&got.body, color, svg) } else { None }
+        let straight = if got.status == 200 { read(&got.body, color, svg) } else { None }?;
+        match make {
+            Some(Make::Turned { turn, size, fit }) => turn_picture(&straight, turn, size, fit),
+            _ => Some(straight),
+        }
     });
     window.spawn(cx, async move |cx| {
         let done = read.await;
@@ -458,7 +545,7 @@ mod tests {
 
     #[test]
     fn steps_are_followed_and_a_broken_one_starts_over() {
-        let item = |x: f32| Item { at: [x, 0.0, 1.0, 1.0], clip: [0.0, 0.0, 9.0, 9.0], fade: 1.0, fixed: false, sticky: None, what: What::Video };
+        let item = |x: f32| Item { at: [x, 0.0, 1.0, 1.0], clip: [0.0, 0.0, 9.0, 9.0], fade: 1.0, fixed: false, sticky: None, turn: None, what: What::Video };
         let whole = packed(vec![Step::New(vec![item(1.0), item(2.0)])]);
         let next = packed(vec![Step::Keep(1, 1), Step::New(vec![item(3.0)])]);
         let all = [&7u64.to_be_bytes()[..], &whole, &next].concat();
