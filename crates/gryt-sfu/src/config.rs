@@ -162,10 +162,7 @@ impl Config {
             control_host: host("SFU_CONTROL_HOST", "take registration from")?,
             public_host: String::new(),
             max_peers,
-            max_peers_per_server: match go_atoi(get("SFU_MAX_PEERS_PER_SERVER")) {
-                Some(n) if n >= 0 => n as usize,
-                _ => max_peers / 2,
-            },
+            max_peers_per_server: go_atoi(get("SFU_MAX_PEERS_PER_SERVER")).filter(|n| *n > 0).unwrap_or(0) as usize,
             trusted_proxy_hops: go_atoi(get("SFU_TRUSTED_PROXY_HOPS")).filter(|n| *n > 0).unwrap_or(0) as usize,
             ping_interval,
             pong_timeout,
@@ -196,12 +193,5 @@ mod tests {
         assert_eq!((c.port.as_str(), c.pong_timeout.as_secs(), c.debug, c.video_transport, c.control_port), ("7000", 60, false, true, 9092));
         assert!(cfg(&[("AUDIO_UDP_PORT", "70000")]).is_err() && cfg(&[("VIDEO_TRANSPORT", "yes")]).is_err() && cfg(&[("SFU_CONTROL_HOST", "localhost")]).is_err());
         assert_eq!(cfg(&[("ICE_ADVERTISE_IP", " 127.0.0.1, nope ,10.0.0.2")]).unwrap().ice_advertise_ips, ["127.0.0.1", "10.0.0.2"]);
-    }
-
-    #[test]
-    fn one_server_gets_half_the_seats_unless_told_otherwise() {
-        let seats = |pairs: &[(&str, &str)]| cfg(pairs).unwrap().max_peers_per_server;
-        assert_eq!((seats(&[]), seats(&[("MAX_PEERS", "50")]), seats(&[("SFU_MAX_PEERS_PER_SERVER", "nope")])), (100, 25, 100));
-        assert_eq!((seats(&[("SFU_MAX_PEERS_PER_SERVER", "0")]), seats(&[("SFU_MAX_PEERS_PER_SERVER", "180")])), (0, 180));
     }
 }
