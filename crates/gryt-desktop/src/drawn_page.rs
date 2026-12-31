@@ -6,7 +6,7 @@ use std::time::{Duration, Instant};
 
 use gpui::{Bounds, Pixels, Window, point, prelude::*, px, size};
 use gryt_core::http::get_with;
-use gryt_core::page_list::{Item, Page, Update, What};
+use gryt_core::page_list::{Change, Item, Page, Point, Update, What};
 
 use crate::paint_list::{self, Placed, Shown, Source};
 
@@ -260,6 +260,51 @@ thread_local! {
     static GLIDES: std::cell::RefCell<HashMap<u32, crate::glide::Glide>> = Default::default();
 }
 
+// Where a cursor is in its own window, and whether the button is down.
+type Spot = ((f32, f32), bool);
+
+// Mine, and everybody else's as they're drawn in this frame.
+static MY_SPOT: Mutex<Option<Spot>> = Mutex::new(None);
+static THEIRS: Mutex<Vec<(u32, Spot)>> = Mutex::new(vec![]);
+
+fn things(page: &Page, on: [f32; 2], (at, down): Spot) -> Vec<(i64, bool)> {
+    page.under(on, at).into_iter().map(|t| (t.of, down)).collect()
+}
+
+// True when something on the page looks different because of it.
+pub fn point_at(page: &Page, spot: Option<Spot>) -> bool {
+    let was = std::mem::replace(&mut *MY_SPOT.lock().unwrap(), spot);
+    let on = scrolled();
+    let of = |s: Option<Spot>| s.map(|s| (things(page, on, s), page.under(on, s.0).first().map(|t| t.kind)));
+    was != spot && of(was) != of(spot)
+}
+
+pub fn they_point_at(who: u32, spot: Spot) {
+    THEIRS.lock().unwrap().push((who, spot));
+}
+
+// What I point at. None when my cursor isn't on the page.
+pub fn my_point(page: &Page) -> Option<Point> {
+    let (at, _) = (*MY_SPOT.lock().unwrap())?;
+    Some(page.under(scrolled(), at).first().map_or(Point::Nothing, |t| t.kind))
+}
+
+// How the things under these cursors look, by their number in the list. The rest are as if nobody was there.
+fn dressed(page: &Page, changing: &HashMap<usize, (i64, Change)>, spots: &[(i64, bool)]) -> HashMap<usize, Item> {
+    let look = |(of, c): &(i64, Change)| {
+        let on: Vec<bool> = spots.iter().filter(|(t, _)| t == of).map(|(_, down)| *down).collect();
+        if on.is_empty() { c.rest.clone() } else if on.contains(&true) { c.down.clone() } else { c.over.clone() }
+    };
+    changing.iter().map(|(n, c)| (*n, look(c))).filter(|(n, i)| page.items.get(*n) != Some(i)).collect()
+}
+
+type Changing = HashMap<usize, (i64, Change)>;
+
+thread_local! {
+    // For the page that was drawn last.
+    static CHANGING: std::cell::RefCell<Option<(Arc<Page>, Changing)>> = const { std::cell::RefCell::new(None) };
+}
+
 struct Browser<'a> {
     page: &'a Page,
     site: &'a Site,
@@ -329,8 +374,19 @@ pub fn view(page: Arc<Page>, site: Site, me: u32, stream: Option<u64>, area: imp
         // Beside a page of another shape than the window.
         window.paint_quad(gpui::fill(bounds, crate::theme::rgb(crate::theme::NEUTRAL_2)));
         let zoom = f32::from(area.size.width) / page.view[0].max(1.0);
-        let shown = Shown { area, scroll, zoom, gliding, lit: crate::page_tools::lit(&page) };
-        paint_list::paint(&page, &shown, &Browser { page: &page, site: &site, stream, tile: bounds, area, zoom }, window, cx)
+        let source = Browser { page: &page, site: &site, stream, tile: bounds, area, zoom };
+        let mut spots: Vec<(i64, bool)> = MY_SPOT.lock().unwrap().map(|s| things(&page, scroll, s)).unwrap_or_default();
+        spots.extend(std::mem::take(&mut *THEIRS.lock().unwrap()).into_iter().flat_map(|(who, s)| things(&page, page.place_of(who), s)));
+        let looks = CHANGING.with_borrow_mut(|c| {
+            if c.as_ref().is_none_or(|(p, _)| !Arc::ptr_eq(p, &page)) {
+                let all: Changing = page.changing().into_iter().map(|(n, (of, c))| (n, (of, c.clone()))).collect();
+                all.values().flat_map(|(_, c)| [&c.over, &c.down]).for_each(|i| paint_list::ready(i, &source, window, cx));
+                *c = Some((page.clone(), all));
+            }
+            c.as_ref().map(|(_, all)| dressed(&page, all, &spots)).unwrap_or_default()
+        });
+        let shown = Shown { area, scroll, zoom, gliding, lit: crate::page_tools::lit(&page), looks };
+        paint_list::paint(&page, &shown, &source, window, cx)
     }).absolute().size_full()
 }
 
@@ -357,6 +413,16 @@ mod tests {
         assert_eq!((last, page.items, page.scroll), (7, vec![item(2.0), item(3.0)], [0.0, 3.0]));
         assert!(read_steps(&[&8u64.to_be_bytes()[..], &next].concat(), &Page::default()).is_none(), "a change to a page it never got");
         assert!(read_steps(&all[..all.len() - 1], &Page::default()).is_none() && read_steps(&[1, 2], &Page::default()).is_none());
+    }
+
+    #[test]
+    fn whoever_is_on_a_button_makes_it_look_like_it() {
+        let item = |fade: f32| Item { at: [0.0, 0.0, 9.0, 9.0], clip: [0.0; 4], fade, fixed: false, sticky: None, turn: None, what: What::Video(None) };
+        let change = Change { rest: item(0.1), over: item(0.2), down: item(0.3) };
+        let page = Page { items: vec![item(0.1)], ..Default::default() };
+        let look = |page: &Page, spots: &[(i64, bool)]| dressed(page, &HashMap::from([(0, (5, change.clone()))]), spots).remove(&0).map(|i| i.fade);
+        assert_eq!([look(&page, &[]), look(&page, &[(6, true)]), look(&page, &[(5, false)]), look(&page, &[(5, false), (5, true)])], [None, None, Some(0.2), Some(0.3)]);
+        assert_eq!(look(&Page { items: vec![item(0.2)], ..Default::default() }, &[]), Some(0.1), "the server hasn't heard that I left");
     }
 
     #[test]

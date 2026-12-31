@@ -850,7 +850,17 @@ pub fn surface(page: Page, people: HashMap<u32, Person>, site: (String, String),
     let on_wheel = page_drawn.clone();
     let handle = focus(cx);
     let on_click = handle.clone();
+    // Shown before the server has heard of it.
+    let here = page_drawn.clone();
+    let point_at = move |at: Option<(u16, u16)>, down: bool, window: &mut gpui::Window| {
+        let spot = at.map(|at| ((f32::from(at.0) / 65535.0, f32::from(at.1) / 65535.0), down));
+        if here.as_ref().is_some_and(|p| crate::drawn_page::point_at(p, spot)) {
+            window.refresh();
+        }
+    };
+    let (on_move, on_press, on_lift, on_leave) = (point_at.clone(), point_at.clone(), point_at.clone(), point_at);
     let press = move |e: &gpui::MouseDownEvent, window: &mut gpui::Window, cx: &mut gpui::App| {
+        on_press(on_page(e.position, picture_of(underlay), false), true, window);
         cx.stop_propagation();
         window.focus(&on_click, cx);
         crate::browser_page_menu::pressed(e.position);
@@ -858,7 +868,8 @@ pub fn surface(page: Page, people: HashMap<u32, Person>, site: (String, String),
             act(host, track, at, &Action::Down { button, clicks: e.click_count.clamp(1, 3) as u8, mods: mods_of(&e.modifiers) });
         }
     };
-    let lift = move |e: &gpui::MouseUpEvent, _: &mut gpui::Window, _: &mut gpui::App| {
+    let lift = move |e: &gpui::MouseUpEvent, window: &mut gpui::Window, _: &mut gpui::App| {
+        on_lift(on_page(e.position, picture_of(underlay), false), false, window);
         if let (Some(button), Some(at)) = (button_of(e.button), on_page(e.position, picture_of(underlay), true)) {
             act(host, track, at, &Action::Up { button, clicks: e.click_count.clamp(1, 3) as u8, mods: mods_of(&e.modifiers) });
         }
@@ -868,7 +879,7 @@ pub fn surface(page: Page, people: HashMap<u32, Person>, site: (String, String),
         .absolute()
         .inset_0()
         .track_focus(&handle)
-        .cursor(crate::browser_page_menu::pointer(over.as_ref().map_or(0, |o| o.0)))
+        .cursor(crate::browser_page_menu::pointer_at(page_drawn.as_ref().and_then(|p| crate::drawn_page::my_point(p)), over.as_ref().map_or(0, |o| o.0)))
         .child(
             canvas(
                 |b, _, _| {
@@ -879,7 +890,13 @@ pub fn surface(page: Page, people: HashMap<u32, Person>, site: (String, String),
             .absolute()
             .size_full(),
         )
-        .on_mouse_move(move |e, _, _| {
+        .on_hover(move |on, window, _| {
+            if !on {
+                on_leave(None, false, window);
+            }
+        })
+        .on_mouse_move(move |e, window, _| {
+            on_move(on_page(e.position, picture_of(underlay), false), e.pressed_button.is_some(), window);
             if let Some(at) = on_page(e.position, picture_of(underlay), e.pressed_button.is_some()) {
                 moved(host, track, at);
             }
@@ -929,7 +946,7 @@ pub fn surface(page: Page, people: HashMap<u32, Person>, site: (String, String),
             act(host, track, (0, 0), &Action::KeyUp { key: e.keystroke.key.clone(), mods: mods_of(&e.keystroke.modifiers) });
         });
     for b in [gpui::MouseButton::Left, gpui::MouseButton::Middle, gpui::MouseButton::Right] {
-        d = d.on_mouse_down(b, press.clone()).on_mouse_up(b, lift).on_mouse_up_out(b, lift);
+        d = d.on_mouse_down(b, press.clone()).on_mouse_up(b, lift.clone()).on_mouse_up_out(b, lift.clone());
     }
     let link = over.filter(|o| !o.1.is_empty()).map(|o| crate::browser_page_menu::link(o.1));
     let bar = page_drawn.as_ref().and_then(|p| page_bar(p, underlay));
@@ -963,6 +980,10 @@ impl Ground for OnPage {
 
     fn under(&self, who: u32, at: (f32, f32), _: gpui::Point<Pixels>) -> Point {
         self.page.as_ref().map_or(Point::Nothing, |p| p.pointed(who, at))
+    }
+
+    fn rests(&self, who: u32, at: (f32, f32), down: bool) {
+        crate::drawn_page::they_point_at(who, (at, down));
     }
 
     fn way_to(&self, who: u32) -> Option<Box<dyn Fn()>> {

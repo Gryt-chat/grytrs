@@ -154,6 +154,17 @@ pub fn link(url: String) -> AnyElement {
         .into_any_element()
 }
 
+// What the app sees for itself goes first. The server knows the rarer ones, and about a hand or a line it's behind.
+pub fn pointer_at(on: Option<Point>, told: u8) -> CursorStyle {
+    let told = pointer(told);
+    match on {
+        Some(Point::Press) if matches!(told, CursorStyle::Arrow | CursorStyle::IBeam) => CursorStyle::PointingHand,
+        Some(Point::Write) if matches!(told, CursorStyle::Arrow | CursorStyle::PointingHand) => CursorStyle::IBeam,
+        Some(Point::Nothing) if matches!(told, CursorStyle::PointingHand | CursorStyle::IBeam) => CursorStyle::Arrow,
+        _ => told,
+    }
+}
+
 pub fn pointer(kind: u8) -> CursorStyle {
     match POINTERS.get(usize::from(kind)).copied().unwrap_or_default() {
         "pointer" | "zoom-in" => CursorStyle::PointingHand,

@@ -133,6 +133,13 @@ impl People {
         page.over.clone_from(&self.over);
     }
 
+    // Everything somebody is on here, by Chromium's own numbers.
+    pub fn busy(&self, shot: &Value, now: Instant) -> BTreeSet<i64> {
+        let mine = self.mover.and_then(|who| self.at.get(&who)).map(|(at, _)| (at.0 + f64::from(self.scroll[0]), at.1 + f64::from(self.scroll[1])));
+        let under: Vec<i64> = self.others(now).into_iter().chain(mine).filter_map(|at| hit(shot, at)).collect();
+        around(shot, &under)
+    }
+
     fn others(&self, now: Instant) -> Vec<(f64, f64)> {
         let on_page = |who: &u32, at: (f64, f64)| {
             let p = self.places.get(who).unwrap_or(&self.scroll);
@@ -151,15 +158,21 @@ pub struct Hover {
 }
 
 impl Hover {
+    // Once for each page only, as Chromium forgets the names it gave out when it's asked again.
+    pub async fn start(&mut self, d: &mut Devtools) -> Result<(), String> {
+        if !std::mem::replace(&mut self.on, true) {
+            d.ask("DOM.getDocument", json!({ "depth": 0 })).await?;
+            d.ask("CSS.enable", json!({})).await?;
+        }
+        Ok(())
+    }
+
     pub async fn hold(&mut self, d: &mut Devtools, people: &Shared, shot: Option<&Value>) -> Result<(), String> {
         let spots = people.lock().unwrap().others(Instant::now());
         if spots.is_empty() && self.held.is_empty() {
             return Ok(());
         }
-        if !std::mem::replace(&mut self.on, true) {
-            d.ask("DOM.getDocument", json!({ "depth": 0 })).await?;
-            d.ask("CSS.enable", json!({})).await?;
-        }
+        self.start(d).await?;
         // What each of them sees can be outside Chromium's window, so the last picture of the page is asked instead of Chromium.
         let under: Vec<i64> = shot.map(|s| spots.iter().filter_map(|at| hit(s, *at)).collect()).unwrap_or_default();
         let want = shot.map(|s| around(s, &under)).unwrap_or_default();
@@ -201,7 +214,7 @@ fn hit(shot: &Value, (x, y): (f64, f64)) -> Option<i64> {
 }
 
 // These elements and every element they're in, by Chromium's own numbers.
-fn around(shot: &Value, under: &[i64]) -> BTreeSet<i64> {
+pub fn around(shot: &Value, under: &[i64]) -> BTreeSet<i64> {
     let mut out = BTreeSet::new();
     for doc in shot["documents"].as_array().into_iter().flatten() {
         let nodes = &doc["nodes"];

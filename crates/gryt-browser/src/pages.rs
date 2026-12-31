@@ -36,7 +36,7 @@ const MAX_KIDS: usize = 12;
 const WHOLE_EVERY: u32 = 200;
 
 // An icon as the page shows it now: its colours can come from styles far away from it.
-const ICON: &str = r#"function(){const k=this.cloneNode(true),of=e=>[e,...e.querySelectorAll('*')],to=of(k);of(this).forEach((e,i)=>{const s=getComputedStyle(e);for(const p of ['fill','stroke','stroke-width','opacity','color','fill-rule','clip-rule','display','stroke-linecap','stroke-linejoin'])to[i].style.setProperty(p,s.getPropertyValue(p))});
+const ICON: &str = r#"function(want){const own=getComputedStyle(this).color,k=this.cloneNode(true),of=e=>[e,...e.querySelectorAll('*')],to=of(k);of(this).forEach((e,i)=>{const s=getComputedStyle(e);for(const p of ['fill','stroke','stroke-width','opacity','color','fill-rule','clip-rule','display','stroke-linecap','stroke-linejoin']){const v=s.getPropertyValue(p);to[i].style.setProperty(p,want&&v===own?want:v)}});
 k.querySelectorAll('use').forEach(u=>{const h=u.getAttribute('href')||u.getAttribute('xlink:href'),t=h&&h[0]==='#'&&this.ownerDocument.querySelector(h);if(t)u.replaceWith(...t.cloneNode(true).childNodes)});
 const r=this.getBoundingClientRect();k.setAttribute('xmlns','http://www.w3.org/2000/svg');k.setAttribute('width',r.width);k.setAttribute('height',r.height);k.style.cssText+=';margin:0;position:static;transform:none';return new XMLSerializer().serializeToString(k)}"#;
 
@@ -187,6 +187,21 @@ impl Devtools {
         Ok(shot)
     }
 
+    // The same for many things at once, without waiting for each answer. One that's refused is left out.
+    pub async fn all(&mut self, method: &str, params: Vec<Value>) -> Result<(), String> {
+        let last = params.len().saturating_sub(1);
+        for (i, params) in params.into_iter().enumerate() {
+            if i == last {
+                let _ = self.ask(method, params).await;
+                break;
+            }
+            self.id += 1;
+            let v = json!({ "id": self.id, "method": method, "params": params, "sessionId": self.session });
+            self.ws.feed(Message::Text(v.to_string().into())).await.map_err(|e| e.to_string())?;
+        }
+        Ok(())
+    }
+
     async fn ask_in(&mut self, session: &str, method: &str, params: Value) -> Result<Value, String> {
         self.id += 1;
         let mut v = json!({ "id": self.id, "method": method, "params": params });
@@ -278,10 +293,12 @@ impl Devtools {
             return None;
         }
         let (session, frame) = kid.unwrap_or_else(|| (self.session.clone(), frame.into()));
-        if let Some(node) = name.strip_prefix(translate::ICON).and_then(|n| n.split(':').next()) {
+        if let Some((node, look)) = name.strip_prefix(translate::ICON).and_then(|n| n.split_once(':')) {
+            // It can be asked for in the colour it only has when it's hovered.
+            let color = look.split('#').next();
             let object = self.ask_in(&session, "DOM.resolveNode", json!({ "backendNodeId": node.parse::<i64>().ok()? })).await.ok()?;
             let id = object["object"]["objectId"].as_str()?;
-            let drawn = self.ask_in(&session, "Runtime.callFunctionOn", json!({ "objectId": id, "functionDeclaration": ICON, "returnByValue": true })).await.ok()?;
+            let drawn = self.ask_in(&session, "Runtime.callFunctionOn", json!({ "objectId": id, "functionDeclaration": ICON, "arguments": [{ "value": color }], "returnByValue": true })).await.ok()?;
             let _ = self.ask_in(&session, "Runtime.releaseObject", json!({ "objectId": id })).await;
             return drawn["result"]["value"].as_str().map(|s| s.as_bytes().to_vec());
         }
@@ -415,12 +432,19 @@ impl Reader {
         let mut lent: HashSet<String> = HashSet::new();
         let mut canvases: HashMap<String, Canvas> = HashMap::new();
         let (mut hover, mut shot) = (crate::hover::Hover::default(), None::<Value>);
+        let mut looks = crate::looks::Looks::default();
         loop {
             let started = Instant::now();
             hover.hold(&mut d, &self.here.people, shot.as_ref()).await?;
             let asked = Instant::now();
             let (now, frames) = d.shots().await?;
-            let mut page = translate::page(&now, &frames);
+            let busy = self.here.people.lock().unwrap().busy(&now, asked);
+            if looks.learn(&mut d, &mut hover, &now, &busy, asked).await? {
+                wait = QUICKEST;
+            }
+            let mut page = translate::page_of(&now, &frames, &looks.ghosts).0;
+            page.reacts = Some(looks.reacts());
+            page.held = page.reacts.iter().flatten().map(|r| r.of).filter(|of| busy.contains(of)).collect();
             shot = Some(now);
             self.here.people.lock().unwrap().meet(&mut page, asked);
             let (places, view) = (page.places.clone(), page.view);
@@ -494,7 +518,8 @@ impl Reader {
                     missing.push((known, name));
                 }
             }
-            for item in &mut page.items {
+            let looks = page.reacts.iter_mut().flatten().flat_map(|r| &mut r.parts).flat_map(|c| [&mut c.rest, &mut c.over, &mut c.down]);
+            for item in page.items.iter_mut().chain(looks) {
                 if let What::Picture { picture, .. } | What::Stencil { picture, .. } = &mut item.what {
                     let known = name_of(target, picture);
                     let name = std::mem::replace(picture, known.clone());
@@ -509,6 +534,9 @@ impl Reader {
                 let mut head = page.head();
                 if !whole && last.as_ref().is_some_and(|l| l.touch == page.touch) {
                     head.touch = None;
+                }
+                if !whole && last.as_ref().is_some_and(|l| l.reacts == page.reacts) {
+                    head.reacts = None;
                 }
                 let update = Update { head, steps: if whole { vec![Step::New(page.items.clone())] } else { changes(old, &page.items) } };
                 let took = give(&format!("?room={}&tab={}&whole={}", self.room, self.tab, u8::from(whole)), &pack(&update)).await?;

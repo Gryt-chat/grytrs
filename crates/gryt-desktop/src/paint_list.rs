@@ -40,6 +40,8 @@ pub struct Shown {
     pub gliding: crate::glide::Places,
     // Words to mark, by the number of their item.
     pub lit: HashMap<usize, Vec<(std::ops::Range<usize>, u32)>>,
+    // Those that look different because of where somebody's cursor is.
+    pub looks: HashMap<usize, Item>,
 }
 
 // SVGs are drawn at twice their size.
@@ -115,6 +117,10 @@ pub fn paint(page: &Page, shown: &Shown, source: &dyn Source, window: &mut Windo
     window.with_content_mask(Some(gpui::ContentMask { bounds }), |window| {
         window.paint_quad(gpui::fill(bounds, gpui::white()));
         for (n, item) in page.items.iter().enumerate() {
+            let item = shown.looks.get(&n).unwrap_or(item);
+            if item.fade <= 0.0 {
+                continue;
+            }
             let on_its_way = shown.gliding.get(&n).map(|p| Item { at: p.at, clip: p.clip, fade: p.fade, ..item.clone() });
             let item = on_its_way.as_ref().unwrap_or(item);
             let [aside, mut up] = if item.fixed { [0.0; 2] } else { scroll };
@@ -150,6 +156,15 @@ pub fn paint(page: &Page, shown: &Shown, source: &dyn Source, window: &mut Windo
     });
     let kept = PICTURES.with_borrow(|p| p.iter().map(|(name, k)| (name.clone(), k.bytes(), k.drawn.elapsed())).collect());
     too_many(kept, MAX_KEPT, MAX_BYTES).iter().for_each(|name| let_go(name, window));
+}
+
+// Has its picture fetched before it's shown.
+pub fn ready(item: &Item, source: &dyn Source, window: &Window, cx: &mut App) {
+    match &item.what {
+        What::Picture { picture, .. } => drop(picture_of(picture, None, None, source, window, cx)),
+        What::Stencil { picture, color, .. } => drop(picture_of(picture, Some(*color), None, source, window, cx)),
+        _ => {}
+    }
 }
 
 fn faded(color: u32, by: f32) -> gpui::Hsla {

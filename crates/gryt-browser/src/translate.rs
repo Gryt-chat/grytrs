@@ -390,6 +390,11 @@ pub fn owner(name: &str) -> (Option<&str>, &str) {
 }
 
 pub fn page(snapshot: &Value, frames: &Frames) -> Page {
+    page_of(snapshot, frames, &HashSet::new()).0
+}
+
+// The same, and what each thing in it belongs to. Ghosts are there even when they can't be seen.
+pub fn page_of(snapshot: &Value, frames: &Frames, ghosts: &HashSet<i64>) -> (Page, Vec<Whose>) {
     let strings = snapshot["strings"].as_array().map(Vec::as_slice).unwrap_or_default();
     let main = &snapshot["documents"][0];
     let long = |k: &str| main[k].as_f64().unwrap_or(0.0) as f32;
@@ -399,7 +404,7 @@ pub fn page(snapshot: &Value, frames: &Frames) -> Page {
     let scroll = [long("scrollOffsetX"), long("scrollOffsetY")];
     let mut out = Page { width: long("contentWidth").max(view[0]), height: long("contentHeight").max(view[1]), view, scroll, doc: main["nodes"]["backendNodeId"][0].as_i64().unwrap_or(0), scrollers: scrollers(main, strings), url: main["documentURL"].as_u64().and_then(|i| strings.get(i as usize)).and_then(Value::as_str).unwrap_or_default().into(), ..Default::default() };
     let all = [0.0, 0.0, out.width, out.height];
-    let mut aside = Aside::default();
+    let mut aside = Aside { ghosts: ghosts.clone(), ..Default::default() };
     document(snapshot, frames, 0, (0.0, 0.0), Around { clip: all, fade: 1.0, fixed: false, icon: false, cut: false, sticky: None, turn: STRAIGHT, curve: None }, 0, &mut out.items, &mut aside);
     out.sticky = aside.sticky;
     for t in aside.touch.iter_mut().filter(|t| t.fixed) {
@@ -416,7 +421,8 @@ pub fn page(snapshot: &Value, frames: &Frames) -> Page {
         }
     }
     out.items.extend(marked);
-    out
+    aside.whose.resize(out.items.len(), Whose::default());
+    (out, aside.whose)
 }
 
 const SELECTED: u32 = 0x3b82_f659;
@@ -503,6 +509,24 @@ fn bars(at: Rect, border: [f32; 4], inner: &[f64], scrolled: &[f64]) -> Vec<(Rec
 struct Aside {
     sticky: Vec<Sticky>,
     touch: Vec<Touch>,
+    // For each thing in the list.
+    whose: Vec<Whose>,
+    ghosts: HashSet<i64>,
+}
+
+// Chromium's number for the element something is drawn for, and for the one that's pressed there. 0 for none.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Whose {
+    pub node: i64,
+    pub host: i64,
+}
+
+// What a press here would be on. A pointer that's only passed down from outside doesn't count.
+fn host(d: &Doc, node: usize, ids: &[f64]) -> i64 {
+    let up = |n: usize| d.parent.get(n).copied().filter(|p| *p >= 0.0).map(|p| p as usize);
+    let hand = |n: Option<usize>| n.and_then(|n| d.of_node.get(&n)).is_some_and(|l| d.look(*l, "cursor") == "pointer");
+    let own = |n: &usize| d.kinds.get(*n) == Some(&1.0) && (["A", "BUTTON", "SELECT", "SUMMARY", "INPUT", "TEXTAREA"].contains(&d.name(*n)) || hand(Some(*n)) && !hand(up(*n)));
+    std::iter::successors(Some(node), |n| up(*n)).find(own).and_then(|n| ids.get(n)).map_or(0, |i| *i as i64)
 }
 
 const MAX_TOUCH: usize = 3000;
@@ -538,15 +562,22 @@ fn document(snapshot: &Value, others: &Frames, which: usize, shift: (f32, f32), 
     let mut order: Vec<usize> = (0..on.len()).collect();
     order.sort_by_key(|l| paint.get(*l).copied().unwrap_or(0.0) as i64);
     let mut known = HashMap::new();
-    let mut backed = false;
+    let (mut backed, mut here) = (false, Whose::default());
     for l in order {
         let n = on[l];
         // The page's own background is behind everything, wherever its element ends. The body's is, when there's no other.
         let root = deep == 0 && (d.name(n) == "HTML" || d.name(n) == "BODY" && !backed);
         let parent = d.parent.get(n).copied().filter(|p| *p >= 0.0).map(|p| p as usize);
-        let (outer, own) = (d.around(parent, top, &mut known), d.around(Some(n), top, &mut known));
+        let (outer, mut own) = (d.around(parent, top, &mut known), d.around(Some(n), top, &mut known));
         let look = |k: &str| d.look(l, k);
-        if outer.icon || own.fade <= 0.0 || look("visibility") == "hidden" || outer.clip[2] <= 0.0 || outer.clip[3] <= 0.0 {
+        aside.whose.resize(out.len(), here);
+        let node = ids.get(n).filter(|_| deep == 0).map_or(0, |i| *i as i64);
+        here = Whose { node, host: if node == 0 { 0 } else { host(&d, n, &ids) } };
+        let ghost = node != 0 && aside.ghosts.contains(&node);
+        if look("visibility") == "hidden" {
+            own.fade = 0.0;
+        }
+        if outer.icon || own.fade <= 0.0 && !ghost || outer.clip[2] <= 0.0 || outer.clip[3] <= 0.0 {
             continue;
         }
         let (fixed, stuck) = (own.fixed, own.sticky.filter(|_| deep == 0));
@@ -589,7 +620,7 @@ fn document(snapshot: &Value, others: &Frames, which: usize, shift: (f32, f32), 
             let at = seen.map(f32::round);
             // Most things in a link say they're a link too.
             if aside.touch.last().is_none_or(|t| t.kind != kind || t.fixed != fixed || cross(t.at, at) != at) {
-                aside.touch.push(Touch { at, fixed, kind });
+                aside.touch.push(Touch { at, fixed, kind, of: here.host });
             }
         }
         let turned = own.turn.iter().zip(STRAIGHT).any(|(t, s)| (t - s).abs() > 0.01);
@@ -606,7 +637,7 @@ fn document(snapshot: &Value, others: &Frames, which: usize, shift: (f32, f32), 
         // Chromium draws these itself, and tells only the old look they'd have without that.
         let plain = ["INPUT", "BUTTON", "TEXTAREA"].contains(&d.name(n)) && look("appearance") != "none" && ["inset", "outset"].contains(&look("border-top-style"));
         let round = rounded(if plain { [2.5; 4] } else { d.round(l, at) }, at, outer.curve);
-        let fill = color(look("background-color"));
+        let fill = color(look("background-color")).or(ghost.then_some(0));
         if let Some(fill) = fill.filter(|_| root) {
             backed = true;
             put(all, What::Box { round: [0.0; 4], fill });
@@ -792,6 +823,7 @@ fn document(snapshot: &Value, others: &Frames, which: usize, shift: (f32, f32), 
             _ => {}
         }
     }
+    aside.whose.resize(out.len(), here);
     if deep == 0 {
         aside.sticky = d.sticky.take();
     }
