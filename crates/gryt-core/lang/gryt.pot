@@ -22485,6 +22485,11 @@ msgstr ""
 
 #. Desktop
 #: crates/gryt-desktop/src/browser_tile.rs
+msgid "Open another browser"
+msgstr ""
+
+#. Desktop
+#: crates/gryt-desktop/src/browser_tile.rs
 msgid "Open {page}"
 msgstr ""
 

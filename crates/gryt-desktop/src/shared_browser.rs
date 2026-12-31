@@ -602,13 +602,13 @@ pub fn verb(line: &str) -> serde_json::Value {
             crate::wake();
         }
         Some("share") => {
-            if let Some((_, commands)) = SERVER.lock().unwrap().as_ref() {
-                let _ = commands.send(Command::ShareBrowser(words.get(1) == Some(&"on")));
+            if let Some((_, commands)) = SERVER.lock().unwrap().clone() {
+                let _ = commands.send(Command::ShareBrowser { host: host_id(), everyone: words.get(1) == Some(&"on") });
             }
         }
         Some("let") => {
-            if let (Some((_, commands)), Some(user)) = (SERVER.lock().unwrap().as_ref(), words.get(1)) {
-                let _ = commands.send(Command::LetIntoBrowser { user: user.to_string(), on: words.get(2) != Some(&"out") });
+            if let (Some((_, commands)), Some(user)) = (SERVER.lock().unwrap().clone(), words.get(1)) {
+                let _ = commands.send(Command::LetIntoBrowser { host: host_id(), user: user.to_string(), on: words.get(2) != Some(&"out") });
             }
         }
         Some(word @ ("choose" | "open" | "join" | "agree" | "leave" | "close")) => {
@@ -619,7 +619,7 @@ pub fn verb(line: &str) -> serde_json::Value {
                 "agree" => go_on(&commands),
                 "join" => join(&b),
                 "leave" => leave(&b),
-                _ => drop(commands.send(Command::CloseBrowser)),
+                _ => drop(commands.send(Command::CloseBrowser { host: b.host.clone() })),
             }
             crate::wake();
         }
@@ -1234,8 +1234,39 @@ static SERVER: Mutex<Option<(ChannelBrowser, Commands)>> = Mutex::new(None);
 // Whoever opens the browser is in it as soon as it has a picture.
 static JOIN_WHEN_LIVE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
+// The browser this person went to, when their channel has more than one.
+static PICKED: Mutex<Option<String>> = Mutex::new(None);
+
+// Who the browser that's shown is on this server.
+fn host_id() -> String {
+    SERVER.lock().unwrap().as_ref().map(|(b, _)| b.host.clone()).unwrap_or_default()
+}
+
+pub fn page_url(base: &str, rest: &str) -> String {
+    format!("{base}/api/browser/page{rest}{}host={}", if rest.contains('?') { '&' } else { '?' }, host_id())
+}
+
+// Out of the one they're in and into this one.
+pub fn go_to(st: &mut crate::Shared, host: &str) {
+    let Some((b, commands)) = SERVER.lock().unwrap().clone() else { return };
+    if b.host != host {
+        watch(&b, false);
+        *PICKED.lock().unwrap() = Some(host.into());
+        changed(st, b, &commands);
+    }
+    let now = st.state.browser.clone();
+    if now.host == host {
+        join(&now);
+    }
+}
+
+pub fn choose() {
+    CHOOSING.store(true, std::sync::atomic::Ordering::Relaxed);
+}
+
 pub fn changed(st: &mut crate::Shared, b: ChannelBrowser, commands: &Commands) {
     use std::sync::atomic::Ordering;
+    let b = b.pick(PICKED.lock().unwrap().as_deref(), &st.me, st.in_voice.as_deref());
     let was = std::mem::replace(&mut st.state.browser, b.clone());
     if (&was.host, was.opened) != (&b.host, b.opened) {
         room(|r| (r.pages.clear(), r.visited.clear()));
@@ -1255,9 +1286,9 @@ pub fn changed(st: &mut crate::Shared, b: ChannelBrowser, commands: &Commands) {
     drop(held);
     let mine = st.in_voice.as_deref().is_some_and(|v| b.is_open_in(v));
     if mine && b.here.contains(&st.me) && AGREED_TO_OPEN.swap(false, Ordering::Relaxed) {
-        *AGREED.lock().unwrap() = b.opened;
+        AGREED.lock().unwrap().insert(b.opened);
     }
-    if mine && b.live && JOIN_WHEN_LIVE.swap(false, Ordering::Relaxed) && *AGREED.lock().unwrap() == b.opened {
+    if mine && b.live && JOIN_WHEN_LIVE.swap(false, Ordering::Relaxed) && AGREED.lock().unwrap().contains(&b.opened) {
         watch(&b, true);
     }
     let mut watching = b.live && crate::share_ui::is_watched(&b.host, TRACK);
@@ -1268,7 +1299,7 @@ pub fn changed(st: &mut crate::Shared, b: ChannelBrowser, commands: &Commands) {
     let listening = watching && crate::video_receive::heard_only(&b.host, TRACK);
     crate::voice_view::make_room(st, mine && watching && !listening);
     if mine && b.live && (watching, listening) != (b.here.contains(&st.me), b.listening.contains(&st.me)) {
-        let _ = commands.send(Command::BrowserHere { on: watching, listening });
+        let _ = commands.send(Command::BrowserHere { host: b.host.clone(), on: watching, listening });
     }
 }
 
@@ -1280,7 +1311,7 @@ enum Ask {
 }
 
 static ASKING: Mutex<Option<Ask>> = Mutex::new(None);
-static AGREED: Mutex<i64> = Mutex::new(0);
+static AGREED: Mutex<BTreeSet<i64>> = Mutex::new(BTreeSet::new());
 static AGREED_TO_OPEN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 fn go_on(commands: &Commands) {
@@ -1288,12 +1319,13 @@ fn go_on(commands: &Commands) {
     let Some(ask) = ASKING.lock().unwrap().take() else { return };
     match ask {
         Ask::Open { private } => {
+            *PICKED.lock().unwrap() = None;
             AGREED_TO_OPEN.store(true, Ordering::Relaxed);
             JOIN_WHEN_LIVE.store(true, Ordering::Relaxed);
             let _ = commands.send(Command::OpenBrowser { private });
         }
         Ask::Join { opened } => {
-            *AGREED.lock().unwrap() = opened;
+            AGREED.lock().unwrap().insert(opened);
             let b = SERVER.lock().unwrap().as_ref().map(|(b, _)| b.clone());
             if let Some(b) = b {
                 join(&b);
@@ -1353,7 +1385,7 @@ fn exit(this: &mut Client, window: &mut gpui::Window, cx: &mut Context<Client>) 
     crate::browser_tile::minimise(&mut this.shared.lock().expect("ui state"));
     leave(&b);
     if closes_behind(&b, &ME.lock().unwrap()) {
-        let _ = commands.send(Command::CloseBrowser);
+        let _ = commands.send(Command::CloseBrowser { host: b.host.clone() });
     }
     cx.notify();
 }
@@ -1372,12 +1404,12 @@ pub fn listen_only(on: bool) {
     let Some((b, commands)) = SERVER.lock().unwrap().clone().filter(|(b, _)| crate::browser_tile::inside(b)) else { return };
     if crate::video_receive::set_heard_only(&b.host, TRACK, on) {
         crate::video_receive::watch(&b.host, TRACK, true);
-        let _ = commands.send(Command::BrowserHere { on: true, listening: on });
+        let _ = commands.send(Command::BrowserHere { host: b.host.clone(), on: true, listening: on });
     }
 }
 
 pub fn join(b: &ChannelBrowser) {
-    if *AGREED.lock().unwrap() != b.opened {
+    if !AGREED.lock().unwrap().contains(&b.opened) {
         *ASKING.lock().unwrap() = Some(Ask::Join { opened: b.opened });
         return;
     }
@@ -1473,7 +1505,7 @@ const PUBLIC: [Msg; 3] = [
 pub fn watch_changed(user: &str, on: bool) {
     if let Some((_, commands)) = SERVER.lock().unwrap().as_ref().filter(|(b, _)| b.host == user) {
         crate::video_receive::set_heard_only(user, TRACK, false);
-        let _ = commands.send(Command::BrowserHere { on, listening: false });
+        let _ = commands.send(Command::BrowserHere { host: user.into(), on, listening: false });
     }
 }
 
@@ -1892,7 +1924,7 @@ pub fn close_panel(private: bool, shut: fn(), cx: &mut Context<Client>) -> AnyEl
                 .gap_2()
                 .child(ui::button("browser-close-no", ui::Tone::Ghost, ui::Size::Small).child(tr("Cancel")).on_release(cx.listener(move |this, _, _, cx| close(this, cx))))
                 .child(ui::button("browser-close-yes", ui::Tone::Danger, ui::Size::Small).child(tr("Close")).on_release(cx.listener(move |this, _, _, cx| {
-                    let _ = this.call_server().1.send(Command::CloseBrowser);
+                    let _ = this.call_server().1.send(Command::CloseBrowser { host: host_id() });
                     close(this, cx);
                 }))),
         )
@@ -1943,13 +1975,13 @@ fn let_in(role: &Role, cx: &mut Context<Client>) -> Vec<AnyElement> {
     if role.others.is_empty() {
         return vec![div().px(px(10.0)).py(px(6.0)).text_color(t::rgb(t::MUTED)).child(tr("You're the only one in the call.")).into_any_element()];
     }
-    let mut rows = vec![row(None, tr("Everyone here").into(), switch("browser-everyone".into(), role.everyone, Command::ShareBrowser(!role.everyone), cx))];
+    let mut rows = vec![row(None, tr("Everyone here").into(), switch("browser-everyone".into(), role.everyone, Command::ShareBrowser { host: host_id(), everyone: !role.everyone }, cx))];
     rows.extend(role.others.iter().map(|o| {
         let face = ui::avatar_for(&o.who.name, o.who.worn.as_deref(), o.who.picture.clone(), 26.0).into_any_element();
         let end = if o.kept_out {
             div().text_size(px(t::TEXT_XS)).text_color(t::rgb(t::MUTED)).child(tr("Can't join browsers")).into_any_element()
         } else {
-            switch(gpui::ElementId::Name(format!("browser-let-{}", o.id).into()), o.uses, Command::LetIntoBrowser { user: o.id.clone(), on: !o.uses }, cx)
+            switch(gpui::ElementId::Name(format!("browser-let-{}", o.id).into()), o.uses, Command::LetIntoBrowser { host: host_id(), user: o.id.clone(), on: !o.uses }, cx)
         };
         row(Some(face), o.who.name.clone(), end)
     }));
