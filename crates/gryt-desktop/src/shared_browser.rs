@@ -907,8 +907,9 @@ pub fn surface(page: Page, people: HashMap<u32, Person>, site: (String, String),
         d = d.on_mouse_down(b, press.clone()).on_mouse_up(b, lift).on_mouse_up_out(b, lift);
     }
     let link = over.filter(|o| !o.1.is_empty()).map(|o| crate::browser_page_menu::link(o.1));
+    let bar = page_drawn.as_ref().and_then(|p| page_bar(p, underlay));
     let drawn = page_drawn.clone().map(|p| crate::drawn_page::view(p, drawn_from, me(), (shared.at == shared.streamed).then_some(underlay), move |b| picture_in(b, picture_of(underlay))));
-    d.children(drawn).child(cursors::layer(OnPage { host, underlay, page: page_drawn }, beside(people, &shared))).children(link).children(crate::browser_page_menu::menu(page, site, cx)).into_any_element()
+    d.children(drawn).child(cursors::layer(OnPage { host, underlay, page: page_drawn }, beside(people, &shared))).children(bar).children(link).children(crate::browser_page_menu::menu(page, site, cx)).into_any_element()
 }
 
 struct OnPage {
@@ -962,6 +963,16 @@ impl Ground for OnNewTab {
     fn under(&self, _: u32, _: (f32, f32), spot: gpui::Point<Pixels>) -> Point {
         NEW_TAB_TOUCH.lock().unwrap().iter().rev().find(|(b, _)| b.contains(&spot)).map_or(Point::Nothing, |t| t.1)
     }
+}
+
+fn page_bar(page: &std::sync::Arc<gryt_core::page_list::Page>, underlay: u64) -> Option<gpui::Div> {
+    let whole = (*AREA.lock().unwrap())?;
+    let area = picture_in(whole, picture_of(underlay));
+    let zoom = f32::from(area.size.width) / page.view[0].max(1.0);
+    let to = page.clone();
+    let bar = crate::ui::page_scrollbar("browser-page-bar", f32::from(area.origin.y), f32::from(area.size.height), (page.height - page.view[1]) * zoom, std::rc::Rc::new(move || crate::drawn_page::scrolled()[1] * zoom), std::rc::Rc::new(move |y| crate::drawn_page::put(&to, y / zoom)))?;
+    let at = area.origin - whole.origin;
+    Some(div().absolute().left(at.x).top(at.y).w(area.size.width - px(2.0)).h(area.size.height).child(bar))
 }
 
 // Those who look at the same tab.

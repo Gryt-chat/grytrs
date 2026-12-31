@@ -1029,6 +1029,10 @@ struct Bar {
 }
 
 fn bar(b: Bar) -> gpui::AnyElement {
+    bar_in(b, rgba(t::NEUTRAL_A5), rgba(t::NEUTRAL_A7))
+}
+
+fn bar_in(b: Bar, rest: gpui::Rgba, over: gpui::Rgba) -> gpui::AnyElement {
     let Bar { id, top: track_top, view, max, scrolled, set, live } = b;
     let thumb = (view * view / (view + max)).max(SCROLLBAR * 2.0);
     let pulled = if gryt_core::spring::reduced() { 0.0 } else { pull_now(id) };
@@ -1083,8 +1087,8 @@ fn bar(b: Bar) -> gpui::AnyElement {
                 .w(px(SCROLLBAR))
                 .h(px(shown))
                 .rounded(px(SCROLLBAR / 2.0))
-                .bg(rgba(t::NEUTRAL_A5))
-                .hover(|d| d.bg(rgba(t::NEUTRAL_A7)))
+                .bg(rest)
+                .hover(move |d| d.bg(over))
                 .on_mouse_down(gpui::MouseButton::Left, move |ev, _, cx| {
                     cx.stop_propagation();
                     GRAB.with_borrow_mut(|g| {
@@ -1094,6 +1098,12 @@ fn bar(b: Bar) -> gpui::AnyElement {
                 .on_drag(ThumbDrag, |_, _, _, cx| cx.new(|_| crate::drag_list::NoGhost)),
         );
     div().absolute().inset_0().child(past_end).child(track).into_any_element()
+}
+
+// Over something with colours of its own, so it's a grey that's seen on white and on black. All in pixels.
+pub fn page_scrollbar(id: &'static str, top: f32, view: f32, max: f32, live: std::rc::Rc<dyn Fn() -> f32>, set: std::rc::Rc<dyn Fn(f32)>) -> Option<gpui::AnyElement> {
+    let scrolled = live().clamp(0.0, max.max(0.0));
+    (max > 0.5 && view > 0.0).then(|| bar_in(Bar { id, top, view, max, scrolled, live, set }, gpui::rgba(0x7a7a7ad9), gpui::rgba(0x7a7a7aff)))
 }
 
 pub fn scrollbar(id: &'static str, handle: &gpui::ScrollHandle) -> Option<gpui::AnyElement> {
