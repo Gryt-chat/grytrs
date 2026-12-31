@@ -52,6 +52,8 @@ WORKDIR /app
 
 ARG VERSION=1.0.0
 ENV NODE_ENV=production SERVER_VERSION=${VERSION}
+# Docker's port mapping can make every outside client look like a LAN address, and mDNS stays inside the bridge network.
+ENV GRYT_LAN_JOIN=false GRYT_MDNS=false
 
 COPY --from=server /gryt-server /usr/local/bin/gryt-server
 COPY crates/gryt-server/docker/node /usr/local/bin/node
