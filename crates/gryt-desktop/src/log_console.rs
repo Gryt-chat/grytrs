@@ -285,36 +285,16 @@ pub fn panel(field: &Entity<crate::composer::Composer>, window: &mut gpui::Windo
         let (wide, high) = (860.0_f32.min(w - 24.0), 440.0_f32.min(h - 24.0));
         ((w - wide) / 2.0, (h - high) / 2.0, wide, high)
     });
-    let button = |id: &'static str, icon: &'static str, label: &'static str| {
-        div()
-            .id(id)
-            .role(gpui::Role::Button)
-            .aria_label(label)
-            .tooltip(ui::tip(label))
-            .flex()
-            .flex_none()
-            .items_center()
-            .justify_center()
-            .size(px(26.0))
-            .rounded(px(6.0))
-            .cursor_pointer()
-            .hover(|s| s.bg(rgb(t::NEUTRAL_6)))
-            .stop_press()
-            .child(icons::icon(icon, 14.0, t::MUTED))
-    };
+    let button = |id: &'static str, icon: &'static str, label: &'static str| ui::icon_button(id, ui::Tone::Neutral, ui::Size::Small).aria_label(label).tooltip(ui::tip(label)).stop_press().child(icons::icon(icon, 16.0, t::MUTED));
     let bar = div()
         .id("log-console-bar")
         .flex()
         .flex_none()
         .items_center()
         .gap(px(4.0))
-        .h(px(36.0))
-        .pl(px(12.0))
-        .pr(px(5.0))
-        .rounded_t(px(CORNER - 1.0))
-        .bg(rgb(t::NEUTRAL_1))
-        .border_b_1()
-        .border_color(rgb(t::NEUTRAL_6))
+        .h(px(40.0))
+        .pl(px(14.0))
+        .pr(px(4.0))
         .cursor_grab()
         .on_mouse_down(gpui::MouseButton::Left, fw::grab(KEY, at, (0, 0), LEAST))
         .child(div().flex_1().truncate().text_size(px(t::TEXT_SM)).font_family(t::font_body_semibold()).font_weight(gpui::FontWeight::SEMIBOLD).child("Gryt Console"))
@@ -333,7 +313,7 @@ pub fn panel(field: &Entity<crate::composer::Composer>, window: &mut gpui::Windo
                 true => div().text_color(rgb(t::ACCENT_11)).font_family(t::font_mono_semibold()).font_weight(gpui::FontWeight::BOLD).child(format!("> {line}")),
                 false => div().child(line),
             }));
-            div().id(("log-entry", i)).flex().gap(px(16.0)).px(px(8.0)).py(px(5.0)).rounded(px(8.0)).hover(|s| s.bg(rgb(t::NEUTRAL_4))).when(e.asked, |d| d.mt(px(8.0))).child(quiet(66.0, time)).when(!narrow, |d| d.child(quiet(76.0, if e.asked { String::new() } else { e.from }))).child(text)
+            div().id(("log-entry", i)).flex().gap(px(16.0)).px(px(8.0)).py(px(5.0)).rounded(px(8.0)).hover(|s| s.bg(rgb(t::NEUTRAL_5))).when(e.asked, |d| d.mt(px(8.0))).child(quiet(66.0, time)).when(!narrow, |d| d.child(quiet(76.0, if e.asked { String::new() } else { e.from }))).child(text)
         })
         .collect();
     let lines = div().id("log-console-lines").size_full().overflow_y_scroll().track_scroll(&scroll).px(px(8.0)).pt(px(12.0)).pb(px(14.0)).font_family(t::font_mono()).text_size(px(13.0)).line_height(px(20.0)).children(rows);
@@ -352,10 +332,14 @@ pub fn panel(field: &Entity<crate::composer::Composer>, window: &mut gpui::Windo
         .flex_none()
         .items_center()
         .gap(px(10.0))
-        .h(px(42.0))
-        .px(px(14.0))
-        .border_t_1()
-        .border_color(rgb(t::NEUTRAL_6))
+        .h(px(38.0))
+        .m(px(8.0))
+        .px(px(12.0))
+        .rounded(px(CORNER - 2.0))
+        .bg(rgb(t::NEUTRAL_3))
+        .border_1()
+        // The edge of a field has to stand out 3 to 1 from what's around it.
+        .border_color(rgb(if focused { t::ACCENT_9 } else { t::NEUTRAL_9 }))
         .font_family(t::font_mono())
         .capture_key_down(cx.listener(move |_, e: &gpui::KeyDownEvent, _, cx| {
             let by = match e.keystroke.key.as_str() {
@@ -386,13 +370,13 @@ pub fn panel(field: &Entity<crate::composer::Composer>, window: &mut gpui::Windo
         .flex()
         .flex_col()
         .rounded(px(CORNER))
-        .bg(rgb(t::NEUTRAL_2))
+        .bg(rgb(t::NEUTRAL_1))
         .border_1()
-        .border_color(rgb(t::NEUTRAL_7))
+        .border_color(rgb(t::NEUTRAL_8))
         .shadow_lg()
         .text_color(rgb(t::TEXT))
         .child(bar)
-        .child(div().relative().flex_1().min_h(px(0.0)).child(lines).children(ui::scrollbar("log-console-scroll", &scroll)).children(jump))
+        .child(div().relative().flex_1().min_h(px(0.0)).bg(rgb(t::NEUTRAL_3)).border_t_1().border_b_1().border_color(rgb(t::NEUTRAL_7)).child(lines).children(ui::scrollbar("log-console-scroll", &scroll)).children(jump))
         .child(ask)
         .children(fw::edges(KEY, at, LEAST));
     let dim = div().id("log-console-behind").absolute().inset_0().occlude().bg(gpui::black().opacity(t::backdrop_opacity() * seen)).when(open, |d| {
