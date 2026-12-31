@@ -836,11 +836,37 @@ pub struct Person {
 
 impl Person {
     fn color(&self, look: &CursorLook) -> [u8; 3] {
-        look.color.unwrap_or_else(|| {
+        look.color.or_else(|| self.picture_color()).unwrap_or_else(|| {
             let hue = gryt_core::tile_tint::tile_tint(&self.name, None, Some((Some(&self.name), self.worn.as_deref()))).hue / 360.0;
             let c = gpui::Rgba::from(gpui::hsla(hue as f32, 0.68, 0.56, 1.0));
             [c.r, c.g, c.b].map(|v| (v * 255.0) as u8)
         })
+    }
+}
+
+impl Person {
+    // Worked out once for each picture. Until then, and for a grey one, the colour comes from the name.
+    fn picture_color(&self) -> Option<[u8; 3]> {
+        static KNOWN: Mutex<Option<HashMap<u64, Option<[u8; 3]>>>> = Mutex::new(None);
+        // An owl has its own colour already.
+        let picture = self.picture.as_ref().filter(|_| self.worn.as_ref().is_none_or(String::is_empty))?;
+        let mut known = KNOWN.lock().unwrap();
+        let known = known.get_or_insert_with(Default::default);
+        if let Some(color) = known.get(&picture.id) {
+            return *color;
+        }
+        known.insert(picture.id, None);
+        let picture = picture.clone();
+        std::thread::spawn(move || {
+            // The same colour the profile card suggests for this picture.
+            let color = crate::images::decode(&picture.bytes).and_then(|p| {
+                let p = p.into_rgba8();
+                cursor_look::rgb(crate::card_page::read_pixels(&p, p.width() as usize, p.height() as usize).first()?)
+            });
+            KNOWN.lock().unwrap().get_or_insert_with(Default::default).insert(picture.id, color);
+            crate::wake();
+        });
+        None
     }
 }
 
@@ -1579,6 +1605,42 @@ fn choice(id: (&'static str, u64), label: &'static str, on: bool, inside: AnyEle
         .child(inside)
 }
 
+// Two ways: from the picture, or one of your own. The last one of your own is kept while you look at the other.
+fn colors(me: &Person, look: &CursorLook, cx: &mut Context<Client>) -> gpui::Div {
+    static OWN: Mutex<Option<[u8; 3]>> = Mutex::new(None);
+    use crate::theme as t;
+    let guess = me.color(&CursorLook { color: None, ..*look });
+    if look.color.is_some() {
+        *OWN.lock().unwrap() = look.color;
+    }
+    let own = OWN.lock().unwrap().unwrap_or(guess);
+    let live = crate::colour_picker::live(COLOR_KEY).as_deref().and_then(cursor_look::rgb).unwrap_or(own);
+    let dot = |c: [u8; 3]| div().flex_none().size(px(16.0)).rounded_full().bg(paint_of(c)).border_1().border_color(gpui::Rgba { a: 0.25, ..t::rgb(t::TEXT) });
+    let side = |c: [u8; 3], text: &'static str| div().flex().items_center().gap_2().child(dot(c)).child(text).into_any_element();
+    div()
+        .flex()
+        .gap_1()
+        .child(choice((COLOR_KEY, 0), tr("Your picture"), look.color.is_none(), side(guess, tr("Your picture"))).on_click(cx.listener(|_, _, _, cx| {
+            crate::colour_picker::close();
+            set_look(|l| l.color = None);
+            cx.notify();
+        })))
+        .child(
+            choice((COLOR_KEY, 1), tr("Your own color"), look.color.is_some(), side(live, tr("Your own")))
+                .relative()
+                .on_mouse_down(gpui::MouseButton::Left, move |_, window, cx| {
+                    cx.stop_propagation();
+                    set_look(|l| l.color = Some(own));
+                    crate::colour_picker::toggle(COLOR_KEY, &cursor_look::hex(own), |_, _, hex, cx| {
+                        set_color(Some(hex));
+                        cx.notify();
+                    });
+                    window.refresh();
+                })
+                .children(crate::colour_picker::is_open(COLOR_KEY).then(|| crate::colour_picker::popup(&cursor_look::hex(own), cx)).flatten()),
+        )
+}
+
 fn cursor_panel(me: &Person, cx: &mut Context<Client>) -> AnyElement {
     use crate::{theme as t, ui};
     let look = my_look();
@@ -1608,7 +1670,7 @@ fn cursor_panel(me: &Person, cx: &mut Context<Client>) -> AnyElement {
         .child(ui::popover_title(tr("Your cursor")))
         .child(preview)
         .child(label(tr("Color")))
-        .child(crate::channel_look::swatches(COLOR_KEY, look.color.map(cursor_look::hex).as_deref(), true, |_, hex| set_color(hex), cx))
+        .child(colors(me, &look, cx))
         .child(label(tr("Shape")))
         .child(div().flex().gap_1().children(SHAPES.iter().enumerate().map(|(i, (shape, name))| {
             choice(("browser-cursor-shape", i as u64), gryt_core::lang::tr(*name), look.shape == *shape, shape_art(*shape, 24.0, color).into_any_element()).on_click(cx.listener(move |_, _, _, cx| {

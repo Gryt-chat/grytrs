@@ -206,7 +206,7 @@ fn save_with_banner(c: &mut Client, card: CardProfile, banner: Option<PendingBan
 
 static AVATAR_READ: std::sync::Mutex<Option<(String, Vec<String>)>> = std::sync::Mutex::new(None);
 
-fn read_pixels(rgba: &[u8], width: usize, height: usize) -> Vec<String> {
+pub fn read_pixels(rgba: &[u8], width: usize, height: usize) -> Vec<String> {
     ce::avatar_swatches(&gryt_core::banner_colours::analyse_banner(rgba, width, height))
 }
 
