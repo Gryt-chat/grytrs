@@ -6,5 +6,6 @@ publish = false
 
 # Everything here is already in the workspace.
 [dependencies]
+gryt-bot = { path = "../gryt-bot" }
 serde_json = { version = "1", features = ["preserve_order"] }
-tokio = { version = "1.54.1", features = ["rt", "macros", "sync"] }
+tokio = { version = "1.54.1", features = ["rt", "macros", "sync", "time"] }

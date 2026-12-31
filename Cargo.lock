@@ -3364,6 +3364,7 @@ dependencies = [
 name = "gryt-mcp"
 version = "0.1.0"
 dependencies = [
+ "gryt-bot",
  "serde_json",
  "tokio",
 ]
