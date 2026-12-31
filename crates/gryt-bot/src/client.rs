@@ -36,6 +36,8 @@ pub struct GrytBotOptions {
     pub prefix: Option<String>,
     pub help_command: bool,
     pub secure: Option<bool>,
+    // The host the server's challenge has to name, for a bot that dials an internal name the server doesn't answer to.
+    pub expected_host: Option<String>,
 }
 
 impl Default for GrytBotOptions {
@@ -51,6 +53,7 @@ impl Default for GrytBotOptions {
             prefix: None,
             help_command: true,
             secure: None,
+            expected_host: None,
         }
     }
 }
@@ -767,6 +770,11 @@ impl GrytBot {
                 let Some(identity) = self.0.identity.get() else { return };
                 let nonce = str_of(&payload["nonce"]).unwrap_or_default();
                 let audience = str_of(&payload["serverHost"]).unwrap_or_default();
+                let o = &self.0.options;
+                let expected = ws_target(o.expected_host.as_deref().unwrap_or(&self.0.host), o.secure).0;
+                if !gryt_core::challenge_host::challenge_host_matches(&expected, &audience) {
+                    return self.refuse(format!("The join request names {audience:?}, not {expected}. Not signing in."));
+                }
                 let proved = self.state().proved_key.clone();
                 let server_key = match gryt_core::challenge_host::bind_challenge_to_server(payload["serverKey"].as_str(), proved.as_deref()) {
                     Ok(k) => k,
@@ -1077,7 +1085,11 @@ mod tests {
     }
 
     fn answer(bot: &GrytBot, rx: &mut mpsc::UnboundedReceiver<String>, server_key: Option<&str>) -> Option<Value> {
-        let mut challenge = json!({ "nonce": "n1", "serverHost": "chat.example.com" });
+        answer_as(bot, rx, "chat.example.com", server_key)
+    }
+
+    fn answer_as(bot: &GrytBot, rx: &mut mpsc::UnboundedReceiver<String>, server_host: &str, server_key: Option<&str>) -> Option<Value> {
+        let mut challenge = json!({ "nonce": "n1", "serverHost": server_host });
         if let Some(k) = server_key {
             challenge["serverKey"] = k.into();
         }
@@ -1128,6 +1140,25 @@ mod tests {
         bot.on_event("server:identity", json!({ "error": "identity_unavailable" }), None);
         assert_eq!(sent(&mut rx)[0].0, "server:join");
         assert!(answer(&bot, &mut rx, None).unwrap().get("server_key").is_none());
+    }
+
+    #[test]
+    fn signs_only_for_the_host_it_dialled_or_the_one_it_was_told_to_expect() {
+        let (bot, mut rx, _events) = proving_bot();
+        assert!(answer_as(&bot, &mut rx, "CHAT.example.com.", None).is_some());
+
+        let (bot, mut rx, mut events) = proving_bot();
+        assert!(answer_as(&bot, &mut rx, "other.example.com", None).is_none());
+        assert!(matches!(events.try_recv(), Ok(Event::Error(_))));
+        assert!(bot.state().stopped);
+
+        let identity = gryt_core::identity::Identity::generate_bot();
+        let options = GrytBotOptions { host: "http://gryt-server:5000".into(), expected_host: Some("chat.example.com".into()), identity: Some(identity), ..Default::default() };
+        let bot = GrytBot::new(options);
+        let (tx, mut rx) = mpsc::unbounded_channel();
+        bot.state().out = Some(tx);
+        assert_eq!(answer_as(&bot, &mut rx, "chat.example.com", None).unwrap()["aud"], "chat.example.com");
+        assert!(answer_as(&bot, &mut rx, "gryt-server:5000", None).is_none());
     }
 
     #[test]
