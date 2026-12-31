@@ -38,11 +38,12 @@ pub const VIDEO: Kind = Kind { header: crate::video::HEADER, valid: crate::video
 pub struct Withheld {
     pub deaf: HashSet<String>,
     pub hidden: HashMap<String, HashSet<String>>,
+    pub pending: HashSet<String>,
 }
 
 impl Withheld {
     fn holds(&self, to: &str, from: &str, audio: bool) -> bool {
-        (audio && self.deaf.contains(to)) || self.hidden.get(to).is_some_and(|h| h.contains(from))
+        self.pending.contains(to) || self.pending.contains(from) || (audio && self.deaf.contains(to)) || self.hidden.get(to).is_some_and(|h| h.contains(from))
     }
 }
 
@@ -603,7 +604,7 @@ mod tests {
     #[test]
     fn withheld_members_get_no_media_and_a_deafened_one_no_sound() {
         let hub = Hub::new(VIDEO);
-        hub.set_withheld("r", Withheld { deaf: ["deaf".into()].into(), hidden: [("hider".into(), ["a".into()].into())].into() });
+        hub.set_withheld("r", Withheld { deaf: ["deaf".into()].into(), hidden: [("hider".into(), ["a".into()].into())].into(), ..Default::default() });
         let (hider, deaf) = (Arc::new(Mutex::new(vec![])), Arc::new(Mutex::new(vec![])));
         let ma = hub.join("r", "a", Box::new(Rec(Arc::default())), None);
         let mh = hub.join("r", "hider", Box::new(Rec(hider.clone())), None);
@@ -632,6 +633,22 @@ mod tests {
         let _md = audio.join("r", "deaf", Box::new(Rec(deaf.clone())), None);
         audio.forward(&ma, &[1, 0, 0, 0, 0, 0, 0, 0, 9], now);
         assert_eq!((b.lock().unwrap().len(), deaf.lock().unwrap().len()), (1, 0));
+    }
+
+    #[test]
+    fn a_held_member_hears_nothing_and_is_heard_by_nobody() {
+        let audio = Hub::new(AUDIO);
+        audio.set_withheld("r", Withheld { pending: ["held".into()].into(), ..Default::default() });
+        let (a, held) = (Arc::new(Mutex::new(vec![])), Arc::new(Mutex::new(vec![])));
+        let ma = audio.join("r", "a", Box::new(Rec(a.clone())), None);
+        let mh = audio.join("r", "held", Box::new(Rec(held.clone())), None);
+        let now = Instant::now();
+        audio.forward(&ma, &[1, 0, 0, 0, 0, 0, 0, 0, 9], now);
+        audio.forward(&mh, &[1, 0, 0, 0, 0, 0, 0, 0, 9], now);
+        assert_eq!((a.lock().unwrap().len(), held.lock().unwrap().len()), (0, 0));
+        audio.set_withheld("r", Withheld::default());
+        audio.forward(&ma, &[1, 0, 0, 0, 0, 0, 0, 0, 9], now);
+        assert_eq!(held.lock().unwrap().len(), 1, "admitted, still deaf");
     }
 
     #[test]
