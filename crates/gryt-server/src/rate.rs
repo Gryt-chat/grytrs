@@ -64,6 +64,8 @@ const MLS_ADD: Rule = rule(10, 60_000, 1.0, 5.0, 6_000);
 const MLS_READ: Rule = rule(300, 60_000, 0.2, 60.0, 500);
 const ROOM_REQUEST: Rule = rule(10, 60_000, 1.0, 8.0, 5_000);
 const CHANNEL_JOINED: Rule = rule(10, 60_000, 0.5, 6.0, 3_000);
+// Each report can flip a member and send the whole member list, so a room member can't spam them.
+const PEER_STATE: Rule = rule(60, 10_000, 0.0, 0.0, 0);
 const DOCTOR: Rule = rule(3, 60_000, 2.0, 6.0, 10_000);
 pub(crate) const JOIN: Rule = banned(rule(20, 60_000, 0.5, 10.0, 5_000), 60_000);
 pub(crate) const JOIN_REQUEST: Rule = banned(rule(10, 3_600_000, 1.0, 10.0, 60_000), 600_000);
@@ -117,6 +119,7 @@ fn first_line<'a>(event: &'a str) -> Option<(&'a str, &'static Rule, Shape)> {
             (event, &CLIENT_STATE, Bare)
         }
         "voice:channel:joined" => (event, &CHANNEL_JOINED, Emit("voice:room:error")),
+        "voice:peer:connected" | "voice:peer:disconnected" => ("voice:peer", &PEER_STATE, Bare),
         e => (e, admin_rule(e)?, Emit("server:error")),
     })
 }
@@ -350,6 +353,7 @@ mod tests {
         assert!(unlimited("voice:channel:joined", &json!(false)));
         assert!(!unlimited("voice:channel:joined", &json!(true)));
         assert!(first_line("voice:channel:joined").is_some());
+        assert_eq!(first_line("voice:peer:disconnected").map(|(key, _, _)| key), Some("voice:peer"));
     }
 
     #[test]
