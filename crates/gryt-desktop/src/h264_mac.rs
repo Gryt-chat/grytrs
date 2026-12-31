@@ -163,6 +163,16 @@ impl Decoder {
         Ok(Decoder { hevc, sets: vec![Vec::new(); if hevc { 3 } else { 2 }], format: ptr::null(), session: ptr::null() })
     }
 
+    // One picture out for each one in, in the order they came.
+    pub fn film(codec: u8) -> Result<Decoder> {
+        Decoder::for_codec(codec)
+    }
+
+    // Nothing is ever held back here.
+    pub fn finish(&mut self) -> Result<Vec<Picture>> {
+        Ok(Vec::new())
+    }
+
     fn set_index(&self, nal: &[u8]) -> Option<usize> {
         if self.hevc {
             ((nal[0] >> 1) & 0x3f).checked_sub(32).map(usize::from).filter(|i| *i < 3)

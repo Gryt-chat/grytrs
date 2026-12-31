@@ -6,6 +6,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 use futures_util::{SinkExt, StreamExt};
+use gryt_core::channel_browser::sound_track;
 use gryt_core::shared_input::{self as si, Action, Blob, TabAsk};
 use serde_json::{Value, json};
 use tokio::sync::mpsc::UnboundedSender;
@@ -91,6 +92,9 @@ pub struct Run {
     pub visited: HashSet<String>,
     pub resize: Box<dyn Fn((u32, u32)) + Send>,
     // For whoever reads the pages: every tab somebody looks at.
+    pub films: crate::films::Shared,
+    // The tabs whose sound goes out by itself.
+    pub voiced: HashSet<u32>,
     pub reading: tokio::sync::watch::Sender<BTreeMap<u32, (String, crate::hover::Sitting)>>,
 }
 
@@ -99,7 +103,16 @@ impl Run {
         let _ = self.out.send(Out::Request(tabs.datagram(crate::control::quality(), &seats.at)));
     }
 
-    fn read(&self, tabs: &Tabs, seats: &Seats) {
+    fn read(&mut self, tabs: &Tabs, seats: &Seats) {
+        if let Some(sound) = &self.sound {
+            for t in &tabs.all {
+                let on = !seats.empty(t.id);
+                if on != self.voiced.contains(&t.id) {
+                    let _ = sound.send(crate::sound::Ask::Own { target: t.target.clone(), track: on.then(|| sound_track(t.id)) });
+                }
+            }
+        }
+        self.voiced = tabs.all.iter().map(|t| t.id).filter(|t| !seats.empty(*t)).collect();
         let wanted: BTreeMap<u32, (String, Sitting)> = tabs.all.iter().filter(|t| !seats.empty(t.id)).filter_map(|t| Some((t.id, (t.target.clone(), seats.tabs.get(&t.id)?.clone())))).collect();
         self.reading.send_if_modified(|now| {
             let new = now.len() != wanted.len() || now.iter().zip(&wanted).any(|(a, b)| (a.0, &a.1.0) != (b.0, &b.1.0));
@@ -316,6 +329,8 @@ pub async fn drive(socket: &str, run: &mut Run) -> Result<(), String> {
                                     ("Runtime.enable", json!({})),
                                     ("Runtime.addBinding", json!({ "name": "grytCopy" })),
                                     ("Runtime.addBinding", json!({ "name": "grytPage" })),
+                                    ("Runtime.addBinding", json!({ "name": "grytFilm" })),
+                                    ("Page.addScriptToEvaluateOnNewDocument", json!({ "source": crate::films::SCRIPT, "runImmediately": true })),
                                     ("Page.setInterceptFileChooserDialog", json!({ "enabled": true })),
                                     ("Page.addScriptToEvaluateOnNewDocument", json!({ "source": PAGE_SCRIPT, "runImmediately": true })),
                                     ("Target.setAutoAttach", auto_attach()),
@@ -371,6 +386,7 @@ pub async fn drive(socket: &str, run: &mut Run) -> Result<(), String> {
                             if let Some(id) = tabs.all.iter().find(|t| t.session == gone).map(|t| t.id) {
                                 seats.closed(id, tabs.next_to(id));
                                 drivers.remove(&id);
+                                run.films.lock().unwrap().forget(id);
                             }
                             show = tabs.close(gone).or(show);
                             run.read(&tabs, &seats);
@@ -393,6 +409,14 @@ pub async fn drive(socket: &str, run: &mut Run) -> Result<(), String> {
                             if let Some(tab) = tabs.all.iter_mut().find(|t| t.session == session && p["frameId"] == t.target.as_str()) {
                                 tab.url = p["url"].as_str().unwrap_or_default().into();
                                 run.tell(&tabs, &seats);
+                            }
+                        }
+                        (Some("Runtime.bindingCalled"), _) if p["name"] == "grytFilm" => {
+                            if let Some(tab) = from {
+                                run.films.lock().unwrap().hear(tab, p["payload"].as_str().unwrap_or_default());
+                                if let Some(t) = seats.tabs.get(&tab) {
+                                    t.poked.notify_one();
+                                }
                             }
                         }
                         (Some("Runtime.bindingCalled"), Some(who)) if p["name"] == "grytCopy" => copied(&hub, who, p["payload"].as_str().unwrap_or_default()),

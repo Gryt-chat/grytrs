@@ -264,7 +264,24 @@ fn paint(page: &Page, scroll: [f32; 2], site: &Site, stream: Stream, window: &mu
             }
             let place = |[x, y, w, h]: Rect| Bounds::new(bounds.origin + point(px((x - aside) * zoom), px((y - up) * zoom)), size(px(w * zoom), px(h * zoom)));
             window.with_content_mask(Some(gpui::ContentMask { bounds: place(item.clip) }), |window| {
-                if item.what == What::Video {
+                let film = match &item.what {
+                    What::Video(Some(id)) => page.films.iter().find(|f| f.id == *id),
+                    _ => None,
+                };
+                if let Some(film) = film {
+                    let (at, seen) = (place(item.at), place(item.at).intersect(&place(item.clip)).intersect(&bounds));
+                    window.paint_quad(gpui::fill(seen, gpui::black()));
+                    if let Some((surface, (w, h))) = crate::film::show(film, site) {
+                        // As big as fits, in the middle, like a browser does.
+                        let by = (f32::from(at.size.width) / w.max(1) as f32).min(f32::from(at.size.height) / h.max(1) as f32);
+                        let size = size(px(w as f32 * by), px(h as f32 * by));
+                        let picture = Bounds::new(at.origin + point((at.size.width - size.width) / 2.0, (at.size.height - size.height) / 2.0), size);
+                        let hole = seen.intersect(&picture);
+                        if hole.size.width > px(1.0) && hole.size.height > px(1.0) {
+                            crate::video_presenter::video_part(surface, hole, picture, picture, window);
+                        }
+                    }
+                } else if matches!(item.what, What::Video(_)) {
                     let there = if item.fixed { [0.0; 2] } else { page.scroll };
                     let seen = place(item.at).intersect(&place(item.clip)).intersect(&bounds);
                     // Where it is in Chromium's window, against where it is in this one.
@@ -327,7 +344,7 @@ fn thing(item: &Item, site: &Site, zoom: f32, place: &dyn Fn(Rect) -> Bounds<Pix
                 lay(&p, *fit, item.at, Corners::default(), place, window);
             }
         }
-        What::Video => {}
+        What::Video(_) => {}
     }
 }
 
@@ -545,7 +562,7 @@ mod tests {
 
     #[test]
     fn steps_are_followed_and_a_broken_one_starts_over() {
-        let item = |x: f32| Item { at: [x, 0.0, 1.0, 1.0], clip: [0.0, 0.0, 9.0, 9.0], fade: 1.0, fixed: false, sticky: None, turn: None, what: What::Video };
+        let item = |x: f32| Item { at: [x, 0.0, 1.0, 1.0], clip: [0.0, 0.0, 9.0, 9.0], fade: 1.0, fixed: false, sticky: None, turn: None, what: What::Video(None) };
         let whole = packed(vec![Step::New(vec![item(1.0), item(2.0)])]);
         let next = packed(vec![Step::Keep(1, 1), Step::New(vec![item(3.0)])]);
         let all = [&7u64.to_be_bytes()[..], &whole, &next].concat();

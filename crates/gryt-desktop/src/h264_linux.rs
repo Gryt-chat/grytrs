@@ -182,7 +182,14 @@ impl Decoder {
     pub fn for_codec(codec: u8) -> Result<Decoder> {
         let lib = lib().ok_or("no FFmpeg")?;
         let found = codec_of(lib, codec).ok_or_else(|| format!("FFmpeg has no decoder for codec {codec}"))?;
-        Decoder::open(lib, found, true, codec)
+        Decoder::open(lib, found, true, codec, true)
+    }
+
+    // Films have pictures that need a later one, so they come out in the order they're shown.
+    pub fn film(codec: u8) -> Result<Decoder> {
+        let lib = lib().ok_or("no FFmpeg")?;
+        let found = codec_of(lib, codec).ok_or_else(|| format!("FFmpeg has no decoder for codec {codec}"))?;
+        Decoder::open(lib, found, true, codec, false)
     }
 
     pub fn mjpeg() -> Result<Decoder> {
@@ -192,10 +199,10 @@ impl Decoder {
         if found.is_null() {
             return Err("FFmpeg has no MJPEG decoder".into());
         }
-        Decoder::open(lib, found, false, 0)
+        Decoder::open(lib, found, false, 0, true)
     }
 
-    fn open(lib: &'static Lib, found: Ptr, hardware: bool, codec: u8) -> Result<Decoder> {
+    fn open(lib: &'static Lib, found: Ptr, hardware: bool, codec: u8, at_once: bool) -> Result<Decoder> {
         let a = &lib.api;
         // SAFETY: each pointer is checked before use and Drop frees whatever was made.
         unsafe {
@@ -203,7 +210,7 @@ impl Decoder {
             if d.ctx.is_null() || d.packet.is_null() || d.frame.is_null() || d.soft.is_null() {
                 return Err("FFmpeg ran out of memory".into());
             }
-            for (k, v) in [("flags", "+low_delay"), ("threads", "auto"), ("thread_type", "slice")] {
+            for (k, v) in [("flags", if at_once { "+low_delay" } else { "-low_delay" }), ("threads", "auto"), ("thread_type", "slice")] {
                 (a.av_opt_set)(d.ctx, CString::new(k).unwrap().as_ptr(), CString::new(v).unwrap().as_ptr(), 0);
             }
             let hardware = hardware && d.attach_vaapi();
@@ -236,7 +243,6 @@ impl Decoder {
     pub fn decode(&mut self, data: &[u8]) -> Result<Vec<Nv12>> {
         let a = &self.lib.api;
         let len = c_int::try_from(data.len()).map_err(|_| "frame too large")?;
-        let mut out = Vec::new();
         // SAFETY: the buffer has FFmpeg's padding zeroed, and av_packet_from_data owns it from then on.
         unsafe {
             let buf = (a.av_malloc)(data.len() + PADDING) as *mut u8;
@@ -254,6 +260,22 @@ impl Decoder {
             if r < 0 && r != EAGAIN {
                 return Err(format!("avcodec_send_packet: {r}"));
             }
+        }
+        self.take()
+    }
+
+    // The pictures it still holds. After this it takes no more.
+    pub fn finish(&mut self) -> Result<Vec<Nv12>> {
+        // SAFETY: a null packet is FFmpeg's way to say that was all.
+        unsafe { (self.lib.api.avcodec_send_packet)(self.ctx, ptr::null_mut()) };
+        self.take()
+    }
+
+    fn take(&mut self) -> Result<Vec<Nv12>> {
+        let a = &self.lib.api;
+        let mut out = Vec::new();
+        // SAFETY: the context and both frames live as long as this decoder, and each frame is let go before the next.
+        unsafe {
             loop {
                 match (a.avcodec_receive_frame)(self.ctx, self.frame) {
                     EAGAIN | EOF => return Ok(out),
