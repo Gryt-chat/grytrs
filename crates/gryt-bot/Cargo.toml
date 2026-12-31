@@ -2,6 +2,10 @@
 name = "gryt-bot"
 version = "0.1.0"
 edition = "2024"
+description = "Bots for Gryt servers, with the same calls as @gryt/bot"
+license = "PolyForm-Noncommercial-1.0.0"
+repository = "https://github.com/Gryt-chat/grytrs"
+readme = "README.md"
 publish = false
 
 # `@gryt/bot` in Rust. Everything here is already in the workspace.

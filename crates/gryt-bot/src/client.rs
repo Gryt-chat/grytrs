@@ -776,7 +776,7 @@ impl GrytBot {
                 let nonce = str_of(&payload["nonce"]).unwrap_or_default();
                 let audience = str_of(&payload["serverHost"]).unwrap_or_default();
                 let o = &self.0.options;
-                let expected = ws_target(o.expected_host.as_deref().unwrap_or(&self.0.host), o.secure).0;
+                let expected = ws_target(o.expected_host.as_deref().filter(|h| !h.is_empty()).unwrap_or(&self.0.host), o.secure).0;
                 if !gryt_core::challenge_host::challenge_host_matches(&expected, &audience) {
                     return self.refuse(format!("The join request names {audience:?}, not {expected}. Not signing in."));
                 }
@@ -1171,6 +1171,16 @@ mod tests {
         bot.state().out = Some(tx);
         assert_eq!(answer_as(&bot, &mut rx, "chat.example.com", None).unwrap()["aud"], "chat.example.com");
         assert!(answer_as(&bot, &mut rx, "gryt-server:5000", None).is_none());
+    }
+
+    #[test]
+    fn an_empty_expected_host_means_the_host_it_dialled() {
+        let identity = gryt_core::identity::Identity::generate_bot();
+        let options = GrytBotOptions { host: "chat.example.com".into(), expected_host: Some(String::new()), identity: Some(identity), ..Default::default() };
+        let bot = GrytBot::new(options);
+        let (tx, mut rx) = mpsc::unbounded_channel();
+        bot.state().out = Some(tx);
+        assert_eq!(answer_as(&bot, &mut rx, "chat.example.com", None).unwrap()["aud"], "chat.example.com");
     }
 
     #[test]
