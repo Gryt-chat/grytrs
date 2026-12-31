@@ -7,14 +7,21 @@ use serde::Serialize;
 
 use crate::Error;
 
+/// The bot's key, and the id the server derives from it.
 pub type BotIdentity = Identity;
 
+/// The bot's private key as a JWK. Whoever has it can sign in as the bot.
 #[derive(Clone, PartialEq, Eq, Serialize)]
 pub struct PrivateJwk {
+    /// Key type, always `EC`.
     pub kty: String,
+    /// The public key's x coordinate, base64url.
     pub x: String,
+    /// The public key's y coordinate, base64url.
     pub y: String,
+    /// Curve, always `P-256`.
     pub crv: String,
+    /// The private key, base64url. Debug output hides it.
     pub d: String,
 }
 
@@ -36,6 +43,7 @@ fn private_jwk(identity: &Identity) -> PrivateJwk {
     PrivateJwk { kty: public.kty.clone(), x: public.x.clone(), y: public.y.clone(), crv: public.crv.clone(), d: b64url(&identity.secret_bytes()) }
 }
 
+/// A new identity and its private key, in memory only. Nothing is written to disk.
 pub fn create_identity() -> (BotIdentity, PrivateJwk) {
     let identity = Identity::generate_bot();
     let jwk = private_jwk(&identity);
@@ -61,6 +69,7 @@ fn from_file(path: &Path, raw: &str) -> Result<BotIdentity, Error> {
     Identity::from_secret(&secret, BOT_ISSUER).map_err(|e| Error::new(format!("{}: {e}", path.display())))
 }
 
+/// Reads the key file at `path`, creating it if it's missing. Errors if it exists but isn't a Gryt bot identity.
 pub fn load_identity(path: impl AsRef<Path>) -> Result<BotIdentity, Error> {
     let path = path.as_ref();
     match std::fs::read_to_string(path) {

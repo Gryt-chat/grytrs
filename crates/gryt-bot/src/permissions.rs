@@ -1,3 +1,4 @@
+/// Stands in for the permission catalogue on a server too old to send one, so `can` doesn't read a newer permission as refused.
 pub const PERMISSIONS_BEFORE_CATALOGUE: &[&str] = &[
     "send_messages",
     "attach_files",
