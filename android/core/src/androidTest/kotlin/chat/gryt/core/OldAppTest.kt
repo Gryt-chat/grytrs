@@ -103,6 +103,24 @@ class OldAppTest {
     }
 
     @Test
+    fun aDamagedPageKeepsTheRowsReadBeforeIt() {
+        oldItem("gryt.archive.key", hex)
+        dir.mkdirs()
+        val file = File(dir, "gryt-archive.db")
+        SQLiteDatabase.openOrCreateDatabase(file, null).use { db ->
+            db.disableWriteAheadLogging()
+            db.execSQL("""CREATE TABLE messages (scope TEXT, conversation_id TEXT, message_id TEXT, sent_at INTEGER, iv BLOB, ct BLOB)""")
+            db.execSQL("""WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 600) INSERT INTO messages SELECT 'a.example', 'dm_1', 'm' || i, 1, zeroblob(12), zeroblob(1000) FROM n""")
+        }
+        val bytes = file.readBytes()
+        val pageSize = ((bytes[16].toInt() and 0xff) shl 8) or (bytes[17].toInt() and 0xff)
+        bytes[bytes.size - pageSize] = 0
+        file.writeBytes(bytes)
+        val skipped = OldApp.takeMessages(storage, secure, file)
+        assertTrue("$skipped rows reached the import", skipped in 501 until 600)
+    }
+
+    @Test
     fun noOldAppMakesNothing() {
         assertNull(OldApp.carryOver(storage, secure, File(dir, "RKStorage")))
         assertNull(storage.seed())

@@ -98,7 +98,12 @@ public struct OldApp: Decodable, Equatable, Sendable {
                 try send(["type": "old_messages", "key": hex, "rows": rows])
             }
         }
-        guard step == SQLITE_DONE else { throw CocoaError(.fileReadCorruptFile) }
+        // A damaged page can't be read now or later, so what came before it is kept.
+        switch step & 0xff {
+        case SQLITE_DONE: break
+        case SQLITE_CORRUPT: NSLog("The old app's messages stop at a damaged page")
+        default: throw CocoaError(.fileReadCorruptFile)
+        }
         try send(["type": "old_messages", "done": true])
         guard let answer = gryt_session_poll_event_json(handle) else { throw GrytError.stopped }
         defer { gryt_string_free(answer) }

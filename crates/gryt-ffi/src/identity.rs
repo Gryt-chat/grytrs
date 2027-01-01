@@ -43,7 +43,7 @@ pub fn old_messages(store: &dyn Storage, read: &Mutex<OldMessages>, command: &Va
     let old = std::mem::take(&mut *read);
     let skipped = old.skipped;
     Some(match seed_or_create(store).and_then(|s| old.keep(store, &s.bytes)) {
-        Ok(()) => json!({ "type": "old_messages", "ok": true, "skipped": skipped }),
+        Ok(unfiled) => json!({ "type": "old_messages", "ok": true, "skipped": skipped + unfiled }),
         Err(message) => json!({ "type": "old_messages", "ok": false, "message": message }),
     })
 }

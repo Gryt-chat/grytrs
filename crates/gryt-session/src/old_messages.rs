@@ -28,8 +28,9 @@ impl OldMessages {
     }
 
     // trap: an open MLS driver saves its own copy over this, so it runs before anything connects, and after the pins came over.
-    pub fn keep(self, store: &dyn Storage, seed: &[u8; SEED_BYTES]) -> Result<(), String> {
+    pub fn keep(self, store: &dyn Storage, seed: &[u8; SEED_BYTES]) -> Result<usize, String> {
         let pins = try_load_pins(store)?;
+        let mut unfiled = 0;
         for (host, conversations) in self.found {
             // The old app filed messages under the address; here it's the server's key.
             let scope = identity_scope_for(&host, pins.origin_key_id(&host).as_deref());
@@ -40,7 +41,10 @@ impl OldMessages {
                 None => Archive::default(),
                 Some(sealed) => match Archive::open(seed, &scope, &sealed) {
                     Ok(archive) => archive,
-                    Err(_) => continue,
+                    Err(_) => {
+                        unfiled += conversations.values().map(Vec::len).sum::<usize>();
+                        continue;
+                    }
                 },
             };
             let mut changed = false;
@@ -56,7 +60,7 @@ impl OldMessages {
                 store.put(&key(&scope, "archive"), &archive.seal(seed, &scope))?;
             }
         }
-        Ok(())
+        Ok(unfiled)
     }
 }
 
@@ -89,8 +93,7 @@ mod tests {
         let mut old = OldMessages::default();
         rows.chunks(2).for_each(|page| old.add(old_key, page));
         let skipped = old.skipped;
-        old.keep(store, &SEED).unwrap();
-        skipped
+        skipped + old.keep(store, &SEED).unwrap()
     }
 
     fn sealed(store: &Memory, scope: &str) -> Option<Vec<u8>> {
@@ -150,7 +153,7 @@ mod tests {
         assert!(sealed(&other, "srv:k1").is_none());
         other.put(&key("srv:k1", "archive"), b"damaged").unwrap();
         other.put(&key("srv:k2", "removed"), b"1").unwrap();
-        take(&other, &old_key, &rows);
+        assert_eq!(take(&other, &old_key, &rows), 3, "the damaged archive's rows count as skipped, the removed phone's don't");
         assert_eq!((sealed(&other, "srv:k1").as_deref(), sealed(&other, "srv:k2")), (Some(&b"damaged"[..]), None));
     }
 }
