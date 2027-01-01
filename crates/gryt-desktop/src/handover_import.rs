@@ -131,8 +131,13 @@ fn opening(lines: &Receiver<Result<FromElectron, String>>) -> Result<Taken, &'st
 fn commit(t: &Taken) -> Result<(), String> {
     let keys = serde_json::json!({ "type": gryt_core::identity_backup::BACKUP_TYPE, "version": 2, "identities": t.envelope.keys });
     gryt_core::identity_backup::restore(&keys.to_string())?;
-    let server_pins = handover::server_pins(&t.global);
-    if let Some(pins) = server_pins.filter(|_| gryt_session::storage::load_pins(&crate::seed_store::Store).pins.is_empty()) {
+    if let Some(theirs) = handover::server_pins(&t.global) {
+        let mut pins = gryt_session::storage::load_pins(&crate::seed_store::Store);
+        if pins.pins.is_empty() {
+            pins = theirs;
+        } else {
+            pins.add_missing(&theirs);
+        }
         gryt_session::storage::save_pins(&crate::seed_store::Store, &pins);
     }
     crate::pairing_run::keep(&t.envelope, None)?;
