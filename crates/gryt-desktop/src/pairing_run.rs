@@ -402,7 +402,7 @@ fn shown_link(state: &pn::State) -> crate::linking::NewDevice {
     }
 }
 
-fn keep(envelope: &Envelope, tokens: Option<&pn::Tokens>) -> Result<(), String> {
+pub(crate) fn keep(envelope: &Envelope, tokens: Option<&pn::Tokens>) -> Result<(), String> {
     let keys = identity_backup::restore(&serde_json::json!({ "type": identity_backup::BACKUP_TYPE, "version": 2, "identities": envelope.keys }).to_string())?.keys;
     crate::mls_desktop::new_seed(&envelope.seed, envelope.servers.iter().map(|s| s.scope.clone()))?;
     crate::seed_store::put_imported_keys(&keys)?;

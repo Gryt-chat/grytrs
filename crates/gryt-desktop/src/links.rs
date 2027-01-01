@@ -102,7 +102,6 @@ fn bind() -> Option<UnixListener> {
 }
 
 // The Windows setup asks a running copy to quit before it swaps the app folder.
-#[cfg(windows)]
 pub fn quit_running() -> bool {
     hand_over(QUIT)
 }

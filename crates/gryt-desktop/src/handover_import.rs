@@ -1,0 +1,378 @@
+use std::collections::BTreeMap;
+use std::io::{BufRead, Write};
+use std::sync::mpsc::{Receiver, RecvTimeoutError};
+use std::sync::Mutex;
+use std::time::{Duration, Instant};
+
+use gryt_core::handover::{self, Case, FromElectron, ToElectron};
+use gryt_core::history_chunks::Record;
+use gryt_core::pairing_envelope::Envelope;
+use serde_json::{Map, Value};
+
+use crate::mls_desktop::Job;
+
+const FIRST_LINES: Duration = Duration::from_secs(60);
+const JOINING: Duration = Duration::from_secs(180);
+
+static OUT: Mutex<Option<std::fs::File>> = Mutex::new(None);
+
+struct Noted {
+    device_id: String,
+    full: bool,
+    jobs: tokio::sync::mpsc::UnboundedSender<Job>,
+}
+
+static NOTED: Mutex<BTreeMap<String, Noted>> = Mutex::new(BTreeMap::new());
+
+pub fn note(host: &str, device_id: &str, full: bool, jobs: tokio::sync::mpsc::UnboundedSender<Job>) {
+    if OUT.lock().unwrap().is_some() {
+        NOTED.lock().unwrap().insert(host.into(), Noted { device_id: device_id.into(), full, jobs });
+    }
+}
+
+fn send(m: &ToElectron) {
+    if let Some(out) = OUT.lock().unwrap().as_mut() {
+        let _ = out.write_all(handover::line(m).as_bytes()).and_then(|()| out.flush());
+    }
+}
+
+fn fail(reason: &'static str) -> ! {
+    eprintln!("handover failed: {reason}");
+    send(&ToElectron::Failed { reason });
+    std::process::exit(1);
+}
+
+// The log goes to stderr from here on, so stdout carries nothing but handover lines.
+fn take_stdout() -> Option<std::fs::File> {
+    #[cfg(windows)]
+    unsafe {
+        use std::os::windows::io::FromRawHandle;
+        #[link(name = "kernel32")]
+        unsafe extern "system" {
+            fn GetStdHandle(which: u32) -> *mut std::ffi::c_void;
+            fn SetStdHandle(which: u32, handle: *mut std::ffi::c_void) -> i32;
+        }
+        const OUTPUT: u32 = -11i32 as u32;
+        const ERROR: u32 = -12i32 as u32;
+        let out = GetStdHandle(OUTPUT);
+        if out.is_null() || out as isize == -1 || SetStdHandle(OUTPUT, GetStdHandle(ERROR)) == 0 {
+            return None;
+        }
+        Some(std::fs::File::from_raw_handle(out))
+    }
+    #[cfg(unix)]
+    unsafe {
+        use std::os::unix::io::FromRawFd;
+        let out = libc::dup(1);
+        if out < 0 || libc::dup2(2, 1) < 0 {
+            return None;
+        }
+        Some(std::fs::File::from_raw_fd(out))
+    }
+}
+
+fn read_lines(input: impl BufRead + Send + 'static) -> Receiver<Result<FromElectron, String>> {
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let mut input = input;
+        loop {
+            let mut line = Vec::new();
+            match std::io::Read::take(&mut input, handover::MAX_LINE as u64 + 1).read_until(b'\n', &mut line) {
+                Ok(0) | Err(_) => return,
+                Ok(_) => {}
+            }
+            let cut = line.last() != Some(&b'\n') && line.len() > handover::MAX_LINE;
+            let read = String::from_utf8(line).map_err(|_| "A handover line isn't UTF-8.".to_string()).and_then(|l| handover::read(l.trim_end()));
+            if tx.send(read).is_err() || cut {
+                return;
+            }
+        }
+    });
+    rx
+}
+
+fn next(lines: &Receiver<Result<FromElectron, String>>, within: Duration) -> Result<FromElectron, &'static str> {
+    let until = Instant::now() + within;
+    loop {
+        match lines.recv_timeout(until.saturating_duration_since(Instant::now())) {
+            Ok(Ok(FromElectron::Unknown)) => continue,
+            Ok(Ok(m)) => return Ok(m),
+            Ok(Err(e)) => {
+                eprintln!("handover {e}");
+                return Err("bad_envelope");
+            }
+            Err(RecvTimeoutError::Timeout) => return Err("timeout"),
+            Err(RecvTimeoutError::Disconnected) => return Err("closed"),
+        }
+    }
+}
+
+struct Taken {
+    envelope: Envelope,
+    global: Map<String, Value>,
+    user: Map<String, Value>,
+    case: Case,
+    pid: u32,
+}
+
+fn opening(lines: &Receiver<Result<FromElectron, String>>) -> Result<Taken, &'static str> {
+    let FromElectron::Hello { protocol, pid, new_account, .. } = next(lines, FIRST_LINES)? else { return Err("bad_envelope") };
+    if protocol > handover::PROTOCOL {
+        return Err("newer_protocol");
+    }
+    let FromElectron::Envelope { envelope, global, user } = next(lines, FIRST_LINES)? else { return Err("bad_envelope") };
+    let theirs = handover::fingerprint(&envelope.seed).ok_or("bad_envelope")?;
+    let mine = crate::handover_status::own_fingerprint();
+    let case = handover::decide(crate::handover_status::has_identity(), mine.as_deref(), &crate::handover_status::other_fingerprints(), &theirs, new_account)?;
+    Ok(Taken { envelope: *envelope, global, user, case, pid })
+}
+
+// Everything is read and checked before the first write, so a handover that stops early leaves GrytRS as it was.
+fn commit(t: &Taken) -> Result<(), String> {
+    let keys = serde_json::json!({ "type": gryt_core::identity_backup::BACKUP_TYPE, "version": 2, "identities": t.envelope.keys });
+    gryt_core::identity_backup::restore(&keys.to_string())?;
+    let server_pins = handover::server_pins(&t.global);
+    if let Some(pins) = server_pins.filter(|_| gryt_session::storage::load_pins(&crate::seed_store::Store).pins.is_empty()) {
+        gryt_session::storage::save_pins(&crate::seed_store::Store, &pins);
+    }
+    crate::pairing_run::keep(&t.envelope, None)?;
+    for (k, v) in handover::missing(&t.global, handover::global_kept, |k| crate::local_store::get_item(k).is_some()) {
+        crate::local_store::set_item(k, v.as_str().unwrap_or_default().to_string());
+    }
+    let mine = crate::user_store_file::read();
+    for (k, v) in handover::missing(&t.user, handover::user_kept, |k| mine.0.contains_key(k)) {
+        crate::user_store_file::set(k, v.clone());
+    }
+    if let Some(name) = t.user.get("nickname").filter(|n| n.as_str().is_some_and(|n| !n.is_empty())) {
+        crate::user_store_file::set("nickname", name.clone());
+    }
+    crate::local_store::flush();
+    crate::user_store_file::flush();
+    Ok(())
+}
+
+fn sign_in(account: &gryt_core::pairing_envelope::Account) -> Result<(), &'static str> {
+    let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().map_err(|_| "sign_in_failed")?;
+    let tokens = rt.block_on(gryt_core::pairing_new_device::device_sign_in(account, |user_code, binding| {
+        send(&ToElectron::SignIn { user_code: user_code.into(), binding: binding.into() });
+    }));
+    drop(rt);
+    let tokens = tokens.map_err(|e| if e == "timeout" { "timeout" } else { "sign_in_failed" })?;
+    crate::account::adopt(&tokens).map_err(|e| {
+        eprintln!("handover couldn't keep the sign-in: {e}");
+        "sign_in_failed"
+    })
+}
+
+fn into_new_account() -> Result<String, String> {
+    let (id, name) = crate::accounts::make()?;
+    crate::accounts::add(crate::accounts::Entry { id: id.clone(), name, mail: None, signed_out: false })?;
+    Ok(id)
+}
+
+// Runs before anything reads the account in use, so a new account can become it without a restart.
+pub fn begin() {
+    let Some(out) = take_stdout() else { std::process::exit(1) };
+    *OUT.lock().unwrap() = Some(out);
+    send(&ToElectron::Hello { version: env!("CARGO_PKG_VERSION").into() });
+    let lines = read_lines(std::io::BufReader::new(std::io::stdin()));
+    let here = crate::accounts::on_disk();
+    let taken = crate::accounts::with(&here, || opening(&lines)).unwrap_or_else(|r| fail(r));
+    if taken.case != Case::Same {
+        for _ in 0..20 {
+            if !crate::links::quit_running() {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(250));
+        }
+        let into = match taken.case {
+            Case::Added => crate::accounts::with(&here, into_new_account).unwrap_or_else(|e| {
+                eprintln!("handover {e}");
+                fail("storage")
+            }),
+            _ => here.clone(),
+        };
+        crate::accounts::with(&into, || commit(&taken)).unwrap_or_else(|e| {
+            eprintln!("handover couldn't save: {e}");
+            fail("storage")
+        });
+        if let Some(account) = &taken.envelope.account {
+            crate::accounts::with(&into, || sign_in(account)).unwrap_or_else(|r| fail(r));
+        }
+        if crate::accounts::start_with(&into).is_err() {
+            fail("storage");
+        }
+    }
+    send(&ToElectron::Saved(taken.case));
+    let hosts: Vec<(String, String)> = taken.envelope.servers.iter().map(|s| (s.scope.clone(), s.host.clone())).collect();
+    let pid = taken.pid;
+    if taken.case == Case::Same {
+        let theirs = handover::fingerprint(&taken.envelope.seed);
+        let id = std::iter::once(here.clone())
+            .chain(crate::accounts::all().into_iter().map(|e| e.id))
+            .find(|id| crate::accounts::with(id, crate::handover_status::own_fingerprint) == theirs)
+            .unwrap_or(here);
+        let have = crate::accounts::with(&id, crate::user_store_file::servers);
+        hand_back(&lines, hosts.iter().map(|(_, h)| (h.clone(), have.contains(h))).collect(), pid);
+    }
+    std::thread::Builder::new().name("handover".into()).spawn(move || carry_on(lines, hosts, pid)).ok();
+}
+
+// Already set up with this identity: nothing is imported, and Electron only retires once GrytRS has every server.
+fn hand_back(lines: &Receiver<Result<FromElectron, String>>, servers: Vec<(String, bool)>, pid: u32) -> ! {
+    send(&ToElectron::Confirmed { servers, history: 0 });
+    loop {
+        match next(lines, JOINING) {
+            Ok(FromElectron::Done) => {
+                *OUT.lock().unwrap() = None;
+                crate::electron_cleanup::after(pid);
+                std::process::exit(0);
+            }
+            Ok(_) => {}
+            Err(_) => {
+                eprintln!("handover the Electron app left before it was done, so it stays installed");
+                std::process::exit(0);
+            }
+        }
+    }
+}
+
+fn put(host: &str, records: Vec<Record>) -> Result<(), String> {
+    let jobs = NOTED.lock().unwrap().get(host).map(|n| n.jobs.clone()).ok_or("not joined")?;
+    let (done, answer) = std::sync::mpsc::channel();
+    jobs.send(Job::HistoryPut { records, done }).map_err(|e| e.to_string())?;
+    answer.recv_timeout(Duration::from_secs(60)).map_err(|e| e.to_string())?
+}
+
+fn carry_on(lines: Receiver<Result<FromElectron, String>>, hosts: Vec<(String, String)>, pid: u32) {
+    let until = Instant::now() + JOINING;
+    let mut told = std::collections::BTreeSet::new();
+    let mut waiting: BTreeMap<String, Vec<Record>> = BTreeMap::new();
+    let (mut stored, mut ended, mut confirmed) = (0, false, false);
+    loop {
+        for (_, host) in &hosts {
+            if let Some(n) = NOTED.lock().unwrap().get(host).filter(|_| !told.contains(host)) {
+                send(&if n.full { ToElectron::Full { host: host.clone() } } else { ToElectron::Device { host: host.clone(), device_id: n.device_id.clone() } });
+                told.insert(host.clone());
+            }
+        }
+        for (host, records) in std::mem::take(&mut waiting) {
+            if !told.contains(&host) {
+                waiting.insert(host, records);
+                continue;
+            }
+            let count = records.len();
+            match put(&host, records) {
+                Ok(()) => stored += count,
+                Err(e) => eprintln!("handover history for {host} wasn't kept: {e}"),
+            }
+        }
+        let all_in = hosts.iter().all(|(_, h)| told.contains(h));
+        if Instant::now() > until {
+            waiting.retain(|host, _| told.contains(host));
+        }
+        if ended && waiting.is_empty() && !confirmed && (all_in || Instant::now() > until) {
+            let servers = hosts.iter().map(|(_, h)| (h.clone(), told.contains(h))).collect();
+            send(&ToElectron::Confirmed { servers, history: stored });
+            confirmed = true;
+        }
+        match lines.recv_timeout(Duration::from_millis(250)) {
+            Ok(Ok(FromElectron::History(records))) => {
+                for r in records {
+                    match hosts.iter().find(|(scope, _)| *scope == r.scope) {
+                        Some((_, host)) => waiting.entry(host.clone()).or_default().push(r),
+                        None => eprintln!("handover a history record names a server that wasn't handed over"),
+                    }
+                }
+            }
+            Ok(Ok(FromElectron::HistoryEnd)) => ended = true,
+            Ok(Ok(FromElectron::Retired { host })) => {
+                if let Some(n) = NOTED.lock().unwrap().get(&host).filter(|n| n.full) {
+                    let _ = n.jobs.send(Job::CheckOwnDevices);
+                }
+            }
+            Ok(Ok(FromElectron::Done)) if confirmed => {
+                *OUT.lock().unwrap() = None;
+                crate::electron_cleanup::after(pid);
+                return;
+            }
+            Err(RecvTimeoutError::Disconnected) => {
+                eprintln!("handover the Electron app left before it was done, so it stays installed");
+                *OUT.lock().unwrap() = None;
+                return;
+            }
+            Ok(Ok(_)) | Err(RecvTimeoutError::Timeout) => {}
+            Ok(Err(e)) => eprintln!("handover {e}"),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    fn envelope() -> Value {
+        let f: Value = serde_json::from_str(include_str!("../../gryt-core/tests/pairing_envelope_fixtures.json")).unwrap();
+        let mut e: Value = serde_json::from_str(f["good"].as_str().unwrap()).unwrap();
+        e.as_object_mut().unwrap().remove("history");
+        e["keys"] = json!([]);
+        e
+    }
+
+    fn feed(lines: &[String]) -> Receiver<Result<FromElectron, String>> {
+        read_lines(std::io::Cursor::new(lines.iter().map(|l| format!("{l}\n")).collect::<String>().into_bytes()))
+    }
+
+    fn hello() -> String {
+        json!({ "t": "hello", "protocol": 1, "app": "1.17.0", "pid": 7 }).to_string()
+    }
+
+    #[test]
+    fn a_stream_that_stops_early_is_refused_before_anything_is_written() {
+        assert_eq!(opening(&feed(&[])).err(), Some("closed"));
+        assert_eq!(opening(&feed(&[hello()])).err(), Some("closed"));
+        assert_eq!(opening(&feed(&[hello(), "{\"t\":\"envelope\"".into()])).err(), Some("bad_envelope"));
+        let newer = json!({ "t": "hello", "protocol": 2, "pid": 7 }).to_string();
+        assert_eq!(opening(&feed(&[newer])).err(), Some("newer_protocol"));
+        assert!(crate::user_store_file::servers().is_empty());
+    }
+
+    #[test]
+    fn a_fresh_install_takes_the_envelope() {
+        let line = json!({ "t": "envelope", "envelope": envelope(), "global": {}, "user": {} }).to_string();
+        let taken = opening(&feed(&[hello(), "{\"t\":\"later\"}".into(), line])).unwrap();
+        assert_eq!((taken.case, taken.pid, taken.envelope.from.as_str()), (Case::Fresh, 7, "Wren's Mac"));
+    }
+
+    #[test]
+    fn the_import_fills_in_only_what_is_missing() {
+        crate::local_store::set_item("theme.radius", "none".into());
+        crate::user_store_file::set("noiseGate", json!(10));
+        let line = json!({
+            "t": "envelope", "envelope": envelope(),
+            "global": { "theme.radius": "full", "theme.accent": "violet", "refreshToken_a.example": "secret" },
+            "user": { "noiseGate": 80, "micVolume": 70, "micID": "chromium-id", "nickname": "Wren" },
+        })
+        .to_string();
+        let taken = opening(&feed(&[hello(), line])).unwrap();
+        commit(&taken).unwrap();
+        let get = |k: &str| crate::local_store::get_item(k);
+        assert_eq!((get("theme.radius").as_deref(), get("theme.accent").as_deref(), get("refreshToken_a.example")), (Some("none"), Some("violet"), None));
+        let store = crate::user_store_file::read();
+        assert_eq!((store.get("noiseGate", Value::Null), store.get("micVolume", Value::Null), store.get("micID", Value::Null)), (json!(10), json!(70), Value::Null));
+        assert_eq!(store.get("nickname", Value::Null), json!("Wren"));
+        let hosts: Vec<String> = taken.envelope.servers.iter().map(|s| s.host.clone()).collect();
+        assert!(hosts.iter().all(|h| crate::user_store_file::servers().contains(h)));
+        assert_eq!(crate::handover_status::own_fingerprint(), handover::fingerprint(&taken.envelope.seed));
+        for h in hosts {
+            crate::user_store_file::forget_server(&h);
+        }
+    }
+
+    #[test]
+    fn a_line_past_the_limit_is_refused() {
+        let long = format!("{{\"t\":\"history\",\"records\":[],\"pad\":\"{}\"}}", "x".repeat(handover::MAX_LINE));
+        assert!(matches!(feed(&[long]).recv().unwrap(), Err(_)));
+    }
+}

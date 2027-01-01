@@ -112,6 +112,7 @@ mod appearance;
 mod owl_designer;
 mod links;
 mod electron_cleanup;
+mod handover_import;
 mod handover_status;
 mod login_item;
 mod eyedropper;
@@ -13988,6 +13989,7 @@ fn parse() -> Result<Args, String> {
             "--invite" => out.invite = Some(it.next().ok_or("--invite wants a value")?),
             "--register-protocol" => out.register_protocol = true,
             gryt_core::handover::AFTER_FLAG => drop(it.next()),
+            gryt_core::handover::IMPORT_FLAG => {}
             login_item::AUTO_START_ARG => {}
             "-Embedding" => {}
             "--crashed" => crash::crashed(it.next().ok_or("--crashed wants a message")?),
@@ -15357,6 +15359,7 @@ fn main() {
     }
     match std::env::args().nth(1).as_deref() {
         Some(gryt_core::handover::STATUS_FLAG) => handover_status::print(),
+        Some(gryt_core::handover::IMPORT_FLAG) => handover_import::begin(),
         _ => {}
     }
     bug_report::mark_started();
