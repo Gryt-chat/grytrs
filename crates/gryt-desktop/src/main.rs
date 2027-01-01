@@ -112,6 +112,7 @@ mod appearance;
 mod owl_designer;
 mod links;
 mod electron_cleanup;
+mod handover_status;
 mod login_item;
 mod eyedropper;
 mod tray;
@@ -15353,6 +15354,10 @@ fn main() {
     #[cfg(windows)]
     if std::env::args().nth(1).as_deref() == Some("--quit-running") {
         std::process::exit(if links::quit_running() { 0 } else { 1 });
+    }
+    match std::env::args().nth(1).as_deref() {
+        Some(gryt_core::handover::STATUS_FLAG) => handover_status::print(),
+        _ => {}
     }
     bug_report::mark_started();
     sealed_files::clear_temp();
