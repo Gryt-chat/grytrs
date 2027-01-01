@@ -1,6 +1,7 @@
 #!/bin/sh
 # Builds gryt-ffi for Android and links the JNI shim into core/src/main/jniLibs. Usage: ANDROID_NDK_HOME=<ndk> build-native.sh
 # Voice needs GRYT_VOICE_SRC; GRYT_FFI_FEATURES=tone swaps the mic and speaker for test tones.
+# GRYT_ANDROID_TARGETS=x86_64-linux-android:x86_64 builds one ABI, for an emulator.
 set -eu
 cd "$(dirname "$0")/.."
 out=android/core/src/main/jniLibs
@@ -12,7 +13,7 @@ export CC_x86_64_linux_android="$tc/x86_64-linux-android26-clang" AR_x86_64_linu
 export CARGO_TARGET_X86_64_LINUX_ANDROID_LINKER="$tc/x86_64-linux-android26-clang"
 profile="${GRYT_FFI_PROFILE:-dev}"
 dir=$([ "$profile" = dev ] && echo debug || echo "$profile")
-for t in aarch64-linux-android:arm64-v8a x86_64-linux-android:x86_64; do
+for t in ${GRYT_ANDROID_TARGETS:-aarch64-linux-android:arm64-v8a x86_64-linux-android:x86_64}; do
   triple="${t%%:*}" abi="${t#*:}"
   cargo build -q -p gryt-ffi --profile "$profile" --target "$triple" ${GRYT_FFI_FEATURES:+--features "$GRYT_FFI_FEATURES"}
   mkdir -p "$out/$abi"
