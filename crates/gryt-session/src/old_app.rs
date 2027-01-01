@@ -60,7 +60,7 @@ pub fn carry_over(store: &dyn Storage, seed: &[u8; SEED_BYTES], old: &OldApp) ->
         "last_channels": json_of("lastChannels").filter(Value::is_object).unwrap_or_else(|| json!({})),
         "push_to_talk": json_of("gryt:pushToTalk").is_some_and(|p| p["enabled"] == true),
         "servers": servers,
-        "auth_server": (issuer.is_some() || identity.is_some()).then(|| json!({ "issuer": issuer.unwrap_or_default(), "identity": identity.unwrap_or_default() })),
+        "auth_server": (issuer.is_some() || identity.is_some()).then(|| json!({ "issuer": issuer.unwrap_or(gryt_core::oidc::DEFAULT_ISSUER), "identity": identity.unwrap_or(gryt_core::oidc::IDENTITY_SERVICE) })),
     }))
 }
 
@@ -231,16 +231,6 @@ mod tests {
     }
 
     #[test]
-    fn its_own_account_service_is_kept_for_the_next_sign_in() {
-        let mut values = values();
-        let taken = carry_over(&Memory::default(), &SEED, &OldApp { values: &values, imported_keys: None }).unwrap();
-        assert!(taken["auth_server"].is_null(), "Gryt's own");
-        values.insert("auth-server".into(), json!({ "issuer": "https://auth.example/realms/r", "identityUrl": null }).to_string().into());
-        let taken = carry_over(&Memory::default(), &SEED, &OldApp { values: &values, imported_keys: None }).unwrap();
-        assert_eq!(taken["auth_server"], json!({ "issuer": "https://auth.example/realms/r", "identity": "" }));
-    }
-
-    #[test]
     fn a_guest_key_brought_to_the_old_app_is_used_where_it_used_it() {
         let store = Memory::default();
         let (key, _) = old_key(9);
@@ -269,5 +259,18 @@ mod tests {
         storage::set_nickname(&store, "Kari N").unwrap();
         carry_over(&store, &SEED, &old).unwrap();
         assert_eq!(nickname(&store).unwrap(), "Kari N");
+    }
+
+    #[test]
+    fn its_own_account_service_is_kept_for_the_next_sign_in() {
+        let mut values = values();
+        let taken = carry_over(&Memory::default(), &SEED, &OldApp { values: &values, imported_keys: None }).unwrap();
+        assert!(taken["auth_server"].is_null(), "Gryt's own");
+        values.insert("auth-server".into(), json!({ "issuer": "https://auth.example/realms/r", "identityUrl": null }).to_string().into());
+        let taken = carry_over(&Memory::default(), &SEED, &OldApp { values: &values, imported_keys: None }).unwrap();
+        assert_eq!(taken["auth_server"], json!({ "issuer": "https://auth.example/realms/r", "identity": gryt_core::oidc::IDENTITY_SERVICE }));
+        values.insert("auth-server".into(), json!({ "issuer": null, "identityUrl": "https://id.example" }).to_string().into());
+        let taken = carry_over(&Memory::default(), &SEED, &OldApp { values: &values, imported_keys: None }).unwrap();
+        assert_eq!(taken["auth_server"], json!({ "issuer": gryt_core::oidc::DEFAULT_ISSUER, "identity": "https://id.example" }), "the half it left as Gryt's");
     }
 }
