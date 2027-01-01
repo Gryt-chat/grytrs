@@ -16072,10 +16072,9 @@ fn main() {
                     f.height = Some(34.0);
                     f
                 }));
-                shortcuts::keep_fields([tr("Name"), tr("gryt.chat")].map(|hint| cx.new(|cx| {
-                    let mut f = composer::Composer::bare(cx, target.clone(), hint);
-                    f.roomy = true;
-                    f.height = Some(34.0);
+                shortcuts::keep_fields(["Gryt", "gryt.chat"].map(|hint| cx.new(|cx| {
+                    let mut f = composer::Composer::field(cx, target.clone(), hint);
+                    f.height = Some(40.0);
                     f
                 })));
                 tab_book::keep_field(cx.new(|cx| {

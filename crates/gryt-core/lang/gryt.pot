@@ -1108,7 +1108,6 @@ msgstr ""
 #: crates/gryt-core/src/group_dialog.rs
 #: crates/gryt-core/src/templates.rs
 #: crates/gryt-core/src/webhooks.rs
-#: crates/gryt-desktop/src/main.rs
 #: crates/gryt-desktop/src/member_card.rs
 #: crates/gryt-desktop/src/shortcuts.rs
 #: crates/gryt-desktop/src/sidebar_edit.rs
@@ -25077,11 +25076,6 @@ msgstr ""
 #. Desktop
 #: crates/gryt-desktop/src/main.rs
 msgid "eSports mode activated"
-msgstr ""
-
-#. Desktop
-#: crates/gryt-desktop/src/main.rs
-msgid "gryt.chat"
 msgstr ""
 
 #. Desktop

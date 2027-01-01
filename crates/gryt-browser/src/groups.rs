@@ -207,6 +207,7 @@ impl Tabs {
             for p in self.past.iter_mut().filter(|p| p.0 == url) {
                 (p.1, p.2) = (title.clone(), icon.clone());
             }
+            self.marks.iter_mut().filter(|m| m.0 == url && m.2.is_empty()).for_each(|m| m.2 = icon.clone());
             return;
         }
         let times = self.past.iter().find(|p| p.0 == url).map_or(0, |p| p.4);
