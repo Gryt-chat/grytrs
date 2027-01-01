@@ -1380,7 +1380,7 @@ struct SessionArgs {
     secure: bool,
     nickname: String,
     secret: Option<String>,
-    voice_grants: UnboundedSender<Granted>,
+    voice_grants: Option<UnboundedSender<Granted>>,
 }
 
 struct Client {
@@ -1392,6 +1392,7 @@ struct Client {
     commands: UnboundedSender<Command>,
     engine: voice::Engine,
     real_voice: bool,
+    test_voice: bool,
     routed: bool,
     messages: ListState,
     doctor: doctor::Results,
@@ -3977,7 +3978,8 @@ impl Client {
                 st.voice_state = gryt_core::voice_lifecycle::Connection::Connected;
                 sounds::voice(sounds::Voice::Connect);
             }
-            match (st.in_voice.is_some() && live, st.call_since) {
+            let held = self.test_voice && st.voice_state == gryt_core::voice_lifecycle::Connection::Connected;
+            match (st.in_voice.is_some() && (live || held), st.call_since) {
                 (true, None) => st.call_since = Some(now_ms()),
                 (false, Some(_)) => st.call_since = None,
                 _ => {}
@@ -13963,6 +13965,7 @@ struct Args {
     invite: Option<String>,
     activate: bool,
     voice_exe: Option<String>,
+    test_voice: bool,
     join_voice: Option<String>,
     debug_port: Option<u16>,
     link: Option<String>,
@@ -13972,12 +13975,13 @@ struct Args {
 fn parse() -> Result<Args, String> {
     let mut it = std::env::args().skip(1);
     let mut out =
-        Args { hosts: Vec::new(), secure: false, nickname: String::new(), secret: None, invite: None, activate: false, voice_exe: None, join_voice: None, debug_port: None, link: None, register_protocol: false };
+        Args { hosts: Vec::new(), secure: false, nickname: String::new(), secret: None, invite: None, activate: false, voice_exe: None, test_voice: false, join_voice: None, debug_port: None, link: None, register_protocol: false };
     while let Some(a) = it.next() {
         match a.as_str() {
             "--secure" => out.secure = true,
             "--focus" => out.activate = true,
             "--voice" => out.voice_exe = Some(it.next().ok_or("--voice wants a path")?),
+            "--test-voice" => out.test_voice = true,
             "--join-voice" => out.join_voice = Some(it.next().ok_or("--join-voice wants a channel id")?),
             "--debug-port" => {
                 out.debug_port = Some(
@@ -14424,7 +14428,7 @@ fn spawn_session(
     key: Option<String>,
     shared: Arc<Mutex<Shared>>,
     mut commands: tokio::sync::mpsc::UnboundedReceiver<Command>,
-    voice_grants: UnboundedSender<Granted>,
+    voice_grants: Option<UnboundedSender<Granted>>,
     auto_voice: Option<String>,
     auto_tx: UnboundedSender<Command>,
 ) {
@@ -15216,8 +15220,15 @@ fn spawn_session(
                         Event::VoiceGranted(g) => {
                             let (status, joined) = st.state.apply_voice_granted(&g);
                             st.status = status;
-                            st.voice_deadline = Some(now_ms() + gryt_core::voice_lifecycle::CONNECT_TIMEOUT_MS);
-                            let _ = voice_grants.send((g, auto_tx.clone(), joined, shared.clone()));
+                            match voice_grants.as_ref() {
+                                Some(tx) => {
+                                    st.voice_deadline = Some(now_ms() + gryt_core::voice_lifecycle::CONNECT_TIMEOUT_MS);
+                                    let _ = tx.send((g, auto_tx.clone(), joined, shared.clone()));
+                                }
+                                None => {
+                                    let _ = auto_tx.send(joined);
+                                }
+                            }
                         }
                         Event::Typing(who, typing) => st.state.apply_typing(who, typing, now_ms()),
                         Event::Latency(ms) => st.state.apply_latency(ms),
@@ -15480,7 +15491,9 @@ fn main() {
         None => (voice::Engine::synthetic(12), false),
     };
 
-    let (voice_grants, grant_rx) = unbounded_channel();
+    let (grant_tx, grant_rx) = unbounded_channel();
+    let test_voice = !real_voice && args.test_voice;
+    let voice_grants = (real_voice || test_voice).then(|| grant_tx.clone());
 
     let mut servers: Vec<Server> = Vec::new();
     let contact_prefs = local_store::contact_prefs();
@@ -15529,7 +15542,9 @@ fn main() {
         debug::serve(port, target.clone(), debug_tx.clone());
     }
     embedded_server::auto_start_if_needed();
-    spawn_voice_joiner(grant_rx, real_voice);
+    if real_voice || test_voice {
+        spawn_voice_joiner(grant_rx, real_voice);
+    }
 
     let app = application().with_assets(icons::Assets);
     app.on_open_urls(|urls| urls.iter().for_each(|url| links::queue(url)));
@@ -16157,6 +16172,7 @@ fn main() {
                     commands: tx.clone(),
                     engine,
                     real_voice,
+                    test_voice,
                     routed: false,
                     messages,
                     doctor: std::sync::Arc::new(std::sync::Mutex::new(Vec::new())),
