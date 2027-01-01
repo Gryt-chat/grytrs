@@ -5,11 +5,10 @@ use gryt_core::protocol::Message;
 use gryt_core::push_rules::{loud_conversations, muted_conversations, push_level};
 use gryt_core::sound::{MESSAGE_SOUNDS, RINGTONES};
 use gryt_session::state::ServerState;
-use gryt_session::storage::Storage;
+use gryt_session::storage::{Storage, DM_TEXT_KEY as DM_TEXT};
 use serde_json::{json, Map, Value};
 
 const KEY: &str = "notificationPrefs";
-const DM_TEXT: &str = "notify.dmText";
 const SOUNDS: [(&str, &str, &[(&str, Msg)]); 2] = [("message_sound", "notify.messageSound", &MESSAGE_SOUNDS), ("ringtone", "notify.ringtone", &RINGTONES)];
 
 pub struct Push {
