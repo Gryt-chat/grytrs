@@ -76,7 +76,7 @@ pub fn identity_for(store: &dyn Storage, seed: &[u8; SEED_BYTES], scope: &str) -
     }
 }
 
-// The React Native app signed in with a guest's old key but signed its DM key with the seed's, so the server holds that one.
+// The React Native app signed in with whatever key it had for a server but always signed its DM key with the seed's, so the server holds that one.
 pub fn dm_identity_for(store: &dyn Storage, seed: &[u8; SEED_BYTES], scope: &str) -> Result<Identity, String> {
     let seed_signs: Vec<String> = store.get(SEED_SIGNS_DM_KEY)?.and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
     match seed_signs.iter().any(|s| s == scope) {

@@ -30,11 +30,10 @@ pub fn carry_over(store: &dyn Storage, seed: &[u8; SEED_BYTES], old: &OldApp) ->
     if store.get(storage::IMPORTED_KEY)?.is_none() {
         let [servers, pins, visits] = ["servers", "serverPins", "guestHistory"].map(|k| json_of(k).unwrap_or_default());
         let hosts = last_used(&servers, &pins, &visits);
-        let (keys, moved) = guest_keys(seed, imported(old.imported_keys), &hosts, &json_of("identity.linkedScopes").unwrap_or_default(), &storage::try_load_pins(store)?)?;
-        if !moved.is_empty() {
-            store.put(storage::SEED_SIGNS_DM_KEY, &serde_json::to_vec(&moved).map_err(|e| e.to_string())?)?;
-        }
+        let keys = guest_keys(seed, imported(old.imported_keys), &hosts, &json_of("identity.linkedScopes").unwrap_or_default(), &storage::try_load_pins(store)?)?;
         if !keys.is_empty() {
+            let scopes: Vec<&str> = keys.iter().map(|k| k.scope.as_str()).collect();
+            store.put(storage::SEED_SIGNS_DM_KEY, &serde_json::to_vec(&scopes).map_err(|e| e.to_string())?)?;
             storage::put_imported_keys(store, seed, &keys)?;
         }
     }
@@ -92,9 +91,8 @@ fn last_used(servers: &Value, pins: &Value, visits: &Value) -> Vec<String> {
 }
 
 // The old app made a guest's key under the address, or the scope a linked desktop gave it. Here it's under the server's key, so the one it used is kept as it was.
-fn guest_keys(seed: &[u8; SEED_BYTES], mut keys: Vec<Key>, hosts: &[String], linked: &Value, pins: &Pins) -> Result<(Vec<Key>, Vec<String>), String> {
+fn guest_keys(seed: &[u8; SEED_BYTES], mut keys: Vec<Key>, hosts: &[String], linked: &Value, pins: &Pins) -> Result<Vec<Key>, String> {
     let old: BTreeMap<String, Vec<u8>> = keys.iter().map(|k| (k.scope.clone(), k.identity.secret_bytes().to_vec())).collect();
-    let mut moved = Vec::new();
     for host in hosts {
         let was = linked[normalize_host(host)].as_str().filter(|s| !s.is_empty()).unwrap_or(host);
         let scope = identity_scope_for(host, pins.origin_key_id(host).as_deref());
@@ -106,10 +104,9 @@ fn guest_keys(seed: &[u8; SEED_BYTES], mut keys: Vec<Key>, hosts: &[String], lin
             None => local_identity(seed, was)?,
         };
         keys.retain(|k| k.scope != scope);
-        moved.push(scope.clone());
         keys.push(Key { scope, host: Some(host.clone()), identity });
     }
-    Ok((keys, moved))
+    Ok(keys)
 }
 
 // Its guest history was a bare list before it had dates.
@@ -369,6 +366,19 @@ mod tests {
         };
         assert_eq!(taken(r#"{"global":{"messages":"sometimes","calls":7}}"#), json!({ "messages": "friends", "calls": "friends" }));
         assert!(taken("not json").is_null(), "left to this app's default, friends");
+    }
+
+    #[test]
+    fn a_phone_linked_from_a_desktop_signs_its_dm_key_with_the_seeds_key() {
+        let store = Memory::default();
+        let pins = json!({ "a.example": { "keyId": "k1", "jwk": { "kty": "EC" }, "pinnedAt": 1, "originKeyId": "k1" } });
+        let kept = [("servers", json!([{ "host": "a.example" }])), ("serverPins", pins), ("identity.linkedScopes", json!({ "a.example": "srv:k1" }))];
+        let values: Map<String, Value> = kept.into_iter().map(|(k, v)| (k.to_string(), Value::String(v.to_string()))).collect();
+        let keys = json!({ "srv:k1": old_key(9).0 }).to_string();
+        carry_over(&store, &SEED, &OldApp { values: &values, imported_keys: Some(&keys) }).unwrap();
+        let (dm, signs_in) = (storage::dm_identity_for(&store, &SEED, "srv:k1").unwrap(), storage::identity_for(&store, &SEED, "srv:k1").unwrap());
+        assert_eq!(dm.subject(), local_identity(&SEED, "srv:k1").unwrap().subject());
+        assert_ne!(signs_in.subject(), dm.subject(), "it signs in with the key it was linked with");
     }
 
     #[test]

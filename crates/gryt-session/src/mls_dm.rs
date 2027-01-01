@@ -361,6 +361,7 @@ impl Running {
 
 const LIST_WAIT: std::time::Duration = std::time::Duration::from_secs(3);
 const PUBLISH_AGAIN_MS: u64 = 30_000;
+const PUBLISH_AGAIN_MIN_MS: u64 = 1_000;
 const PUBLISH_AGAIN_MAX_MS: u64 = 60_000;
 
 // trap: the server drops a dm:key:publish over its rate limit without an answer, so a timeout means the same.
@@ -370,7 +371,7 @@ fn publish_again_after(e: &gryt_core::mls_driver::Refusal) -> Option<std::time::
         "timeout" => PUBLISH_AGAIN_MS,
         _ => return None,
     };
-    Some(std::time::Duration::from_millis(ms.min(PUBLISH_AGAIN_MAX_MS)))
+    Some(std::time::Duration::from_millis(ms.clamp(PUBLISH_AGAIN_MIN_MS, PUBLISH_AGAIN_MAX_MS)))
 }
 
 async fn next(later: &mut VecDeque<Input>, inputs: &mut UnboundedReceiver<Input>) -> Option<Input> {
@@ -1022,6 +1023,17 @@ mod mode_tests {
         }));
         inputs.send(Input::Ready { scope: scope.into(), me: "me".into(), mls: true }).unwrap();
         (event_rx, (inputs, commands_rx, pushes_tx))
+    }
+
+    #[test]
+    fn a_publish_is_tried_again_no_sooner_than_a_second_and_no_later_than_a_minute() {
+        let refused = |error: &str, body: Value| gryt_core::mls_driver::Refusal { error: error.into(), message: String::new(), body };
+        let after = |ms: u64| Some(std::time::Duration::from_millis(ms));
+        assert_eq!(publish_again_after(&refused("rate_limited", json!({ "retryAfterMs": 0 }))), after(1_000));
+        assert_eq!(publish_again_after(&refused("rate_limited", json!({ "retryAfterMs": 2_500 }))), after(2_500));
+        assert_eq!(publish_again_after(&refused("rate_limited", json!({ "retryAfterMs": 600_000 }))), after(60_000));
+        assert_eq!(publish_again_after(&refused("timeout", Value::Null)), after(30_000));
+        assert_eq!(publish_again_after(&refused("wrong_member", Value::Null)), None);
     }
 
     #[tokio::test]
