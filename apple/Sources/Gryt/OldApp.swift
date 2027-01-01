@@ -18,9 +18,15 @@ public struct OldApp: Decodable, Equatable, Sendable {
     public let tour: Bool
     public let lastChannels: [String: String]
     public let pushToTalk: Bool
+    public let authServer: AuthServer?
+
+    public struct AuthServer: Decodable, Equatable, Sendable {
+        public let issuer: String
+        public let identity: String
+    }
 
     enum CodingKeys: String, CodingKey {
-        case servers, active, welcome, tour, lastChannels = "last_channels", pushToTalk = "push_to_talk"
+        case servers, active, welcome, tour, lastChannels = "last_channels", pushToTalk = "push_to_talk", authServer = "auth_server"
     }
 
     // Only these: the same store holds pages of old messages.
