@@ -936,7 +936,10 @@ fn start(mut phone: Phone, secure: Option<bool>, storage: Option<Arc<HostStorage
         let secure = secure.unwrap_or_else(|| rt.block_on(lookup::pick_secure(&host, storage.as_deref().map(|s| s as &dyn Storage))));
         // shortcut: renewed once per connect, so a certificate that lapses mid-connection waits for the next one.
         if let (Some(store), Some(seed)) = (storage.as_deref(), dm_seed) {
-            rt.block_on(gryt_session::account::fresh(store, &seed));
+            let old = gryt_session::account::has_old(store);
+            if rt.block_on(gryt_session::account::fresh(store, &seed)).is_some() && old {
+                push(&events, gryt_session::account::status(store));
+            }
         }
         let (requests, pushes) = match mls.as_mut() {
             Some(m) => (&mut m.requests, Some(m.pushes.clone())),

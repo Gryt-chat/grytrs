@@ -23,7 +23,7 @@ public struct OldApp: Decodable, Equatable, Sendable {
     }
 
     // Only these: the same store holds pages of old messages.
-    private static let wanted = ["servers", "activeServer", "serverPins", "identity.linkedScopes", "guestHistory", "account.servers", "peerDmKeyPins", "profile", "gryt:friends", "gryt:notificationPrefs", "gryt:push", "gryt:installId", "gryt:pushToTalk", "gryt.welcome", "gryt.onboardingTour", "lastChannels"]
+    private static let wanted = ["servers", "activeServer", "serverPins", "identity.linkedScopes", "guestHistory", "account.servers", "auth-server", "peerDmKeyPins", "profile", "gryt:friends", "gryt:notificationPrefs", "gryt:push", "gryt:installId", "gryt:pushToTalk", "gryt.welcome", "gryt.onboardingTour", "lastChannels"]
 
     private static var folder: URL {
         URL.applicationSupportDirectory.appending(path: "\(Bundle.main.bundleIdentifier ?? "")/RCTAsyncLocalStorage_V1", directoryHint: .isDirectory)
@@ -34,15 +34,17 @@ public struct OldApp: Decodable, Equatable, Sendable {
     }
 
     // Nil when the old app was never here. Throws when it was and couldn't be read, so the next start tries again.
-    public static func carryOver(storage: DeviceStorage = .app) throws -> OldApp? {
-        try carryOver(storage: storage, folder: folder)
+    public static func carryOver(storage: DeviceStorage = .app, device: String) throws -> OldApp? {
+        try carryOver(storage: storage, folder: folder, device: device)
     }
 
-    static func carryOver(storage: DeviceStorage, folder: URL) throws -> OldApp? {
+    static func carryOver(storage: DeviceStorage, folder: URL, device: String = "") throws -> OldApp? {
         let keys = try storage.oldItem("gryt.identity.importedKeys").map { String(decoding: $0, as: UTF8.self) }
         guard let values = try values(in: folder) ?? (keys == nil ? nil : [:]) else { return nil }
         var command: [String: Any] = ["type": "old_app", "values": values]
         command["imported_keys"] = keys
+        command["refresh_token"] = try storage.oldItem("gryt.account.refresh").map { String(decoding: $0, as: UTF8.self) }
+        (command["device"], command["platform"]) = (device, "ios")
         let json = String(decoding: try JSONSerialization.data(withJSONObject: command), as: UTF8.self)
         guard let handle = withUnsafePointer(to: DeviceStorage.callbacks(storage), { gryt_session_new("{}", $0) }) else { throw GrytError.badConfig }
         defer { gryt_session_free(handle) }

@@ -78,7 +78,18 @@ pub fn handle(command: &Value, storage: Option<Arc<HostStorage>>, events: &Event
     let Some(store) = storage else { return error("that needs a session with storage") };
     let text = |key: &str| command.get(key).and_then(Value::as_str).filter(|s| !s.is_empty());
     match command["type"].as_str() {
-        Some("account") => Some(account::status(&*store)),
+        Some("account") => {
+            if account::has_old(&*store) {
+                let (store, events) = (store.clone(), events.clone());
+                run("old-sign-in", async move {
+                    let Ok(seed) = seed_or_create(&*store) else { return };
+                    if account::fresh(&*store, &seed.bytes).await.is_some() {
+                        push(&events, account::status(&*store));
+                    }
+                });
+            }
+            Some(account::status(&*store))
+        }
         Some("account_sign_in") => {
             let mut at = Where::new(text("device").unwrap_or(tr("Phone")), device_type(text("platform").unwrap_or_default()));
             if let (Some(issuer), Some(service)) = (text("issuer"), text("identity_service")) {
@@ -124,6 +135,17 @@ pub fn handle(command: &Value, storage: Option<Arc<HostStorage>>, events: &Event
         }
         _ => None,
     }
+}
+
+// What the React Native app signed in with, as it's the same account service and the same phone.
+pub fn keep_old(store: &dyn Storage, command: &Value) -> Result<(), String> {
+    let text = |v: &Value| v.as_str().filter(|s| !s.is_empty()).map(String::from);
+    let Some(token) = text(&command["refresh_token"]).filter(|_| account::load(store).is_none()) else { return Ok(()) };
+    let mut at = Where::new(text(&command["device"]).as_deref().unwrap_or(tr("Phone")), device_type(command["platform"].as_str().unwrap_or_default()));
+    let own: Value = command["values"]["auth-server"].as_str().and_then(|t| serde_json::from_str(t).ok()).unwrap_or_default();
+    at.issuer = text(&own["issuer"]).unwrap_or(at.issuer);
+    at.identity_service = text(&own["identityUrl"]).unwrap_or(at.identity_service);
+    account::remember_old(store, &token, &at)
 }
 
 pub fn adopt(store: &dyn Storage, tokens: &gryt_core::pairing_new_device::Tokens, from: Option<&gryt_core::pairing_envelope::Account>, device: &str, platform: &str) -> Result<(), String> {

@@ -13,6 +13,8 @@ use crate::storage::Storage;
 pub const KEY: &str = "account";
 // The servers the React Native app joined with its account, until this app is signed in too.
 pub const WAITING_KEY: &str = "accountServers";
+// That app's own sign-in, until this app has one from it.
+const OLD_KEY: &str = "oldSignIn";
 pub const REDIRECT: &str = "gryt://auth/callback";
 pub const APPROVAL: Msg = msg("Approve this device from one that's already signed in, then try again.");
 
@@ -75,7 +77,7 @@ fn writes() -> std::sync::MutexGuard<'static, ()> {
 pub fn save(store: &dyn Storage, account: Option<&Account>) -> Result<(), String> {
     let _held = writes();
     write(store, account)?;
-    if account.is_some() { store.delete(WAITING_KEY) } else { Ok(()) }
+    if account.is_some() { store.delete(WAITING_KEY).and(store.delete(OLD_KEY)) } else { Ok(()) }
 }
 
 // Written only while the stored sign-in is still the one `started` from, so a sign-out or new sign-in during a request stands.
@@ -94,6 +96,45 @@ fn write(store: &dyn Storage, account: Option<&Account>) -> Result<(), String> {
 pub fn for_session(store: &dyn Storage) -> Result<Option<(Identity, String, String)>, String> {
     let Some(bytes) = store.get(KEY)? else { return Ok(None) };
     Ok(parse(&bytes).and_then(|a| Some((Identity::from_secret(&a.key, SELF_ISSUER).ok()?, a.certificate.token, a.certificate.sub))))
+}
+
+pub fn remember_old(store: &dyn Storage, refresh_token: &str, at: &Where) -> Result<(), String> {
+    let v = json!({ "refresh_token": refresh_token, "issuer": at.issuer, "identity_service": at.identity_service, "device": at.device, "device_type": at.device_type });
+    store.put(OLD_KEY, v.to_string().as_bytes())
+}
+
+pub fn has_old(store: &dyn Storage) -> bool {
+    load(store).is_none() && store.get(OLD_KEY).is_ok_and(|v| v.is_some())
+}
+
+// Signs in with what the old app left. Kept for the next try unless the account service says no to it.
+async fn take_over(store: &dyn Storage, seed: &[u8; SEED_BYTES]) -> Option<Account> {
+    // trap: every server connects at once, and a refresh token may only work the first time.
+    static ONE: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+    let _one = ONE.lock().await;
+    if let Some(a) = load(store) {
+        return Some(a);
+    }
+    let old: Value = serde_json::from_slice(&store.get(OLD_KEY).ok()??).ok()?;
+    let text = |k: &str| old[k].as_str().map(String::from);
+    let at = Where { issuer: text("issuer")?, identity_service: text("identity_service")?, device: text("device")?, device_type: text("device_type")? };
+    let held = Tokens { access_token: String::new(), refresh_token: text("refresh_token")?, id_token: String::new(), expires_at_ms: 0 };
+    let tokens = match refresh(&held, &oidc::token_url(&at.issuer)).await {
+        Ok(tokens) => tokens,
+        Err(RefreshFailure::Rejected) => {
+            let _ = store.delete(OLD_KEY);
+            return None;
+        }
+        Err(RefreshFailure::Unavailable) => return None,
+    };
+    remember_old(store, &tokens.refresh_token, &at).ok()?;
+    let account = certify(at, tokens, seed).await.ok()?;
+    if let Some(newer) = load(store) {
+        return Some(newer);
+    }
+    save(store, Some(&account)).ok()?;
+    let _ = crate::mls_dm::note_account_sign_in(store, now_ms());
+    Some(account)
 }
 
 // Joining one of these as a guest would make them somebody new there.
@@ -177,6 +218,9 @@ async fn refresh(tokens: &Tokens, token_url: &str) -> Result<Tokens, RefreshFail
 }
 
 pub async fn fresh(store: &dyn Storage, seed: &[u8; SEED_BYTES]) -> Option<Account> {
+    if has_old(store) {
+        return take_over(store, seed).await;
+    }
     let now = load(store)?;
     renewed(store, seed, oidc::needs_refresh(&now.tokens, now_ms())).await
 }
@@ -382,6 +426,42 @@ mod tests {
         assert_eq!(just_refreshed(&store, &seed).await.unwrap().tokens.access_token, new);
         served.join().unwrap();
         assert_eq!(load(&store).unwrap().tokens.refresh_token, "r2");
+    }
+
+    #[tokio::test]
+    async fn the_old_apps_sign_in_is_taken_over_without_asking() {
+        let seed: [u8; SEED_BYTES] = std::array::from_fn(|i| i as u8);
+        let store = Memory::default();
+        store.put(WAITING_KEY, br#"["a.example"]"#).unwrap();
+        let at = |issuer: &str, service: &str| Where { issuer: issuer.into(), identity_service: service.into(), ..Where::new("Phone", "iPhone") };
+        remember_old(&store, "old", &at("http://127.0.0.1:1", "http://127.0.0.1:1")).unwrap();
+        assert!(fresh(&store, &seed).await.is_none() && has_old(&store) && waits_for_sign_in(&store, "a.example"), "tried again later");
+
+        let (issuer, refreshed) = serve(|r| {
+            assert!(r.contains("grant_type=refresh_token") && r.contains("refresh_token=old"), "{r}");
+            (200, json!({ "access_token": jwt(json!({ "sub": "u1" })), "refresh_token": "r2", "expires_in": 300 }).to_string())
+        });
+        let (service, certified) = serve(|r| {
+            let sent: Value = serde_json::from_str(r.split_once("\r\n\r\n").unwrap().1).unwrap();
+            (200, json!({ "certificate": jwt(json!({ "sub": "u1", "exp": now_ms() / 1000 + 864_000, "jwk": sent["jwk"] })) }).to_string())
+        });
+        remember_old(&store, "old", &at(&issuer, &service)).unwrap();
+        assert_eq!(fresh(&store, &seed).await.unwrap().certificate.sub, "u1");
+        refreshed.join().unwrap();
+        certified.join().unwrap();
+        assert_eq!(load(&store).unwrap().tokens.refresh_token, "r2");
+        assert!(!has_old(&store) && !waits_for_sign_in(&store, "a.example"));
+    }
+
+    #[tokio::test]
+    async fn an_old_sign_in_that_is_no_good_any_more_asks_for_a_new_one() {
+        let store = Memory::default();
+        store.put(WAITING_KEY, br#"["a.example"]"#).unwrap();
+        let (issuer, served) = serve(|_| (400, json!({ "error": "invalid_grant" }).to_string()));
+        remember_old(&store, "old", &Where { issuer: issuer.clone(), identity_service: issuer, ..Where::new("Phone", "iPhone") }).unwrap();
+        assert!(fresh(&store, &std::array::from_fn(|i| i as u8)).await.is_none());
+        served.join().unwrap();
+        assert!(!has_old(&store) && waits_for_sign_in(&store, "a.example"), "it waits rather than going in as a guest");
     }
 
     #[tokio::test]

@@ -24,6 +24,9 @@ pub fn old_app(store: &dyn Storage, command: &Value) -> Value {
         Ok(out) => out,
         Err(message) => return json!({ "type": "old_app", "ok": false, "message": message }),
     };
+    if let Err(message) = crate::account::keep_old(store, command) {
+        return json!({ "type": "old_app", "ok": false, "message": message });
+    }
     (out["type"], out["ok"]) = ("old_app".into(), true.into());
     out
 }
