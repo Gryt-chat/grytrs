@@ -94,8 +94,8 @@ impl Hub {
             }
             // What someone without the right sends is answered all the same, or it would be sent again for ever.
             si::EVENT => {
-                // Without an answer it's sent again, so nothing is lost while their name is on its way.
-                if !h.people.contains_key(&sender) && now.saturating_duration_since(*h.strange.entry(sender).or_insert(now)) < NAMED_WITHIN {
+                // Without an answer it's sent again, so nothing is lost while their name or their right is on its way.
+                if !h.may(sender) && now.saturating_duration_since(*h.strange.entry(sender).or_insert(now)) < NAMED_WITHIN {
                     return;
                 }
                 let took = h.inbox.entry(sender).or_default().take(&head, body);
@@ -188,9 +188,10 @@ mod tests {
             h.incoming(from, &moving(1), t);
         }
         assert_eq!(h.events(), []);
-        assert_eq!(h.poll(t).len(), 1, "somebody who isn't allowed is still answered");
-        h.incoming(3, &event(1, &DOWN), t + NAMED_WITHIN);
-        assert_eq!((h.poll(t).len(), h.events().len()), (1, 0), "and so is a stranger in the end");
+        for from in [2, 3] {
+            h.incoming(from, &event(1, &DOWN), t + NAMED_WITHIN);
+            assert_eq!((h.poll(t).len(), h.events().len()), (1, 0), "somebody who isn't allowed is answered in the end");
+        }
         h.incoming(1, &event(1, &DOWN), t);
         assert_eq!(h.events(), [HostEvent::Act { who: 1, at: (5, 6), action: DOWN }]);
     }
@@ -202,6 +203,18 @@ mod tests {
         assert_eq!((h.events().len(), h.poll(t).len()), (0, 0));
         h.set_people(&people(&[(1, "mia"), (2, "leo"), (3, "kim")]));
         h.incoming(3, &event(1, &Action::Reload), t);
+        assert_eq!((h.events().len(), h.poll(t).len()), (1, 1), "it came again");
+    }
+
+    #[test]
+    fn what_someone_sends_before_the_rights_are_known_isnt_lost() {
+        let (h, t) = (Hub::default(), Instant::now());
+        h.set_people(&people(&[(1, "mia")]));
+        let go = event(1, &Action::Goto("https://a.example".into()));
+        h.incoming(1, &go, t);
+        assert_eq!((h.events().len(), h.poll(t).len()), (0, 0));
+        h.set_rights(rights(None, &["mia"]));
+        h.incoming(1, &go, t);
         assert_eq!((h.events().len(), h.poll(t).len()), (1, 1), "it came again");
     }
 
