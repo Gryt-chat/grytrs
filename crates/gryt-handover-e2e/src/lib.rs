@@ -112,13 +112,28 @@ impl Server {
     }
 
     pub fn invite(&self, code: &str) {
-        gryt_server::db::open(&self.data).unwrap().execute("INSERT INTO invites (code, created_by_server_user_id, max_uses, uses_remaining, created_at) VALUES (?, 'harness', 50, 50, '')", [code]).unwrap();
+        self.write("INSERT INTO invites (code, created_by_server_user_id, max_uses, uses_remaining, created_at) VALUES (?1, 'harness', 50, 50, '')", &[code]);
+    }
+
+    fn write(&self, sql: &str, args: &[&str]) {
+        busy(|| {
+            let db = gryt_server::db::open(&self.data).map_err(|e| format!("{e:?}"))?;
+            let done = match *args {
+                [a] => db.execute(sql, [a]),
+                [a, b] => db.execute(sql, [a, b]),
+                _ => unreachable!("one or two arguments"),
+            };
+            done.map(drop).map_err(|e| format!("{e:?}"))
+        })
     }
 
     fn column(&self, sql: &str, arg: &str) -> BTreeSet<String> {
-        let db = gryt_server::db::open(&self.data).unwrap();
-        let mut q = db.prepare(sql).unwrap();
-        q.query_map([arg], |r| r.get::<_, String>(0)).unwrap().map(Result::unwrap).collect()
+        busy(|| {
+            let db = gryt_server::db::open(&self.data).map_err(|e| format!("{e:?}"))?;
+            let mut q = db.prepare(sql).map_err(|e| format!("{e:?}"))?;
+            let rows = q.query_map([arg], |r| r.get::<_, String>(0)).map_err(|e| format!("{e:?}"))?;
+            rows.collect::<Result<BTreeSet<_>, _>>().map_err(|e| format!("{e:?}"))
+        })
     }
 
     pub fn devices(&self, server_user_id: &str) -> BTreeSet<String> {
@@ -138,15 +153,26 @@ impl Server {
     }
 
     pub fn fill_devices(&self, server_user_id: &str, cap: usize) {
-        let db = gryt_server::db::open(&self.data).unwrap();
         for n in self.devices(server_user_id).len()..cap {
-            db.execute("INSERT INTO mls_devices (server_user_id, device_id, created_at, last_seen_at) VALUES (?, ?, '', '')", [server_user_id, &format!("filler-{n}")]).unwrap();
+            self.write("INSERT INTO mls_devices (server_user_id, device_id, created_at, last_seen_at) VALUES (?1, ?2, '', '')", &[server_user_id, &format!("filler-{n}")]);
         }
     }
 
     pub fn drop_fillers(&self) {
-        gryt_server::db::open(&self.data).unwrap().execute("DELETE FROM mls_devices WHERE device_id LIKE 'filler-%'", []).unwrap();
+        self.write("DELETE FROM mls_devices WHERE device_id LIKE 'filler-%' AND ?1 = ?1", &[""]);
     }
+}
+
+// Opening the database sets WAL before its busy timeout, so a write the server holds fails at once.
+fn busy<T>(mut f: impl FnMut() -> Result<T, String>) -> T {
+    for _ in 0..40 {
+        match f() {
+            Ok(v) => return v,
+            Err(e) if e.contains("DatabaseBusy") || e.contains("DatabaseLocked") || e.contains("locked") => std::thread::sleep(Duration::from_millis(250)),
+            Err(e) => panic!("the server's database: {e}"),
+        }
+    }
+    panic!("the server's database stayed locked for ten seconds")
 }
 
 // The Rust server's MLS_MAX_DEVICES.
