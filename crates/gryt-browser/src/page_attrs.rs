@@ -17,17 +17,19 @@ const KEPT_BACK: [&str; 15] =
 // Fields where the value is the words on a button, or how far something is.
 const SHOWN: [&str; 5] = ["button", "color", "range", "reset", "submit"];
 
-pub fn drawn_by(space: Space, name: &str) -> bool {
-    (space != Space::Html && !name.starts_with("data-")) || DRAWN_BY.contains(&name)
+pub fn drawn_by(space: Space, tag: &str, name: &str) -> bool {
+    picture(tag, name) || (space != Space::Html && !name.starts_with("data-")) || DRAWN_BY.contains(&name)
+}
+
+// Where the address of something that's drawn is. It gets a name instead.
+pub fn picture(tag: &str, name: &str) -> bool {
+    matches!((tag, name), ("img" | "input", "src") | ("image" | "use" | "feImage", "href" | "xlink:href") | ("body" | "table" | "td" | "th", "background"))
 }
 
 // The value as the apps may have it. An empty one is still there, for a style that only asks if it is.
 pub fn clean(tag: &str, kind: Option<&str>, name: &str, value: &str) -> String {
-    let inside = || value.find('#').map_or("", |i| &value[i..]);
     match name {
         _ if KEPT_BACK.contains(&name) => "",
-        // What a drawing uses is a part of this page, or of a file that's sent in another way.
-        "href" | "xlink:href" if tag == "use" => inside(),
         "xlink:href" => "",
         "href" => value.split(['?', '#']).next().unwrap_or_default(),
         "value" if tag == "input" && !kind.is_some_and(|k| SHOWN.iter().any(|s| k.eq_ignore_ascii_case(s))) => "",
@@ -64,7 +66,6 @@ mod tests {
             assert_eq!(clean(tag, kind, name, value), "", "{tag} {name}");
         }
         assert_eq!(clean("a", None, "href", "/out?key=1234#x"), "/out");
-        assert_eq!(clean("use", None, "href", "/icons.svg?key=1234#owl"), "#owl");
         assert_eq!(clean("input", Some("Submit"), "value", "Search"), "Search");
         assert_eq!(clean("li", None, "value", "3"), "3");
     }
@@ -76,7 +77,12 @@ mod tests {
     }
 
     #[test]
+    fn a_picture_is_known_by_its_place() {
+        assert!(picture("img", "src") && picture("use", "href") && !picture("a", "href") && !picture("iframe", "src"));
+    }
+
+    #[test]
     fn a_drawing_keeps_its_shape() {
-        assert!(drawn_by(Space::Svg, "viewBox") && drawn_by(Space::Html, "class") && !drawn_by(Space::Svg, "data-user"));
+        assert!(drawn_by(Space::Svg, "svg", "viewBox") && drawn_by(Space::Html, "p", "class") && !drawn_by(Space::Svg, "svg", "data-user"));
     }
 }

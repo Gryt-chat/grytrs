@@ -409,7 +409,7 @@ fn written_out(data: &str) -> Option<Vec<u8>> {
 }
 
 // The apps never learn a picture's address, as it can say who the browser is signed in as.
-fn name_of(tab: &str, name: &str) -> String {
+pub(crate) fn name_of(tab: &str, name: &str) -> String {
     let own = if name.starts_with(translate::ICON) || name.starts_with(translate::CANVAS) { tab } else { "" };
     sha2::Sha256::digest(format!("{own} {name}")).iter().map(|b| format!("{b:02x}")).collect()
 }

@@ -1,9 +1,11 @@
 use std::collections::{HashMap, HashSet};
 
-use gryt_core::page_tree::{Branch, Change, Id, Lost, Sheet, Space, Tree, What, edit};
+use gryt_core::page_tree::{Branch, Change, Id, Lost, Space, Tree, What, edit};
 use serde_json::{Value, json};
+use url::Url;
 
-use crate::page_attrs::{asked_for, clean, drawn_by};
+use crate::page_attrs::{asked_for, clean, drawn_by, picture};
+use crate::page_names::{Names, address, hide};
 
 const ELEMENT: u64 = 1;
 const TEXT: u64 = 3;
@@ -15,6 +17,9 @@ const LEFT_OUT: [&str; 6] = ["base", "meta", "noscript", "script", "template", "
 
 // Run on an element with a sheet, or on the root that was given one. Chromium's own answer is the text from before code changed it.
 pub const RULES: &str = "function(at){try{return [...(at<0?this.sheet:this.adoptedStyleSheets[at]).cssRules].map(r=>r.cssText).join('\\n')}catch{return null}}";
+
+// Run on a picture that has more than one to choose from, and waited for. Until the new one is there, Chromium names the old one.
+pub const CHOSEN: &str = "function(){const s=()=>this.currentSrc;return this.complete?s():new Promise(r=>['load','error'].forEach(e=>this.addEventListener(e,()=>r(s()),{once:true})))}";
 
 // How the page is listened to. Without the spaces, the words on both sides of one would stick together.
 pub fn listen() -> (&'static str, Value) {
@@ -32,6 +37,8 @@ pub enum Ask {
     Css(String),
     // RULES on this node with this number, for `sheet`.
     Rules { sheet: String, node: Id, at: i32 },
+    // CHOSEN on this node, for `chosen`.
+    Chosen(Id),
 }
 
 // What to tell the apps, and what to ask Chromium for because of it.
@@ -65,6 +72,7 @@ fn wanted(attr: &str) -> bool {
 #[derive(Default)]
 struct Css {
     url: String,
+    inline: bool,
     // The element it came with, by Chromium's lasting number.
     owner: Option<Id>,
     asked: bool,
@@ -83,6 +91,13 @@ struct Reader {
     // The attributes that the site's styles ask for, and the others, which aren't told until one does.
     asked: HashSet<String>,
     held: HashMap<Id, HashMap<String, String>>,
+    // Where the addresses in each document start from, and in the one that's being read.
+    bases: HashMap<Id, Url>,
+    base: Option<Url>,
+    // The pictures that Chromium chooses an address for.
+    choosing: HashSet<Id>,
+    waiting: HashSet<Id>,
+    names: Names,
 }
 
 impl Reader {
@@ -103,6 +118,12 @@ impl Reader {
         if css {
             b.what = What::Hidden;
         }
+        if matches!(parent, What::Element { tag, .. } if tag == "picture") && is(&b.what, "img") {
+            self.choose(b.id);
+            if let What::Element { attrs, .. } = &mut b.what {
+                attrs.retain(|(n, _)| n != "src");
+            }
+        }
         Some(b)
     }
 
@@ -121,14 +142,24 @@ impl Reader {
                 let all: Vec<&Value> = list(&n["attributes"]).collect();
                 let all: Vec<(&str, &str)> = all.chunks_exact(2).filter_map(|a| Some((a[0].as_str()?, a[1].as_str()?))).filter(|(name, _)| wanted(name)).collect();
                 let kind = all.iter().find(|(n, _)| *n == "type").map(|(_, v)| *v);
-                let told = all.iter().filter_map(|(name, v)| match self.attr(id, space, name, Some(clean(tag, kind, name, v)))? {
-                    Change::Attr { name, value, .. } => Some((name, value?)),
-                    _ => None,
+                if tag == "img" && all.iter().any(|(n, _)| *n == "srcset") {
+                    self.choose(id);
+                }
+                let told = all.iter().filter_map(|(name, v)| {
+                    let value = self.value(id, tag, kind, name, v);
+                    match self.attr(id, space, tag, name, Some(value))? {
+                        Change::Attr { name, value, .. } => Some((name, value?)),
+                        _ => None,
+                    }
                 });
                 What::Element { tag: tag.into(), space, attrs: told.collect() }
             }
             TEXT => What::Text(text(&n["nodeValue"])),
-            PAGE => What::Page { quirks: n["compatibilityMode"] == "QuirksMode" },
+            PAGE => {
+                self.base = n["baseURL"].as_str().and_then(|u| Url::parse(u).ok());
+                self.bases.extend(self.base.clone().map(|b| (id, b)));
+                What::Page { quirks: n["compatibilityMode"] == "QuirksMode" }
+            }
             FRAGMENT if n["shadowRootType"].is_string() => What::Shadow,
             _ => {
                 self.forget(n);
@@ -148,13 +179,43 @@ impl Reader {
         // The ones Chromium has made itself, in a field or a film, aren't the site's.
         let (theirs, shadow): (Vec<&Value>, Vec<&Value>) = list(&n["shadowRoots"]).partition(|s| s["shadowRootType"] == "user-agent");
         theirs.into_iter().chain(list(&n["pseudoElements"])).for_each(|s| self.forget(s));
-        let inside = shadow.first().copied().or(n.get("contentDocument")).and_then(|i| self.branch(i, Space::Html)).map(Box::new);
-        Some(Branch { id, what, inside, sheets, kids })
+        let inside = shadow.first().copied().or(n.get("contentDocument")).and_then(|i| {
+            let outer = self.base.clone();
+            let inside = self.branch(i, Space::Html);
+            self.base = outer;
+            inside
+        });
+        Some(Branch { id, what, inside: inside.map(Box::new), sheets, kids })
+    }
+
+    fn choose(&mut self, img: Id) {
+        self.choosing.insert(img);
+        // One that's on its way answers with the newest.
+        if self.waiting.insert(img) {
+            self.ask.push(Ask::Chosen(img));
+        }
+    }
+
+    fn value(&mut self, id: Id, tag: &str, kind: Option<&str>, name: &str, value: &str) -> String {
+        if picture(tag, name) {
+            return if self.choosing.contains(&id) { String::new() } else { address(value, self.base.as_ref(), &mut self.names) };
+        }
+        let value = clean(tag, kind, name, value);
+        if name == "style" || value.contains("url(") { hide(&value, self.base.as_ref(), &mut self.names) } else { value }
+    }
+
+    fn base_of(&self, tree: &Tree, mut id: Id) -> Option<Url> {
+        loop {
+            if let Some(base) = self.bases.get(&id) {
+                return Some(base.clone());
+            }
+            id = tree.get(id)?.parent?;
+        }
     }
 
     // None for one that no style asks for.
-    fn attr(&mut self, id: Id, space: Space, name: &str, value: Option<String>) -> Option<Change> {
-        if drawn_by(space, name) || self.asked.contains(&name.to_ascii_lowercase()) {
+    fn attr(&mut self, id: Id, space: Space, tag: &str, name: &str, value: Option<String>) -> Option<Change> {
+        if drawn_by(space, tag, name) || self.asked.contains(&name.to_ascii_lowercase()) {
             return Some(Change::Attr { id, name: name.into(), value });
         }
         let held = self.held.entry(id).or_default();
@@ -197,6 +258,14 @@ impl Reader {
     }
 }
 
+fn pictures<'a>(tree: &'a Tree, within: Option<&'a gryt_core::page_tree::Node>) -> impl Iterator<Item = Id> + 'a {
+    within.into_iter().flat_map(|n| &n.kids).copied().filter(|k| tree.get(*k).is_some_and(|n| is(&n.what, "img")))
+}
+
+fn is(what: &What, name: &str) -> bool {
+    matches!(what, What::Element { tag, .. } if tag == name)
+}
+
 // Turns what Chromium says about one page into what the apps need, and knows the page as they do.
 #[derive(Default)]
 pub struct Feed {
@@ -205,12 +274,20 @@ pub struct Feed {
 }
 
 impl Feed {
+    // The address behind a name the apps were given. None for one this page never had.
+    pub fn address(&self, name: &str) -> Option<&str> {
+        self.read.names.get(name).map(String::as_str)
+    }
+
     // The answer to DOM.getDocument.
     pub fn whole(&mut self, answer: &Value) -> Option<Told> {
         self.read.unseen.clear();
         self.read.owners.clear();
         self.read.ask.clear();
         self.read.held.clear();
+        self.read.bases.clear();
+        self.read.choosing.clear();
+        self.read.waiting.clear();
         let root = self.read.branch(&answer["root"], Space::Html)?;
         self.keep(vec![Change::Whole(root)]).ok()
     }
@@ -229,6 +306,9 @@ impl Feed {
         let (tree, read) = (&self.tree, &mut self.read);
         let what = |of: Id| tree.get(of).map(|n| &n.what);
         let hidden = |of: Id, read: &Reader| read.unseen.contains(&of) || matches!(what(of), Some(What::Hidden));
+        if let Some(near) = ["parentNodeId", "parentId", "hostId", "nodeId"].iter().find_map(|k| id(&p[*k])) {
+            read.base = read.base_of(tree, near);
+        }
         match method {
             "DOM.documentUpdated" => return Err(Lost(0)),
             "DOM.childNodeInserted" => {
@@ -236,11 +316,15 @@ impl Feed {
                 if hidden(parent, read) {
                     read.forget(&p["node"]);
                 } else if let Some(branch) = read.kid(&p["node"], what(parent).ok_or(Lost(parent))?) {
+                    let others = tree.get(parent).filter(|n| is(&n.what, "picture") && is(&branch.what, "source"));
+                    pictures(tree, others).for_each(|img| read.choose(img));
                     changes.push(Change::In { parent, after: id(&p["previousNodeId"]), branch });
                 }
             }
             "DOM.childNodeRemoved" => {
                 if !hidden(n("parentNodeId")?, read) {
+                    let others = tree.get(n("parentNodeId")?).filter(|n| is(&n.what, "picture"));
+                    pictures(tree, others).for_each(|img| read.choose(img));
                     changes.push(Change::Out(n("nodeId")?));
                 }
             }
@@ -264,8 +348,16 @@ impl Feed {
                 if wanted(&name) && !hidden(id, read) {
                     let Some(What::Element { tag, space, attrs }) = what(id) else { return Err(Lost(id)) };
                     let kind = attrs.iter().find(|(n, _)| n == "type").map(|(_, v)| v.as_str());
-                    let value = p["value"].as_str().map(|v| clean(tag, kind, &name, v));
-                    changes.extend(read.attr(id, *space, &name, value));
+                    if ["src", "srcset", "sizes", "media", "type"].contains(&&*name) {
+                        if tag == "source" {
+                            pictures(tree, tree.get(id).and_then(|n| tree.get(n.parent?))).for_each(|img| read.choose(img));
+                        } else if tag == "img" && (name == "srcset" || read.choosing.contains(&id)) {
+                            read.choose(id);
+                            return self.keep(vec![]);
+                        }
+                    }
+                    let value = p["value"].as_str().map(|v| read.value(id, tag, kind, &name, v));
+                    changes.extend(read.attr(id, *space, tag, &name, value));
                 }
             }
             // Only told that it's another one, and not what it is.
@@ -307,8 +399,13 @@ impl Feed {
                 if let Some(id) = owner.and_then(|o| read.owners.get(&o)).filter(|id| what(**id).is_some()) {
                     changes.push(Change::Uses { id: *id, sheets: vec![name.clone()] });
                 }
-                read.sheets.insert(name.clone(), Css { url: text(&h["sourceURL"]), owner, asked: true, again: false });
+                read.sheets.insert(name.clone(), Css { url: text(&h["sourceURL"]), inline: h["isInline"] == true, owner, asked: true, again: false });
                 read.ask.push(Ask::Css(name));
+            }
+            // The window is another size, and then another picture can fit better.
+            "CSS.mediaQueryResultChanged" => {
+                read.choosing.retain(|id| what(*id).is_some());
+                read.choosing.clone().into_iter().for_each(|img| read.choose(img));
             }
             "CSS.styleSheetChanged" => read.stale(p["styleSheetId"].as_str().unwrap_or_default(), tree),
             "CSS.styleSheetRemoved" => {
@@ -321,6 +418,7 @@ impl Feed {
             "Page.frameNavigated" if p["frame"]["parentId"].is_null() => {
                 read.sheets.clear();
                 read.asked.clear();
+                read.names.clear();
                 changes.extend(tree.sheets.keys().cloned().map(Change::SheetOut));
             }
             _ => {}
@@ -331,7 +429,8 @@ impl Feed {
     // The answer to Ask::Attrs, which is asked for when a style is set by the site's code.
     pub fn style(&mut self, id: Id, answer: &Value) -> Result<Told, Lost> {
         let all: Vec<&Value> = list(&answer["attributes"]).collect();
-        let value = all.chunks_exact(2).find(|a| a[0] == "style").map(|a| text(a[1]));
+        let base = self.read.base_of(&self.tree, id);
+        let value = all.chunks_exact(2).find(|a| a[0] == "style").and_then(|a| a[1].as_str()).map(|v| hide(v, base.as_ref(), &mut self.read.names));
         // It can be gone again by now.
         let Some(What::Element { attrs, .. }) = self.tree.get(id).map(|n| &n.what) else { return Ok(Told::default()) };
         if attrs.iter().find(|(n, _)| n == "style").map(|(_, v)| v) == value.as_ref() {
@@ -340,21 +439,39 @@ impl Feed {
         self.keep(vec![Change::Attr { id, name: "style".into(), value }])
     }
 
+    // The answer to Ask::Chosen. None when there's none to get.
+    pub fn chosen(&mut self, id: Id, url: Option<&str>) -> Result<Told, Lost> {
+        self.read.waiting.remove(&id);
+        let Some(url) = url else { return Ok(Told::default()) };
+        let name = address(url, None, &mut self.read.names);
+        let Some(What::Element { attrs, .. }) = self.tree.get(id).map(|n| &n.what) else { return Ok(Told::default()) };
+        if attrs.iter().any(|(n, v)| n == "src" && *v == name) {
+            return Ok(Told::default());
+        }
+        self.keep(vec![Change::Attr { id, name: "src".into(), value: Some(name) }])
+    }
+
     // The answer to Ask::Css and Ask::Rules. None when it couldn't be read, and then it stays as it was.
     pub fn sheet(&mut self, name: &str, new: Option<&str>) -> Result<Told, Lost> {
         let Some(css) = self.read.sheets.get_mut(name) else { return Ok(Told::default()) };
         css.asked = false;
-        let (again, url) = (std::mem::take(&mut css.again), css.url.clone());
+        let again = std::mem::take(&mut css.again);
+        let (owner, own) = (css.owner.filter(|_| css.inline), Url::parse(&css.url).ok());
+        let owner = owner.and_then(|o| self.read.owners.get(&o));
+        let place = owner.copied().or_else(|| self.tree.adopted(name).map(|(id, _)| id));
+        let base = place.and_then(|id| self.read.base_of(&self.tree, id)).or(own);
         if again {
             self.read.stale(name, &self.tree);
         }
         let id = name.to_string();
+        let new = new.map(|css| hide(css, base.as_ref(), &mut self.read.names));
+        let new = new.as_deref();
         let change = match (new, self.tree.sheets.get(name)) {
             (None, _) => None,
-            (Some(new), None) => Some(Change::Sheet { id, sheet: Sheet { url, css: new.into() } }),
-            (Some(new), Some(old)) if old.css == new => None,
+            (Some(new), None) => Some(Change::Sheet { id, css: new.into() }),
+            (Some(new), Some(old)) if old == new => None,
             (Some(new), Some(old)) => {
-                let (start, end, css) = edit(&old.css, new);
+                let (start, end, css) = edit(old, new);
                 Some(Change::SheetEdit { id, start, end, css: css.into() })
             }
         };
@@ -458,7 +575,7 @@ mod tests {
     #[test]
     fn a_sheet_goes_with_its_element_and_its_words_are_told_once() {
         let mut f = styled();
-        assert_eq!((&f.tree.get(4).unwrap().what, f.tree.sheets["a"].css.as_str()), (&What::Hidden, "p{top:1px}"));
+        assert_eq!((&f.tree.get(4).unwrap().what, f.tree.sheets["a"].as_str()), (&What::Hidden, "p{top:1px}"));
         f.hear("DOM.childNodeInserted", &json!({ "parentNodeId": 3, "previousNodeId": 4, "node": words(6, "b{}") })).unwrap();
         assert_eq!(f.tree.get(6).unwrap().what, What::Hidden);
         let gone = f.hear("CSS.styleSheetRemoved", &json!({ "styleSheetId": "a" })).unwrap();
@@ -519,6 +636,34 @@ mod tests {
         f.hear("DOM.attributeModified", &set("data-theme", "dark")).unwrap();
         f.hear("DOM.attributeModified", &json!({ "nodeId": 5, "name": "value", "value": "another" })).unwrap();
         assert_eq!((attrs(&f, 3)[1].clone(), attrs(&f, 5)[1].clone()), (pair("data-theme", "dark"), pair("value", "")));
+    }
+
+    #[test]
+    fn no_address_gets_out() {
+        let img = |id, attrs: &[&str]| el(id, "img", attrs, vec![]);
+        let choice = el(6, "picture", &[], vec![el(7, "source", &["srcset", "big.png"], vec![]), img(8, &["src", "c.png"])]);
+        let body = el(2, "body", &[], vec![img(3, &["src", "me.png?key=secret"]), img(4, &["srcset", "a.png 1x, b.png 2x"]), el(5, "div", &["style", "background:url(d.png)"], vec![]), choice]);
+        let mut f = Feed::default();
+        let told = f.whole(&json!({ "root": { "nodeId": 1, "nodeType": 9, "nodeName": "#document", "localName": "", "baseURL": "https://a.example/deep/", "children": [body] } })).unwrap();
+        assert_eq!(told.ask, [Ask::Chosen(4), Ask::Chosen(8)]);
+        let value = |f: &Feed, id, name: &str| match &f.tree.get(id).unwrap().what { What::Element { attrs, .. } => attrs.iter().find(|(n, _)| n == name).map(|(_, v)| v.clone()), _ => None };
+        assert_eq!(f.address(&value(&f, 3, "src").unwrap()), Some("https://a.example/deep/me.png?key=secret"));
+        assert!(value(&f, 5, "style").unwrap().starts_with("background:url(\"gryt:"));
+        f.chosen(4, Some("https://a.example/deep/b.png")).unwrap();
+        assert!(f.chosen(4, Some("https://a.example/deep/b.png")).unwrap().changes.is_empty());
+        assert_eq!(f.address(&value(&f, 4, "src").unwrap()), Some("https://a.example/deep/b.png"));
+        f.chosen(8, None).unwrap();
+        let set = |id: i64, name: &str| json!({ "nodeId": id, "name": name, "value": "new.png" });
+        assert_eq!(f.hear("DOM.attributeModified", &set(7, "srcset")).unwrap().ask, [Ask::Chosen(8)]);
+        assert_eq!(f.hear("DOM.attributeModified", &set(4, "src")).unwrap(), Told { changes: vec![], ask: vec![Ask::Chosen(4)] });
+        f.hear("DOM.attributeModified", &set(3, "src")).unwrap();
+        assert_eq!(f.address(&value(&f, 3, "src").unwrap()), Some("https://a.example/deep/new.png"));
+        assert!(f.hear("CSS.mediaQueryResultChanged", &json!({})).unwrap().ask.is_empty(), "both are on their way");
+        f.chosen(8, Some("https://a.example/deep/big.png")).unwrap();
+        assert_eq!(f.hear("CSS.mediaQueryResultChanged", &json!({})).unwrap().ask, [Ask::Chosen(8)]);
+        f.hear("CSS.styleSheetAdded", &added("a", None)).unwrap();
+        f.sheet("a", Some("p{background:url(q.png)}")).unwrap();
+        assert!(!format!("{:?}", f.tree).contains(".png"));
     }
 
     #[test]
