@@ -98,11 +98,6 @@ pub fn zoomed(now: u16, up: bool) -> u16 {
 pub const MAX_NAME: usize = 40;
 
 impl Book {
-    // Whoever is let into a private browser sees all of it, and decides nothing.
-    pub fn decides(&self, me: &str) -> bool {
-        self.owner.as_deref().is_none_or(|o| o == me)
-    }
-
     fn has(&self, me: &str, t: &Leaf) -> bool {
         self.owner.is_some() || t.open.contains(me)
     }
@@ -152,10 +147,8 @@ mod tests {
     fn a_tab_is_mine_when_i_have_it_open_and_a_private_ones_are_everybodys() {
         let mut b = Book { groups: vec![Group { id: 1, name: String::new() }], tabs: vec![tab(1, 1, &["mia"]), tab(2, 1, &["leo", "mia"]), tab(3, 1, &["leo"]), tab(4, 2, &["mia"])], ..Default::default() };
         assert_eq!((ids(b.mine("mia", 1)), ids(b.others("mia", 1))), (vec![1, 2], vec![3]));
-        assert!(b.decides("mia") && b.decides("leo"));
         b.owner = Some("leo".into());
         assert_eq!((ids(b.mine("mia", 1)), b.others("mia", 1).len()), (vec![1, 2, 3], 0));
-        assert!(!b.decides("mia") && b.decides("leo"));
     }
 
     #[test]

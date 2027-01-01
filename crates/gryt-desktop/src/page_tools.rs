@@ -4,6 +4,7 @@ use std::ops::Range;
 use std::sync::Arc;
 
 use gpui::{AnyElement, Context, div, prelude::*, px};
+use gryt_core::channel_browser::Can;
 use gryt_core::lang::tr;
 use gryt_core::page_find::{Hit, find};
 use gryt_core::page_list::Page;
@@ -11,7 +12,7 @@ use gryt_core::shared_input::Action;
 use gryt_core::tab_book::{Site, Wish, zoomed};
 
 use crate::composer::Composer;
-use crate::shared_browser::{act, round_button, site_icon};
+use crate::shared_browser::{act, may, round_button, site_icon};
 use crate::{Client, icons, theme as t, ui};
 
 // The colours every browser marks found words with.
@@ -202,7 +203,7 @@ pub fn key(host: u32, track: u8, tab: u32, k: &gpui::Keystroke) -> bool {
         ("=" | "+", Some(z)) => wish(host, track, Wish::Zoom { tab, percent: zoomed(z, true) }),
         ("-", Some(z)) => wish(host, track, Wish::Zoom { tab, percent: zoomed(z, false) }),
         ("0", Some(_)) => wish(host, track, Wish::Zoom { tab, percent: 100 }),
-        ("d", Some(_)) if crate::tab_book::decides(host) => wish(host, track, Wish::Mark(tab)),
+        ("d", Some(_)) if may(Can::FAVORITES) => wish(host, track, Wish::Mark(tab)),
         _ => return false,
     }
     true
@@ -233,7 +234,7 @@ pub fn zoom_row(host: u32, track: u8, tab: u32) -> Option<AnyElement> {
 
 // Whether the page in this tab is bookmarked. None when there's nothing to bookmark, or it isn't theirs to do.
 pub fn marked(host: u32, tab: u32) -> Option<bool> {
-    let b = crate::tab_book::of(host).filter(|_| crate::tab_book::decides(host))?;
+    let b = crate::tab_book::of(host).filter(|_| may(Can::FAVORITES))?;
     let url = b.tabs.iter().find(|t| t.id == tab).map(|t| t.url.clone()).filter(|u| !u.is_empty())?;
     Some(b.marks.iter().any(|m| m.url == url))
 }
@@ -279,7 +280,7 @@ pub fn history(host: u32, track: u8, shut: fn(), cx: &mut Context<Client>) -> An
                 cx.refresh_windows();
             })
     };
-    let clear = (!past.is_empty() && crate::tab_book::decides(host)).then(|| ui::button("browser-past-clear", ui::Tone::Ghost, ui::Size::Small).child(tr("Clear")).on_click(move |_, _, _| wish(host, track, Wish::ClearPast)));
+    let clear = (!past.is_empty() && may(Can::CLEAR)).then(|| ui::button("browser-past-clear", ui::Tone::Ghost, ui::Size::Small).child(tr("Clear")).on_click(move |_, _, _| wish(host, track, Wish::ClearPast)));
     let list = div().id("browser-past-list").flex().flex_col().max_h(px((crate::voice_view::panel_height() - 200.0).clamp(160.0, 560.0))).overflow_y_scroll().children(past.iter().enumerate().map(line));
     let nothing = past.is_empty().then(|| div().px(px(10.0)).py(px(12.0)).text_color(t::rgb(t::MUTED)).child(tr("Nothing here yet.")));
     ui::popover("browser-history")
@@ -295,6 +296,10 @@ pub fn history(host: u32, track: u8, shut: fn(), cx: &mut Context<Client>) -> An
         .child(div().flex().flex_none().items_center().h(px(40.0)).pl(px(10.0)).child(div().flex_1().child(ui::popover_title(tr("History")))).children(clear))
         .children(nothing)
         .child(list)
+        .children(may(Can::CLEAR).then(|| ui::button("browser-clear-data", ui::Tone::Ghost, ui::Size::Small).mt_1().child(tr("Clear browsing data")).on_click(|_, _, cx| {
+            crate::shared_browser::ask_to_clear();
+            cx.refresh_windows();
+        })))
         .into_any_element()
 }
 

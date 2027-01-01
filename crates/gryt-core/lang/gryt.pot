@@ -11671,8 +11671,9 @@ msgstr ""
 msgid "A new key allows 100 searches an hour for the whole server."
 msgstr ""
 
-#. Everywhere
+#. Everywhere, Desktop
 #: crates/gryt-core/src/gifs.rs
+#: crates/gryt-desktop/src/shared_browser.rs
 msgid "Add to favorites"
 msgstr ""
 
@@ -11757,8 +11758,9 @@ msgstr ""
 msgid "Paste the key here"
 msgstr ""
 
-#. Everywhere
+#. Everywhere, Desktop
 #: crates/gryt-core/src/gifs.rs
+#: crates/gryt-desktop/src/shared_browser.rs
 msgid "Remove from favorites"
 msgstr ""
 
@@ -15542,8 +15544,9 @@ msgstr ""
 msgid "Enter a voice channel."
 msgstr ""
 
-#. Everywhere
+#. Everywhere, Desktop
 #: crates/gryt-core/src/permission_labels.rs
+#: crates/gryt-desktop/src/shared_browser.rs
 msgid "Go to addresses"
 msgstr ""
 
@@ -25504,6 +25507,12 @@ msgstr ""
 #. Desktop
 #: crates/gryt-desktop/src/page_tools.rs
 #: crates/gryt-desktop/src/shared_browser.rs
+msgid "Clear browsing data"
+msgstr ""
+
+#. Desktop
+#: crates/gryt-desktop/src/page_tools.rs
+#: crates/gryt-desktop/src/shared_browser.rs
 msgid "History"
 msgstr ""
 
@@ -26540,17 +26549,17 @@ msgstr ""
 
 #. Desktop
 #: crates/gryt-desktop/src/shared_browser.rs
-msgid "Bookmark this page"
-msgstr ""
-
-#. Desktop
-#: crates/gryt-desktop/src/shared_browser.rs
 msgid "Can't join browsers"
 msgstr ""
 
 #. Desktop
 #: crates/gryt-desktop/src/shared_browser.rs
-msgid "Clear browsing data"
+msgid "Clear history and data"
+msgstr ""
+
+#. Desktop
+#: crates/gryt-desktop/src/shared_browser.rs
+msgid "Click and type"
 msgstr ""
 
 #. Desktop
@@ -26576,6 +26585,11 @@ msgstr ""
 #. Desktop
 #: crates/gryt-desktop/src/shared_browser.rs
 msgid "Cookies, cache and site data. Signs the browser out of every site."
+msgstr ""
+
+#. Desktop
+#: crates/gryt-desktop/src/shared_browser.rs
+msgid "Edit favorites"
 msgstr ""
 
 #. Desktop
@@ -26671,6 +26685,11 @@ msgstr ""
 
 #. Desktop
 #: crates/gryt-desktop/src/shared_browser.rs
+msgid "Open and close tabs"
+msgstr ""
+
+#. Desktop
+#: crates/gryt-desktop/src/shared_browser.rs
 msgid "Open to everyone here"
 msgstr ""
 
@@ -26693,11 +26712,6 @@ msgstr ""
 #. Desktop
 #: crates/gryt-desktop/src/shared_browser.rs
 msgid "Public browser"
-msgstr ""
-
-#. Desktop
-#: crates/gryt-desktop/src/shared_browser.rs
-msgid "Remove the bookmark"
 msgstr ""
 
 #. Desktop
@@ -26758,6 +26772,11 @@ msgstr ""
 
 #. Desktop
 #: crates/gryt-desktop/src/shared_browser.rs
+msgid "What people who use it can do"
+msgstr ""
+
+#. Desktop
+#: crates/gryt-desktop/src/shared_browser.rs
 msgid "Who can see it"
 msgstr ""
 
@@ -26774,6 +26793,16 @@ msgstr ""
 #. Desktop
 #: crates/gryt-desktop/src/shared_browser.rs
 msgid "You choose who can watch and who can use it."
+msgstr ""
+
+#. Desktop
+#: crates/gryt-desktop/src/shared_browser.rs
+msgid "You don't have permission to do that in this browser."
+msgstr ""
+
+#. Desktop
+#: crates/gryt-desktop/src/shared_browser.rs
+msgid "You don't have permission to use this browser."
 msgstr ""
 
 #. Desktop
