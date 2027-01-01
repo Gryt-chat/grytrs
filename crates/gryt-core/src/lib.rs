@@ -94,6 +94,7 @@ pub mod own_devices;
 pub mod packs;
 pub mod page_find;
 pub mod page_list;
+pub mod page_tree;
 pub mod peer_pins;
 pub mod person_key;
 pub mod picture_crop;
