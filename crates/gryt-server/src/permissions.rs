@@ -14,7 +14,8 @@ pub const PERMISSIONS: &[Permission] = &[
     "read_messages", "send_messages", "send_direct_messages", "create_groups", "edit_own_messages",
     "delete_own_messages", "attach_files", "add_reactions", "use_external_emojis", "report_messages",
     "use_link_previews", "mention_everyone", "join_voice", "speak", "share_video", "share_screen", "open_private_browser",
-    "open_public_browser", "join_browser", "start_calls",
+    "open_public_browser", "join_browser", "use_browser", "navigate_browser", "manage_browser_tabs",
+    "edit_browser_favorites", "clear_browser_data", "start_calls",
     "change_nickname", "set_activity", "change_avatar", "upload_avatar_image", "upload_banner_image",
     "view_members", "create_invite", "manage_invites", "manage_messages", "kick_members", "ban_members",
     "view_bans", "mute_members", "deafen_members", "disconnect_members", "view_reports", "manage_reports",
@@ -27,6 +28,7 @@ pub const CHANNEL_PERMISSIONS: &[Permission] = &[
     "read_messages", "send_messages", "edit_own_messages", "delete_own_messages", "attach_files",
     "add_reactions", "report_messages", "use_link_previews", "mention_everyone", "manage_messages",
     "join_voice", "speak", "share_video", "share_screen", "open_private_browser", "open_public_browser", "join_browser",
+    "use_browser", "navigate_browser", "manage_browser_tabs", "edit_browser_favorites", "clear_browser_data",
 ];
 
 pub const OWNER_ROLE_ID: &str = "owner";
@@ -290,7 +292,7 @@ mod tests {
 
     // The corpora come from the TS server, which has no browser.
     fn as_ts(held: &[super::Permission]) -> Vec<super::Permission> {
-        held.iter().copied().filter(|p| !p.ends_with("_browser")).collect()
+        held.iter().copied().filter(|p| !p.contains("browser")).collect()
     }
 
     #[test]

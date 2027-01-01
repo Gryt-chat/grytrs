@@ -1,6 +1,8 @@
 use std::collections::{BTreeMap, HashMap, VecDeque};
 use std::time::{Duration, Instant};
 
+use crate::channel_browser::Can;
+
 pub const VERSION: u8 = 4;
 pub const HEADER: usize = crate::video_wire::HEADER;
 pub const MAX_PAYLOAD: usize = 1100;
@@ -104,6 +106,23 @@ pub enum Action {
     Wish(crate::tab_book::Wish),
     Choose { id: u32, multiple: bool },
     Part { what: Blob, last: bool, bytes: Vec<u8> },
+}
+
+impl Action {
+    // What somebody has to be allowed for this. Nothing for what only changes their own view.
+    pub fn needs(&self) -> Can {
+        use crate::tab_book::Wish;
+        match self {
+            Action::ShowTab(_) | Action::Look(_) | Action::Place { .. } | Action::Tall(_) => Can(0),
+            Action::Goto(_) | Action::Back | Action::Forward | Action::Reload | Action::Tab { ask: TabAsk::Reload, .. } => Can::GO,
+            Action::NewTab | Action::Open(_) | Action::CloseTab(_) | Action::MoveTab { .. } | Action::Tab { ask: TabAsk::Duplicate | TabAsk::Reopen, .. } => Can::TABS,
+            Action::Wish(Wish::Zoom { .. }) => Can::USE,
+            Action::Wish(Wish::Mark(_) | Wish::Unmark(_)) => Can::FAVORITES,
+            Action::ClearData | Action::Wish(Wish::ClearPast) => Can::CLEAR,
+            Action::Wish(_) => Can::TABS,
+            _ => Can::USE,
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
