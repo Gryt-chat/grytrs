@@ -66,9 +66,8 @@ async fn proves_itself(w: &World, p: &Profile, g: &GrytRs, account: &str, side: 
         }
         let wren = wren.unwrap_or_else(|| panic!("{when}: the server lists Wren online on {}", s.host));
         assert_eq!(wren.role, w.roles[n], "{when}: the same role on {}", s.host);
-        let mut mine = s.devices(&c.me);
+        let mine = s.devices(&c.me);
         assert!(!mine.contains(&c.device_id), "{when}: Electron's device is retired on {}", s.host);
-        mine.retain(|d| !w.extra_devices.lock().unwrap().contains(d));
         assert_eq!(mine.len(), 1, "{when}: one GrytRS device on {}: {mine:?}", s.host);
 
         let scope = &c.scope;
@@ -158,7 +157,7 @@ async fn a_fresh_grytrs_takes_everything_and_keeps_it_across_restarts() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 #[ignore = "runs the real gryt-desktop: GRYT_DESKTOP_EXE and GRYT_CLIENT_DIR, in CI"]
 async fn a_stream_cut_at_any_step_leaves_both_apps_working_and_a_second_run_finishes() {
-    for (step, kill) in [("hello", true), ("saved", true), ("device", true), ("confirmed", true), ("saved", false), ("device", false), ("confirmed", false)] {
+    for (step, kill) in [("hello", true), ("hello", false), ("saved", true), ("device", true), ("confirmed", true), ("saved", false), ("device", false), ("confirmed", false)] {
         let who = if kill { "GrytRS killed" } else { "Electron gone" };
         let w = World::new(&format!("cut-{step}-{kill}"), 2).await;
         let p = w.profile("grytrs");
@@ -225,28 +224,20 @@ async fn a_server_at_its_device_cap_keeps_electron_and_a_retry_moves_once_there_
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 #[ignore = "runs the real gryt-desktop: GRYT_DESKTOP_EXE and GRYT_CLIENT_DIR, in CI"]
-async fn five_devices_in_a_dm_keep_electron_and_a_retry_moves_once_one_is_gone() {
-    let w = World::new("five", 2).await;
+async fn a_dm_add_that_fails_on_one_server_keeps_electron_and_a_retry_moves() {
+    let mut w = World::new("add-fails", 2).await;
     let p = w.profile("grytrs");
-    let (c, s) = (&w.electron.clients[1], &w.servers[1]);
-    let mut extra = Vec::new();
-    for n in 0..4 {
-        let d = Client::join(&s.host, w.electron.seed, "Wren", None, &format!("Old laptop {n}")).await;
-        w.extra_devices.lock().unwrap().insert(d.device_id.clone());
-        let added = c.add_own_device(&d.device_id).await.unwrap();
-        assert!(added.iter().all(|a| a.outcome != gryt_core::mls_driver::OwnDeviceOutcome::Failed), "{added:?}");
-        extra.push(d);
-    }
-    let (moved, g) = w.electron.hand_over(&p, false, free_port(), |_| Cut::Go).await;
-    assert_eq!(moved, Moved::NotInDms(vec![s.host.clone()]), "{}", why(&p, g.as_ref()));
+    let host = w.servers[1].host.clone();
+    w.electron.failing_adds.insert(host.clone());
+    let (moved, mut g) = w.electron.hand_over(&p, false, free_port(), |_| Cut::Go).await;
+    assert_eq!(moved, Moved::NotInDms(vec![host]), "{}", why(&p, g.as_ref()));
+    tokio::time::sleep(Duration::from_secs(3)).await;
+    assert!(g.as_mut().unwrap().running(), "GrytRS carries on after Electron stopped the move\n{}", p.log_tail());
     drop(g);
-    electron_still_works(&w, "five devices in a DM").await;
-    let gone = extra.pop().unwrap();
-    gone.quit();
-    c.remove_own_device(&gone.device_id).await.unwrap();
-    tokio::time::sleep(Duration::from_secs(5)).await;
+    electron_still_works(&w, "a failed DM add").await;
+    w.electron.failing_adds.clear();
     let (g, side) = moves(&w, &p).await;
-    proves_itself(&w, &p, &g, FIRST, &side, "after the retry").await;
+    three_times(&w, &p, g, FIRST, &side).await;
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
