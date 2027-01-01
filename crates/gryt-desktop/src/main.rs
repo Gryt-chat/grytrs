@@ -651,7 +651,7 @@ fn signed_out_store(change: impl FnOnce(Option<&str>) -> Option<String>) {
 }
 
 fn switch_open(st: &mut Shared, next: Option<String>) -> bool {
-    if let Some(id) = &next {
+    if let Some(id) = next.as_ref().filter(|id| st.channels.iter().any(|c| c.id == **id && (c.kind != "voice" || c.text_in_voice))) {
         last_channels::set(&st.host, id);
     }
     st.state.switch_open(next, now_ms() as f64)
@@ -1251,6 +1251,16 @@ impl Shared {
     fn call_without_chat(&self) -> bool {
         let open = self.open.as_deref().filter(|id| self.in_voice.as_deref() == Some(*id));
         open.is_some_and(|id| self.channels.iter().any(|c| c.id == id && c.kind == "voice" && !c.text_in_voice))
+    }
+
+    // A voice channel with its text chat off is only worth having open while its call is on screen. Otherwise, what to open instead.
+    pub fn instead_of_silence(&self) -> Option<String> {
+        let silent = self.open.as_deref().and_then(|id| self.channels.iter().find(|c| c.id == id)).filter(|c| c.kind == "voice" && !c.text_in_voice)?;
+        if self.in_voice.as_deref() == Some(silent.id.as_str()) && self.voice_stop != gryt_core::voice_grip::Stop::Hidden {
+            return None;
+        }
+        let last = last_channels::get(&self.host).filter(|id| self.channels.iter().any(|c| c.id == *id && c.kind != "voice"));
+        last.or_else(|| self.channels.iter().find(|c| c.kind == "text").map(|c| c.id.clone()))
     }
 
     pub fn file_url(&self, file_id: &str, thumb: bool) -> Option<String> {
@@ -13235,6 +13245,12 @@ impl Render for Client {
             if st.restore_hidden_for_chat() {
                 window.request_animation_frame();
             }
+            let instead = st.instead_of_silence();
+            drop(st);
+            if let Some(id) = instead {
+                self.open_channel(&id);
+                window.request_animation_frame();
+            }
         }
         if view.voice_fullscreen {
             let size = window.viewport_size();
@@ -15989,6 +16005,7 @@ fn main() {
                     browser_address: cx.new(|cx| {
                         let mut f = composer::Composer::bare(cx, target.clone(), tr(shared_browser::SEARCH));
                         f.height = Some(24.0);
+                        f.letters = Some(shared_browser::ADDRESS_LETTERS);
                         f
                     }),
                     bot_name: cx.new(|cx| {

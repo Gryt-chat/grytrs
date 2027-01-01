@@ -33,6 +33,8 @@ pub struct People {
     jumped: u32,
     // Somebody did more than move the pointer since it was last asked.
     pub acted: bool,
+    // The last key or press of each that the page has answered, and the last it was given.
+    pub keys: HashMap<u32, (u32, u32)>,
 }
 
 pub type Shared = Arc<Mutex<People>>;
@@ -100,6 +102,12 @@ impl People {
         self.at.remove(&who);
         self.places.remove(&who);
         self.tall.remove(&who);
+        self.keys.remove(&who);
+    }
+
+    pub fn heard(&mut self, who: u32, seq: u32) {
+        let (done, given) = self.keys.entry(who).or_default();
+        (*done, *given) = (seq, seq.max(*given));
     }
 
     // Whether what this person sees is what's in Chromium's window.

@@ -2147,6 +2147,22 @@ mod tests {
     }
 
     #[test]
+    fn a_voice_channel_without_a_chat_is_open_only_with_its_call() {
+        use gryt_core::voice_grip::Stop;
+        let row = |id: &str, kind: &str| gryt_session::state::ChannelRow { id: id.into(), kind: kind.into(), ..Default::default() };
+        let mut st = crate::Shared { host: "silence.test".into(), voice_stop: Stop::At(448), ..Default::default() };
+        st.channels = vec![row("v", "voice"), row("t", "text")];
+        (st.open, st.in_voice) = (Some("v".into()), Some("v".into()));
+        assert_eq!(st.instead_of_silence(), None);
+        st.hide_call();
+        assert_eq!(st.instead_of_silence(), Some("t".into()), "the call was put away");
+        (st.voice_stop, st.in_voice) = (Stop::At(448), None);
+        assert_eq!(st.instead_of_silence(), Some("t".into()), "left the call");
+        st.channels[0].text_in_voice = true;
+        assert_eq!(st.instead_of_silence(), None, "it has a chat");
+    }
+
+    #[test]
     fn an_open_voice_channel_shows_the_call_only_while_you_are_in_it() {
         use gryt_core::voice_grip::Stop;
         let voice = |id: &str| gryt_session::state::ChannelRow { id: id.into(), kind: "voice".into(), ..Default::default() };

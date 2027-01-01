@@ -5,7 +5,7 @@ use std::time::{Duration, Instant};
 
 use gpui::{App, Bounds, Corners, Edges, Pixels, RenderImage, SharedString, Window, point, px, size};
 use gryt_core::http::get_with;
-use gryt_core::page_list::{Face, Field, Fit, Item, Page, Rect, Text, Turn, What, font_name};
+use gryt_core::page_list::{Face, Field, Fit, Item, Page, Rect, SELECTED, Text, Turn, What, font_name};
 
 use crate::theme::rgba;
 
@@ -43,7 +43,7 @@ pub struct Shown {
     // Those that look different because of where somebody's cursor is.
     pub looks: HashMap<usize, Item>,
     // What's written in the page's field, when that's further than the page is.
-    pub typed: Option<crate::typed::Typed>,
+    pub typed: Option<(Field, crate::typed::Typed)>,
 }
 
 // How thick the scrollbar of a box in the page is.
@@ -121,7 +121,7 @@ pub fn paint(page: &Page, shown: &Shown, source: &dyn Source, window: &mut Windo
     FACES.with_borrow_mut(|f| if *f != page.fonts { f.clone_from(&page.fonts) });
     window.with_content_mask(Some(gpui::ContentMask { bounds }), |window| {
         window.paint_quad(gpui::fill(bounds, gpui::white()));
-        let field = page.field.as_ref().zip(shown.typed.as_ref());
+        let field = shown.typed.as_ref();
         let gone = crate::drawn_page::gone(page);
         for (n, item) in page.items.iter().enumerate() {
             let item = shown.looks.get(&n).unwrap_or(item);
@@ -129,7 +129,8 @@ pub fn paint(page: &Page, shown: &Shown, source: &dyn Source, window: &mut Windo
             let caret = page.field.is_some() && n + 1 == page.items.len() && item.at[2] == CARET;
             let retyped = field.is_some_and(|(f, _)| match &item.what {
                 What::Text(t) => t.loose && item.at[..2] == f.at[..2],
-                What::Box { .. } => caret,
+                // The chosen letters too, as they're drawn with what's typed.
+                What::Box { fill, .. } => caret || *fill == SELECTED && item.at[1] >= f.at[1] - 2.0 && item.at[1] < f.at[1] + f.at[3],
                 _ => false,
             });
             if item.fade <= 0.0 || retyped {
@@ -196,7 +197,7 @@ pub fn paint(page: &Page, shown: &Shown, source: &dyn Source, window: &mut Windo
             }
         }
     });
-    if let Some((f, typed)) = page.field.as_ref().zip(shown.typed.as_ref()) {
+    if let Some((f, typed)) = &shown.typed {
         let [aside, up] = if f.fixed { [0.0; 2] } else { scroll };
         let place = |[x, y, w, h]: Rect| Bounds::new(bounds.origin + point(px((x - aside) * zoom), px((y - up) * zoom)), size(px(w * zoom), px(h * zoom)));
         let (at, room) = page.laid(f.at, f.room, f.inner, crate::drawn_page::gone(page));
@@ -394,10 +395,13 @@ fn font_of(text: &Text, window: &Window) -> gpui::Font {
 fn write(f: &Field, typed: &crate::typed::Typed, zoom: f32, at: Bounds<Pixels>, window: &mut Window, cx: &mut App) {
     let run = gpui::TextRun { len: typed.text.len(), font: font_of(&f.words, window), color: faded(f.words.color, 1.0), background_color: None, underline: None, strikethrough: None, font_size: None, letter_spacing: None };
     let line = window.text_system().shape_line(typed.text.clone().into(), px(f.words.size * zoom), &[run], None);
-    let byte = typed.text.char_indices().nth(typed.at).map_or(typed.text.len(), |(i, _)| i);
-    let caret = line.x_for_index(byte);
+    let along = |n: usize| line.x_for_index(typed.text.char_indices().nth(n).map_or(typed.text.len(), |(i, _)| i));
+    let [other, caret] = typed.chosen.map(along);
     let over = (caret + px(CARET * zoom) - at.size.width).max(px(0.0));
     let start = at.origin - point(over, px(0.0));
+    if other != caret {
+        window.paint_quad(gpui::fill(Bounds::from_corners(start + point(other.min(caret), px(0.0)), start + point(other.max(caret), at.size.height)), faded(SELECTED, 1.0)));
+    }
     let _ = line.paint(start, at.size.height, gpui::TextAlign::Left, None, window, cx);
     window.paint_quad(gpui::fill(Bounds::new(start + point(caret, px(0.0)), size(px(CARET * zoom), at.size.height)), faded(f.ink, 1.0)));
 }

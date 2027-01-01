@@ -26,6 +26,7 @@ const MAX_REPLY: usize = 256 * 1024 * 1024;
 const MAX_COPY: usize = 100 * 1024;
 const PATIENCE: Duration = Duration::from_millis(300);
 const FIRST: &str = "first";
+const HEARD: &str = "heard";
 // Someone with an older app, or with the picture instead of the page, who moved this recently is watching.
 const WATCHING: Duration = Duration::from_secs(60);
 
@@ -274,6 +275,7 @@ pub async fn drive(socket: &str, run: &mut Run) -> Result<(), String> {
     }
     // Chromium moving its window. A click sent right after it could land on the old place.
     let mut first: Option<(u64, Instant)> = None;
+    let mut keys: HashMap<u64, (u32, u32, u32)> = HashMap::new();
     let mut by = 0;
     // Pages to close, and since when they wait for another one to be there.
     let mut shutting: Vec<String> = vec![];
@@ -368,6 +370,11 @@ pub async fn drive(socket: &str, run: &mut Run) -> Result<(), String> {
             if v.as_object_mut().and_then(|o| o.remove("first")).is_some() {
                 first = Some((id, Instant::now()));
             }
+            if let Some(heard) = v["params"].as_object_mut().and_then(|o| o.remove(HEARD)).and_then(|h| serde_json::from_value::<(u32, u32, u32)>(h).ok()) {
+                let (tab, who, seq) = heard;
+                keys.insert(id, heard);
+                seats.tabs.entry(tab).or_default().people.lock().unwrap().keys.entry(who).or_default().1 = seq;
+            }
             if v["method"] == "Target.getTargets" {
                 asked_titles = id;
             }
@@ -383,6 +390,12 @@ pub async fn drive(socket: &str, run: &mut Run) -> Result<(), String> {
                     if first.is_some_and(|(n, _)| v["id"] == n) {
                         first = None;
                         seats.tabs.values().for_each(|t| t.people.lock().unwrap().arrived(Instant::now()));
+                        continue;
+                    }
+                    if let Some((tab, who, seq)) = v["id"].as_u64().and_then(|id| keys.remove(&id)) {
+                        let here = seats.tabs.entry(tab).or_default();
+                        here.people.lock().unwrap().heard(who, seq);
+                        here.poked.notify_one();
                         continue;
                     }
                     // Whoever just did something in the tab this is about.
@@ -628,7 +641,7 @@ pub async fn drive(socket: &str, run: &mut Run) -> Result<(), String> {
                 // Input waits until the saved tabs are open, or a tab that is restored late would undo it.
                 let mut asked = vec![];
                 for e in if run.first.is_empty() { hub.events() } else { vec![] } {
-                    let (HostEvent::Move { who, .. } | HostEvent::Act { who, .. } | HostEvent::Left(who)) = e;
+                    let (HostEvent::Move { who, .. } | HostEvent::Act { who, .. } | HostEvent::Heard { who, .. } | HostEvent::Left(who)) = e;
                     if let HostEvent::Left(_) = e {
                         strangers.remove(&who);
                         for (tab, d) in &mut drivers {
@@ -676,6 +689,13 @@ pub async fn drive(socket: &str, run: &mut Run) -> Result<(), String> {
                             if let Some([x, y]) = (there && driver.held().is_none()).then(|| people.follow(*who)).flatten() {
                                 queue.push_back((Some(session.clone()), FIRST, json!({ "expression": format!("scrollTo({{left:{x},top:{y},behavior:'instant'}})") })));
                                 driver.mover = Some(*who);
+                            }
+                        }
+                        HostEvent::Heard { who, seq } => {
+                            // It's in the page when the page has answered the last of them.
+                            match queue.iter_mut().rev().find(|(s, m, _)| s.as_ref() == Some(&session) && m.starts_with("Input.dispatch")) {
+                                Some((_, _, params)) => params[HEARD] = json!([tab, who, seq]),
+                                None => people.heard(*who, *seq),
                             }
                         }
                         HostEvent::Left(_) => {}

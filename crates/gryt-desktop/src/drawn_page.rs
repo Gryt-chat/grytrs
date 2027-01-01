@@ -533,7 +533,7 @@ pub fn view(page: Arc<Page>, site: Site, me: u32, stream: Option<u64>, area: imp
                 looks
             })
         });
-        let shown = Shown { area, scroll, zoom, gliding, lit: crate::page_tools::lit(&page), looks, typed: crate::typed::shown(&page, Instant::now()) };
+        let shown = Shown { area, scroll, zoom, gliding, lit: crate::page_tools::lit(&page), looks, typed: crate::typed::shown(&page, me, Instant::now()) };
         if shown.typed.is_some() {
             window.request_animation_frame();
         }

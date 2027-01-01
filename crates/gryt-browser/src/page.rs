@@ -267,6 +267,7 @@ impl Driver {
                 out.extend(commands(self.at, self.held(), &action));
                 out
             }
+            HostEvent::Heard { .. } => vec![],
             HostEvent::Left(who) => {
                 self.joiner.forget(who);
                 self.blobs.retain(|(w, ..)| *w != who);

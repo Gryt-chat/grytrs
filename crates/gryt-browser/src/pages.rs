@@ -515,6 +515,7 @@ impl Reader {
                 }
                 continue;
             }
+            let before = self.here.people.lock().unwrap().keys.clone();
             let (now, frames) = match shot.take().filter(|_| still) {
                 Some(same) => same,
                 None => {
@@ -526,12 +527,14 @@ impl Reader {
             let (mut page, mut whose) = translate::page_of(&now, &frames, looks.ghosts(), &looks.cards);
             page.places = self.here.people.lock().unwrap().places.iter().map(|(who, at)| (*who, *at)).collect();
             looks.settle(&mut page, &whose, &busy, asked);
+            let mut heard: Vec<(u32, u32, u32)> = self.here.people.lock().unwrap().keys.iter().map(|(who, (_, given))| (*who, before.get(who).map_or(0, |k| k.0), *given)).collect();
+            heard.sort_unstable();
             if looks.learn(&mut d, &mut hover, &now, &page, &busy, asked).await? {
                 // Written again, as there's more in it now.
                 (page, whose) = translate::page_of(&now, &frames, looks.ghosts(), &looks.cards);
                 looks.settle(&mut page, &whose, &busy, asked);
             }
-            page.reacts = Some(looks.reacts());
+            (page.reacts, page.heard) = (Some(looks.reacts()), heard);
             shot = Some((now, frames));
             self.here.people.lock().unwrap().meet(&mut page, asked);
             let (places, view) = (page.places.clone(), page.view);

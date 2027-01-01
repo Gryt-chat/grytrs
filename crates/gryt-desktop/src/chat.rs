@@ -5356,21 +5356,7 @@ pub fn pane(
         .children(crate::dm_pattern::behind_card(view.tiny(), HEADER_HEIGHT.load(std::sync::atomic::Ordering::Relaxed) as f32))
         .children(above)
         .child(if hidden {
-            div()
-                .flex()
-                .flex_1()
-                .items_center()
-                .justify_center()
-                .child(
-                    div()
-                        .max_w(px(300.0))
-                        .p_4()
-                        .text_center()
-                        .text_size(px(t::TEXT_SM))
-                        .text_color(rgb(t::MUTED))
-                        .child(tr(gryt_core::chat_view::VOICE_TEXT_NOTICE)),
-                )
-                .into_any_element()
+            div().flex_1().into_any_element()
         } else if empty {
             div()
                 .relative()
