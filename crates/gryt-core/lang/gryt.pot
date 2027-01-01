@@ -31871,6 +31871,11 @@ msgid "The saved messages couldn't be opened, so new ones aren't saved."
 msgstr ""
 
 #. Everywhere
+#: crates/gryt-session/src/mls_dm.rs
+msgid "This server didn't take your encryption keys yet, so messages wait. Trying again."
+msgstr ""
+
+#. Everywhere
 #: crates/gryt-session/src/state.rs
 msgid "Couldn't sign you in to {server}. Try joining it again."
 msgstr ""
