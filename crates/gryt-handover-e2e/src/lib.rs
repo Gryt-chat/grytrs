@@ -33,6 +33,37 @@ fn hex(bytes: &[u8]) -> String {
     bytes.iter().map(|b| format!("{b:02x}")).collect()
 }
 
+fn reader(pipe: Option<impl std::io::Read + Send + 'static>) -> std::thread::JoinHandle<Vec<u8>> {
+    std::thread::spawn(move || {
+        let mut out = Vec::new();
+        if let Some(mut pipe) = pipe {
+            let _ = pipe.read_to_end(&mut out);
+        }
+        out
+    })
+}
+
+fn wait_within(child: &mut Child, within: Duration, what: &str) -> std::process::ExitStatus {
+    let until = std::time::Instant::now() + within;
+    loop {
+        if let Some(status) = child.try_wait().unwrap() {
+            return status;
+        }
+        if std::time::Instant::now() > until {
+            let _ = child.kill();
+            let _ = child.wait();
+            panic!("{what} was still running after {within:?}");
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    }
+}
+
+fn output_within(mut child: Child, within: Duration, what: &str) -> std::process::Output {
+    let (out, err) = (reader(child.stdout.take()), reader(child.stderr.take()));
+    let status = wait_within(&mut child, within, what);
+    std::process::Output { status, stdout: out.join().unwrap(), stderr: err.join().unwrap() }
+}
+
 pub async fn eventually<T>(what: &str, within: Duration, mut check: impl FnMut() -> Option<T>) -> T {
     let until = tokio::time::Instant::now() + within;
     loop {
@@ -479,7 +510,8 @@ impl Profile {
     }
 
     pub fn status(&self) -> Value {
-        let out = self.command(&[gryt_core::handover::STATUS_FLAG]).stdin(Stdio::null()).output().unwrap();
+        let child = self.command(&[gryt_core::handover::STATUS_FLAG]).stdin(Stdio::null()).stdout(Stdio::piped()).spawn().unwrap();
+        let out = output_within(child, Duration::from_secs(60), "--handover-status");
         let text = String::from_utf8_lossy(&out.stdout).to_string();
         serde_json::from_str(text.trim()).unwrap_or_else(|_| panic!("--handover-status printed {text:?}"))
     }
@@ -563,9 +595,28 @@ impl Profile {
         self.root().join("gryt-chat")
     }
 
+    pub fn electron_app(&self) -> PathBuf {
+        self.home().join("Applications").join("Gryt Chat.app")
+    }
+
     pub fn put_electron_folder(&self) {
         std::fs::create_dir_all(self.electron_folder()).unwrap();
         std::fs::write(self.electron_folder().join("gryt-global.json"), "{\"theme.accent\":\"amber\"}").unwrap();
+        #[cfg(target_os = "macos")]
+        {
+            let contents = self.electron_app().join("Contents");
+            std::fs::create_dir_all(&contents).unwrap();
+            std::fs::write(contents.join("Info.plist"), "<plist><dict><key>CFBundleIdentifier</key><string>com.gryt.chat</string></dict></plist>").unwrap();
+            std::fs::create_dir_all(self.home().join(".Trash")).unwrap();
+        }
+    }
+
+    pub fn electron_app_in_place(&self) -> bool {
+        cfg!(not(target_os = "macos")) || self.electron_app().join("Contents").join("Info.plist").is_file()
+    }
+
+    pub fn electron_app_trashed(&self) -> bool {
+        std::fs::read_dir(self.home().join(".Trash")).into_iter().flatten().flatten().any(|e| e.file_name().to_string_lossy().starts_with("Gryt Chat"))
     }
 
     pub fn cleanup_note(&self) -> Option<Value> {
@@ -811,7 +862,7 @@ impl Electron {
         let (script, client) = Self::script();
         let mut node = std::process::Command::new("node").arg("--disable-warning=ExperimentalWarning").arg(script).arg(&client).arg("side").stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().expect("node on PATH");
         node.stdin.take().unwrap().write_all(format!("{}\n", self.input()).as_bytes()).unwrap();
-        let out = node.wait_with_output().unwrap();
+        let out = output_within(node, Duration::from_secs(180), "the client's code under node");
         assert!(out.status.success(), "the client's code failed: {}", String::from_utf8_lossy(&out.stderr));
         let v: Value = serde_json::from_slice(&out.stdout).unwrap();
         Side { envelope: v["envelope"].clone(), global: v["global"].clone(), user: v["user"].clone(), history: v["history"].as_array().cloned().unwrap_or_default() }
@@ -850,8 +901,8 @@ impl Electron {
         if case == "other" && !second_account {
             return (Moved::NeedsSecondAccount, None);
         }
-        let stand_in = Arc::new(Mutex::new(StandIn::start()));
-        let pid = stand_in.lock().unwrap().pid();
+        let mut stand_in = StandIn::start();
+        let pid = stand_in.pid();
         let mut input = self.input();
         input["hosts"] = json!(self.hosts());
         input["retiredBefore"] = json!(self.retired_before().await);
@@ -882,6 +933,7 @@ impl Electron {
         let (gone_tx, mut gone) = mpsc::unbounded_channel::<()>();
         let asks: HashMap<String, mpsc::UnboundedSender<Ask>> = self.clients.iter().filter(|c| !self.failing_adds.contains(&c.host)).map(|c| (c.host.clone(), c.asks.clone())).collect();
         let retired = Arc::new(Mutex::new(BTreeMap::new()));
+        let mut finished = false;
         let moved = loop {
             let req = tokio::select! {
                 r = asked.recv() => match r { Some(r) => r, None => break Moved::Failed("node_exited".into()) },
@@ -892,11 +944,11 @@ impl Electron {
                 }
             };
             let (id, op) = (req["id"].clone(), req["op"].as_str().unwrap_or_default().to_string());
-            let (g, answer, cut, gone_tx, asks, retired, stand_in) = (g.clone(), answer.clone(), cut.clone(), gone_tx.clone(), asks.clone(), retired.clone(), stand_in.clone());
+            let (g, answer, cut, gone_tx, asks, retired) = (g.clone(), answer.clone(), cut.clone(), gone_tx.clone(), asks.clone(), retired.clone());
             match op.as_str() {
                 "result" => break moved_from(&req["result"]),
                 "finish" => {
-                    stand_in.lock().unwrap().quit();
+                    finished = true;
                     answer(&id, json!(true));
                 }
                 "start" => answer(&id, json!(true)),
@@ -981,12 +1033,18 @@ impl Electron {
         };
         let now_retired = retired.lock().unwrap().clone();
         self.retired.lock().unwrap().extend(now_retired);
-        let _ = node.wait();
+        wait_within(&mut node, Duration::from_secs(60), "node after the move");
+        if finished {
+            let until = tokio::time::Instant::now() + Duration::from_secs(4);
+            while tokio::time::Instant::now() < until {
+                assert!(profile.cleanup_note().is_none() && !profile.electron_app_trashed(), "GrytRS cleaned up while Electron was still running\n{}", profile.log_tail());
+                tokio::time::sleep(Duration::from_millis(250)).await;
+            }
+        }
         if moved == Moved::Moved {
-            tokio::time::sleep(Duration::from_millis(500)).await;
             self.quit();
         }
-        stand_in.lock().unwrap().quit();
+        stand_in.quit();
         (moved, Some(g))
     }
 }

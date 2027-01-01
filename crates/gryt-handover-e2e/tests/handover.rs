@@ -22,7 +22,7 @@ fn why(p: &Profile, g: Option<&GrytRs>) -> String {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn the_stand_in_electron_has_a_dm_on_every_server() {
-    within(5 * MINUTE, async {
+    within(3 * MINUTE, async {
         let w = World::new("world", 2).await;
         for (n, c) in w.electron.clients.iter().enumerate() {
             assert!(c.scope.starts_with("srv:"), "the scope comes from the server's pinned key: {}", c.scope);
@@ -36,7 +36,7 @@ async fn the_stand_in_electron_has_a_dm_on_every_server() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 #[ignore = "runs the client's code under node: GRYT_CLIENT_DIR, in CI"]
 async fn the_clients_own_code_reads_the_stand_in_electron() {
-    within(5 * MINUTE, async {
+    within(3 * MINUTE, async {
         let w = World::new("side", 2).await;
         let side = w.electron.side();
         assert_eq!(side.envelope["servers"].as_array().unwrap().len(), 2);
@@ -161,11 +161,9 @@ async fn three_times(w: &World, p: &Profile, g: Arc<GrytRs>, account: &str, side
     proves_itself(w, p, &g, account, side, "right after the move").await;
     drop(g);
     let g = Arc::new(p.run(free_port()));
-    tokio::time::sleep(Duration::from_secs(5)).await;
     proves_itself(w, p, &g, account, side, "after a restart").await;
     drop(g);
     let g = Arc::new(p.run(free_port()));
-    tokio::time::sleep(Duration::from_secs(5)).await;
     proves_itself(w, p, &g, account, side, "after a second restart").await;
 }
 
@@ -191,11 +189,14 @@ async fn electron_still_works(w: &World, when: &str) {
 
 async fn electron_stays_installed(p: &Profile, g: Option<&GrytRs>, when: &str) {
     let until = tokio::time::Instant::now() + Duration::from_secs(15);
-    while tokio::time::Instant::now() < until {
+    loop {
         assert!(p.cleanup_note().is_none(), "{when}: GrytRS set Electron's folder up for the sweep\n{}", p.log_tail());
         assert!(p.electron_folder().join("gryt-global.json").is_file(), "{when}: Electron's data is still there");
-        if let Some(g) = g {
-            assert!(g.running(), "{when}: GrytRS carries on after Electron stopped the move\n{}", p.log_tail());
+        assert!(p.electron_app_in_place() && !p.electron_app_trashed(), "{when}: Electron's app is still installed");
+        let Some(g) = g else { return };
+        assert!(g.running(), "{when}: GrytRS carries on after Electron stopped the move\n{}", p.log_tail());
+        if tokio::time::Instant::now() > until {
+            return;
         }
         tokio::time::sleep(Duration::from_millis(250)).await;
     }
@@ -208,7 +209,7 @@ async fn drain(g: &GrytRs) {
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 #[ignore = "runs the real gryt-desktop: GRYT_DESKTOP_EXE and GRYT_CLIENT_DIR, in CI"]
 async fn a_fresh_grytrs_takes_everything_and_keeps_it_across_restarts() {
-    within(10 * MINUTE, async {
+    within(6 * MINUTE, async {
         let w = World::new("fresh", 2).await;
         let p = w.profile("grytrs");
         p.put_electron_folder();
@@ -216,6 +217,10 @@ async fn a_fresh_grytrs_takes_everything_and_keeps_it_across_restarts() {
         assert_eq!(g.seen("saved")[0]["case"], "fresh");
         assert_eq!(g.seen("confirmed")[0]["history"], json!(side.records().len()));
         eventually("the note that sweeps Electron's folder a week later", MINUTE, || p.cleanup_note()).await;
+        if cfg!(target_os = "macos") {
+            eventually("Electron's app to go to the Trash", MINUTE, || p.electron_app_trashed().then_some(())).await;
+            assert!(!p.electron_app().exists(), "Electron's app left Applications");
+        }
         assert!(p.electron_folder().join("gryt-global.json").is_file(), "Electron's data stays until the sweep a week later");
         three_times(&w, &p, g, FIRST, &side).await;
         assert!(p.electron_folder().join("gryt-global.json").is_file());
@@ -226,7 +231,7 @@ async fn a_fresh_grytrs_takes_everything_and_keeps_it_across_restarts() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 #[ignore = "runs the real gryt-desktop: GRYT_DESKTOP_EXE and GRYT_CLIENT_DIR, in CI"]
 async fn a_stream_cut_at_any_step_leaves_both_apps_working_and_a_second_run_finishes() {
-    within(40 * MINUTE, async {
+    within(20 * MINUTE, async {
         for (step, kill) in [("hello", true), ("hello", false), ("saved", true), ("device", true), ("confirmed", true), ("saved", false), ("device", false), ("confirmed", false)] {
             let when = format!("{} at {step}", if kill { "GrytRS killed" } else { "Electron gone" });
             let w = World::new(&format!("cut-{step}-{kill}"), 2).await;
@@ -269,7 +274,7 @@ async fn a_stream_cut_at_any_step_leaves_both_apps_working_and_a_second_run_fini
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 #[ignore = "runs the real gryt-desktop: GRYT_DESKTOP_EXE and GRYT_CLIENT_DIR, in CI"]
 async fn grytrs_gone_after_electron_retired_keeps_its_devices_and_a_second_run_finishes() {
-    within(20 * MINUTE, async {
+    within(10 * MINUTE, async {
         for (line, retired) in [("retired", 1), ("done", 2)] {
             let when = format!("GrytRS killed at Electron's {line}");
             let w = World::new(&format!("retired-{line}"), 2).await;
@@ -303,7 +308,7 @@ async fn grytrs_gone_after_electron_retired_keeps_its_devices_and_a_second_run_f
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 #[ignore = "runs the real gryt-desktop: GRYT_DESKTOP_EXE and GRYT_CLIENT_DIR, in CI"]
 async fn moving_again_after_going_back_to_electron_changes_nothing() {
-    within(10 * MINUTE, async {
+    within(6 * MINUTE, async {
         let mut w = World::new("twice", 2).await;
         let p = w.profile("grytrs");
         let (g, side) = moves(&w, &p).await;
@@ -357,7 +362,7 @@ async fn a_server_at_its_device_cap_keeps_electron_and_a_retry_moves_once_there_
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 #[ignore = "runs the real gryt-desktop: GRYT_DESKTOP_EXE and GRYT_CLIENT_DIR, in CI"]
 async fn a_dm_add_that_fails_on_one_server_keeps_electron_and_a_retry_moves() {
-    within(10 * MINUTE, async {
+    within(6 * MINUTE, async {
         let mut w = World::new("add-fails", 2).await;
         let p = w.profile("grytrs");
         p.put_electron_folder();
@@ -379,7 +384,7 @@ async fn a_dm_add_that_fails_on_one_server_keeps_electron_and_a_retry_moves() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 #[ignore = "runs the real gryt-desktop: GRYT_DESKTOP_EXE and GRYT_CLIENT_DIR, in CI"]
 async fn a_server_grytrs_cannot_reach_keeps_electron_until_it_is_back() {
-    within(15 * MINUTE, async {
+    within(10 * MINUTE, async {
         let w = World::new("down", 2).await;
         let p = w.profile("grytrs");
         p.put_electron_folder();
@@ -400,7 +405,7 @@ async fn a_server_grytrs_cannot_reach_keeps_electron_until_it_is_back() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 #[ignore = "runs the real gryt-desktop: GRYT_DESKTOP_EXE and GRYT_CLIENT_DIR, in CI"]
 async fn with_no_network_nothing_moves_and_a_later_run_does() {
-    within(15 * MINUTE, async {
+    within(10 * MINUTE, async {
         let w = World::new("offline", 2).await;
         let p = w.profile("grytrs");
         p.put_electron_folder();
@@ -421,7 +426,7 @@ async fn with_no_network_nothing_moves_and_a_later_run_does() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 #[ignore = "runs the real gryt-desktop: GRYT_DESKTOP_EXE and GRYT_CLIENT_DIR, in CI"]
 async fn another_identity_stays_put_unless_the_person_adds_a_second_account() {
-    within(10 * MINUTE, async {
+    within(6 * MINUTE, async {
         let w = World::new("other", 2).await;
         let p = w.profile("grytrs");
         let theirs = gryt_core::seed::generate_seed();

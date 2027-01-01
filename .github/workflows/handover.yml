@@ -4,30 +4,6 @@ on:
   workflow_dispatch:
   schedule:
     - cron: "17 3 * * *"
-  push:
-    branches: [main]
-    paths:
-      - "crates/gryt-handover-e2e/**"
-      - "crates/gryt-core/src/handover.rs"
-      - "crates/gryt-core/src/pairing_envelope.rs"
-      - "crates/gryt-core/src/pairing_history.rs"
-      - "crates/gryt-core/src/accounts.rs"
-      - "crates/gryt-core/src/dm_archive.rs"
-      - "crates/gryt-core/src/mls_driver.rs"
-      - "crates/gryt-core/src/seed.rs"
-      - "crates/gryt-server/src/mls.rs"
-      - "crates/gryt-server/src/mls_wire.rs"
-      - "crates/gryt-desktop/src/main.rs"
-      - "crates/gryt-desktop/src/handover_*.rs"
-      - "crates/gryt-desktop/src/electron_cleanup.rs"
-      - "crates/gryt-desktop/src/pairing_run.rs"
-      - "crates/gryt-desktop/src/accounts.rs"
-      - "crates/gryt-desktop/src/seed_store.rs"
-      - "crates/gryt-desktop/src/mls_desktop.rs"
-      - "Cargo.lock"
-      - "docs/HANDOVER.md"
-      - "scripts/handover-e2e/**"
-      - ".github/workflows/handover.yml"
   pull_request:
     paths:
       - "crates/gryt-handover-e2e/**"
@@ -40,14 +16,12 @@ on:
       - "crates/gryt-core/src/seed.rs"
       - "crates/gryt-server/src/mls.rs"
       - "crates/gryt-server/src/mls_wire.rs"
-      - "crates/gryt-desktop/src/main.rs"
       - "crates/gryt-desktop/src/handover_*.rs"
       - "crates/gryt-desktop/src/electron_cleanup.rs"
       - "crates/gryt-desktop/src/pairing_run.rs"
       - "crates/gryt-desktop/src/accounts.rs"
       - "crates/gryt-desktop/src/seed_store.rs"
       - "crates/gryt-desktop/src/mls_desktop.rs"
-      - "Cargo.lock"
       - "docs/HANDOVER.md"
       - "scripts/handover-e2e/**"
       - ".github/workflows/handover.yml"
@@ -66,19 +40,25 @@ env:
 
 jobs:
   handover:
-    name: handover (${{ matrix.os }})
+    name: handover (${{ matrix.os }}, client ${{ matrix.client }})
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-2022, macos-latest]
+        # macOS only nightly and by hand, since a release waits for the same runners.
+        os: ${{ fromJSON(github.event_name == 'pull_request' && '["windows-2022"]' || '["windows-2022","macos-latest"]') }}
+        client: ${{ fromJSON(github.event_name == 'schedule' && '["pinned","main"]' || '["pinned"]') }}
+        exclude:
+          - os: macos-latest
+            client: main
     runs-on: ${{ matrix.os }}
+    continue-on-error: ${{ matrix.client == 'main' }}
     timeout-minutes: 150
     steps:
       - uses: actions/checkout@v4
       - uses: actions/checkout@v4
         with:
           repository: Gryt-chat/client
-          ref: ${{ env.CLIENT_REF }}
+          ref: ${{ matrix.client == 'main' && 'main' || env.CLIENT_REF }}
           path: client
       - uses: actions/setup-node@v4
         with:
