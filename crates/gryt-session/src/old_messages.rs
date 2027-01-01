@@ -28,7 +28,6 @@ impl OldMessages {
     }
 
     // trap: an open MLS driver saves its own copy over this, so it runs before anything connects, and after the pins came over.
-    // Returns how many rows it couldn't file because that server's archive here won't open.
     pub fn keep(self, store: &dyn Storage, seed: &[u8; SEED_BYTES]) -> Result<usize, String> {
         let pins = try_load_pins(store)?;
         let mut unfiled = 0;
