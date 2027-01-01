@@ -661,6 +661,9 @@ pub async fn drive(socket: &str, run: &mut Run) -> Result<(), String> {
                             if let Action::Place { x, y } = action {
                                 people.places.insert(*who, [*x as f32, *y as f32]);
                             }
+                            if let Action::Box { id, x, y } = action {
+                                people.boxes.insert(*id, [*x as f32, *y as f32]);
+                            }
                             if let Action::Tall(h) = action {
                                 people.tall.insert(*who, u32::from(*h));
                             }

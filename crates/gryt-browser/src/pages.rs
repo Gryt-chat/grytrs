@@ -165,6 +165,14 @@ impl Devtools {
         self.ask_in(&self.session.clone(), method, params).await
     }
 
+    // One that isn't there any more has nowhere to go.
+    async fn scroll_box(&mut self, id: i64, [x, y]: [f32; 2]) {
+        let Ok(o) = self.ask("DOM.resolveNode", json!({ "backendNodeId": id })).await else { return };
+        let object = o["object"]["objectId"].clone();
+        let _ = self.ask("Runtime.callFunctionOn", json!({ "objectId": object, "functionDeclaration": "function(x,y){this.scrollTo({left:x,top:y,behavior:'instant'})}", "arguments": [{ "value": x }, { "value": y }] })).await;
+        let _ = self.ask("Runtime.releaseObject", json!({ "objectId": object })).await;
+    }
+
     // The page as Chromium has it now, and each page from another site inside it.
     async fn shots(&mut self) -> Result<(Value, Frames), String> {
         for i in 0..self.kids.len() {
@@ -463,6 +471,10 @@ impl Reader {
         let mut looks = crate::looks::Looks::default();
         loop {
             let started = Instant::now();
+            let gone = std::mem::take(&mut self.here.people.lock().unwrap().boxes);
+            for (id, to) in gone {
+                d.scroll_box(id, to).await;
+            }
             hover.hold(&mut d, &self.here.people, shot.as_ref().map(|(s, _)| s)).await?;
             let asked = Instant::now();
             if std::mem::take(&mut self.here.people.lock().unwrap().acted) {
@@ -500,12 +512,14 @@ impl Reader {
             shot = Some((now, frames));
             self.here.people.lock().unwrap().meet(&mut page, asked);
             let (places, view) = (page.places.clone(), page.view);
-            let seen = |i: &Item| i.fixed || places.iter().any(|(_, [x, y])| i.at[0] < x + view[0] && i.at[0] + i.at[2] > *x && i.at[1] < y + view[1] && i.at[1] + i.at[3] > *y);
+            let boxes = Page { boxes: page.boxes.clone(), ..Default::default() };
+            let real = |i: &Item| boxes.laid(i.at, i.clip, i.inner, |s| s.by).0;
+            let seen = |i: &Item| { let at = real(i); i.fixed || places.iter().any(|(_, [x, y])| at[0] < x + view[0] && at[0] + at[2] > *x && at[1] < y + view[1] && at[1] + at[3] > *y) };
             let mut left = MAX_CANVASES;
             let mut there: HashSet<String> = HashSet::new();
             let mut glows: HashSet<String> = HashSet::new();
             for item in &mut page.items {
-                let look = left > 0 && seen(item);
+                let (look, place) = (left > 0 && seen(item), real(item));
                 let What::Canvas { id, picture, busy } = &mut item.what else { continue };
                 let name = std::mem::take(id);
                 *id = name_of(target, &name);
@@ -517,7 +531,7 @@ impl Reader {
                     if let Some(Read::Locked) = read {
                         let fresh = c.cut.is_some_and(|t| t.elapsed() < CUT_EVERY);
                         let from = if item.fixed { [0.0; 2] } else { page.scroll };
-                        let at = [item.at[0] - from[0], item.at[1] - from[1], item.at[2], item.at[3]];
+                        let at = [place[0] - from[0], place[1] - from[1], place[2], place[3]];
                         let got = if !fresh { d.window(view, at).await } else { None };
                         if got.is_some() {
                             c.cut = Some(Instant::now());

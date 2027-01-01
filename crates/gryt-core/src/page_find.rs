@@ -58,7 +58,7 @@ mod tests {
     use crate::page_list::Text;
 
     fn words(all: &[(&str, f32, f32, f32)]) -> Vec<Item> {
-        all.iter().map(|(t, x, y, w)| Item { at: [*x, *y, *w, 16.0], clip: [0.0; 4], fade: 1.0, fixed: false, sticky: None, turn: None, what: What::Text(Text { text: t.to_string(), family: String::new(), size: 16.0, weight: 400, italic: false, color: 0, under: None, cut: false, loose: false }) }).collect()
+        all.iter().map(|(t, x, y, w)| Item { at: [*x, *y, *w, 16.0], clip: [0.0; 4], fade: 1.0, fixed: false, sticky: None, turn: None, inner: None, what: What::Text(Text { text: t.to_string(), family: String::new(), size: 16.0, weight: 400, italic: false, color: 0, under: None, cut: false, loose: false }) }).collect()
     }
 
     #[test]

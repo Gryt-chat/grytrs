@@ -18,6 +18,8 @@ pub struct People {
     at: HashMap<u32, ((f64, f64), Instant)>,
     pub mover: Option<u32>,
     pub places: HashMap<u32, [f32; 2]>,
+    // Boxes somebody scrolled, and where to. Chromium hasn't been told yet.
+    pub boxes: HashMap<i64, [f32; 2]>,
     // How tall a page would fill each one's window.
     pub tall: HashMap<u32, u32>,
     // Chromium's own window.

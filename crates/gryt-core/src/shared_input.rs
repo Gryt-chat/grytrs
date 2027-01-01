@@ -99,6 +99,8 @@ pub enum Action {
     Quality(Quality),
     // Where on the page this person has scrolled to, in its own pixels.
     Place { x: u32, y: u32 },
+    // How far a box in the page was scrolled, by Chromium's number for it.
+    Box { id: i64, x: u32, y: u32 },
     // How tall a page 1920 wide has to be to fill this person's window.
     Tall(u16),
     // The tab this person looks at, on their own. None is whichever the picture shows.
@@ -194,6 +196,7 @@ impl Action {
             Action::Look(id) => [&[24], &id.to_be_bytes()[..]].concat(),
             Action::Tall(h) => [&[26], &h.to_be_bytes()[..]].concat(),
             Action::Wish(w) => [&[25], &serde_json::to_vec(w).unwrap_or_default()[..]].concat(),
+            Action::Box { id, x, y } => [&[27], &id.to_be_bytes()[..], &x.to_be_bytes(), &y.to_be_bytes()].concat(),
             Action::Place { x, y } => [&[23], &x.to_be_bytes()[..], &y.to_be_bytes()].concat(),
             Action::Choose { id, multiple } => [&[11, *multiple as u8], &id.to_be_bytes()[..]].concat(),
             Action::Part { what, last, bytes } => [&[12, *what as u8, *last as u8], &bytes[..]].concat(),
@@ -231,6 +234,10 @@ impl Action {
             [24, a, b, c, d] => Action::Look(u32::from_be_bytes([a, b, c, d])),
             [26, a, b] => Action::Tall(u16::from_be_bytes([a, b])),
             [25, ref wish @ ..] => Action::Wish(serde_json::from_slice(wish).ok()?),
+            [27, ref rest @ ..] if rest.len() == 16 => {
+                let n = |i: usize| u32::from_be_bytes([rest[i], rest[i + 1], rest[i + 2], rest[i + 3]]);
+                Action::Box { id: i64::from(n(0)) << 32 | i64::from(n(4)), x: n(8), y: n(12) }
+            }
             [23, a, b, c, d, e, f, g, h] => Action::Place { x: u32::from_be_bytes([a, b, c, d]), y: u32::from_be_bytes([e, f, g, h]) },
             [10, cut] => Action::Copy { cut: cut != 0 },
             [11, multiple, a, b, c, d] => Action::Choose { id: u32::from_be_bytes([a, b, c, d]), multiple: multiple != 0 },
@@ -459,7 +466,7 @@ impl Turn {
                 had
             }
             Action::Goto(_) | Action::Open(_) | Action::Back | Action::Forward | Action::Reload | Action::Copy { .. } | Action::NewTab | Action::CloseTab(_) | Action::ShowTab(_) | Action::MoveTab { .. } | Action::MuteTab { .. } | Action::Tab { .. } | Action::ClearData => !typing_by_other,
-            Action::Part { .. } | Action::Quality(_) | Action::Place { .. } | Action::Tall(_) | Action::Look(_) | Action::Wish(_) => true,
+            Action::Part { .. } | Action::Quality(_) | Action::Place { .. } | Action::Box { .. } | Action::Tall(_) | Action::Look(_) | Action::Wish(_) => true,
             Action::Choose { .. } => false,
         }
     }
@@ -564,6 +571,7 @@ mod tests {
             Action::MuteTab { id: 9, on: true },
             Action::Tab { id: 9, ask: TabAsk::Reopen },
             Action::ClearData,
+            Action::Box { id: 7_000_000_000, x: 1, y: 70_000 },
             Action::Choose { id: 7, multiple: true },
             Action::Part { what: Blob::Files, last: true, bytes: vec![1, 2] },
             Action::Part { what: Blob::Menu, last: true, bytes: vec![] },
