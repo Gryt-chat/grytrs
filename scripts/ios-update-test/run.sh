@@ -117,7 +117,7 @@ write() {
   put_back; servers; update; open_new; quit
   peer_start Jonas 0 ECHO_ADDS=1; sleep 3; open_new; quit
   for name in Jonas Mina; do GRYT_SEED=$(expected "d.seed") "$bin/examples/read_archives" "$(group_dir)/Gryt" "$(expected "d.chats.find((c) => c.name === '$name').conversation")" "written in the new app" > /dev/null; done
-  open_new 20; quit; check "writing to a friend who's online" "Jonas:written in the new app,Jonas:echo: written in the new app"
+  open_new 20; quit; check "writing to a friend who's online" "Jonas:written in the new app,Jonas:echo: written in the new app,Mina:written in the new app"
   peer_start Mina 1 ECHO_ADDS=1; sleep 3; open_new 20; quit
   check "writing to a friend who's offline" "Jonas:written in the new app,Jonas:echo: written in the new app,Mina:written in the new app,Mina:echo: written in the new app"
 }
