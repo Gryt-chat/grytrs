@@ -1,6 +1,6 @@
 use gryt_core::lang::{Msg, msg, tr};
 use std::cell::RefCell;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::Mutex;
 
 use gpui::{div, prelude::*, px, AnyElement, Context};
@@ -138,6 +138,7 @@ impl<T> Row<T> {
 type Rows = HashMap<u32, Row<crate::shared_browser::Tab>>;
 
 thread_local! {
+    static MET: RefCell<HashSet<(u32, u32)>> = RefCell::new(HashSet::new());
     static ROWS: RefCell<Rows> = RefCell::new(HashMap::new());
     // Which tab's page is up in each browser, and since when.
     static UP: RefCell<HashMap<u32, (u32, i64)>> = RefCell::new(HashMap::new());
@@ -169,13 +170,19 @@ pub fn slot(pose: Pose, tab: impl IntoElement) -> gpui::Div {
 }
 
 // How far the page of the tab that was just opened or picked has come in, and how large it's drawn.
-pub fn page(host: u32, tab: u32) -> (f32, f32) {
+pub fn page(host: u32, tab: u32, empty: bool) -> (f32, f32) {
     let (now, kind) = (crate::now_ms(), motion().shown().page);
     let since = UP.with(|up| {
         let mut up = up.borrow_mut();
         let at = up.entry(host).or_insert((tab, 0));
         if at.0 != tab {
-            *at = (tab, now);
+            // A new tab comes in once. Going back to it, it's just there.
+            let met = MET.with(|m| {
+                let mut met = m.borrow_mut();
+                met.insert((host, at.0));
+                !met.insert((host, tab))
+            });
+            *at = (tab, if empty && met { 0 } else { now });
         }
         at.1
     });

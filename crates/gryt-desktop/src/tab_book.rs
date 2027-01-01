@@ -106,6 +106,16 @@ pub fn seen(host: u32, group: u32, tab: u32) {
     LAST.lock().unwrap().get_or_insert_default().insert((host, group), tab);
 }
 
+// The group this person is in. The book hears of a new tab a little late, and until then it's the one they were in.
+static IN: Mutex<Option<(u32, u32)>> = Mutex::new(None);
+
+pub fn group_at(host: u32, b: &Book, tab: u32) -> Option<u32> {
+    let mut last = IN.lock().unwrap();
+    let group = b.group_of(tab).or(last.filter(|(h, g)| *h == host && b.groups.iter().any(|x| x.id == *g)).map(|(_, g)| g))?;
+    *last = Some((host, group));
+    Some(group)
+}
+
 pub fn go(host: u32, track: u8, group: u32) {
     let Some(b) = of(host) else { return };
     let last = LAST.lock().unwrap().as_ref().and_then(|l| l.get(&(host, group)).copied()).filter(|t| b.group_of(*t) == Some(group));

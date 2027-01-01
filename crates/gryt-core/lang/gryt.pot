@@ -11229,7 +11229,6 @@ msgstr ""
 #: crates/gryt-core/src/embeds.rs
 #: crates/gryt-core/src/gallery.rs
 #: crates/gryt-desktop/src/browser_backgrounds.rs
-#: crates/gryt-desktop/src/shared_browser.rs
 #: crates/gryt-ffi/src/editors.rs
 msgid "Picture"
 msgstr ""
@@ -19959,9 +19958,8 @@ msgstr ""
 msgid "Saves data"
 msgstr ""
 
-#. Everywhere, Desktop
+#. Everywhere
 #: crates/gryt-core/src/stream_quality.rs
-#: crates/gryt-desktop/src/shared_browser.rs
 msgid "Sharp"
 msgstr ""
 
@@ -19975,9 +19973,8 @@ msgstr ""
 msgid "Sharpest text"
 msgstr ""
 
-#. Everywhere, Desktop
+#. Everywhere
 #: crates/gryt-core/src/stream_quality.rs
-#: crates/gryt-desktop/src/shared_browser.rs
 msgid "Smooth"
 msgstr ""
 
@@ -25994,7 +25991,6 @@ msgstr ""
 
 #. Desktop
 #: crates/gryt-desktop/src/screen_share_settings.rs
-#: crates/gryt-desktop/src/shared_browser.rs
 msgid "Auto"
 msgstr ""
 
@@ -26487,11 +26483,6 @@ msgstr ""
 
 #. Desktop
 #: crates/gryt-desktop/src/shared_browser.rs
-msgid "Best for video and games."
-msgstr ""
-
-#. Desktop
-#: crates/gryt-desktop/src/shared_browser.rs
 msgid "Bookmark this page"
 msgstr ""
 
@@ -26528,11 +26519,6 @@ msgstr ""
 #. Desktop
 #: crates/gryt-desktop/src/shared_browser.rs
 msgid "Cookies, cache and site data. Signs the browser out of every site."
-msgstr ""
-
-#. Desktop
-#: crates/gryt-desktop/src/shared_browser.rs
-msgid "Every letter crisp. Fewer pictures a second."
 msgstr ""
 
 #. Desktop
@@ -26665,11 +26651,6 @@ msgstr ""
 #. Desktop
 #: crates/gryt-desktop/src/shared_browser.rs
 msgid "Shape"
-msgstr ""
-
-#. Desktop
-#: crates/gryt-desktop/src/shared_browser.rs
-msgid "Sharp for reading, smooth when a video plays."
 msgstr ""
 
 #. Desktop
