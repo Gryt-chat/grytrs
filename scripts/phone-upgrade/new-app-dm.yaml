@@ -19,10 +19,3 @@ name: The old app's DM is in the native app once, in the right conversation, fro
 - assertNotVisible:
     text: "${PEER}"
     index: 1
-- assertNotVisible: "Can't send yet.*"
-- tapOn: "Message ${PEER}"
-- inputText: ${NEW_TEXT}
-- tapOn: "Send"
-- extendedWaitUntil:
-    visible: ".*${NEW_TEXT}.*"
-    timeout: 30000

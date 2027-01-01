@@ -148,9 +148,14 @@ round() {
   phone=$(sqlite3 "${dbs[0]}" "SELECT server_user_id FROM users WHERE nickname = '${PHONE:-}'")
   sent() { sqlite3 "${dbs[0]}" "SELECT (SELECT COUNT(*) FROM mls_log WHERE sender_server_user_id = '$phone') + (SELECT COUNT(*) FROM messages WHERE sender_server_id = '$phone')"; }
   sent=$(sent)
-  maestro_run "dm-kept-$n" -e PEER="$(esc "${PEER:-}")" -e PHONE="$(esc "${PHONE:-}")" -e DM_TEXT="$DM_TEXT" -e NEW_TEXT="written after start $n" $here/new-app-dm.yaml || { echo "::error::Round $n: the old DM isn't in the native app exactly once from the phone, or a new one couldn't be written."; status=1; }
-  sleep 5
-  [ "$(sent)" -gt "$sent" ] || { echo "::error::Round $n: the server got no new DM from the phone."; status=1; }
+  if maestro_run "dm-kept-$n" -e PEER="$(esc "${PEER:-}")" -e DM_TEXT="$DM_TEXT" $here/new-app-dm.yaml; then
+    maestro_run "dm-new-$n" -e PEER="$(esc "${PEER:-}")" -e NEW_TEXT="written after start $n" $here/new-app-send.yaml || { echo "::error::Round $n: the native app couldn't write a new DM in the old conversation."; status=1; }
+    sleep 5
+    [ "$(sent)" -gt "$sent" ] || { echo "::error::Round $n: the server got no new DM from the phone."; status=1; }
+  else
+    echo "::error::Round $n: the old DM isn't in the native app exactly once, in its conversation, from the phone."
+    status=1
+  fi
   adb shell am force-stop $app
   pull_old "$OUT/old-$n"
   adb pull $data/shared_prefs/gryt.xml "$OUT/gryt-$n.xml" > /dev/null || echo "<map />" > "$OUT/gryt-$n.xml"
