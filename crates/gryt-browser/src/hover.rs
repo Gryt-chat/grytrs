@@ -29,6 +29,8 @@ pub struct People {
     doc: i64,
     jumps: u32,
     jumped: u32,
+    // Somebody did more than move the pointer since it was last asked.
+    pub acted: bool,
 }
 
 pub type Shared = Arc<Mutex<People>>;
