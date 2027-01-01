@@ -26,8 +26,8 @@ concurrency:
 
 env:
   CARGO_PROFILE_DEV_DEBUG: line-tables-only
-  # The client commit whose code makes Electron's side of the handover.
-  CLIENT_SHA: ef24a7c27c56d6547a7cbea28f5eb078b84d9114
+  # Electron's side runs the client's runHandover, which is on this branch until client#1448 merges; then main.
+  CLIENT_REF: claude/handover-retry
 
 jobs:
   handover:
@@ -43,7 +43,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: Gryt-chat/client
-          ref: ${{ env.CLIENT_SHA }}
+          ref: ${{ env.CLIENT_REF }}
           path: client
       - uses: actions/setup-node@v4
         with:
