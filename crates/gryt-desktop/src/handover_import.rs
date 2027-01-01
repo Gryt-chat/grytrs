@@ -134,10 +134,11 @@ fn commit(t: &Taken) -> Result<(), String> {
     if let Some(theirs) = handover::server_pins(&t.global) {
         let mut pins = gryt_session::storage::load_pins(&crate::seed_store::Store);
         if pins.pins.is_empty() {
-            pins = theirs;
+            pins = theirs.clone();
         } else {
             pins.add_missing(&theirs);
         }
+        pins.follow_scopes(&theirs, t.envelope.servers.iter().map(|s| (s.host.as_str(), s.scope.as_str())));
         gryt_session::storage::save_pins(&crate::seed_store::Store, &pins);
     }
     crate::pairing_run::keep(&t.envelope, None)?;
