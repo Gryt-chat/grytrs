@@ -150,7 +150,7 @@ pub fn server_pins(global: &Map<String, Value>) -> Option<Pins> {
 pub enum ToElectron {
     Hello { version: String },
     Saved(Case),
-    SignIn { user_code: String },
+    SignIn { user_code: String, binding: String },
     Device { host: String, device_id: String },
     Full { host: String },
     Confirmed { servers: Vec<(String, bool)>, history: usize },
@@ -161,7 +161,7 @@ pub fn line(m: &ToElectron) -> String {
     let v = match m {
         ToElectron::Hello { version } => json!({ "t": "hello", "protocol": PROTOCOL, "version": version }),
         ToElectron::Saved(case) => json!({ "t": "saved", "case": case.name() }),
-        ToElectron::SignIn { user_code } => json!({ "t": "signIn", "userCode": user_code }),
+        ToElectron::SignIn { user_code, binding } => json!({ "t": "signIn", "userCode": user_code, "binding": binding }),
         ToElectron::Device { host, device_id } => json!({ "t": "device", "host": host, "deviceId": device_id }),
         ToElectron::Full { host } => json!({ "t": "full", "host": host }),
         ToElectron::Confirmed { servers, history } => {

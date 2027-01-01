@@ -56,7 +56,7 @@ GrytRS takes from `global` the `theme.*` keys, notification and contact settings
 |---|---|---|
 | `hello` | `protocol`, `version` | Sent at start, before reading anything |
 | `saved` | `case` (`fresh`, `same` or `added`) | What was written. `same` wrote nothing |
-| `signIn` | `userCode` | Approve this device code with your account session, as the approving side of linking does |
+| `signIn` | `userCode`, `binding` | Approve this device code with your account session through `gryt-pairing/approve`, as the approving side of linking does |
 | `device` | `host`, `deviceId` | GrytRS's new MLS device on that server is ready. Add it to every DM there |
 | `full` | `host` | That server already has five of this person's devices. Retire yours there and send `retired` |
 | `confirmed` | `servers` (`host`, `signedIn`), `history` (records stored) | GrytRS saved everything and signed in |
