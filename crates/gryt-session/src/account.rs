@@ -11,6 +11,8 @@ use serde_json::{json, Value};
 use crate::storage::Storage;
 
 pub const KEY: &str = "account";
+// The servers the React Native app joined with its account, until this app is signed in too.
+pub const WAITING_KEY: &str = "accountServers";
 pub const REDIRECT: &str = "gryt://auth/callback";
 pub const APPROVAL: Msg = msg("Approve this device from one that's already signed in, then try again.");
 
@@ -72,7 +74,8 @@ fn writes() -> std::sync::MutexGuard<'static, ()> {
 
 pub fn save(store: &dyn Storage, account: Option<&Account>) -> Result<(), String> {
     let _held = writes();
-    write(store, account)
+    write(store, account)?;
+    if account.is_some() { store.delete(WAITING_KEY) } else { Ok(()) }
 }
 
 // Written only while the stored sign-in is still the one `started` from, so a sign-out or new sign-in during a request stands.
@@ -91,6 +94,12 @@ fn write(store: &dyn Storage, account: Option<&Account>) -> Result<(), String> {
 pub fn for_session(store: &dyn Storage) -> Result<Option<(Identity, String, String)>, String> {
     let Some(bytes) = store.get(KEY)? else { return Ok(None) };
     Ok(parse(&bytes).and_then(|a| Some((Identity::from_secret(&a.key, SELF_ISSUER).ok()?, a.certificate.token, a.certificate.sub))))
+}
+
+// Joining one of these as a guest would make them somebody new there.
+pub fn waits_for_sign_in(store: &dyn Storage, host: &str) -> bool {
+    let hosts: Vec<String> = store.get(WAITING_KEY).ok().flatten().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
+    hosts.iter().any(|h| h == host)
 }
 
 pub fn for_link(store: &dyn Storage) -> Option<gryt_core::pairing_envelope::Account> {

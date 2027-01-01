@@ -33,6 +33,9 @@ pub fn carry_over(store: &dyn Storage, seed: &[u8; SEED_BYTES], old: &OldApp) ->
             storage::put_imported_keys(store, seed, &keys)?;
         }
     }
+    if let Some(hosts) = json_of("account.servers").filter(|h| h[0].is_string() && crate::account::load(store).is_none()) {
+        keep(store, crate::account::WAITING_KEY, hosts.to_string().as_bytes())?;
+    }
     if let Some(pins) = json_of("peerDmKeyPins").as_ref().and_then(Value::as_object) {
         let pins: BTreeMap<_, _> = pins.iter().filter_map(|(id, p)| Some((id, serde_json::from_value::<PeerPin>(p.clone()).ok()?))).collect();
         keep(store, storage::PEER_PINS_KEY, &serde_json::to_vec(&pins).map_err(|e| e.to_string())?)?;
@@ -200,6 +203,15 @@ mod tests {
         for (host, was) in [("a.example", "a.example"), ("b.example", "srv:elsewhere"), ("c.example:5000", "c.example:5000")] {
             assert!(same_guest(&store, host, &local_identity(&SEED, was).unwrap()), "{host}");
         }
+    }
+
+    #[test]
+    fn a_server_joined_with_the_account_waits_for_the_sign_in() {
+        let store = Memory::default();
+        let mut values = values();
+        values.insert("account.servers".into(), json!(["b.example"]).to_string().into());
+        carry_over(&store, &SEED, &OldApp { values: &values, imported_keys: None }).unwrap();
+        assert!(crate::account::waits_for_sign_in(&store, "b.example") && !crate::account::waits_for_sign_in(&store, "a.example"));
     }
 
     #[test]

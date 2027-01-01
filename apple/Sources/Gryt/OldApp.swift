@@ -23,7 +23,7 @@ public struct OldApp: Decodable, Equatable, Sendable {
     }
 
     // Only these: the same store holds pages of old messages.
-    private static let wanted = ["servers", "activeServer", "serverPins", "identity.linkedScopes", "peerDmKeyPins", "profile", "gryt:friends", "gryt:notificationPrefs", "gryt:push", "gryt:installId", "gryt:pushToTalk", "gryt.welcome", "gryt.onboardingTour", "lastChannels"]
+    private static let wanted = ["servers", "activeServer", "serverPins", "identity.linkedScopes", "account.servers", "peerDmKeyPins", "profile", "gryt:friends", "gryt:notificationPrefs", "gryt:push", "gryt:installId", "gryt:pushToTalk", "gryt.welcome", "gryt.onboardingTour", "lastChannels"]
 
     private static var folder: URL {
         URL.applicationSupportDirectory.appending(path: "\(Bundle.main.bundleIdentifier ?? "")/RCTAsyncLocalStorage_V1", directoryHint: .isDirectory)
