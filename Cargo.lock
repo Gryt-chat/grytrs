@@ -3569,6 +3569,7 @@ dependencies = [
 name = "gryt-session"
 version = "0.1.0"
 dependencies = [
+ "aes-gcm",
  "futures-util",
  "gryt-core",
  "gryt-sfu",

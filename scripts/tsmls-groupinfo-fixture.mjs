@@ -28,5 +28,5 @@ const groupInfo = await crypto.mlsGroupInfoForJoining(added.state);
 const info = crypto.mlsGroupInfo(added.state);
 
 const out = join(import.meta.dirname, "..", "crates/gryt-core/tests", process.argv[3] ?? "tsmls_groupinfo_fixture.json");
-writeFileSync(out, JSON.stringify({ tsMls: version, scope, phoneSeed: hex(phone), friendSeed: hex(friend), epoch: Number(info.epoch), devices: [oldPhone.deviceId, friendDevice.deviceId], groupInfo: hex(groupInfo) }, null, 2) + "\n");
+writeFileSync(out, JSON.stringify({ tsMls: version, scope, phoneSeed: hex(phone), phoneSignKey: hex(oldPhone.signKey), friendSeed: hex(friend), epoch: Number(info.epoch), devices: [oldPhone.deviceId, friendDevice.deviceId], groupInfo: hex(groupInfo) }, null, 2) + "\n");
 console.log(`ts-mls ${version}, epoch ${info.epoch} -> ${out}`);

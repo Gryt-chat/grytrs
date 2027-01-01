@@ -198,9 +198,17 @@ pub fn key(scope: &str, kind: &str) -> String {
     format!("mls/{safe}.{kind}")
 }
 
+pub const PREDECESSOR: &str = "gryt-rs-mls-predecessor-v1";
+
+pub(crate) fn predecessors(store: &dyn Storage, seed: &[u8; 32], scope: &str) -> Vec<[u8; 32]> {
+    let sealed = store.get(&key(scope, "predecessor")).ok().flatten();
+    let plain = sealed.and_then(|s| gryt_core::mls_store::open_as(PREDECESSOR, seed, scope, &s).ok()).unwrap_or_default();
+    plain.chunks_exact(32).map(|k| k.try_into().unwrap()).collect()
+}
+
 pub fn forget(store: &dyn Storage, scope: &str) -> Result<(), String> {
     let mut first = Ok(());
-    for kind in ["state", "archive", "seen", "removed", "asks"] {
+    for kind in ["state", "archive", "seen", "removed", "asks", "predecessor"] {
         if let Err(e) = store.delete(&key(scope, kind)) {
             first = first.and(Err(e));
         }
@@ -357,7 +365,7 @@ impl Running {
         self.removed.store(true, Ordering::SeqCst);
         let scope = &self.people.scope;
         let _ = store.put(&key(scope, "removed"), now_ms().to_string().as_bytes());
-        for kind in ["archive", "state", "asks"] {
+        for kind in ["archive", "state", "asks", "predecessor"] {
             let _ = store.delete(&key(scope, kind));
         }
         self.archive = Archive::default();
@@ -507,7 +515,7 @@ pub async fn run(host: String, seed: [u8; 32], device_name: String, wire: Wire, 
                 None => return,
                 Some(Input::Ready { scope, me, mls }) => {
                     if store.get(&key(&scope, "removed")).ok().flatten().is_some() {
-                        for kind in ["archive", "state", "asks"] {
+                        for kind in ["archive", "state", "asks", "predecessor"] {
                             let _ = store.delete(&key(&scope, kind));
                         }
                         (publish_again, last_wait, running) = (None, None, None);
@@ -1020,7 +1028,8 @@ async fn open(host: &str, seed: &[u8; 32], device_name: &str, scope: &str, me: &
             let _ = state_store.put(&state_key, &b);
         }
     });
-    let driver = Driver::open(sealed.as_deref(), *seed, scope, device_name, me, wire.clone(), people.clone(), Box::new(Inbox(inbox)), save)?;
+    let mut driver = Driver::open(sealed.as_deref(), *seed, scope, device_name, me, wire.clone(), people.clone(), Box::new(Inbox(inbox)), save)?;
+    driver.set_predecessors(&predecessors(&**store, seed, scope));
     let resume = archive.outbox.clone();
     let asks = store.get(&key(scope, "asks")).ok().flatten().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
     Ok(Ok(Running { driver, people, held: Vec::new(), archive, archive_damaged, removed, started: false, server_has_mls: false, waiting: Vec::new(), resume, other_identity, keys_pending, publish_refused, pushed: Default::default(), host: host.into(), key_states: BTreeMap::new(), listed: Vec::new(), own_key, plaintext_ok: HashSet::new(), noting: None, asks, sharing: VecDeque::new() }))

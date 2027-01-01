@@ -37,6 +37,15 @@ pub fn open_row(key: &[u8; 32], [scope, conversation_id, message_id, sent_at, iv
     Some(archived)
 }
 
+// Its `mls` table's device row for one server (scope, and hex of the iv and ciphertext), down to the leaf's private key.
+pub fn open_mls_device(key: &[u8; 32], [scope, iv, ct]: &[String; 3]) -> Option<[u8; 32]> {
+    let nonce: [u8; 12] = unhex(iv)?.try_into().ok()?;
+    let aad = format!("gryt-archive-v1:mls:{}", json!([scope, "device", ""]));
+    let plain = Aes256Gcm::new(key.into()).decrypt(&nonce.into(), Payload { msg: &unhex(ct)?, aad: aad.as_bytes() }).ok()?;
+    let record: Value = serde_json::from_slice(&plain).ok()?;
+    crate::server_pins::base64url_decode(record["signKey"]["$bytes"].as_str()?)?.try_into().ok()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -52,6 +61,17 @@ mod tests {
         let aad = format!("gryt-archive-v1:message:{}", json!(["a.example", "dm_1", "m1", sent_at]));
         let ct = Aes256Gcm::new(&KEY.into()).encrypt(&NONCE.into(), Payload { msg: body.to_string().as_bytes(), aad: aad.as_bytes() }).unwrap();
         ["a.example".into(), "dm_1".into(), "m1".into(), sent_at.to_string(), hex(&NONCE), hex(&ct)]
+    }
+
+    #[test]
+    fn the_old_apps_device_key_opens_only_under_its_own_server() {
+        let aad = format!("gryt-archive-v1:mls:{}", json!(["a.example", "device", ""]));
+        let record = json!({ "deviceId": "d1", "signKey": { "$bytes": crate::identity::b64url(&[5; 32]) } });
+        let ct = Aes256Gcm::new(&KEY.into()).encrypt(&NONCE.into(), Payload { msg: record.to_string().as_bytes(), aad: aad.as_bytes() }).unwrap();
+        let row = |scope: &str| [scope.to_string(), hex(&NONCE), hex(&ct)];
+        assert_eq!(open_mls_device(&KEY, &row("a.example")), Some([5; 32]));
+        assert_eq!(open_mls_device(&KEY, &row("b.example")), None);
+        assert_eq!(open_mls_device(&[8; 32], &row("a.example")), None);
     }
 
     #[test]

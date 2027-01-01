@@ -18,6 +18,7 @@ serde_json = "1"
 tokio = { version = "1", default-features = false, features = ["rt", "macros", "sync", "time"] }
 
 [dev-dependencies]
+aes-gcm = "0.10"
 gryt-voice-engine = { path = "../gryt-voice-engine", features = ["tone"] }
 gryt-sfu = { path = "../gryt-sfu" }
 tokio-tungstenite = { version = "0.30.0", default-features = false, features = ["connect"] }
