@@ -73,6 +73,7 @@ pub fn carry_over(store: &dyn Storage, seed: &[u8; SEED_BYTES], old: &OldApp) ->
         "appearance": json_of("appearance").filter(Value::is_object).map(|a| appearance(&a)),
         "pinned_dms": strings("gryt:pinnedConversations"),
         "trusted_picture_hosts": strings("gryt:trustedPictureHosts"),
+        "push_choices": json_of("gryt:pushChoice").as_ref().and_then(Value::as_object).map(push_choices),
         "servers": servers,
         "auth_server": (issuer.is_some() || identity.is_some()).then(|| json!({ "issuer": issuer.unwrap_or(gryt_core::oidc::DEFAULT_ISSUER), "identity": identity.unwrap_or(gryt_core::oidc::IDENTITY_SERVICE) })),
     }))
@@ -112,6 +113,16 @@ fn guest_servers<'a>(servers: &'a Value, visits: &Value, as_account: &Value) -> 
     let visited = |h: &str| visits.as_array().map_or(visits.get(normalize_host(h)).is_some(), |a| a.iter().any(|v| v.as_str() == Some(&normalize_host(h))));
     let joined_as_account = |h: &str| as_account.as_array().is_some_and(|a| a.iter().any(|v| v.as_str() == Some(h)));
     servers.as_array().into_iter().flatten().filter_map(|s| s["host"].as_str()).filter(|h| visited(h) && !joined_as_account(h)).collect()
+}
+
+fn push_choices(old: &Map<String, Value>) -> Map<String, Value> {
+    old.iter()
+        .filter_map(|(host, choice)| match choice.as_str() {
+            Some("yes") => Some((host.clone(), Value::Bool(true))),
+            Some("no") => Some((host.clone(), Value::Bool(false))),
+            _ => None,
+        })
+        .collect()
 }
 
 fn contact(old: &Value) -> Value {
@@ -320,6 +331,7 @@ mod tests {
             ("appearance", appearance),
             ("gryt:pinnedConversations", json!(["a.example/c1", 4])),
             ("gryt:trustedPictureHosts", json!(["pictures.example"])),
+            ("gryt:pushChoice", json!({ "a.example": "yes", "b.example": "no", "c.example:5000": "maybe" })),
         ] {
             values.insert(key.into(), value.to_string().into());
         }
@@ -328,6 +340,7 @@ mod tests {
         assert_eq!(out["contact_prefs"], json!({ "messages": "everyone", "calls": "nobody" }));
         assert_eq!(out["appearance"], json!({ "appearance": "light", "message_layout": "compact", "own_side": "left", "sounds": false, "dm_themes": false }));
         assert_eq!((&out["pinned_dms"], &out["trusted_picture_hosts"]), (&json!(["a.example/c1"]), &json!(["pictures.example"])));
+        assert_eq!(out["push_choices"], json!({ "a.example": true, "b.example": false }));
         assert_eq!(store.get(storage::DM_TEXT_KEY).unwrap().as_deref(), Some(&b"0"[..]), "message text stays hidden");
     }
 
@@ -335,7 +348,7 @@ mod tests {
     fn settings_the_old_app_never_changed_are_left_to_this_one() {
         let store = Memory::default();
         let out = carry_over(&store, &SEED, &OldApp { values: &values(), imported_keys: None }).unwrap();
-        for key in ["contact_prefs", "appearance", "pinned_dms", "trusted_picture_hosts"] {
+        for key in ["contact_prefs", "appearance", "pinned_dms", "trusted_picture_hosts", "push_choices"] {
             assert!(out[key].is_null(), "{key}");
         }
         assert!(store.get(storage::DM_TEXT_KEY).unwrap().is_none());
