@@ -13,7 +13,7 @@ use gryt_core::cursor_look::{self, CursorLook, Doing, SHAPES, SIZES};
 use gryt_core::shared_input::{self as si, Action, Blob, Button, Head, Inbox, Joiner, Outbox};
 
 use crate::Client;
-use crate::cursors::{self, Drawn, Ground, Person, SIDES, Touched, paint_of, pointer, shape_art};
+use crate::cursors::{self, Drawn, Ground, Person, Touched, paint_of, pointer, shape_art};
 use crate::ui::Release;
 
 // The new tab is laid out from the top of its middle, so places there are counted from that. Pixels each way before it's enlarged.
@@ -1511,7 +1511,7 @@ const LOOK: &str = "browserCursor";
 pub const COLOR_KEY: &str = "browser-cursor";
 static MY_LOOK: Mutex<Option<CursorLook>> = Mutex::new(None);
 
-fn my_look() -> CursorLook {
+pub fn my_look() -> CursorLook {
     *MY_LOOK.lock().unwrap().get_or_insert_with(|| CursorLook::from_json(&crate::user_store_file::read().get(LOOK, serde_json::Value::Null)))
 }
 
@@ -1744,16 +1744,18 @@ fn colors(me: &Person, look: &CursorLook, cx: &mut Context<Client>) -> gpui::Div
                     });
                     window.refresh();
                 })
-                .children(crate::colour_picker::is_open(COLOR_KEY).then(|| crate::colour_picker::popup(&cursor_look::hex(own), cx)).flatten()),
+                // Under the row and in line with its left side, so the cursor above it stays in sight.
+                .child(div().absolute().top_full().left(gpui::relative(-1.0)).children(crate::colour_picker::is_open(COLOR_KEY).then(|| crate::colour_picker::popup(&cursor_look::hex(own), cx)).flatten())),
         )
 }
 
 fn cursor_panel(me: &Person, cx: &mut Context<Client>) -> AnyElement {
     use crate::{theme as t, ui};
     let look = my_look();
+    let hidden = cursors::HIDDEN.load(std::sync::atomic::Ordering::Relaxed);
     let color = paint_of(me.color(&look));
     let label = |text: &'static str| div().mt_4().mb_2().text_size(px(t::TEXT_SM)).text_color(t::rgb(t::MUTED)).child(text);
-    let side = SIDES[usize::from(look.size.min(2))];
+    let side = cursors::side_of(&look);
     let half = |shade: u32| div().flex_1().h_full().bg(gpui::rgb(shade));
     let preview = div()
         .relative()
@@ -1785,15 +1787,29 @@ fn cursor_panel(me: &Person, cx: &mut Context<Client>) -> AnyElement {
                 cx.notify();
             }))
         })))
-        .child(label(tr("Size")))
-        .child(div().flex().gap_1().children(SIZES.iter().enumerate().map(|(i, name)| {
-            choice(("browser-cursor-size", i as u64), gryt_core::lang::tr(*name), usize::from(look.size) == i, div().child(gryt_core::lang::tr(*name)).into_any_element()).on_click(cx.listener(move |_, _, _, cx| {
-                set_look(|l| l.size = i as u8);
-                cx.notify();
-            }))
-        })))
+        .child(label(tr("Everyone\u{2019}s cursors")))
         .child(
-            div().mt_4().flex().items_center().justify_between().text_size(px(t::TEXT_SM)).child(tr("Show your name")).child(ui::switch("browser-cursor-name", look.named).cursor_pointer().on_click(cx.listener(|_, _, _, cx| {
+            div().mb_3().flex().items_center().justify_between().text_size(px(t::TEXT_SM)).child(tr("Show cursors")).child(ui::switch("browser-cursors-shown", !hidden).cursor_pointer().on_click(cx.listener(move |_, _, _, cx| {
+                crate::prefs::set(&cursors::HIDDEN, !hidden);
+                cx.notify();
+            }))),
+        )
+        .child(
+            div()
+                .flex()
+                .items_center()
+                .justify_between()
+                .text_size(px(t::TEXT_SM))
+                .child(tr("Size"))
+                .child(
+                    div()
+                        .w(px(170.0))
+                        .child(crate::display::slider("browser-cursor-size", u32::from(look.size), 0, u32::from(SIZES - 1), 1, |_, v| set_look(|l| l.size = v as u8), cx))
+                        .child(div().flex().justify_between().px(px(6.0)).children((0..SIZES).map(|_| div().size(px(4.0)).rounded_full().bg(t::rgb(t::NEUTRAL_9))))),
+                ),
+        )
+        .child(
+            div().mt_3().flex().items_center().justify_between().text_size(px(t::TEXT_SM)).child(tr("Show names")).child(ui::switch("browser-cursor-name", look.named).cursor_pointer().on_click(cx.listener(|_, _, _, cx| {
                 set_look(|l| l.named = !l.named);
                 cx.notify();
             }))),
@@ -1928,6 +1944,11 @@ fn shown_to(role: &Role, cx: &mut Context<Client>) -> Vec<AnyElement> {
     rows
 }
 
+// The bar has the whole sound slider. A narrow one only has room for its button, and the menu has the slider.
+fn wide_bar() -> bool {
+    AREA.lock().unwrap().is_none_or(|a| f32::from(a.size.width) >= 760.0)
+}
+
 fn menu(host: u32, track: u8, b: &ChannelBrowser, role: &Role, cx: &mut Context<Client>) -> AnyElement {
     use crate::{icons, theme as t, ui};
     let shut = || *PANEL.lock().unwrap() = None;
@@ -1956,7 +1977,7 @@ fn menu(host: u32, track: u8, b: &ChannelBrowser, role: &Role, cx: &mut Context<
         cx.notify();
     };
     let mut rows = vec![];
-    if let Some(v) = crate::browser_tile::volume("browser-menu", b, cx) {
+    if let Some(v) = (!wide_bar()).then(|| crate::browser_tile::volume("browser-menu", b, cx)).flatten() {
         rows.push(title(tr("Sound")));
         rows.push(div().flex().items_center().gap_2().pr(px(14.0)).children(crate::browser_tile::mute_button("browser-menu-mute", b, cx)).child(v).into_any_element());
         rows.push(line());
@@ -1990,13 +2011,6 @@ fn menu(host: u32, track: u8, b: &ChannelBrowser, role: &Role, cx: &mut Context<
         rows.push(line());
     }
     rows.push(item("browser-look", icons::PALETTE_FILL, tr("Your cursor"), false).on_click(cx.listener(goes(Panel::Cursor))).into_any_element());
-    let hidden = cursors::HIDDEN.load(std::sync::atomic::Ordering::Relaxed);
-    let (eye, label) = if hidden { (icons::EYE_FILL, tr("Show cursors")) } else { (icons::EYE_SLASH_FILL, tr("Hide cursors")) };
-    rows.push(item("browser-hide-cursors", eye, label, false).on_click(cx.listener(move |_, _, _, cx| {
-        crate::prefs::set(&cursors::HIDDEN, !hidden);
-        shut();
-        cx.notify();
-    })).into_any_element());
     rows.push(item("browser-motion-open", icons::SPARKLE_FILL, tr("Animations"), false).on_click(cx.listener(goes(Panel::Motion))).into_any_element());
     if role.mine || !role.private {
         rows.push(item("browser-clear-data", icons::TRASH_SIMPLE_BOLD, tr("Clear browsing data"), false).on_click(cx.listener(goes(Panel::Clear))).into_any_element());
@@ -2016,18 +2030,23 @@ fn menu(host: u32, track: u8, b: &ChannelBrowser, role: &Role, cx: &mut Context<
     if role.may_close_all() {
         rows.push(item("browser-close-all", icons::X_BOLD, tr("Close it for everyone"), true).on_click(cx.listener(goes(Panel::Close))).into_any_element());
     }
+    thread_local!(static SCROLL: gpui::ScrollHandle = gpui::ScrollHandle::new());
+    let scroll = SCROLL.with(Clone::clone);
     ui::popover("browser-menu")
+        .relative()
+        .flex()
+        .flex_col()
         .w(px(if role.mine { 340.0 } else { 300.0 }))
         .max_h(px((crate::voice_view::panel_height() - 130.0).clamp(200.0, 720.0)))
-        .overflow_y_scroll()
-        .p(px(8.0))
+        .p(px(0.0))
         .text_size(px(t::TEXT_SM))
         .occlude()
         .on_mouse_down_out(cx.listener(move |_, _, _, cx| {
             shut();
             cx.notify();
         }))
-        .children(rows)
+        .child(div().id("browser-menu-rows").flex_1().min_h(px(0.0)).p(px(8.0)).overflow_y_scroll().track_scroll(&scroll).children(rows))
+        .children(ui::scrollbar("browser-menu-bar", &scroll))
         .into_any_element()
 }
 
@@ -2306,11 +2325,29 @@ fn new_tab_top(height: f32) -> f32 {
     (height * 0.13).min((height - 380.0) / 2.0).clamp(16.0, 150.0)
 }
 
-// Everyone in the browser. Whoever only listens is faded.
-fn watchers(here: &[Person], listening: &[Person]) -> gpui::Stateful<gpui::Div> {
+// Everyone in the browser. Whoever only listens is faded. Your own face opens your cursor.
+fn watchers(me: &str, here: &[Person], listening: &[Person], cx: &mut Context<Client>) -> gpui::Div {
     let names = |all: &[Person], what: &str| (!all.is_empty()).then(|| format!("{what}: {}", all.iter().map(|p| p.name.as_str()).collect::<Vec<_>>().join(", ")));
     let tip = [names(here, tr("Watching")), names(listening, tr("Listening"))].into_iter().flatten().collect::<Vec<_>>().join(". ");
-    div().id("browser-watchers").flex().flex_none().items_center().gap(px(2.0)).px(px(6.0)).tooltip(crate::ui::tip(tip)).child(faces(here, 24.0, crate::theme::NEUTRAL_4)).child(faces(listening, 24.0, crate::theme::NEUTRAL_4).opacity(0.45))
+    let (mine, others): (Vec<Person>, Vec<Person>) = here.iter().cloned().partition(|p| p.name == me);
+    let group = div().id("browser-watchers").flex().items_center().gap(px(2.0)).tooltip(crate::ui::tip(tip)).child(faces(&others, 24.0, crate::theme::NEUTRAL_4)).child(faces(listening, 24.0, crate::theme::NEUTRAL_4).opacity(0.45));
+    let own = (!mine.is_empty()).then(|| {
+        div()
+            .id("browser-me")
+            .role(gpui::Role::Button)
+            .aria_label(tr("Your cursor"))
+            .p(px(2.0))
+            .rounded_full()
+            .cursor_pointer()
+            .hover(|s| s.bg(crate::theme::rgb(crate::theme::NEUTRAL_7)))
+            .tooltip(crate::ui::tip(tr("Your cursor")))
+            .child(faces(&mine[..1], 24.0, crate::theme::NEUTRAL_4))
+            .on_click(cx.listener(|_, _, _, cx| {
+                *PANEL.lock().unwrap() = Some(Panel::Cursor);
+                cx.notify();
+            }))
+    });
+    div().flex().flex_none().items_center().gap(px(2.0)).px(px(4.0)).child(group).children(own)
 }
 
 pub struct Look {
@@ -2361,8 +2398,7 @@ pub fn bar(host: u32, track: u8, b: &ChannelBrowser, look: Look, cx: &mut Contex
         Panel::History => crate::page_tools::history(host, track, shut_panel, cx),
     });
     let full = look.fullscreen;
-    // The slider is always there to be found. A narrow bar has room for the button, and the menu has the rest.
-    let wide = AREA.lock().unwrap().is_none_or(|a| f32::from(a.size.width) >= 760.0);
+    let wide = wide_bar();
     let sound = crate::browser_tile::mute_button("browser-bar-mute", b, cx).map(|mute| {
         let slider = wide.then(|| crate::browser_tile::volume("browser-bar", b, cx)).flatten();
         div().flex().flex_none().items_center().gap(px(2.0)).when(wide, |d| d.w(px(190.0)).mr(px(6.0))).child(mute).children(slider)
@@ -2380,7 +2416,7 @@ pub fn bar(host: u32, track: u8, b: &ChannelBrowser, look: Look, cx: &mut Contex
         .child(button("browser-reload", icons::ARROWS_CLOCKWISE_BOLD, tr("Reload"), Action::Reload))
         .child(div().flex().flex_1().min_w(px(0.0)).mx(px(6.0)).child(if page.is_empty_tab() { address_stand_in(field, cx) } else { address(&page.url, false, field, cx) }))
         .children(sound)
-        .child(watchers(&look.here, &look.listening))
+        .child(watchers(&look.me.name, &look.here, &look.listening, cx))
         .child(round_button("browser-menu-open", icons::DOTS_THREE_BOLD, tr("More")).when(shown.is_some(), |d| d.bg(t::rgb(t::NEUTRAL_6))).on_click(cx.listener(move |_, _, _, cx| {
             *PANEL.lock().unwrap() = shown.is_none().then_some(Panel::Menu);
             cx.notify();
@@ -2391,6 +2427,8 @@ pub fn bar(host: u32, track: u8, b: &ChannelBrowser, look: Look, cx: &mut Contex
         .items_center()
         .gap(px(4.0))
         .px(px(10.0))
+        // In line with the tabs, which stand on the row below.
+        .pt(px(8.0))
         .child(round_button("browser-minimise", icons::MINUS_BOLD, tr(MINIMISE)).on_click(cx.listener(|this, _, window, cx| {
             this.set_voice_fullscreen(false, window, cx);
             crate::browser_tile::minimise(&mut this.shared.lock().expect("ui state"));
