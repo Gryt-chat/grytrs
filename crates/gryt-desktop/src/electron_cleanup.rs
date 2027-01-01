@@ -188,6 +188,7 @@ fn remove_program() -> Result<(), String> {
 }
 
 pub fn after(pid: u32) {
+    crate::handover_import::finished();
     if !wait_for_exit(pid, std::time::Duration::from_secs(120)) {
         eprintln!("handover the Electron app is still running, so it stays installed");
         return;

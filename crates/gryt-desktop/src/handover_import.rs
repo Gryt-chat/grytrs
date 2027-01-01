@@ -141,7 +141,7 @@ fn commit(t: &Taken) -> Result<(), String> {
         pins.follow_scopes(&theirs, t.envelope.servers.iter().map(|s| (s.host.as_str(), s.scope.as_str())));
         gryt_session::storage::save_pins(&crate::seed_store::Store, &pins);
     }
-    crate::pairing_run::keep(&t.envelope, None)?;
+    crate::pairing_run::keep(&t.envelope, None, crate::seed_store::imported_keys()?)?;
     for (k, v) in handover::missing(&t.global, handover::global_kept, |k| crate::local_store::get_item(k).is_some()) {
         crate::local_store::set_item(k, v.as_str().unwrap_or_default().to_string());
     }
@@ -164,6 +164,8 @@ fn commit(t: &Taken) -> Result<(), String> {
     if let Some(name) = t.user.get("nickname").filter(|n| n.as_str().is_some_and(|n| !n.is_empty())) {
         crate::user_store_file::set("nickname", name.clone());
     }
+    let hosts: Vec<&str> = t.envelope.servers.iter().map(|s| s.host.as_str()).collect();
+    crate::local_store::set_item(PENDING, serde_json::to_string(&hosts).unwrap_or_default());
     crate::local_store::flush();
     crate::user_store_file::flush();
     Ok(())
@@ -188,6 +190,45 @@ fn into_new_account() -> Result<String, String> {
     Ok(id)
 }
 
+const FINISHED: &str = "gryt_rs_electron_import_done";
+const PENDING: &str = "gryt_rs_electron_import_hosts";
+
+fn hosts_in(key: &str) -> std::collections::BTreeSet<String> {
+    crate::local_store::get_item(key).and_then(|v| serde_json::from_str(&v).ok()).unwrap_or_default()
+}
+
+// Skipped next time only when every server was in an import Electron said `done` to, and this account still has it.
+fn finished_with(envelope: &Envelope) -> bool {
+    let (done, have) = (hosts_in(FINISHED), crate::user_store_file::servers());
+    crate::local_store::get_item(FINISHED).is_some() && envelope.servers.iter().all(|s| done.contains(&s.host) && have.contains(&s.host))
+}
+
+pub(crate) fn finished() {
+    let mut done = hosts_in(FINISHED);
+    done.extend(hosts_in(PENDING));
+    crate::local_store::set_item(FINISHED, serde_json::to_string(&done).unwrap_or_default());
+    crate::local_store::remove_item(PENDING);
+    crate::local_store::flush();
+}
+
+fn holder(here: &str, seed: &[u8]) -> String {
+    let theirs = handover::fingerprint(seed);
+    std::iter::once(here.to_string())
+        .chain(crate::accounts::all().into_iter().map(|e| e.id))
+        .find(|id| crate::accounts::with(id, crate::handover_status::own_fingerprint) == theirs)
+        .unwrap_or_else(|| here.to_string())
+}
+
+fn others_quit(mut ask: impl FnMut() -> bool) -> bool {
+    for _ in 0..20 {
+        if !ask() {
+            return true;
+        }
+        std::thread::sleep(Duration::from_millis(250));
+    }
+    false
+}
+
 // Runs before anything reads the account in use, so a new account can become it without a restart.
 pub fn begin() {
     let Some(out) = take_stdout() else { std::process::exit(1) };
@@ -195,64 +236,38 @@ pub fn begin() {
     send(&ToElectron::Hello { version: env!("CARGO_PKG_VERSION").into() });
     let lines = read_lines(std::io::BufReader::new(std::io::stdin()));
     let here = crate::accounts::on_disk();
-    let taken = crate::accounts::with(&here, || opening(&lines)).unwrap_or_else(|r| fail(r));
+    let mut taken = crate::accounts::with(&here, || opening(&lines)).unwrap_or_else(|r| fail(r));
+    let holder = (taken.case == Case::Same).then(|| holder(&here, &taken.envelope.seed));
+    if let Some(id) = holder.as_ref().filter(|id| !crate::accounts::with(id, || finished_with(&taken.envelope))) {
+        taken.case = if *id == here { Case::Fresh } else { Case::Added };
+    }
+    if !others_quit(crate::links::quit_running) {
+        fail("timeout");
+    }
+    let into = match (&holder, taken.case) {
+        (Some(id), _) => id.clone(),
+        (None, Case::Added) => crate::accounts::with(&here, into_new_account).unwrap_or_else(|e| {
+            eprintln!("handover {e}");
+            fail("storage")
+        }),
+        _ => here.clone(),
+    };
     if taken.case != Case::Same {
-        for _ in 0..20 {
-            if !crate::links::quit_running() {
-                break;
-            }
-            std::thread::sleep(Duration::from_millis(250));
-        }
-        let into = match taken.case {
-            Case::Added => crate::accounts::with(&here, into_new_account).unwrap_or_else(|e| {
-                eprintln!("handover {e}");
-                fail("storage")
-            }),
-            _ => here.clone(),
-        };
         crate::accounts::with(&into, || commit(&taken)).unwrap_or_else(|e| {
             eprintln!("handover couldn't save: {e}");
             fail("storage")
         });
-        if let Some(account) = &taken.envelope.account {
+        if let Some(account) = taken.envelope.account.as_ref().filter(|_| !crate::accounts::with(&into, crate::account::saved_here)) {
             crate::accounts::with(&into, || sign_in(account)).unwrap_or_else(|r| fail(r));
         }
-        if crate::accounts::start_with(&into).is_err() {
-            fail("storage");
-        }
+    }
+    if crate::accounts::start_with(&into).is_err() {
+        fail("storage");
     }
     send(&ToElectron::Saved(taken.case));
     let hosts: Vec<(String, String)> = taken.envelope.servers.iter().map(|s| (s.scope.clone(), s.host.clone())).collect();
     let pid = taken.pid;
-    if taken.case == Case::Same {
-        let theirs = handover::fingerprint(&taken.envelope.seed);
-        let id = std::iter::once(here.clone())
-            .chain(crate::accounts::all().into_iter().map(|e| e.id))
-            .find(|id| crate::accounts::with(id, crate::handover_status::own_fingerprint) == theirs)
-            .unwrap_or(here);
-        let have = crate::accounts::with(&id, crate::user_store_file::servers);
-        hand_back(&lines, hosts.iter().map(|(_, h)| (h.clone(), have.contains(h))).collect(), pid);
-    }
     std::thread::Builder::new().name("handover".into()).spawn(move || carry_on(lines, hosts, pid)).ok();
-}
-
-// Already set up with this identity: nothing is imported, and Electron only retires once GrytRS has every server.
-fn hand_back(lines: &Receiver<Result<FromElectron, String>>, servers: Vec<(String, bool)>, pid: u32) -> ! {
-    send(&ToElectron::Confirmed { servers, history: 0 });
-    loop {
-        match next(lines, JOINING) {
-            Ok(FromElectron::Done) => {
-                *OUT.lock().unwrap() = None;
-                crate::electron_cleanup::after(pid);
-                std::process::exit(0);
-            }
-            Ok(_) => {}
-            Err(_) => {
-                eprintln!("handover the Electron app left before it was done, so it stays installed");
-                std::process::exit(0);
-            }
-        }
-    }
 }
 
 fn put(host: &str, records: Vec<Record>) -> Result<(), String> {
@@ -342,6 +357,9 @@ mod tests {
         read_lines(std::io::Cursor::new(lines.iter().map(|l| format!("{l}\n")).collect::<String>().into_bytes()))
     }
 
+    // The imported keys are cached for the whole process, so tests that write them take turns.
+    static KEYS: Mutex<()> = Mutex::new(());
+
     fn hello() -> String {
         json!({ "t": "hello", "protocol": 1, "app": "1.17.0", "pid": 7 }).to_string()
     }
@@ -365,6 +383,7 @@ mod tests {
 
     #[test]
     fn the_import_fills_in_only_what_is_missing() {
+        let _turn = KEYS.lock().unwrap_or_else(|e| e.into_inner());
         crate::local_store::set_item("theme.radius", "none".into());
         crate::user_store_file::set("noiseGate", json!(10));
         let line = json!({
@@ -390,6 +409,7 @@ mod tests {
 
     #[test]
     fn the_identity_service_is_the_one_the_account_signs_in_with() {
+        let _turn = KEYS.lock().unwrap_or_else(|e| e.into_inner());
         use crate::account::{CUSTOM_AUTH_KEY, CUSTOM_IDENTITY_KEY};
         crate::local_store::set_item(CUSTOM_AUTH_KEY, "https://other.example/realms/gryt".into());
         crate::local_store::set_item(CUSTOM_IDENTITY_KEY, "https://other-id.example".into());
@@ -416,6 +436,71 @@ mod tests {
         for s in &taken.envelope.servers {
             crate::user_store_file::forget_server(&s.host);
         }
+    }
+
+    #[test]
+    fn only_an_import_electron_finished_is_skipped_next_time() {
+        let _turn = KEYS.lock().unwrap_or_else(|e| e.into_inner());
+        let line = json!({ "t": "envelope", "envelope": envelope(), "global": {}, "user": {} }).to_string();
+        let mut taken = opening(&feed(&[hello(), line])).unwrap();
+        assert!(!finished_with(&taken.envelope));
+        commit(&taken).unwrap();
+        assert!(!finished_with(&taken.envelope), "the servers are in, but Electron never said done");
+        assert_eq!(holder(crate::accounts::FIRST, &taken.envelope.seed), crate::accounts::FIRST);
+        finished();
+        assert!(finished_with(&taken.envelope));
+        let mut later = taken.envelope.servers[0].clone();
+        later.host = "joined-since.example".into();
+        crate::user_store_file::save_server(&later.host, &later.name);
+        taken.envelope.servers.push(later);
+        assert!(!finished_with(&taken.envelope), "a server both apps joined after the import still needs its history");
+        taken.envelope.servers.pop();
+        crate::user_store_file::forget_server(&taken.envelope.servers[0].host);
+        assert!(!finished_with(&taken.envelope), "Electron has a server this account never joined");
+        crate::user_store_file::forget_server("joined-since.example");
+        for s in &taken.envelope.servers {
+            crate::user_store_file::forget_server(&s.host);
+        }
+    }
+
+    #[test]
+    fn keys_imported_earlier_stay_next_to_the_handed_over_ones() {
+        use gryt_core::identity_backup::Key;
+        let key = |scope: &str, from: &str| Key { scope: scope.into(), host: Some(from.into()), identity: gryt_core::identity::Identity::generate() };
+        let kept = crate::pairing_run::union(vec![key("srv:a", "mine"), key("srv:old", "mine")], vec![key("srv:a", "electron"), key("srv:b", "electron")]);
+        let got: Vec<(String, String)> = kept.into_iter().map(|k| (k.scope, k.host.unwrap())).collect();
+        assert_eq!(got, [("srv:a".into(), "mine".into()), ("srv:old".into(), "mine".into()), ("srv:b".into(), "electron".into())]);
+    }
+
+    #[test]
+    fn keys_the_account_had_survive_when_writing_the_keys_fails() {
+        let _turn = KEYS.lock().unwrap_or_else(|e| e.into_inner());
+        let old = gryt_core::identity_backup::Key { scope: "srv:old".into(), host: None, identity: gryt_core::identity::Identity::generate() };
+        crate::seed_store::put_imported_keys(&[old]).unwrap();
+        let file = crate::local_store::config_base().unwrap().join("gryt-rs").join("imported-identities.json");
+        let on_disk = || -> Vec<String> { gryt_core::identity_backup::restore(&std::fs::read_to_string(&file).unwrap()).unwrap().keys.into_iter().map(|k| k.scope).collect() };
+        let line = json!({ "t": "envelope", "envelope": envelope(), "global": {}, "user": {} }).to_string();
+        let taken = opening(&feed(&[hello(), line])).unwrap();
+        let next = file.with_extension("next");
+        std::fs::create_dir_all(&next).unwrap();
+        assert!(commit(&taken).is_err());
+        assert_eq!(on_disk(), ["srv:old"]);
+        std::fs::remove_dir(&next).unwrap();
+        commit(&taken).unwrap();
+        assert_eq!(on_disk(), ["srv:old"]);
+        for s in &taken.envelope.servers {
+            crate::user_store_file::forget_server(&s.host);
+        }
+    }
+
+    #[test]
+    fn the_import_waits_for_a_running_copy_and_gives_up_on_one_that_stays() {
+        let mut left = 2;
+        assert!(others_quit(|| {
+            left -= 1;
+            left > 0
+        }));
+        assert!(!others_quit(|| true));
     }
 
     #[test]

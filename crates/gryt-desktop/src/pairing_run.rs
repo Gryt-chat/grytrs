@@ -402,10 +402,17 @@ fn shown_link(state: &pn::State) -> crate::linking::NewDevice {
     }
 }
 
-pub(crate) fn keep(envelope: &Envelope, tokens: Option<&pn::Tokens>) -> Result<(), String> {
+// Keys this account already had stay and win a scope both have, so a failed write can't lose them.
+pub(crate) fn union(mut kept: Vec<identity_backup::Key>, theirs: Vec<identity_backup::Key>) -> Vec<identity_backup::Key> {
+    let known: std::collections::BTreeSet<String> = kept.iter().map(|k| k.scope.clone()).collect();
+    kept.extend(theirs.into_iter().filter(|k| !known.contains(&k.scope)));
+    kept
+}
+
+pub(crate) fn keep(envelope: &Envelope, tokens: Option<&pn::Tokens>, kept: Vec<identity_backup::Key>) -> Result<(), String> {
     let keys = identity_backup::restore(&serde_json::json!({ "type": identity_backup::BACKUP_TYPE, "version": 2, "identities": envelope.keys }).to_string())?.keys;
     crate::mls_desktop::new_seed(&envelope.seed, envelope.servers.iter().map(|s| s.scope.clone()))?;
-    crate::seed_store::put_imported_keys(&keys)?;
+    crate::seed_store::put_imported_keys(&union(kept, keys))?;
     *SCOPES.lock().unwrap() = envelope.servers.iter().map(|s| (s.scope.clone(), s.host.clone())).collect();
     use gryt_core::server_scheme as ss;
     for s in &envelope.servers {
@@ -489,7 +496,7 @@ pub fn start_link(c: &Client) {
                 relay_origin: custom,
                 approval_ms: pn::APPROVAL_MS,
                 // keep() signs in with block_on, which panics inside this thread's runtime.
-                commit: Box::new(|e, t| std::thread::scope(|s| s.spawn(|| keep(e, t)).join().unwrap_or_else(|_| Err(tr("Linking failed.").into())))),
+                commit: Box::new(|e, t| std::thread::scope(|s| s.spawn(|| keep(e, t, Vec::new())).join().unwrap_or_else(|_| Err(tr("Linking failed.").into())))),
                 on_state: Box::new(set),
                 stop: stop_rx,
                 ready: ready_rx,

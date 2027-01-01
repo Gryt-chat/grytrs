@@ -1272,7 +1272,7 @@ pub fn start(seed: [u8; 32], wire: Wire, shared: Arc<Mutex<Shared>>, session: Un
                             } else {
                                 for r in &records {
                                     if let Some(m) = gryt_core::pairing_history::from_record(r) {
-                                        s.archive.adopt(&r.conversation_id, m);
+                                        s.archive.adopt_missing(&r.conversation_id, m);
                                     }
                                 }
                                 s.save();
