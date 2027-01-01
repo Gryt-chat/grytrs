@@ -256,7 +256,7 @@ fn link_json(s: &pn::State) -> Value {
         S::Showing { qr, code, expires_at, renewed } => json!({ "phase": "showing", "qr": qr, "code": code, "expires_at": expires_at, "renewed": renewed }),
         S::Comparing { emoji: e, deadline_ms } => json!({ "phase": "comparing", "emoji": emoji(e), "deadline": deadline_ms }),
         S::SigningIn { username, from } => json!({ "phase": "signing_in", "username": username, "from": from }),
-        S::OtherIdentity { from } => json!({ "phase": "other_identity", "from": from }),
+        S::OtherIdentity { from, deadline_ms } => json!({ "phase": "other_identity", "from": from, "deadline": deadline_ms }),
         S::Joining { servers: list, from } => json!({ "phase": "joining", "servers": servers(list), "from": from }),
         S::Linked { from } => json!({ "phase": "linked", "from": from }),
         S::Done { from } => json!({ "phase": "done", "from": from }),

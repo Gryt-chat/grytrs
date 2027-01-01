@@ -362,6 +362,15 @@ pub fn link_matched(c: &mut Client) {
         *matched = true;
     }
 }
+// Straight to the steps, so the dialog can't be closed while the link is being kept.
+pub fn link_anyway(c: &mut Client) {
+    let sent = MATCHED.lock().unwrap().as_ref().is_some_and(|tx| tx.send(()).is_ok());
+    let mut st = c.shared.lock().expect("ui state");
+    if sent && matches!(st.linking.link, Some(crate::linking::NewDevice::OtherIdentity { .. })) {
+        st.linking.link = Some(crate::linking::NewDevice::SigningIn);
+    }
+}
+
 static TO_JOIN: Mutex<Vec<String>> = Mutex::new(Vec::new());
 static JOINED: Mutex<BTreeMap<String, Arc<Mutex<crate::Shared>>>> = Mutex::new(BTreeMap::new());
 static SCOPES: Mutex<BTreeMap<String, String>> = Mutex::new(BTreeMap::new());
@@ -395,7 +404,7 @@ fn shown_link(state: &pn::State) -> crate::linking::NewDevice {
         pn::State::Showing { qr, code, renewed, .. } => N::Showing { qr: qr.clone(), code: code.clone(), renewed: renewed.is_some() },
         pn::State::Comparing { emoji: e, deadline_ms } => N::Comparing { emoji: emoji(e), deadline: *deadline_ms, matched: false },
         pn::State::SigningIn { .. } => N::SigningIn,
-        pn::State::OtherIdentity { .. } => N::OtherIdentity,
+        pn::State::OtherIdentity { deadline_ms, .. } => N::OtherIdentity { deadline: *deadline_ms },
         pn::State::Joining { .. } => N::Joining,
         pn::State::Linked { .. } => N::Linked { done: false },
         pn::State::Done { .. } => N::Linked { done: true },
@@ -444,9 +453,9 @@ pub(crate) fn keep(envelope: &Envelope, tokens: Option<&pn::Tokens>, kept: Vec<i
 }
 
 // A device with no servers joins in this run. One that had servers joins nothing until the restart it's offered, which does the reset.
-fn keep_linked(envelope: &Envelope, tokens: Option<&pn::Tokens>, fresh: bool) -> Result<(), String> {
+fn keep_linked(envelope: &Envelope, tokens: Option<&pn::Tokens>, fresh: bool, other_identity: bool) -> Result<(), String> {
     // The user was asked first. The phone reads iCloud's seed, so another one stays on this Mac.
-    if crate::seed_store::other_than_icloud(&envelope.seed) {
+    if other_identity {
         crate::seed_store::off_icloud(|| keep(envelope, tokens, Vec::new()))?;
     } else {
         keep(envelope, tokens, Vec::new())?;
@@ -480,6 +489,8 @@ pub fn start_link(c: &Client) {
         .name("link-device".into())
         .spawn(move || {
             let (ready_tx, ready_rx) = oneshot::channel::<Vec<ServerDevice>>();
+            let asking = Arc::new(std::sync::atomic::AtomicBool::new(false));
+            let asked = asking.clone();
             let ready_tx = Mutex::new(Some(ready_tx));
             let set = move |s: &pn::State| {
                 println!("pairing  new device {}", variant(s));
@@ -515,8 +526,15 @@ pub fn start_link(c: &Client) {
                 relay_origin: custom,
                 approval_ms: pn::APPROVAL_MS,
                 // keep() signs in with block_on, which panics inside this thread's runtime.
-                commit: Box::new(move |e, t| std::thread::scope(|s| s.spawn(|| keep_linked(e, t, fresh)).join().unwrap_or_else(|_| Err(tr("Linking failed.").into())))),
-                other_identity: Some(Box::new(|e| crate::seed_store::other_than_icloud(&e.seed))),
+                commit: Box::new(move |e, t| {
+                    let other = asked.load(std::sync::atomic::Ordering::SeqCst);
+                    std::thread::scope(|s| s.spawn(|| keep_linked(e, t, fresh, other)).join().unwrap_or_else(|_| Err(tr("Linking failed.").into())))
+                }),
+                other_identity: Some(Box::new(move |e| {
+                    let other = crate::seed_store::other_than_icloud(&e.seed);
+                    asking.store(other, std::sync::atomic::Ordering::SeqCst);
+                    other
+                })),
                 on_state: Box::new(set),
                 stop: stop_rx,
                 ready: ready_rx,
@@ -625,7 +643,7 @@ mod tests {
         e["keys"] = serde_json::json!([]);
         let line = serde_json::json!({ "t": "envelope", "envelope": e, "global": {}, "user": {} }).to_string();
         let Ok(gryt_core::handover::FromElectron::Envelope { envelope, .. }) = gryt_core::handover::read(&line) else { panic!("not an envelope") };
-        super::keep_linked(&envelope, None, true).unwrap();
+        super::keep_linked(&envelope, None, true, false).unwrap();
         let dir = crate::local_store::config_base().unwrap().join("gryt-rs");
         let archive = dir.join(gryt_session::mls_dm::key(&envelope.servers[0].scope, "archive"));
         std::fs::write(&archive, b"joined while linking").unwrap();

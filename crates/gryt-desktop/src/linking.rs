@@ -17,7 +17,7 @@ pub enum NewDevice {
     Opening,
     Showing { qr: String, code: String, renewed: bool },
     Comparing { emoji: Emoji, deadline: i64, matched: bool },
-    OtherIdentity,
+    OtherIdentity { deadline: i64 },
     SigningIn,
     Joining,
     Linked { done: bool },
@@ -106,7 +106,7 @@ impl State {
     }
 
     pub fn ticking(&self) -> bool {
-        matches!(self.link, Some(NewDevice::Comparing { .. })) || matches!(self.approve, Some(Approver::Confirming { .. }))
+        matches!(self.link, Some(NewDevice::Comparing { .. } | NewDevice::OtherIdentity { .. })) || matches!(self.approve, Some(Approver::Confirming { .. }))
     }
 }
 
@@ -448,9 +448,10 @@ pub fn link(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
                     .child(small("link-cancel", ui::Tone::Neutral, tr(p::CANCEL), close_link, cx)),
             )
             .into_any_element(),
-        NewDevice::OtherIdentity => col(12.0)
+        NewDevice::OtherIdentity { deadline } => col(12.0)
             .child(alert(Severity::Warning, tr(p::LINK_OTHER_IDENTITY)))
-            .child(row().child(small("link-other-anyway", ui::Tone::Primary, tr(p::LINK_ANYWAY), crate::pairing_run::link_matched, cx)).child(small("link-cancel", ui::Tone::Neutral, tr(p::CANCEL), close_link, cx)))
+            .child(muted_xs(p::seconds_left_text(p::seconds_left(Some(deadline), crate::now_ms()))))
+            .child(row().child(small("link-other-anyway", ui::Tone::Primary, tr(p::LINK_ANYWAY), crate::pairing_run::link_anyway, cx)).child(small("link-cancel", ui::Tone::Neutral, tr(p::CANCEL), close_link, cx)))
             .into_any_element(),
         NewDevice::SigningIn | NewDevice::Joining | NewDevice::Linked { done: false } => steps(view).into_any_element(),
         NewDevice::Linked { done: true } => {
