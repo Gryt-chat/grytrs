@@ -7,9 +7,9 @@ pub fn has_identity() -> bool {
     used(seeded, !crate::user_store_file::servers().is_empty(), crate::account::saved_here(), crate::seed_store::in_icloud())
 }
 
-// A seed in iCloud Keychain is the phone's, so an import must never replace it, used here or not.
+// A seed in iCloud Keychain is the phone's, so it counts even unused, and even when it can't be read.
 fn used(seeded: bool, joined: bool, signed_in: bool, in_icloud: bool) -> bool {
-    seeded && (joined || signed_in || in_icloud)
+    in_icloud || seeded && (joined || signed_in)
 }
 
 pub fn own_fingerprint() -> Option<String> {
@@ -63,5 +63,6 @@ mod tests {
         assert_eq!(decide(used(true, false, false, true), Some(phone), &[], electron, true), Ok(Case::Added));
         assert_eq!(decide(used(true, false, false, true), Some(electron), &[], electron, false), Ok(Case::Same));
         assert_eq!(decide(used(true, false, false, false), Some(phone), &[], electron, false), Ok(Case::Fresh));
+        assert_eq!(decide(used(false, false, false, true), None, &[], electron, false), Err("other_identity"), "an iCloud item that can't be read");
     }
 }
