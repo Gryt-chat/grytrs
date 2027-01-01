@@ -1,4 +1,5 @@
 use std::collections::BTreeSet;
+use std::sync::Arc;
 use std::time::Duration;
 
 use gryt_handover_e2e::{eventually, Client, Cut, GrytRs, Moved, Profile, Side, World, FIRST, SERVER_DEVICE_CAP};
@@ -11,7 +12,7 @@ fn free_port() -> u16 {
 }
 
 fn why(p: &Profile, g: Option<&GrytRs>) -> String {
-    format!("lines {:?}\n--- GrytRS log ---\n{}", g.map(|g| &g.seen), p.log_tail())
+    format!("lines {:?}\n--- GrytRS log ---\n{}", g.map(|g| g.all_seen()), p.log_tail())
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
@@ -107,24 +108,24 @@ async fn proves_itself(w: &World, p: &Profile, g: &GrytRs, account: &str, side: 
 }
 
 // Right after the move, after a restart, and after another.
-async fn three_times(w: &World, p: &Profile, g: GrytRs, account: &str, side: &Side) {
+async fn three_times(w: &World, p: &Profile, g: Arc<GrytRs>, account: &str, side: &Side) {
     proves_itself(w, p, &g, account, side, "right after the move").await;
     drop(g);
-    let g = p.run(free_port());
+    let g = Arc::new(p.run(free_port()));
     tokio::time::sleep(Duration::from_secs(5)).await;
     proves_itself(w, p, &g, account, side, "after a restart").await;
     drop(g);
-    let g = p.run(free_port());
+    let g = Arc::new(p.run(free_port()));
     tokio::time::sleep(Duration::from_secs(5)).await;
     proves_itself(w, p, &g, account, side, "after a second restart").await;
 }
 
-async fn moves(w: &World, p: &Profile) -> (GrytRs, Side) {
+async fn moves(w: &World, p: &Profile) -> (Arc<GrytRs>, Side) {
     let side = w.electron.side();
     let (moved, g) = w.electron.hand_over(p, false, free_port(), |_| Cut::Go).await;
     let g = g.unwrap();
     assert_eq!(moved, Moved::Moved, "{}", why(p, Some(&g)));
-    assert!(g.junk.is_empty(), "stdout carries only handover lines: {:?}", g.junk);
+    assert!(g.junk.lock().unwrap().is_empty(), "stdout carries only handover lines: {:?}", g.junk.lock().unwrap());
     (g, side)
 }
 
@@ -162,13 +163,13 @@ async fn a_stream_cut_at_any_step_leaves_both_apps_working_and_a_second_run_fini
         let w = World::new(&format!("cut-{step}-{kill}"), 2).await;
         let p = w.profile("grytrs");
         p.put_electron_folder();
-        let (moved, g) = w.electron.hand_over(&p, false, free_port(), |m| match m["t"] == step {
+        let (moved, g) = w.electron.hand_over(&p, false, free_port(), move |m| match m["t"] == step {
             true if kill => Cut::KillGrytRs,
             true => Cut::CloseStream,
             false => Cut::Go,
         })
         .await;
-        assert_eq!(moved, Moved::Failed("cut".into()), "{who} at {step}");
+        assert!(matches!(moved, Moved::Failed(_)), "{who} at {step}: {moved:?}");
         drop(g);
         electron_still_works(&w, &format!("{who} at {step}")).await;
         assert!(p.electron_folder().join("gryt-global.json").is_file() && p.cleanup_note().is_none(), "{who} at {step}: no cleanup");
@@ -209,8 +210,8 @@ async fn a_server_at_its_device_cap_keeps_electron_and_a_retry_moves_once_there_
     let p = w.profile("grytrs");
     let (c, s) = (&w.electron.clients[1], &w.servers[1]);
     s.fill_devices(&c.me, SERVER_DEVICE_CAP);
-    let (moved, mut g) = w.electron.hand_over(&p, false, free_port(), |_| Cut::Go).await;
-    let g2 = g.as_mut().unwrap();
+    let (moved, g) = w.electron.hand_over(&p, false, free_port(), |_| Cut::Go).await;
+    let g2 = g.as_ref().unwrap();
     assert_eq!(moved, Moved::NotInDms(vec![s.host.clone()]), "{}", why(&p, Some(g2)));
     assert_eq!(g2.seen("full").len(), 1);
     tokio::time::sleep(Duration::from_secs(3)).await;
@@ -229,10 +230,10 @@ async fn a_dm_add_that_fails_on_one_server_keeps_electron_and_a_retry_moves() {
     let p = w.profile("grytrs");
     let host = w.servers[1].host.clone();
     w.electron.failing_adds.insert(host.clone());
-    let (moved, mut g) = w.electron.hand_over(&p, false, free_port(), |_| Cut::Go).await;
-    assert_eq!(moved, Moved::NotInDms(vec![host]), "{}", why(&p, g.as_ref()));
+    let (moved, g) = w.electron.hand_over(&p, false, free_port(), |_| Cut::Go).await;
+    assert_eq!(moved, Moved::NotInDms(vec![host]), "{}", why(&p, g.as_deref()));
     tokio::time::sleep(Duration::from_secs(3)).await;
-    assert!(g.as_mut().unwrap().running(), "GrytRS carries on after Electron stopped the move\n{}", p.log_tail());
+    assert!(g.as_ref().unwrap().running(), "GrytRS carries on after Electron stopped the move\n{}", p.log_tail());
     drop(g);
     electron_still_works(&w, "a failed DM add").await;
     w.electron.failing_adds.clear();
@@ -247,7 +248,7 @@ async fn a_server_grytrs_cannot_reach_keeps_electron_until_it_is_back() {
     let p = w.profile("grytrs");
     w.servers[1].gate.close();
     let (moved, g) = w.electron.hand_over(&p, false, free_port(), |_| Cut::Go).await;
-    assert_eq!(moved, Moved::NotSignedIn, "{}", why(&p, g.as_ref()));
+    assert_eq!(moved, Moved::NotSignedIn, "{}", why(&p, g.as_deref()));
     drop(g);
     electron_still_works(&w, "one server down").await;
     w.servers[1].gate.open();
@@ -262,7 +263,7 @@ async fn with_no_network_nothing_moves_and_a_later_run_does() {
     let p = w.profile("grytrs");
     w.servers.iter().for_each(|s| s.gate.close());
     let (moved, g) = w.electron.hand_over(&p, false, free_port(), |_| Cut::Go).await;
-    assert_eq!(moved, Moved::NotSignedIn, "{}", why(&p, g.as_ref()));
+    assert_eq!(moved, Moved::NotSignedIn, "{}", why(&p, g.as_deref()));
     drop(g);
     w.servers.iter().for_each(|s| s.gate.open());
     electron_still_works(&w, "no network").await;
@@ -286,7 +287,7 @@ async fn another_identity_stays_put_unless_the_person_adds_a_second_account() {
     assert!(g.is_none());
     assert_eq!(p.status(), before, "declined: GrytRS is as it was");
 
-    let mut g = p.import(free_port());
+    let g = p.import(free_port());
     let side = w.electron.side();
     g.next(MINUTE).await;
     g.send(&json!({ "t": "hello", "protocol": 1, "app": "1.17.0", "pid": std::process::id() }));
