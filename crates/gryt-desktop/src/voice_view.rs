@@ -198,12 +198,6 @@ pub fn panel(
     let shown = crate::call_motion::fade("voice-chrome", !hidden, 300.0, crate::now_ms(), |p| t::cubic_bezier(0.4, 0.0, 0.2, 1.0, p));
     let popout = in_popout();
     let page_fills = fullscreen && !popout && browser_is_big() && shares.iter().any(|s| s.browser);
-    let text_chat = connected
-        && !popout
-        && !view.voice_sheet
-        && view.channels.iter().any(|c| c.id == open && c.text_in_voice)
-        && view.resting_stop() != gryt_core::voice_grip::Stop::Hidden
-        && gryt_core::voice_grip::forced_full(view.voice_room());
 
     // Over the chat, the call covers the chat's own button for the servers and channels.
 
@@ -241,7 +235,7 @@ pub fn panel(
                             let server = if view.server.is_empty() { view.host.clone() } else { view.server.clone() };
                             d.when(!page_fills, |d| d.child(fullscreen_label(&name, &server, here.len(), shown)))
                         } else {
-                            d.child(header(&name, &view.http_base(), here.len(), text_chat.then(|| text_chat_button(&name, open, cx)), (connected && !popout && !corner_fits(view, width)).then(|| crate::shared_browser::call_button(view, true, cx)).flatten()))
+                            d.child(header(&name, &view.http_base(), here.len(), (connected && !popout && !corner_fits(view, width)).then(|| crate::shared_browser::call_button(view, true, cx)).flatten()))
                         }
                     })
                     .children(alone_bar(view, cx))
@@ -264,7 +258,7 @@ pub fn panel(
     )
 }
 
-fn header(channel_name: &str, base: &str, people: usize, text_chat: Option<AnyElement>, browser: Option<AnyElement>) -> AnyElement {
+fn header(channel_name: &str, base: &str, people: usize, browser: Option<AnyElement>) -> AnyElement {
     div()
         .flex()
         .flex_none()
@@ -296,30 +290,6 @@ fn header(channel_name: &str, base: &str, people: usize, text_chat: Option<AnyEl
                 .child(gryt_core::voice_call::people_line(people)),
         )
         .children(browser.map(|b| div().self_center().child(b)))
-        .children(text_chat.map(|b| div().self_center().child(b)))
-        .into_any_element()
-}
-
-// The call fills the middle, so this hides it and opens the voice channel's own chat.
-fn text_chat_button(channel_name: &str, channel_id: &str, cx: &mut Context<Client>) -> AnyElement {
-    let label = trf!("{channel}'s text chat", channel = crate::emoji::shortcodes(channel_name));
-    let id = channel_id.to_string();
-    ui::icon_button("voice-text-chat", ui::Tone::Neutral, ui::Size::XSmall)
-        .aria_label(label.clone())
-        .tooltip(ui::tip(label))
-        .child(icons::icon(icons::CHAT_TEARDROP_TEXT_FILL, 16.0, t::TEXT))
-        .on_release(cx.listener(move |this, _, _, cx| {
-            let switch = {
-                let mut st = this.shared.lock().expect("ui state");
-                st.hide_call();
-                st.hidden_for_chat = true;
-                st.open.as_deref() != Some(id.as_str())
-            };
-            if switch {
-                this.open_channel(&id);
-            }
-            cx.notify();
-        }))
         .into_any_element()
 }
 
@@ -1777,7 +1747,9 @@ fn bar(view: &Shared, corner: bool, shown: f32, cx: &mut Context<Client>) -> Any
     let full = view.resting_stop() == gryt_core::voice_grip::Stop::Full;
     // The browser has these on its own bar.
     let browser = browser_is_big();
-    let toggle = (FOCUSED.lock().unwrap().is_some() && !browser && !fullscreen && (full || !view.voice_full())).then(|| chat_toggle(full, cx));
+    let narrow = view.too_narrow_for_both();
+    let toggle = (FOCUSED.lock().unwrap().is_some() && !browser && !fullscreen && !narrow && (full || !view.voice_full())).then(|| chat_toggle(full, cx));
+    let toggle = toggle.or_else(|| (narrow && !fullscreen && !in_popout() && !view.voice_sheet && !view.tiny() && view.chat_behind_call()).then(|| show_chat_button(cx)));
     let fits = corner;
     let corner = corner && !fullscreen;
     let right = if corner && !browser {
@@ -1896,6 +1868,19 @@ pub fn make_room(st: &mut Shared, inside: bool) {
     {
         st.voice_stop = stop;
     }
+}
+
+fn show_chat_button(cx: &mut Context<Client>) -> AnyElement {
+    let label = tr("Show chat");
+    ui::icon_button("voice-show-chat", ui::Tone::Neutral, ui::Size::XSmall)
+        .aria_label(label)
+        .tooltip(ui::tip(label.to_string()))
+        .child(icons::icon(icons::CHAT_TEARDROP_TEXT_FILL, 16.0, t::TEXT))
+        .on_release(cx.listener(|this, _, _, cx| {
+            this.show_chat();
+            cx.notify();
+        }))
+        .into_any_element()
 }
 
 // While a stream is focused, hides the chat by giving the call the whole middle, and puts it back.
@@ -2032,6 +2017,41 @@ mod tests {
         assert_eq!(in_channel(&roster, "other", None, "me"), ["b"]);
         assert_eq!(in_channel(&roster, "voice", Some("voice"), "me"), ["a", "me"]);
         assert_eq!(in_channel(&roster, "other", Some("voice"), "me"), ["b"]);
+    }
+
+    #[test]
+    fn the_switch_buttons_take_over_exactly_where_the_narrowest_call_and_chat_stop_fitting() {
+        use gryt_core::voice_grip::{forced_full, Stop, PRESET_1};
+        let mut flips = 0;
+        let mut was = true;
+        for width in 700..=2400 {
+            let mut st = crate::Shared { real_width: Some(width), voice_stop: Stop::Hidden, hidden_for_chat: true, ..Default::default() };
+            st.in_voice = Some("v".into());
+            let narrow = st.too_narrow_for_both();
+            assert_eq!(narrow, forced_full(st.room_beside(Stop::At(PRESET_1))), "{width}: narrow is where a call at its narrowest fills the middle");
+            assert_eq!(st.restore_hidden_for_chat(), !narrow, "{width}: the call comes back beside its chat exactly when the buttons go");
+            flips += usize::from(narrow != was);
+            was = narrow;
+        }
+        assert_eq!(flips, 1, "one threshold: narrow below it, room for both above it");
+    }
+
+    #[test]
+    fn a_grip_held_as_the_window_gets_too_narrow_lets_go_where_it_would_have_landed() {
+        use gryt_core::voice_grip::{Stop, PRESET_1};
+        for target in [Stop::At(600), Stop::At(PRESET_1), Stop::Full, Stop::Hidden] {
+            let mut st = crate::Shared { real_width: Some(2400), voice_stop: Stop::At(700), grip_from: Some(900.0), grip_target: Some(target), ..Default::default() };
+            st.in_voice = Some("v".into());
+            assert!(!st.drop_grip_if_too_narrow(), "with room for both the drag goes on");
+            assert_eq!((st.grip_from, st.grip_target), (Some(900.0), Some(target)));
+            st.real_width = Some(900);
+            assert!(st.drop_grip_if_too_narrow());
+            assert_eq!((st.grip_from, st.grip_target, st.voice_stop), (None, None, target));
+            assert!(!st.drop_grip_if_too_narrow(), "nothing left to drop");
+        }
+        let mut st = crate::Shared { real_width: Some(900), voice_stop: Stop::At(700), grip_from: Some(900.0), ..Default::default() };
+        assert!(st.drop_grip_if_too_narrow(), "a press that never moved is dropped too");
+        assert_eq!((st.grip_from, st.voice_stop), (None, Stop::At(700)));
     }
 
     #[test]

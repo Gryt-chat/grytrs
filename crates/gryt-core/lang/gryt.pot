@@ -23386,6 +23386,11 @@ msgstr ""
 
 #. Desktop
 #: crates/gryt-desktop/src/chat.rs
+msgid "Show call"
+msgstr ""
+
+#. Desktop
+#: crates/gryt-desktop/src/chat.rs
 msgid "Show {number} more line"
 msgstr ""
 
@@ -27944,11 +27949,6 @@ msgstr ""
 #. Desktop
 #: crates/gryt-desktop/src/voice_view.rs
 msgid "Your {source}"
-msgstr ""
-
-#. Desktop
-#: crates/gryt-desktop/src/voice_view.rs
-msgid "{channel}'s text chat"
 msgstr ""
 
 #. Desktop

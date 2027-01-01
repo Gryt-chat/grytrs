@@ -65,6 +65,7 @@ pub struct Column {
     pub voice_min: f32,
     pub chat_left: f32,
     pub covered: f32,
+    pub chat_opacity: f32,
 }
 
 #[derive(Debug, PartialEq)]
@@ -89,10 +90,10 @@ fn corner_radius() -> f32 {
 // A rounded corner shows what lies under it; the strip fills only the covering card's corner boxes, as a fading chat shows the rest through.
 pub fn gap_strip(c: Column) -> Option<GapStrip> {
     if c.voice_drawn < c.voice_min {
-        (c.covered < 1.0).then(|| {
+        (c.chat_opacity > 0.0).then(|| {
             let radius = corner_radius();
             let gap = GUTTER_WIDTH.min(c.chat_left);
-            GapStrip { gutter: ((c.chat_left - gap).max(0.0), gap), corners: (c.chat_left, radius), radius, opacity: 1.0 - c.covered }
+            GapStrip { gutter: ((c.chat_left - gap).max(0.0), gap), corners: (c.chat_left, radius), radius, opacity: c.chat_opacity }
         })
     } else if c.covered > 0.0 {
         let radius = corner_radius();
@@ -135,7 +136,7 @@ mod tests {
     }
 
     fn strip(voice_drawn: f32, voice_min: f32, chat_left: f32, covered: f32) -> Option<GapStrip> {
-        gap_strip(Column { voice_drawn, voice_min, chat_left, covered })
+        gap_strip(Column { voice_drawn, voice_min, chat_left, covered, chat_opacity: 1.0 - covered })
     }
 
     #[test]
@@ -144,6 +145,16 @@ mod tests {
             assert_eq!(strip(400.0, 464.0, 340.0, 0.25), Some(GapStrip { gutter: (324.0, 16.0), corners: (340.0, 20.0), radius: 20.0, opacity: 0.75 }));
             assert_eq!(strip(300.0, 464.0, 300.0, 0.0), Some(GapStrip { gutter: (284.0, 16.0), corners: (300.0, 20.0), radius: 20.0, opacity: 1.0 }));
             assert_eq!(strip(10.0, 464.0, 10.0, 0.0), Some(GapStrip { gutter: (0.0, 10.0), corners: (10.0, 20.0), radius: 20.0, opacity: 1.0 }));
+        });
+    }
+
+    #[test]
+    fn behind_a_chat_under_an_open_drawer_the_strip_takes_the_chat_opacity() {
+        radii(20, 20, || {
+            let under_drawer = Column { voice_drawn: 300.0, voice_min: 464.0, chat_left: 300.0, covered: 0.0, chat_opacity: 0.5 };
+            assert_eq!(gap_strip(under_drawer).map(|s| s.opacity), Some(0.5));
+            let over_chat = Column { voice_drawn: 600.0, voice_min: 464.0, chat_left: 340.0, covered: 0.5, chat_opacity: 0.25 };
+            assert_eq!(gap_strip(over_chat).map(|s| s.opacity), Some(1.0), "over the chat it is the gap itself, so it stays solid");
         });
     }
 

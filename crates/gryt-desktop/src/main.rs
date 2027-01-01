@@ -1230,6 +1230,27 @@ impl Shared {
         true
     }
 
+    // The narrowest call and the narrowest chat don't fit side by side, so one takes the middle and buttons switch them.
+    pub fn too_narrow_for_both(&self) -> bool {
+        use gryt_core::voice_grip::{widest, Stop, PRESET_1};
+        widest(self.room_beside(Stop::At(PRESET_1))).is_none()
+    }
+
+    pub fn chat_behind_call(&self) -> bool {
+        !self.call_without_chat()
+    }
+
+    pub fn drop_grip_if_too_narrow(&mut self) -> bool {
+        if (self.grip_from.is_none() && self.grip_target.is_none()) || !self.too_narrow_for_both() {
+            return false;
+        }
+        self.grip_from = None;
+        if let Some(target) = self.grip_target.take() {
+            self.voice_stop = target;
+        }
+        true
+    }
+
     pub fn voice_full(&self) -> bool {
         self.resting_stop() == gryt_core::voice_grip::Stop::Full || self.full_whatever_the_stop()
     }
@@ -5351,6 +5372,12 @@ impl Client {
         if st.voice_stop == gryt_core::voice_grip::Stop::Hidden {
             st.reopen_call();
         }
+    }
+
+    pub fn show_chat(&self) {
+        let mut st = self.shared.lock().expect("ui state");
+        st.hide_call();
+        st.hidden_for_chat = true;
     }
 
     pub fn toggle_call(&self) {
@@ -13244,7 +13271,7 @@ impl Render for Client {
                 }
                 _ => {}
             }
-            if st.restore_hidden_for_chat() {
+            if st.restore_hidden_for_chat() | st.drop_grip_if_too_narrow() {
                 window.request_animation_frame();
             }
             let instead = st.instead_of_silence();
@@ -13339,7 +13366,7 @@ impl Render for Client {
             }
         }
         // The grip is deferred, so it would paint over any open menu or dialog.
-        let grip = (voice_panel.is_some() && !ui::stack_open()).then(|| voice_grip::handle(&view, cx));
+        let grip = (voice_panel.is_some() && !ui::stack_open() && !view.too_narrow_for_both()).then(|| voice_grip::handle(&view, cx));
         let (panel, panel_open) = panels::held(self, &view, cx);
         // In a phone-sized window the chat is a page over the list.
         let in_messages = view.panel == Panel::Messages;
@@ -13589,6 +13616,7 @@ impl Render for Client {
                             &self.thread_composer,
                             cx,
                         ));
+                    let chat_opacity = (1.0 - covered) * (1.0 - 0.5 * drawer_cover);
                     let chat_layer = div()
                         .absolute()
                         .top_0()
@@ -13596,7 +13624,7 @@ impl Render for Client {
                         .right(px(16.0))
                         .left(px(chat_left))
                         .flex()
-                        .opacity((1.0 - covered) * (1.0 - 0.5 * drawer_cover))
+                        .opacity(chat_opacity)
                         .child(ui::scaled(1.0 - 0.06 * covered, mini_motion::wrap(view.tiny(), chat_slot, window)))
                     .into_any_element();
                     let behind = voice_panel.is_some() && voice_drawn < voice_min;
@@ -13615,7 +13643,7 @@ impl Render for Client {
                     let strip = voice_panel
                         .as_ref()
                         .filter(|_| !ui::over_picture())
-                        .and_then(|_| voice_grip::gap_strip(voice_grip::Column { voice_drawn, voice_min, chat_left, covered }))
+                        .and_then(|_| voice_grip::gap_strip(voice_grip::Column { voice_drawn, voice_min, chat_left, covered, chat_opacity }))
                         .map(voice_grip::gap_strip_element);
                     // Paint order is the stacking order: whichever is being covered goes first, and the gap strip sits on it.
                     let column = div().relative().flex().flex_1().min_w(px(0.0))
