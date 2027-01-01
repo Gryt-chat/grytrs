@@ -1262,8 +1262,8 @@ final class Shell {
     }
 
     // Before anything connects or asks for a name, which would make new ones.
-    private static func takeOldApp(_ defaults: UserDefaults) {
-        guard !defaults.bool(forKey: "gryt.oldAppTaken") else { return }
+    private static func takeOldApp(_ defaults: UserDefaults) -> Bool {
+        guard !defaults.bool(forKey: "gryt.oldAppTaken") else { return false }
         do {
             let old = try OldApp.carryOver(device: UIDevice.current.name)
             if let old, defaults.data(forKey: "gryt.servers") == nil {
@@ -1280,8 +1280,10 @@ final class Shell {
             }
             if let old { takeOldSettings(old, defaults) }
             defaults.set(true, forKey: "gryt.oldAppTaken")
+            return false
         } catch {
             NSLog("The old app's data couldn't be read: \(error)")
+            return true
         }
     }
 
@@ -1316,8 +1318,9 @@ final class Shell {
 
     init() {
         let defaults = UserDefaults.account
+        var oldAppFailed = false
         if DeviceStorage.app === DeviceStorage.of(AccountList.first) {
-            Self.takeOldApp(defaults)
+            oldAppFailed = Self.takeOldApp(defaults)
             Self.takeOldMessages(defaults)
         }
         servers = (defaults.data(forKey: "gryt.servers")).flatMap { try? JSONDecoder().decode([JoinedServer].self, from: $0) } ?? []
@@ -1340,7 +1343,9 @@ final class Shell {
         authIdentity = defaults.string(forKey: "gryt.authIdentity") ?? ""
         themeId = defaults.string(forKey: "gryt.theme")
         showDmThemes = defaults.object(forKey: "gryt.dmThemes") as? Bool ?? true
-        contact = (defaults.data(forKey: "gryt.contactPrefs")).flatMap { try? JSONDecoder().decode(ContactPrefs.self, from: $0) } ?? ContactPrefs()
+        // Not saved: the next start tries the old app's rule again.
+        let untilOldRule = oldAppFailed ? ContactPrefs(messages: "nobody", calls: "nobody") : ContactPrefs()
+        contact = (defaults.data(forKey: "gryt.contactPrefs")).flatMap { try? JSONDecoder().decode(ContactPrefs.self, from: $0) } ?? untilOldRule
         switch defaults.string(forKey: "devOpen") {
         case "switcher": switcherOpen = true
         case "add": addServerOpen = true

@@ -114,7 +114,6 @@ fn guest_servers<'a>(servers: &'a Value, visits: &Value, as_account: &Value) -> 
     servers.as_array().into_iter().flatten().filter_map(|s| s["host"].as_str()).filter(|h| visited(h) && !joined_as_account(h)).collect()
 }
 
-// The phone has one answer for every server, so a stricter one the old app kept for a single server now holds for all.
 fn contact(old: &Value) -> Value {
     let stored = contact_prefs::parse_stored(old);
     let overrides = stored.servers.values();
@@ -353,6 +352,18 @@ mod tests {
         assert_eq!(taken(json!({ "global": { "messages": "nobody", "calls": "everyone" } })), nobody, "no calls from people who can't write");
         assert_eq!(taken(json!({ "global": { "messages": "everyone", "calls": "everyone" }, "servers": { "a.example": { "messages": "nobody" } } })), nobody, "a server's own nobody");
         assert_eq!(taken(json!({ "global": { "messages": "friends", "calls": "friends" }, "servers": { "a.example": { "messages": "everyone", "calls": "everyone" } } })), json!({ "messages": "friends", "calls": "friends" }));
+        assert_eq!(taken(json!({ "global": { "messages": "everyone", "calls": "everyone" }, "servers": { "a.example": { "calls": "nobody" } } })), json!({ "messages": "everyone", "calls": "nobody" }));
+    }
+
+    #[test]
+    fn a_contact_rule_it_cant_read_is_friends_as_in_the_old_app() {
+        let taken = |raw: &str| {
+            let mut values = values();
+            values.insert("gryt:contactPrefs".into(), raw.into());
+            carry_over(&Memory::default(), &SEED, &OldApp { values: &values, imported_keys: None }).unwrap()["contact_prefs"].clone()
+        };
+        assert_eq!(taken(r#"{"global":{"messages":"sometimes","calls":7}}"#), json!({ "messages": "friends", "calls": "friends" }));
+        assert!(taken("not json").is_null(), "left to this app's default, friends");
     }
 
     #[test]

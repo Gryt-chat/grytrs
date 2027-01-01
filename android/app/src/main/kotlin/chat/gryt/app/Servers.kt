@@ -1249,6 +1249,7 @@ class Shell(private val context: Context, intent: Intent, internal val scope: Co
     private val prefs = accountPrefs(context, AccountList.inUse(context))
     init { GrytEmoji.load(context, prefs.getString("gryt.emojiStyle", null)) }
     private val storage = DeviceStorage(context)
+    private var oldAppFailed = false
     init { if (AccountList.inUse(context) == AccountList.FIRST) {
         takeOldApp()
         takeOldMessages()
@@ -1698,7 +1699,10 @@ class Shell(private val context: Context, intent: Intent, internal val scope: Co
                 if (old != null) takeOldSettings(old)
                 putBoolean("gryt.oldAppTaken", true)
             }.apply()
-        }.onFailure { Log.w("gryt", "the old app's data couldn't be read", it) }
+        }.onFailure {
+            oldAppFailed = true
+            Log.w("gryt", "the old app's data couldn't be read", it)
+        }
     }
 
     // Before contact is read, so the servers are only ever told the old answer.
@@ -1815,7 +1819,8 @@ class Shell(private val context: Context, intent: Intent, internal val scope: Co
     private var pushLeft = false
     var owl by mutableStateOf<ImageBitmap?>(null)
         private set
-    var contact by mutableStateOf(prefs.getString("gryt.contactPrefs", null)?.let { JSONObject(it) }.let { ContactPrefs(it?.optString("messages")?.ifEmpty { null } ?: "friends", it?.optString("calls")?.ifEmpty { null } ?: "friends") })
+    // Not saved: the next start tries the old app's rule again.
+    var contact by mutableStateOf(prefs.getString("gryt.contactPrefs", null)?.let { JSONObject(it) }.let { if (it == null && oldAppFailed) ContactPrefs("nobody", "nobody") else ContactPrefs(it?.optString("messages")?.ifEmpty { null } ?: "friends", it?.optString("calls")?.ifEmpty { null } ?: "friends") })
         private set
     var youPage by mutableStateOf<YouPage?>(null)
     var settingsOpen by mutableStateOf(false)
