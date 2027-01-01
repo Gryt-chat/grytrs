@@ -9,6 +9,7 @@ pub const CHANNEL: &[&str] = &[
     "read_messages", "send_messages", "edit_own_messages", "delete_own_messages", "attach_files", "add_reactions",
     "report_messages", "use_link_previews", "mention_everyone", "manage_messages", "join_voice", "speak",
     "share_video", "share_screen", "open_private_browser", "open_public_browser", "join_browser",
+    "use_browser", "navigate_browser", "manage_browser_tabs", "edit_browser_favorites", "clear_browser_data",
 ];
 
 pub fn can(held: Option<&[String]>, catalogue: &[String], permission: &str) -> bool {

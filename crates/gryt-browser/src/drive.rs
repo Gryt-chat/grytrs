@@ -691,12 +691,6 @@ pub async fn drive(socket: &str, run: &mut Run) -> Result<(), String> {
                 for (who, action) in asked {
                     let user = hub.name(who);
                     let sat = seats.at.get(&who).copied();
-                    let about_tabs = matches!(action, Action::NewTab | Action::Open(_) | Action::CloseTab(_) | Action::MoveTab { .. } | Action::Wish(_) | Action::Tab { ask: TabAsk::Duplicate | TabAsk::Reopen, .. });
-                    let about_tabs = about_tabs && !matches!(&action, Action::Wish(w) if w.for_all());
-                    if about_tabs && tabs.owner.as_ref().is_some_and(|o| *o != user) {
-                        note(&hub, who, "Only the person who opened a private browser can open and close tabs here.");
-                        continue;
-                    }
                     let mine = |tabs: &mut Tabs| Making { who: Some(who), group: tabs.group_near(sat), ..Default::default() };
                     let shown = sat.and_then(|id| tabs.all.iter().find(|t| t.id == id && !t.asleep())).or(tabs.shown()).map(|t| t.session.clone()).unwrap_or_default();
                     if matches!(action, Action::NewTab | Action::ShowTab(_)) {

@@ -1,4 +1,4 @@
-use std::collections::BTreeSet;
+use std::collections::BTreeMap;
 
 use serde_json::Value;
 
@@ -28,8 +28,12 @@ pub struct ChannelBrowser {
     // Those of them who hear it without taking its picture.
     pub listening: Vec<String>,
     pub owner: Option<String>,
-    // Who may use the page right now, its owner among them.
+    // Who may do anything in it right now, its owner among them.
     pub users: Vec<String>,
+    // What each of them may do. None from a server that doesn't say.
+    pub can: Option<BTreeMap<String, Can>>,
+    // What the owner of a private one lets the people who use it do.
+    pub guests: Can,
     // People in the channel who may not join browsers. They get no picture of it.
     pub kept_out: Vec<String>,
     // Those the owner of a private one hasn't shown it to. They get no picture of it either.
@@ -103,14 +107,52 @@ impl Access {
     }
 }
 
-// What the server tells the browser itself: where to be, whose data to load and who may use the page.
+// What somebody may do in a browser, one bit for each.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Can(pub u8);
+
+impl Can {
+    // Click and type in pages.
+    pub const USE: Can = Can(1);
+    // The address, back, forward and reload.
+    pub const GO: Can = Can(2);
+    // Open, close, move and group tabs.
+    pub const TABS: Can = Can(4);
+    pub const FAVORITES: Can = Can(8);
+    // History, cookies and site data.
+    pub const CLEAR: Can = Can(16);
+    pub const ALL: Can = Can(31);
+    // What people who are let into a private browser start out with.
+    pub const GUEST: Can = Can(3);
+    // The role permission for each in a public one.
+    pub const ROLES: [(Can, &str); 5] =
+        [(Can::USE, "use_browser"), (Can::GO, "navigate_browser"), (Can::TABS, "manage_browser_tabs"), (Can::FAVORITES, "edit_browser_favorites"), (Can::CLEAR, "clear_browser_data")];
+
+    pub fn has(self, all: Can) -> bool {
+        self.0 & all.0 == all.0
+    }
+
+    pub fn and(self, other: Can) -> Can {
+        Can(self.0 | other.0)
+    }
+
+    pub fn parse(v: &Value) -> Option<Can> {
+        Some(Can(v.as_u64()? as u8 & Can::ALL.0))
+    }
+
+    fn of_all(v: &Value) -> Option<BTreeMap<String, Can>> {
+        Some(v.as_object()?.iter().filter_map(|(who, c)| Some((who.clone(), Can::parse(c)?))).collect())
+    }
+}
+
+// What the server tells the browser itself: where to be, whose data to load and who may do what.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct HostRoom {
     pub channel: String,
     pub profile: Option<String>,
     pub key: Option<DataKey>,
     pub owner: Option<String>,
-    pub users: BTreeSet<String>,
+    pub users: BTreeMap<String, Can>,
     // What was in it last time is loaded, and what's in it now is saved.
     pub kept: bool,
 }
@@ -127,7 +169,7 @@ fn list<T: FromIterator<String>>(v: &Value) -> T {
 impl HostRoom {
     pub fn parse(v: &Value) -> Option<HostRoom> {
         let text = |k: &str| v[k].as_str().filter(|s| !s.is_empty()).map(String::from);
-        Some(HostRoom { channel: text("channelId")?, profile: text("profile"), key: DataKey::parse(&v["key"]), owner: text("ownerId"), users: list(&v["users"]), kept: v["kept"] == true })
+        Some(HostRoom { channel: text("channelId")?, profile: text("profile"), key: DataKey::parse(&v["key"]), owner: text("ownerId"), users: Can::of_all(&v["can"]).unwrap_or_default(), kept: v["kept"] == true })
     }
 }
 
@@ -151,6 +193,8 @@ impl ChannelBrowser {
             listening: list(&v["listening"]),
             owner: text("ownerId"),
             users: list(&v["users"]),
+            can: Can::of_all(&v["can"]),
+            guests: Can::parse(&v["guests"]).unwrap_or(Can::GUEST),
             kept_out: list(&v["keptOut"]),
             hidden_from: list(&v["hiddenFrom"]),
             asking: list(&v["asking"]),
@@ -172,6 +216,14 @@ impl ChannelBrowser {
 
     pub fn may_use(&self, me: &str) -> bool {
         self.users.iter().any(|u| u == me)
+    }
+
+    pub fn may(&self, me: &str, what: Can) -> bool {
+        match &self.can {
+            Some(all) => all.get(me).is_some_and(|c| c.has(what)),
+            // Older servers let everybody do everything, except in somebody else's private browser.
+            None => self.may_use(me) && (Can::GUEST.has(what) || self.owner.as_deref().is_none_or(|o| o == me)),
+        }
     }
 
     pub fn may_join(&self, me: &str) -> bool {
@@ -226,6 +278,16 @@ mod tests {
         assert!(b.may_use("mia") && b.may_use("kim") && !b.may_use("leo") && b.may_join("leo") && !b.may_join("tor") && !b.may_join("pip"));
         assert_eq!(["mia", "leo", "pip"].map(|p| b.access(p)), [Access::Use, Access::Watch, Access::No]);
         assert!(b.available && b.live && b.is_open_in("v") && b.host == "h" && b.here == ["mia", "kim"] && b.listening == ["kim"]);
-        assert_eq!(ChannelBrowser::parse(&serde_json::json!({ "channelId": null })), ChannelBrowser::default());
+        assert_eq!(ChannelBrowser::parse(&serde_json::json!({ "channelId": null })), ChannelBrowser { guests: Can::GUEST, ..Default::default() });
+    }
+
+    #[test]
+    fn each_person_may_do_what_the_server_says() {
+        let of = |v: Value| ChannelBrowser::parse(&v);
+        let b = of(serde_json::json!({ "users": ["mia", "leo"], "can": { "mia": 31, "leo": 2 } }));
+        assert!(b.may("mia", Can::CLEAR) && b.may("leo", Can::GO) && !b.may("leo", Can::USE) && !b.may("kim", Can::GO));
+        let old = of(serde_json::json!({ "users": ["mia", "leo"], "ownerId": "mia" }));
+        assert!(old.may("mia", Can::CLEAR) && old.may("leo", Can::USE) && !old.may("leo", Can::TABS) && !old.may("kim", Can::USE));
+        assert_eq!((Can::parse(&255.into()), Can::parse(&Value::Null), Can::ROLES.iter().fold(Can(0), |a, r| a.and(r.0))), (Some(Can::ALL), None, Can::ALL));
     }
 }

@@ -11,7 +11,7 @@ const MAP: [(u32, &[Permission]); 20] = [
     (17, &["mention_everyone"]),
     (20, &["join_voice"]),
     (21, &["speak"]),
-    (9, &["share_screen", "share_video", "join_browser"]),
+    (9, &["share_screen", "share_video", "join_browser", "use_browser", "navigate_browser", "manage_browser_tabs"]),
     (26, &["change_nickname"]),
     (0, &["create_invite"]),
     (13, &["manage_messages"]),
@@ -78,7 +78,7 @@ pub(crate) fn import(db: &Connection, guild_id: &str, roles: &Value) -> usize {
 mod tests {
     #[test]
     fn permissions_map_as_ts_does() {
-        assert_eq!(super::gryt_permissions_for(8192 | 1024 | 512), ["read_messages", "share_video", "share_screen", "join_browser", "manage_messages"]);
+        assert_eq!(super::gryt_permissions_for(8192 | 1024 | 512), ["read_messages", "share_video", "share_screen", "join_browser", "use_browser", "navigate_browser", "manage_browser_tabs", "manage_messages"]);
         let admin = super::gryt_permissions_for(8);
         assert!(admin.contains(&"view_diagnostics") && !admin.contains(&"manage_roles") && admin.len() == crate::permissions::PERMISSIONS.len() - 4);
         assert!(super::gryt_permissions_for(0).is_empty());

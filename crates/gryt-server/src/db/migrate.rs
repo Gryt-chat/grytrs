@@ -225,7 +225,7 @@ fn seed_built_in_roles(conn: &Connection) -> rusqlite::Result<()> {
     Ok(())
 }
 
-const PERMISSION_SCHEMA_VERSION: f64 = 13.0;
+const PERMISSION_SCHEMA_VERSION: f64 = 14.0;
 
 const PERMISSION_BACKFILLS: &[(f64, &str, Option<&str>)] = &[
     (2.0, "read_messages", None),
@@ -254,6 +254,11 @@ const PERMISSION_BACKFILLS: &[(f64, &str, Option<&str>)] = &[
     (13.0, "join_browser", Some("share_screen")),
     (13.0, "open_private_browser", Some("manage_channels")),
     (13.0, "open_public_browser", Some("manage_channels")),
+    (14.0, "use_browser", Some("join_browser")),
+    (14.0, "navigate_browser", Some("join_browser")),
+    (14.0, "manage_browser_tabs", Some("join_browser")),
+    (14.0, "edit_browser_favorites", Some("mute_members")),
+    (14.0, "clear_browser_data", Some("mute_members")),
 ];
 
 fn backfill_for(held: &mut Vec<String>, from: f64) -> bool {

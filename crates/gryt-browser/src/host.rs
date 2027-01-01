@@ -379,6 +379,7 @@ fn host(s: &Setup) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use gryt_core::channel_browser::Can;
 
     #[test]
     fn only_a_hash_becomes_a_file_and_only_with_a_key() {
@@ -393,8 +394,8 @@ mod tests {
 
     #[test]
     fn a_page_that_is_closing_obeys_nobody() {
-        let mia = HostRoom { channel: "voice".into(), profile: Some("a1".repeat(32)), owner: Some("mia".into()), users: ["mia".into()].into(), ..Default::default() };
-        let public = HostRoom { channel: "voice".into(), profile: None, key: None, owner: None, users: ["mia".into(), "leo".into()].into(), kept: true };
+        let mia = HostRoom { channel: "voice".into(), profile: Some("a1".repeat(32)), owner: Some("mia".into()), users: [("mia".into(), Can::ALL)].into(), ..Default::default() };
+        let public = HostRoom { channel: "voice".into(), profile: None, key: None, owner: None, users: [("mia".into(), Can::ALL), ("leo".into(), Can::GUEST)].into(), kept: true };
         let nobody = Rights::default();
         assert_eq!((rights(Some(&mia), Some(&public)), rights(Some(&mia), None), rights(Some(&public), Some(&mia))), (nobody.clone(), nobody.clone(), nobody));
         assert_eq!(rights(None, Some(&public)), Rights { owner: None, users: public.users.clone() });

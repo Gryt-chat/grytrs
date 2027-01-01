@@ -399,10 +399,13 @@ async fn give(path: &str, body: &[u8]) -> Result<bool, String> {
 // Everything about the tabs, whole each time. Said again now and then, for a server that started over.
 async fn tell(mut book: watch::Receiver<Book>, room: String) {
     loop {
-        let now = book.borrow_and_update().clone();
-        let mut z = flate2::write::GzEncoder::new(vec![], flate2::Compression::fast());
-        let _ = z.write_all(&serde_json::to_vec(&now).unwrap_or_default());
-        let took = give(&format!("?room={room}&tab={}&whole=1", tab_book::PAGE), &z.finish().unwrap_or_default()).await;
+        let all = book.borrow_and_update().clone();
+        let mut took = Ok(true);
+        for (tab, now) in [(tab_book::PAGE_WITH_PAST, all.clone()), (tab_book::PAGE, Book { past: vec![], ..all })] {
+            let mut z = flate2::write::GzEncoder::new(vec![], flate2::Compression::fast());
+            let _ = z.write_all(&serde_json::to_vec(&now).unwrap_or_default());
+            took = took.and(give(&format!("?room={room}&tab={tab}&whole=1"), &z.finish().unwrap_or_default()).await);
+        }
         let again = if took == Ok(true) { SAY_AGAIN } else { AGAIN };
         if let Ok(Err(_)) = tokio::time::timeout(again, book.changed()).await {
             return;
