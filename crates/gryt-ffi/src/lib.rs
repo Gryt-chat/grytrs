@@ -866,6 +866,12 @@ impl connection::Host for Phone {
         if let Some(note) = &self.note {
             session = session.with_note(note);
         }
+        if let (Some(store), Some(seed)) = (self.store.clone(), self.seed)
+            && gryt_session::account::waits_for_sign_in(&*store, &self.host)
+            && gryt_session::account::take_over_blocking(store.clone(), seed).is_some()
+        {
+            push(&self.events, gryt_session::account::status(&*store));
+        }
         match self.store.as_deref().map(|s| gryt_session::account::for_session(s)) {
             Some(Ok(Some((key, certificate, sub)))) if !self.store.as_deref().is_some_and(|s| gryt_session::account::stays_guest(s, &self.host)) => session = session.with_account(key, certificate, sub),
             Some(Err(_)) => session = session.with_account_unreadable(true),
