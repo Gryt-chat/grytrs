@@ -402,10 +402,17 @@ fn shown_link(state: &pn::State) -> crate::linking::NewDevice {
     }
 }
 
-pub(crate) fn keep(envelope: &Envelope, tokens: Option<&pn::Tokens>) -> Result<(), String> {
+// Keys this account already had stay and win a scope both have, so a failed write can't lose them.
+pub(crate) fn union(mut kept: Vec<identity_backup::Key>, theirs: Vec<identity_backup::Key>) -> Vec<identity_backup::Key> {
+    let known: std::collections::BTreeSet<String> = kept.iter().map(|k| k.scope.clone()).collect();
+    kept.extend(theirs.into_iter().filter(|k| !known.contains(&k.scope)));
+    kept
+}
+
+pub(crate) fn keep(envelope: &Envelope, tokens: Option<&pn::Tokens>, kept: Vec<identity_backup::Key>) -> Result<(), String> {
     let keys = identity_backup::restore(&serde_json::json!({ "type": identity_backup::BACKUP_TYPE, "version": 2, "identities": envelope.keys }).to_string())?.keys;
     crate::mls_desktop::new_seed(&envelope.seed, envelope.servers.iter().map(|s| s.scope.clone()))?;
-    crate::seed_store::put_imported_keys(&keys)?;
+    crate::seed_store::put_imported_keys(&union(kept, keys))?;
     *SCOPES.lock().unwrap() = envelope.servers.iter().map(|s| (s.scope.clone(), s.host.clone())).collect();
     use gryt_core::server_scheme as ss;
     for s in &envelope.servers {
@@ -437,7 +444,7 @@ pub(crate) fn keep(envelope: &Envelope, tokens: Option<&pn::Tokens>) -> Result<(
 
 // A device with no servers joins in this run. One that had servers joins nothing until the restart it's offered, which does the reset.
 fn keep_linked(envelope: &Envelope, tokens: Option<&pn::Tokens>, fresh: bool) -> Result<(), String> {
-    keep(envelope, tokens)?;
+    keep(envelope, tokens, Vec::new())?;
     if fresh {
         crate::mls_desktop::reset_now().map_err(|e| {
             eprintln!("pairing  {e}");
