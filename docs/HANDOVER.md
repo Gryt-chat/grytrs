@@ -58,7 +58,7 @@ GrytRS takes from `global` the `theme.*` keys, notification and contact settings
 | `saved` | `case` (`fresh`, `same` or `added`) | What was written. `same` wrote nothing |
 | `signIn` | `userCode`, `binding` | Approve this device code with your account session through `gryt-pairing/approve`, as the approving side of linking does |
 | `device` | `host`, `deviceId` | GrytRS's new MLS device on that server is ready. Add it to every DM there |
-| `full` | `host` | That server already has five of this person's devices. Retire yours there and send `retired` |
+| `full` | `host` | That server already has five of this person's devices. The move stops there: Electron stays installed and says which server is full |
 | `confirmed` | `servers` (`host`, `signedIn`), `history` (records stored) | GrytRS saved everything and signed in |
 | `failed` | `reason` | Nothing more happens. Electron keeps its device and stays installed |
 
@@ -74,7 +74,7 @@ GrytRS takes from `global` the `theme.*` keys, notification and contact settings
 6. GrytRS joins each server with the imported identity and sends `device` for each, or `full`.
 7. Electron adds each device to every DM on that server while it's still a member, then sends its history.
 8. GrytRS stores the history and sends `confirmed`.
-9. Electron uninstalls only when every server says `signedIn`. It retires its own MLS device on every server, sends `retired` for each, then `done`, and quits.
+9. Electron uninstalls only when every server says `signedIn`. It also needs GrytRS in the DMs on every server: if GrytRS said `full` anywhere or an add failed, Electron closes the stream and stays installed, because retiring there would leave no desktop device in those DMs. Otherwise it retires its own MLS device on every server, sends `retired` for each, then `done`, and quits.
 10. GrytRS waits for Electron's `pid` to exit and does what's below.
 
 When GrytRS already has this identity (`same`), it skips steps 4 to 8 and sends `confirmed` right after `saved`. A server it hasn't joined says `signedIn: false`, so Electron stays until GrytRS has joined it too.
