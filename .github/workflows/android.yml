@@ -90,6 +90,10 @@ jobs:
             ~/.gradle/wrapper
           key: gradle-${{ runner.os }}-${{ hashFiles('android/**/*.kts', 'android/gradle/wrapper/gradle-wrapper.properties') }}
           restore-keys: gradle-${{ runner.os }}-
+      - name: Install the NDK
+        run: |
+          ndk=$(sed -n 's/.*ndkVersion = "\(.*\)"/\1/p' android/core/build.gradle.kts)
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;$ndk"
       - id: voice
         run: |
           set -euo pipefail
