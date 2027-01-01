@@ -141,7 +141,10 @@ fn commit(t: &Taken) -> Result<(), String> {
         pins.follow_scopes(&theirs, t.envelope.servers.iter().map(|s| (s.host.as_str(), s.scope.as_str())));
         gryt_session::storage::save_pins(&crate::seed_store::Store, &pins);
     }
-    crate::pairing_run::keep(&t.envelope, None, crate::seed_store::imported_keys()?)?;
+    // Keys from another seed would mix two identities, so only a rerun with the same seed keeps them.
+    let same_seed = gryt_session::storage::Storage::seed(&crate::seed_store::Store).ok().flatten() == Some(t.envelope.seed);
+    let kept = if same_seed { crate::seed_store::imported_keys()? } else { Vec::new() };
+    crate::pairing_run::keep(&t.envelope, None, kept)?;
     for (k, v) in handover::missing(&t.global, handover::global_kept, |k| crate::local_store::get_item(k).is_some()) {
         crate::local_store::set_item(k, v.as_str().unwrap_or_default().to_string());
     }
@@ -164,11 +167,15 @@ fn commit(t: &Taken) -> Result<(), String> {
     if let Some(name) = t.user.get("nickname").filter(|n| n.as_str().is_some_and(|n| !n.is_empty())) {
         crate::user_store_file::set("nickname", name.clone());
     }
-    let hosts: Vec<&str> = t.envelope.servers.iter().map(|s| s.host.as_str()).collect();
-    crate::local_store::set_item(PENDING, serde_json::to_string(&hosts).unwrap_or_default());
+    pending(&t.envelope);
     crate::local_store::flush();
     crate::user_store_file::flush();
     Ok(())
+}
+
+fn pending(envelope: &Envelope) {
+    let hosts: Vec<&str> = envelope.servers.iter().map(|s| s.host.as_str()).collect();
+    crate::local_store::set_item(PENDING, serde_json::to_string(&hosts).unwrap_or_default());
 }
 
 fn sign_in(account: &gryt_core::pairing_envelope::Account) -> Result<(), &'static str> {
@@ -260,6 +267,11 @@ pub fn begin() {
         if let Some(account) = taken.envelope.account.as_ref().filter(|_| !crate::accounts::with(&into, crate::account::saved_here)) {
             crate::accounts::with(&into, || sign_in(account)).unwrap_or_else(|r| fail(r));
         }
+    } else {
+        crate::accounts::with(&into, || {
+            pending(&taken.envelope);
+            crate::local_store::flush();
+        });
     }
     if crate::accounts::start_with(&into).is_err() {
         fail("storage");
@@ -475,12 +487,13 @@ mod tests {
     #[test]
     fn keys_the_account_had_survive_when_writing_the_keys_fails() {
         let _turn = KEYS.lock().unwrap_or_else(|e| e.into_inner());
+        let line = json!({ "t": "envelope", "envelope": envelope(), "global": {}, "user": {} }).to_string();
+        let taken = opening(&feed(&[hello(), line])).unwrap();
+        commit(&taken).unwrap();
         let old = gryt_core::identity_backup::Key { scope: "srv:old".into(), host: None, identity: gryt_core::identity::Identity::generate() };
         crate::seed_store::put_imported_keys(&[old]).unwrap();
         let file = crate::local_store::config_base().unwrap().join("gryt-rs").join("imported-identities.json");
         let on_disk = || -> Vec<String> { gryt_core::identity_backup::restore(&std::fs::read_to_string(&file).unwrap()).unwrap().keys.into_iter().map(|k| k.scope).collect() };
-        let line = json!({ "t": "envelope", "envelope": envelope(), "global": {}, "user": {} }).to_string();
-        let taken = opening(&feed(&[hello(), line])).unwrap();
         let next = file.with_extension("next");
         std::fs::create_dir_all(&next).unwrap();
         assert!(commit(&taken).is_err());
@@ -488,6 +501,22 @@ mod tests {
         std::fs::remove_dir(&next).unwrap();
         commit(&taken).unwrap();
         assert_eq!(on_disk(), ["srv:old"]);
+        for s in &taken.envelope.servers {
+            crate::user_store_file::forget_server(&s.host);
+        }
+    }
+
+    #[test]
+    fn keys_from_another_seed_do_not_come_along() {
+        use gryt_session::storage::Storage as _;
+        let _turn = KEYS.lock().unwrap_or_else(|e| e.into_inner());
+        crate::seed_store::Store.put_seed(&gryt_core::seed::generate_seed()).unwrap();
+        let old = gryt_core::identity_backup::Key { scope: "srv:old".into(), host: None, identity: gryt_core::identity::Identity::generate() };
+        crate::seed_store::put_imported_keys(&[old]).unwrap();
+        let line = json!({ "t": "envelope", "envelope": envelope(), "global": {}, "user": {} }).to_string();
+        let taken = opening(&feed(&[hello(), line])).unwrap();
+        commit(&taken).unwrap();
+        assert!(!crate::local_store::config_base().unwrap().join("gryt-rs").join("imported-identities.json").exists());
         for s in &taken.envelope.servers {
             crate::user_store_file::forget_server(&s.host);
         }
