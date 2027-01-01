@@ -9779,24 +9779,6 @@ msgstr ""
 
 #. Everywhere
 #: crates/gryt-core/src/cursor_look.rs
-#: crates/gryt-core/src/theme/editor.rs
-msgid "Large"
-msgstr ""
-
-#. Everywhere
-#: crates/gryt-core/src/cursor_look.rs
-#: crates/gryt-core/src/theme/editor.rs
-msgid "Medium"
-msgstr ""
-
-#. Everywhere
-#: crates/gryt-core/src/cursor_look.rs
-#: crates/gryt-core/src/theme/editor.rs
-msgid "Small"
-msgstr ""
-
-#. Everywhere
-#: crates/gryt-core/src/cursor_look.rs
 msgid "Star"
 msgstr ""
 
@@ -11229,7 +11211,6 @@ msgstr ""
 #: crates/gryt-core/src/embeds.rs
 #: crates/gryt-core/src/gallery.rs
 #: crates/gryt-desktop/src/browser_backgrounds.rs
-#: crates/gryt-desktop/src/shared_browser.rs
 #: crates/gryt-ffi/src/editors.rs
 msgid "Picture"
 msgstr ""
@@ -19969,9 +19950,8 @@ msgstr ""
 msgid "Saves data"
 msgstr ""
 
-#. Everywhere, Desktop
+#. Everywhere
 #: crates/gryt-core/src/stream_quality.rs
-#: crates/gryt-desktop/src/shared_browser.rs
 msgid "Sharp"
 msgstr ""
 
@@ -19985,9 +19965,8 @@ msgstr ""
 msgid "Sharpest text"
 msgstr ""
 
-#. Everywhere, Desktop
+#. Everywhere
 #: crates/gryt-core/src/stream_quality.rs
-#: crates/gryt-desktop/src/shared_browser.rs
 msgid "Smooth"
 msgstr ""
 
@@ -20320,6 +20299,11 @@ msgstr ""
 
 #. Everywhere
 #: crates/gryt-core/src/theme/editor.rs
+msgid "Large"
+msgstr ""
+
+#. Everywhere
+#: crates/gryt-core/src/theme/editor.rs
 msgid "Light has its own hues"
 msgstr ""
 
@@ -20336,6 +20320,11 @@ msgstr ""
 #. Everywhere
 #: crates/gryt-core/src/theme/editor.rs
 msgid "Load one back"
+msgstr ""
+
+#. Everywhere
+#: crates/gryt-core/src/theme/editor.rs
+msgid "Medium"
 msgstr ""
 
 #. Everywhere
@@ -20423,6 +20412,11 @@ msgstr ""
 #. Everywhere
 #: crates/gryt-core/src/theme/editor.rs
 msgid "Secondary, light"
+msgstr ""
+
+#. Everywhere
+#: crates/gryt-core/src/theme/editor.rs
+msgid "Small"
 msgstr ""
 
 #. Everywhere
@@ -26004,7 +25998,6 @@ msgstr ""
 
 #. Desktop
 #: crates/gryt-desktop/src/screen_share_settings.rs
-#: crates/gryt-desktop/src/shared_browser.rs
 msgid "Auto"
 msgstr ""
 
@@ -26497,11 +26490,6 @@ msgstr ""
 
 #. Desktop
 #: crates/gryt-desktop/src/shared_browser.rs
-msgid "Best for video and games."
-msgstr ""
-
-#. Desktop
-#: crates/gryt-desktop/src/shared_browser.rs
 msgid "Bookmark this page"
 msgstr ""
 
@@ -26542,11 +26530,6 @@ msgstr ""
 
 #. Desktop
 #: crates/gryt-desktop/src/shared_browser.rs
-msgid "Every letter crisp. Fewer pictures a second."
-msgstr ""
-
-#. Desktop
-#: crates/gryt-desktop/src/shared_browser.rs
 msgid "Everyone here"
 msgstr ""
 
@@ -26562,17 +26545,17 @@ msgstr ""
 
 #. Desktop
 #: crates/gryt-desktop/src/shared_browser.rs
+msgid "Everyone’s cursors"
+msgstr ""
+
+#. Desktop
+#: crates/gryt-desktop/src/shared_browser.rs
 msgid "Exit the browser"
 msgstr ""
 
 #. Desktop
 #: crates/gryt-desktop/src/shared_browser.rs
 msgid "Find on the page"
-msgstr ""
-
-#. Desktop
-#: crates/gryt-desktop/src/shared_browser.rs
-msgid "Hide cursors"
 msgstr ""
 
 #. Desktop
@@ -26679,17 +26662,12 @@ msgstr ""
 
 #. Desktop
 #: crates/gryt-desktop/src/shared_browser.rs
-msgid "Sharp for reading, smooth when a video plays."
-msgstr ""
-
-#. Desktop
-#: crates/gryt-desktop/src/shared_browser.rs
 msgid "Show cursors"
 msgstr ""
 
 #. Desktop
 #: crates/gryt-desktop/src/shared_browser.rs
-msgid "Show your name"
+msgid "Show names"
 msgstr ""
 
 #. Desktop

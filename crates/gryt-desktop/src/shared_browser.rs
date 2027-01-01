@@ -10,10 +10,10 @@ use gryt_core::channel_browser::{Access, ChannelBrowser, TRACK, sound_track};
 use gryt_core::page_list::Point;
 use gryt_core::session::Command;
 use gryt_core::cursor_look::{self, CursorLook, Doing, SHAPES, SIZES};
-use gryt_core::shared_input::{self as si, Action, Blob, Button, Head, Inbox, Joiner, Outbox, Quality};
+use gryt_core::shared_input::{self as si, Action, Blob, Button, Head, Inbox, Joiner, Outbox};
 
 use crate::Client;
-use crate::cursors::{self, Drawn, Ground, Person, SIDES, Touched, paint_of, pointer, shape_art};
+use crate::cursors::{self, Drawn, Ground, Person, Touched, paint_of, pointer, shape_art};
 use crate::ui::Release;
 
 // The new tab is laid out from the top of its middle, so places there are counted from that. Pixels each way before it's enlarged.
@@ -30,7 +30,6 @@ struct Site {
     // The tab the picture is of, and who looks at another one on their own.
     streamed: u32,
     looks: HashMap<u32, u32>,
-    quality: Option<Quality>,
     // Whose pointer is on the page, what it looks like there, and the link under it.
     over: (u32, u8, String),
     // What the server measured in the last second, and what a page couldn't fetch.
@@ -186,7 +185,7 @@ pub fn incoming(sender: u32, bytes: &[u8]) {
         si::STATE => {
             let Ok(v) = serde_json::from_slice::<serde_json::Value>(body) else { return };
             let text = |k: &str| v[k].as_str().unwrap_or_default().to_string();
-            let page = Site { url: text("url"), tabs: v["tabs"].as_array().into_iter().flatten().filter_map(Tab::read).take(40).collect(), at: v["at"].as_u64().unwrap_or(0) as u32, streamed: v["at"].as_u64().unwrap_or(0) as u32, looks: v["looks"].as_array().into_iter().flatten().filter_map(|l| Some((l[0].as_u64()? as u32, l[1].as_u64()? as u32))).collect(), quality: v["quality"].as_u64().and_then(|q| Quality::from_byte(q as u8)), stats: v["stats"].as_array().into_iter().flatten().filter_map(|n| n.as_u64().map(|n| n as u32)).collect(), trouble: (v["trouble"][0].as_u64().unwrap_or(0) as u32, v["trouble"][1].as_str().unwrap_or_default().into()), over: (v["over"][0].as_u64().unwrap_or(0) as u32, v["over"][1].as_u64().unwrap_or(0) as u8, v["over"][2].as_str().unwrap_or_default().into()) };
+            let page = Site { url: text("url"), tabs: v["tabs"].as_array().into_iter().flatten().filter_map(Tab::read).take(40).collect(), at: v["at"].as_u64().unwrap_or(0) as u32, streamed: v["at"].as_u64().unwrap_or(0) as u32, looks: v["looks"].as_array().into_iter().flatten().filter_map(|l| Some((l[0].as_u64()? as u32, l[1].as_u64()? as u32))).collect(), stats: v["stats"].as_array().into_iter().flatten().filter_map(|n| n.as_u64().map(|n| n as u32)).collect(), trouble: (v["trouble"][0].as_u64().unwrap_or(0) as u32, v["trouble"][1].as_str().unwrap_or_default().into()), over: (v["over"][0].as_u64().unwrap_or(0) as u32, v["over"][1].as_u64().unwrap_or(0) as u8, v["over"][2].as_str().unwrap_or_default().into()) };
             room(|r| {
                 visit(&mut r.visited, &page);
                 r.pages.insert(sender, page);
@@ -368,9 +367,12 @@ fn page_of(host: u32) -> Site {
         }
         if let Some(b) = crate::tab_book::of(host) {
             let me = ME.lock().unwrap().clone();
-            if let Some(group) = b.group_of(tab) {
-                crate::tab_book::seen(host, group, tab);
-                site.tabs = b.mine(&me, group).into_iter().map(Tab::of).collect();
+            if let Some(group) = crate::tab_book::group_at(host, &b, tab) {
+                let new = site.tabs.iter().find(|t| t.id == tab).filter(|_| b.group_of(tab).is_none()).cloned();
+                if new.is_none() {
+                    crate::tab_book::seen(host, group, tab);
+                }
+                site.tabs = b.mine(&me, group).into_iter().map(Tab::of).chain(new).collect();
             }
             if site.url.is_empty() {
                 site.url = b.tabs.iter().find(|t| t.id == tab).map(|t| t.url.clone()).unwrap_or_default();
@@ -1477,7 +1479,6 @@ pub fn door(b: &ChannelBrowser, me: &str, owner: Option<&str>, people: Vec<Perso
         })
 }
 
-const PICTURES: [(Msg, Msg); 3] = [(msg("Auto"), msg("Sharp for reading, smooth when a video plays.")), (msg("Sharp"), msg("Every letter crisp. Fewer pictures a second.")), (msg("Smooth"), msg("Best for video and games."))];
 
 pub const MINIMISE: Msg = msg("Minimise and keep listening");
 
@@ -1510,7 +1511,7 @@ const LOOK: &str = "browserCursor";
 pub const COLOR_KEY: &str = "browser-cursor";
 static MY_LOOK: Mutex<Option<CursorLook>> = Mutex::new(None);
 
-fn my_look() -> CursorLook {
+pub fn my_look() -> CursorLook {
     *MY_LOOK.lock().unwrap().get_or_insert_with(|| CursorLook::from_json(&crate::user_store_file::read().get(LOOK, serde_json::Value::Null)))
 }
 
@@ -1666,7 +1667,7 @@ fn strip(host: u32, track: u8, site: &Site, look: &Look, address: gpui::FocusHan
                     })),
             ))
     };
-    let group = crate::tab_book::of(host).and_then(|b| b.group_of(site.at));
+    let group = crate::tab_book::of(host).and_then(|b| crate::tab_book::group_at(host, &b, site.at));
     let decides = crate::tab_book::decides(host);
     let tabs = div()
         .flex()
@@ -1743,16 +1744,18 @@ fn colors(me: &Person, look: &CursorLook, cx: &mut Context<Client>) -> gpui::Div
                     });
                     window.refresh();
                 })
-                .children(crate::colour_picker::is_open(COLOR_KEY).then(|| crate::colour_picker::popup(&cursor_look::hex(own), cx)).flatten()),
+                // Under the row and in line with its left side, so the cursor above it stays in sight.
+                .child(div().absolute().top_full().left(gpui::relative(-1.0)).children(crate::colour_picker::is_open(COLOR_KEY).then(|| crate::colour_picker::popup(&cursor_look::hex(own), cx)).flatten())),
         )
 }
 
 fn cursor_panel(me: &Person, cx: &mut Context<Client>) -> AnyElement {
     use crate::{theme as t, ui};
     let look = my_look();
+    let hidden = cursors::HIDDEN.load(std::sync::atomic::Ordering::Relaxed);
     let color = paint_of(me.color(&look));
     let label = |text: &'static str| div().mt_4().mb_2().text_size(px(t::TEXT_SM)).text_color(t::rgb(t::MUTED)).child(text);
-    let side = SIDES[usize::from(look.size.min(2))];
+    let side = cursors::side_of(&look);
     let half = |shade: u32| div().flex_1().h_full().bg(gpui::rgb(shade));
     let preview = div()
         .relative()
@@ -1784,15 +1787,29 @@ fn cursor_panel(me: &Person, cx: &mut Context<Client>) -> AnyElement {
                 cx.notify();
             }))
         })))
-        .child(label(tr("Size")))
-        .child(div().flex().gap_1().children(SIZES.iter().enumerate().map(|(i, name)| {
-            choice(("browser-cursor-size", i as u64), gryt_core::lang::tr(*name), usize::from(look.size) == i, div().child(gryt_core::lang::tr(*name)).into_any_element()).on_click(cx.listener(move |_, _, _, cx| {
-                set_look(|l| l.size = i as u8);
-                cx.notify();
-            }))
-        })))
+        .child(label(tr("Everyone\u{2019}s cursors")))
         .child(
-            div().mt_4().flex().items_center().justify_between().text_size(px(t::TEXT_SM)).child(tr("Show your name")).child(ui::switch("browser-cursor-name", look.named).cursor_pointer().on_click(cx.listener(|_, _, _, cx| {
+            div().mb_3().flex().items_center().justify_between().text_size(px(t::TEXT_SM)).child(tr("Show cursors")).child(ui::switch("browser-cursors-shown", !hidden).cursor_pointer().on_click(cx.listener(move |_, _, _, cx| {
+                crate::prefs::set(&cursors::HIDDEN, !hidden);
+                cx.notify();
+            }))),
+        )
+        .child(
+            div()
+                .flex()
+                .items_center()
+                .justify_between()
+                .text_size(px(t::TEXT_SM))
+                .child(tr("Size"))
+                .child(
+                    div()
+                        .w(px(170.0))
+                        .child(crate::display::slider("browser-cursor-size", u32::from(look.size), 0, u32::from(SIZES - 1), 1, |_, v| set_look(|l| l.size = v as u8), cx))
+                        .child(div().flex().justify_between().px(px(6.0)).children((0..SIZES).map(|_| div().size(px(4.0)).rounded_full().bg(t::rgb(t::NEUTRAL_9))))),
+                ),
+        )
+        .child(
+            div().mt_3().flex().items_center().justify_between().text_size(px(t::TEXT_SM)).child(tr("Show names")).child(ui::switch("browser-cursor-name", look.named).cursor_pointer().on_click(cx.listener(|_, _, _, cx| {
                 set_look(|l| l.named = !l.named);
                 cx.notify();
             }))),
@@ -1927,6 +1944,11 @@ fn shown_to(role: &Role, cx: &mut Context<Client>) -> Vec<AnyElement> {
     rows
 }
 
+// The bar has the whole sound slider. A narrow one only has room for its button, and the menu has the slider.
+fn wide_bar() -> bool {
+    AREA.lock().unwrap().is_none_or(|a| f32::from(a.size.width) >= 760.0)
+}
+
 fn menu(host: u32, track: u8, b: &ChannelBrowser, role: &Role, cx: &mut Context<Client>) -> AnyElement {
     use crate::{icons, theme as t, ui};
     let shut = || *PANEL.lock().unwrap() = None;
@@ -1955,18 +1977,7 @@ fn menu(host: u32, track: u8, b: &ChannelBrowser, role: &Role, cx: &mut Context<
         cx.notify();
     };
     let mut rows = vec![];
-    // An older server doesn't say what it is, and can't change it.
-    if let Some(now) = page_of(host).quality.filter(|_| role.may_close) {
-        rows.push(title(tr("Picture")));
-        let pick = move |i: usize, _: &mut Client, _: &mut Context<Client>| {
-            act(host, track, (0, 0), &Action::Quality(Quality::ALL[i]));
-            room(|r| r.pages.get_mut(&host).map(|p| p.quality = Some(Quality::ALL[i])));
-        };
-        rows.push(segments("browser-quality", PICTURES.map(|p| p.0), Quality::ALL.iter().position(|q| *q == now), 34.0, pick, cx).mx(px(6.0)).into_any_element());
-        rows.push(div().px(px(10.0)).pt(px(7.0)).text_size(px(13.0)).text_color(t::rgb(t::MUTED)).child(tr(PICTURES[now as usize].1)).into_any_element());
-        rows.push(line());
-    }
-    if let Some(v) = crate::browser_tile::volume("browser-menu", b, cx) {
+    if let Some(v) = (!wide_bar()).then(|| crate::browser_tile::volume("browser-menu", b, cx)).flatten() {
         rows.push(title(tr("Sound")));
         rows.push(div().flex().items_center().gap_2().pr(px(14.0)).children(crate::browser_tile::mute_button("browser-menu-mute", b, cx)).child(v).into_any_element());
         rows.push(line());
@@ -2000,13 +2011,6 @@ fn menu(host: u32, track: u8, b: &ChannelBrowser, role: &Role, cx: &mut Context<
         rows.push(line());
     }
     rows.push(item("browser-look", icons::PALETTE_FILL, tr("Your cursor"), false).on_click(cx.listener(goes(Panel::Cursor))).into_any_element());
-    let hidden = cursors::HIDDEN.load(std::sync::atomic::Ordering::Relaxed);
-    let (eye, label) = if hidden { (icons::EYE_FILL, tr("Show cursors")) } else { (icons::EYE_SLASH_FILL, tr("Hide cursors")) };
-    rows.push(item("browser-hide-cursors", eye, label, false).on_click(cx.listener(move |_, _, _, cx| {
-        crate::prefs::set(&cursors::HIDDEN, !hidden);
-        shut();
-        cx.notify();
-    })).into_any_element());
     rows.push(item("browser-motion-open", icons::SPARKLE_FILL, tr("Animations"), false).on_click(cx.listener(goes(Panel::Motion))).into_any_element());
     if role.mine || !role.private {
         rows.push(item("browser-clear-data", icons::TRASH_SIMPLE_BOLD, tr("Clear browsing data"), false).on_click(cx.listener(goes(Panel::Clear))).into_any_element());
@@ -2026,18 +2030,23 @@ fn menu(host: u32, track: u8, b: &ChannelBrowser, role: &Role, cx: &mut Context<
     if role.may_close_all() {
         rows.push(item("browser-close-all", icons::X_BOLD, tr("Close it for everyone"), true).on_click(cx.listener(goes(Panel::Close))).into_any_element());
     }
+    thread_local!(static SCROLL: gpui::ScrollHandle = gpui::ScrollHandle::new());
+    let scroll = SCROLL.with(Clone::clone);
     ui::popover("browser-menu")
+        .relative()
+        .flex()
+        .flex_col()
         .w(px(if role.mine { 340.0 } else { 300.0 }))
         .max_h(px((crate::voice_view::panel_height() - 130.0).clamp(200.0, 720.0)))
-        .overflow_y_scroll()
-        .p(px(8.0))
+        .p(px(0.0))
         .text_size(px(t::TEXT_SM))
         .occlude()
         .on_mouse_down_out(cx.listener(move |_, _, _, cx| {
             shut();
             cx.notify();
         }))
-        .children(rows)
+        .child(div().id("browser-menu-rows").flex_1().min_h(px(0.0)).p(px(8.0)).overflow_y_scroll().track_scroll(&scroll).children(rows))
+        .children(ui::scrollbar("browser-menu-bar", &scroll))
         .into_any_element()
 }
 
@@ -2124,20 +2133,20 @@ fn address(url: &str, big: bool, field: &gpui::Entity<crate::composer::Composer>
         .into_any_element()
 }
 
-// On an empty tab the field itself is on the page, as it can only be drawn once. This one hands the keyboard over.
-fn address_stand_in(field: &gpui::Entity<crate::composer::Composer>, cx: &mut Context<Client>) -> AnyElement {
+// A new tab has two places to type and one field, which goes to the one that's pressed. This is the other one.
+fn address_stand_in(big: bool, field: &gpui::Entity<crate::composer::Composer>, cx: &mut Context<Client>) -> AnyElement {
     use crate::{icons, theme as t};
     let handle = field.read(cx).focus_handle.clone();
     div()
-        .id("browser-address-bar")
+        .id(if big { "browser-search-stand-in" } else { "browser-address-bar" })
         .flex()
         .flex_1()
         .min_w(px(120.0))
         .items_center()
         .gap(px(10.0))
-        .h(px(38.0))
-        .px(px(15.0))
-        .rounded(px(t::radius_md()))
+        .h(px(if big { 58.0 } else { 38.0 }))
+        .px(px(if big { 24.0 } else { 15.0 }))
+        .rounded(px(if big { 29.0 } else { t::radius_md() }))
         .bg(t::rgb(t::NEUTRAL_1))
         .cursor(gpui::CursorStyle::IBeam)
         .child(icons::icon(icons::MAGNIFYING_GLASS_BOLD, 14.0, t::MUTED))
@@ -2145,7 +2154,9 @@ fn address_stand_in(field: &gpui::Entity<crate::composer::Composer>, cx: &mut Co
         .on_mouse_down(gpui::MouseButton::Left, move |_, window, cx| {
             cx.stop_propagation();
             window.prevent_default();
+            IN_BAR.with(|b| b.set(!big));
             window.focus(&handle, cx);
+            window.refresh();
         })
         .into_any_element()
 }
@@ -2168,30 +2179,41 @@ const CITY: [(&[u8], [u32; 6]); 10] = [
 
 // Each new tab gets the next picture, and it stays while the tab does.
 fn city(tab: u32) -> (String, std::sync::Arc<gpui::Image>, Vec<gryt_core::links::PalettePoint>) {
-    static NOW: Mutex<Option<(usize, std::sync::Arc<gpui::Image>)>> = Mutex::new(None);
+    static HAD: Mutex<std::collections::BTreeMap<usize, std::sync::Arc<gpui::Image>>> = Mutex::new(std::collections::BTreeMap::new());
     let at = tab as usize % CITY.len();
     let (bytes, colours) = CITY[at];
-    let mut now = NOW.lock().unwrap();
-    let picture = match now.as_ref().filter(|(i, _)| *i == at) {
-        Some((_, picture)) => picture.clone(),
-        None => now.insert((at, std::sync::Arc::new(gpui::Image::from_bytes(gpui::ImageFormat::Webp, bytes.to_vec())))).1.clone(),
-    };
+    let picture = HAD.lock().unwrap().entry(at).or_insert_with(|| std::sync::Arc::new(gpui::Image::from_bytes(gpui::ImageFormat::Webp, bytes.to_vec()))).clone();
     let points = colours.iter().enumerate().map(|(i, c)| gryt_core::links::PalettePoint { x: ((i % 3) as f32 + 0.5) / 3.0, y: ((i / 3) as f32 + 0.5) / 2.0, colour: *c }).collect();
     (format!("gryt-city/{at}"), picture, points)
 }
 
+// The picture behind a new tab, as it is so far.
+fn behind(view: &crate::Shared, tab: u32) -> Vec<AnyElement> {
+    let (key, art, colours) = crate::browser_backgrounds::for_tab(view, tab).unwrap_or_else(|| {
+        let (key, art, colours) = city(tab);
+        (key, Some(art), colours)
+    });
+    crate::images::revealing(Some(&key), art, &colours, Some((1672, 941)), |i| i.absolute().inset_0().size_full().object_fit(gpui::ObjectFit::Cover))
+}
+
+// Nobody sees it. It makes the next new tab's picture ready, so it's there at once.
+fn ahead(view: &crate::Shared, host: u32) -> gpui::Div {
+    let next = room(|r| r.pages.get(&host).and_then(|p| p.tabs.iter().map(|t| t.id).max())).map_or(0, |id| id + 1);
+    div().absolute().size(px(1.0)).overflow_hidden().opacity(0.0).children(behind(view, next))
+}
+
 // What lies over the page: the new tab page, or a curtain that lifts from the page of another tab.
-pub fn over_page(view: &crate::Shared, host: u32, track: u8, edge: f32, people: HashMap<u32, Person>, cx: &mut Context<Client>) -> Option<AnyElement> {
+pub fn over_page(view: &crate::Shared, host: u32, track: u8, people: HashMap<u32, Person>, cx: &mut Context<Client>) -> Option<AnyElement> {
     use crate::theme as t;
     let page = page_of(host);
     let field = FIELD.with(|f| f.borrow().clone())?;
-    let (seen, scale) = crate::tab_motion::page(host, page.at);
+    let (seen, scale) = crate::tab_motion::page(host, page.at, page.is_empty_tab());
     if !page.is_empty_tab() {
         let tools = drawing().then(|| crate::page_tools::find_bar(page.at, crate::drawn_page::seen(host, page.at), cx)).flatten();
         if tools.is_some() {
             return tools;
         }
-        return (seen < 1.0).then(|| div().absolute().inset_0().rounded_b(px(edge)).bg(gpui::Rgba { a: 1.0 - seen, ..t::rgb(t::NEUTRAL_2) }).into_any_element());
+        return Some(div().absolute().inset_0().when(seen < 1.0, |d| d.bg(gpui::Rgba { a: 1.0 - seen, ..t::rgb(t::NEUTRAL_2) })).child(ahead(view, host)).into_any_element());
     }
     // Bookmarks, or where the group has been until there are any, so everyone sees the same ones.
     let mut shown = std::collections::HashSet::new();
@@ -2226,11 +2248,7 @@ pub fn over_page(view: &crate::Shared, host: u32, track: u8, edge: f32, people: 
             .child(div().w_full().truncate().text_center().text_size(px(t::TEXT_SM * k)).font_family(t::font_body_medium()).child(v.title))
             .on_click(move |_, _, _| act(host, track, (0, 0), &Action::Goto(v.url.clone())))
     };
-    let (key, art, colours) = crate::browser_backgrounds::for_tab(view, page.at).unwrap_or_else(|| {
-        let (key, art, colours) = city(page.at);
-        (key, Some(art), colours)
-    });
-    let picture = crate::images::revealing(Some(&key), art, &colours, Some((1672, 941)), |i| i.absolute().inset_0().size_full().rounded_b(px(edge)).object_fit(gpui::ObjectFit::Cover));
+    let picture = behind(view, page.at);
     let name = 64.0 * k;
     let logo = div()
         .relative()
@@ -2250,7 +2268,6 @@ pub fn over_page(view: &crate::Shared, host: u32, track: u8, edge: f32, people: 
             .gap(px(28.0 * k))
             .px_4()
             .pt(px(new_tab_top(height)))
-            .rounded_b(px(edge))
             .overflow_hidden()
             .bg(t::rgb(t::NEUTRAL_2))
             .cursor_default()
@@ -2273,11 +2290,13 @@ pub fn over_page(view: &crate::Shared, host: u32, track: u8, edge: f32, people: 
             // A click beside the field leaves it.
             .on_mouse_down(gpui::MouseButton::Left, move |_, window, cx| window.focus(&leave, cx))
             .child(div().absolute().inset_0().opacity(0.15).children(picture))
+            .child(ahead(view, host))
             .child(logo)
-            .child(div().id("browser-search").relative().flex().flex_none().w_full().max_w(px(640.0 * k)).on_mouse_down(gpui::MouseButton::Left, |_, _, cx| cx.stop_propagation()).child(touches(Point::Write)).child(address("", true, &field, cx)))
+            .child(div().id("browser-search").relative().flex().flex_none().w_full().max_w(px(640.0 * k)).on_mouse_down(gpui::MouseButton::Left, |_, _, cx| cx.stop_propagation()).child(touches(Point::Write)).child(if IN_BAR.with(|b| b.get()) { address_stand_in(true, &field, cx) } else { address("", true, &field, cx) }))
             .child(div().relative().flex().flex_wrap().justify_center().children(visited.into_iter().enumerate().map(place)));
     let people = beside(people, &page);
-    Some(div().absolute().inset_0().opacity(seen).child(crate::ui::scaled(scale, inside)).child(cursors::layer(OnNewTab { host }, people)).into_any_element())
+    // The page behind it is empty and white, so what covers that is there from the start.
+    Some(div().absolute().inset_0().bg(t::rgb(t::NEUTRAL_2)).child(div().absolute().inset_0().opacity(seen).child(crate::ui::scaled(scale, inside)).child(cursors::layer(OnNewTab { host }, people))).into_any_element())
 }
 
 // What can be pressed and written in on the new tab, for the shape of the others' cursors.
@@ -2308,11 +2327,29 @@ fn new_tab_top(height: f32) -> f32 {
     (height * 0.13).min((height - 380.0) / 2.0).clamp(16.0, 150.0)
 }
 
-// Everyone in the browser. Whoever only listens is faded.
-fn watchers(here: &[Person], listening: &[Person]) -> gpui::Stateful<gpui::Div> {
+// Everyone in the browser. Whoever only listens is faded. Your own face opens your cursor.
+fn watchers(me: &str, here: &[Person], listening: &[Person], cx: &mut Context<Client>) -> gpui::Div {
     let names = |all: &[Person], what: &str| (!all.is_empty()).then(|| format!("{what}: {}", all.iter().map(|p| p.name.as_str()).collect::<Vec<_>>().join(", ")));
     let tip = [names(here, tr("Watching")), names(listening, tr("Listening"))].into_iter().flatten().collect::<Vec<_>>().join(". ");
-    div().id("browser-watchers").flex().flex_none().items_center().gap(px(2.0)).px(px(6.0)).tooltip(crate::ui::tip(tip)).child(faces(here, 24.0, crate::theme::NEUTRAL_4)).child(faces(listening, 24.0, crate::theme::NEUTRAL_4).opacity(0.45))
+    let (mine, others): (Vec<Person>, Vec<Person>) = here.iter().cloned().partition(|p| p.name == me);
+    let group = div().id("browser-watchers").flex().items_center().gap(px(2.0)).tooltip(crate::ui::tip(tip)).child(faces(&others, 24.0, crate::theme::NEUTRAL_4)).child(faces(listening, 24.0, crate::theme::NEUTRAL_4).opacity(0.45));
+    let own = (!mine.is_empty()).then(|| {
+        div()
+            .id("browser-me")
+            .role(gpui::Role::Button)
+            .aria_label(tr("Your cursor"))
+            .p(px(2.0))
+            .rounded_full()
+            .cursor_pointer()
+            .hover(|s| s.bg(crate::theme::rgb(crate::theme::NEUTRAL_7)))
+            .tooltip(crate::ui::tip(tr("Your cursor")))
+            .child(faces(&mine[..1], 24.0, crate::theme::NEUTRAL_4))
+            .on_click(cx.listener(|_, _, _, cx| {
+                *PANEL.lock().unwrap() = Some(Panel::Cursor);
+                cx.notify();
+            }))
+    });
+    div().flex().flex_none().items_center().gap(px(2.0)).px(px(4.0)).child(group).children(own)
 }
 
 pub struct Look {
@@ -2342,7 +2379,11 @@ pub fn bar(host: u32, track: u8, b: &ChannelBrowser, look: Look, cx: &mut Contex
     let page = page_of(host);
     let button = |id: &'static str, icon: &'static str, label: &'static str, action: Action| round_button(id, icon, label).on_click(move |_, _, _| act(host, track, (0, 0), &action));
     // Another tab has another address, even for someone about to type.
-    if IN_FIELD.with(|t| t.replace(page.at)) != page.at || !FIELD_FOCUSED.with(|f| f.get()) {
+    let other_tab = IN_FIELD.with(|t| t.replace(page.at)) != page.at;
+    if other_tab {
+        IN_BAR.with(|b| b.set(false));
+    }
+    if other_tab || !FIELD_FOCUSED.with(|f| f.get()) {
         crate::composer::Composer::sync(field, &page.url, cx);
     }
     field.update(cx, |f, _| {
@@ -2363,8 +2404,7 @@ pub fn bar(host: u32, track: u8, b: &ChannelBrowser, look: Look, cx: &mut Contex
         Panel::History => crate::page_tools::history(host, track, shut_panel, cx),
     });
     let full = look.fullscreen;
-    // The slider is always there to be found. A narrow bar has room for the button, and the menu has the rest.
-    let wide = AREA.lock().unwrap().is_none_or(|a| f32::from(a.size.width) >= 760.0);
+    let wide = wide_bar();
     let sound = crate::browser_tile::mute_button("browser-bar-mute", b, cx).map(|mute| {
         let slider = wide.then(|| crate::browser_tile::volume("browser-bar", b, cx)).flatten();
         div().flex().flex_none().items_center().gap(px(2.0)).when(wide, |d| d.w(px(190.0)).mr(px(6.0))).child(mute).children(slider)
@@ -2380,14 +2420,21 @@ pub fn bar(host: u32, track: u8, b: &ChannelBrowser, look: Look, cx: &mut Contex
         .child(button("browser-back", icons::CARET_LEFT_BOLD, tr("Back"), Action::Back))
         .child(button("browser-forward", icons::CARET_RIGHT_BOLD, tr("Forward"), Action::Forward))
         .child(button("browser-reload", icons::ARROWS_CLOCKWISE_BOLD, tr("Reload"), Action::Reload))
-        .child(div().flex().flex_1().min_w(px(0.0)).mx(px(6.0)).child(if page.is_empty_tab() { address_stand_in(field, cx) } else { address(&page.url, false, field, cx) }))
+        .child(div().flex().flex_1().min_w(px(0.0)).mx(px(6.0)).child(if page.is_empty_tab() && !IN_BAR.with(|b| b.get()) { address_stand_in(false, field, cx) } else { address(&page.url, false, field, cx) }))
         .children(sound)
-        .child(watchers(&look.here, &look.listening))
+        .child(watchers(&look.me.name, &look.here, &look.listening, cx))
         .child(round_button("browser-menu-open", icons::DOTS_THREE_BOLD, tr("More")).when(shown.is_some(), |d| d.bg(t::rgb(t::NEUTRAL_6))).on_click(cx.listener(move |_, _, _, cx| {
             *PANEL.lock().unwrap() = shown.is_none().then_some(Panel::Menu);
             cx.notify();
-        })))
-        .child(div().flex_none().w(px(1.0)).h(px(22.0)).mx(px(6.0)).bg(t::rgb(t::NEUTRAL_7)))
+        })));
+    let window = div()
+        .flex()
+        .flex_none()
+        .items_center()
+        .gap(px(4.0))
+        .px(px(10.0))
+        // In line with the tabs, which stand on the row below.
+        .pt(px(8.0))
         .child(round_button("browser-minimise", icons::MINUS_BOLD, tr(MINIMISE)).on_click(cx.listener(|this, _, window, cx| {
             this.set_voice_fullscreen(false, window, cx);
             crate::browser_tile::minimise(&mut this.shared.lock().expect("ui state"));
@@ -2400,13 +2447,16 @@ pub fn bar(host: u32, track: u8, b: &ChannelBrowser, look: Look, cx: &mut Contex
         .child(round_button("browser-exit", icons::X_BOLD, tr("Exit the browser")).on_click(cx.listener(|this, _, window, cx| exit(this, window, cx))));
     let handle = field.read(cx).focus_handle.clone();
     let tabs = strip(host, track, &page, &look, handle, cx);
-    let bar = div().flex().flex_col().flex_none().child(tabs).child(tools).into_any_element();
+    let top = div().flex().flex_none().items_center().child(div().flex_1().min_w(px(0.0)).child(tabs)).child(window);
+    let bar = div().flex().flex_col().flex_none().child(top).child(tools).into_any_element();
     (bar, panel.map(|p| gpui::deferred(div().absolute().right(px(10.0)).top(px(104.0)).child(p)).with_priority(2).into_any_element()))
 }
 
 thread_local! {
     static FIELD: std::cell::RefCell<Option<gpui::Entity<crate::composer::Composer>>> = const { std::cell::RefCell::new(None) };
     static FIELD_FOCUSED: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    // On a new tab: whether the field is up in the bar, and not in the middle of the page.
+    static IN_BAR: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
     static IN_FIELD: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
     // Going somewhere hands the keyboard back to the page.
     static LET_GO: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
@@ -2418,7 +2468,7 @@ mod tests {
 
     #[test]
     fn browser_shortcuts_work_on_the_shared_tabs() {
-        let site = Site { url: String::new(), tabs: [4, 9].map(|id| Tab { id, ..Default::default() }).into(), at: 9, quality: None, ..Default::default() };
+        let site = Site { url: String::new(), tabs: [4, 9].map(|id| Tab { id, ..Default::default() }).into(), at: 9, ..Default::default() };
         let key = |k: &'static str| tab_key(&gpui::Keystroke::parse(k).unwrap(), &site);
         assert_eq!((key("ctrl-t"), key("ctrl-w")), (Some(Action::NewTab), Some(Action::CloseTab(9))));
         assert_eq!((key("ctrl-tab"), key("ctrl-shift-tab")), (Some(Action::ShowTab(4)), Some(Action::ShowTab(4))));
@@ -2449,7 +2499,7 @@ mod tests {
     #[test]
     fn a_site_is_remembered_once_with_the_latest_page_first() {
         let mut all = vec![];
-        let page = |url: &str, title: &str| Site { url: url.into(), at: 1, tabs: vec![Tab { id: 1, title: title.into(), ..Default::default() }], quality: None, ..Default::default() };
+        let page = |url: &str, title: &str| Site { url: url.into(), at: 1, tabs: vec![Tab { id: 1, title: title.into(), ..Default::default() }], ..Default::default() };
         for (url, title) in [("https://a.b/1", "One"), ("https://c.d/", "Two"), ("https://a.b/2", "Three"), ("about:blank", "No"), ("https://e.f/", "")] {
             visit(&mut all, &page(url, title));
         }
