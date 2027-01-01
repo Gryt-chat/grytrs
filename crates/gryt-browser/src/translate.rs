@@ -807,7 +807,9 @@ fn document(snapshot: &Value, others: &Frames, which: usize, shift: (f32, f32), 
                 let line = size * 1.2;
                 let told = &snapshot["marked"]["field"];
                 let here = deep == 0 && told["scrolled"] == false && numbers(&told["at"]).iter().zip(at).all(|(a, b)| (*a as f32 - b).abs() < 1.0);
-                if here && let Some(written) = told["text"].as_str() {
+                if here && told["text"].is_string() {
+                    // Read after the picture, so a letter can have come in between. The app lets go of its own once these match, so they have to be the picture's.
+                    let written = if typed.is_some() { &*words } else { "" };
                     let n = |k: &str| told[k].as_u64().unwrap_or(0) as u32;
                     let top = if name == "INPUT" { content[1] + (content[3] - line) / 2.0 } else { content[1] };
                     let words = Text { text: written.into(), family: family(look("font-family"), look("font-stretch"), look("font-variation-settings")), size, weight: look("font-weight").parse().unwrap_or(400), italic: look("font-style") == "italic", color: ink, under: None, cut: false, loose: true };
@@ -1040,6 +1042,22 @@ mod tests {
         };
         let dots = "\u{2022}".repeat(4);
         assert_eq!([drawn("text", "none"), drawn("password", "none"), drawn("Password", "none"), drawn("text", "disc")], ["owls".to_string(), dots.clone(), dots.clone(), dots]);
+    }
+
+    #[test]
+    fn a_field_says_what_the_picture_shows() {
+        let told = |picture: Value| {
+            let mut look = vec![0; STYLES.len()];
+            for (name, at) in [("color", 3), ("font-size", 4)] {
+                look[STYLES.iter().position(|s| *s == name).unwrap()] = at;
+            }
+            let shot = json!({ "strings": ["", "INPUT", "ow", "rgb(1, 2, 3)", "10px", "placeholder", "Search"], "documents": [{ "contentWidth": 90, "contentHeight": 90,
+                "nodes": { "backendNodeId": [44], "nodeType": [1], "nodeName": [1], "parentIndex": [-1], "attributes": [[5, 6]], "inputValue": picture },
+                "layout": { "nodeIndex": [0], "bounds": [[5, 5, 80, 20]], "styles": [look], "paintOrders": [1] } }],
+                "marked": { "rows": [], "caret": null, "field": { "at": [5, 5, 80, 20], "text": "owl", "from": 3, "to": 3, "ink": "", "secret": false, "scrolled": false } } });
+            page(&shot, &Frames::new()).field.unwrap().words.text.to_string()
+        };
+        assert_eq!([told(json!({ "index": [0], "value": [2] })), told(json!({ "index": [], "value": [] }))], ["ow", ""]);
     }
 
     #[test]
