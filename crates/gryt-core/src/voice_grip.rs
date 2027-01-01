@@ -1,5 +1,3 @@
-use crate::lang::tr;
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Stop {
     Hidden,
@@ -20,7 +18,7 @@ pub const PRESET_1: i64 = 448;
 // The narrowest the chat gets beside the call. It's never covered at rest: past this the call is Full.
 pub const CHAT_FADES_UNDER: i64 = 360;
 const SNAP_PX: i64 = 8;
-const MARK_GAP: i64 = 64;
+const KEY_GAP: i64 = 64;
 
 pub fn widest(room: i64) -> Option<i64> {
     let w = room - 16 - CHAT_FADES_UNDER;
@@ -47,7 +45,7 @@ pub fn next_stop(current: Stop, room: i64) -> Stop {
     }
 }
 
-// Between Narrow and Wide a release stays where it is; outside it lands on the nearer end.
+// Between the narrowest and the widest a release stays where it is; outside it lands on the nearer end.
 pub fn dragged_stop(x: i64, room: i64) -> Stop {
     let Some(most) = widest(room) else {
         return if x * 2 < room { Stop::Hidden } else { Stop::Full };
@@ -77,37 +75,41 @@ pub fn drag_width(x: i64, room: i64) -> i64 {
     x.clamp(0, room)
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Mark {
-    pub stop: Stop,
-    pub x: i64,
-    pub label: &'static str,
+pub fn held_width(px: i64, room: i64) -> i64 {
+    (px.max(0) + 16).min(room)
 }
 
-pub fn stop_marks(room: i64) -> Vec<Mark> {
-    let mut out = vec![Mark { stop: Stop::Hidden, x: 0, label: tr("Hidden") }];
+// Held, the layout beside the call is the one the release lands on, so letting go moves nothing but the call.
+pub fn members_panel(stop: Stop, held: Option<Stop>, full: bool, grip_room: i64) -> (i64, bool) {
+    let rest = held.unwrap_or(stop);
+    (shown_width(rest, grip_room), full || rest == Stop::Full)
+}
+
+fn key_stops(room: i64) -> Vec<(Stop, i64)> {
+    let mut out = vec![(Stop::Hidden, 0)];
     if let Some(most) = widest(room) {
-        if most - PRESET_1 >= MARK_GAP {
-            out.push(Mark { stop: Stop::At(PRESET_1), x: PRESET_1, label: tr("Narrow") });
+        if most - PRESET_1 >= KEY_GAP {
+            out.push((Stop::At(PRESET_1), PRESET_1));
         }
-        out.push(Mark { stop: Stop::Widest, x: most, label: tr("Wide") });
+        out.push((Stop::Widest, most));
     }
-    out.push(Mark { stop: Stop::Full, x: room, label: tr("Full") });
+    out.push((Stop::Full, room));
     out
 }
 
-pub fn step(marks: &[Mark], stop: Stop, by: i64, room: i64) -> Option<Stop> {
+pub fn step(stop: Stop, by: i64, room: i64) -> Option<Stop> {
+    let stops = key_stops(room);
     let x = match stop {
         Stop::Hidden => 0,
         Stop::Full => room,
         other => stop_width(other, room)?,
     };
-    if let Some(at) = marks.iter().position(|m| m.stop == stop || m.x == x) {
-        let next = (at as i64 + by).clamp(0, marks.len() as i64 - 1) as usize;
-        return marks.get(next).map(|m| m.stop);
+    if let Some(at) = stops.iter().position(|&(s, sx)| s == stop || sx == x) {
+        let next = (at as i64 + by).clamp(0, stops.len() as i64 - 1) as usize;
+        return stops.get(next).map(|&(s, _)| s);
     }
-    let next = if by > 0 { marks.iter().find(|m| m.x > x) } else { marks.iter().rev().find(|m| m.x < x) };
-    next.map(|m| m.stop)
+    let next = if by > 0 { stops.iter().find(|&&(_, sx)| sx > x) } else { stops.iter().rev().find(|&&(_, sx)| sx < x) };
+    next.map(|&(s, _)| s)
 }
 
 #[cfg(test)]
@@ -154,40 +156,31 @@ mod tests {
     }
 
     #[test]
-    fn a_wide_middle_has_four_marks_in_order() {
-        let marks = stop_marks(WIDE);
-        assert_eq!(marks.iter().map(|m| m.label).collect::<Vec<_>>(), vec!["Hidden", "Narrow", "Wide", "Full"]);
-        assert_eq!(marks.iter().map(|m| m.x).collect::<Vec<_>>(), vec![0, 448, 1124, WIDE]);
+    fn an_arrow_key_walks_one_stop_and_stops_at_each_end() {
+        assert_eq!(step(Stop::Hidden, -1, WIDE), Some(Stop::Hidden));
+        assert_eq!(step(Stop::Hidden, 1, WIDE), Some(Stop::At(448)));
+        assert_eq!(step(Stop::At(448), 1, WIDE), Some(Stop::Widest));
+        assert_eq!(step(Stop::Widest, 1, WIDE), Some(Stop::Full));
+        assert_eq!(step(Stop::Full, 1, WIDE), Some(Stop::Full));
+        assert_eq!(step(Stop::Full, -1, WIDE), Some(Stop::Widest));
     }
 
     #[test]
-    fn narrow_steps_aside_when_wide_is_right_next_to_it() {
-        let marks = stop_marks(PRESET_1 + 16 + 360 + 40);
-        assert_eq!(marks.iter().map(|m| m.label).collect::<Vec<_>>(), vec!["Hidden", "Wide", "Full"]);
+    fn an_arrow_key_from_a_dragged_width_goes_to_the_stop_on_that_side() {
+        assert_eq!(step(Stop::At(800), 1, WIDE), Some(Stop::Widest));
+        assert_eq!(step(Stop::At(800), -1, WIDE), Some(Stop::At(448)));
     }
 
     #[test]
-    fn a_narrow_middle_has_only_the_two_ends() {
-        let marks = stop_marks(600);
-        assert_eq!(marks.iter().map(|m| m.label).collect::<Vec<_>>(), vec!["Hidden", "Full"]);
+    fn an_arrow_key_skips_the_narrowest_when_the_widest_is_right_next_to_it() {
+        let room = PRESET_1 + 16 + 360 + 40;
+        assert_eq!(step(Stop::Hidden, 1, room), Some(Stop::Widest));
     }
 
     #[test]
-    fn an_arrow_key_walks_one_mark_and_stops_at_each_end() {
-        let marks = stop_marks(WIDE);
-        assert_eq!(step(&marks, Stop::Hidden, -1, WIDE), Some(Stop::Hidden));
-        assert_eq!(step(&marks, Stop::Hidden, 1, WIDE), Some(Stop::At(448)));
-        assert_eq!(step(&marks, Stop::At(448), 1, WIDE), Some(Stop::Widest));
-        assert_eq!(step(&marks, Stop::Widest, 1, WIDE), Some(Stop::Full));
-        assert_eq!(step(&marks, Stop::Full, 1, WIDE), Some(Stop::Full));
-        assert_eq!(step(&marks, Stop::Full, -1, WIDE), Some(Stop::Widest));
-    }
-
-    #[test]
-    fn an_arrow_key_from_a_dragged_width_goes_to_the_mark_on_that_side() {
-        let marks = stop_marks(WIDE);
-        assert_eq!(step(&marks, Stop::At(800), 1, WIDE), Some(Stop::Widest));
-        assert_eq!(step(&marks, Stop::At(800), -1, WIDE), Some(Stop::At(448)));
+    fn with_no_room_beside_an_arrow_key_is_hidden_or_full() {
+        assert_eq!(step(Stop::Hidden, 1, 600), Some(Stop::Full));
+        assert_eq!(step(Stop::Full, -1, 600), Some(Stop::Hidden));
     }
 
     #[test]
@@ -218,6 +211,38 @@ mod tests {
         assert_eq!(dragged_stop(1400, WIDE), Stop::Full);
         assert_eq!(dragged_stop(200, 600), Stop::Hidden);
         assert_eq!(dragged_stop(400, 600), Stop::Full);
+    }
+
+    #[test]
+    fn a_held_grip_draws_the_call_under_the_pointer_all_the_way_to_the_edge() {
+        assert_eq!(held_width(700, WIDE), 716);
+        assert_eq!(held_width(PRESET_1, WIDE), PRESET_1 + 16);
+        assert_eq!(held_width(PRESET_1 - 1, WIDE), PRESET_1 + 15);
+        assert_eq!(held_width(200, WIDE), 216);
+        assert_eq!(held_width(0, WIDE), 16);
+        assert_eq!(held_width(-40, WIDE), 16);
+        assert_eq!(held_width(WIDE, WIDE), WIDE);
+    }
+
+    #[test]
+    fn the_members_list_looks_the_same_while_dragging_as_after_letting_go() {
+        use crate::narrow_layout::member_list_mode;
+        for window in [1100, 1400, 1700, 2200] {
+            let room = window - 600;
+            for x in (0..=room).step_by(4) {
+                let held = dragged_stop(x, room);
+                let (w, full) = members_panel(Stop::At(drag_width(x, room)), Some(held), false, room);
+                let dragging = member_list_mode(window, w, full, 0, true);
+                let (w, full) = members_panel(held, None, false, room);
+                assert_eq!(dragging, member_list_mode(window, w, full, 0, true), "{x} in {window}");
+            }
+        }
+    }
+
+    #[test]
+    fn in_the_free_range_the_members_list_follows_the_live_width() {
+        assert_eq!(members_panel(Stop::At(700), Some(Stop::At(700)), false, WIDE), (716, false));
+        assert_eq!(members_panel(Stop::At(1400), Some(Stop::Full), false, WIDE), (shown_width(Stop::Full, WIDE), true));
     }
 
     #[test]

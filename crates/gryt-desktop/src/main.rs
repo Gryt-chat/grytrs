@@ -427,7 +427,6 @@ pub static ANIMATE_UNTIL: std::sync::atomic::AtomicI64 = std::sync::atomic::Atom
 const JUMP_GLIDE_ROWS: usize = 40;
 const JUMP_MARK_MS: i64 = 5_000;
 const GRIP_DEADZONE: f32 = 8.0;
-const GRIP_SNAP: i64 = 32;
 const JUMP_MAX_PAGES: u32 = 20;
 const JUMP_PAGE_GAP_MS: i64 = 750;
 const JUMP_TOAST: &str = "jump-to-message";
@@ -925,7 +924,6 @@ pub struct Shared {
     pub real_height: f32,
     pub voice_sheet: bool,
     pub grip_target: Option<gryt_core::voice_grip::Stop>,
-    pub grip_shown: Option<f32>,
     pub grip_from: Option<f32>,
     pub voice_stop: gryt_core::voice_grip::Stop,
     pub voice_shown: Option<gryt_core::voice_grip::Stop>,
@@ -1155,37 +1153,9 @@ impl Shared {
         let left = self.middle_left() as i64;
         let strip = 16 + side_fold::HOVER_PX as i64 + 16;
         let widest = (w - left - strip).max(0);
-        let mode = nl::member_list_mode(
-            w,
-            vg::shown_width(self.voice_stop, self.grip_room()),
-            self.voice_stop == vg::Stop::Full || vg::forced_full(widest) || self.dragged_past_chat(),
-            if self.beside_chat() { nl::THREAD_PANEL_WIDTH } else { 0 },
-            self.left_fold.inline(),
-        );
-        if let Some(k) = self.members_drag() {
-            return (w - left - 32 - (SIDEBAR_WIDTH + (nl::AVATAR_COLUMN_WIDTH as f32 - SIDEBAR_WIDTH) * k) as i64).max(0);
-        }
+        let (panel, full) = vg::members_panel(self.voice_stop, self.grip_target, vg::forced_full(widest), self.grip_room());
+        let mode = nl::member_list_mode(w, panel, full, if self.beside_chat() { nl::THREAD_PANEL_WIDTH } else { 0 }, self.left_fold.inline());
         (w - left - Self::members_width(mode)).max(0)
-    }
-
-    // Held grip: the list finishes folding to faces right where the resting layout swaps them, so letting go changes nothing.
-    pub fn members_drag(&self) -> Option<f32> {
-        use gryt_core::{narrow_layout as nl, voice_grip as vg};
-        self.grip_target?;
-        let (w, open) = (self.window_width(), self.left_fold.inline());
-        let thread = if self.beside_chat() { nl::THREAD_PANEL_WIDTH } else { 0 };
-        let full = |panel: i64| nl::member_list_mode(w, panel, false, thread, open) == nl::MemberListMode::Full;
-        if !full(1) {
-            return None;
-        }
-        let (mut lo, mut hi) = (1, w);
-        while lo < hi {
-            let mid = (lo + hi + 1) / 2;
-            if full(mid) { lo = mid } else { hi = mid - 1 }
-        }
-        let shown = self.grip_shown.map_or_else(|| vg::shown_width(self.voice_stop, self.grip_room()), |px| px as i64);
-        let span = SIDEBAR_WIDTH as i64 - nl::AVATAR_COLUMN_WIDTH;
-        Some(((shown - (lo + 1 - span)) as f32 / span as f32).clamp(0.0, 1.0))
     }
 
     // The room at Full, where the members list is faces or gone: stops measured here stay put as the list folds.
@@ -1244,8 +1214,18 @@ impl Shared {
     }
 
     pub fn voice_full(&self) -> bool {
-        use gryt_core::voice_grip::{forced_full, Stop};
-        self.voice_stop != Stop::Hidden && (self.voice_stop == Stop::Full || forced_full(self.voice_room()) || self.call_without_chat())
+        use gryt_core::voice_grip::Stop;
+        self.voice_stop != Stop::Hidden && (self.voice_stop == Stop::Full || self.full_whatever_the_stop())
+    }
+
+    fn full_whatever_the_stop(&self) -> bool {
+        gryt_core::voice_grip::forced_full(self.voice_room()) || self.call_without_chat()
+    }
+
+    fn resting_full(&self) -> bool {
+        use gryt_core::voice_grip::Stop;
+        let rest = self.grip_target.unwrap_or(self.voice_stop);
+        rest != Stop::Hidden && (rest == Stop::Full || self.full_whatever_the_stop())
     }
 
     // What the middle shows: a call that leaves no room for the chat, or the channel that's open.
@@ -1257,12 +1237,6 @@ impl Shared {
     fn call_without_chat(&self) -> bool {
         let open = self.open.as_deref().filter(|id| self.in_voice.as_deref() == Some(*id));
         open.is_some_and(|id| self.channels.iter().any(|c| c.id == id && c.kind == "voice" && !c.text_in_voice))
-    }
-
-    // Mid-drag past the chat's floor: the chat steps aside and the members fold as at Full, while the panel follows the mouse.
-    pub fn dragged_past_chat(&self) -> bool {
-        use gryt_core::voice_grip::{Stop, CHAT_FADES_UNDER};
-        self.grip_target.is_some() && matches!(self.voice_stop, Stop::At(px) if px + 16 > self.grip_room() - CHAT_FADES_UNDER)
     }
 
     pub fn file_url(&self, file_id: &str, thumb: bool) -> Option<String> {
@@ -5378,14 +5352,9 @@ impl Client {
         }
         let room = st.grip_room();
         let at = grip::drag_width((x - st.middle_left() - 8.0).round() as i64, room);
-        // Hidden snaps to zero width and only hides on release, since hiding drops the grip mid-drag.
-        let near = grip::stop_marks(room).into_iter().find(|m| (at - m.x).abs() <= GRIP_SNAP).map(|m| m.stop);
-        st.voice_stop = match near {
-            Some(grip::Stop::Hidden) => grip::Stop::At(0),
-            Some(stop) => stop,
-            None => grip::Stop::At(at),
-        };
-        st.grip_target = Some(near.unwrap_or_else(|| grip::dragged_stop(at, room)));
+        // Hiding drops the grip, so a drag to the edge draws the call at zero and only hides on release.
+        st.voice_stop = grip::Stop::At(at);
+        st.grip_target = Some(grip::dragged_stop(at, room));
     }
 
     pub fn grip_released(&self) {
@@ -5406,8 +5375,7 @@ impl Client {
         use gryt_core::voice_grip as grip;
         let mut st = self.shared.lock().expect("ui state");
         let room = st.grip_room();
-        let marks = grip::stop_marks(room);
-        if let Some(next) = grip::step(&marks, st.voice_stop, by, room) {
+        if let Some(next) = grip::step(st.voice_stop, by, room) {
             st.keep_call_width();
             st.voice_stop = next;
         }
@@ -11866,7 +11834,7 @@ fn members_or_info(view: &Shared, scroll: &gpui::ScrollHandle, window_zoom: f32,
         Panel::Messages => dm_info::slot(view, cx),
         _ => {
             let faces_w = gryt_core::narrow_layout::AVATAR_COLUMN_WIDTH as f32;
-            let k = member_mix(view.members_drag(), view.member_faces);
+            let k = member_mix(view.member_faces);
             let list = |cx: &mut Context<Client>| {
                 let pane = div().relative().flex().size_full().child(probe::probe("member-list-origin")).child(members_pane(view, scroll, cx));
                 member_cache::wrap(view, pane.into_any_element(), window_zoom, scroll, cx)
@@ -11943,21 +11911,19 @@ fn member_morph(view: &Shared, k: f32) -> gpui::AnyElement {
         .into_any_element()
 }
 
-// Follows the grip while it's held; let go, and it eases the rest of the way to the stop's own list.
-fn member_mix(drag: Option<f32>, faces: bool) -> f32 {
+fn member_mix(faces: bool) -> f32 {
     thread_local!(static MIX: std::cell::Cell<Option<(f32, i64)>> = const { std::cell::Cell::new(None) });
     let now = now_ms();
     let target = if faces { 1.0 } else { 0.0 };
-    let k = match (drag, MIX.get()) {
-        (Some(d), _) => d,
-        (None, Some((was, at))) => {
+    let k = match MIX.get() {
+        Some((was, at)) => {
             let step = (now - at) as f32 / 260.0;
             if was < target { (was + step).min(target) } else { (was - step).max(target) }
         }
-        (None, None) => target,
+        None => target,
     };
     MIX.set(Some((k, now)));
-    if drag.is_none() && k != target {
+    if k != target {
         call_motion::keep_drawing(now);
     }
     k
@@ -13284,18 +13250,16 @@ impl Render for Client {
         let voice_open = dm_call.filter(|_| view.voice_stop != gryt_core::voice_grip::Stop::Hidden).or_else(|| view.server_call());
         let room = view.voice_room();
         let voice_full = view.voice_full();
-        let past_chat = view.dragged_past_chat();
         let width = match view.voice_stop {
             // The column took back the row's gap, and at Full the panel's gutter stands in for it.
             _ if voice_full => room + 16,
-            gryt_core::voice_grip::Stop::At(px) if past_chat => (px + 16).min(room),
+            gryt_core::voice_grip::Stop::At(px) if view.grip_target.is_some() => gryt_core::voice_grip::held_width(px, room),
             stop => gryt_core::voice_grip::shown_width(stop, view.grip_room()).min(room),
         } as f32;
         let motion = panel_motion::voice(voice_open, width, view.grip_target.is_some());
         let voice_drawn = motion.as_ref().map_or(0.0, |m| m.1);
         {
-            let mut st = self.shared.lock().expect("ui state");
-            st.grip_shown = st.grip_target.map(|_| voice_drawn);
+            let st = self.shared.lock().expect("ui state");
             // A release outside the window never reaches it; the drag ending is the release.
             if st.grip_from.is_some() && st.grip_target.is_some() && !cx.has_active_drag() {
                 drop(st);
@@ -13308,10 +13272,12 @@ impl Render for Client {
             .and_then(|(id, width, full, sliding)| voice_view::panel(&view, Some(&id), (if sliding { full } else { width }).max(voice_min), voice_view::panel_height(), voice_view::GUTTER_WIDTH, cx).map(voice_view::measured));
         {
             let shown = voice_panel.is_some();
+            let rest_full = view.resting_full();
+            let rest_width = if rest_full { room + 16 } else { gryt_core::voice_grip::members_panel(view.voice_stop, view.grip_target, false, view.grip_room()).0.min(room) };
             let mode = gryt_core::narrow_layout::member_list_mode(
                 view.window_width(),
-                if shown { width as i64 } else { 0 },
-                shown && (voice_full || past_chat),
+                if shown { rest_width } else { 0 },
+                shown && rest_full,
                 if view.thread.is_some() { gryt_core::narrow_layout::THREAD_PANEL_WIDTH } else { 0 },
                 view.left_fold.inline(),
             );
@@ -13676,7 +13642,6 @@ impl Render for Client {
             .children(phone_size::drawer(&view, &items, if dms_open { usize::MAX } else { self.active }, |cx| members_pane(&view, &self.members_scroll, cx).into_any_element(), cx))
             .children(mobile_sheet::button(&view, cx))
             .children(mobile_sheet::voice_sheet(&view, f32::from(window.viewport_size().height), cx))
-            .children(voice_grip::marks(&view, cx))
             .children(call_capsule::card(&view, cx))
             .children(shared_browser::request(&view, cx))
             .children(stack! {

@@ -27,20 +27,11 @@ fn step(spring: &mut Spring, at: &mut i64, now: i64) {
     }
 }
 
-// Held grip: no spring, the edge eases after the pointer over ~25 ms so it keeps up without stepping.
-const HELD_FOLLOW_S: f64 = 0.025;
-
 fn follow(spring: &mut Spring, at: &mut i64, target: f64, now: i64) {
-    let dt = if *at == 0 { 0.0 } else { (now - *at).max(0) as f64 / 1000.0 };
     *at = now;
-    spring.value += (target - spring.value) * (1.0 - (-dt / HELD_FOLLOW_S).exp());
+    spring.value = target;
     spring.velocity = 0.0;
     spring.set_target(target);
-    if (target - spring.value).abs() > 0.5 {
-        crate::ANIMATE_UNTIL.fetch_max(now + 50, std::sync::atomic::Ordering::Relaxed);
-    } else {
-        spring.value = target;
-    }
 }
 
 thread_local! {
