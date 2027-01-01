@@ -3975,11 +3975,9 @@ impl Client {
                 sounds::voice(sounds::Voice::Connect);
             }
             let held = self.test_voice && st.voice_state == gryt_core::voice_lifecycle::Connection::Connected;
-            match (st.in_voice.is_some() && (live || held), st.call_since) {
-                (true, None) => st.call_since = Some(now_ms()),
-                (false, Some(_)) => st.call_since = None,
-                _ => {}
-            }
+            let running = st.in_voice.is_some() && (live || held);
+            drop(st);
+            settle_call_clocks(&self.servers, &call, running, now_ms());
         }
         if self.sending_open() != SEND_OPEN.load(std::sync::atomic::Ordering::Relaxed) {
             self.apply_sending();
@@ -14142,6 +14140,23 @@ fn report_connected(st: &Shared, server: &UnboundedSender<Command>) {
     }
 }
 
+fn settle_call_clocks(servers: &[Server], call: &Arc<Mutex<Shared>>, running: bool, now: i64) {
+    {
+        let mut st = call.lock().expect("ui state");
+        match (running, st.call_since) {
+            (true, None) => st.call_since = Some(now),
+            (false, Some(_)) => st.call_since = None,
+            _ => {}
+        }
+    }
+    for server in servers.iter().filter(|s| !Arc::ptr_eq(&s.shared, call)) {
+        let mut st = server.shared.lock().expect("ui state");
+        if st.in_voice.is_none() {
+            st.call_since = None;
+        }
+    }
+}
+
 fn spawn_voice_joiner(mut grants: tokio::sync::mpsc::UnboundedReceiver<Granted>, real_voice: bool) {
     let (leave_tx, mut leaves) = tokio::sync::mpsc::unbounded_channel();
     let _ = SFU_LEAVE.set(leave_tx);
@@ -16486,6 +16501,28 @@ mod history_window_tests {
         switch_open(&mut st, Some("d".into()));
         assert!(st.present.is_none());
         assert_eq!(ends(&st.cache["c"]), (50, "m100".into(), "m149".into()));
+    }
+}
+
+#[cfg(test)]
+mod call_clock_tests {
+    use super::{settle_call_clocks, Server, Shared};
+    use std::sync::{Arc, Mutex};
+
+    fn server(host: &str, in_voice: Option<&str>, since: Option<i64>) -> Server {
+        let mut shared = Shared { call_since: since, ..Default::default() };
+        shared.in_voice = in_voice.map(str::to_string);
+        Server { host: host.into(), shared: Arc::new(Mutex::new(shared)), commands: tokio::sync::mpsc::unbounded_channel().0 }
+    }
+
+    #[test]
+    fn leaving_a_call_on_another_server_stops_its_clock() {
+        let servers = [server("active", None, None), server("left", None, Some(5)), server("other", Some("v"), Some(7))];
+        settle_call_clocks(&servers, &servers[0].shared, false, 10);
+        let since = |ix: usize| servers[ix].shared.lock().unwrap().call_since;
+        assert_eq!((since(0), since(1), since(2)), (None, None, Some(7)));
+        settle_call_clocks(&servers, &servers[0].shared, true, 10);
+        assert_eq!(since(0), Some(10));
     }
 }
 
