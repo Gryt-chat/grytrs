@@ -327,8 +327,9 @@ pub fn off_icloud<T>(f: impl FnOnce() -> T) -> T {
     out
 }
 
+// A marker that can't be read counts as set, so a read error never lets iCloud back in.
 pub fn is_off_icloud() -> bool {
-    matches!(gryt_session::storage::Storage::get(&Store, OFF_ICLOUD), Ok(Some(_)))
+    !matches!(gryt_session::storage::Storage::get(&Store, OFF_ICLOUD), Ok(None))
 }
 
 #[cfg(target_os = "macos")]
