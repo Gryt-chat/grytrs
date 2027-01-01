@@ -220,3 +220,54 @@ pub fn resign(bytes: &[u8], keys: &[SigningKey]) -> Result<Vec<u8>, String> {
         .ok_or("That GroupInfo was written by an older app, and no device whose key this one holds is in it.")?;
     Ok(rebuilt(&p, index as u32, Some(key)))
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn fixture() -> (Vec<u8>, SigningKey) {
+        let f: serde_json::Value = serde_json::from_str(include_str!("../tests/tsmls_groupinfo_gryt1_fixture.json")).unwrap();
+        let hex = |k: &str| -> Vec<u8> {
+            let s = f[k].as_str().unwrap();
+            (0..s.len()).step_by(2).map(|i| u8::from_str_radix(&s[i..i + 2], 16).unwrap()).collect()
+        };
+        (hex("groupInfo"), SigningKey::from_bytes(&hex("phoneSignKey").try_into().unwrap()))
+    }
+
+    // As ts-mls gryt.1 writes it, external_pub left bare, signed by `key` as leaf `signer`.
+    fn signed(p: &Parts, extensions: &[(u16, Vec<u8>)], key: &SigningKey) -> Vec<u8> {
+        let mut list = Vec::new();
+        for (kind, data) in extensions {
+            list.extend_from_slice(&kind.to_be_bytes());
+            put_vec(&mut list, data);
+        }
+        let mut tbs = p.context.to_vec();
+        put_vec(&mut tbs, &list);
+        tbs.extend_from_slice(p.tag);
+        tbs.extend_from_slice(&p.signer.to_be_bytes());
+        let mut out = vec![0, 1, 0, 4];
+        out.extend_from_slice(&tbs);
+        put_vec(&mut out, &key.sign(&sign_content(&tbs)).to_bytes());
+        out
+    }
+
+    #[test]
+    fn a_tree_with_bytes_after_it_is_refused_even_when_the_signature_covers_them() {
+        let (info, phone) = fixture();
+        let p = parts(&info).unwrap();
+        assert_eq!(p.signer, 0);
+        let same: Vec<(u16, Vec<u8>)> = p.extensions.iter().map(|(k, d)| (*k, d.to_vec())).collect();
+        let again = signed(&p, &same, &phone);
+        assert!(signature_checks_out(&again));
+        assert!(resign(&again, std::slice::from_ref(&phone)).is_ok());
+
+        let tree = extension(&p, RATCHET_TREE).unwrap();
+        assert!(leaf_keys(tree).is_some());
+        assert!(leaf_keys(&[tree, &[0]].concat()).is_none());
+        let longer: Vec<(u16, Vec<u8>)> = same.iter().map(|(k, d)| (*k, if *k == RATCHET_TREE { [d.as_slice(), &[0]].concat() } else { d.clone() })).collect();
+        let padded = signed(&p, &longer, &phone);
+        assert!(needs_repair(&padded));
+        assert!(!signature_checks_out(&padded));
+        assert!(resign(&padded, &[phone]).is_err());
+    }
+}

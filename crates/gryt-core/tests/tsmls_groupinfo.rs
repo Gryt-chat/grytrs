@@ -1,4 +1,4 @@
-use gryt_core::group_info_repair::{needs_repair, signature_checks_out};
+use gryt_core::group_info_repair::{needs_repair, resign, signature_checks_out};
 use gryt_core::mls::{Mls, MlsDevice};
 
 fn gryt2() -> serde_json::Value {
@@ -8,6 +8,19 @@ fn gryt2() -> serde_json::Value {
 // ts-mls 1.6.4-gryt.1, which every released React Native build carries, wrote external_pub as the bare key.
 fn gryt1() -> serde_json::Value {
     serde_json::from_str(include_str!("tsmls_groupinfo_gryt1_fixture.json")).unwrap()
+}
+
+// The phone made the group and signed, the friend made it (phone at leaf 1), and the friend updated (signer at leaf 1).
+fn every_gryt1() -> [serde_json::Value; 3] {
+    [
+        gryt1(),
+        serde_json::from_str(include_str!("tsmls_groupinfo_gryt1_phone_at_leaf1_fixture.json")).unwrap(),
+        serde_json::from_str(include_str!("tsmls_groupinfo_gryt1_signer_at_leaf1_fixture.json")).unwrap(),
+    ]
+}
+
+fn phone_key(f: &serde_json::Value) -> ed25519_dalek::SigningKey {
+    ed25519_dalek::SigningKey::from_bytes(&bytes(f, "phoneSignKey").try_into().unwrap())
 }
 
 fn bytes(f: &serde_json::Value, key: &str) -> Vec<u8> {
@@ -33,7 +46,7 @@ fn epoch(f: &serde_json::Value) -> u64 {
 
 #[test]
 fn the_devices_in_either_kind_of_groupinfo_can_be_read() {
-    for f in [gryt2(), gryt1()] {
+    for f in std::iter::once(gryt2()).chain(every_gryt1()) {
         let mut ids = device(&f, "phoneSeed", "New phone").group_info_device_ids(&bytes(&f, "groupInfo")).unwrap();
         ids.sort();
         let mut want: Vec<String> = f["devices"].as_array().unwrap().iter().map(|d| d.as_str().unwrap().to_string()).collect();
@@ -44,11 +57,34 @@ fn the_devices_in_either_kind_of_groupinfo_can_be_read() {
 
 #[test]
 fn the_typescript_signature_checks_out_over_the_bytes_as_they_came() {
-    for f in [gryt2(), gryt1()] {
+    for f in std::iter::once(gryt2()).chain(every_gryt1()) {
         assert!(signature_checks_out(&bytes(&f, "groupInfo")), "{}", f["tsMls"]);
     }
     assert!(!needs_repair(&bytes(&gryt2(), "groupInfo")));
-    assert!(needs_repair(&bytes(&gryt1(), "groupInfo")));
+    for f in every_gryt1() {
+        assert!(needs_repair(&bytes(&f, "groupInfo")));
+    }
+}
+
+#[test]
+fn signing_again_names_the_phones_own_leaf_as_the_signer() {
+    for (i, f) in every_gryt1().iter().enumerate() {
+        let fixed = resign(&bytes(f, "groupInfo"), &[phone_key(f)]).unwrap();
+        assert!(!needs_repair(&fixed), "fixture {i}");
+        assert!(signature_checks_out(&fixed), "fixture {i}");
+    }
+}
+
+#[test]
+fn a_groupinfo_with_bytes_after_it_is_refused() {
+    for f in every_gryt1() {
+        let mut info = bytes(&f, "groupInfo");
+        info.push(0);
+        assert!(!signature_checks_out(&info));
+        assert!(!needs_repair(&info));
+        assert_eq!(resign(&info, &[phone_key(&f)]).unwrap_err(), "That isn't one whole MLS message.");
+        assert!(new_phone(&f).join_external(&info).is_err());
+    }
 }
 
 #[test]
@@ -63,40 +99,44 @@ fn a_gryt2_groupinfo_is_joined_as_it_is_by_either_person() {
 
 #[test]
 fn a_gryt1_groupinfo_is_signed_again_with_the_old_phones_key_and_joined() {
-    let f = gryt1();
-    let phone = new_phone(&f);
-    let (group, commit) = phone.join_external(&bytes(&f, "groupInfo")).unwrap();
-    assert_eq!(group.epoch().as_u64(), epoch(&f) + 1);
-    assert!(!commit.is_empty());
-    assert_eq!(phone.predecessors_in(&group), vec![f["devices"][0].as_str().unwrap().to_string()]);
+    for f in every_gryt1() {
+        let phone = new_phone(&f);
+        let (group, commit) = phone.join_external(&bytes(&f, "groupInfo")).unwrap();
+        assert_eq!(group.epoch().as_u64(), epoch(&f) + 1);
+        assert!(!commit.is_empty());
+        assert_eq!(phone.predecessors_in(&group), vec![f["devices"][0].as_str().unwrap().to_string()]);
+    }
 }
 
 #[test]
 fn a_gryt1_groupinfo_isnt_joined_without_a_key_to_sign_it_again() {
-    let f = gryt1();
-    let e = device(&f, "friendSeed", "Friend's new device").join_external(&bytes(&f, "groupInfo")).unwrap_err();
-    assert_eq!(e, "That GroupInfo was written by an older app, and no device whose key this one holds is in it.");
+    for f in every_gryt1() {
+        let e = device(&f, "friendSeed", "Friend's new device").join_external(&bytes(&f, "groupInfo")).unwrap_err();
+        assert_eq!(e, "That GroupInfo was written by an older app, and no device whose key this one holds is in it.");
+    }
 }
 
 #[test]
 fn a_gryt1_groupinfo_changed_on_the_way_is_never_signed_again() {
-    let f = gryt1();
-    let mut info = bytes(&f, "groupInfo");
-    let at = info.windows(3).position(|w| w == [0, 4, 32]).unwrap() + 3;
-    info[at] ^= 1;
-    assert!(!signature_checks_out(&info));
-    assert_eq!(new_phone(&f).join_external(&info).unwrap_err(), "That GroupInfo's signature doesn't check out.");
+    for f in every_gryt1() {
+        let mut info = bytes(&f, "groupInfo");
+        let at = info.windows(3).position(|w| w == [0, 4, 32]).unwrap() + 3;
+        info[at] ^= 1;
+        assert!(!signature_checks_out(&info));
+        assert_eq!(new_phone(&f).join_external(&info).unwrap_err(), "That GroupInfo's signature doesn't check out.");
+    }
 }
 
 #[test]
 fn once_the_phone_is_in_the_friend_without_a_key_joins_from_the_groupinfo_it_left() {
-    let f = gryt1();
-    let friend = device(&f, "friendSeed", "Friend's new device");
-    assert!(friend.join_external(&bytes(&f, "groupInfo")).is_err());
-    let phone = new_phone(&f);
-    let (group, _) = phone.join_external(&bytes(&f, "groupInfo")).unwrap();
-    let fixed = phone.group_info_for_joining(&group).unwrap();
-    assert!(!needs_repair(&fixed));
-    let (group, _) = friend.join_external(&fixed).unwrap();
-    assert_eq!(group.epoch().as_u64(), epoch(&f) + 2);
+    for f in every_gryt1() {
+        let friend = device(&f, "friendSeed", "Friend's new device");
+        assert!(friend.join_external(&bytes(&f, "groupInfo")).is_err());
+        let phone = new_phone(&f);
+        let (group, _) = phone.join_external(&bytes(&f, "groupInfo")).unwrap();
+        let fixed = phone.group_info_for_joining(&group).unwrap();
+        assert!(!needs_repair(&fixed));
+        let (group, _) = friend.join_external(&fixed).unwrap();
+        assert_eq!(group.epoch().as_u64(), epoch(&f) + 2);
+    }
 }

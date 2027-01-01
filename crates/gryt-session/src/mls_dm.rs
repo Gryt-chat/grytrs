@@ -1333,6 +1333,51 @@ mod mode_tests {
         assert!(store.get(&key("srv:gone", "asks")).unwrap().is_none());
     }
 
+    fn keep_predecessor(store: &dyn Storage, seed: &[u8; 32], scope: &str) {
+        store.put(&key(scope, "predecessor"), &gryt_core::mls_store::seal_as(PREDECESSOR, seed, scope, &[7; 32])).unwrap();
+    }
+
+    #[test]
+    fn forgetting_a_server_drops_the_old_devices_key() {
+        let store = Memory::default();
+        keep_predecessor(&store, &[3; 32], "srv:old");
+        forget(&store, "srv:old").unwrap();
+        assert_eq!(store.get(&key("srv:old", "predecessor")).unwrap(), None);
+    }
+
+    #[tokio::test]
+    async fn a_removal_drops_the_old_devices_key() {
+        let store: Arc<dyn Storage> = Arc::new(Memory::default());
+        let seed: [u8; 32] = std::array::from_fn(|i| i as u8 + 89);
+        keep_predecessor(&*store, &seed, "srv:old");
+        store.put(&key("srv:old", "removed"), b"1").unwrap();
+        let (mut events, _kept) = start_with(store.clone(), seed, "srv:old", |_: &str, _: &Value| json!({ "ok": true }));
+        while soon(&mut events).await != DmEvent::Removed {}
+        assert_eq!(store.get(&key("srv:old", "predecessor")).unwrap(), None);
+    }
+
+    #[tokio::test]
+    async fn opening_a_server_loads_the_old_devices_key() {
+        let (tx, mut rx) = unbounded_channel::<gryt_core::transport::Request>();
+        tokio::spawn(async move {
+            while let Some(r) = rx.recv().await {
+                let _ = r.reply.send(gryt_core::transport::Reply { data: vec![json!({ "ok": true })], binary: vec![] });
+            }
+        });
+        let store: Arc<dyn Storage> = Arc::new(Memory::default());
+        let seed: [u8; 32] = std::array::from_fn(|i| i as u8 + 93);
+        let (inbox, _inbox_rx) = unbounded_channel();
+        let opened = |store: Arc<dyn Storage>| {
+            let (wire, inbox) = (Wire::new(tx.clone()), inbox.clone());
+            async move { open("keys.test", &seed, "phone", "srv:old", "me", &wire, &store, inbox).await.unwrap().unwrap().driver.predecessor_count() }
+        };
+        assert_eq!(opened(store.clone()).await, 0);
+        keep_predecessor(&*store, &seed, "srv:old");
+        assert_eq!(opened(store.clone()).await, 1);
+        keep_predecessor(&*store, &[1; 32], "srv:old");
+        assert_eq!(opened(store).await, 0);
+    }
+
     async fn register(store: &Arc<dyn Storage>, seed: [u8; 32], scope: &str) {
         let (_, first) = start_with(store.clone(), seed, scope, |_: &str, _: &Value| json!({ "ok": true }));
         for _ in 0..100 {

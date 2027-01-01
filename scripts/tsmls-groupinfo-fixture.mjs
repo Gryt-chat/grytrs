@@ -1,8 +1,8 @@
 // Writes crates/gryt-core/tests/tsmls_groupinfo_fixture.json: a two-device DM group made by
 // @gryt/crypto (ts-mls), as the old apps left it, and the GroupInfo they published for joining.
 //
-//   node scripts/tsmls-groupinfo-fixture.mjs <dir>/node_modules [out name]
-// ts-mls 1.6.4-gryt.1 (@gryt/crypto up to 0.18.0) writes tsmls_groupinfo_gryt1_fixture.json.
+//   node scripts/tsmls-groupinfo-fixture.mjs <dir>/node_modules [out name] [phone-made|friend-made|friend-updated]
+// ts-mls 1.6.4-gryt.1 (@gryt/crypto up to 0.18.0) writes the tsmls_groupinfo_gryt1*_fixture.json files.
 import { createHash } from "node:crypto";
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -21,11 +21,19 @@ const [phone, friend] = [seedOf("phone"), seedOf("friend")];
 
 const oldPhone = crypto.createMlsDevice({ seed: phone, scope, deviceName: "Old phone" });
 const friendDevice = crypto.createMlsDevice({ seed: friend, scope, deviceName: "Friend" });
-const created = await crypto.createMlsGroup(oldPhone, trust);
-const { keyPackage } = await crypto.generateMlsKeyPackage(friendDevice);
+const layout = process.argv[4] ?? "phone-made";
+const [maker, joiner] = layout === "friend-made" ? [friendDevice, oldPhone] : [oldPhone, friendDevice];
+const created = await crypto.createMlsGroup(maker, trust);
+const { keyPackage, privatePackage } = await crypto.generateMlsKeyPackage(joiner);
 const added = await crypto.addMlsMembers(created, [keyPackage]);
-const groupInfo = await crypto.mlsGroupInfoForJoining(added.state);
-const info = crypto.mlsGroupInfo(added.state);
+let state = added.state;
+if (layout === "friend-updated") {
+  state = (await crypto.updateMlsLeaf(await crypto.joinMlsGroup(added.welcome, keyPackage, privatePackage, trust))).state;
+} else if (layout !== "phone-made" && layout !== "friend-made") {
+  throw new Error(`unknown layout ${layout}`);
+}
+const groupInfo = await crypto.mlsGroupInfoForJoining(state);
+const info = crypto.mlsGroupInfo(state);
 
 const out = join(import.meta.dirname, "..", "crates/gryt-core/tests", process.argv[3] ?? "tsmls_groupinfo_fixture.json");
 writeFileSync(out, JSON.stringify({ tsMls: version, scope, phoneSeed: hex(phone), phoneSignKey: hex(oldPhone.signKey), friendSeed: hex(friend), epoch: Number(info.epoch), devices: [oldPhone.deviceId, friendDevice.deviceId], groupInfo: hex(groupInfo) }, null, 2) + "\n");

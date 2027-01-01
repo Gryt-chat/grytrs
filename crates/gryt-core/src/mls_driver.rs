@@ -361,6 +361,10 @@ impl Driver {
         self.mls.set_predecessors(keys);
     }
 
+    pub fn predecessor_count(&self) -> usize {
+        self.mls.predecessor_count()
+    }
+
     pub fn sign_key(&self) -> [u8; 32] {
         self.mls.device.sign_key()
     }

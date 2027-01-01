@@ -489,6 +489,10 @@ impl Mls {
         Ok((group, wire(bundle.commit())?))
     }
 
+    pub fn predecessor_count(&self) -> usize {
+        self.predecessors.len()
+    }
+
     pub fn predecessors_in(&self, group: &MlsGroup) -> Vec<String> {
         let keys: Vec<[u8; 32]> = self.predecessors.iter().map(|k| k.verifying_key().to_bytes()).collect();
         self.members(group).unwrap_or_default().into_iter().filter(|(_, c)| keys.contains(&c.leaf_signature_key)).map(|(_, c)| c.device_id).collect()
