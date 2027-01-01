@@ -3,13 +3,15 @@ use std::collections::{HashMap, HashSet};
 use gryt_core::page_tree::{Branch, Change, Id, Lost, Sheet, Space, Tree, What, edit};
 use serde_json::{Value, json};
 
+use crate::page_attrs::{asked_for, clean, drawn_by};
+
 const ELEMENT: u64 = 1;
 const TEXT: u64 = 3;
 const PAGE: u64 = 9;
 const FRAGMENT: u64 = 11;
 
-// What these hold is for the site's own code, or for a browser without any.
-const LEFT_OUT: [&str; 3] = ["script", "noscript", "template"];
+// What these hold is for the site's own code, for a browser without any, or for search engines.
+const LEFT_OUT: [&str; 6] = ["base", "meta", "noscript", "script", "template", "title"];
 
 // Run on an element with a sheet, or on the root that was given one. Chromium's own answer is the text from before code changed it.
 pub const RULES: &str = "function(at){try{return [...(at<0?this.sheet:this.adoptedStyleSheets[at]).cssRules].map(r=>r.cssText).join('\\n')}catch{return null}}";
@@ -78,6 +80,9 @@ struct Reader {
     sheets: HashMap<String, Css>,
     // The elements that can have a sheet, from the lasting number to the one they're told by.
     owners: HashMap<Id, Id>,
+    // The attributes that the site's styles ask for, and the others, which aren't told until one does.
+    asked: HashSet<String>,
+    held: HashMap<Id, HashMap<String, String>>,
 }
 
 impl Reader {
@@ -114,8 +119,13 @@ impl Reader {
         let what = match kind {
             ELEMENT if !LEFT_OUT.contains(&tag) => {
                 let all: Vec<&Value> = list(&n["attributes"]).collect();
-                let attrs = all.chunks_exact(2).map(|a| (text(a[0]), text(a[1]))).filter(|(name, _)| wanted(name)).collect();
-                What::Element { tag: tag.into(), space, attrs }
+                let all: Vec<(&str, &str)> = all.chunks_exact(2).filter_map(|a| Some((a[0].as_str()?, a[1].as_str()?))).filter(|(name, _)| wanted(name)).collect();
+                let kind = all.iter().find(|(n, _)| *n == "type").map(|(_, v)| *v);
+                let told = all.iter().filter_map(|(name, v)| match self.attr(id, space, name, Some(clean(tag, kind, name, v)))? {
+                    Change::Attr { name, value, .. } => Some((name, value?)),
+                    _ => None,
+                });
+                What::Element { tag: tag.into(), space, attrs: told.collect() }
             }
             TEXT => What::Text(text(&n["nodeValue"])),
             PAGE => What::Page { quirks: n["compatibilityMode"] == "QuirksMode" },
@@ -140,6 +150,35 @@ impl Reader {
         theirs.into_iter().chain(list(&n["pseudoElements"])).for_each(|s| self.forget(s));
         let inside = shadow.first().copied().or(n.get("contentDocument")).and_then(|i| self.branch(i, Space::Html)).map(Box::new);
         Some(Branch { id, what, inside, sheets, kids })
+    }
+
+    // None for one that no style asks for.
+    fn attr(&mut self, id: Id, space: Space, name: &str, value: Option<String>) -> Option<Change> {
+        if drawn_by(space, name) || self.asked.contains(&name.to_ascii_lowercase()) {
+            return Some(Change::Attr { id, name: name.into(), value });
+        }
+        let held = self.held.entry(id).or_default();
+        match value {
+            Some(v) => held.insert(name.into(), v),
+            None => held.remove(name),
+        };
+        None
+    }
+
+    // What has to be told now that there's a style asking for it.
+    fn ask_for(&mut self, css: &str, tree: &Tree) -> Vec<Change> {
+        let new: HashSet<String> = asked_for(css).filter(|n| !self.asked.contains(n)).collect();
+        if new.is_empty() {
+            return vec![];
+        }
+        self.held.retain(|id, _| tree.get(*id).is_some());
+        let out = self.held.iter_mut().flat_map(|(id, held)| {
+            let now: Vec<String> = held.keys().filter(|n| new.contains(*n)).cloned().collect();
+            now.into_iter().map(|name| Change::Attr { id: *id, value: held.remove(&name), name }).collect::<Vec<_>>()
+        });
+        let out = out.collect();
+        self.asked.extend(new);
+        out
     }
 
     fn stale(&mut self, sheet: &str, tree: &Tree) {
@@ -171,6 +210,7 @@ impl Feed {
         self.read.unseen.clear();
         self.read.owners.clear();
         self.read.ask.clear();
+        self.read.held.clear();
         let root = self.read.branch(&answer["root"], Space::Html)?;
         self.keep(vec![Change::Whole(root)]).ok()
     }
@@ -222,7 +262,10 @@ impl Feed {
             "DOM.attributeModified" | "DOM.attributeRemoved" => {
                 let (id, name) = (n("nodeId")?, text(&p["name"]));
                 if wanted(&name) && !hidden(id, read) {
-                    changes.push(Change::Attr { id, name, value: p["value"].as_str().map(String::from) });
+                    let Some(What::Element { tag, space, attrs }) = what(id) else { return Err(Lost(id)) };
+                    let kind = attrs.iter().find(|(n, _)| n == "type").map(|(_, v)| v.as_str());
+                    let value = p["value"].as_str().map(|v| clean(tag, kind, &name, v));
+                    changes.extend(read.attr(id, *space, &name, value));
                 }
             }
             // Only told that it's another one, and not what it is.
@@ -277,6 +320,7 @@ impl Feed {
             // Another page can come from another process, which counts from one again and never takes back the old sheets.
             "Page.frameNavigated" if p["frame"]["parentId"].is_null() => {
                 read.sheets.clear();
+                read.asked.clear();
                 changes.extend(tree.sheets.keys().cloned().map(Change::SheetOut));
             }
             _ => {}
@@ -314,7 +358,9 @@ impl Feed {
                 Some(Change::SheetEdit { id, start, end, css: css.into() })
             }
         };
-        self.keep(change.into_iter().collect())
+        let mut changes = new.map_or(vec![], |css| self.read.ask_for(css, &self.tree));
+        changes.extend(change);
+        self.keep(changes)
     }
 }
 
@@ -457,6 +503,22 @@ mod tests {
         style["backendNodeId"] = 103.into();
         f.whole(&json!({ "root": style })).unwrap();
         assert_eq!(f.tree.get(3).unwrap().sheets, ["new"]);
+    }
+
+    #[test]
+    fn an_attribute_is_told_once_a_style_asks_for_it() {
+        let mut f = feed(vec![el(3, "div", &["class", "a", "data-theme", "dark", "data-user", "42"], vec![]), el(5, "input", &["type", "hidden", "value", "secret"], vec![])]);
+        let attrs = |f: &Feed, id| match &f.tree.get(id).unwrap().what { What::Element { attrs, .. } => attrs.clone(), _ => vec![] };
+        let pair = |n: &str, v: &str| (n.to_string(), v.to_string());
+        assert_eq!((attrs(&f, 3), attrs(&f, 5)), (vec![pair("class", "a")], vec![pair("type", "hidden"), pair("value", "")]));
+        let set = |name: &str, v: &str| json!({ "nodeId": 3, "name": name, "value": v });
+        assert!(f.hear("DOM.attributeModified", &set("data-theme", "light")).unwrap().changes.is_empty());
+        f.hear("CSS.styleSheetAdded", &added("a", None)).unwrap();
+        f.sheet("a", Some("[data-theme=light]{color:red}")).unwrap();
+        assert_eq!(attrs(&f, 3), [pair("class", "a"), pair("data-theme", "light")]);
+        f.hear("DOM.attributeModified", &set("data-theme", "dark")).unwrap();
+        f.hear("DOM.attributeModified", &json!({ "nodeId": 5, "name": "value", "value": "another" })).unwrap();
+        assert_eq!((attrs(&f, 3)[1].clone(), attrs(&f, 5)[1].clone()), (pair("data-theme", "dark"), pair("value", "")));
     }
 
     #[test]
