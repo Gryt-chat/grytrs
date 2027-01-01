@@ -283,6 +283,27 @@ fn id_of(f: &Frame) -> u64 {
     underlay_of(f.sender, f.track)
 }
 
+// What's watched and hasn't shown a whole picture yet. Asking for it can get lost, and a still screen sends nothing by itself.
+#[derive(Default)]
+struct Missing {
+    came: std::collections::HashSet<(String, u8)>,
+    checks: HashMap<(String, u8), u32>,
+}
+
+impl Missing {
+    // Called four times a second. What to ask for again: soon at first, then every other second, and not for ever.
+    fn due(&mut self, watched: Vec<(String, u8)>) -> Vec<(String, u8)> {
+        self.came.retain(|w| watched.contains(w));
+        self.checks.retain(|w, _| watched.contains(w) && !self.came.contains(w));
+        let again = |n: u32| matches!(n, 2 | 4) || n % 8 == 0 && n <= 240;
+        watched.into_iter().filter(|w| !self.came.contains(w)).filter(|w| {
+            let n = self.checks.entry(w.clone()).or_default();
+            *n += 1;
+            again(*n)
+        }).collect()
+    }
+}
+
 pub async fn run(offer: VideoOffer) {
     let link = match VideoLink::connect(&offer).await {
         Ok(l) => l,
@@ -301,6 +322,8 @@ pub async fn run(offer: VideoOffer) {
     for (user, track) in crate::share_ui::watched() {
         watch(&user, track, true);
     }
+    *STATS.lock().unwrap() = None;
+    let mut missing = Missing::default();
     let mut asm = Assembler::default();
     let mut muted: std::collections::HashSet<(u32, u8)> = Default::default();
     let mut share_seq: HashMap<(u32, u8), u32> = HashMap::new();
@@ -330,6 +353,9 @@ pub async fn run(offer: VideoOffer) {
                         continue;
                     }
                     for f in asm.push(sender, &bytes, Instant::now()) {
+                        if f.keyframe && let Some(user) = user_of(f.sender) {
+                            missing.came.insert((user, f.track));
+                        }
                         if frames.send((f, Instant::now())).is_err() {
                             return;
                         }
@@ -365,7 +391,13 @@ pub async fn run(offer: VideoOffer) {
                     let _ = link.request(&req).await;
                 }
             }
-            _ = hello.tick() => { let _ = link.keep_alive().await; }
+            _ = hello.tick() => {
+                let _ = link.keep_alive().await;
+                let seen = crate::share_ui::watched().into_iter().filter(|(user, track)| sender_of(user).is_some() && !heard_only(user, *track) && !is_drawn(user, *track)).collect();
+                for (user, track) in missing.due(seen) {
+                    watch(&user, track, true);
+                }
+            }
             Some(out) = outgoing.recv() => match out {
                 Out::Frame(head, data) => {
                     if let Err(e) = link.send_frame(head, &data).await {
@@ -567,6 +599,19 @@ pub fn shown() -> Vec<u64> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_share_is_asked_for_again_until_its_first_picture() {
+        let (mut m, w) = (super::Missing::default(), vec![("mia".to_string(), 1u8)]);
+        let asked = |m: &mut super::Missing, n: u32| (0..n).filter(|_| !m.due(w.clone()).is_empty()).count();
+        assert_eq!((asked(&mut m, 1), asked(&mut m, 1)), (0, 1), "half a second after the first time");
+        assert_eq!(asked(&mut m, 6), 2);
+        m.came.insert(w[0].clone());
+        assert_eq!(asked(&mut m, 400), 0);
+        assert!(m.due(vec![]).is_empty());
+        assert_eq!(asked(&mut m, 2), 1, "stopped, and watched once more");
+        assert!(asked(&mut m, 1000) < 32, "nobody is asked for ever");
+    }
+
     #[test]
     fn a_hitch_is_a_frame_and_a_half_at_the_rate_seen_last() {
         assert_eq!(super::hitch_after(0), 25_000);
