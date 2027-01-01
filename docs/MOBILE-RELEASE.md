@@ -33,7 +33,9 @@ Store builds have push. The Firebase config is in `android/app/src/main/res/valu
 
 ## Checking the script
 
-`node --test scripts/playstore-upload.test.mjs` covers the argument checks. The upload itself only runs against Play.
+`node --test scripts/playstore-upload.test.mjs` covers the argument checks and what happens when a commit fails, against a fake Play. The upload itself only runs against Play.
+
+The commit isn't retried blindly. If it fails, the script opens a new edit and reads the tracks. If the versionCode is already there as a completed release, the commit went through and its answer got lost, so the run passes.
 
 ## iOS signing
 
