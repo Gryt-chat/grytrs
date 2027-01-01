@@ -1292,6 +1292,7 @@ final class Shell {
         func keep(_ value: Any?, _ key: String) {
             if let value, defaults.object(forKey: key) == nil { defaults.set(value, forKey: key) }
         }
+        keep(old.terms.map { ["version": $0.version, "agreedAt": $0.agreedAt] }, "gryt.terms")
         keep(old.contactPrefs.flatMap { try? JSONEncoder().encode(ContactPrefs(messages: $0.messages, calls: $0.calls)) }, "gryt.contactPrefs")
         keep(old.appearance?.appearance, "gryt.appearance")
         keep(old.appearance?.messageLayout, "gryt.messageLayout")

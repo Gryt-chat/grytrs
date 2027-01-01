@@ -94,12 +94,13 @@ class OldAppTest {
     fun serversAndNameComeOver() {
         oldItem("gryt.identity.seed", hex)
         val servers = """[{"host":"a.example","name":"Kari's","scheme":"https"}]"""
-        val old = database(mapOf("servers" to servers, "activeServer" to "a.example", "profile" to """{"nickname":"Kari"}""", "gryt.welcome" to """{"seen":true}""", "gryt:contactPrefs" to """{"global":{"messages":"nobody","calls":"friends"}}""", "gryt:pushChoice" to """{"a.example":"no"}"""))
+        val old = database(mapOf("servers" to servers, "activeServer" to "a.example", "profile" to """{"nickname":"Kari"}""", "gryt.welcome" to """{"seen":true}""", "gryt:contactPrefs" to """{"global":{"messages":"nobody","calls":"friends"}}""", "gryt:pushChoice" to """{"a.example":"no"}""", "gryt.termsAgreement" to """{"version":"2026-09-03","agreedAt":"2026-10-01T12:00:00.000Z"}"""))
         val taken = OldApp.carryOver(storage, secure, old)!!
         assertEquals(JSONArray("""[{"host":"a.example","name":"Kari's","secure":true}]""").toString(), taken.getJSONArray("servers").toString())
         assertEquals("a.example", taken.getString("active"))
         assertEquals("nobody", taken.getJSONObject("contact_prefs").getString("calls"))
         assertFalse(taken.getJSONObject("push_choices").getBoolean("a.example"))
+        assertEquals("2026-09-03", taken.getJSONObject("terms").getString("version"))
         assertEquals("Kari", GrytSession.once(storage, JSONObject(mapOf("type" to "profile")))!!.getString("nickname"))
         assertArrayEquals(seed, storage.seed())
     }

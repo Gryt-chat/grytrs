@@ -68,6 +68,7 @@ pub fn carry_over(store: &dyn Storage, seed: &[u8; SEED_BYTES], old: &OldApp) ->
         "active": host,
         "welcome": json_of("gryt.welcome").is_some_and(|w| w["seen"] == true) || !servers.is_empty(),
         "tour": text("gryt.onboardingTour") == Some("true"),
+        "terms": text("gryt.termsAgreement").and_then(gryt_core::terms::parse_agreement).map(|a| json!({ "version": a.version, "agreedAt": a.agreed_at })),
         "last_channels": json_of("lastChannels").filter(Value::is_object).unwrap_or_else(|| json!({})),
         "push_to_talk": json_of("gryt:pushToTalk").is_some_and(|p| p["enabled"] == true),
         "contact_prefs": json_of("gryt:contactPrefs").map(|p| contact(&p)),
@@ -351,7 +352,7 @@ mod tests {
     fn settings_the_old_app_never_changed_are_left_to_this_one() {
         let store = Memory::default();
         let out = carry_over(&store, &SEED, &OldApp { values: &values(), imported_keys: None }).unwrap();
-        for key in ["contact_prefs", "appearance", "pinned_dms", "trusted_picture_hosts", "push_choices"] {
+        for key in ["contact_prefs", "appearance", "pinned_dms", "trusted_picture_hosts", "push_choices", "terms"] {
             assert!(out[key].is_null(), "{key}");
         }
         assert!(store.get(storage::DM_TEXT_KEY).unwrap().is_none());
@@ -425,6 +426,22 @@ mod tests {
         storage::set_nickname(&store, "Kari N").unwrap();
         carry_over(&store, &SEED, &old).unwrap();
         assert_eq!(nickname(&store).unwrap(), "Kari N");
+    }
+
+    #[test]
+    fn the_terms_agreement_comes_over_at_the_version_agreed_to() {
+        let taken = |raw: &str| {
+            let mut values = values();
+            values.insert("gryt.termsAgreement".into(), raw.into());
+            carry_over(&Memory::default(), &SEED, &OldApp { values: &values, imported_keys: None }).unwrap()["terms"].clone()
+        };
+        let agreed = json!({ "version": gryt_core::terms::TERMS_VERSION, "agreedAt": "2026-10-01T12:00:00.000Z" });
+        assert_eq!(taken(&agreed.to_string()), agreed);
+        let older = json!({ "version": "2026-01-01", "agreedAt": "2026-02-01T12:00:00.000Z" });
+        assert_eq!(taken(&older.to_string()), older, "newer terms still ask");
+        for raw in [r#"{"version":"soon","agreedAt":"x"}"#, r#"{"version":"2026-09-03"}"#, "not json"] {
+            assert!(taken(raw).is_null(), "{raw}");
+        }
     }
 
     #[test]

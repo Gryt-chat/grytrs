@@ -1708,6 +1708,7 @@ class Shell(private val context: Context, intent: Intent, internal val scope: Co
     // Before contact is read, so the servers are only ever told the old answer.
     private fun SharedPreferences.Editor.takeOldSettings(old: JSONObject) {
         val absent = { key: String -> !prefs.contains(key) }
+        old.optJSONObject("terms")?.takeIf { absent("gryt.terms") }?.let { putString("gryt.terms", it.toString()) }
         old.optJSONObject("contact_prefs")?.takeIf { absent("gryt.contactPrefs") }?.let { putString("gryt.contactPrefs", it.toString()) }
         old.optJSONObject("appearance")?.let { a ->
             for ((from, to) in listOf("appearance" to "gryt.appearance", "message_layout" to "gryt.messageLayout", "own_side" to "gryt.ownSide")) {
