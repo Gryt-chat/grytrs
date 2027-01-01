@@ -5,6 +5,11 @@ name: The phone can write a new DM in the old conversation
 - tapOn: "Message ${PEER}"
 - inputText: ${NEW_TEXT}
 - tapOn: "Send"
+- runFlow:
+    when:
+      visible: "Agree"
+    commands:
+      - tapOn: "Agree"
 - extendedWaitUntil:
     visible: ".*${NEW_TEXT}.*"
     timeout: 30000
