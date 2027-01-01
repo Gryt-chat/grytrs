@@ -41,6 +41,9 @@ unsafe impl Send for Running {}
 
 static RUNNING: Mutex<Vec<(u8, Running)>> = Mutex::new(Vec::new());
 
+// A still screen gives nothing new, so a viewer who asks for a keyframe gets the last picture again after this long.
+const STILL_FOR: Duration = Duration::from_millis(250);
+
 fn take_keyframe(track: u8) -> bool {
     KEYFRAMES.fetch_and(!(1 << track), Ordering::Relaxed) & (1 << track) != 0
 }
@@ -118,7 +121,7 @@ pub(crate) fn encode(track: u8, width: u32, height: u32, fps: u32, kbps: u32, fr
     let mut auto = AutoSize::new(height, kbps as f64 * 1000.0);
     let (mut size, mut resize) = ((width, height), None::<u32>);
     let (mut set_kbps, mut sent, epoch) = (kbps, 0u64, Instant::now());
-    let (mut read, mut paused) = (epoch, false);
+    let (mut read, mut paused, mut last) = (epoch, false, None);
     let mut submitted = std::collections::VecDeque::new();
     let automatic = crate::screen_share_settings::automatic_codec();
     let (mut codec, mut hevc_failed, mut hevc_since) = (Codec::H264, false, None::<Instant>);
@@ -187,9 +190,16 @@ pub(crate) fn encode(track: u8, width: u32, height: u32, fps: u32, kbps: u32, fr
         let wait = Duration::from_millis(if encoder.in_flight() > 0 { 2 } else { 200 });
         let Captured(image, stamp) = match frames.recv_timeout(wait) {
             Ok(f) => f,
-            Err(std::sync::mpsc::RecvTimeoutError::Timeout) => continue,
+            Err(std::sync::mpsc::RecvTimeoutError::Timeout) => match last.take() {
+                Some((image, at)) if KEYFRAMES.load(Ordering::Relaxed) & 1 << track != 0 && Instant::elapsed(&at) >= STILL_FOR => Captured(image, crate::video_receive::server_now_us()),
+                other => {
+                    last = other;
+                    continue;
+                }
+            },
             Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => return,
         };
+        last = Some((image.clone(), Instant::now()));
         if UNWATCHED[track as usize].load(Ordering::Relaxed) {
             paused = true;
             continue;
@@ -403,5 +413,31 @@ pub fn verb(line: &str) -> serde_json::Value {
             serde_json::json!({ "ok": true })
         }
         None => serde_json::json!({ "error": "share <fps> [height] [kbps] [source] | stop | stats | sources" }),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_still_screen_is_sent_again_to_a_viewer_who_asks() {
+        const TRACK: u8 = 61;
+        let image = crate::h264::picture(320, 180, true, |_| {}).unwrap();
+        // SAFETY: a CVPixelBuffer is a CVImageBuffer, and the cast keeps the one retain.
+        let image = unsafe { objc2_core_foundation::CFRetained::from_raw(objc2_core_foundation::CFRetained::into_raw(image).cast()) };
+        let (frames, taken) = std::sync::mpsc::sync_channel(1);
+        let (_stop, stopped) = std::sync::mpsc::sync_channel(1);
+        frames.send(Captured(image, 0)).unwrap();
+        let sender = std::thread::spawn(move || encode(TRACK, 320, 180, 30, 1000, taken, stopped));
+        let sent = || FRAME_NOS[TRACK as usize].load(Ordering::Relaxed);
+        let reaches = |n| (0..100).any(|_| sent() == n || (std::thread::sleep(Duration::from_millis(50)), false).1);
+        assert!(reaches(1), "the first picture goes out");
+        std::thread::sleep(Duration::from_millis(600));
+        assert_eq!(sent(), 1, "nobody asked, so nothing more is sent");
+        keyframe_wanted_on(TRACK);
+        assert!(reaches(2), "a viewer who asks gets the picture again");
+        drop(frames);
+        sender.join().unwrap();
     }
 }
