@@ -38,6 +38,11 @@ jobs:
             echo "::error::Releases only go out from main."
             exit 1
           fi
+          tip=$(git ls-remote "https://github.com/$GITHUB_REPOSITORY" refs/heads/main | cut -f1)
+          if [ "$tip" != "$GITHUB_SHA" ]; then
+            echo "::error::This run is for $GITHUB_SHA, but main is at ${tip:-nothing}. Dispatch a new run."
+            exit 1
+          fi
           if [ -n "${GRYT_LOCAL_THEMES:-}" ]; then
             echo "::error::GRYT_LOCAL_THEMES is set. A release build must not carry local themes."
             exit 1
@@ -67,6 +72,13 @@ jobs:
     runs-on: macos-latest
     timeout-minutes: 60
     steps:
+      - name: Refuse anything but the tip of main
+        run: |
+          tip=$(git ls-remote "https://github.com/$GITHUB_REPOSITORY" refs/heads/main | cut -f1)
+          if [ "$tip" != "$GITHUB_SHA" ]; then
+            echo "::error::This run is for $GITHUB_SHA, but main is at ${tip:-nothing}. Dispatch a new run."
+            exit 1
+          fi
       - name: Check the secrets
         env:
           KEY_P8: ${{ secrets.GRYT_IOS_ASC_KEY_P8 }}
