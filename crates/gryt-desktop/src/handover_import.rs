@@ -178,20 +178,27 @@ pub fn begin() {
     let lines = read_lines(std::io::BufReader::new(std::io::stdin()));
     let here = crate::accounts::on_disk();
     let taken = crate::accounts::with(&here, || opening(&lines)).unwrap_or_else(|r| fail(r));
-    if taken.case != Case::Same {
-        for _ in 0..20 {
-            if !crate::links::quit_running() {
-                break;
-            }
-            std::thread::sleep(Duration::from_millis(250));
+    for _ in 0..20 {
+        if !crate::links::quit_running() {
+            break;
         }
-        let into = match taken.case {
-            Case::Added => crate::accounts::with(&here, into_new_account).unwrap_or_else(|e| {
-                eprintln!("handover {e}");
-                fail("storage")
-            }),
-            _ => here.clone(),
-        };
+        std::thread::sleep(Duration::from_millis(250));
+    }
+    let into = match taken.case {
+        Case::Added => crate::accounts::with(&here, into_new_account).unwrap_or_else(|e| {
+            eprintln!("handover {e}");
+            fail("storage")
+        }),
+        Case::Same => {
+            let theirs = handover::fingerprint(&taken.envelope.seed);
+            std::iter::once(here.clone())
+                .chain(crate::accounts::all().into_iter().map(|e| e.id))
+                .find(|id| crate::accounts::with(id, crate::handover_status::own_fingerprint) == theirs)
+                .unwrap_or(here)
+        }
+        _ => here,
+    };
+    if taken.case != Case::Same {
         crate::accounts::with(&into, || commit(&taken)).unwrap_or_else(|e| {
             eprintln!("handover couldn't save: {e}");
             fail("storage")
@@ -199,42 +206,14 @@ pub fn begin() {
         if let Some(account) = &taken.envelope.account {
             crate::accounts::with(&into, || sign_in(account)).unwrap_or_else(|r| fail(r));
         }
-        if crate::accounts::start_with(&into).is_err() {
-            fail("storage");
-        }
+    }
+    if crate::accounts::start_with(&into).is_err() {
+        fail("storage");
     }
     send(&ToElectron::Saved(taken.case));
     let hosts: Vec<(String, String)> = taken.envelope.servers.iter().map(|s| (s.scope.clone(), s.host.clone())).collect();
     let pid = taken.pid;
-    if taken.case == Case::Same {
-        let theirs = handover::fingerprint(&taken.envelope.seed);
-        let id = std::iter::once(here.clone())
-            .chain(crate::accounts::all().into_iter().map(|e| e.id))
-            .find(|id| crate::accounts::with(id, crate::handover_status::own_fingerprint) == theirs)
-            .unwrap_or(here);
-        let have = crate::accounts::with(&id, crate::user_store_file::servers);
-        hand_back(&lines, hosts.iter().map(|(_, h)| (h.clone(), have.contains(h))).collect(), pid);
-    }
     std::thread::Builder::new().name("handover".into()).spawn(move || carry_on(lines, hosts, pid)).ok();
-}
-
-// Already set up with this identity: nothing is imported, and Electron only retires once GrytRS has every server.
-fn hand_back(lines: &Receiver<Result<FromElectron, String>>, servers: Vec<(String, bool)>, pid: u32) -> ! {
-    send(&ToElectron::Confirmed { servers, history: 0 });
-    loop {
-        match next(lines, JOINING) {
-            Ok(FromElectron::Done) => {
-                *OUT.lock().unwrap() = None;
-                crate::electron_cleanup::after(pid);
-                std::process::exit(0);
-            }
-            Ok(_) => {}
-            Err(_) => {
-                eprintln!("handover the Electron app left before it was done, so it stays installed");
-                std::process::exit(0);
-            }
-        }
-    }
 }
 
 fn put(host: &str, records: Vec<Record>) -> Result<(), String> {
