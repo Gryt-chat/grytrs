@@ -495,6 +495,13 @@ impl Archive {
         self.put(conversation_id, m);
     }
 
+    // History handed over again leaves this device's copy of a message alone.
+    pub fn adopt_missing(&mut self, conversation_id: &str, m: Archived) {
+        if !self.messages(conversation_id).iter().any(|x| x.message_id == m.message_id) {
+            self.put(conversation_id, m);
+        }
+    }
+
     pub fn apply(&mut self, conversation_id: &str, sender_id: &str, sender_device_id: Option<&str>, content: Content, at: i64) {
         let find = |a: &Self, id: &str| a.messages(conversation_id).iter().find(|m| m.message_id == id).cloned();
         match content {
@@ -676,6 +683,17 @@ mod history_tests {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn history_handed_over_again_keeps_the_copy_already_here() {
+        let m = |id: &str, text: &str| Archived { message_id: id.into(), sent_at: 1, sender_id: "u1".into(), sender_device_id: None, text: text.into(), reply_to: None, attachments: None, reactions: Vec::new(), edited_at: Some(2), shared_by: None, imported_from: None };
+        let mut a = Archive::default();
+        a.adopt("dm_1", m("a", "edited here"));
+        a.adopt_missing("dm_1", m("a", "older copy"));
+        a.adopt_missing("dm_1", m("b", "new"));
+        let texts: Vec<&str> = a.messages("dm_1").iter().map(|x| x.text.as_str()).collect();
+        assert_eq!(texts, ["edited here", "new"]);
+    }
 
     #[test]
     fn the_notification_line_matches_gryt() {
