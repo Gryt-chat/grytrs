@@ -499,7 +499,7 @@ impl Profile {
     }
 
     pub fn account_ids(&self) -> Vec<String> {
-        self.accounts()["entries"].as_array().into_iter().flatten().filter_map(|e| e["id"].as_str().map(String::from)).collect()
+        self.accounts()["accounts"].as_array().into_iter().flatten().filter_map(|e| e["id"].as_str().map(String::from)).collect()
     }
 
     pub fn files(&self, account: &str) -> PathBuf {
@@ -712,6 +712,8 @@ pub struct Electron {
     pub global: Map<String, Value>,
     pub user: Map<String, Value>,
     pub extra_hosts: Vec<String>,
+    pub names: HashMap<String, String>,
+    pub failing_adds: BTreeSet<String>,
 }
 
 impl Electron {
@@ -731,7 +733,7 @@ impl Electron {
             global.insert(format!("refreshToken_{}", c.host), json!("electron-refresh"));
         }
         let user = json!({ "micVolume": 70, "noiseGate": 30, "micID": "chromium-mic", "outputDeviceID": "chromium-out", "nickname": "Wren", "servers": {}, "pushToken": "x" });
-        Electron { seed, clients, global, user: user.as_object().cloned().unwrap(), extra_hosts: Vec::new() }
+        Electron { seed, clients, global, user: user.as_object().cloned().unwrap(), extra_hosts: Vec::new(), names: HashMap::new(), failing_adds: BTreeSet::new() }
     }
 
     pub fn fingerprint(&self) -> String {
@@ -759,7 +761,7 @@ impl Electron {
 
     pub fn side(&self) -> Side {
         let client = std::env::var_os("GRYT_CLIENT_DIR").expect("GRYT_CLIENT_DIR names a checkout of Gryt-chat/client with its node_modules");
-        let mut servers: Vec<Value> = self.clients.iter().map(|c| json!({ "host": c.host, "name": format!("Server {}", c.host), "scope": c.scope, "scheme": "http" })).collect();
+        let mut servers: Vec<Value> = self.clients.iter().map(|c| json!({ "host": c.host, "name": self.names.get(&c.host).cloned().unwrap_or_else(|| c.host.clone()), "scope": c.scope, "scheme": "http" })).collect();
         servers.extend(self.extra_hosts.iter().map(|h| json!({ "host": h, "name": "Gone", "scope": h, "scheme": "http" })));
         let mut pins = Map::new();
         let mut seen = Vec::new();
@@ -806,7 +808,17 @@ impl Electron {
 
     async fn drive(&self, g: &mut GrytRs, side: &Side, case: &str, pid: u32, cut: &mut impl FnMut(&Value) -> Cut) -> Moved {
         match g.next(Duration::from_secs(60)).await {
-            Line::Message(v) if v["t"] == "hello" => {}
+            Line::Message(v) if v["t"] == "hello" => match cut(&v) {
+                Cut::Go => {}
+                Cut::CloseStream => {
+                    g.close();
+                    return Moved::Failed("cut".into());
+                }
+                Cut::KillGrytRs => {
+                    g.kill();
+                    return Moved::Failed("cut".into());
+                }
+            },
             _ => return Moved::Failed("no_hello".into()),
         }
         g.send(&json!({ "t": "hello", "protocol": 1, "app": "1.17.0", "newAccount": case == "other", "pid": pid }));
@@ -842,7 +854,7 @@ impl Electron {
                 }
                 "device" => {
                     let (host, device) = (m["host"].as_str().unwrap_or_default().to_string(), m["deviceId"].as_str().unwrap_or_default().to_string());
-                    let Some(c) = self.client(&host) else { continue };
+                    let Some(c) = self.client(&host).filter(|_| !self.failing_adds.contains(&host)) else { continue };
                     let asks = c.asks.clone();
                     let added = added.clone();
                     adding.push(tokio::spawn(async move {
@@ -905,7 +917,6 @@ pub struct World {
     pub friends: Vec<Client>,
     pub dms: Vec<String>,
     pub roles: Vec<String>,
-    pub extra_devices: Mutex<BTreeSet<String>>,
 }
 
 impl World {
@@ -933,7 +944,9 @@ impl World {
             friends.push(friend);
             dms.push(dm);
         }
-        World { dir, servers, electron: Electron::new(seed, clients), friends, dms, roles, extra_devices: Mutex::default() }
+        let mut electron = Electron::new(seed, clients);
+        electron.names = servers.iter().enumerate().map(|(n, s)| (s.host.clone(), format!("server-{n}"))).collect();
+        World { dir, servers, electron, friends, dms, roles }
     }
 
     pub fn profile(&self, name: &str) -> Profile {
