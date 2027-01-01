@@ -10,13 +10,17 @@ export CC_aarch64_linux_android="$tc/aarch64-linux-android26-clang" AR_aarch64_l
 export CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER="$tc/aarch64-linux-android26-clang"
 export CC_x86_64_linux_android="$tc/x86_64-linux-android26-clang" AR_x86_64_linux_android="$tc/llvm-ar"
 export CARGO_TARGET_X86_64_LINUX_ANDROID_LINKER="$tc/x86_64-linux-android26-clang"
+export CC_armv7_linux_androideabi="$tc/armv7a-linux-androideabi26-clang" AR_armv7_linux_androideabi="$tc/llvm-ar"
+export CARGO_TARGET_ARMV7_LINUX_ANDROIDEABI_LINKER="$tc/armv7a-linux-androideabi26-clang"
 profile="${GRYT_FFI_PROFILE:-dev}"
 dir=$([ "$profile" = dev ] && echo debug || echo "$profile")
-for t in aarch64-linux-android:arm64-v8a x86_64-linux-android:x86_64; do
-  triple="${t%%:*}" abi="${t#*:}"
+for t in aarch64-linux-android:arm64-v8a:aarch64-linux-android x86_64-linux-android:x86_64:x86_64-linux-android \
+  armv7-linux-androideabi:armeabi-v7a:armv7a-linux-androideabi; do
+  triple="${t%%:*}" rest="${t#*:}"
+  abi="${rest%%:*}" clang="${rest#*:}"
   cargo build -q -p gryt-ffi --profile "$profile" --target "$triple" ${GRYT_FFI_FEATURES:+--features "$GRYT_FFI_FEATURES"}
   mkdir -p "$out/$abi"
-  "$tc/$triple"26-clang -shared -fPIC -Wall -Werror -Icrates/gryt-ffi/include android/core/src/main/c/gryt_jni.c \
+  "$tc/$clang"26-clang -shared -fPIC -Wall -Werror -Icrates/gryt-ffi/include android/core/src/main/c/gryt_jni.c \
     "${CARGO_TARGET_DIR:-target}/$triple/$dir/libgryt_ffi.a" -lm -ldl -llog \
     -Wl,--gc-sections -Wl,--exclude-libs,ALL -Wl,-z,max-page-size=16384 -s -o "$out/$abi/libgryt.so"
 done
