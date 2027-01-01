@@ -11671,8 +11671,9 @@ msgstr ""
 msgid "A new key allows 100 searches an hour for the whole server."
 msgstr ""
 
-#. Everywhere
+#. Everywhere, Desktop
 #: crates/gryt-core/src/gifs.rs
+#: crates/gryt-desktop/src/shared_browser.rs
 msgid "Add to favorites"
 msgstr ""
 
@@ -11757,8 +11758,9 @@ msgstr ""
 msgid "Paste the key here"
 msgstr ""
 
-#. Everywhere
+#. Everywhere, Desktop
 #: crates/gryt-core/src/gifs.rs
+#: crates/gryt-desktop/src/shared_browser.rs
 msgid "Remove from favorites"
 msgstr ""
 
@@ -25505,6 +25507,12 @@ msgstr ""
 #. Desktop
 #: crates/gryt-desktop/src/page_tools.rs
 #: crates/gryt-desktop/src/shared_browser.rs
+msgid "Clear browsing data"
+msgstr ""
+
+#. Desktop
+#: crates/gryt-desktop/src/page_tools.rs
+#: crates/gryt-desktop/src/shared_browser.rs
 msgid "History"
 msgstr ""
 
@@ -26541,17 +26549,7 @@ msgstr ""
 
 #. Desktop
 #: crates/gryt-desktop/src/shared_browser.rs
-msgid "Bookmark this page"
-msgstr ""
-
-#. Desktop
-#: crates/gryt-desktop/src/shared_browser.rs
 msgid "Can't join browsers"
-msgstr ""
-
-#. Desktop
-#: crates/gryt-desktop/src/shared_browser.rs
-msgid "Clear browsing data"
 msgstr ""
 
 #. Desktop
@@ -26714,11 +26712,6 @@ msgstr ""
 #. Desktop
 #: crates/gryt-desktop/src/shared_browser.rs
 msgid "Public browser"
-msgstr ""
-
-#. Desktop
-#: crates/gryt-desktop/src/shared_browser.rs
-msgid "Remove the bookmark"
 msgstr ""
 
 #. Desktop

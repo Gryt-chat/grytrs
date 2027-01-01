@@ -596,7 +596,7 @@ pub fn verb(line: &str) -> serde_json::Value {
         Some("cleardata") => act(host, 1, (0, 0), &Action::ClearData),
         Some("look") => set_look(|l| *l = CursorLook::from_json(&serde_json::from_str(line.trim_start().trim_start_matches("look ")).unwrap_or_default())),
         Some("panel") => {
-            *PANEL.lock().unwrap() = words.get(1).map(|w| match *w { "history" => Panel::History, "clear" => Panel::Clear, "menu" => Panel::Menu, "close" => Panel::Close, _ => Panel::Cursor });
+            *PANEL.lock().unwrap() = words.get(1).map(|w| match *w { "history" => Panel::History, "clear" => Panel::Clear, "menu" => Panel::Menu, "people" => Panel::People, "close" => Panel::Close, _ => Panel::Cursor });
             crate::wake();
         }
         Some("goto") => {
@@ -1553,6 +1553,7 @@ enum Panel {
     Clear,
     Close,
     Menu,
+    People,
     Motion,
     History,
 }
@@ -1835,6 +1836,10 @@ fn cursor_panel(me: &Person, cx: &mut Context<Client>) -> AnyElement {
                 cx.notify();
             }))),
         )
+        .child(ui::button("browser-motion-open", ui::Tone::Ghost, ui::Size::Small).mt_3().child(tr("Animations")).on_click(cx.listener(|_, _, _, cx| {
+            *PANEL.lock().unwrap() = Some(Panel::Motion);
+            cx.notify();
+        })))
         .into_any_element()
 }
 
@@ -1877,6 +1882,10 @@ pub fn close_panel(b: &ChannelBrowser, shut: fn(), cx: &mut Context<Client>) -> 
                 }))),
         )
         .into_any_element()
+}
+
+pub fn ask_to_clear() {
+    *PANEL.lock().unwrap() = Some(Panel::Clear);
 }
 
 fn clear_panel(host: u32, track: u8, cx: &mut Context<Client>) -> AnyElement {
@@ -2014,12 +2023,6 @@ fn menu(host: u32, track: u8, b: &ChannelBrowser, role: &Role, cx: &mut Context<
         rows.push(div().flex().items_center().gap_2().pr(px(14.0)).children(crate::browser_tile::mute_button("browser-menu-mute", b, cx)).child(v).into_any_element());
         rows.push(line());
     }
-    if role.mine {
-        rows.push(title(tr("Who can see it")));
-        rows.extend(shown_to(role, cx));
-        rows.push(div().px(px(10.0)).pt(px(4.0)).text_size(px(13.0)).text_color(t::rgb(t::MUTED)).child(tr("Whoever can use it can also use the sites you're signed in to.")).into_any_element());
-        rows.push(line());
-    }
     let tab = page_of(host).at;
     if drawing() {
         rows.extend(crate::page_tools::zoom_row(host, track, tab));
@@ -2030,51 +2033,49 @@ fn menu(host: u32, track: u8, b: &ChannelBrowser, role: &Role, cx: &mut Context<
                 cx.notify();
             })).into_any_element());
         }
-        if let Some(on) = crate::page_tools::marked(host, tab) {
-            rows.push(item("browser-mark", icons::BOOKMARK_SIMPLE_FILL, if on { tr("Remove the bookmark") } else { tr("Bookmark this page") }, false).on_click(cx.listener(move |_, _, _, cx| {
-                shut();
-                crate::page_tools::mark(host, track, tab);
-                cx.notify();
-            })).into_any_element());
-        }
         if crate::tab_book::of(host).is_some() && (role.mine || !role.private) {
             rows.push(item("browser-history-open", icons::CLOCK_CLOCKWISE_FILL, tr("History"), false).on_click(cx.listener(goes(Panel::History))).into_any_element());
         }
         rows.push(line());
     }
-    rows.push(item("browser-look", icons::PALETTE_FILL, tr("Your cursor"), false).on_click(cx.listener(goes(Panel::Cursor))).into_any_element());
-    rows.push(item("browser-motion-open", icons::SPARKLE_FILL, tr("Animations"), false).on_click(cx.listener(goes(Panel::Motion))).into_any_element());
-    if may(Can::CLEAR) {
-        rows.push(item("browser-clear-data", icons::TRASH_SIMPLE_BOLD, tr("Clear browsing data"), false).on_click(cx.listener(goes(Panel::Clear))).into_any_element());
+    if role.mine {
+        rows.push(item("browser-people-open", icons::USERS_THREE_FILL, tr("Who can see it"), false).on_click(cx.listener(goes(Panel::People))).into_any_element());
     }
     rows.push(item("browser-popout", icons::ARROW_SQUARE_OUT_FILL, tr("Pop out"), false).on_click(cx.listener(move |_, _, _, cx| {
         shut();
         crate::voice_view::pop_out_browser(cx);
     })).into_any_element());
-    rows.push(line());
-    let left = b.clone();
-    rows.push(item("browser-leave", icons::DOOR_OPEN_BOLD, tr(crate::browser_tile::STOP), false).on_click(cx.listener(move |this, _, _, cx| {
-        shut();
-        crate::browser_tile::minimise(&mut this.shared.lock().expect("ui state"));
-        leave(&left);
-        cx.notify();
-    })).into_any_element());
     if role.may_close_all() {
+        rows.push(line());
         rows.push(item("browser-close-all", icons::X_BOLD, tr("Close it for everyone"), true).on_click(cx.listener(goes(Panel::Close))).into_any_element());
     }
+    rows_panel("browser-menu", 300.0, rows, cx)
+}
+
+// For the owner of a private browser: who sees it, and what those who use it may do.
+fn people_panel(role: &Role, cx: &mut Context<Client>) -> AnyElement {
+    use crate::{theme as t, ui};
+    let mut rows = vec![div().px(px(10.0)).pt(px(6.0)).child(ui::popover_title(tr("Who can see it"))).into_any_element()];
+    rows.extend(shown_to(role, cx));
+    rows.push(div().px(px(10.0)).pt(px(4.0)).pb(px(6.0)).text_size(px(13.0)).text_color(t::rgb(t::MUTED)).child(tr("Whoever can use it can also use the sites you're signed in to.")).into_any_element());
+    rows_panel("browser-people", 340.0, rows, cx)
+}
+
+fn rows_panel(id: &'static str, wide: f32, rows: Vec<AnyElement>, cx: &mut Context<Client>) -> AnyElement {
+    use crate::{theme as t, ui};
     thread_local!(static SCROLL: gpui::ScrollHandle = gpui::ScrollHandle::new());
     let scroll = SCROLL.with(Clone::clone);
-    ui::popover("browser-menu")
+    ui::popover(id)
         .relative()
         .flex()
         .flex_col()
-        .w(px(if role.mine { 340.0 } else { 300.0 }))
-        .max_h(px((crate::voice_view::panel_height() - 130.0).clamp(200.0, 720.0)))
+        .w(px(wide))
+        .max_h(px((crate::voice_view::panel_height() - 230.0).clamp(200.0, 720.0)))
         .p(px(0.0))
         .text_size(px(t::TEXT_SM))
         .occlude()
-        .on_mouse_down_out(cx.listener(move |_, _, _, cx| {
-            shut();
+        .on_mouse_down_out(cx.listener(|_, _, _, cx| {
+            *PANEL.lock().unwrap() = None;
             cx.notify();
         }))
         .child(div().id("browser-menu-rows").flex_1().min_h(px(0.0)).p(px(8.0)).overflow_y_scroll().track_scroll(&scroll).children(rows))
@@ -2132,7 +2133,8 @@ fn address(url: &str, big: bool, field: &gpui::Entity<crate::composer::Composer>
         .items_center()
         .gap(px(10.0))
         .h(px(if big { 58.0 } else { 38.0 }))
-        .px(px(if big { 22.0 } else { 13.0 }))
+        .pl(px(if big { 22.0 } else { 13.0 }))
+        .pr(px(if big { 22.0 } else { 40.0 }))
         .rounded(px(if big { 29.0 } else { t::radius_md() }))
         .bg(t::rgb(t::NEUTRAL_1))
         .border_2()
@@ -2165,6 +2167,30 @@ fn address(url: &str, big: bool, field: &gpui::Entity<crate::composer::Composer>
             line.children(hidden.then_some(text))
         })
         .into_any_element()
+}
+
+// Keeps the page for the new tab, or stops keeping it.
+fn star(host: u32, track: u8, tab: u32) -> Option<AnyElement> {
+    use crate::{icons, theme as t};
+    let on = crate::page_tools::marked(host, tab)?;
+    let label = if on { tr("Remove from favorites") } else { tr("Add to favorites") };
+    let button = div()
+        .id("browser-star")
+        .role(gpui::Role::Button)
+        .aria_label(label)
+        .flex()
+        .items_center()
+        .justify_center()
+        .size(px(28.0))
+        .rounded(px(t::radius_sm()))
+        .cursor_pointer()
+        .occlude()
+        .hover(|s| s.bg(t::rgb(t::NEUTRAL_5)))
+        .tooltip(crate::ui::tip(label))
+        .child(icons::icon(icons::STAR_FILL, 16.0, if on { t::ACCENT_11 } else { t::MUTED }))
+        .on_mouse_down(gpui::MouseButton::Left, |_, _, cx| cx.stop_propagation())
+        .on_click(move |_, _, _| crate::page_tools::mark(host, track, tab));
+    Some(div().absolute().right(px(6.0)).top_0().bottom_0().flex().items_center().child(button).into_any_element())
 }
 
 // A new tab has two places to type and one field, which goes to the one that's pressed. This is the other one.
@@ -2434,6 +2460,7 @@ pub fn bar(host: u32, track: u8, b: &ChannelBrowser, look: Look, cx: &mut Contex
         Panel::Clear => clear_panel(host, track, cx),
         Panel::Close => close_panel(b, shut_panel, cx),
         Panel::Menu => menu(host, track, b, &look.role, cx),
+        Panel::People => people_panel(&look.role, cx),
         Panel::Motion => crate::tab_motion::panel(shut_panel, cx),
         Panel::History => crate::page_tools::history(host, track, shut_panel, cx),
     });
@@ -2454,7 +2481,7 @@ pub fn bar(host: u32, track: u8, b: &ChannelBrowser, look: Look, cx: &mut Contex
         .child(button("browser-back", icons::CARET_LEFT_BOLD, tr("Back"), Action::Back))
         .child(button("browser-forward", icons::CARET_RIGHT_BOLD, tr("Forward"), Action::Forward))
         .child(button("browser-reload", icons::ARROWS_CLOCKWISE_BOLD, tr("Reload"), Action::Reload))
-        .child(div().flex().flex_1().min_w(px(0.0)).mx(px(6.0)).child(if page.is_empty_tab() && !IN_BAR.with(|b| b.get()) { address_stand_in(false, field, cx) } else { address(&page.url, false, field, cx) }))
+        .child(div().relative().flex().flex_1().min_w(px(0.0)).mx(px(6.0)).child(if page.is_empty_tab() && !IN_BAR.with(|b| b.get()) { address_stand_in(false, field, cx) } else { address(&page.url, false, field, cx) }).children(star(host, track, page.at)))
         .children(sound)
         .child(watchers(&look.me.name, &look.here, &look.listening, cx))
         .child(round_button("browser-menu-open", icons::DOTS_THREE_BOLD, tr("More")).when(shown.is_some(), |d| d.bg(t::rgb(t::NEUTRAL_6))).on_click(cx.listener(move |_, _, _, cx| {

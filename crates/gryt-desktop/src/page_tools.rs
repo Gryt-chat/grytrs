@@ -296,6 +296,10 @@ pub fn history(host: u32, track: u8, shut: fn(), cx: &mut Context<Client>) -> An
         .child(div().flex().flex_none().items_center().h(px(40.0)).pl(px(10.0)).child(div().flex_1().child(ui::popover_title(tr("History")))).children(clear))
         .children(nothing)
         .child(list)
+        .children(may(Can::CLEAR).then(|| ui::button("browser-clear-data", ui::Tone::Ghost, ui::Size::Small).mt_1().child(tr("Clear browsing data")).on_click(|_, _, cx| {
+            crate::shared_browser::ask_to_clear();
+            cx.refresh_windows();
+        })))
         .into_any_element()
 }
 
