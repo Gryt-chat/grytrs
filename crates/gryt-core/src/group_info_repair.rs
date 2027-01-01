@@ -1,5 +1,4 @@
-// ts-mls 1.6.4-gryt.1 wrote a GroupInfo's external_pub as the bare key, without the HPKEPublicKey length (RFC 9420 12.4.3.2).
-// OpenMLS refuses those, and the fix breaks the signature, so a repaired one is signed again by a leaf whose key we hold.
+// ts-mls 1.6.4-gryt.1 wrote external_pub without its length (RFC 9420 12.4.3.2), and fixing that breaks the signature.
 
 use ed25519_dalek::{Signature, Signer as _, SigningKey, VerifyingKey};
 

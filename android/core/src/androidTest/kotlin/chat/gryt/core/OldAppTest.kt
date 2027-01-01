@@ -13,6 +13,7 @@ import java.util.UUID
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
 import javax.crypto.spec.GCMParameterSpec
+import javax.crypto.spec.SecretKeySpec
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.After
@@ -121,6 +122,50 @@ class OldAppTest {
         file.writeBytes(bytes)
         val skipped = OldApp.takeMessages(storage, secure, file)
         assertTrue("$skipped rows reached the import", skipped in 501 until 600)
+    }
+
+    // As the old app's SqliteMlsStateStore seals a device record: AES-GCM under the archive key, the AAD naming the row.
+    private fun deviceRow(db: SQLiteDatabase, scope: String, sealedFor: String) {
+        val sign = Base64.encodeToString(ByteArray(32) { 5 }, Base64.URL_SAFE or Base64.NO_PADDING or Base64.NO_WRAP)
+        val record = """{"deviceId":"d1","signKey":{"${'$'}bytes":"$sign"}}"""
+        val iv = ByteArray(12) { 9 }
+        val cipher = Cipher.getInstance("AES/GCM/NoPadding").apply {
+            init(Cipher.ENCRYPT_MODE, SecretKeySpec(seed, "AES"), GCMParameterSpec(128, iv))
+            updateAAD("""gryt-archive-v1:mls:["$sealedFor","device",""]""".toByteArray())
+        }
+        db.execSQL("INSERT INTO mls VALUES (?, 'device', '', ?, ?)", arrayOf(scope, iv, cipher.doFinal(record.toByteArray())))
+    }
+
+    private fun archive(withMls: Boolean): File {
+        dir.mkdirs()
+        val file = File(dir, "gryt-archive.db")
+        SQLiteDatabase.openOrCreateDatabase(file, null).use { db ->
+            db.execSQL("CREATE TABLE messages (scope TEXT, conversation_id TEXT, message_id TEXT, sent_at INTEGER, iv BLOB, ct BLOB)")
+            if (withMls) {
+                db.execSQL("CREATE TABLE mls (scope TEXT, kind TEXT, id TEXT, iv BLOB, ct BLOB)")
+                deviceRow(db, "a.example", "a.example")
+                deviceRow(db, "b.example", "a.example")
+            }
+        }
+        return file
+    }
+
+    private fun DeviceStorage.value(key: String): ByteArray? =
+        DeviceStorage::class.java.getDeclaredMethod("get", ByteArray::class.java).apply { isAccessible = true }.invoke(this, key.toByteArray()) as ByteArray?
+
+    @Test
+    fun theOldAppsMlsDeviceKeyComesOverForItsOwnServerOnly() {
+        oldItem("gryt.archive.key", hex)
+        assertEquals(0, OldApp.takeMessages(storage, secure, archive(withMls = true)))
+        assertTrue(storage.value("mls/a_example.predecessor") != null)
+        assertNull("a row sealed for another server doesn't open", storage.value("mls/b_example.predecessor"))
+    }
+
+    @Test
+    fun anOldAppWithoutAnMlsTableStillHandsItsMessagesOver() {
+        oldItem("gryt.archive.key", hex)
+        assertEquals(0, OldApp.takeMessages(storage, secure, archive(withMls = false)))
+        assertNull(storage.value("mls/a_example.predecessor"))
     }
 
     @Test
