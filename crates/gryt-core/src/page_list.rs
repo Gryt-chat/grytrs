@@ -42,6 +42,9 @@ pub struct Page {
     // The one that's written in now, when what's typed can be shown before the server has it.
     #[serde(default)]
     pub field: Option<Field>,
+    // For everybody who writes or presses: the last thing they did that's surely in here, and the last that may be.
+    #[serde(default)]
+    pub heard: Vec<(u32, u32, u32)>,
     pub items: Vec<Item>,
 }
 
@@ -65,6 +68,9 @@ pub struct Touch {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub inner: Option<u16>,
 }
+
+// What's behind chosen words.
+pub const SELECTED: u32 = 0x3b82_f659;
 
 // A field for one line of words, with the text cursor in it.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -282,7 +288,7 @@ impl Page {
     }
 
     pub fn head(&self) -> Page {
-        Page { items: vec![], places: self.places.clone(), scrollers: self.scrollers.clone(), boxes: self.boxes.clone(), sticky: self.sticky.clone(), films: self.films.clone(), fonts: self.fonts.clone(), touch: self.touch.clone(), reacts: self.reacts.clone(), zones: self.zones.clone(), field: self.field.clone(), url: self.url.clone(), over: self.over.clone(), ..*self }
+        Page { items: vec![], places: self.places.clone(), scrollers: self.scrollers.clone(), boxes: self.boxes.clone(), sticky: self.sticky.clone(), films: self.films.clone(), fonts: self.fonts.clone(), touch: self.touch.clone(), reacts: self.reacts.clone(), zones: self.zones.clone(), field: self.field.clone(), heard: self.heard.clone(), url: self.url.clone(), over: self.over.clone(), ..*self }
     }
 
     pub fn next(&self, u: Update) -> Option<Page> {

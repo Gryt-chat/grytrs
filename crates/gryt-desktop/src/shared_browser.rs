@@ -340,17 +340,22 @@ fn press(host: u32, track: u8, at: (u16, u16), down: bool) {
 }
 
 pub fn act(host: u32, track: u8, at: (u16, u16), action: &Action) {
+    told(host, track, at, action);
+}
+
+// The number it went to the server with. None when it wasn't sent.
+fn told(host: u32, track: u8, at: (u16, u16), action: &Action) -> Option<u32> {
     if NOT_YOURS.lock().unwrap().is_some() {
         if !matches!(action, Action::Up { .. } | Action::KeyUp { .. } | Action::Wheel { .. }) {
             held_back();
         }
-        return;
+        return None;
     }
     if !may(action.needs()) {
         if !matches!(action, Action::Up { .. } | Action::KeyUp { .. } | Action::Wheel { .. }) {
             refused();
         }
-        return;
+        return None;
     }
     if let Action::Down { .. } | Action::Up { .. } = action {
         press(host, track, at, matches!(action, Action::Down { .. }));
@@ -367,11 +372,13 @@ pub fn act(host: u32, track: u8, at: (u16, u16), action: &Action) {
         if matches!(action, Action::Down { .. } | Action::KeyDown { .. } | Action::Copy { .. } | Action::Tab { .. }) {
             r.asked = Some((host, Instant::now()));
         }
-        r.out.entry(host).or_default().push(host, track, at, action, Instant::now())
+        let out = r.out.entry(host).or_default();
+        out.push(host, track, at, action, Instant::now()).map(|b| (out.last(), b))
     });
-    if let Some(b) = send {
+    send.map(|(seq, b)| {
         crate::video_receive::request(b);
-    }
+        seq
+    })
 }
 
 pub fn give(to: u32, track: u8, what: Blob, bytes: &[u8]) -> bool {
@@ -901,14 +908,17 @@ pub fn surface(page: Page, people: HashMap<u32, Person>, site: (String, String),
         }
     };
     let (on_move, on_press, on_lift, on_leave) = (point_at.clone(), point_at.clone(), point_at.clone(), point_at);
+    let pressing = page_drawn.clone();
     let press = move |e: &gpui::MouseDownEvent, window: &mut gpui::Window, cx: &mut gpui::App| {
         on_press(on_page(e.position, picture_of(underlay), false), true, window);
-        crate::typed::forget();
         cx.stop_propagation();
         window.focus(&on_click, cx);
         crate::browser_page_menu::pressed(e.position);
         if let (Some(button), Some(at)) = (button_of(e.button), on_page(e.position, picture_of(underlay), false)) {
-            act(host, track, at, &Action::Down { button, clicks: e.click_count.clamp(1, 3) as u8, mods: mods_of(&e.modifiers) });
+            let sent = told(host, track, at, &Action::Down { button, clicks: e.click_count.clamp(1, 3) as u8, mods: mods_of(&e.modifiers) });
+            if let Some((page, seq)) = pressing.as_ref().zip(sent) {
+                crate::typed::pressed(host, page, seq, Instant::now());
+            }
         }
     };
     let lift = move |e: &gpui::MouseUpEvent, window: &mut gpui::Window, _: &mut gpui::App| {
@@ -982,11 +992,14 @@ pub fn surface(page: Page, people: HashMap<u32, Person>, site: (String, String),
                 None => {}
             }
             let text = k.key_char.clone().filter(|_| !k.modifiers.control && !k.modifiers.platform).unwrap_or_default();
-            let plain = !k.modifiers.control && !k.modifiers.platform && (!k.modifiers.alt || !text.is_empty()) && !(k.modifiers.shift && text.is_empty());
-            if on_key.as_ref().is_some_and(|p| crate::typed::key(p, &k.key, &text, plain, Instant::now())) {
+            let mac = cfg!(target_os = "macos");
+            let (word, control, odd) = if mac { (k.modifiers.alt, k.modifiers.platform, k.modifiers.control) } else { (k.modifiers.control, k.modifiers.control, k.modifiers.platform || k.modifiers.alt && text.is_empty()) };
+            let mods = crate::typed::Mods { shift: k.modifiers.shift, word: word && text.is_empty(), control, other: odd };
+            let sent = told(host, track, (0, 0), &Action::KeyDown { key: k.key.clone(), text: text.clone(), mods: mods_of(&k.modifiers) });
+            if let Some((page, seq)) = on_key.as_ref().zip(sent) {
+                crate::typed::key(host, page, seq, &k.key, &text, mods, Instant::now());
                 window.refresh();
             }
-            act(host, track, (0, 0), &Action::KeyDown { key: k.key.clone(), text, mods: mods_of(&k.modifiers) });
         })
         .on_key_up(move |e, _, cx| {
             cx.stop_propagation();

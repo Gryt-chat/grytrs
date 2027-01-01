@@ -1,7 +1,7 @@
 use std::collections::{HashMap, HashSet};
 use std::hash::{Hash, Hasher};
 
-use gryt_core::page_list::{Field, Fit, Item, Length, Page, Point, Rect, Scroller, Sticky, Text, Touch, Turn, What, cross};
+use gryt_core::page_list::{Field, Fit, Item, Length, Page, Point, Rect, SELECTED, Scroller, Sticky, Text, Touch, Turn, What, cross};
 use serde_json::{Value, json};
 
 // What Chromium is asked to tell about each box. `look` finds them by place, so the order is part of the format.
@@ -527,7 +527,6 @@ pub fn page_of(snapshot: &Value, frames: &Frames, ghosts: Ghosts, cards: &HashSe
     (out, aside.whose)
 }
 
-const SELECTED: u32 = 0x3b82_f659;
 
 // What's selected, and where the text cursor stands.
 fn marks(v: &Value, shift: (f32, f32), clip: Rect) -> Vec<Item> {

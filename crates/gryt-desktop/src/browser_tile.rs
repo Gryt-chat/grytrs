@@ -382,7 +382,9 @@ pub fn row(view: &Shared, channel: &str, cx: &mut Context<Client>) -> Option<Any
             }))
             .children(menu)
             .on_release(cx.listener(move |this, _, _, cx| {
-                this.open_channel(&channel);
+                if in_call {
+                    this.open_channel(&channel);
+                }
                 if inside {
                     show(&mut this.shared.lock().expect("ui state"));
                 } else if in_call {

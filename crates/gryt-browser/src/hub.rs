@@ -13,6 +13,8 @@ const NAMED_WITHIN: Duration = Duration::from_secs(5);
 pub enum HostEvent {
     Move { who: u32, at: (u16, u16) },
     Act { who: u32, at: (u16, u16), action: Action },
+    // All of somebody's keys and presses up to this number have come before it.
+    Heard { who: u32, seq: u32 },
     Left(u32),
 }
 
@@ -63,7 +65,7 @@ impl Hub {
         h.rights = rights;
         for (who, pressed) in could {
             if !h.may(who) || pressed && !h.may_press(who) {
-                h.events.retain(|e| !matches!(e, HostEvent::Move { who: w, .. } | HostEvent::Act { who: w, .. } if *w == who));
+                h.events.retain(|e| !matches!(e, HostEvent::Move { who: w, .. } | HostEvent::Act { who: w, .. } | HostEvent::Heard { who: w, .. } if *w == who));
                 h.events.push_back(HostEvent::Left(who));
             }
         }
@@ -106,7 +108,8 @@ impl Hub {
                 let took = h.inbox.entry(sender).or_default().take(&head, body);
                 (h.me, _) = (Some(head.to), h.owed.insert(sender));
                 let can = h.can(sender);
-                h.events.extend(took.into_iter().filter(|(_, a)| can.is_some_and(|c| c.has(a.needs()))).map(|(at, action)| HostEvent::Act { who: sender, at, action }));
+                let heard = took.iter().any(|(_, a)| matches!(a, Action::KeyDown { .. } | Action::Down { .. })).then_some(()).filter(|_| can.is_some()).map(|()| HostEvent::Heard { who: sender, seq: h.inbox[&sender].done() });
+                h.events.extend(took.into_iter().filter(|(_, a)| can.is_some_and(|c| c.has(a.needs()))).map(|(at, action)| HostEvent::Act { who: sender, at, action }).chain(heard));
             }
             si::ACK => {
                 if let Some(o) = h.out.get_mut(&sender) {
@@ -198,7 +201,7 @@ mod tests {
             assert_eq!((h.poll(t).len(), h.events().len()), (1, 0), "somebody who isn't allowed is answered in the end");
         }
         h.incoming(1, &event(1, &DOWN), t);
-        assert_eq!(h.events(), [HostEvent::Act { who: 1, at: (5, 6), action: DOWN }]);
+        assert_eq!(h.events(), [HostEvent::Act { who: 1, at: (5, 6), action: DOWN }, HostEvent::Heard { who: 1, seq: 1 }]);
     }
 
     #[test]
@@ -228,7 +231,7 @@ mod tests {
         let (h, t) = (hub(Some("mia"), &["mia", "leo"]), Instant::now());
         h.incoming(2, &event(1, &DOWN), t);
         h.incoming(2, &event(2, &Action::ClearData), t);
-        assert_eq!(h.events(), [HostEvent::Act { who: 2, at: (5, 6), action: DOWN }], "only the owner clears their own data");
+        assert_eq!(h.events(), [HostEvent::Act { who: 2, at: (5, 6), action: DOWN }, HostEvent::Heard { who: 2, seq: 1 }], "only the owner clears their own data");
         h.incoming(2, &event(3, &Action::Reload), t);
         h.incoming(1, &event(1, &Action::Back), t);
         h.set_rights(rights(Some("mia"), &["mia"]));

@@ -307,6 +307,10 @@ impl Outbox {
         out
     }
 
+    pub fn last(&self) -> u32 {
+        self.seq
+    }
+
     pub fn waiting(&self) -> usize {
         self.pending.len()
     }
