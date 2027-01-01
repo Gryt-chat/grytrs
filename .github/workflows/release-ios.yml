@@ -127,6 +127,7 @@ jobs:
             exit 1
           }
           serial=$(security find-certificate -c "Apple Distribution" -p "$KEYCHAIN" | openssl x509 -noout -serial | cut -d= -f2)
+          [ -n "$serial" ] || { echo "::error::Couldn't read the certificate's serial number from the .p12."; exit 1; }
           echo "GRYT_IOS_DIST_CERT_SERIAL=$serial" >> "$GITHUB_ENV"
 
       - name: Make the App Store profiles
@@ -219,7 +220,8 @@ jobs:
             codesign -d --entitlements :- "$dir" 2>/dev/null | grep -q "group.chat.gryt.app" || { echo "::error::$id lost its app group."; exit 1; }
           done
           APP_ENTITLEMENTS=$(codesign -d --entitlements :- "$APP" 2>/dev/null || true)
-          grep -q "aps-environment" <<<"$APP_ENTITLEMENTS" || { echo "::error::The app was signed without push."; exit 1; }
+          APP_FLAT=$(tr -d ' \t\n' <<<"$APP_ENTITLEMENTS")
+          grep -q '<key>aps-environment</key><string>production</string>' <<<"$APP_FLAT" || { echo "::error::The app wasn't signed with production push."; exit 1; }
           grep -q "group.chat.gryt.app" <<<"$APP_ENTITLEMENTS" || { echo "::error::The app lost its app group."; exit 1; }
           BUILD=$(/usr/libexec/PlistBuddy -c "Print CFBundleVersion" "$APP/Info.plist")
           for appex in "$APP"/PlugIns/*.appex; do
