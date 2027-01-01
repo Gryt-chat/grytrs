@@ -17,6 +17,7 @@ pub const PROFILE_KEY: &str = "profile";
 pub const PEER_PINS_KEY: &str = "peer-pins";
 pub const IMPORTED_KEY: &str = "imported-identities";
 pub const DM_TEXT_KEY: &str = "notify.dmText";
+pub const SEED_SIGNS_DM_KEY: &str = "seed-signs-dm-key";
 pub const BACKUP_UNREACHABLE: Msg = msg("Gryt couldn\u{2019}t reach your backup.");
 const IMPORTED_LABEL: &str = "gryt-rs-imported-identities-v1";
 
@@ -72,6 +73,15 @@ pub fn identity_for(store: &dyn Storage, seed: &[u8; SEED_BYTES], scope: &str) -
     match imported_keys(store, seed)?.into_iter().find(|k| k.scope == scope) {
         Some(k) => Ok(k.identity),
         None => gryt_core::seed::local_identity(seed, scope),
+    }
+}
+
+// The React Native app signed in with a guest's old key but signed its DM key with the seed's, so the server holds that one.
+pub fn dm_identity_for(store: &dyn Storage, seed: &[u8; SEED_BYTES], scope: &str) -> Result<Identity, String> {
+    let seed_signs: Vec<String> = store.get(SEED_SIGNS_DM_KEY)?.and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
+    match seed_signs.iter().any(|s| s == scope) {
+        true => gryt_core::seed::local_identity(seed, scope),
+        false => identity_for(store, seed, scope),
     }
 }
 

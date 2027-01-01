@@ -30,7 +30,10 @@ pub fn carry_over(store: &dyn Storage, seed: &[u8; SEED_BYTES], old: &OldApp) ->
     if store.get(storage::IMPORTED_KEY)?.is_none() {
         let [servers, pins, visits] = ["servers", "serverPins", "guestHistory"].map(|k| json_of(k).unwrap_or_default());
         let hosts = last_used(&servers, &pins, &visits);
-        let keys = guest_keys(seed, imported(old.imported_keys), &hosts, &json_of("identity.linkedScopes").unwrap_or_default(), &storage::try_load_pins(store)?)?;
+        let (keys, moved) = guest_keys(seed, imported(old.imported_keys), &hosts, &json_of("identity.linkedScopes").unwrap_or_default(), &storage::try_load_pins(store)?)?;
+        if !moved.is_empty() {
+            store.put(storage::SEED_SIGNS_DM_KEY, &serde_json::to_vec(&moved).map_err(|e| e.to_string())?)?;
+        }
         if !keys.is_empty() {
             storage::put_imported_keys(store, seed, &keys)?;
         }
@@ -89,8 +92,9 @@ fn last_used(servers: &Value, pins: &Value, visits: &Value) -> Vec<String> {
 }
 
 // The old app made a guest's key under the address, or the scope a linked desktop gave it. Here it's under the server's key, so the one it used is kept as it was.
-fn guest_keys(seed: &[u8; SEED_BYTES], mut keys: Vec<Key>, hosts: &[String], linked: &Value, pins: &Pins) -> Result<Vec<Key>, String> {
+fn guest_keys(seed: &[u8; SEED_BYTES], mut keys: Vec<Key>, hosts: &[String], linked: &Value, pins: &Pins) -> Result<(Vec<Key>, Vec<String>), String> {
     let old: BTreeMap<String, Vec<u8>> = keys.iter().map(|k| (k.scope.clone(), k.identity.secret_bytes().to_vec())).collect();
+    let mut moved = Vec::new();
     for host in hosts {
         let was = linked[normalize_host(host)].as_str().filter(|s| !s.is_empty()).unwrap_or(host);
         let scope = identity_scope_for(host, pins.origin_key_id(host).as_deref());
@@ -102,9 +106,10 @@ fn guest_keys(seed: &[u8; SEED_BYTES], mut keys: Vec<Key>, hosts: &[String], lin
             None => local_identity(seed, was)?,
         };
         keys.retain(|k| k.scope != scope);
+        moved.push(scope.clone());
         keys.push(Key { scope, host: Some(host.clone()), identity });
     }
-    Ok(keys)
+    Ok((keys, moved))
 }
 
 // Its guest history was a bare list before it had dates.
