@@ -32,6 +32,9 @@ pub struct Branch {
     // What's shown instead of its children: a shadow root, or a frame's own page.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub inside: Option<Box<Branch>>,
+    // The sheets it brings with it, in order: its own, or the ones code gave a page or a shadow.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub sheets: Vec<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub kids: Vec<Branch>,
 }
@@ -47,6 +50,26 @@ pub enum Change {
     Inside { host: Id, root: Option<Branch> },
     Attr { id: Id, name: String, value: Option<String> },
     Text { id: Id, text: String },
+    Uses { id: Id, sheets: Vec<String> },
+    Sheet { id: String, sheet: Sheet },
+    // Everything but the first `start` and the last `end` bytes is another text now.
+    SheetEdit { id: String, start: usize, end: usize, css: String },
+    SheetOut(String),
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct Sheet {
+    // Where the addresses in it start from.
+    pub url: String,
+    pub css: String,
+}
+
+// What's between what two texts have in common, as in SheetEdit.
+pub fn edit<'a>(old: &str, new: &'a str) -> (usize, usize, &'a str) {
+    let same = |a: &mut dyn Iterator<Item = (char, char)>| a.take_while(|(a, b)| a == b).map(|(c, _)| c.len_utf8()).sum::<usize>();
+    let start = same(&mut old.chars().zip(new.chars()));
+    let end = same(&mut old[start..].chars().rev().zip(new[start..].chars().rev()));
+    (start, end, &new[start..new.len() - end])
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -54,6 +77,7 @@ pub struct Node {
     pub parent: Option<Id>,
     pub what: What,
     pub inside: Option<Id>,
+    pub sheets: Vec<String>,
     pub kids: Vec<Id>,
 }
 
@@ -65,6 +89,7 @@ pub struct Lost(pub Id);
 pub struct Tree {
     pub root: Option<Id>,
     nodes: HashMap<Id, Node>,
+    pub sheets: HashMap<String, Sheet>,
 }
 
 impl Tree {
@@ -80,6 +105,11 @@ impl Tree {
         self.nodes.is_empty()
     }
 
+    // A root that was given this sheet by code, and which of its sheets it is.
+    pub fn adopted(&self, sheet: &str) -> Option<(Id, usize)> {
+        self.nodes.iter().filter(|(_, n)| !matches!(n.what, What::Element { .. })).find_map(|(id, n)| Some((*id, n.sheets.iter().position(|s| s == sheet)?)))
+    }
+
     fn node(&mut self, id: Id) -> Result<&mut Node, Lost> {
         self.nodes.get_mut(&id).ok_or(Lost(id))
     }
@@ -93,7 +123,7 @@ impl Tree {
             let (inside, kids) = (b.inside.as_ref().map(|s| s.id), b.kids.iter().map(|k| k.id).collect());
             left.extend(b.inside.into_iter().map(|s| (Some(b.id), *s)));
             left.extend(b.kids.into_iter().map(|k| (Some(b.id), k)));
-            self.nodes.insert(b.id, Node { parent, what: b.what, inside, kids });
+            self.nodes.insert(b.id, Node { parent, what: b.what, inside, sheets: b.sheets, kids });
         }
         top
     }
@@ -161,6 +191,18 @@ impl Tree {
                 What::Text(t) => *t = text,
                 _ => return Err(Lost(id)),
             },
+            Change::Uses { id, sheets } => self.node(id)?.sheets = sheets,
+            // They stay when the page is read again, as they're told by themselves.
+            Change::Sheet { id, sheet } => drop(self.sheets.insert(id, sheet)),
+            Change::SheetEdit { id, start, end, css } => {
+                let old = &mut self.sheets.get_mut(&id).ok_or(Lost(0))?.css;
+                let to = old.len().checked_sub(end).filter(|to| *to >= start).ok_or(Lost(0))?;
+                if !old.is_char_boundary(start) || !old.is_char_boundary(to) {
+                    return Err(Lost(0));
+                }
+                old.replace_range(start..to, &css);
+            }
+            Change::SheetOut(id) => drop(self.sheets.remove(&id)),
         }
         Ok(())
     }
@@ -171,16 +213,16 @@ mod tests {
     use super::*;
 
     fn el(id: Id, tag: &str, kids: Vec<Branch>) -> Branch {
-        Branch { id, what: What::Element { tag: tag.into(), space: Space::Html, attrs: vec![] }, inside: None, kids }
+        Branch { id, what: What::Element { tag: tag.into(), space: Space::Html, attrs: vec![] }, inside: None, sheets: vec![], kids }
     }
 
     fn text(id: Id, t: &str) -> Branch {
-        Branch { id, what: What::Text(t.into()), inside: None, kids: vec![] }
+        Branch { id, what: What::Text(t.into()), inside: None, sheets: vec![], kids: vec![] }
     }
 
     fn tree() -> Tree {
         let mut t = Tree::default();
-        let page = Branch { id: 1, what: What::Page { quirks: false }, inside: None, kids: vec![el(2, "body", vec![el(3, "p", vec![text(4, "owl")]), el(5, "ul", vec![])])] };
+        let page = Branch { id: 1, what: What::Page { quirks: false }, inside: None, sheets: vec![], kids: vec![el(2, "body", vec![el(3, "p", vec![text(4, "owl")]), el(5, "ul", vec![])])] };
         t.apply(Change::Whole(page)).unwrap();
         t
     }
@@ -228,12 +270,30 @@ mod tests {
         assert!(attrs(&t).is_empty());
         t.apply(Change::Text { id: 4, text: "two owls".into() }).unwrap();
         assert_eq!(t.get(4).unwrap().what, What::Text("two owls".into()));
-        let root = |id| Branch { id, what: What::Shadow, inside: None, kids: vec![text(id + 1, "inside")] };
+        let root = |id| Branch { id, what: What::Shadow, inside: None, sheets: vec![], kids: vec![text(id + 1, "inside")] };
         t.apply(Change::Inside { host: 5, root: Some(root(20)) }).unwrap();
         t.apply(Change::Inside { host: 5, root: Some(root(30)) }).unwrap();
         assert_eq!((t.get(5).unwrap().inside, t.get(21).is_none(), t.get(31).is_some()), (Some(30), true, true));
         t.apply(Change::Out(5)).unwrap();
         assert!(t.get(31).is_none(), "a shadow goes with the one it's in");
+    }
+
+    #[test]
+    fn a_sheet_is_told_once_and_then_only_what_is_new_in_it() {
+        let mut t = tree();
+        let sheet = |css: &str| Sheet { url: "https://gryt.chat/a.css".into(), css: css.into() };
+        t.apply(Change::Sheet { id: "s".into(), sheet: sheet("a{}b{}") }).unwrap();
+        t.apply(Change::Uses { id: 2, sheets: vec!["s".into()] }).unwrap();
+        for new in ["a{}x{}b{}", "a{}x{}b{}", "é{}x{}bb{}", "è{}x{}bb{}", "", "aa", "aaa", "a"] {
+            let (start, end, css) = edit(&t.sheets["s"].css, new);
+            t.apply(Change::SheetEdit { id: "s".into(), start, end, css: css.into() }).unwrap();
+            assert_eq!(t.sheets["s"], sheet(new));
+        }
+        assert_eq!(edit("a{}b{}", "a{}x{}b{}"), (3, 3, "x{}"));
+        let wrong = |t: &mut Tree, start, end| t.apply(Change::SheetEdit { id: "s".into(), start, end, css: String::new() });
+        assert_eq!((wrong(&mut t, 2, 0), wrong(&mut t, 1, 1), wrong(&mut t, 0, 9)), (Err(Lost(0)), Err(Lost(0)), Err(Lost(0))));
+        t.apply(Change::SheetOut("s".into())).unwrap();
+        assert!(t.sheets.is_empty());
     }
 
     #[test]
