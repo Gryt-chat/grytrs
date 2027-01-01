@@ -1388,6 +1388,7 @@ struct Client {
     commands: UnboundedSender<Command>,
     engine: voice::Engine,
     real_voice: bool,
+    test_voice: bool,
     routed: bool,
     messages: ListState,
     doctor: doctor::Results,
@@ -3973,7 +3974,8 @@ impl Client {
                 st.voice_state = gryt_core::voice_lifecycle::Connection::Connected;
                 sounds::voice(sounds::Voice::Connect);
             }
-            match (st.in_voice.is_some() && live, st.call_since) {
+            let held = self.test_voice && st.voice_state == gryt_core::voice_lifecycle::Connection::Connected;
+            match (st.in_voice.is_some() && (live || held), st.call_since) {
                 (true, None) => st.call_since = Some(now_ms()),
                 (false, Some(_)) => st.call_since = None,
                 _ => {}
@@ -13964,6 +13966,7 @@ struct Args {
     invite: Option<String>,
     activate: bool,
     voice_exe: Option<String>,
+    test_voice: bool,
     join_voice: Option<String>,
     debug_port: Option<u16>,
     link: Option<String>,
@@ -13973,12 +13976,13 @@ struct Args {
 fn parse() -> Result<Args, String> {
     let mut it = std::env::args().skip(1);
     let mut out =
-        Args { hosts: Vec::new(), secure: false, nickname: String::new(), secret: None, invite: None, activate: false, voice_exe: None, join_voice: None, debug_port: None, link: None, register_protocol: false };
+        Args { hosts: Vec::new(), secure: false, nickname: String::new(), secret: None, invite: None, activate: false, voice_exe: None, test_voice: false, join_voice: None, debug_port: None, link: None, register_protocol: false };
     while let Some(a) = it.next() {
         match a.as_str() {
             "--secure" => out.secure = true,
             "--focus" => out.activate = true,
             "--voice" => out.voice_exe = Some(it.next().ok_or("--voice wants a path")?),
+            "--test-voice" => out.test_voice = true,
             "--join-voice" => out.join_voice = Some(it.next().ok_or("--join-voice wants a channel id")?),
             "--debug-port" => {
                 out.debug_port = Some(
@@ -14138,7 +14142,7 @@ fn report_connected(st: &Shared, server: &UnboundedSender<Command>) {
     }
 }
 
-fn spawn_voice_joiner(mut grants: tokio::sync::mpsc::UnboundedReceiver<Granted>) {
+fn spawn_voice_joiner(mut grants: tokio::sync::mpsc::UnboundedReceiver<Granted>, real_voice: bool) {
     let (leave_tx, mut leaves) = tokio::sync::mpsc::unbounded_channel();
     let _ = SFU_LEAVE.set(leave_tx);
     let (here_tx, mut still_here) = tokio::sync::mpsc::unbounded_channel();
@@ -14181,6 +14185,20 @@ fn spawn_voice_joiner(mut grants: tokio::sync::mpsc::UnboundedReceiver<Granted>)
                         voice::command(line);
                         let stream = format!("gryt-voice:{}", udp.session);
                         announce_seat(&server, &shared, &stream, joined);
+                        let silent = (!real_voice).then(|| {
+                            let (udp, shared) = (udp.clone(), shared.clone());
+                            let answered = move || {
+                                let mut st = shared.lock().expect("ui state");
+                                if gryt_core::voice_lifecycle::peer_connected_settles(st.voice_state) {
+                                    st.voice_state = gryt_core::voice_lifecycle::Connection::Connected;
+                                }
+                            };
+                            tokio::spawn(async move {
+                                if let Err(e) = gryt_core::silent_call::hold(udp, answered).await {
+                                    eprintln!("voice    audio address: {e}");
+                                }
+                            })
+                        });
                         let open = SEND_OPEN.load(std::sync::atomic::Ordering::Relaxed);
                         voice::command(format!("sending {}", u8::from(open)));
                         let video = link.video.clone().map(|offer| tokio::spawn(video_receive::run(offer)));
@@ -14223,8 +14241,8 @@ fn spawn_voice_joiner(mut grants: tokio::sync::mpsc::UnboundedReceiver<Granted>)
                         };
                         // Dropped here: a socket held open while waiting for the next call keeps us in the room until the SFU times out.
                         drop(held);
-                        if let Some(v) = video {
-                            v.abort();
+                        for task in [video, silent].into_iter().flatten() {
+                            task.abort();
                         }
                         let mut st = shared.lock().expect("ui state");
                         st.voice_senders.clear();
@@ -15475,7 +15493,8 @@ fn main() {
     };
 
     let (grant_tx, grant_rx) = unbounded_channel();
-    let voice_grants = real_voice.then(|| grant_tx.clone());
+    let test_voice = !real_voice && args.test_voice;
+    let voice_grants = (real_voice || test_voice).then(|| grant_tx.clone());
 
     let mut servers: Vec<Server> = Vec::new();
     let contact_prefs = local_store::contact_prefs();
@@ -15524,8 +15543,8 @@ fn main() {
         debug::serve(port, target.clone(), debug_tx.clone());
     }
     embedded_server::auto_start_if_needed();
-    if real_voice {
-        spawn_voice_joiner(grant_rx);
+    if real_voice || test_voice {
+        spawn_voice_joiner(grant_rx, real_voice);
     }
 
     let app = application().with_assets(icons::Assets);
@@ -16155,6 +16174,7 @@ fn main() {
                     commands: tx.clone(),
                     engine,
                     real_voice,
+                    test_voice,
                     routed: false,
                     messages,
                     doctor: std::sync::Arc::new(std::sync::Mutex::new(Vec::new())),
