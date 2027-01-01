@@ -14630,6 +14630,11 @@ msgstr ""
 
 #. Everywhere
 #: crates/gryt-core/src/pairing.rs
+msgid "The question wasn't answered in time, so nothing was kept. Try again."
+msgstr ""
+
+#. Everywhere
+#: crates/gryt-core/src/pairing.rs
 msgid "The sign-in ran out before the other device approved it, so nothing was kept. Try again."
 msgstr ""
 
@@ -14651,6 +14656,11 @@ msgstr ""
 #. Everywhere
 #: crates/gryt-core/src/pairing.rs
 msgid "They don’t match"
+msgstr ""
+
+#. Everywhere
+#: crates/gryt-core/src/pairing.rs
+msgid "This Mac will use the other device’s identity. Your phone keeps the one in iCloud Keychain."
 msgstr ""
 
 #. Everywhere
@@ -15402,6 +15412,11 @@ msgstr ""
 
 #. Everywhere
 #: crates/gryt-core/src/permission_labels.rs
+msgid "Add and remove the favorites in a public browser."
+msgstr ""
+
+#. Everywhere
+#: crates/gryt-core/src/permission_labels.rs
 msgid "Add reactions"
 msgstr ""
 
@@ -15453,6 +15468,21 @@ msgstr ""
 
 #. Everywhere
 #: crates/gryt-core/src/permission_labels.rs
+msgid "Clear browser history and data"
+msgstr ""
+
+#. Everywhere
+#: crates/gryt-core/src/permission_labels.rs
+msgid "Clear the history of a public browser, and sign it out of every site."
+msgstr ""
+
+#. Everywhere
+#: crates/gryt-core/src/permission_labels.rs
+msgid "Click and type in a browser"
+msgstr ""
+
+#. Everywhere
+#: crates/gryt-core/src/permission_labels.rs
 msgid "Create and revoke webhooks."
 msgstr ""
 
@@ -15494,6 +15524,11 @@ msgstr ""
 
 #. Everywhere
 #: crates/gryt-core/src/permission_labels.rs
+msgid "Edit browser favorites"
+msgstr ""
+
+#. Everywhere
+#: crates/gryt-core/src/permission_labels.rs
 msgid "Edit own messages"
 msgstr ""
 
@@ -15505,6 +15540,11 @@ msgstr ""
 #. Everywhere
 #: crates/gryt-core/src/permission_labels.rs
 msgid "Enter a voice channel."
+msgstr ""
+
+#. Everywhere
+#: crates/gryt-core/src/permission_labels.rs
+msgid "Go to addresses"
 msgstr ""
 
 #. Everywhere
@@ -15560,6 +15600,11 @@ msgstr ""
 #. Everywhere
 #: crates/gryt-core/src/permission_labels.rs
 msgid "Manage bots"
+msgstr ""
+
+#. Everywhere
+#: crates/gryt-core/src/permission_labels.rs
+msgid "Manage browser tabs"
 msgstr ""
 
 #. Everywhere
@@ -15653,6 +15698,11 @@ msgstr ""
 #. Everywhere
 #: crates/gryt-core/src/permission_labels.rs
 msgid "Open the server's browser with their own saved tabs, and choose who else can use it."
+msgstr ""
+
+#. Everywhere
+#: crates/gryt-core/src/permission_labels.rs
+msgid "Open, close, move and group the tabs in a public browser."
 msgstr ""
 
 #. Everywhere
@@ -15891,6 +15941,16 @@ msgstr ""
 #. Everywhere
 #: crates/gryt-core/src/permission_labels.rs
 msgid "Use emojis from other servers"
+msgstr ""
+
+#. Everywhere
+#: crates/gryt-core/src/permission_labels.rs
+msgid "Use the address field, back, forward and reload in a public browser. Links in pages still work without it."
+msgstr ""
+
+#. Everywhere
+#: crates/gryt-core/src/permission_labels.rs
+msgid "Use the pages in a public browser. In a private one its owner decides, here and for the four below."
 msgstr ""
 
 #. Everywhere

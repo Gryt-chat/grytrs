@@ -4,6 +4,8 @@ use serde::{Deserialize, Serialize};
 
 // The number the server hands the book out under, where a page has its tab's.
 pub const PAGE: u32 = 0;
+// The same with the history in it, for whoever may see that. The server picks which one to give.
+pub const PAGE_WITH_PAST: u32 = u32::MAX;
 
 // Every tab of a shared browser, the groups they're in, and who has which open.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -83,13 +85,6 @@ pub enum Wish {
     Mark(u32),
     Unmark(String),
     ClearPast,
-}
-
-impl Wish {
-    // Whoever may use a private browser can do these too.
-    pub fn for_all(&self) -> bool {
-        matches!(self, Wish::Zoom { .. })
-    }
 }
 
 pub const ZOOMS: [u16; 13] = [50, 67, 75, 80, 90, 100, 110, 125, 150, 175, 200, 250, 300];
