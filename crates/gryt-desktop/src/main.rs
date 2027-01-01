@@ -111,6 +111,7 @@ mod icon_builder;
 mod appearance;
 mod owl_designer;
 mod links;
+mod electron_cleanup;
 mod login_item;
 mod eyedropper;
 mod tray;
@@ -13985,6 +13986,7 @@ fn parse() -> Result<Args, String> {
             "--secret" => out.secret = Some(it.next().ok_or("--secret wants a value")?),
             "--invite" => out.invite = Some(it.next().ok_or("--invite wants a value")?),
             "--register-protocol" => out.register_protocol = true,
+            gryt_core::handover::AFTER_FLAG => drop(it.next()),
             login_item::AUTO_START_ARG => {}
             "-Embedding" => {}
             "--crashed" => crash::crashed(it.next().ok_or("--crashed wants a message")?),
@@ -15367,6 +15369,13 @@ fn main() {
 
     log_capture::install();
     crash::install();
+    if std::env::args().nth(1).as_deref() == Some(gryt_core::handover::AFTER_FLAG) {
+        match std::env::args().nth(2).and_then(|p| p.parse().ok()) {
+            Some(pid) => electron_cleanup::after(pid),
+            None => eprintln!("{} wants a process id", gryt_core::handover::AFTER_FLAG),
+        }
+    }
+    std::thread::spawn(electron_cleanup::sweep);
     #[cfg(any(target_os = "macos", windows, target_os = "linux"))]
     updater::start();
     // Gryt registers gryt:// on every launch, so the last client started owns it.
