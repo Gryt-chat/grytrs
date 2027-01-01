@@ -26,8 +26,8 @@ concurrency:
 
 env:
   CARGO_PROFILE_DEV_DEBUG: line-tables-only
-  # Electron's side runs the client's runHandover, which is on this branch until client#1448 merges; then main.
-  CLIENT_REF: claude/handover-retry
+  # The client code that plays Electron's side.
+  CLIENT_REF: main
 
 jobs:
   handover:

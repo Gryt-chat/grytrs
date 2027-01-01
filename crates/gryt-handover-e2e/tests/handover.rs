@@ -90,21 +90,56 @@ async fn proves_itself(w: &World, p: &Profile, g: &GrytRs, account: &str, side: 
         .await;
 
         let from_grytrs = format!("{when}: GrytRS to Kari on {n}");
-        let mut sent = false;
-        for ix in 0..w.servers.len() {
-            g.debug(p, &format!("server {ix}")).await;
-            tokio::time::sleep(Duration::from_millis(500)).await;
-            if g.debug(p, "state").await.is_some_and(|st| st["host"] == json!(s.host)) {
-                g.debug(p, &format!("dm select {}", w.dms[n])).await;
-                tokio::time::sleep(Duration::from_millis(500)).await;
-                sent = g.debug(p, &format!("send {from_grytrs}")).await.is_some();
+        open_dm_in_grytrs(g, p, &s.host, &w.dms[n], w.servers.len(), when).await;
+        let answer = g.debug(p, &format!("send {from_grytrs}")).await;
+        println!("{when}: send on {} answered {answer:?}", s.host);
+        let mut got = None;
+        for _ in 0..90 {
+            got = friend.heard(&from_grytrs);
+            if got.is_some() {
                 break;
             }
+            tokio::time::sleep(Duration::from_secs(1)).await;
         }
-        assert!(sent, "{when}: GrytRS's debug socket took the message");
-        let got = eventually(&format!("Kari to read '{from_grytrs}'"), Duration::from_secs(90), || friend.heard(&from_grytrs)).await;
+        let Some(got) = got else {
+            panic!("{when}: Kari never read '{from_grytrs}'\nGrytRS: {}\nKari heard: {:?}\n--- GrytRS log ---\n{}", dm_state(g, p).await, friend.got.lock().unwrap(), p.log_tail());
+        };
         assert_eq!((got.conversation_id.as_str(), got.sender.as_str()), (w.dms[n].as_str(), c.me.as_str()), "{when}");
     }
+}
+
+async fn dm_state(g: &GrytRs, p: &Profile) -> Value {
+    let st = g.debug(p, "state").await.unwrap_or_default();
+    json!({ "host": st["host"], "panel": st["panel"], "dmOpen": st["dmOpen"], "mls": st["mls"], "dms": st["dms"], "dmMessages": st["dmMessages"] })
+}
+
+// The debug socket's send goes to the open DM only while the Messages panel is up.
+async fn open_dm_in_grytrs(g: &GrytRs, p: &Profile, host: &str, conversation: &str, servers: usize, when: &str) {
+    let on = |st: &Value| st["host"] == json!(host) && st["dmOpen"] == json!(conversation) && st["panel"] == json!("Messages");
+    for round in 0..20 {
+        if round > 0 {
+            tokio::time::sleep(Duration::from_secs(1)).await;
+        }
+        let st = dm_state(g, p).await;
+        if on(&st) {
+            return;
+        }
+        if st["host"] != json!(host) {
+            for ix in 0..servers {
+                g.debug(p, &format!("server {ix}")).await;
+                tokio::time::sleep(Duration::from_millis(300)).await;
+                if dm_state(g, p).await["host"] == json!(host) {
+                    break;
+                }
+            }
+        }
+        g.debug(p, &format!("dm select {conversation}")).await;
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        if dm_state(g, p).await["panel"] != json!("Messages") {
+            g.debug(p, "panel messages").await;
+        }
+    }
+    panic!("{when}: GrytRS never showed the DM {conversation} on {host}: {}", dm_state(g, p).await);
 }
 
 // Right after the move, after a restart, and after another.
@@ -212,8 +247,11 @@ async fn a_server_at_its_device_cap_keeps_electron_and_a_retry_moves_once_there_
     s.fill_devices(&c.me, SERVER_DEVICE_CAP);
     let (moved, g) = w.electron.hand_over(&p, false, free_port(), |_| Cut::Go).await;
     let g2 = g.as_ref().unwrap();
-    assert_eq!(moved, Moved::NotInDms(vec![s.host.clone()]), "{}", why(&p, Some(g2)));
+    assert_eq!(moved, Moved::NotSignedIn, "{}", why(&p, Some(g2)));
     assert_eq!(g2.seen("full").len(), 1);
+    let confirmed = g2.seen("confirmed");
+    let full = confirmed[0]["servers"].as_array().unwrap().iter().find(|v| v["host"] == json!(s.host)).cloned();
+    assert_eq!(full.map(|v| v["signedIn"].clone()), Some(json!(false)), "a full server isn't signed in: {confirmed:?}");
     tokio::time::sleep(Duration::from_secs(3)).await;
     assert!(g2.running(), "GrytRS carries on after Electron stopped the move\n{}", p.log_tail());
     drop(g);
