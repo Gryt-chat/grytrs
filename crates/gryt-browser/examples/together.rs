@@ -60,8 +60,9 @@ struct Seen {
     page: Value,
     icons: Icons,
     host: u32,
-    // The browser before this one, which can still say something after it closed.
-    gone: u32,
+    // Every browser heard so far, and those from before this one. They can still say something after they closed.
+    met: HashSet<u32>,
+    gone: HashSet<u32>,
     out: Outbox,
     inbox: Inbox,
     frames: HashSet<u16>,
@@ -101,8 +102,9 @@ async fn media(grant: gryt_core::protocol::VoiceGrant, seen: Arc<Mutex<Seen>>, s
                         let ack = {
                         let mut s = seen.lock().unwrap();
                         match head.kind {
-                            si::STATE if s.gone == sender => {}
+                            si::STATE if s.gone.contains(&sender) => {}
                             si::STATE => {
+                                s.met.insert(sender);
                                 // Each browser counts from one, so nothing carries over from the last.
                                 if s.host != sender {
                                     (s.out, s.inbox) = Default::default();
@@ -110,7 +112,7 @@ async fn media(grant: gryt_core::protocol::VoiceGrant, seen: Arc<Mutex<Seen>>, s
                                 s.icons.take(&head, body);
                                 (s.host, s.page) = (sender, serde_json::from_slice(body).unwrap_or(s.page.take()));
                             }
-                            si::ACK => s.out.acked(head.seq),
+                            si::ACK if s.host == sender => s.out.acked(head.seq),
                             si::EVENT => {
                                 s.inbox.take(&head, body);
                             }
@@ -234,7 +236,7 @@ impl Person {
 
     fn open_as(&self, private: bool, incognito: bool) {
         self.wait("a browser that is ready", 60, |s| s.browser.available && s.browser.channel.is_none());
-        self.see(|s| (s.page, s.gone, s.host) = (Value::Null, s.host, 0));
+        self.see(|s| (s.page, s.gone, s.host) = (Value::Null, s.met.clone(), 0));
         self.send(Command::OpenBrowser { private, incognito });
         self.wait("its browser live", 60, |s| s.browser.live && s.page["tabs"].is_array());
         if private && !incognito {
