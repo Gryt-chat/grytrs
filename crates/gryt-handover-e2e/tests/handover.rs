@@ -1,11 +1,16 @@
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
+use std::future::Future;
 use std::sync::Arc;
 use std::time::Duration;
 
-use gryt_handover_e2e::{eventually, Client, Cut, GrytRs, Moved, Profile, Side, World, FIRST, SERVER_DEVICE_CAP};
+use gryt_handover_e2e::{eventually, Client, Cut, GrytRs, Line, Moved, Profile, Side, Way, World, FIRST, SERVER_DEVICE_CAP};
 use serde_json::{json, Value};
 
 const MINUTE: Duration = Duration::from_secs(60);
+
+async fn within(limit: Duration, test: impl Future<Output = ()>) {
+    tokio::time::timeout(limit, test).await.unwrap_or_else(|_| panic!("the test took longer than {limit:?}"));
+}
 
 fn free_port() -> u16 {
     std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port()
@@ -16,21 +21,30 @@ fn why(p: &Profile, g: Option<&GrytRs>) -> String {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn the_stand_in_electron_has_a_dm_on_every_server_and_the_client_reads_them() {
-    let w = World::new("world", 2).await;
-    for (n, c) in w.electron.clients.iter().enumerate() {
-        assert!(c.scope.starts_with("srv:"), "the scope comes from the server's pinned key: {}", c.scope);
-        assert_eq!(w.servers[n].devices(&c.me), BTreeSet::from([c.device_id.clone()]));
-        assert_eq!(c.decrypted.lock().unwrap().len(), 3);
-    }
-    if std::env::var_os("GRYT_CLIENT_DIR").is_none() {
-        return;
-    }
-    let side = w.electron.side();
-    assert_eq!(side.envelope["servers"].as_array().unwrap().len(), 2);
-    assert_eq!(side.records().len(), 6);
-    assert!(side.global["serverIdentityPins"].is_string() && !side.global.to_string().contains("electron-access"));
-    assert!(side.user.get("micVolume").is_some() && side.user.get("servers").is_none());
+async fn the_stand_in_electron_has_a_dm_on_every_server() {
+    within(5 * MINUTE, async {
+        let w = World::new("world", 2).await;
+        for (n, c) in w.electron.clients.iter().enumerate() {
+            assert!(c.scope.starts_with("srv:"), "the scope comes from the server's pinned key: {}", c.scope);
+            assert_eq!(w.servers[n].devices(&c.me), BTreeSet::from([c.device_id.clone()]));
+            assert_eq!(c.decrypted.lock().unwrap().len(), 3);
+        }
+    })
+    .await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "runs the client's code under node: GRYT_CLIENT_DIR, in CI"]
+async fn the_clients_own_code_reads_the_stand_in_electron() {
+    within(5 * MINUTE, async {
+        let w = World::new("side", 2).await;
+        let side = w.electron.side();
+        assert_eq!(side.envelope["servers"].as_array().unwrap().len(), 2);
+        assert_eq!(side.records().len(), 6);
+        assert!(side.global["serverIdentityPins"].is_string() && !side.global.to_string().contains("electron-access"));
+        assert!(side.user.get("micVolume").is_some() && side.user.get("servers").is_none());
+    })
+    .await;
 }
 
 // Everything the person had, asked of the servers where it lives there and of GrytRS's files where it doesn't.
@@ -157,7 +171,7 @@ async fn three_times(w: &World, p: &Profile, g: Arc<GrytRs>, account: &str, side
 
 async fn moves(w: &World, p: &Profile) -> (Arc<GrytRs>, Side) {
     let side = w.electron.side();
-    let (moved, g) = w.electron.hand_over(p, false, free_port(), |_| Cut::Go).await;
+    let (moved, g) = w.electron.hand_over(p, false, free_port(), |_, _| Cut::Go).await;
     let g = g.unwrap();
     assert_eq!(moved, Moved::Moved, "{}", why(p, Some(&g)));
     assert!(g.junk.lock().unwrap().is_empty(), "stdout carries only handover lines: {:?}", g.junk.lock().unwrap());
@@ -175,174 +189,272 @@ async fn electron_still_works(w: &World, when: &str) {
     }
 }
 
+async fn electron_stays_installed(p: &Profile, g: Option<&GrytRs>, when: &str) {
+    let until = tokio::time::Instant::now() + Duration::from_secs(15);
+    while tokio::time::Instant::now() < until {
+        assert!(p.cleanup_note().is_none(), "{when}: GrytRS set Electron's folder up for the sweep\n{}", p.log_tail());
+        assert!(p.electron_folder().join("gryt-global.json").is_file(), "{when}: Electron's data is still there");
+        if let Some(g) = g {
+            assert!(g.running(), "{when}: GrytRS carries on after Electron stopped the move\n{}", p.log_tail());
+        }
+        tokio::time::sleep(Duration::from_millis(250)).await;
+    }
+}
+
+async fn drain(g: &GrytRs) {
+    while let Line::Message(_) = g.next(Duration::from_secs(5)).await {}
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 #[ignore = "runs the real gryt-desktop: GRYT_DESKTOP_EXE and GRYT_CLIENT_DIR, in CI"]
 async fn a_fresh_grytrs_takes_everything_and_keeps_it_across_restarts() {
-    let w = World::new("fresh", 2).await;
-    let p = w.profile("grytrs");
-    p.put_electron_folder();
-    let (g, side) = moves(&w, &p).await;
-    assert_eq!(g.seen("saved")[0]["case"], "fresh");
-    assert_eq!(g.seen("confirmed")[0]["history"], json!(side.records().len()));
-    eventually("the note that sweeps Electron's folder a week later", MINUTE, || p.cleanup_note()).await;
-    assert!(p.electron_folder().join("gryt-global.json").is_file(), "Electron's data stays until the sweep a week later");
-    three_times(&w, &p, g, FIRST, &side).await;
-    assert!(p.electron_folder().join("gryt-global.json").is_file());
+    within(10 * MINUTE, async {
+        let w = World::new("fresh", 2).await;
+        let p = w.profile("grytrs");
+        p.put_electron_folder();
+        let (g, side) = moves(&w, &p).await;
+        assert_eq!(g.seen("saved")[0]["case"], "fresh");
+        assert_eq!(g.seen("confirmed")[0]["history"], json!(side.records().len()));
+        eventually("the note that sweeps Electron's folder a week later", MINUTE, || p.cleanup_note()).await;
+        assert!(p.electron_folder().join("gryt-global.json").is_file(), "Electron's data stays until the sweep a week later");
+        three_times(&w, &p, g, FIRST, &side).await;
+        assert!(p.electron_folder().join("gryt-global.json").is_file());
+    })
+    .await;
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 #[ignore = "runs the real gryt-desktop: GRYT_DESKTOP_EXE and GRYT_CLIENT_DIR, in CI"]
 async fn a_stream_cut_at_any_step_leaves_both_apps_working_and_a_second_run_finishes() {
-    for (step, kill) in [("hello", true), ("hello", false), ("saved", true), ("device", true), ("confirmed", true), ("saved", false), ("device", false), ("confirmed", false)] {
-        let who = if kill { "GrytRS killed" } else { "Electron gone" };
-        let w = World::new(&format!("cut-{step}-{kill}"), 2).await;
-        let p = w.profile("grytrs");
-        p.put_electron_folder();
-        let (moved, g) = w.electron.hand_over(&p, false, free_port(), move |m| match m["t"] == step {
-            true if kill => Cut::KillGrytRs,
-            true => Cut::CloseStream,
-            false => Cut::Go,
-        })
-        .await;
-        assert!(matches!(moved, Moved::Failed(_)), "{who} at {step}: {moved:?}");
-        drop(g);
-        electron_still_works(&w, &format!("{who} at {step}")).await;
-        assert!(p.electron_folder().join("gryt-global.json").is_file() && p.cleanup_note().is_none(), "{who} at {step}: no cleanup");
-        let (g, side) = moves(&w, &p).await;
-        three_times(&w, &p, g, FIRST, &side).await;
-    }
+    within(40 * MINUTE, async {
+        for (step, kill) in [("hello", true), ("hello", false), ("saved", true), ("device", true), ("confirmed", true), ("saved", false), ("device", false), ("confirmed", false)] {
+            let when = format!("{} at {step}", if kill { "GrytRS killed" } else { "Electron gone" });
+            let w = World::new(&format!("cut-{step}-{kill}"), 2).await;
+            let p = w.profile("grytrs");
+            p.put_electron_folder();
+            let (moved, g) = w
+                .electron
+                .hand_over(&p, false, free_port(), move |way, m| match way == Way::FromGrytRs && m["t"] == step {
+                    true if kill => Cut::KillGrytRs,
+                    true => Cut::CloseStream,
+                    false => Cut::Go,
+                })
+                .await;
+            let g = g.unwrap();
+            if kill {
+                let reason = if step == "hello" { "no_hello" } else { "closed" };
+                assert_eq!(moved, Moved::Failed(reason.into()), "{when}: {}", why(&p, Some(&g)));
+                electron_stays_installed(&p, None, &when).await;
+            } else if step == "hello" {
+                drain(&g).await;
+                assert_eq!(g.seen("failed").first().map(|f| f["reason"].clone()), Some(json!("closed")), "{when}: {}", why(&p, Some(&g)));
+                eventually(&format!("{when}: GrytRS to exit"), MINUTE, || (!g.running()).then_some(())).await;
+                assert_eq!(p.status()["hasIdentity"], json!(false), "{when}: nothing was written");
+                electron_stays_installed(&p, None, &when).await;
+            } else {
+                drain(&g).await;
+                assert!(g.seen("failed").is_empty(), "{when}: {}", why(&p, Some(&g)));
+                eventually(&format!("{when}: GrytRS to see Electron leave"), MINUTE, || p.log().contains("left before it was done").then_some(())).await;
+                electron_stays_installed(&p, Some(&g), &when).await;
+            }
+            drop(g);
+            electron_still_works(&w, &when).await;
+            let (g, side) = moves(&w, &p).await;
+            three_times(&w, &p, g, FIRST, &side).await;
+        }
+    })
+    .await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "runs the real gryt-desktop: GRYT_DESKTOP_EXE and GRYT_CLIENT_DIR, in CI"]
+async fn grytrs_gone_after_electron_retired_keeps_its_devices_and_a_second_run_finishes() {
+    within(20 * MINUTE, async {
+        for (line, retired) in [("retired", 1), ("done", 2)] {
+            let when = format!("GrytRS killed at Electron's {line}");
+            let w = World::new(&format!("retired-{line}"), 2).await;
+            let p = w.profile("grytrs");
+            p.put_electron_folder();
+            let (moved, g) = w.electron.hand_over(&p, false, free_port(), move |way, m| if way == Way::FromElectron && m["t"] == line { Cut::KillGrytRs } else { Cut::Go }).await;
+            let g = g.unwrap();
+            let gone = w.electron.hosts()[..retired].to_vec();
+            assert_eq!(moved, Moved::RetiredWithoutGrytRs(gone.clone()), "{when}: {}", why(&p, Some(&g)));
+            let grytrs: BTreeMap<String, String> = g.seen("device").iter().map(|d| (d["host"].as_str().unwrap().to_string(), d["deviceId"].as_str().unwrap().to_string())).collect();
+            for (n, s) in w.servers.iter().enumerate() {
+                let c = &w.electron.clients[n];
+                let on = s.devices(&c.me);
+                assert!(grytrs.get(&s.host).is_some_and(|d| on.contains(d)), "{when}: GrytRS's device stays on {}: {on:?}", s.host);
+                assert_eq!(on.contains(&c.device_id), n >= retired, "{when}: Electron's device on {}: {on:?}", s.host);
+            }
+            drop(g);
+            electron_stays_installed(&p, None, &when).await;
+            let expected: BTreeMap<String, String> = gone.iter().map(|h| (h.clone(), grytrs[h].clone())).collect();
+            assert_eq!(w.electron.retired_before().await, expected, "{when}: the second run knows where Electron retired");
+            let (g, side) = moves(&w, &p).await;
+            for d in g.seen("device") {
+                assert_eq!(d["deviceId"].as_str(), grytrs.get(d["host"].as_str().unwrap()).map(String::as_str), "{when}: the second run keeps GrytRS's device");
+            }
+            three_times(&w, &p, g, FIRST, &side).await;
+        }
+    })
+    .await;
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 #[ignore = "runs the real gryt-desktop: GRYT_DESKTOP_EXE and GRYT_CLIENT_DIR, in CI"]
 async fn moving_again_after_going_back_to_electron_changes_nothing() {
-    let mut w = World::new("twice", 2).await;
-    let p = w.profile("grytrs");
-    let (g, side) = moves(&w, &p).await;
-    drop(g);
-    let kept: Vec<Value> = w.electron.clients.iter().flat_map(|c| c.decrypted.lock().unwrap().clone()).collect();
-    let mut back = Vec::new();
-    for s in &w.servers {
-        back.push(Client::join(&s.host, w.electron.seed, "Wren", None, "Gryt desktop app").await);
-    }
-    back[0].decrypted.lock().unwrap().extend(kept);
-    w.electron.clients = back;
-    let before: Vec<BTreeSet<String>> = w.servers.iter().zip(&w.electron.clients).map(|(s, c)| &s.devices(&c.me) - &BTreeSet::from([c.device_id.clone()])).collect();
-    let (moved, g) = w.electron.hand_over(&p, false, free_port(), |_| Cut::Go).await;
-    let g = g.unwrap();
-    assert_eq!(moved, Moved::Moved, "{}", why(&p, Some(&g)));
-    assert_eq!(g.seen("saved")[0]["case"], "same");
-    for ((s, c), grytrs) in w.servers.iter().zip(&w.electron.clients).zip(before) {
-        assert_eq!(s.devices(&c.me), grytrs, "no second GrytRS device on {}", s.host);
-    }
-    three_times(&w, &p, g, FIRST, &side).await;
+    within(10 * MINUTE, async {
+        let mut w = World::new("twice", 2).await;
+        let p = w.profile("grytrs");
+        let (g, side) = moves(&w, &p).await;
+        drop(g);
+        let kept: Vec<Value> = w.electron.clients.iter().flat_map(|c| c.decrypted.lock().unwrap().clone()).collect();
+        let mut back = Vec::new();
+        for s in &w.servers {
+            back.push(Client::join(&s.host, w.electron.seed, "Wren", None, "Gryt desktop app").await);
+        }
+        back[0].decrypted.lock().unwrap().extend(kept);
+        w.electron.clients = back;
+        let before: Vec<BTreeSet<String>> = w.servers.iter().zip(&w.electron.clients).map(|(s, c)| &s.devices(&c.me) - &BTreeSet::from([c.device_id.clone()])).collect();
+        let (moved, g) = w.electron.hand_over(&p, false, free_port(), |_, _| Cut::Go).await;
+        let g = g.unwrap();
+        assert_eq!(moved, Moved::Moved, "{}", why(&p, Some(&g)));
+        assert_eq!(g.seen("saved")[0]["case"], "same");
+        for ((s, c), grytrs) in w.servers.iter().zip(&w.electron.clients).zip(before) {
+            assert_eq!(s.devices(&c.me), grytrs, "no second GrytRS device on {}", s.host);
+        }
+        three_times(&w, &p, g, FIRST, &side).await;
+    })
+    .await;
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 #[ignore = "runs the real gryt-desktop: GRYT_DESKTOP_EXE and GRYT_CLIENT_DIR, in CI"]
 async fn a_server_at_its_device_cap_keeps_electron_and_a_retry_moves_once_there_is_room() {
-    let w = World::new("full", 2).await;
-    let p = w.profile("grytrs");
-    let (c, s) = (&w.electron.clients[1], &w.servers[1]);
-    s.fill_devices(&c.me, SERVER_DEVICE_CAP);
-    let (moved, g) = w.electron.hand_over(&p, false, free_port(), |_| Cut::Go).await;
-    let g2 = g.as_ref().unwrap();
-    assert_eq!(moved, Moved::NotSignedIn, "{}", why(&p, Some(g2)));
-    assert_eq!(g2.seen("full").len(), 1);
-    let confirmed = g2.seen("confirmed");
-    let full = confirmed[0]["servers"].as_array().unwrap().iter().find(|v| v["host"] == json!(s.host)).cloned();
-    assert_eq!(full.map(|v| v["signedIn"].clone()), Some(json!(false)), "a full server isn't signed in: {confirmed:?}");
-    tokio::time::sleep(Duration::from_secs(3)).await;
-    assert!(g2.running(), "GrytRS carries on after Electron stopped the move\n{}", p.log_tail());
-    drop(g);
-    electron_still_works(&w, "at the device cap").await;
-    s.drop_fillers();
-    let (g, side) = moves(&w, &p).await;
-    three_times(&w, &p, g, FIRST, &side).await;
+    within(10 * MINUTE, async {
+        let w = World::new("full", 2).await;
+        let p = w.profile("grytrs");
+        p.put_electron_folder();
+        let (c, s) = (&w.electron.clients[1], &w.servers[1]);
+        s.fill_devices(&c.me, SERVER_DEVICE_CAP);
+        let (moved, g) = w.electron.hand_over(&p, false, free_port(), |_, _| Cut::Go).await;
+        let g = g.unwrap();
+        assert_eq!(moved, Moved::NotJoined { full: vec![s.host.clone()], missing: vec![] }, "{}", why(&p, Some(&g)));
+        assert_eq!(g.seen("full").len(), 1);
+        let confirmed = g.seen("confirmed");
+        let full = confirmed[0]["servers"].as_array().unwrap().iter().find(|v| v["host"] == json!(s.host)).cloned();
+        assert_eq!(full.map(|v| v["signedIn"].clone()), Some(json!(false)), "a full server isn't signed in: {confirmed:?}");
+        electron_stays_installed(&p, Some(&g), "at the device cap").await;
+        drop(g);
+        electron_still_works(&w, "at the device cap").await;
+        s.drop_fillers();
+        let (g, side) = moves(&w, &p).await;
+        three_times(&w, &p, g, FIRST, &side).await;
+    })
+    .await;
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 #[ignore = "runs the real gryt-desktop: GRYT_DESKTOP_EXE and GRYT_CLIENT_DIR, in CI"]
 async fn a_dm_add_that_fails_on_one_server_keeps_electron_and_a_retry_moves() {
-    let mut w = World::new("add-fails", 2).await;
-    let p = w.profile("grytrs");
-    let host = w.servers[1].host.clone();
-    w.electron.failing_adds.insert(host.clone());
-    let (moved, g) = w.electron.hand_over(&p, false, free_port(), |_| Cut::Go).await;
-    assert_eq!(moved, Moved::NotInDms(vec![host]), "{}", why(&p, g.as_deref()));
-    tokio::time::sleep(Duration::from_secs(3)).await;
-    assert!(g.as_ref().unwrap().running(), "GrytRS carries on after Electron stopped the move\n{}", p.log_tail());
-    drop(g);
-    electron_still_works(&w, "a failed DM add").await;
-    w.electron.failing_adds.clear();
-    let (g, side) = moves(&w, &p).await;
-    three_times(&w, &p, g, FIRST, &side).await;
+    within(10 * MINUTE, async {
+        let mut w = World::new("add-fails", 2).await;
+        let p = w.profile("grytrs");
+        p.put_electron_folder();
+        let host = w.servers[1].host.clone();
+        w.electron.failing_adds.insert(host.clone());
+        let (moved, g) = w.electron.hand_over(&p, false, free_port(), |_, _| Cut::Go).await;
+        let g = g.unwrap();
+        assert_eq!(moved, Moved::NotInDms(vec![host]), "{}", why(&p, Some(&g)));
+        electron_stays_installed(&p, Some(&g), "a failed DM add").await;
+        drop(g);
+        electron_still_works(&w, "a failed DM add").await;
+        w.electron.failing_adds.clear();
+        let (g, side) = moves(&w, &p).await;
+        three_times(&w, &p, g, FIRST, &side).await;
+    })
+    .await;
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 #[ignore = "runs the real gryt-desktop: GRYT_DESKTOP_EXE and GRYT_CLIENT_DIR, in CI"]
 async fn a_server_grytrs_cannot_reach_keeps_electron_until_it_is_back() {
-    let w = World::new("down", 2).await;
-    let p = w.profile("grytrs");
-    w.servers[1].gate.close();
-    let (moved, g) = w.electron.hand_over(&p, false, free_port(), |_| Cut::Go).await;
-    assert_eq!(moved, Moved::NotSignedIn, "{}", why(&p, g.as_deref()));
-    drop(g);
-    electron_still_works(&w, "one server down").await;
-    w.servers[1].gate.open();
-    let (g, side) = moves(&w, &p).await;
-    three_times(&w, &p, g, FIRST, &side).await;
+    within(15 * MINUTE, async {
+        let w = World::new("down", 2).await;
+        let p = w.profile("grytrs");
+        p.put_electron_folder();
+        w.servers[1].gate.close();
+        let (moved, g) = w.electron.hand_over(&p, false, free_port(), |_, _| Cut::Go).await;
+        let g = g.unwrap();
+        assert_eq!(moved, Moved::NotJoined { full: vec![], missing: vec![w.servers[1].host.clone()] }, "{}", why(&p, Some(&g)));
+        electron_stays_installed(&p, Some(&g), "one server down").await;
+        drop(g);
+        electron_still_works(&w, "one server down").await;
+        w.servers[1].gate.open();
+        let (g, side) = moves(&w, &p).await;
+        three_times(&w, &p, g, FIRST, &side).await;
+    })
+    .await;
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 #[ignore = "runs the real gryt-desktop: GRYT_DESKTOP_EXE and GRYT_CLIENT_DIR, in CI"]
 async fn with_no_network_nothing_moves_and_a_later_run_does() {
-    let w = World::new("offline", 2).await;
-    let p = w.profile("grytrs");
-    w.servers.iter().for_each(|s| s.gate.close());
-    let (moved, g) = w.electron.hand_over(&p, false, free_port(), |_| Cut::Go).await;
-    assert_eq!(moved, Moved::NotSignedIn, "{}", why(&p, g.as_deref()));
-    drop(g);
-    w.servers.iter().for_each(|s| s.gate.open());
-    electron_still_works(&w, "no network").await;
-    let (g, side) = moves(&w, &p).await;
-    three_times(&w, &p, g, FIRST, &side).await;
+    within(15 * MINUTE, async {
+        let w = World::new("offline", 2).await;
+        let p = w.profile("grytrs");
+        p.put_electron_folder();
+        w.servers.iter().for_each(|s| s.gate.close());
+        let (moved, g) = w.electron.hand_over(&p, false, free_port(), |_, _| Cut::Go).await;
+        let g = g.unwrap();
+        assert_eq!(moved, Moved::NotJoined { full: vec![], missing: w.electron.hosts() }, "{}", why(&p, Some(&g)));
+        electron_stays_installed(&p, Some(&g), "no network").await;
+        drop(g);
+        w.servers.iter().for_each(|s| s.gate.open());
+        electron_still_works(&w, "no network").await;
+        let (g, side) = moves(&w, &p).await;
+        three_times(&w, &p, g, FIRST, &side).await;
+    })
+    .await;
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 #[ignore = "runs the real gryt-desktop: GRYT_DESKTOP_EXE and GRYT_CLIENT_DIR, in CI"]
 async fn another_identity_stays_put_unless_the_person_adds_a_second_account() {
-    let w = World::new("other", 2).await;
-    let p = w.profile("grytrs");
-    let theirs = gryt_core::seed::generate_seed();
-    p.put_seed(&theirs);
-    p.put_servers(&["127.0.0.1:9".to_string()]);
-    let before = p.status();
-    assert_eq!(before["hasIdentity"], json!(true));
+    within(10 * MINUTE, async {
+        let w = World::new("other", 2).await;
+        let p = w.profile("grytrs");
+        let theirs = gryt_core::seed::generate_seed();
+        p.put_seed(&theirs);
+        p.put_servers(&["127.0.0.1:9".to_string()]);
+        let before = p.status();
+        assert_eq!(before["hasIdentity"], json!(true));
 
-    let (moved, g) = w.electron.hand_over(&p, false, free_port(), |_| Cut::Go).await;
-    assert_eq!(moved, Moved::NeedsSecondAccount);
-    assert!(g.is_none());
-    assert_eq!(p.status(), before, "declined: GrytRS is as it was");
+        let (moved, g) = w.electron.hand_over(&p, false, free_port(), |_, _| Cut::Go).await;
+        assert_eq!(moved, Moved::NeedsSecondAccount);
+        assert!(g.is_none());
+        assert_eq!(p.status(), before, "declined: GrytRS is as it was");
 
-    let g = p.import(free_port());
-    let side = w.electron.side();
-    g.next(MINUTE).await;
-    g.send(&json!({ "t": "hello", "protocol": 1, "app": "1.17.0", "pid": std::process::id() }));
-    g.send(&json!({ "t": "envelope", "envelope": side.envelope, "global": side.global, "user": side.user }));
-    g.next(MINUTE).await;
-    assert_eq!(g.seen("failed").first().map(|f| f["reason"].clone()), Some(json!("other_identity")), "{}", why(&p, Some(&g)));
-    drop(g);
-    assert_eq!(p.status(), before, "an Electron that didn't ask changes nothing");
+        let g = p.import(free_port());
+        let side = w.electron.side();
+        g.next(MINUTE).await;
+        g.send(&json!({ "t": "hello", "protocol": 1, "app": "1.17.0", "pid": std::process::id() }));
+        g.send(&json!({ "t": "envelope", "envelope": side.envelope, "global": side.global, "user": side.user }));
+        g.next(MINUTE).await;
+        assert_eq!(g.seen("failed").first().map(|f| f["reason"].clone()), Some(json!("other_identity")), "{}", why(&p, Some(&g)));
+        drop(g);
+        assert_eq!(p.status(), before, "an Electron that didn't ask changes nothing");
 
-    let (moved, g) = w.electron.hand_over(&p, true, free_port(), |_| Cut::Go).await;
-    let g = g.unwrap();
-    assert_eq!(moved, Moved::Moved, "{}", why(&p, Some(&g)));
-    assert_eq!(g.seen("saved")[0]["case"], "added");
-    let added: Vec<String> = p.account_ids().into_iter().filter(|id| id != FIRST).collect();
-    assert_eq!(added.len(), 1, "{:?}", p.accounts());
-    let status = p.status();
-    assert!(status["otherAccounts"].as_array().unwrap().contains(&json!(gryt_core::handover::fingerprint(&theirs).unwrap())), "{status}");
-    assert_eq!(std::fs::read_to_string(p.seed_file(FIRST)).unwrap(), theirs.iter().map(|b| format!("{b:02x}")).collect::<String>(), "the first account keeps its seed");
-    three_times(&w, &p, g, &added[0], &side).await;
+        let (moved, g) = w.electron.hand_over(&p, true, free_port(), |_, _| Cut::Go).await;
+        let g = g.unwrap();
+        assert_eq!(moved, Moved::Moved, "{}", why(&p, Some(&g)));
+        assert_eq!(g.seen("saved")[0]["case"], "added");
+        let added: Vec<String> = p.account_ids().into_iter().filter(|id| id != FIRST).collect();
+        assert_eq!(added.len(), 1, "{:?}", p.accounts());
+        let status = p.status();
+        assert!(status["otherAccounts"].as_array().unwrap().contains(&json!(gryt_core::handover::fingerprint(&theirs).unwrap())), "{status}");
+        assert_eq!(std::fs::read_to_string(p.seed_file(FIRST)).unwrap(), theirs.iter().map(|b| format!("{b:02x}")).collect::<String>(), "the first account keeps its seed");
+        three_times(&w, &p, g, &added[0], &side).await;
+    })
+    .await;
 }

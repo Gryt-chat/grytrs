@@ -140,10 +140,6 @@ impl Server {
         self.column("SELECT device_id FROM mls_devices WHERE server_user_id = ?", server_user_id)
     }
 
-    pub fn owner_of(&self, device_id: &str) -> Option<String> {
-        self.column("SELECT server_user_id FROM mls_devices WHERE device_id = ?", device_id).into_iter().next()
-    }
-
     pub fn removed(&self, server_user_id: &str) -> BTreeSet<String> {
         self.column("SELECT device_id FROM mls_removed_devices WHERE server_user_id = ?", server_user_id)
     }
@@ -380,7 +376,7 @@ impl Client {
                             let _ = done.send(driver.add_own_device(&device, &[], |_, _| {}).await.map_err(|e| e.message));
                         }
                         Ask::Devices(done) => {
-                            let _ = done.send(driver.own_devices().await.map_err(|e| e.message));
+                            let _ = done.send(driver.own_devices().await.map_err(|e| e.code.to_string()));
                         }
                         Ask::Remove(device, done) => {
                             let _ = done.send(driver.remove_own_device(&device).await.map_err(|e| e.message));
@@ -413,16 +409,8 @@ impl Client {
         sent.unwrap_or_else(|e| panic!("send on {}: {e}", self.host));
     }
 
-    pub async fn add_own_device(&self, device_id: &str) -> Result<Vec<OwnDeviceAdd>, String> {
-        self.ask(|tx| Ask::AddOwn(device_id.into(), tx)).await
-    }
-
     pub async fn own_devices(&self) -> Result<Vec<OwnDevice>, String> {
         self.ask(Ask::Devices).await
-    }
-
-    pub async fn remove_own_device(&self, device_id: &str) -> Result<(), String> {
-        self.ask(|tx| Ask::Remove(device_id.into(), tx)).await
     }
 
     pub async fn members(&self) -> Vec<Member> {
@@ -577,7 +565,7 @@ impl Profile {
 
     pub fn put_electron_folder(&self) {
         std::fs::create_dir_all(self.electron_folder()).unwrap();
-        std::fs::write(self.electron_folder().join("gryt-global.json"), "{\"theme.accent\":\"violet\"}").unwrap();
+        std::fs::write(self.electron_folder().join("gryt-global.json"), "{\"theme.accent\":\"amber\"}").unwrap();
     }
 
     pub fn cleanup_note(&self) -> Option<Value> {
@@ -716,13 +704,19 @@ impl Drop for StandIn {
 pub enum Moved {
     Moved,
     NeedsSecondAccount,
-    NotSignedIn,
+    NotJoined { full: Vec<String>, missing: Vec<String> },
     NotInDms(Vec<String>),
     RetiredWithoutGrytRs(Vec<String>),
     Failed(String),
 }
 
-// What the test does to the stream when GrytRS sends a line.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Way {
+    FromGrytRs,
+    FromElectron,
+}
+
+// What the test does to the stream when a line goes either way.
 pub enum Cut {
     Go,
     CloseStream,
@@ -749,7 +743,6 @@ pub struct Electron {
     pub clients: Vec<Client>,
     pub global: Map<String, Value>,
     pub user: Map<String, Value>,
-    pub extra_hosts: Vec<String>,
     pub names: HashMap<String, String>,
     pub failing_adds: BTreeSet<String>,
     retired: Mutex<BTreeMap<String, String>>,
@@ -772,7 +765,7 @@ impl Electron {
             global.insert(format!("refreshToken_{}", c.host), json!("electron-refresh"));
         }
         let user = json!({ "micVolume": 70, "noiseGate": 30, "micID": "chromium-mic", "outputDeviceID": "chromium-out", "nickname": "Wren", "servers": {}, "pushToken": "x" });
-        Electron { seed, clients, global, user: user.as_object().cloned().unwrap(), extra_hosts: Vec::new(), names: HashMap::new(), failing_adds: BTreeSet::new(), retired: Mutex::default() }
+        Electron { seed, clients, global, user: user.as_object().cloned().unwrap(), names: HashMap::new(), failing_adds: BTreeSet::new(), retired: Mutex::default() }
     }
 
     pub fn fingerprint(&self) -> String {
@@ -780,7 +773,7 @@ impl Electron {
     }
 
     pub fn hosts(&self) -> Vec<String> {
-        self.clients.iter().map(|c| c.host.clone()).chain(self.extra_hosts.iter().cloned()).collect()
+        self.clients.iter().map(|c| c.host.clone()).collect()
     }
 
     pub fn client(&self, host: &str) -> Option<&Client> {
@@ -799,8 +792,7 @@ impl Electron {
     }
 
     fn input(&self) -> Value {
-        let mut servers: Vec<Value> = self.clients.iter().map(|c| json!({ "host": c.host, "name": self.names.get(&c.host).cloned().unwrap_or_else(|| c.host.clone()), "scope": c.scope, "scheme": "http" })).collect();
-        servers.extend(self.extra_hosts.iter().map(|h| json!({ "host": h, "name": "Gone", "scope": h, "scheme": "http" })));
+        let servers: Vec<Value> = self.clients.iter().map(|c| json!({ "host": c.host, "name": self.names.get(&c.host).cloned().unwrap_or_else(|| c.host.clone()), "scope": c.scope, "scheme": "http" })).collect();
         let mut pins = Map::new();
         let mut seen = Vec::new();
         for c in &self.clients {
@@ -834,19 +826,23 @@ impl Electron {
         (Path::new(env!("CARGO_MANIFEST_DIR")).join("../../scripts/handover-e2e/electron.ts"), client)
     }
 
-    async fn retired_before(&self) -> Map<String, Value> {
-        let mut out = Map::new();
+    pub async fn retired_before(&self) -> BTreeMap<String, String> {
+        let mut out = BTreeMap::new();
         for (host, grytrs) in self.retired.lock().unwrap().clone() {
             let Some(c) = self.client(&host) else { continue };
-            if c.own_devices().await.is_ok_and(|d| !d.iter().any(|d| d.this_device)) {
-                out.insert(host, json!(grytrs));
+            let gone = match c.own_devices().await {
+                Ok(devices) => !devices.iter().any(|d| d.this_device),
+                Err(code) => code == "device_removed",
+            };
+            if gone {
+                out.insert(host, grytrs);
             }
         }
         out
     }
 
     // Runs the client's own runHandover under node; this side answers its calls with GrytRS's pipes and the MLS clients.
-    pub async fn hand_over(&self, profile: &Profile, second_account: bool, debug_port: u16, cut: impl FnMut(&Value) -> Cut + Send + 'static) -> (Moved, Option<Arc<GrytRs>>) {
+    pub async fn hand_over(&self, profile: &Profile, second_account: bool, debug_port: u16, cut: impl FnMut(Way, &Value) -> Cut + Send + 'static) -> (Moved, Option<Arc<GrytRs>>) {
         let status = profile.status();
         let mine = self.fingerprint();
         let same_found = status["personKeyFingerprint"] == json!(mine) || status["otherAccounts"].as_array().is_some_and(|a| a.contains(&json!(mine)));
@@ -886,7 +882,6 @@ impl Electron {
         let (gone_tx, mut gone) = mpsc::unbounded_channel::<()>();
         let asks: HashMap<String, mpsc::UnboundedSender<Ask>> = self.clients.iter().filter(|c| !self.failing_adds.contains(&c.host)).map(|c| (c.host.clone(), c.asks.clone())).collect();
         let retired = Arc::new(Mutex::new(BTreeMap::new()));
-        let mut forget = false;
         let moved = loop {
             let req = tokio::select! {
                 r = asked.recv() => match r { Some(r) => r, None => break Moved::Failed("node_exited".into()) },
@@ -900,13 +895,26 @@ impl Electron {
             let (g, answer, cut, gone_tx, asks, retired, stand_in) = (g.clone(), answer.clone(), cut.clone(), gone_tx.clone(), asks.clone(), retired.clone(), stand_in.clone());
             match op.as_str() {
                 "result" => break moved_from(&req["result"]),
-                "forgetRetired" => forget = true,
                 "finish" => {
                     stand_in.lock().unwrap().quit();
                     answer(&id, json!(true));
                 }
                 "start" => answer(&id, json!(true)),
-                "send" => answer(&id, json!(g.send(&req["line"]))),
+                "send" => {
+                    let what = (cut.lock().unwrap())(Way::FromElectron, &req["line"]);
+                    let sent = match what {
+                        Cut::Go => g.send(&req["line"]),
+                        Cut::KillGrytRs => {
+                            g.kill();
+                            g.send(&req["line"])
+                        }
+                        Cut::CloseStream => {
+                            let _ = gone_tx.send(());
+                            continue;
+                        }
+                    };
+                    answer(&id, json!(sent));
+                }
                 "close" => {
                     g.close();
                     answer(&id, Value::Null);
@@ -916,7 +924,7 @@ impl Electron {
                         let within = Duration::from_millis(req["within"].as_u64().unwrap_or(60_000));
                         let v = match g.next(within).await {
                             Line::Message(v) => {
-                                let what = (cut.lock().unwrap())(&v);
+                                let what = (cut.lock().unwrap())(Way::FromGrytRs, &v);
                                 match what {
                                     Cut::Go => v,
                                     Cut::KillGrytRs => {
@@ -971,13 +979,8 @@ impl Electron {
                 other => panic!("the client's run asked for {other}"),
             }
         };
-        let mut kept = self.retired.lock().unwrap();
-        if forget {
-            kept.clear();
-        } else {
-            kept.extend(retired.lock().unwrap().clone());
-        }
-        drop(kept);
+        let now_retired = retired.lock().unwrap().clone();
+        self.retired.lock().unwrap().extend(now_retired);
         let _ = node.wait();
         if moved == Moved::Moved {
             tokio::time::sleep(Duration::from_millis(500)).await;
@@ -1003,7 +1006,7 @@ fn moved_from(r: &Value) -> Moved {
         "needs_second_account" => Moved::NeedsSecondAccount,
         "not_in_dms" => Moved::NotInDms(list("servers")),
         "retired_without_grytrs" => Moved::RetiredWithoutGrytRs(list("retired")),
-        "failed" if r["reason"] == "not_signed_in" => Moved::NotSignedIn,
+        "not_joined" => Moved::NotJoined { full: list("full"), missing: list("missing") },
         _ => Moved::Failed(r["reason"].as_str().unwrap_or("other").into()),
     }
 }

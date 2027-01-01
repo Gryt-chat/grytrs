@@ -124,7 +124,6 @@ if (mode === "side") {
     sendHistory: () => sendHistory(send),
     addDevice: (host: string, deviceId: string) => ask("addDevice", { host, deviceId }),
     retire: (host: string, grytrsDevice: string) => ask<void>("retire", { host, grytrsDevice }),
-    forgetRetired: () => void process.stdout.write(JSON.stringify({ id: ++seq, op: "forgetRetired" }) + "\n"),
   });
   finish({ id: ++seq, op: "result", result });
 }
