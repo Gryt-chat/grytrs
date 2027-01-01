@@ -86,6 +86,9 @@ jobs:
             exit 1
           fi
       - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
       - uses: actions/download-artifact@v4
         with:
           name: gryt-ios-xcframework
@@ -123,6 +126,18 @@ jobs:
             echo "::error::The .p12 holds no Apple Distribution identity with its private key."
             exit 1
           }
+          serial=$(security find-certificate -c "Apple Distribution" -p "$KEYCHAIN" | openssl x509 -noout -serial | cut -d= -f2)
+          echo "GRYT_IOS_DIST_CERT_SERIAL=$serial" >> "$GITHUB_ENV"
+
+      - name: Make the App Store profiles
+        env:
+          GRYT_IOS_ASC_KEY_ID: ${{ secrets.GRYT_IOS_ASC_KEY_ID }}
+          GRYT_IOS_ASC_ISSUER_ID: ${{ secrets.GRYT_IOS_ASC_ISSUER_ID }}
+        run: |
+          set -euo pipefail
+          export GRYT_IOS_ASC_KEY_PATH="$HOME/.appstoreconnect/private_keys/AuthKey_$GRYT_IOS_ASC_KEY_ID.p8"
+          map=$(node scripts/ios-profiles.mjs)
+          echo "PROFILE_MAP=$map" >> "$GITHUB_ENV"
 
       - name: Archive and export
         env:
@@ -138,9 +153,12 @@ jobs:
           VERSION=$(sed -n 's/^version = "\(.*\)"$/\1/p' crates/gryt-desktop/Cargo.toml | head -n 1)
           echo "CFBundleVersion $BUILD, version $VERSION"
           AUTH=(-allowProvisioningUpdates -authenticationKeyPath "$KEY" -authenticationKeyID "$KEY_ID" -authenticationKeyIssuerID "$ISSUER_ID")
+          # Unsigned: automatic signing with an App Manager key fails on cloud signing and makes a new development certificate each run.
           xcodebuild -project apple/App/Gryt.xcodeproj -scheme GrytApp -configuration Release \
             -destination 'generic/platform=iOS' -archivePath "$RUNNER_TEMP/Gryt.xcarchive" \
-            CURRENT_PROJECT_VERSION="$BUILD" MARKETING_VERSION="$VERSION" "${AUTH[@]}" archive
+            CURRENT_PROJECT_VERSION="$BUILD" MARKETING_VERSION="$VERSION" \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY= archive
+          PROFILES=$(node -e 'for (const [id, name] of Object.entries(JSON.parse(process.env.PROFILE_MAP))) console.log(`    <key>${id}</key><string>${name}</string>`)')
           cat > "$RUNNER_TEMP/ExportOptions.plist" <<PLIST
           <?xml version="1.0" encoding="UTF-8"?>
           <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -148,8 +166,12 @@ jobs:
           <dict>
             <key>method</key><string>app-store-connect</string>
             <key>teamID</key><string>8883W2XTQ8</string>
-            <key>signingStyle</key><string>automatic</string>
+            <key>signingStyle</key><string>manual</string>
             <key>signingCertificate</key><string>Apple Distribution</string>
+            <key>provisioningProfiles</key>
+            <dict>
+          $PROFILES
+            </dict>
             <key>uploadSymbols</key><true/>
             <key>destination</key><string>export</string>
           </dict>
@@ -157,6 +179,28 @@ jobs:
           PLIST
           xcodebuild -exportArchive -archivePath "$RUNNER_TEMP/Gryt.xcarchive" \
             -exportOptionsPlist "$RUNNER_TEMP/ExportOptions.plist" -exportPath "$RUNNER_TEMP/export" "${AUTH[@]}"
+
+      # An unsigned archive carries no entitlements, so the export drops push and the app group. Sign each bundle again, extensions first.
+      - name: Sign in the entitlements
+        run: |
+          set -euo pipefail
+          IPA=$(find "$RUNNER_TEMP/export" -name "*.ipa" | head -1)
+          RESIGN="$RUNNER_TEMP/resign"
+          rm -rf "$RESIGN"
+          unzip -q "$IPA" -d "$RESIGN"
+          APP=$(find "$RESIGN/Payload" -maxdepth 1 -name "*.app" | head -1)
+          resign() {
+            node scripts/ios-entitlements.mjs "$1" "$2" > "$RUNNER_TEMP/entitlements.plist"
+            codesign --force --sign "Apple Distribution" --entitlements "$RUNNER_TEMP/entitlements.plist" --generate-entitlement-der "$1"
+          }
+          for appex in "$APP"/PlugIns/*.appex; do
+            name=$(basename "$appex" .appex)
+            name=${name#Gryt}
+            resign "$appex" "apple/App/$name/$name.entitlements"
+          done
+          resign "$APP" apple/App/Gryt.entitlements
+          rm -f "$IPA"
+          (cd "$RESIGN" && zip -qry "$IPA" .)
 
       - name: Check the ipa
         run: |
@@ -174,6 +218,9 @@ jobs:
             codesign -dvvv "$dir" 2>&1 | grep -q "^Authority=Apple Distribution" || { echo "::error::$id is not distribution-signed."; exit 1; }
             codesign -d --entitlements :- "$dir" 2>/dev/null | grep -q "group.chat.gryt.app" || { echo "::error::$id lost its app group."; exit 1; }
           done
+          APP_ENTITLEMENTS=$(codesign -d --entitlements :- "$APP" 2>/dev/null || true)
+          grep -q "aps-environment" <<<"$APP_ENTITLEMENTS" || { echo "::error::The app was signed without push."; exit 1; }
+          grep -q "group.chat.gryt.app" <<<"$APP_ENTITLEMENTS" || { echo "::error::The app lost its app group."; exit 1; }
           BUILD=$(/usr/libexec/PlistBuddy -c "Print CFBundleVersion" "$APP/Info.plist")
           for appex in "$APP"/PlugIns/*.appex; do
             [ "$(/usr/libexec/PlistBuddy -c "Print CFBundleVersion" "$appex/Info.plist")" = "$BUILD" ] || { echo "::error::$appex has another build number than the app."; exit 1; }

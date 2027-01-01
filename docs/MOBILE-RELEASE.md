@@ -1,6 +1,6 @@
 # Android release
 
-The `Android` workflow builds the native app on every PR that touches it. Run by hand from `main`, it also signs the bundle and uploads it to a Play track. iOS is handled separately.
+The `Android` workflow builds the native app on every PR that touches it. Run by hand from `main`, it also signs the bundle and uploads it to a Play track. `Release iOS` does the same for TestFlight. Its signing is described at the end.
 
 ## Releasing
 
@@ -34,3 +34,19 @@ The build has no Firebase config, so the app can't fetch a push token yet. It sk
 ## Checking the script
 
 `node --test scripts/playstore-upload.test.mjs` covers the argument checks. The upload itself only runs against Play.
+
+## iOS signing
+
+`Release iOS` archives unsigned and signs at export, manually, against App Store profiles. Gryt's App Store Connect key has the App Manager role, and automatic signing with it fails on cloud signing. It also makes a new development certificate every run.
+
+`scripts/ios-profiles.mjs` makes or reuses a profile for the app and each extension over the App Store Connect API, for the distribution certificate in the .p12. It reads the bundle ids from the Xcode project. The profiles are named `Gryt CI App Store <bundle id>`, the same names the React Native app's CI uses, so both share them. An unsigned archive carries no entitlements, so each bundle is signed again afterwards with what its `.entitlements` file asks for (`scripts/ios-entitlements.mjs`).
+
+The secrets have the same names as in the React Native repository:
+
+- `GRYT_IOS_ASC_KEY_P8`: the whole .p8 file.
+- `GRYT_IOS_ASC_KEY_ID`
+- `GRYT_IOS_ASC_ISSUER_ID`
+- `GRYT_IOS_DIST_CERT_P12`: the Apple Distribution certificate with its private key, base64 encoded.
+- `GRYT_IOS_DIST_CERT_PASSWORD`
+
+`node --test scripts/ios-signing.test.mjs` covers the bundle ids and the entitlements. The rest only runs on a release.
