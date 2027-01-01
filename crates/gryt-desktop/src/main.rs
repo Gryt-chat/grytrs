@@ -13615,7 +13615,7 @@ impl Render for Client {
                     let strip = voice_panel
                         .as_ref()
                         .filter(|_| !ui::over_picture())
-                        .and_then(|_| voice_grip::gap_strip(voice_drawn, voice_min, chat_left, covered))
+                        .and_then(|_| voice_grip::gap_strip(voice_grip::Column { voice_drawn, voice_min, chat_left, covered }))
                         .map(voice_grip::gap_strip_element);
                     // Paint order is the stacking order: whichever is being covered goes first, and the gap strip sits on it.
                     let column = div().relative().flex().flex_1().min_w(px(0.0))
