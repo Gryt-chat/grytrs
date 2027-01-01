@@ -1720,7 +1720,11 @@ class Shell(private val context: Context, intent: Intent, internal val scope: Co
         val strings = { key: String -> old.optJSONArray(key)?.let { list -> (0 until list.length()).map { list.getString(it) } } }
         strings("pinned_dms")?.takeIf { absent("gryt.pinnedDms") }?.let { putString("gryt.pinnedDms", it.joinToString("\n")) }
         strings("trusted_picture_hosts")?.takeIf { absent("gryt.trustedPictureHosts") }?.let { putStringSet("gryt.trustedPictureHosts", (FIRST_PICTURE_HOSTS + it).toSet()) }
-        old.optJSONObject("push_choices")?.takeIf { absent("gryt.pushChoice") }?.let { putString("gryt.pushChoice", it.toString()) }
+        old.optJSONObject("push_choices")?.let { taken ->
+            val mine = JSONObject(prefs.getString("gryt.pushChoice", null) ?: "{}")
+            mine.keys().forEach { taken.put(it, mine.getBoolean(it)) }
+            putString("gryt.pushChoice", taken.toString())
+        }
     }
 
     // Apart from the rest, so a failure here only leaves the messages for the next start.
