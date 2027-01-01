@@ -3321,6 +3321,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "gryt-handover-e2e"
+version = "0.1.0"
+dependencies = [
+ "gryt-core",
+ "gryt-server",
+ "serde_json",
+ "tokio",
+]
+
+[[package]]
 name = "gryt-helper"
 version = "0.1.0"
 dependencies = [

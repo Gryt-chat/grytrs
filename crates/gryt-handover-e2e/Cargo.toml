@@ -1,0 +1,12 @@
+[package]
+name = "gryt-handover-e2e"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+# Runs the real gryt-desktop through the Electron handover against local servers (docs/HANDOVER.md).
+[dependencies]
+gryt-core = { path = "../gryt-core" }
+gryt-server = { path = "../gryt-server" }
+serde_json = "1"
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "time", "sync", "io-util"] }
