@@ -1,0 +1,263 @@
+name: Phone upgrade
+
+# Installs the native app over the React Native one on an emulator, the way the store update
+# will, and checks the phone is still the same person. See docs/PHONE-UPGRADE.md.
+on:
+  pull_request:
+    paths:
+      - 'android/**'
+      - 'crates/gryt-session/**'
+      - 'crates/gryt-ffi/**'
+      - 'crates/gryt-core/**'
+      - 'scripts/phone-upgrade/**'
+      - '.github/workflows/phone-upgrade.yml'
+  workflow_dispatch:
+
+concurrency:
+  group: phone-upgrade-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  # Gryt-chat/mobile and Gryt-chat/server commits the test runs against. Bumping either is this line.
+  MOBILE_REF: 9fac5b1f4837a3e2e9e11f7d443bcfb8d37ba88a
+  SERVER_REF: 522176b296c58e3c7f2c58068819ac074711f7a4
+  VERSION_CODE_BASE: 1000000
+  EMULATOR_IMAGE: system-images;android-35;google_apis;x86_64
+
+jobs:
+  old-app:
+    name: Build the React Native app
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: Gryt-chat/mobile
+          ref: ${{ env.MOBILE_REF }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: yarn
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: actions/cache@v4
+        with:
+          path: ~/.gradle/caches/build-cache-1
+          key: phone-upgrade-rn-${{ env.MOBILE_REF }}
+          restore-keys: phone-upgrade-rn-
+      - run: yarn install --frozen-lockfile
+      - run: npx expo prebuild --platform android --no-install
+      - name: Build the release APK
+        working-directory: android
+        env:
+          GRADLE_OPTS: -Dorg.gradle.caching=true -Dorg.gradle.parallel=true
+          EXPO_PUBLIC_GRYT_NATIVE_AUDIO: "1"
+        run: ./gradlew --no-daemon :app:assembleRelease --build-cache -PreactNativeArchitectures=x86_64
+      - uses: actions/upload-artifact@v4
+        with:
+          name: old-app
+          path: android/app/build/outputs/apk/release/app-release.apk
+          retention-days: 3
+
+  new-app:
+    name: Build the native app
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - run: rustup toolchain install stable --profile minimal --target x86_64-linux-android && rustup default stable
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-${{ runner.os }}-${{ hashFiles('android/**/*.kts', 'android/gradle/wrapper/gradle-wrapper.properties') }}
+          restore-keys: gradle-${{ runner.os }}-
+      - name: Install the NDK
+        run: |
+          ndk=$(sed -n 's/.*ndkVersion = "\(.*\)"/\1/p' android/core/build.gradle.kts)
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;$ndk"
+      - id: voice
+        run: |
+          set -euo pipefail
+          ref=$(sed -n 's/^  VOICE_REF: //p' .github/workflows/release.yml)
+          [[ "$ref" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::no VOICE_REF in release.yml"; exit 1; }
+          echo "ref=$ref" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@v4
+        with:
+          repository: Gryt-chat/voice
+          ref: ${{ steps.voice.outputs.ref }}
+          path: voice-src
+      - id: version
+        run: |
+          set -euo pipefail
+          minutes=$(( ($(date -u +%s) - $(date -u -d 2027-01-01T00:00:00Z +%s)) / 60 ))
+          echo "code=$(( VERSION_CODE_BASE + minutes ))" >> "$GITHUB_OUTPUT"
+          echo "name=$(sed -n 's/^version = "\(.*\)"$/\1/p' crates/gryt-desktop/Cargo.toml | head -n 1)" >> "$GITHUB_OUTPUT"
+      - name: Build the release APK, unsigned
+        working-directory: android
+        env:
+          GRYT_VOICE_SRC: ${{ github.workspace }}/voice-src
+          GRYT_FFI_PROFILE: release
+          GRYT_ANDROID_TARGETS: x86_64-linux-android:x86_64:x86_64-linux-android
+          GRADLE_OPTS: -Dorg.gradle.caching=true
+        run: >
+          ./gradlew --no-daemon :app:assembleRelease
+          -Pgryt.versionCode=${{ steps.version.outputs.code }}
+          -Pgryt.versionName=${{ steps.version.outputs.name }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: new-app
+          path: android/app/build/outputs/apk/release/app-release-unsigned.apk
+          retention-days: 3
+
+  upgrade:
+    name: Install it over the React Native app
+    needs: [old-app, new-app]
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        # killed: stopped during its first start. offline: no network then. server-down: server B is off then.
+        scenario: [plain, killed, offline, server-down]
+    env:
+      MAESTRO_CLI_NO_ANALYTICS: "1"
+      MAESTRO_DRIVER_STARTUP_TIMEOUT: "300000"
+      OUT: ${{ github.workspace }}/out
+      DM_TEXT: written before the update
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: actions/download-artifact@v4
+        with:
+          name: old-app
+          path: apks/old
+      - uses: actions/download-artifact@v4
+        with:
+          name: new-app
+          path: apks/new
+
+      - name: Sign both with one throwaway key
+        run: |
+          set -euo pipefail
+          mkdir -p "$OUT"
+          bt=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -n 1)
+          keytool -genkeypair -keystore "$RUNNER_TEMP/throwaway.jks" -alias upgrade -keyalg RSA -keysize 2048 -validity 1 \
+            -storepass throwaway -keypass throwaway -dname "CN=Gryt upgrade test"
+          sign() {
+            "$bt/zipalign" -f -p 4 "$1" "$RUNNER_TEMP/aligned.apk"
+            "$bt/apksigner" sign --ks "$RUNNER_TEMP/throwaway.jks" --ks-pass pass:throwaway --ks-key-alias upgrade --out "$2" "$RUNNER_TEMP/aligned.apk"
+          }
+          sign apks/old/app-release.apk apks/old.apk
+          sign apks/new/app-release-unsigned.apk apks/new.apk
+          cert() { "$bt/apksigner" verify --print-certs "$1" | grep -m1 'SHA-256 digest'; }
+          [ "$(cert apks/old.apk)" = "$(cert apks/new.apk)" ] || { echo "::error::The two APKs aren't signed with the same key."; exit 1; }
+          badging() { "$bt/aapt2" dump badging "$1" | head -n 1; }
+          badging apks/old.apk; badging apks/new.apk
+          for a in old new; do
+            badging apks/$a.apk | grep -q "package: name='chat.gryt.mobile'" || { echo "::error::The $a app isn't chat.gryt.mobile."; exit 1; }
+          done
+          code() { badging "$1" | sed -n "s/.*versionCode='\([0-9]*\)'.*/\1/p"; }
+          [ "$(code apks/new.apk)" -gt "$(code apks/old.apk)" ] || { echo "::error::The native app's versionCode isn't above the React Native one."; exit 1; }
+          echo "BUILD_TOOLS=$bt" >> "$GITHUB_ENV"
+
+      - uses: actions/checkout@v4
+        with:
+          repository: Gryt-chat/server
+          ref: ${{ env.SERVER_REF }}
+          path: test-server
+
+      - name: Start two throwaway Gryt servers
+        run: |
+          (cd test-server && yarn install --frozen-lockfile)
+          scripts/phone-upgrade/run.sh server-new a "Upgrade test A"
+          scripts/phone-upgrade/run.sh server-new b "Upgrade test B"
+
+      - name: Install Maestro
+        run: |
+          curl -fsSL --retry 5 --retry-all-errors -o maestro.zip https://github.com/mobile-dev-inc/maestro/releases/download/cli-2.12.0/maestro.zip
+          echo "a6044a84542f522f434c5dc3d609e60c7446d423f3ed1b2ae513f5c48663ec5e  maestro.zip" | sha256sum -c -
+          unzip -q maestro.zip -d "$HOME/maestro-cli"
+          echo "$HOME/maestro-cli/maestro/bin" >> "$GITHUB_PATH"
+
+      - name: Start an emulator
+        run: |
+          set -euo pipefail
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          sdk="$ANDROID_HOME/cmdline-tools/latest/bin"
+          export PATH="$ANDROID_HOME/platform-tools:$PATH"
+          echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
+          mkdir -p "$HOME/.android"
+          yes | "$sdk/sdkmanager" --licenses > /dev/null || true
+          "$sdk/sdkmanager" emulator "$EMULATOR_IMAGE" > /dev/null
+          export ANDROID_AVD_HOME="$RUNNER_TEMP/avd"
+          mkdir -p "$ANDROID_AVD_HOME"
+          echo no | "$sdk/avdmanager" create avd -n upgrade -k "$EMULATOR_IMAGE" -d pixel_6 --force
+          printf 'disk.dataPartition.size=6G\nhw.ramSize=4096\n' >> "$ANDROID_AVD_HOME/upgrade.avd/config.ini"
+          nohup "$ANDROID_HOME/emulator/emulator" -avd upgrade -no-metrics -no-window -no-audio -no-boot-anim -no-snapshot \
+            -gpu swiftshader_indirect -camera-back none -camera-front none > "$OUT/emulator.log" 2>&1 &
+          adb wait-for-device
+          for _ in $(seq 1 120); do [ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = 1 ] && break; sleep 3; done
+          [ "$(adb shell getprop sys.boot_completed | tr -d '\r')" = 1 ]
+          # A google_apis image lets adbd run as root, which is how both apps' files get read.
+          for _ in 1 2 3 4 5; do adb root && break; sleep 5; done
+          sleep 3
+          adb wait-for-device
+          [ "$(adb shell id -u)" = 0 ]
+          for s in window_animation_scale transition_animation_scale animator_duration_scale; do adb shell settings put global $s 0; done
+          adb reverse tcp:5077 tcp:5077
+          adb reverse tcp:5078 tcp:5078
+          nohup adb logcat -v threadtime > "$OUT/logcat.txt" 2>&1 &
+
+      - name: Join both servers and send a DM with the React Native app
+        run: scripts/phone-upgrade/run.sh old-app
+
+      - name: Read the React Native app and the servers
+        if: success() || failure()
+        run: scripts/phone-upgrade/run.sh before
+
+      - name: Install the native app over it (${{ matrix.scenario }})
+        if: success() || failure()
+        run: scripts/phone-upgrade/run.sh upgrade ${{ matrix.scenario }}
+
+      - name: Check after the update
+        if: success() || failure()
+        run: scripts/phone-upgrade/run.sh round 1
+
+      - name: Check after a restart
+        if: success() || failure()
+        run: scripts/phone-upgrade/run.sh round 2
+
+      - name: Check after a second restart
+        if: success() || failure()
+        run: scripts/phone-upgrade/run.sh round 3
+
+      - name: Keep the logs
+        if: always()
+        run: |
+          for s in a b; do for f in "" -wal -shm; do cp "$RUNNER_TEMP/servers/$s/gryt.db$f" "$OUT/server-$s.db$f" || true; done; done
+          cp -r "$HOME/.maestro/tests" "$OUT/maestro-tests" || true
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: phone-upgrade-${{ matrix.scenario }}
+          path: out
+          retention-days: 14

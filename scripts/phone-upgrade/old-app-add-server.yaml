@@ -1,0 +1,54 @@
+appId: chat.gryt.mobile
+name: Add a second server in the React Native app
+---
+- repeat:
+    while:
+      notVisible: "Server"
+    times: 3
+    commands:
+      - back
+- tapOn: "Server"
+- tapOn: "${FROM}.*"
+- extendedWaitUntil:
+    visible: "Your servers"
+    timeout: 10000
+- tapOn: "Add a server"
+- extendedWaitUntil:
+    visible: "Invite link or server address"
+    timeout: 10000
+- inputText: ${GRYT_TEST_SERVER}
+- extendedWaitUntil:
+    visible: "Add ${SERVER_NAME}"
+    timeout: 30000
+- tapOn: "Add ${SERVER_NAME}"
+- extendedWaitUntil:
+    visible: "(?i)not now"
+    timeout: 60000
+    optional: true
+- runFlow:
+    when:
+      visible: "(?i)not now"
+    commands:
+      - tapOn: "(?i)not now"
+- extendedWaitUntil:
+    visible: "Skip"
+    timeout: 10000
+    optional: true
+- runFlow:
+    when:
+      visible: "Skip"
+    commands:
+      - tapOn: "Skip"
+# The notifications prompt can come after the tour instead of before it.
+- extendedWaitUntil:
+    visible: "(?i)not now"
+    timeout: 30000
+    optional: true
+- runFlow:
+    when:
+      visible: "(?i)not now"
+    commands:
+      - tapOn: "(?i)not now"
+- extendedWaitUntil:
+    visible: "General"
+    timeout: 30000

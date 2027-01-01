@@ -1,0 +1,10 @@
+appId: chat.gryt.mobile
+name: The native app doesn't ask again what the old app was told
+---
+- waitForAnimationToEnd
+- runFlow:
+    when:
+      visible: "Notifications from.*"
+    commands:
+      - tapOn: "(?i)not now"
+      - assertTrue: ${false}

@@ -1,0 +1,58 @@
+appId: chat.gryt.mobile
+name: Send a DM from the React Native app
+---
+- tapOn: "Messages"
+- waitForAnimationToEnd
+# The Messages screen can be missing from the accessibility tree; New sits top right.
+- runFlow:
+    when:
+      visible: "New message"
+    commands:
+      - tapOn: "New message"
+- runFlow:
+    when:
+      notVisible: "Message ${PEER} on .*"
+    commands:
+      - tapOn:
+          point: "86%,8%"
+- extendedWaitUntil:
+    visible: "Message ${PEER} on .*"
+    timeout: 30000
+- tapOn: "Message ${PEER} on .*"
+- extendedWaitUntil:
+    visible: "Message ${PEER}"
+    timeout: 30000
+    optional: true
+- runFlow:
+    when:
+      visible: "Message ${PEER}"
+    commands:
+      - tapOn: "Message ${PEER}"
+- runFlow:
+    when:
+      notVisible: "Message ${PEER}"
+    commands:
+      - tapOn:
+          point: "45%,92%"
+- inputText: ${DM_TEXT}
+- hideKeyboard
+- takeScreenshot: out/maestro/old-app-composer
+# The composer can be missing from the accessibility tree too; Send is its last button. run.sh asks the server.
+- runFlow:
+    when:
+      visible: "Send"
+    commands:
+      - tapOn: "Send"
+- runFlow:
+    when:
+      notVisible: "Send"
+    commands:
+      - tapOn:
+          point: "92%,94%"
+- waitForAnimationToEnd
+- runFlow:
+    when:
+      visible: "Agree"
+    commands:
+      - tapOn: "Agree"
+- takeScreenshot: out/maestro/old-app-sent

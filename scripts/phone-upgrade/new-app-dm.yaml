@@ -1,0 +1,21 @@
+appId: chat.gryt.mobile
+name: The old app's DM is in the native app once, in the right conversation, from the phone
+---
+- extendedWaitUntil:
+    visible: "Messages.*"
+    timeout: 30000
+- tapOn: "Messages.*"
+- extendedWaitUntil:
+    visible: "${PEER}.*"
+    timeout: 30000
+- tapOn: "${PEER}.*"
+- extendedWaitUntil:
+    visible: ".*${DM_TEXT}.*"
+    timeout: 30000
+- assertNotVisible:
+    text: ".*${DM_TEXT}.*"
+    index: 1
+# The other person's name is the title; their messages would carry it a second time.
+- assertNotVisible:
+    text: "${PEER}"
+    index: 1

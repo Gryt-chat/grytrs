@@ -1,0 +1,46 @@
+appId: chat.gryt.mobile
+name: Make an identity in the React Native app and join the test server
+---
+- launchApp:
+    clearState: true
+- extendedWaitUntil:
+    visible: "Get started"
+    timeout: 90000
+- tapOn: "Get started"
+- tapOn: "Add a server"
+- inputText: ${GRYT_TEST_SERVER}
+- extendedWaitUntil:
+    visible: "Add ${SERVER_NAME}"
+    timeout: 30000
+- tapOn: "Add ${SERVER_NAME}"
+- extendedWaitUntil:
+    visible: "(?i)not now"
+    timeout: 20000
+    optional: true
+- runFlow:
+    when:
+      visible: "(?i)not now"
+    commands:
+      - tapOn: "(?i)not now"
+- extendedWaitUntil:
+    visible: "Skip"
+    timeout: 15000
+    optional: true
+- runFlow:
+    when:
+      visible: "Skip"
+    commands:
+      - tapOn: "Skip"
+# The tour can open a second time, over the channel list.
+- extendedWaitUntil:
+    visible: "Skip"
+    timeout: 15000
+    optional: true
+- runFlow:
+    when:
+      visible: "Skip"
+    commands:
+      - tapOn: "Skip"
+- extendedWaitUntil:
+    visible: "General"
+    timeout: 30000
