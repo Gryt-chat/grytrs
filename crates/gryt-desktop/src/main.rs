@@ -1262,7 +1262,7 @@ impl Shared {
     }
 
     // A voice channel with its text chat off is only worth having open while its call is on screen. Otherwise, what to open instead.
-    fn instead_of_silence(&self) -> Option<String> {
+    pub fn instead_of_silence(&self) -> Option<String> {
         let silent = self.open.as_deref().and_then(|id| self.channels.iter().find(|c| c.id == id)).filter(|c| c.kind == "voice" && !c.text_in_voice)?;
         if self.in_voice.as_deref() == Some(silent.id.as_str()) && self.voice_stop != gryt_core::voice_grip::Stop::Hidden {
             return None;

@@ -9547,11 +9547,6 @@ msgstr ""
 
 #. Everywhere
 #: crates/gryt-core/src/chat_view.rs
-msgid "There’s no text chat here right now. It’s either switched off for this channel, or you need to join the call first."
-msgstr ""
-
-#. Everywhere
-#: crates/gryt-core/src/chat_view.rs
 msgid "This channel is not readable with your role."
 msgstr ""
 

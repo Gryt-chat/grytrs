@@ -71,9 +71,6 @@ pub fn placeholder_for(s: &Placeholder) -> String {
     }
 }
 
-pub const VOICE_TEXT_NOTICE: Msg =
-    msg("There\u{2019}s no text chat here right now. It\u{2019}s either switched off for this channel, or you need to join the call first.");
-
 pub fn voice_text_hidden(is_call_channel: bool, connected: bool, text_in_voice: bool) -> bool {
     is_call_channel && !(connected && text_in_voice)
 }
