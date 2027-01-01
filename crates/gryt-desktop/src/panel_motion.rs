@@ -35,6 +35,7 @@ fn step(spring: &mut Spring, at: &mut i64, now: i64, landing: bool) {
 
 const STILL_MS: i64 = 50;
 const HELD_REFLOW_MS: i64 = 50;
+const BAND_FADE_PX: f64 = 8.0;
 
 fn follow(spring: &mut Spring, at: &mut i64, moved_at: &mut i64, target: f64, now: i64) {
     let dt = (now - *at) as f64 / 1000.0;
@@ -54,6 +55,7 @@ thread_local! {
     static FROZEN: std::cell::Cell<Option<f32>> = const { std::cell::Cell::new(None) };
     static HELD: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
     static REFLOWED: std::cell::Cell<i64> = const { std::cell::Cell::new(0) };
+    static BAND: std::cell::Cell<f32> = const { std::cell::Cell::new(0.0) };
 }
 
 // Rewrapping messages every frame drops the slide below screen rate, so a narrowing chat keeps one width, rewrapped every 50 ms while held.
@@ -108,6 +110,11 @@ pub fn voice(open: Option<&str>, width: f32, held: bool) -> Option<(String, f32,
             }
         }
         *was_held = following;
+        BAND.set(match (following, *landing) {
+            (true, _) => 1.0,
+            (false, true) => ((spring.value - spring.target).abs() / BAND_FADE_PX).min(1.0) as f32,
+            _ => 0.0,
+        });
         if spring.is_settled() {
             *sliding = false;
         }
@@ -122,6 +129,10 @@ pub fn voice(open: Option<&str>, width: f32, held: bool) -> Option<(String, f32,
         }
         channel.clone().map(|c| (c, spring.value.max(0.0) as f32, *full, *sliding))
     })
+}
+
+pub fn grip_band() -> f32 {
+    BAND.get()
 }
 
 pub fn expand(expanded: bool) -> f32 {
