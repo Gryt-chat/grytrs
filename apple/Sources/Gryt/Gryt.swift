@@ -2096,6 +2096,8 @@ public enum Event: Decodable, Sendable, Equatable {
     case groupPlaintext(conversationId: String, id: String, blocked: [Blocked])
     case reachable([String])
     case mlsReady(deviceId: String?)
+    case mlsError(String)
+    case mlsOtherIdentity(registered: Bool)
     case friends(confirmed: [Person], unconfirmed: [Person], incoming: [Person], outgoing: [Person])
     case blocks([Person])
     case messageRequests([MessageRequest])
@@ -2188,7 +2190,7 @@ public enum Event: Decodable, Sendable, Equatable {
         case type, id, message, error, misses, gaveUp, server, me, channels, members, messages, fatal, reason, conversationId, messageId, pinned, state, host, port, taken, may, draft
         case page, toast, done, open, conversations, pending, content, mode, ids, confirmed, unconfirmed, incoming, outgoing, blocked, hideMuted
         case kinds, rows, ok, speaking, micSpeaking, voice, muted, deafened, people, db
-        case nickname, kind, key, png, words, devices, deviceId, servers, want, text
+        case nickname, kind, key, png, words, devices, deviceId, servers, want, text, registered
         case bans, loaded, items, report, roles, held, mine, requestId
         case signedIn, email, url, path
         case dark, light, chat, collections, offers, settling, yours, swatches, name, editor, card, createdAt, sound, blocks, quote, senderId
@@ -2300,6 +2302,8 @@ public enum Event: Decodable, Sendable, Equatable {
         case "group_plaintext":
             self = .groupPlaintext(conversationId: try c.decode(String.self, forKey: .conversationId), id: try c.decode(String.self, forKey: .id), blocked: try c.decode([Blocked].self, forKey: .blocked))
         case "mls_ready": self = .mlsReady(deviceId: try c.decodeIfPresent(String.self, forKey: .deviceId))
+        case "mls_error": self = .mlsError(try c.decode(String.self, forKey: .message))
+        case "mls_other_identity": self = .mlsOtherIdentity(registered: try c.decode(Bool.self, forKey: .registered))
         case "message_requests": self = .messageRequests(try c.decode([MessageRequest].self, forKey: .requests))
         case "report_form": self = .reportForm(try ReportForm(from: decoder))
         case "report_sent": self = .reportSent(error: try c.decodeIfPresent(String.self, forKey: .error))

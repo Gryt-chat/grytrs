@@ -178,6 +178,12 @@ final class ServerConnection {
     var dmCodes: [String: DmCodes] = [:]
     var reachable: Set<String>?
     var mlsReady = false
+    var mlsError: String?
+    var needsLink = false
+    var mlsLine: String? {
+        if mlsReady { return nil }
+        return needsLink ? tr("This phone doesn't have your message key yet. Link it from a device you already use.") : mlsError
+    }
     var friends: [Person] = []
     var blocked: [Person] = []
     // What a blocked person writes in a shared chat stays out of sight, as on desktop.
@@ -714,6 +720,7 @@ final class ServerConnection {
         online = false
         mlsReady = false
         mlsDevice = nil
+        (mlsError, needsLink) = (nil, false)
         if let r = ringing { onRingEnded(r.conversationId, nil) }
         if let c = call { onCallEnded(c.channelId, nil) }
         call = nil
@@ -925,7 +932,12 @@ final class ServerConnection {
         case let .mlsReady(deviceId):
             mlsReady = true
             mlsDevice = deviceId
+            (mlsError, needsLink) = (nil, false)
             onMlsReady()
+        case let .mlsError(message):
+            mlsError = message
+        case let .mlsOtherIdentity(registered):
+            needsLink = !registered
         case let .dmDevices(list, message):
             (ownDevices, ownDevicesError) = (list, message)
         case let .dmDeviceRemoved(_, message):

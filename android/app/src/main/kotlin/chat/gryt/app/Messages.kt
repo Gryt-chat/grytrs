@@ -192,7 +192,8 @@ fun DmScreen(shell: Shell, connection: ServerConnection, conversation: Conversat
         onDispose { shell.voicePlayer.stop() }
     }
     val problem = connection.dmNotices[conversation.id]
-    val notice = connection.dmNotice(conversation)
+    val notice = connection.dmNotice(conversation) ?: connection.mlsLine
+    val link = connection.needsLink && connection.dmNotice(conversation) == null && notice != null
     val people = listOfNotNull(conversation.other) + conversation.members
     val held = connection.held?.takeIf { it.conversation == conversation.id }
     LaunchedEffect(held) {
@@ -288,6 +289,11 @@ fun DmScreen(shell: Shell, connection: ServerConnection, conversation: Conversat
                             shell.youPage = YouPage.Devices
                         } else connection.dmAsk(conversation.id, a.action, problem.peer)
                     }
+                }
+                if (link) GrytButton(tr("Link this device"), Tone.Neutral, size = ButtonSize.Small) {
+                    shell.openDm = null
+                    shell.tab = Tab.You
+                    shell.youPage = YouPage.LinkThis
                 }
             }
         }

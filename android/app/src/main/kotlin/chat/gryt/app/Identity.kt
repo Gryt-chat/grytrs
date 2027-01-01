@@ -196,12 +196,13 @@ fun DevicesScreen(shell: Shell) {
             YouGroup(server.name) {
                 val note: String? = when {
                     !conn.online -> tr("Connect to this server to see your devices there.")
-                    !conn.mlsReady -> tr("This server doesn't have encrypted DMs.")
+                    !conn.mlsReady -> conn.mlsLine ?: tr("This server doesn't have encrypted DMs.")
                     conn.ownDevicesError != null -> conn.ownDevicesError
                     conn.ownDevices == null -> tr("Loading…")
                     else -> null
                 }
                 if (note != null) Txt(note, c.muted, 14.sp, Modifier.padding(space(4)))
+                if (conn.online && conn.needsLink && !conn.mlsReady) GrytButton(tr("Link this device"), Tone.Neutral, Modifier.padding(start = space(4), bottom = space(4)), ButtonSize.Small) { shell.youPage = YouPage.LinkThis }
                 conn.ownDevices.orEmpty().sortedBy { !it.thisDevice }.takeIf { note == null }?.forEach { d ->
                     Row(Modifier.fillMaxWidth().padding(horizontal = space(4), vertical = space(3)), verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) {
