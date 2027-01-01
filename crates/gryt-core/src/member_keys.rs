@@ -127,6 +127,35 @@ pub fn id_to_sign(own_ids: &mut OwnIds, scope: &str, thumbprint: &str, me: &str)
     Ok(OwnMemberId { id: me.into(), prev: own_ids.get(&prev_key).cloned() })
 }
 
+pub struct Published {
+    pub identity: Identity,
+    pub result: Result<(), Refusal>,
+    pub unlinked: bool,
+}
+
+// Both TypeScript apps signed the DM key with the seed's key, so that goes first, and an imported key only where the server holds its binding.
+#[allow(clippy::too_many_arguments)]
+pub async fn publish_own(wire: &Wire, seed: &[u8], scope: &str, me: &str, imported: Option<Identity>, own_ids: &mut OwnIds, device_name: &str, now: i64) -> Result<Published, String> {
+    let before = own_ids.clone();
+    let seed_key = seed::local_identity(seed, scope)?;
+    let seed_print = seed_key.public_jwk().thumbprint();
+    let mut tries = vec![seed_key];
+    tries.extend(imported.filter(|i| i.public_jwk().thumbprint() != seed_print));
+    for identity in tries {
+        *own_ids = before.clone();
+        let member = id_to_sign(own_ids, scope, &identity.public_jwk().thumbprint(), me)?;
+        match publish(wire, &identity, seed, scope, &member, device_name, now).await {
+            Err(e) if e.error == "other_identity" => continue,
+            result => return Ok(Published { identity, result, unlinked: false }),
+        }
+    }
+    *own_ids = before;
+    let identity = seed::local_identity(seed, scope)?;
+    let member = id_to_sign(own_ids, scope, &seed_print, me)?;
+    let result = publish_as_account(wire, &identity, seed, scope, &member, device_name, now).await;
+    Ok(Published { unlinked: result.is_err(), identity, result })
+}
+
 pub async fn publish(wire: &Wire, identity: &Identity, seed: &[u8], scope: &str, member: &OwnMemberId, device_name: &str, now: i64) -> Result<(), Refusal> {
     publish_with(wire, identity, seed, scope, member, device_name, now, None).await
 }
@@ -192,6 +221,93 @@ impl MlsPins for PinnedPeople {
         if seen.insert(who.into()) && let Some(save) = &self.save_seen {
             save(&seen);
         }
+    }
+}
+
+#[cfg(test)]
+mod publish_own_tests {
+    use super::*;
+
+    const SCOPE: &str = "srv:keys";
+
+    fn print(i: &Identity) -> String {
+        i.public_jwk().thumbprint()
+    }
+
+    fn key(n: u8) -> ([u8; 32], Identity) {
+        let seed: [u8; 32] = std::array::from_fn(|i| n ^ i as u8);
+        let identity = seed::local_identity(&seed, SCOPE).unwrap();
+        (seed, identity)
+    }
+
+    // Holds the binding `held` signed and answers other_identity to any other key; `replace` passes if `account_ok`.
+    fn server(held: Option<String>, account_ok: bool) -> (Wire, tokio::sync::mpsc::UnboundedReceiver<String>) {
+        let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel::<crate::transport::Request>();
+        let (signed_tx, signed) = tokio::sync::mpsc::unbounded_channel();
+        tokio::spawn(async move {
+            while let Some(r) = rx.recv().await {
+                let refused = |error: &str| json!({ "ok": false, "error": error, "message": "No." });
+                let body = match r.name.as_str() {
+                    "dm:key:publish" => {
+                        let by = dm_binding::verify(r.payload["binding"].as_str().unwrap_or_default(), SCOPE, None).map(|v| v.identity_thumbprint).unwrap_or_default();
+                        let _ = signed_tx.send(by.clone());
+                        match (held.as_ref().is_none_or(|h| *h == by), r.payload["replace"] == true) {
+                            (true, _) => json!({ "ok": true }),
+                            (false, true) if account_ok => json!({ "ok": true }),
+                            (false, true) => refused("handover_required"),
+                            (false, false) => refused("other_identity"),
+                        }
+                    }
+                    _ => json!({ "ok": true }),
+                };
+                let _ = r.reply.send(crate::transport::Reply { data: vec![body], binary: vec![] });
+            }
+        });
+        (Wire::new(tx), signed)
+    }
+
+    #[tokio::test]
+    async fn the_seeds_key_signs_where_a_typescript_app_published_next_to_an_imported_key() {
+        let ((seed, own), (_, imported)) = (key(1), key(2));
+        let (wire, _) = server(Some(print(&own)), false);
+        let p = publish_own(&wire, &seed, SCOPE, "u1", Some(imported), &mut OwnIds::new(), "phone", 0).await.unwrap();
+        assert!(p.result.is_ok() && !p.unlinked);
+        assert_eq!(print(&p.identity), print(&own));
+    }
+
+    #[tokio::test]
+    async fn an_imported_key_signs_where_the_server_holds_its_binding() {
+        let ((seed, own), (_, imported)) = (key(1), key(2));
+        let held = print(&imported);
+        let (wire, mut signed) = server(Some(held.clone()), false);
+        let mut ids = OwnIds::new();
+        let p = publish_own(&wire, &seed, SCOPE, "u1", Some(imported), &mut ids, "phone", 0).await.unwrap();
+        assert_eq!((print(&p.identity), p.result.is_ok(), p.unlinked), (held.clone(), true, false));
+        assert_eq!(signed.recv().await.unwrap(), print(&own), "the seed's key goes first");
+        assert!(ids.contains_key(&format!("{SCOPE} {held}")) && !ids.contains_key(&format!("{SCOPE} {}", print(&own))), "only the accepted key's member id is kept");
+    }
+
+    #[tokio::test]
+    async fn with_neither_key_held_the_account_replaces_it_with_the_seeds_key() {
+        let ((seed, own), (_, imported)) = (key(1), key(2));
+        let (wire, _) = server(Some("another".into()), false);
+        let p = publish_own(&wire, &seed, SCOPE, "u1", Some(imported), &mut OwnIds::new(), "phone", 0).await.unwrap();
+        assert!(p.unlinked && p.result.is_err());
+        assert_eq!(print(&p.identity), print(&own));
+        let (wire, _) = server(Some("another".into()), true);
+        let p = publish_own(&wire, &seed, SCOPE, "u1", None, &mut OwnIds::new(), "phone", 0).await.unwrap();
+        assert!(!p.unlinked && p.result.is_ok());
+        assert_eq!(print(&p.identity), print(&own));
+    }
+
+    #[tokio::test]
+    async fn a_fresh_member_publishes_the_seeds_key_once() {
+        let ((seed, own), (_, imported)) = (key(1), key(2));
+        let (wire, mut signed) = server(None, false);
+        let p = publish_own(&wire, &seed, SCOPE, "u1", Some(imported), &mut OwnIds::new(), "phone", 0).await.unwrap();
+        assert_eq!((print(&p.identity), p.result.is_ok()), (print(&own), true));
+        assert_eq!(signed.recv().await.unwrap(), print(&own));
+        assert!(signed.try_recv().is_err());
     }
 }
 
