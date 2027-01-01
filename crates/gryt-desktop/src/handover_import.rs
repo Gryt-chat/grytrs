@@ -145,6 +145,18 @@ fn commit(t: &Taken) -> Result<(), String> {
     for (k, v) in handover::missing(&t.global, handover::global_kept, |k| crate::local_store::get_item(k).is_some()) {
         crate::local_store::set_item(k, v.as_str().unwrap_or_default().to_string());
     }
+    use crate::account::{CUSTOM_AUTH_KEY, CUSTOM_IDENTITY_KEY};
+    let service = match &t.envelope.account {
+        Some(a) if a.issuer == gryt_core::oidc::DEFAULT_ISSUER => [None, None],
+        Some(a) => [Some(a.issuer.clone()), Some(a.identity_url.clone())],
+        None => [CUSTOM_AUTH_KEY, CUSTOM_IDENTITY_KEY].map(|k| t.global.get(k).and_then(Value::as_str).filter(|v| !v.is_empty()).map(str::to_string)),
+    };
+    for (key, value) in [CUSTOM_AUTH_KEY, CUSTOM_IDENTITY_KEY].into_iter().zip(service) {
+        match value {
+            Some(v) => crate::local_store::set_item(key, v),
+            None => crate::local_store::remove_item(key),
+        }
+    }
     let mine = crate::user_store_file::read();
     for (k, v) in handover::missing(&t.user, handover::user_kept, |k| mine.0.contains_key(k)) {
         crate::user_store_file::set(k, v.clone());
@@ -373,6 +385,36 @@ mod tests {
         assert_eq!(crate::handover_status::own_fingerprint(), handover::fingerprint(&taken.envelope.seed));
         for h in hosts {
             crate::user_store_file::forget_server(&h);
+        }
+    }
+
+    #[test]
+    fn the_identity_service_is_the_one_the_account_signs_in_with() {
+        use crate::account::{CUSTOM_AUTH_KEY, CUSTOM_IDENTITY_KEY};
+        crate::local_store::set_item(CUSTOM_AUTH_KEY, "https://other.example/realms/gryt".into());
+        crate::local_store::set_item(CUSTOM_IDENTITY_KEY, "https://other-id.example".into());
+        let line = json!({ "t": "envelope", "envelope": envelope(), "global": {}, "user": {} }).to_string();
+        commit(&opening(&feed(&[hello(), line])).unwrap()).unwrap();
+        let get = |k: &str| crate::local_store::get_item(k);
+        assert_eq!((get(CUSTOM_AUTH_KEY).as_deref(), get(CUSTOM_IDENTITY_KEY).as_deref()), (Some("https://auth.example/realms/gryt"), Some("https://id.example")));
+        let mut default = envelope();
+        default["account"]["issuer"] = json!(gryt_core::oidc::DEFAULT_ISSUER);
+        let line = json!({ "t": "envelope", "envelope": default, "global": {}, "user": {} }).to_string();
+        let taken = opening(&feed(&[hello(), line])).unwrap();
+        commit(&taken).unwrap();
+        assert_eq!((get(CUSTOM_AUTH_KEY), get(CUSTOM_IDENTITY_KEY)), (None, None));
+        let mut signed_out = envelope();
+        signed_out.as_object_mut().unwrap().remove("account");
+        crate::local_store::set_item(CUSTOM_IDENTITY_KEY, "https://other-id.example".into());
+        let global = json!({ CUSTOM_AUTH_KEY: "https://electron.example/realms/gryt" });
+        let line = json!({ "t": "envelope", "envelope": signed_out.clone(), "global": global, "user": {} }).to_string();
+        commit(&opening(&feed(&[hello(), line])).unwrap()).unwrap();
+        assert_eq!((get(CUSTOM_AUTH_KEY).as_deref(), get(CUSTOM_IDENTITY_KEY)), (Some("https://electron.example/realms/gryt"), None));
+        let line = json!({ "t": "envelope", "envelope": signed_out, "global": {}, "user": {} }).to_string();
+        commit(&opening(&feed(&[hello(), line])).unwrap()).unwrap();
+        assert_eq!((get(CUSTOM_AUTH_KEY), get(CUSTOM_IDENTITY_KEY)), (None, None));
+        for s in &taken.envelope.servers {
+            crate::user_store_file::forget_server(&s.host);
         }
     }
 
