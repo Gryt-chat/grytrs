@@ -22,7 +22,8 @@ permissions:
 
 env:
   # Gryt-chat/mobile and Gryt-chat/server commits the test runs against. Bumping either is this line.
-  MOBILE_REF: 9fac5b1f4837a3e2e9e11f7d443bcfb8d37ba88a
+  # MOBILE_REF is the last React Native release (ts-mls 1.6.4-gryt.1), what people update from.
+  MOBILE_REF: f5ec32cb5369a987b14e46b9445e83b1bec0e6e3
   SERVER_REF: 522176b296c58e3c7f2c58068819ac074711f7a4
   VERSION_CODE_BASE: 1000000
   EMULATOR_IMAGE: system-images;android-35;google_apis;x86_64
