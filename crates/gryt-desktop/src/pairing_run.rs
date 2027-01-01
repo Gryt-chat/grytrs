@@ -435,6 +435,18 @@ pub(crate) fn keep(envelope: &Envelope, tokens: Option<&pn::Tokens>) -> Result<(
     Ok(())
 }
 
+// A device with no servers joins in this run. One that had servers joins nothing until the restart it's offered, which does the reset.
+fn keep_linked(envelope: &Envelope, tokens: Option<&pn::Tokens>, fresh: bool) -> Result<(), String> {
+    keep(envelope, tokens)?;
+    if fresh {
+        crate::mls_desktop::reset_now().map_err(|e| {
+            eprintln!("pairing  {e}");
+            tr("Linking failed.").to_string()
+        })?;
+    }
+    Ok(())
+}
+
 pub fn start_link(c: &Client) {
     stop_link("cancelled");
     let (stop_tx, stop_rx) = watch::channel(None);
@@ -489,7 +501,7 @@ pub fn start_link(c: &Client) {
                 relay_origin: custom,
                 approval_ms: pn::APPROVAL_MS,
                 // keep() signs in with block_on, which panics inside this thread's runtime.
-                commit: Box::new(|e, t| std::thread::scope(|s| s.spawn(|| keep(e, t)).join().unwrap_or_else(|_| Err(tr("Linking failed.").into())))),
+                commit: Box::new(move |e, t| std::thread::scope(|s| s.spawn(|| keep_linked(e, t, fresh)).join().unwrap_or_else(|_| Err(tr("Linking failed.").into())))),
                 on_state: Box::new(set),
                 stop: stop_rx,
                 ready: ready_rx,
@@ -588,6 +600,25 @@ mod tests {
         Showing { code: String },
         Waiting,
         Joined(u8),
+    }
+
+    #[test]
+    fn what_a_fresh_device_joins_while_linking_survives_the_next_start() {
+        let f: serde_json::Value = serde_json::from_str(include_str!("../../gryt-core/tests/pairing_envelope_fixtures.json")).unwrap();
+        let mut e: serde_json::Value = serde_json::from_str(f["good"].as_str().unwrap()).unwrap();
+        e.as_object_mut().unwrap().remove("history");
+        e["keys"] = serde_json::json!([]);
+        let line = serde_json::json!({ "t": "envelope", "envelope": e, "global": {}, "user": {} }).to_string();
+        let Ok(gryt_core::handover::FromElectron::Envelope { envelope, .. }) = gryt_core::handover::read(&line) else { panic!("not an envelope") };
+        super::keep_linked(&envelope, None, true).unwrap();
+        let dir = crate::local_store::config_base().unwrap().join("gryt-rs");
+        let archive = dir.join(gryt_session::mls_dm::key(&envelope.servers[0].scope, "archive"));
+        std::fs::write(&archive, b"joined while linking").unwrap();
+        crate::mls_desktop::finish_reset();
+        assert!(archive.exists());
+        for s in &envelope.servers {
+            crate::user_store_file::forget_server(&s.host);
+        }
     }
 
     #[test]
