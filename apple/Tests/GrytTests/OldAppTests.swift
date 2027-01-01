@@ -2,6 +2,7 @@ import CryptoKit
 import Foundation
 @testable import Gryt
 import Security
+import SQLite3
 import XCTest
 
 final class OldAppTests: XCTestCase {
@@ -71,6 +72,23 @@ final class OldAppTests: XCTestCase {
         XCTAssertTrue(taken.welcome)
         XCTAssertEqual(try storage.value("profile").map { String(decoding: $0, as: UTF8.self) }, #"{"nickname":"Kari"}"#)
         XCTAssertEqual(storage.seed().1, seed)
+    }
+
+    func testADamagedPageKeepsTheRowsReadBeforeIt() throws {
+        XCTAssertEqual(oldItem("gryt.archive.key", hex(seed)), errSecSuccess)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let file = folder.appending(path: "gryt-archive.db")
+        var db: OpaquePointer?
+        XCTAssertEqual(sqlite3_open(file.path(percentEncoded: false), &db), SQLITE_OK)
+        XCTAssertEqual(sqlite3_exec(db, "CREATE TABLE messages (scope TEXT, conversation_id TEXT, message_id TEXT, sent_at INTEGER, iv BLOB, ct BLOB)", nil, nil, nil), SQLITE_OK)
+        XCTAssertEqual(sqlite3_exec(db, "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 600) INSERT INTO messages SELECT 'a.example', 'dm_1', 'm' || i, 1, zeroblob(12), zeroblob(1000) FROM n", nil, nil, nil), SQLITE_OK)
+        sqlite3_close(db)
+        var bytes = try Data(contentsOf: file)
+        let pageSize = Int(bytes[16]) << 8 | Int(bytes[17])
+        bytes[bytes.count - pageSize] = 0
+        try bytes.write(to: file)
+        let skipped = try OldApp.takeMessages(storage: storage, archive: file)
+        XCTAssertTrue((1 ..< 600).contains(skipped), "\(skipped) rows reached the import")
     }
 
     func testNoOldAppMakesNothing() throws {

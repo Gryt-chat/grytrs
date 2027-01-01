@@ -3,8 +3,10 @@ package chat.gryt.core
 import android.content.Context
 import android.content.SharedPreferences
 import android.database.sqlite.SQLiteDatabase
+import android.database.sqlite.SQLiteDatabaseCorruptException
 import android.os.Build
 import android.util.Base64
+import android.util.Log
 import java.io.File
 import java.security.KeyStore
 import javax.crypto.AEADBadTagException
@@ -69,14 +71,21 @@ object OldApp {
         var last = Long.MIN_VALUE
         while (true) {
             val rows = JSONArray()
-            db.rawQuery("SELECT rowid, scope, conversation_id, message_id, sent_at, hex(iv), hex(ct) FROM messages WHERE rowid > $last ORDER BY rowid LIMIT 500", null).use { page ->
-                while (page.moveToNext()) {
-                    last = page.getLong(0)
-                    rows.put(JSONArray((1..6).map { page.getString(it) }))
+            // A damaged page can't be read now or later, so what came before it is kept.
+            val damaged = try {
+                db.rawQuery("SELECT rowid, scope, conversation_id, message_id, sent_at, hex(iv), hex(ct) FROM messages WHERE rowid > $last ORDER BY rowid LIMIT 500", null).use { page ->
+                    while (page.moveToNext()) {
+                        last = page.getLong(0)
+                        rows.put(JSONArray((1..6).map { page.getString(it) }))
+                    }
                 }
+                false
+            } catch (e: SQLiteDatabaseCorruptException) {
+                Log.w("gryt", "the old app's messages stop at a damaged page", e)
+                true
             }
-            if (rows.length() == 0) return@sequence
-            yield(JSONObject(mapOf("type" to "old_messages", "key" to key, "rows" to rows)))
+            if (rows.length() > 0) yield(JSONObject(mapOf("type" to "old_messages", "key" to key, "rows" to rows)))
+            if (damaged || rows.length() == 0) return@sequence
         }
     }
 
