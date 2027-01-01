@@ -1148,14 +1148,20 @@ impl Shared {
     }
 
     pub fn voice_room(&self) -> i64 {
+        self.room_beside(self.grip_target.unwrap_or(self.voice_stop))
+    }
+
+    fn room_beside(&self, rest: gryt_core::voice_grip::Stop) -> i64 {
         use gryt_core::{narrow_layout as nl, voice_grip as vg};
         let w = self.window_width();
         let left = self.middle_left() as i64;
         let strip = 16 + side_fold::HOVER_PX as i64 + 16;
         let widest = (w - left - strip).max(0);
-        let rest = self.grip_target.unwrap_or(self.voice_stop);
-        let full = rest == vg::Stop::Full || vg::forced_full(widest);
-        let mode = nl::member_list_mode(w, vg::shown_width(rest, self.grip_room()), full, if self.beside_chat() { nl::THREAD_PANEL_WIDTH } else { 0 }, self.left_fold.inline());
+        let (panel, full) = match rest {
+            vg::Stop::Hidden => (0, false),
+            rest => (vg::shown_width(rest, self.grip_room()), rest == vg::Stop::Full || vg::forced_full(widest)),
+        };
+        let mode = nl::member_list_mode(w, panel, full, if self.beside_chat() { nl::THREAD_PANEL_WIDTH } else { 0 }, self.left_fold.inline());
         (w - left - Self::members_width(mode)).max(0)
     }
 
@@ -1191,7 +1197,7 @@ impl Shared {
 
     pub fn keep_call_width(&mut self) {
         use gryt_core::voice_grip::Stop;
-        if !matches!(self.voice_stop, Stop::Hidden | Stop::At(0)) {
+        if !matches!(self.voice_stop, Stop::Hidden) && !matches!(self.voice_stop, Stop::At(px) if px <= 0) {
             self.voice_shown = Some(self.voice_stop);
         }
     }
@@ -1206,7 +1212,7 @@ impl Shared {
         if self.voice_stop != Stop::Hidden || self.in_voice.is_none() {
             self.hidden_for_chat = false;
         }
-        if !self.hidden_for_chat || forced_full(self.voice_room()) {
+        if !self.hidden_for_chat || forced_full(self.room_beside(Stop::At(gryt_core::voice_grip::PRESET_1))) {
             return false;
         }
         self.hidden_for_chat = false;
@@ -13252,7 +13258,7 @@ impl Render for Client {
         let width = match view.voice_stop {
             gryt_core::voice_grip::Stop::At(px) if view.grip_target.is_some() => gryt_core::voice_grip::held_width(px, room),
             // The column took back the row's gap, and at Full the panel's gutter stands in for it.
-            _ if voice_full => room + 16,
+            _ if voice_full => gryt_core::voice_grip::full_width(room),
             stop => gryt_core::voice_grip::shown_width(stop, view.grip_room()).min(room),
         } as f32;
         let motion = panel_motion::voice(voice_open, width, view.grip_target.is_some());

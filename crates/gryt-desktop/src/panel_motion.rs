@@ -1,8 +1,6 @@
 use std::cell::RefCell;
 
-use gryt_core::spring::{Preset, Spring};
-
-const VOICE: Preset = Preset { stiffness: 300.0, damping: 30.0, mass: 1.0 };
+use gryt_core::spring::{Spring, CALL};
 
 struct Voice {
     channel: Option<String>,
@@ -11,44 +9,44 @@ struct Voice {
     at: i64,
     sliding: bool,
     was_held: bool,
+    moved_at: i64,
+    landing: bool,
 }
 
 thread_local! {
-    static VOICE_PANEL: RefCell<Voice> = RefCell::new(Voice { channel: None, full: 0.0, spring: Spring::new(0.0, VOICE), at: 0, sliding: false, was_held: false });
+    static VOICE_PANEL: RefCell<Voice> = RefCell::new(Voice { channel: None, full: 0.0, spring: Spring::new(0.0, CALL), at: 0, sliding: false, was_held: false, moved_at: 0, landing: false });
 }
 
-fn step(spring: &mut Spring, at: &mut i64, now: i64) {
+fn step(spring: &mut Spring, at: &mut i64, now: i64, landing: bool) {
     if *at == 0 {
         *at = now;
     }
-    spring.step((now - *at).max(0) as f64 / 1000.0);
+    let dt = (now - *at).max(0) as f64 / 1000.0;
+    if landing {
+        spring.step_landing(dt);
+    } else {
+        spring.step(dt);
+    }
     *at = now;
     if !spring.is_settled() {
         crate::ANIMATE_UNTIL.fetch_max(now + 50, std::sync::atomic::Ordering::Relaxed);
     }
 }
 
-const MAX_RELEASE_SPEED: f64 = 8000.0;
 const STILL_MS: i64 = 50;
 const HELD_REFLOW_MS: i64 = 50;
 
-fn follow(spring: &mut Spring, at: &mut i64, target: f64, now: i64) {
+fn follow(spring: &mut Spring, at: &mut i64, moved_at: &mut i64, target: f64, now: i64) {
     let dt = (now - *at) as f64 / 1000.0;
     if *at != 0 && dt > 0.0 {
-        let speed = ((target - spring.value) / dt).clamp(-MAX_RELEASE_SPEED, MAX_RELEASE_SPEED);
-        spring.velocity = (spring.velocity + speed) / 2.0;
+        spring.velocity = (spring.velocity + (target - spring.value) / dt) / 2.0;
+    }
+    if target != spring.value {
+        *moved_at = now;
     }
     *at = now;
     spring.value = target;
     spring.set_target(target);
-}
-
-fn let_go(spring: &mut Spring, at: &mut i64, target: f64, now: i64) {
-    let toward = (target - spring.value) * spring.velocity > 0.0;
-    if !toward || now - *at > STILL_MS {
-        spring.velocity = 0.0;
-    }
-    *at = now;
 }
 
 thread_local! {
@@ -58,7 +56,7 @@ thread_local! {
     static REFLOWED: std::cell::Cell<i64> = const { std::cell::Cell::new(0) };
 }
 
-// Rewrapping messages every frame drops the slide below screen rate, so they keep one width while it slides and rewrap every 50 ms while held.
+// Rewrapping messages every frame drops the slide below screen rate, so a narrowing chat keeps one width, rewrapped every 50 ms while held.
 pub fn chat_width(now: Option<(f32, f32)>) -> Option<f32> {
     let t = crate::now_ms();
     let held = HELD.get();
@@ -82,7 +80,7 @@ pub fn voice(open: Option<&str>, width: f32, held: bool) -> Option<(String, f32,
     let now = crate::now_ms();
     VOICE_PANEL.with(|v| {
         let mut v = v.borrow_mut();
-        let Voice { channel, full, spring, at, sliding, was_held } = &mut *v;
+        let Voice { channel, full, spring, at, sliding, was_held, moved_at, landing } = &mut *v;
         if open.is_none() || spring.value < 1.0 {
             *sliding = true;
         }
@@ -90,17 +88,20 @@ pub fn voice(open: Option<&str>, width: f32, held: bool) -> Option<(String, f32,
             *channel = Some(id.to_string());
             *full = width;
         }
-        let following = held && open.is_some() && spring.value >= 1.0;
+        let following = held && open.is_some() && (spring.value >= 1.0 || *was_held);
         HELD.set(following);
         if following {
-            follow(spring, at, width as f64, now);
+            follow(spring, at, moved_at, width as f64, now);
+            *landing = false;
         } else {
-            let target = if open.is_some() { width as f64 } else { 0.0 };
+            spring.set_target(if open.is_some() { width as f64 } else { 0.0 });
             if std::mem::take(was_held) {
-                let_go(spring, at, target, now);
+                spring.carry(if now - *moved_at > STILL_MS { 0.0 } else { spring.velocity });
+                *at = now;
+                *landing = true;
             }
-            spring.set_target(target);
-            step(spring, at, now);
+            step(spring, at, now, *landing);
+            *landing &= !spring.is_settled();
         }
         *was_held = following;
         if spring.is_settled() {

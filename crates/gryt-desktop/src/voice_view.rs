@@ -2050,6 +2050,33 @@ mod tests {
     }
 
     #[test]
+    fn a_held_grip_lays_out_the_room_and_members_as_after_letting_go() {
+        use gryt_core::voice_grip::{drag_width, dragged_stop, Stop};
+        for width in [1200, 1700, 2400] {
+            let mut st = crate::Shared { real_width: Some(width), ..Default::default() };
+            st.in_voice = Some("v".into());
+            let room = st.grip_room();
+            for x in (0..=room).step_by(8) {
+                let lands = dragged_stop(x, room);
+                st.voice_stop = Stop::At(drag_width(x, room));
+                st.grip_target = Some(lands);
+                let held = (st.voice_room(), st.members_side(st.voice_room()));
+                st.voice_stop = lands;
+                st.grip_target = None;
+                assert_eq!(held, (st.voice_room(), st.members_side(st.voice_room())), "{x} in {width}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_drag_into_the_hide_zone_lays_the_members_out_with_no_call() {
+        use gryt_core::voice_grip::Stop;
+        let mut st = crate::Shared { real_width: Some(1700), voice_stop: Stop::At(200), grip_target: Some(Stop::Hidden), ..Default::default() };
+        st.in_voice = Some("v".into());
+        assert_eq!(st.members_side(st.voice_room()), (0, false));
+    }
+
+    #[test]
     fn hiding_the_call_another_way_drops_the_restore() {
         use gryt_core::voice_grip::Stop;
         let mut st = crate::Shared { real_width: Some(2400), voice_stop: Stop::Hidden, hidden_for_chat: true, ..Default::default() };
