@@ -77,7 +77,7 @@ GrytRS takes from `global` the `theme.*` keys, notification and contact settings
 9. Electron uninstalls only when every server says `signedIn`. It retires its own MLS device on every server, sends `retired` for each, then `done`, and quits.
 10. GrytRS waits for Electron's `pid` to exit and does what's below.
 
-When GrytRS already has this identity (`same`), it skips steps 4 to 8 and sends `confirmed` right after `saved`. A server it hasn't joined says `signedIn: false`, so Electron stays until GrytRS has joined it too.
+When GrytRS already has this identity (`same`), it skips steps 4 and 5 and writes nothing. It still joins each server and sends `device`, so Electron can check GrytRS is in every DM before it retires, and Electron still sends its history, since a run that stopped early may not have stored it. GrytRS keeps each message once.
 
 If stdin closes or a step takes too long before `confirmed`, GrytRS sends `failed` and Electron carries on as before. A run that stopped before step 4 left nothing behind in GrytRS.
 
