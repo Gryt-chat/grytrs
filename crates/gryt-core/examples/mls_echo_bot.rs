@@ -88,7 +88,7 @@ async fn main() {
             }
         };
         let mut driver = Driver::open(sealed.as_deref(), seed, &scope, "Echo bot", &me, wire, people.clone(), Box::new(Inbox(inbox_tx)), Box::new(save)).unwrap();
-        let mut hello = std::env::var("ECHO_HELLO").is_ok();
+        let (mut hello, adds) = (std::env::var("ECHO_HELLO").is_ok(), std::env::var("ECHO_ADDS").is_ok());
         // Back from ECHO_MLS, the pins come before the catch-up, or a device that joined meanwhile isn't trusted.
         let (mut restored, mut members_seen) = (sealed.is_some(), false);
         if restored {
@@ -177,6 +177,11 @@ async fn main() {
                         }
                         "mls:message" => driver.handle_message(LogEntry::read(&v, &p.binary).unwrap()).await.map_err(|e| e.to_string()),
                         "mls:devices:changed" => driver.handle_devices_changed(v["serverUserId"].as_str().unwrap_or_default()).await.map_err(|e| e.message),
+                        // ECHO_ADDS answers a device that asks to be let in, as the desktop app does.
+                        "mls:add:requested" if adds => {
+                            let s = |k: &str| v[k].as_str().unwrap_or_default();
+                            driver.handle_add_request(s("conversationId"), s("serverUserId"), s("deviceId")).await.map_err(|e| e.message)
+                        }
                         _ => Ok(()),
                     };
                     if let Err(e) = r { println!("error    {}: {e}", p.name); }
