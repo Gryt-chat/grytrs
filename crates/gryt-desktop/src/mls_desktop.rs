@@ -820,25 +820,27 @@ pub fn start(seed: [u8; 32], wire: Wire, shared: Arc<Mutex<Shared>>, session: Un
                             }
                         }
                     }
-                    if let (Ok(identity), Ok(dm)) = (crate::seed_store::identity_for(&seed, &scope), gryt_core::seed::dm_key_pair(&seed, &scope)) {
-                        shared.lock().expect("ui state").own_compare = Some((identity.public_jwk().thumbprint(), gryt_core::identity::b64url(&dm.public_key)));
-                    }
                     let mut unlinked = false;
-                    if let Ok(identity) = crate::seed_store::identity_for(&seed, &scope) {
-                        let mut ids = own_ids();
-                        match member_keys::id_to_sign(&mut ids, &scope, &identity.public_jwk().thumbprint(), &me) {
-                            Err(e) => status(&shared, trf!("Encrypted messages: {why}", why = e)),
-                            Ok(member) => {
-                                save_own_ids(&ids);
-                                let now = now_ms() / 1000;
-                                match member_keys::publish(&wire, &identity, &seed, &scope, &member, &device_name(), now).await {
-                                    // Another key is the account's here: a device that never registered waits to be linked (GRYT-1868).
-                                    Err(e) if e.error == "other_identity" => unlinked = member_keys::publish_as_account(&wire, &identity, &seed, &scope, &member, &device_name(), now).await.is_err() && !registered,
-                                    Err(e) => eprintln!("mls      keys not published: {e}"),
-                                    Ok(()) => {}
-                                }
-                            }
+                    let imported = crate::seed_store::imported_keys().ok().and_then(|keys| keys.into_iter().find(|k| k.scope == scope)).map(|k| k.identity);
+                    let mut ids = own_ids();
+                    let signer = match member_keys::publish_own(&wire, &seed, &scope, &me, imported, &mut ids, &device_name(), now_ms() / 1000).await {
+                        Err(e) => {
+                            status(&shared, trf!("Encrypted messages: {why}", why = e));
+                            gryt_core::seed::local_identity(&seed, &scope).ok()
                         }
+                        Ok(p) => {
+                            save_own_ids(&ids);
+                            match &p.result {
+                                // Another key is the account's here: a device that never registered waits to be linked (GRYT-1868).
+                                Err(_) if p.unlinked => unlinked = !registered,
+                                Err(e) => eprintln!("mls      keys not published: {e}"),
+                                Ok(()) => {}
+                            }
+                            p.identity
+                        }
+                    };
+                    if let (Some(identity), Ok(dm)) = (signer, gryt_core::seed::dm_key_pair(&seed, &scope)) {
+                        shared.lock().expect("ui state").own_compare = Some((identity.public_jwk().thumbprint(), gryt_core::identity::b64url(&dm.public_key)));
                     }
                     shared.lock().expect("ui state").awaiting_link = unlinked;
                     crate::wake();

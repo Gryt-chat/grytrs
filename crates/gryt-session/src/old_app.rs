@@ -32,7 +32,6 @@ pub fn carry_over(store: &dyn Storage, seed: &[u8; SEED_BYTES], old: &OldApp) ->
         let hosts = last_used(&servers, &pins, &visits);
         let keys = guest_keys(seed, imported(old.imported_keys), &hosts, &json_of("identity.linkedScopes").unwrap_or_default(), &storage::try_load_pins(store)?)?;
         if !keys.is_empty() {
-            storage::note_seed_signs_dm_key(store, seed, &keys.iter().map(|k| k.scope.as_str()).collect::<Vec<_>>())?;
             storage::put_imported_keys(store, seed, &keys)?;
         }
     }
@@ -391,30 +390,6 @@ mod tests {
         };
         assert_eq!(taken(r#"{"global":{"messages":"sometimes","calls":7}}"#), json!({ "messages": "friends", "calls": "friends" }));
         assert!(taken("not json").is_null(), "left to this app's default, friends");
-    }
-
-    #[test]
-    fn a_phone_linked_from_a_desktop_signs_its_dm_key_with_the_seeds_key() {
-        let store = Memory::default();
-        let pins = json!({ "a.example": { "keyId": "k1", "jwk": { "kty": "EC" }, "pinnedAt": 1, "originKeyId": "k1" } });
-        let kept = [("servers", json!([{ "host": "a.example" }])), ("serverPins", pins), ("identity.linkedScopes", json!({ "a.example": "srv:k1" }))];
-        let values: Map<String, Value> = kept.into_iter().map(|(k, v)| (k.to_string(), Value::String(v.to_string()))).collect();
-        let keys = json!({ "srv:k1": old_key(9).0 }).to_string();
-        carry_over(&store, &SEED, &OldApp { values: &values, imported_keys: Some(&keys) }).unwrap();
-        let (dm, signs_in) = (storage::dm_identity_for(&store, &SEED, "srv:k1").unwrap(), storage::identity_for(&store, &SEED, "srv:k1").unwrap());
-        assert_eq!(dm.subject(), local_identity(&SEED, "srv:k1").unwrap().subject());
-        assert_ne!(signs_in.subject(), dm.subject(), "it signs in with the key it was linked with");
-    }
-
-    #[test]
-    fn a_seed_from_linking_later_signs_with_the_key_that_came_with_it() {
-        let store = Memory::default();
-        carry_over(&store, &SEED, &OldApp { values: &values(), imported_keys: None }).unwrap();
-        let later: [u8; SEED_BYTES] = *b"a second seed, from a link later";
-        let desktop = local_identity(&std::array::from_fn::<u8, SEED_BYTES, _>(|i| 40 + i as u8), "srv:k1").unwrap();
-        let subject = desktop.subject().to_string();
-        storage::put_imported_keys(&store, &later, &[Key { scope: "srv:k1".into(), host: None, identity: desktop }]).unwrap();
-        assert_eq!(storage::dm_identity_for(&store, &later, "srv:k1").unwrap().subject(), subject);
     }
 
     #[test]
