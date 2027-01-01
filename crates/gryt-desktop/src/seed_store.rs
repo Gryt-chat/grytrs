@@ -298,6 +298,10 @@ fn synced() -> Option<[u8; SEED_BYTES]> {
     None
 }
 
+pub fn in_icloud() -> bool {
+    dev_seed_file().is_none() && synced().is_some()
+}
+
 #[cfg(target_os = "macos")]
 fn write_synced(seed: &[u8]) {
     if crate::accounts::active() != crate::accounts::FIRST {

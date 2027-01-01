@@ -10,7 +10,7 @@ How the Electron app moves someone onto GrytRS on the same computer, without lin
 {"version":"1.0.12","handoverProtocol":1,"hasIdentity":true,"personKeyFingerprint":"<thumbprint>","otherAccounts":["<thumbprint>"]}
 ```
 
-- `hasIdentity` is true when the account in use has a seed and has joined a server or signed in. A seed that was made on first launch and never used doesn't count.
+- `hasIdentity` is true when the account in use has a seed and has joined a server or signed in. A seed that was made on first launch and never used doesn't count. On a Mac, a seed in iCloud Keychain always counts, because it's the phone's. So a different one there is the `Another identity` case, and the import never replaces it.
 - `personKeyFingerprint` is the RFC 7638 thumbprint of the P-256 key the seed derives for the scope `gryt:account-cert`. It's public, since the key book lists it. It's null with no seed.
 - `otherAccounts` has the same thumbprint for the other accounts on this computer that have a seed.
 
