@@ -46,6 +46,15 @@ const k=Math.min(1,most/Math.max(w,h),2*Math.max(r.width/w,r.height/h)),W=Math.m
 await new Promise(d=>{const t=setTimeout(()=>{take();d()},120);requestAnimationFrame(()=>{clearTimeout(t);take();d()})});
 let p;try{p=new Uint32Array(c.getImageData(0,0,W,H).data.buffer)}catch{return{locked:document.visibilityState==='visible',glow:r.width>w*6}}let f=2166136261;for(let i=0;i<p.length;i++)f=Math.imul(f^p[i],16777619);f>>>=0;if(f===last)return{hash:f};
 const b=await o.convertToBlob({type:'image/webp',quality:.95}),a=new Uint8Array(await b.arrayBuffer());let s='';for(let i=0;i<a.length;i+=32768)s+=String.fromCharCode(...a.subarray(i,i+32768));return{hash:f,data:btoa(s)}}"#;
+// Whatever Stir misses, a page that seems still is read this often anyway.
+const STILL_FOR: Duration = Duration::from_secs(1);
+// After somebody did something in it, a page is read every time.
+const LIVELY: Duration = Duration::from_millis(1500);
+
+// None while something moves by itself. Counted as a page can scroll a box in it without laying anything out again.
+const STIR: &str = r#"(()=>{const k=Symbol.for('gryt.scrolls');if(!(k in window)){Object.defineProperty(window,k,{value:0,writable:true});addEventListener('scroll',()=>window[k]++,{capture:true,passive:true})}
+const moves=(w,deep)=>{try{if(w.document.getAnimations().some(a=>a.playState==='running'))return true;for(let i=0;deep<4&&i<Math.min(w.length,20);i++)if(moves(w[i],deep+1))return true}catch{}return false};
+return moves(window,0)?null:[window[k],scrollX,scrollY,innerWidth,innerHeight].join()})()"#;
 const MAX_CANVASES: usize = 6;
 const CANVAS_SIDE: u32 = 2048;
 const CUT_EVERY: Duration = Duration::from_millis(700);
@@ -145,7 +154,7 @@ impl Devtools {
         let mut d = Devtools { ws, id: 0, session: String::new(), fonts: vec![], kids: vec![] };
         let made = d.ask("Target.attachToTarget", json!({ "targetId": target, "flatten": true })).await?;
         d.session = made["sessionId"].as_str().ok_or("no session")?.into();
-        for method in ["Page.enable", "DOM.enable", "DOMSnapshot.enable", "CSS.enable"] {
+        for method in ["Page.enable", "DOM.enable", "DOMSnapshot.enable", "CSS.enable", "Performance.enable"] {
             d.ask(method, json!({})).await?;
         }
         d.ask("Target.setAutoAttach", others()).await?;
@@ -160,7 +169,7 @@ impl Devtools {
     async fn shots(&mut self) -> Result<(Value, Frames), String> {
         for i in 0..self.kids.len() {
             let Some((session, parent, frame)) = self.kids.get(i).filter(|k| !k.ready).map(|k| (k.session.clone(), k.parent.clone(), k.frame.clone())) else { continue };
-            for method in ["Page.enable", "DOM.enable", "DOMSnapshot.enable", "CSS.enable"] {
+            for method in ["Page.enable", "DOM.enable", "DOMSnapshot.enable", "CSS.enable", "Performance.enable"] {
                 let _ = self.ask_in(&session, method, json!({})).await;
             }
             let _ = self.ask_in(&session, "Target.setAutoAttach", others()).await;
@@ -178,6 +187,18 @@ impl Devtools {
             }
         }
         Ok((whole, within(&self.session, &mut all)))
+    }
+
+    // The same twice means nothing was laid out, restyled or scrolled in between. None when that can't be told.
+    async fn stir(&mut self) -> Option<Vec<String>> {
+        let sessions: Vec<String> = std::iter::once(self.session.clone()).chain(self.kids.iter().map(|k| k.session.clone())).collect();
+        let mut out = sessions.clone();
+        for session in sessions {
+            let moved = self.ask_in(&session, "Runtime.evaluate", json!({ "expression": STIR, "returnByValue": true })).await.ok()?;
+            out.push(moved["result"]["value"].as_str()?.into());
+            out.push(counted(&self.ask_in(&session, "Performance.getMetrics", json!({})).await.ok()?)?);
+        }
+        Some(out)
     }
 
     async fn shot(&mut self, session: &str) -> Result<Value, String> {
@@ -312,6 +333,11 @@ impl Devtools {
     }
 }
 
+fn counted(metrics: &Value) -> Option<String> {
+    let of = |name: &str| metrics["metrics"].as_array()?.iter().find(|m| m["name"] == name)?["value"].as_f64();
+    Some(format!("{} {} {}", of("LayoutCount")?, of("RecalcStyleCount")?, of("Nodes")?))
+}
+
 // None when it isn't all there.
 fn cut_out(window: &[u8], view: [f32; 2], at: Rect) -> Option<(u32, Vec<u8>)> {
     if at[0] < -0.5 || at[1] < -0.5 || at[0] + at[2] > view[0] + 0.5 || at[1] + at[3] > view[1] + 0.5 {
@@ -432,13 +458,35 @@ impl Reader {
         // The pieces of films the server has now. They're big, so they're taken back when they've been shown.
         let mut lent: HashSet<String> = HashSet::new();
         let mut canvases: HashMap<String, Canvas> = HashMap::new();
-        let (mut hover, mut shot) = (crate::hover::Hover::default(), None::<Value>);
+        let (mut hover, mut shot) = (crate::hover::Hover::default(), None::<(Value, Frames)>);
+        let (mut stirred, mut read, mut touched, mut poked) = (None, Instant::now(), Instant::now(), true);
         let mut looks = crate::looks::Looks::default();
         loop {
             let started = Instant::now();
-            hover.hold(&mut d, &self.here.people, shot.as_ref()).await?;
+            hover.hold(&mut d, &self.here.people, shot.as_ref().map(|(s, _)| s)).await?;
             let asked = Instant::now();
-            let (now, frames) = d.shots().await?;
+            if std::mem::take(&mut self.here.people.lock().unwrap().acted) {
+                touched = asked;
+            }
+            let stir = d.stir().await;
+            let still = stir.is_some() && stir == stirred && read.elapsed() < STILL_FOR && touched.elapsed() > LIVELY;
+            stirred = stir;
+            let plain = canvases.is_empty() && last.as_ref().is_some_and(|l| l.films.is_empty());
+            if still && plain && !std::mem::take(&mut poked) {
+                wait = (wait * 3 / 2).min(SLOWEST);
+                tokio::select! {
+                    () = tokio::time::sleep(wait) => {}
+                    () = self.here.poked.notified() => (wait, poked) = (QUICKEST, true),
+                }
+                continue;
+            }
+            let (now, frames) = match shot.take().filter(|_| still) {
+                Some(same) => same,
+                None => {
+                    read = asked;
+                    d.shots().await?
+                }
+            };
             let busy = self.here.people.lock().unwrap().busy(&now, asked);
             let (mut page, mut whose) = translate::page_of(&now, &frames, looks.ghosts());
             page.places = self.here.people.lock().unwrap().places.iter().map(|(who, at)| (*who, *at)).collect();
@@ -449,7 +497,7 @@ impl Reader {
                 looks.settle(&mut page, &whose, &busy, asked);
             }
             page.reacts = Some(looks.reacts());
-            shot = Some(now);
+            shot = Some((now, frames));
             self.here.people.lock().unwrap().meet(&mut page, asked);
             let (places, view) = (page.places.clone(), page.view);
             let seen = |i: &Item| i.fixed || places.iter().any(|(_, [x, y])| i.at[0] < x + view[0] && i.at[0] + i.at[2] > *x && i.at[1] < y + view[1] && i.at[1] + i.at[3] > *y);
@@ -578,7 +626,7 @@ impl Reader {
             tokio::select! {
                 // Half the time at most goes to reading, so the page itself gets to run.
                 () = tokio::time::sleep(wait.max(started.elapsed())) => {}
-                () = self.here.poked.notified() => wait = QUICKEST,
+                () = self.here.poked.notified() => (wait, poked) = (QUICKEST, true),
             }
         }
     }
@@ -587,6 +635,14 @@ impl Reader {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_page_that_lays_out_again_counts_as_changed() {
+        let m = |n: u32| json!({ "metrics": [{ "name": "Nodes", "value": 7 }, { "name": "LayoutCount", "value": n }, { "name": "RecalcStyleCount", "value": 3 }] });
+        assert_eq!(counted(&m(1)), counted(&m(1)));
+        assert_ne!(counted(&m(1)), counted(&m(2)));
+        assert_eq!(counted(&json!({ "metrics": [] })), None);
+    }
 
     #[test]
     fn pictures_written_into_the_page_are_read() {
