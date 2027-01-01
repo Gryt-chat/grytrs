@@ -6,7 +6,7 @@ use std::time::{Duration, Instant};
 
 use gpui::{AnyElement, Bounds, Context, Pixels, canvas, div, point, prelude::*, px};
 use gryt_core::browser_icons::Icons;
-use gryt_core::channel_browser::{Access, ChannelBrowser, TRACK, sound_track};
+use gryt_core::channel_browser::{Access, Can, ChannelBrowser, TRACK, sound_track};
 use gryt_core::page_list::Point;
 use gryt_core::session::Command;
 use gryt_core::cursor_look::{self, CursorLook, Doing, SHAPES, SIZES};
@@ -307,6 +307,21 @@ fn held_back() -> bool {
     true
 }
 
+// Whether this person may do this in the browser that's open.
+pub fn may(what: Can) -> bool {
+    SERVER.lock().unwrap().as_ref().is_none_or(|(b, _)| b.may(&me_there(), what))
+}
+
+fn refused() {
+    static SAID: Mutex<Option<Instant>> = Mutex::new(None);
+    let mut said = SAID.lock().unwrap();
+    if said.is_none_or(|t| t.elapsed() > ASKED_FOR) {
+        *said = Some(Instant::now());
+        room(|r| r.todo.push(Todo::Note(tr("You don't have permission to do that in this browser.").into())));
+        crate::wake();
+    }
+}
+
 // Told right away, and not when the next place is due.
 fn press(host: u32, track: u8, at: (u16, u16), down: bool) {
     if NOT_YOURS.lock().unwrap().is_some() {
@@ -323,6 +338,12 @@ pub fn act(host: u32, track: u8, at: (u16, u16), action: &Action) {
     if NOT_YOURS.lock().unwrap().is_some() {
         if !matches!(action, Action::Up { .. } | Action::KeyUp { .. } | Action::Wheel { .. }) {
             held_back();
+        }
+        return;
+    }
+    if !may(action.needs()) {
+        if !matches!(action, Action::Up { .. } | Action::KeyUp { .. } | Action::Wheel { .. }) {
+            refused();
         }
         return;
     }
@@ -1104,7 +1125,7 @@ pub fn changed(st: &mut crate::Shared, b: ChannelBrowser, commands: &Commands) {
     *SERVER.lock().unwrap() = Some((b.clone(), commands.clone()));
     *ME.lock().unwrap() = st.me.clone();
     let owner = b.owner.as_ref().and_then(|o| st.state.members.iter().find(|m| &m.id == o)).map_or(tr("the person who opened it"), |m| m.name.as_str());
-    let why = (!b.host.is_empty() && !b.may_use(&st.me)).then(|| trf!("Only people {owner} lets in can use this browser.", owner));
+    let why = (!b.host.is_empty() && !b.may_use(&st.me)).then(|| if b.owner.is_some() { trf!("Only people {owner} lets in can use this browser.", owner) } else { tr("You don't have permission to use this browser.").into() });
     let mut held = NOT_YOURS.lock().unwrap();
     if held.as_ref().map(|(w, _)| w) != why.as_ref() {
         *held = why.and_then(|w| Some((w, Instant::now().checked_sub(ASKED_FOR * 2)?)));
@@ -1647,7 +1668,7 @@ fn strip(host: u32, track: u8, site: &Site, look: &Look, address: gpui::FocusHan
             .child(div().flex_1().min_w(px(0.0)).truncate().child(title))
             .children((tab.playing || tab.muted == Some(true)).then(|| speaker(host, track, tab, on)))
             .children((!here.is_empty()).then(|| div().id(("browser-tab-here", u64::from(id))).flex_none().tooltip(crate::ui::tip(gryt_core::lang::list(&here.iter().map(|p| p.name.clone()).collect::<Vec<_>>()))).child(faces(&here[..here.len().min(3)], 18.0, if on { t::NEUTRAL_4 } else { t::NEUTRAL_2 }))))
-            .children(crate::tab_book::decides(host).then(||
+            .children(may(Can::TABS).then(||
                 div()
                     .id(("browser-tab-close", u64::from(id)))
                     .role(gpui::Role::Button)
@@ -1668,7 +1689,7 @@ fn strip(host: u32, track: u8, site: &Site, look: &Look, address: gpui::FocusHan
             ))
     };
     let group = crate::tab_book::of(host).and_then(|b| crate::tab_book::group_at(host, &b, site.at));
-    let decides = crate::tab_book::decides(host);
+    let decides = may(Can::TABS);
     let tabs = div()
         .flex()
         .flex_none()
@@ -1941,8 +1962,19 @@ fn shown_to(role: &Role, cx: &mut Context<Client>) -> Vec<AnyElement> {
         };
         row(Some(face), o.who.name.clone(), end)
     }));
+    rows.push(div().px(px(10.0)).pt(px(8.0)).pb(px(4.0)).text_size(px(13.0)).text_color(t::rgb(t::MUTED)).child(tr("What people who use it can do")).into_any_element());
+    rows.extend(GUESTS.iter().map(|(can, label)| {
+        let (now, can) = (role.guests, *can);
+        let switch = ui::switch(("browser-guests", u64::from(can.0)), now.has(can)).cursor_pointer().on_click(cx.listener(move |this, _, _, cx| {
+            let _ = this.call_server().1.send(Command::BrowserGuests { host: host_id(), can: Can(now.0 ^ can.0) });
+            cx.notify();
+        }));
+        row(None, tr(*label).into(), switch.into_any_element())
+    }));
     rows
 }
+
+const GUESTS: [(Can, Msg); 5] = [(Can::USE, msg("Click and type")), (Can::GO, msg("Go to addresses")), (Can::TABS, msg("Open and close tabs")), (Can::FAVORITES, msg("Edit favorites")), (Can::CLEAR, msg("Clear history and data"))];
 
 // The bar has the whole sound slider. A narrow one only has room for its button, and the menu has the slider.
 fn wide_bar() -> bool {
@@ -2005,14 +2037,14 @@ fn menu(host: u32, track: u8, b: &ChannelBrowser, role: &Role, cx: &mut Context<
                 cx.notify();
             })).into_any_element());
         }
-        if crate::tab_book::of(host).is_some() {
+        if crate::tab_book::of(host).is_some() && (role.mine || !role.private) {
             rows.push(item("browser-history-open", icons::CLOCK_CLOCKWISE_FILL, tr("History"), false).on_click(cx.listener(goes(Panel::History))).into_any_element());
         }
         rows.push(line());
     }
     rows.push(item("browser-look", icons::PALETTE_FILL, tr("Your cursor"), false).on_click(cx.listener(goes(Panel::Cursor))).into_any_element());
     rows.push(item("browser-motion-open", icons::SPARKLE_FILL, tr("Animations"), false).on_click(cx.listener(goes(Panel::Motion))).into_any_element());
-    if role.mine || !role.private {
+    if may(Can::CLEAR) {
         rows.push(item("browser-clear-data", icons::TRASH_SIMPLE_BOLD, tr("Clear browsing data"), false).on_click(cx.listener(goes(Panel::Clear))).into_any_element());
     }
     rows.push(item("browser-popout", icons::ARROW_SQUARE_OUT_FILL, tr("Pop out"), false).on_click(cx.listener(move |_, _, _, cx| {
@@ -2063,6 +2095,8 @@ pub struct Role {
     pub private: bool,
     pub mine: bool,
     pub may_close: bool,
+    // What those the owner lets in may do.
+    pub guests: Can,
     pub others: Vec<Other>,
 }
 

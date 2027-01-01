@@ -5,6 +5,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use gpui::{AnyElement, Context, Pixels, Point, div, prelude::*, px};
+use gryt_core::channel_browser::Can;
 use gryt_core::http::get_with;
 use gryt_core::lang::tr;
 use gryt_core::shared_input::Action;
@@ -12,7 +13,7 @@ use gryt_core::tab_book::{Book, Leaf, PAGE, Wish};
 
 use crate::chat::{menu_item, menu_rule};
 use crate::composer::Composer;
-use crate::shared_browser::{act, me_there, looks_in, show_tab, site_icon};
+use crate::shared_browser::{act, may, me_there, looks_in, show_tab, site_icon};
 use crate::ui::Release;
 use crate::{Client, icons, theme as t, ui};
 
@@ -93,10 +94,6 @@ fn wish(host: u32, track: u8, w: Wish) {
 // Closes it for this person. With an older server, or a page that's a picture, there's only one row of tabs for everyone.
 pub fn close(host: u32, track: u8, tab: u32) {
     if of(host).is_some() { wish(host, track, Wish::Leave(tab)) } else { act(host, track, (0, 0), &Action::CloseTab(tab)) }
-}
-
-pub fn decides(host: u32) -> bool {
-    of(host).is_none_or(|b| b.decides(&me_there()))
 }
 
 // The tab somebody last looked at in each group, to go back to.
@@ -240,7 +237,7 @@ pub fn menu(host: u32, track: u8, group: u32, cx: &mut Context<Client>) -> Optio
             let id = g.id;
             line(("browser-group", u64::from(id)), b.front(id, &looks).map_or(0, |t| t.icon), name(&b, host, id), id == group, move |_| go(host, track, id))
         }));
-        if b.decides(&me) {
+        if may(Can::TABS) {
             if !b.closed.is_empty() {
                 rows.push(menu_rule());
                 rows.push(div().px(px(12.0)).py(px(4.0)).text_size(px(t::TEXT_XS)).text_color(t::rgb(t::MUTED)).child(tr("Closed groups")).into_any_element());

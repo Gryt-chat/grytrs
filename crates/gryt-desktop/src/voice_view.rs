@@ -1131,7 +1131,7 @@ fn focused(view: &Shared, here: &[Tile], shares: &[ShareTile], f: Focus, padding
             here: people_of(view, b.here.iter().filter(|p| !b.listening.contains(p))),
             listening: people_of(view, b.listening.iter()),
             people: here.iter().filter_map(|p| Some((crate::video_receive::sender_of(&p.id)?, person(view, view.members.iter().find(|m| m.id == p.id)?)))).collect(),
-            role: crate::shared_browser::Role { private: b.owner.is_some(), mine: b.owner.as_deref() == Some(view.me.as_str()), may_close: b.may_use(&view.me), others: browser_others(view, here) },
+            role: crate::shared_browser::Role { private: b.owner.is_some(), mine: b.owner.as_deref() == Some(view.me.as_str()), may_close: b.may_use(&view.me), guests: b.guests, others: browser_others(view, here) },
             fullscreen: on,
         };
         let (bar, panel) = crate::shared_browser::bar(host, track, b, look, cx);
