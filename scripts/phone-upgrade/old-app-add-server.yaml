@@ -39,6 +39,16 @@ name: Add a second server in the React Native app
       visible: "Skip"
     commands:
       - tapOn: "Skip"
+# The notifications prompt can come after the tour instead of before it.
+- extendedWaitUntil:
+    visible: "(?i)not now"
+    timeout: 30000
+    optional: true
+- runFlow:
+    when:
+      visible: "(?i)not now"
+    commands:
+      - tapOn: "(?i)not now"
 - extendedWaitUntil:
     visible: "General"
     timeout: 30000
