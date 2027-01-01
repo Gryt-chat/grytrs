@@ -58,9 +58,9 @@ old_app() {
   echo "PEER=$nick" >> "$GITHUB_ENV"
   maestro_run phone -e GRYT_TEST_SERVER=127.0.0.1:5077 -e SERVER_NAME="Upgrade test A" $here/old-app-join.yaml
   [ "$(sqlite3 "${dbs[0]}" "SELECT COUNT(*) FROM users")" = 2 ] || { echo "::error::The second identity didn't join as a second member."; return 1; }
+  echo "PHONE=$(sqlite3 "${dbs[0]}" "SELECT nickname FROM users ORDER BY created_at LIMIT 1 OFFSET 1")" >> "$GITHUB_ENV"
   maestro_run dm -e PEER="$(esc "$nick")" -e DM_TEXT="$DM_TEXT" $here/old-app-dm.yaml || echo "::error::The React Native app couldn't send the DM."
   maestro_run add-b -e GRYT_TEST_SERVER=127.0.0.1:5078 -e FROM="Upgrade test A" -e SERVER_NAME="Upgrade test B" $here/old-app-add-server.yaml
-  echo "PHONE=$(sqlite3 "${dbs[1]}" "SELECT nickname FROM users LIMIT 1")" >> "$GITHUB_ENV"
   # Time for it to publish its keys and save what it has.
   sleep 15
   adb exec-out screencap -p > "$OUT/old-app.png"
@@ -127,10 +127,10 @@ round() {
   adb exec-out screencap -p > "$OUT/new-app-$n.png"
   maestro_run "no-ask-$n" $here/new-app-no-ask.yaml || { echo "::error::Round $n: the native app asks about notifications the old app already had an answer for."; status=1; }
   local phone sent
-  phone=$(sqlite3 "${dbs[0]}" "SELECT server_user_id FROM users WHERE nickname = '$PHONE'")
+  phone=$(sqlite3 "${dbs[0]}" "SELECT server_user_id FROM users WHERE nickname = '${PHONE:-}'")
   sent() { sqlite3 "${dbs[0]}" "SELECT (SELECT COUNT(*) FROM mls_log WHERE sender_server_user_id = '$phone') + (SELECT COUNT(*) FROM messages WHERE sender_server_id = '$phone')"; }
   sent=$(sent)
-  maestro_run "dm-kept-$n" -e PEER="$(esc "$PEER")" -e PHONE="$(esc "$PHONE")" -e DM_TEXT="$DM_TEXT" -e NEW_TEXT="written after start $n" $here/new-app-dm.yaml || { echo "::error::Round $n: the old DM isn't in the native app exactly once from the phone, or a new one couldn't be written."; status=1; }
+  maestro_run "dm-kept-$n" -e PEER="$(esc "${PEER:-}")" -e PHONE="$(esc "${PHONE:-}")" -e DM_TEXT="$DM_TEXT" -e NEW_TEXT="written after start $n" $here/new-app-dm.yaml || { echo "::error::Round $n: the old DM isn't in the native app exactly once from the phone, or a new one couldn't be written."; status=1; }
   sleep 5
   [ "$(sent)" -gt "$sent" ] || { echo "::error::Round $n: the server got no new DM from the phone."; status=1; }
   adb shell am force-stop $app
