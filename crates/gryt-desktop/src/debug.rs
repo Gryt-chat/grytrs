@@ -531,7 +531,15 @@ fn handle(line: &str, shared: &Arc<Mutex<Shared>>, tx: &UnboundedSender<Request>
             Err(e) => json!({ "ok": false, "error": e.to_string() }).to_string(),
         },
         "share" if rest.trim() == "stop" => send(Request::SharePicker("stop".into())),
-        "share" => crate::video_send::verb(rest).to_string(),
+        "share" => {
+            let said = crate::video_send::verb(rest);
+            let n = |i: usize| rest.split_whitespace().nth(i).and_then(|w| w.parse::<u32>().ok());
+            // The others only see a share that's announced.
+            if let Some(fps) = n(0).filter(|_| said["error"].is_null()) {
+                send(Request::SharePicker(format!("started {} {} {} {fps}", n(4).unwrap_or(1), n(3).unwrap_or(0), n(1).unwrap_or(1080))));
+            }
+            said.to_string()
+        }
         "browser" => crate::shared_browser::verb(rest).to_string(),
         "sharepicker" => send(Request::SharePicker(rest.trim().into())),
         "watch" => match rest.split_whitespace().collect::<Vec<_>>()[..] {

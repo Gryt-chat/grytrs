@@ -200,6 +200,19 @@ fn toggle(p: &mut Picker, source: &Source) {
 pub fn debug(c: &mut Client, line: &str) {
     let mut words = line.split_whitespace();
     match words.next() {
+        Some("started") => {
+            let mut num = || words.next().and_then(|n| n.parse::<u32>().ok());
+            if let (Some(track), Some(n), Some(height), Some(fps)) = (num(), num(), num(), num())
+                && let Some(source) = crate::capture_sources::list().into_iter().nth(n as usize)
+            {
+                let (track, name) = (track as u8, source.label(n as usize));
+                let mut all = SHARING.lock().unwrap();
+                all.retain(|s| s.track != track);
+                all.push(Share { track, source, name, preset: ShareChoice { height, fps }, sound: false });
+                drop(all);
+                announce(c);
+            }
+        }
         Some("open") => open_picker(false),
         Some("add") => open_picker(true),
         #[cfg(target_os = "macos")]
