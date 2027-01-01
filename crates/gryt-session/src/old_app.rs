@@ -1,4 +1,4 @@
-use std::collections::BTreeMap;
+use std::collections::btree_map::{BTreeMap, Entry};
 
 use gryt_core::friend_list::BOOK_KEY;
 use gryt_core::identity::{Identity, SELF_ISSUER};
@@ -27,7 +27,8 @@ pub fn carry_over(store: &dyn Storage, seed: &[u8; SEED_BYTES], old: &OldApp) ->
         store.put(storage::PINS_KEY, &serde_json::to_vec(&pins).map_err(|e| e.to_string())?)?;
     }
     if store.get(storage::IMPORTED_KEY)?.is_none() {
-        let hosts = last_seen(&json_of("servers").unwrap_or_default(), &json_of("serverPins").unwrap_or_default());
+        let [servers, pins, visits] = ["servers", "serverPins", "guestHistory"].map(|k| json_of(k).unwrap_or_default());
+        let hosts = last_used(&servers, &pins, &visits);
         let keys = guest_keys(seed, imported(old.imported_keys), &hosts, &json_of("identity.linkedScopes").unwrap_or_default(), &storage::try_load_pins(store)?)?;
         if !keys.is_empty() {
             storage::put_imported_keys(store, seed, &keys)?;
@@ -60,12 +61,12 @@ pub fn carry_over(store: &dyn Storage, seed: &[u8; SEED_BYTES], old: &OldApp) ->
     }))
 }
 
-// Every address the old app knew, the one it saw last at the end.
-fn last_seen(servers: &Value, pins: &Value) -> Vec<String> {
+// Every address the old app knew, the one it was last a guest at in the end.
+fn last_used(servers: &Value, pins: &Value, visits: &Value) -> Vec<String> {
     let listed = servers.as_array().into_iter().flatten().filter_map(|s| s["host"].as_str());
     let pinned = pins.as_object().into_iter().flatten().map(|(host, _)| host.as_str());
     let mut hosts: Vec<String> = listed.chain(pinned).map(String::from).collect();
-    hosts.sort_by_key(|h| (pins[h]["lastSeenAt"].as_i64().unwrap_or(0), h.clone()));
+    hosts.sort_by_key(|h| (visits[normalize_host(h)]["lastUsed"].as_i64().unwrap_or(0), h.clone()));
     hosts.dedup();
     hosts
 }
@@ -107,16 +108,27 @@ fn server(s: &Value) -> Option<Value> {
 fn server_pins(old: &Value) -> Pins {
     let mut out = Pins { withdrawn_cleared: true, ..Default::default() };
     for (host, pin) in old.as_object().into_iter().flatten() {
-        let Ok(mut pin) = serde_json::from_value::<ServerPin>(pin.clone()) else { continue };
+        let (Some(key_id), true) = (pin["keyId"].as_str(), pin["jwk"].is_object()) else { continue };
+        let pinned_at = pin["pinnedAt"].as_i64().unwrap_or(0);
+        let pin = ServerPin {
+            key_id: key_id.into(),
+            jwk: pin["jwk"].clone(),
+            first_seen_at: pinned_at,
+            last_seen_at: pinned_at,
+            last_host: host.clone(),
+            origin_key_id: pin["originKeyId"].as_str().map(String::from),
+        };
         out.host_index.insert(host.clone(), pin.key_id.clone());
-        if let Some(other) = out.pins.get(&pin.key_id) {
-            let first = pin.first_seen_at.min(other.first_seen_at);
-            if other.last_seen_at > pin.last_seen_at {
-                pin = other.clone();
+        match out.pins.entry(pin.key_id.clone()) {
+            Entry::Vacant(e) => drop(e.insert(pin)),
+            Entry::Occupied(mut e) => {
+                let first = pin.first_seen_at.min(e.get().first_seen_at);
+                if pin.last_seen_at > e.get().last_seen_at {
+                    e.insert(pin);
+                }
+                e.get_mut().first_seen_at = first;
             }
-            pin.first_seen_at = first;
         }
-        out.pins.insert(pin.key_id.clone(), pin);
     }
     out
 }
@@ -145,10 +157,11 @@ mod tests {
     const SEED: [u8; SEED_BYTES] = *b"a seed only ever used in a test.";
 
     fn values() -> Map<String, Value> {
-        let pin = |key: &str, first: i64, last: i64| json!({ "keyId": key, "jwk": { "kty": "EC" }, "firstSeenAt": first, "lastSeenAt": last, "lastHost": "a.example", "originKeyId": key });
+        let pin = |key: &str, at: i64| json!({ "keyId": key, "jwk": { "kty": "EC" }, "host": "a.example", "pinnedAt": at, "originKeyId": key });
         let kept = [
             ("servers", json!([{ "host": "a.example", "name": "Kari's", "scheme": "https" }, { "host": "c.example:5000", "name": "", "scheme": "http" }, { "host": "b.example", "name": "B" }, { "name": "no host" }])),
-            ("serverPins", json!({ "a.example": pin("k1", 5, 9), "alias.example": pin("k1", 2, 7), "b.example": pin("k2", 1, 1), "bad": { "keyId": 4 } })),
+            ("serverPins", json!({ "a.example": pin("k1", 9), "alias.example": pin("k1", 2), "b.example": pin("k2", 1), "bad": { "keyId": 4 } })),
+            ("guestHistory", json!({ "a.example": { "lastUsed": 9 }, "alias.example": { "lastUsed": 2 } })),
             ("peerDmKeyPins", json!({ "srv:k1 u1": { "thumbprint": "t", "dmPublicKey": "p", "firstSeenAt": 1, "lastSeenAt": 2 }, "broken": 1 })),
             ("profile", json!({ "nickname": "Kari", "avatarUri": "file:///a.jpg" })),
             ("gryt:friends", json!({ "a.example": { "friends": { "u1": { "nickname": "Jonas", "since": 4 } }, "asked": {}, "notified": [] } })),
