@@ -44,8 +44,6 @@ pub enum Action {
     RetryCamera,
     WhatsNew { version: String },
     SilenceMicWarning,
-    SendHistory { host: String, conversation_id: String, to: String, name: String },
-    NotNow,
     NotMe { host: String, ask_id: String },
     ApproveDevice,
     Restart,

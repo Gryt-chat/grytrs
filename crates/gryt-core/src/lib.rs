@@ -182,6 +182,7 @@ pub mod pairing;
 pub mod pairing_approver;
 pub mod pairing_crypto;
 pub mod history_chunks;
+pub mod history_ask;
 pub mod pairing_envelope;
 pub mod handover;
 pub mod pairing_history;
