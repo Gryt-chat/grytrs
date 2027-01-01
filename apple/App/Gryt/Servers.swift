@@ -1265,7 +1265,7 @@ final class Shell {
     private static func takeOldApp(_ defaults: UserDefaults) {
         guard !defaults.bool(forKey: "gryt.oldAppTaken") else { return }
         do {
-            if let old = try OldApp.carryOver(), defaults.data(forKey: "gryt.servers") == nil {
+            if let old = try OldApp.carryOver(device: UIDevice.current.name), defaults.data(forKey: "gryt.servers") == nil {
                 defaults.set(try JSONEncoder().encode(old.servers.map { JoinedServer(host: $0.host, name: $0.name, secure: $0.secure) }), forKey: "gryt.servers")
                 defaults.set(old.active, forKey: "gryt.activeServer")
                 defaults.set(old.welcome, forKey: "gryt.welcome")
