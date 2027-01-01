@@ -142,6 +142,7 @@ fn commit(t: &Taken) -> Result<(), String> {
         gryt_session::storage::save_pins(&crate::seed_store::Store, &pins);
     }
     crate::pairing_run::keep(&t.envelope, None)?;
+    crate::mls_desktop::reset_now()?;
     for (k, v) in handover::missing(&t.global, handover::global_kept, |k| crate::local_store::get_item(k).is_some()) {
         crate::local_store::set_item(k, v.as_str().unwrap_or_default().to_string());
     }
@@ -416,6 +417,31 @@ mod tests {
         for s in &taken.envelope.servers {
             crate::user_store_file::forget_server(&s.host);
         }
+    }
+
+    #[test]
+    fn what_this_run_writes_after_the_import_survives_the_next_start() {
+        let line = json!({ "t": "envelope", "envelope": envelope(), "global": {}, "user": {} }).to_string();
+        let taken = opening(&feed(&[hello(), line])).unwrap();
+        commit(&taken).unwrap();
+        let dir = crate::local_store::config_base().unwrap().join("gryt-rs");
+        let archive = dir.join(gryt_session::mls_dm::key(&taken.envelope.servers[0].scope, "archive"));
+        std::fs::write(&archive, b"joined after the import").unwrap();
+        crate::mls_desktop::finish_reset();
+        assert!(archive.exists());
+        assert!(!dir.join(gryt_session::mls_dm::RESET).exists());
+        for s in &taken.envelope.servers {
+            crate::user_store_file::forget_server(&s.host);
+        }
+    }
+
+    #[test]
+    fn a_reset_that_could_not_finish_stops_the_import_before_any_join() {
+        let marker = crate::local_store::config_base().unwrap().join("gryt-rs").join(gryt_session::mls_dm::RESET);
+        std::fs::create_dir_all(&marker).unwrap();
+        assert!(crate::mls_desktop::reset_now().is_err());
+        std::fs::remove_dir(&marker).unwrap();
+        assert!(crate::mls_desktop::reset_now().is_ok());
     }
 
     #[test]
