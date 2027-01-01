@@ -22,14 +22,14 @@ name: Add a second server in the React Native app
     timeout: 30000
 - tapOn: "Add ${SERVER_NAME}"
 - extendedWaitUntil:
-    visible: "Not now"
+    visible: "(?i)not now"
     timeout: 60000
     optional: true
 - runFlow:
     when:
-      visible: "Not now"
+      visible: "(?i)not now"
     commands:
-      - tapOn: "Not now"
+      - tapOn: "(?i)not now"
 - extendedWaitUntil:
     visible: "Skip"
     timeout: 10000

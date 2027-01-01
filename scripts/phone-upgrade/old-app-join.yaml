@@ -14,14 +14,14 @@ name: Make an identity in the React Native app and join the test server
     timeout: 30000
 - tapOn: "Add ${SERVER_NAME}"
 - extendedWaitUntil:
-    visible: "Not now"
+    visible: "(?i)not now"
     timeout: 20000
     optional: true
 - runFlow:
     when:
-      visible: "Not now"
+      visible: "(?i)not now"
     commands:
-      - tapOn: "Not now"
+      - tapOn: "(?i)not now"
 - extendedWaitUntil:
     visible: "Skip"
     timeout: 15000
