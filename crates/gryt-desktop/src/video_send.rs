@@ -40,6 +40,8 @@ static VIEWER_DELAY: [AtomicU8; 64] = [const { AtomicU8::new(0) }; 64];
 static VIEWER_HEARD: [AtomicBool; 64] = [const { AtomicBool::new(false) }; 64];
 static VIEWER_RATE: [AtomicU32; 64] = [const { AtomicU32::new(0) }; 64];
 pub static UNWATCHED: [AtomicBool; 64] = [const { AtomicBool::new(false) }; 64];
+// A still screen gives nothing new, so a viewer who asks for a keyframe gets the last picture again after this long.
+const STILL_FOR: Duration = Duration::from_millis(250);
 const HEVC_AFTER: Duration = Duration::from_secs(2);
 
 pub fn tracks() -> Vec<u8> {
@@ -653,11 +655,20 @@ fn share(track: u8, running: &AtomicBool, fps: u32, height: u32, kbps: u32, sour
     // The sender's own tile shows the frame it is about to encode, so it never decodes its own stream.
     let mut own = (!previews.is_empty()).then(|| crate::video_presenter::Presenter::new(crate::video_receive::underlay_of(crate::video_receive::OWN_SENDER, track)).ok()).flatten();
     KEYFRAMES.fetch_or(1 << track, Ordering::Relaxed);
+    let mut last: Option<(usize, Instant)> = None;
     while running.load(Ordering::Relaxed) && !encoder.is_finished() {
-        let Some(texture) = capture.next(Duration::from_millis(100)) else { continue };
+        let texture = capture.next(Duration::from_millis(100));
         if PAUSED_UNTIL.lock().unwrap().is_some_and(|u| Instant::now() < u) {
             continue;
         }
+        let Some(texture) = texture else {
+            if let Some((still, _)) = last.filter(|(_, at)| at.elapsed() >= STILL_FOR && KEYFRAMES.load(Ordering::Relaxed) & 1 << track != 0)
+                && to_encoder.try_send((still, Instant::now(), crate::video_receive::server_now_us())).is_ok()
+            {
+                (last, slot) = (Some((still, Instant::now())), (still + 1) % RING);
+            }
+            continue;
+        };
         CAPTURED.fetch_add(1, Ordering::Relaxed);
         let now = Instant::now();
         if !pace.take(now) {
@@ -687,6 +698,7 @@ fn share(track: u8, running: &AtomicBool, fps: u32, height: u32, kbps: u32, sour
             let _ = p.show(&crate::h264::Picture::Gpu(crate::h264::Texture { texture: previews[slot].clone(), slice: 0, width: w, height: h }));
         }
         CONVERT_US.fetch_add(now.elapsed().as_micros() as u64, Ordering::Relaxed);
+        last = Some((slot, now));
         match to_encoder.try_send((slot, now, crate::video_receive::server_now_us())) {
             Ok(()) => slot = (slot + 1) % RING,
             Err(_) => {

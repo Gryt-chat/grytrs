@@ -338,6 +338,7 @@ pub struct Decoder {
     gpu: Option<(ID3D11Device, IMFDXGIDeviceManager)>,
     activate: Option<IMFActivate>,
     zero_copy: bool,
+    at_once: bool,
     stride: u32,
     rows: u32,
     width: u32,
@@ -494,7 +495,7 @@ impl Decoder {
                 vt.SetUINT64(&MF_MT_FRAME_SIZE, (1920u64 << 32) | 1080)?;
             }
             mft.SetInputType(0, &vt, 0)?;
-            let mut d = Decoder { mft, gpu, activate: None, zero_copy: false, stride: 0, rows: 0, width: 0, height: 0 };
+            let mut d = Decoder { mft, gpu, activate: None, zero_copy: false, at_once, stride: 0, rows: 0, width: 0, height: 0 };
             d.pick_output()?;
             begin(&d.mft)?;
             Ok(d)
@@ -540,7 +541,16 @@ impl Decoder {
             }
         }
         let mft = self.mft.clone();
-        drain(&mft, || self.pick_output())
+        let mut out = drain(&mft, || self.pick_output())?;
+        // On a busy computer Microsoft's decoder asks for more input with the picture almost ready.
+        for _ in 0..3 {
+            if !out.is_empty() || !self.at_once {
+                break;
+            }
+            std::thread::yield_now();
+            out = drain(&mft, || self.pick_output())?;
+        }
+        Ok(out)
     }
 
     pub fn decode(&mut self, data: &[u8]) -> Result<Vec<Nv12>> {
