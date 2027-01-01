@@ -19,6 +19,7 @@ pub const PRESET_1: i64 = 448;
 pub const CHAT_FADES_UNDER: i64 = 360;
 const SNAP_PX: i64 = 8;
 const KEY_GAP: i64 = 64;
+const LAND_SLACK: i64 = 32;
 
 pub fn widest(room: i64) -> Option<i64> {
     let w = room - 16 - CHAT_FADES_UNDER;
@@ -45,18 +46,18 @@ pub fn next_stop(current: Stop, room: i64) -> Stop {
     }
 }
 
-// Between the narrowest and the widest a release stays where it is; outside it lands on the nearer end.
 pub fn dragged_stop(x: i64, room: i64) -> Stop {
+    let hidden_under = PRESET_1 - LAND_SLACK;
     let Some(most) = widest(room) else {
-        return if x * 2 < room { Stop::Hidden } else { Stop::Full };
+        return if x < hidden_under.min(room - LAND_SLACK) { Stop::Hidden } else { Stop::Full };
     };
-    if x < PRESET_1 {
-        return if x * 2 < PRESET_1 { Stop::Hidden } else { Stop::At(PRESET_1) };
+    match x {
+        _ if x < hidden_under => Stop::Hidden,
+        _ if x < PRESET_1 => Stop::At(PRESET_1),
+        _ if x > most + LAND_SLACK => Stop::Full,
+        _ if x >= most => Stop::Widest,
+        _ => Stop::At(x),
     }
-    if x + SNAP_PX >= most {
-        return if x - most <= room - x { Stop::Widest } else { Stop::Full };
-    }
-    Stop::At(x)
 }
 
 pub fn shown_width(stop: Stop, room: i64) -> i64 {
@@ -79,10 +80,12 @@ pub fn held_width(px: i64, room: i64) -> i64 {
     (px.max(0) + 16).min(room)
 }
 
-// Held, the layout beside the call is the one the release lands on, so letting go moves nothing but the call.
-pub fn members_panel(stop: Stop, held: Option<Stop>, full: bool, grip_room: i64) -> (i64, bool) {
+pub fn members_side(stop: Stop, held: Option<Stop>, forced: bool, room: i64, grip_room: i64) -> (i64, bool) {
     let rest = held.unwrap_or(stop);
-    (shown_width(rest, grip_room), full || rest == Stop::Full)
+    if rest != Stop::Hidden && (rest == Stop::Full || forced) {
+        return (room + 16, true);
+    }
+    (shown_width(rest, grip_room).min(room), false)
 }
 
 fn key_stops(room: i64) -> Vec<(Stop, i64)> {
@@ -202,15 +205,27 @@ mod tests {
     }
 
     #[test]
-    fn a_release_keeps_its_width_inside_and_snaps_outside() {
+    fn a_release_lands_where_the_pointer_already_is() {
         assert_eq!(dragged_stop(20, WIDE), Stop::Hidden);
-        assert_eq!(dragged_stop(300, WIDE), Stop::At(448));
+        assert_eq!(dragged_stop(300, WIDE), Stop::Hidden);
+        assert_eq!(dragged_stop(PRESET_1 - 33, WIDE), Stop::Hidden);
+        assert_eq!(dragged_stop(PRESET_1 - 32, WIDE), Stop::At(PRESET_1));
+        assert_eq!(dragged_stop(PRESET_1, WIDE), Stop::At(PRESET_1));
         assert_eq!(dragged_stop(620, WIDE), Stop::At(620));
-        assert_eq!(dragged_stop(1120, WIDE), Stop::Widest);
-        assert_eq!(dragged_stop(1250, WIDE), Stop::Widest);
-        assert_eq!(dragged_stop(1400, WIDE), Stop::Full);
+        assert_eq!(dragged_stop(1120, WIDE), Stop::At(1120));
+        assert_eq!(dragged_stop(1124, WIDE), Stop::Widest);
+        assert_eq!(dragged_stop(1156, WIDE), Stop::Widest);
+        assert_eq!(dragged_stop(1157, WIDE), Stop::Full);
+        assert_eq!(dragged_stop(1250, WIDE), Stop::Full);
+    }
+
+    #[test]
+    fn with_no_room_beside_a_release_is_hidden_or_full() {
         assert_eq!(dragged_stop(200, 600), Stop::Hidden);
-        assert_eq!(dragged_stop(400, 600), Stop::Full);
+        assert_eq!(dragged_stop(PRESET_1 - 33, 600), Stop::Hidden);
+        assert_eq!(dragged_stop(PRESET_1 - 32, 600), Stop::Full);
+        assert_eq!(dragged_stop(367, 400), Stop::Hidden);
+        assert_eq!(dragged_stop(368, 400), Stop::Full);
     }
 
     #[test]
@@ -230,19 +245,28 @@ mod tests {
         for window in [1100, 1400, 1700, 2200] {
             let room = window - 600;
             for x in (0..=room).step_by(4) {
-                let held = dragged_stop(x, room);
-                let (w, full) = members_panel(Stop::At(drag_width(x, room)), Some(held), false, room);
+                let lands = dragged_stop(x, room);
+                let (w, full) = members_side(Stop::At(drag_width(x, room)), Some(lands), false, room, room);
                 let dragging = member_list_mode(window, w, full, 0, true);
-                let (w, full) = members_panel(held, None, false, room);
+                let (w, full) = members_side(lands, None, false, room, room);
                 assert_eq!(dragging, member_list_mode(window, w, full, 0, true), "{x} in {window}");
             }
         }
     }
 
     #[test]
-    fn in_the_free_range_the_members_list_follows_the_live_width() {
-        assert_eq!(members_panel(Stop::At(700), Some(Stop::At(700)), false, WIDE), (716, false));
-        assert_eq!(members_panel(Stop::At(1400), Some(Stop::Full), false, WIDE), (shown_width(Stop::Full, WIDE), true));
+    fn a_held_grip_lays_the_members_out_for_the_landing_not_the_pointer() {
+        let x = 1300;
+        let lands = dragged_stop(x, WIDE);
+        assert_eq!(lands, Stop::Full);
+        assert_eq!(members_side(Stop::At(x), Some(lands), false, WIDE, WIDE), (WIDE + 16, true));
+        assert_ne!(members_side(Stop::At(x), Some(lands), false, WIDE, WIDE), members_side(Stop::At(x), None, false, WIDE, WIDE));
+        assert_eq!(members_side(Stop::At(700), Some(Stop::At(700)), false, WIDE, WIDE), (716, false));
+    }
+
+    #[test]
+    fn a_hidden_landing_is_never_laid_out_as_full() {
+        assert_eq!(members_side(Stop::At(0), Some(Stop::Hidden), true, WIDE, WIDE), (shown_width(Stop::Hidden, WIDE), false));
     }
 
     #[test]
