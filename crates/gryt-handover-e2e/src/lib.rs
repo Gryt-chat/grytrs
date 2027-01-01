@@ -1,20 +1,22 @@
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeSet, HashMap};
 use std::io::{BufRead, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, Stdio};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use gryt_core::dm_archive::{self, Content};
-use gryt_core::history_chunks::Record;
 use gryt_core::identity::Identity;
 use gryt_core::member_keys::{self, OwnMemberId, PinnedPeople};
 use gryt_core::mls_driver::{Decrypted, Driver, Flight, LogEntry, MlsEvents, OwnDevice, OwnDeviceAdd, OwnDeviceOutcome, WelcomeDelivery, Wire};
-use gryt_core::pairing_envelope::{self, Envelope};
+use gryt_core::protocol::Member;
 use gryt_core::session::{Command, Event, Session};
 use gryt_core::transport::{self, MlsChannels, Push};
 use serde_json::{json, Map, Value};
 use tokio::sync::{mpsc, oneshot};
+
+pub use gryt_core::accounts::FIRST;
 
 pub fn scratch(name: &str) -> PathBuf {
     let dir = std::env::temp_dir().join(format!("gryt-handover-{name}-{}", std::process::id()));
@@ -25,6 +27,10 @@ pub fn scratch(name: &str) -> PathBuf {
 
 fn now_ms() -> i64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_millis() as i64
+}
+
+fn hex(bytes: &[u8]) -> String {
+    bytes.iter().map(|b| format!("{b:02x}")).collect()
 }
 
 pub async fn eventually<T>(what: &str, within: Duration, mut check: impl FnMut() -> Option<T>) -> T {
@@ -38,21 +44,56 @@ pub async fn eventually<T>(what: &str, within: Duration, mut check: impl FnMut()
     }
 }
 
+// Every server sits behind one, so a test can take it off the network without stopping it.
+#[derive(Clone)]
+pub struct Gate(Arc<AtomicBool>);
+
+impl Gate {
+    async fn open_to(target: String) -> (String, Gate) {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let host = listener.local_addr().unwrap().to_string();
+        let open = Arc::new(AtomicBool::new(true));
+        let up = open.clone();
+        tokio::spawn(async move {
+            while let Ok((mut inbound, _)) = listener.accept().await {
+                if !up.load(Ordering::SeqCst) {
+                    continue;
+                }
+                let target = target.clone();
+                tokio::spawn(async move {
+                    if let Ok(mut outbound) = tokio::net::TcpStream::connect(&target).await {
+                        let _ = tokio::io::copy_bidirectional(&mut inbound, &mut outbound).await;
+                    }
+                });
+            }
+        });
+        (host, Gate(open))
+    }
+
+    pub fn close(&self) {
+        self.0.store(false, Ordering::SeqCst);
+    }
+
+    pub fn open(&self) {
+        self.0.store(true, Ordering::SeqCst);
+    }
+}
+
 pub struct Server {
     pub host: String,
     pub data: PathBuf,
+    pub gate: Gate,
 }
 
 impl Server {
     pub async fn start(dir: &Path, name: &str) -> Server {
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let host = listener.local_addr().unwrap().to_string();
+        let inner = listener.local_addr().unwrap().to_string();
         let data = dir.join(name);
-        let secret: String = gryt_core::seed::generate_seed().iter().map(|b| format!("{b:02x}")).collect();
         let env: HashMap<String, String> = [
             ("DATA_DIR", data.to_string_lossy().into_owned()),
             ("SERVER_NAME", name.to_string()),
-            ("JWT_SECRET", secret),
+            ("JWT_SECRET", hex(&gryt_core::seed::generate_seed())),
             ("GRYT_IDENTITY_TIERS", "local".into()),
             ("METRICS_PORT", "0".into()),
             ("GRYT_MDNS", "false".into()),
@@ -64,52 +105,52 @@ impl Server {
         .into_iter()
         .map(|(k, v)| (k.to_string(), v))
         .collect();
-        let db = gryt_server::db::open(&data).unwrap();
-        tokio::spawn(gryt_server::serve(listener, gryt_server::Config::from_map(&env), Some(db)));
-        Server { host, data }
-    }
-
-    // A port nothing listens on: a server that was there when Electron joined it and is gone now.
-    pub async fn gone() -> String {
-        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-        listener.local_addr().unwrap().to_string()
+        let opened = gryt_server::db::open(&data).unwrap();
+        tokio::spawn(gryt_server::serve(listener, gryt_server::Config::from_map(&env), Some(opened)));
+        let (host, gate) = Gate::open_to(inner).await;
+        Server { host, data, gate }
     }
 
     pub fn invite(&self, code: &str) {
+        gryt_server::db::open(&self.data).unwrap().execute("INSERT INTO invites (code, created_by_server_user_id, max_uses, uses_remaining, created_at) VALUES (?, 'harness', 50, 50, '')", [code]).unwrap();
+    }
+
+    fn column(&self, sql: &str, arg: &str) -> BTreeSet<String> {
         let db = gryt_server::db::open(&self.data).unwrap();
-        db.execute("INSERT INTO invites (code, created_by_server_user_id, max_uses, uses_remaining, created_at) VALUES (?, 'harness', 50, 50, '')", [code]).unwrap();
+        let mut q = db.prepare(sql).unwrap();
+        q.query_map([arg], |r| r.get::<_, String>(0)).unwrap().map(Result::unwrap).collect()
     }
 
     pub fn devices(&self, server_user_id: &str) -> BTreeSet<String> {
-        let db = gryt_server::db::open(&self.data).unwrap();
-        let mut q = db.prepare("SELECT device_id FROM mls_devices WHERE server_user_id = ?").unwrap();
-        q.query_map([server_user_id], |r| r.get::<_, String>(0)).unwrap().map(Result::unwrap).collect()
+        self.column("SELECT device_id FROM mls_devices WHERE server_user_id = ?", server_user_id)
     }
 
     pub fn owner_of(&self, device_id: &str) -> Option<String> {
-        let db = gryt_server::db::open(&self.data).unwrap();
-        db.query_row("SELECT server_user_id FROM mls_devices WHERE device_id = ?", [device_id], |r| r.get::<_, String>(0)).ok()
+        self.column("SELECT server_user_id FROM mls_devices WHERE device_id = ?", device_id).into_iter().next()
     }
 
     pub fn removed(&self, server_user_id: &str) -> BTreeSet<String> {
-        let db = gryt_server::db::open(&self.data).unwrap();
-        let mut q = db.prepare("SELECT device_id FROM mls_removed_devices WHERE server_user_id = ?").unwrap();
-        q.query_map([server_user_id], |r| r.get::<_, String>(0)).unwrap().map(Result::unwrap).collect()
+        self.column("SELECT device_id FROM mls_removed_devices WHERE server_user_id = ?", server_user_id)
     }
 
-    pub fn members(&self) -> usize {
-        let db = gryt_server::db::open(&self.data).unwrap();
-        db.query_row("SELECT COUNT(*) FROM users", [], |r| r.get::<_, i64>(0)).unwrap() as usize
+    pub fn users(&self) -> BTreeSet<String> {
+        self.column("SELECT server_user_id FROM users WHERE server_user_id != ?", "")
     }
 
-    // Fills this person's devices up to the server's cap with devices that never come back.
     pub fn fill_devices(&self, server_user_id: &str, cap: usize) {
         let db = gryt_server::db::open(&self.data).unwrap();
         for n in self.devices(server_user_id).len()..cap {
             db.execute("INSERT INTO mls_devices (server_user_id, device_id, created_at, last_seen_at) VALUES (?, ?, '', '')", [server_user_id, &format!("filler-{n}")]).unwrap();
         }
     }
+
+    pub fn drop_fillers(&self) {
+        gryt_server::db::open(&self.data).unwrap().execute("DELETE FROM mls_devices WHERE device_id LIKE 'filler-%'", []).unwrap();
+    }
 }
+
+// The Rust server's MLS_MAX_DEVICES.
+pub const SERVER_DEVICE_CAP: usize = 100;
 
 struct Inbox(mpsc::UnboundedSender<Decrypted>);
 
@@ -125,16 +166,18 @@ enum Ask {
     AddOwn(String, oneshot::Sender<Result<Vec<OwnDeviceAdd>, String>>),
     Devices(oneshot::Sender<Result<Vec<OwnDevice>, String>>),
     Remove(String, oneshot::Sender<Result<(), String>>),
+    Members(oneshot::Sender<Vec<Member>>),
+    Quit,
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct Got {
     pub conversation_id: String,
     pub sender: String,
     pub text: String,
 }
 
-// One device of one person on one server, with a DM session, built from the same pieces the apps use.
+// One device of one person on one server, built from the DM pieces the apps use.
 pub struct Client {
     pub host: String,
     pub scope: String,
@@ -142,7 +185,7 @@ pub struct Client {
     pub device_id: String,
     pub server_pins: Arc<Mutex<gryt_core::server_pins::Pins>>,
     pub peer_pins: Arc<Mutex<gryt_core::peer_pins::Pins>>,
-    pub records: Arc<Mutex<Vec<Record>>>,
+    pub decrypted: Arc<Mutex<Vec<Value>>>,
     pub got: Arc<Mutex<Vec<Got>>>,
     asks: mpsc::UnboundedSender<Ask>,
 }
@@ -156,9 +199,8 @@ async fn held_welcomes(driver: &mut Driver, held: &mut Vec<WelcomeDelivery>, peo
     }
 }
 
-fn record(scope: &str, conversation_id: &str, id: &str, sender: &str, device: &str, text: &str) -> Record {
-    let message = json!({ "senderId": sender, "senderDeviceId": device, "text": text, "attachments": {} });
-    Record { scope: scope.into(), conversation_id: conversation_id.into(), message_id: id.into(), sent_at: now_ms(), message }
+fn decrypted(scope: &str, conversation_id: &str, sender: &str, device: &str, plaintext: &[u8]) -> Value {
+    json!({ "scope": scope, "conversationId": conversation_id, "senderServerUserId": sender, "senderDeviceId": device, "plaintext": hex(plaintext), "createdAt": now_ms() })
 }
 
 impl Client {
@@ -177,7 +219,7 @@ impl Client {
         let (asks, mut asked) = mpsc::unbounded_channel::<Ask>();
         let (ready_tx, ready) = oneshot::channel::<(String, String, String)>();
         let peer_pins = Arc::new(Mutex::new(gryt_core::peer_pins::Pins::new()));
-        let records = Arc::new(Mutex::new(Vec::new()));
+        let kept = Arc::new(Mutex::new(Vec::new()));
         let got = Arc::new(Mutex::new(Vec::new()));
         let wire = Wire::new(requests_tx);
         let host_owned = host.to_string();
@@ -188,7 +230,7 @@ impl Client {
             })
             .await;
         });
-        let (pins, kept, heard, name, device_name) = (peer_pins.clone(), records.clone(), got.clone(), nickname.to_string(), device_name.to_string());
+        let (pins, keep, heard, name, device_name) = (peer_pins.clone(), kept.clone(), got.clone(), nickname.to_string(), device_name.to_string());
         tokio::spawn(async move {
             let (scope, me) = loop {
                 match events.recv().await {
@@ -218,6 +260,7 @@ impl Client {
             let mut held: Vec<WelcomeDelivery> = Vec::new();
             let mut opening: HashMap<String, oneshot::Sender<String>> = HashMap::new();
             let mut unpinned: Vec<(String, oneshot::Sender<String>)> = Vec::new();
+            let mut listing: Vec<oneshot::Sender<Vec<Member>>> = Vec::new();
             let know = |c: &gryt_core::dm::Conversation| {
                 people.members.lock().unwrap().insert(c.conversation_id.clone(), c.members.iter().map(|m| m.server_user_id.clone()).collect());
             };
@@ -234,6 +277,9 @@ impl Client {
                             for (peer, done) in ready {
                                 opening.insert(peer.clone(), done);
                                 let _ = commands_tx.send(Command::OpenDirectMessage { target_server_user_id: peer });
+                            }
+                            for done in listing.drain(..) {
+                                let _ = done.send(list.clone());
                             }
                         }
                         Some((Event::DirectMessages { conversations, .. }, _)) => {
@@ -285,8 +331,8 @@ impl Client {
                     }
                     _ = tokio::time::sleep_until(due) => driver.run_due().await,
                     Some(m) = inbox.recv() => {
-                        if let dm_archive::Read::Content(Content::Message { id, text, .. }) = dm_archive::read(&m.plaintext) {
-                            kept.lock().unwrap().push(record(&scope, &m.conversation_id, &id, &m.sender_server_user_id, &m.sender_device_id, &text));
+                        keep.lock().unwrap().push(decrypted(&scope, &m.conversation_id, &m.sender_server_user_id, &m.sender_device_id, &m.plaintext));
+                        if let dm_archive::Read::Content(Content::Message { text, .. }) = dm_archive::read(&m.plaintext) {
                             heard.lock().unwrap().push(Got { conversation_id: m.conversation_id, sender: m.sender_server_user_id, text });
                         }
                     }
@@ -296,11 +342,11 @@ impl Client {
                             let _ = commands_tx.send(Command::FetchMembers);
                         }
                         Ask::Send(conversation_id, peer, text, done) => {
-                            let id = format!("m-{}-{}", now_ms(), kept.lock().unwrap().len());
-                            let content = Content::Message { id: id.clone(), text: text.clone(), reply_to: None, attachments: None };
+                            let id = format!("m-{}-{}", now_ms(), keep.lock().unwrap().len());
+                            let content = Content::Message { id, text, reply_to: None, attachments: None };
                             let sent = driver.fly(&mut Flight::for_content(&conversation_id, &peer, &content, Some(&name), &[])).await.map_err(|e| e.message);
                             if sent.is_ok() {
-                                kept.lock().unwrap().push(record(&scope, &conversation_id, &id, &me, driver.device_id(), &text));
+                                keep.lock().unwrap().push(decrypted(&scope, &conversation_id, &me, driver.device_id(), &dm_archive::encode(&content)));
                             }
                             let _ = done.send(sent);
                         }
@@ -313,12 +359,17 @@ impl Client {
                         Ask::Remove(device, done) => {
                             let _ = done.send(driver.remove_own_device(&device).await.map_err(|e| e.message));
                         }
+                        Ask::Members(done) => {
+                            listing.push(done);
+                            let _ = commands_tx.send(Command::FetchMembers);
+                        }
+                        Ask::Quit => return,
                     },
                 }
             }
         });
         let (scope, me, device_id) = tokio::time::timeout(Duration::from_secs(60), ready).await.expect("joined within a minute").expect("joined");
-        Client { host: host.into(), scope, me, device_id, server_pins, peer_pins, records, got, asks }
+        Client { host: host.into(), scope, me, device_id, server_pins, peer_pins, decrypted: kept, got, asks }
     }
 
     async fn ask<T>(&self, make: impl FnOnce(oneshot::Sender<T>) -> Ask) -> T {
@@ -348,12 +399,20 @@ impl Client {
         self.ask(|tx| Ask::Remove(device_id.into(), tx)).await
     }
 
-    pub async fn heard(&self, text: &str) -> bool {
-        self.got.lock().unwrap().iter().any(|g| g.text == text)
+    pub async fn members(&self) -> Vec<Member> {
+        self.ask(Ask::Members).await
+    }
+
+    pub fn quit(&self) {
+        let _ = self.asks.send(Ask::Quit);
+    }
+
+    pub fn heard(&self, text: &str) -> Option<Got> {
+        self.got.lock().unwrap().iter().find(|g| g.text == text).cloned()
     }
 }
 
-// What Electron's main process starts, and where its files and keys would be, all inside one folder.
+// Runs GrytRS with every file and URL inside one folder. It also uninstalls an Electron app it finds, hence the guard.
 pub struct Profile {
     pub dir: PathBuf,
 }
@@ -365,17 +424,26 @@ impl Profile {
     }
 
     pub fn exe() -> PathBuf {
+        let here = std::env::var("GITHUB_ACTIONS").as_deref() == Ok("true") || std::env::var("GRYT_HANDOVER_E2E_HERE").as_deref() == Ok("1");
+        assert!(here, "These runs remove an installed Electron app and take gryt:// over. Set GRYT_HANDOVER_E2E_HERE=1 only on a machine where that's fine.");
         PathBuf::from(std::env::var_os("GRYT_DESKTOP_EXE").expect("GRYT_DESKTOP_EXE names a debug build of gryt-desktop"))
+    }
+
+    pub fn root(&self) -> PathBuf {
+        self.dir.join("appdata")
+    }
+
+    pub fn home(&self) -> PathBuf {
+        self.dir.join("home")
     }
 
     fn command(&self, args: &[&str]) -> std::process::Command {
         let mut c = std::process::Command::new(Self::exe());
-        let root = self.dir.join("appdata");
         let closed = "http://127.0.0.1:9/";
         c.args(args)
-            .env("APPDATA", &root)
+            .env("APPDATA", self.root())
             .env("LOCALAPPDATA", self.dir.join("local"))
-            .env("XDG_CONFIG_HOME", &root)
+            .env("XDG_CONFIG_HOME", self.root())
             .env("XDG_DATA_HOME", self.dir.join("data"))
             .env("XDG_CACHE_HOME", self.dir.join("cache"))
             .env("GRYT_RS_SEED_FILE", self.dir.join("seed"))
@@ -389,6 +457,8 @@ impl Profile {
             .env("GRYT_MODELS_URL", closed)
             .env("GRYT_REPORTS_URL", closed)
             .env("GRYT_RS_REDUCE_MOTION", "1");
+        #[cfg(target_os = "macos")]
+        c.env("HOME", self.home());
         let log = std::fs::OpenOptions::new().create(true).append(true).open(self.dir.join("grytrs.log")).unwrap();
         c.stderr(log);
         c
@@ -400,8 +470,9 @@ impl Profile {
         serde_json::from_str(text.trim()).unwrap_or_else(|_| panic!("--handover-status printed {text:?}"))
     }
 
-    pub fn import(&self) -> GrytRs {
-        let mut child = self.command(&[gryt_core::handover::IMPORT_FLAG]).stdin(Stdio::piped()).stdout(Stdio::piped()).spawn().unwrap();
+    pub fn import(&self, debug_port: u16) -> GrytRs {
+        let port = debug_port.to_string();
+        let mut child = self.command(&[gryt_core::handover::IMPORT_FLAG, "--debug-port", &port]).stdin(Stdio::piped()).stdout(Stdio::piped()).spawn().unwrap();
         let stdin = child.stdin.take();
         let stdout = child.stdout.take().unwrap();
         let (tx, lines) = std::sync::mpsc::channel();
@@ -413,15 +484,14 @@ impl Profile {
                 }
             }
         });
-        GrytRs { child, electron: None, stdin, lines, seen: Vec::new(), junk: Vec::new() }
+        GrytRs { child, electron: None, stdin, lines, seen: Vec::new(), junk: Vec::new(), debug_port }
     }
 
-    pub fn run(&self) -> Child {
-        self.command(&[]).stdin(Stdio::null()).stdout(Stdio::null()).spawn().unwrap()
-    }
-
-    pub fn root(&self) -> PathBuf {
-        self.dir.join("appdata")
+    pub fn run(&self, debug_port: u16) -> GrytRs {
+        let port = debug_port.to_string();
+        let child = self.command(&["--debug-port", &port]).stdin(Stdio::null()).stdout(Stdio::null()).spawn().unwrap();
+        let (_, lines) = std::sync::mpsc::channel();
+        GrytRs { child, electron: None, stdin: None, lines, seen: Vec::new(), junk: Vec::new(), debug_port }
     }
 
     pub fn accounts(&self) -> Value {
@@ -445,20 +515,20 @@ impl Profile {
         read_json(&self.files(account).join("local-storage.json")).unwrap_or(Value::Null)
     }
 
-    pub fn servers(&self, account: &str) -> BTreeSet<String> {
-        self.user_store(account)["servers"].as_object().map(|m| m.keys().cloned().collect()).unwrap_or_default()
+    pub fn servers(&self, account: &str) -> Vec<(String, String)> {
+        let store = self.user_store(account);
+        store["servers"].as_object().map(|m| m.iter().map(|(h, s)| (h.clone(), s["name"].as_str().unwrap_or_default().to_string())).collect()).unwrap_or_default()
     }
 
     pub fn seed_file(&self, account: &str) -> PathBuf {
-        let file = self.dir.join("seed");
-        if account == FIRST { file } else { self.dir.join(format!("seed.{account}")) }
+        if account == FIRST { self.dir.join("seed") } else { self.dir.join(format!("seed.{account}")) }
     }
 
     pub fn put_seed(&self, seed: &[u8; 32]) {
-        std::fs::write(self.seed_file(FIRST), seed.iter().map(|b| format!("{b:02x}")).collect::<String>()).unwrap();
+        std::fs::write(self.seed_file(FIRST), hex(seed)).unwrap();
     }
 
-    pub fn put_servers(&self, hosts: &[&str]) {
+    pub fn put_servers(&self, hosts: &[String]) {
         let servers: Map<String, Value> = hosts.iter().map(|h| (h.to_string(), json!({ "host": h, "name": h }))).collect();
         let dir = self.files(FIRST);
         std::fs::create_dir_all(&dir).unwrap();
@@ -471,17 +541,33 @@ impl Profile {
         dm_archive::Archive::open(seed, scope, &bytes).ok()
     }
 
-    pub fn archived(&self, account: &str, seed: &[u8; 32], scope: &str, conversation_id: &str) -> Vec<(String, String)> {
-        let Some(a) = self.archive(account, seed, scope) else { return Vec::new() };
-        a.messages(conversation_id).iter().map(|m| (m.message_id.clone(), m.text.clone())).collect()
+    // Electron's data folder as GrytRS looks for it, with a file in it.
+    pub fn electron_folder(&self) -> PathBuf {
+        #[cfg(target_os = "macos")]
+        return self.home().join("Library/Application Support/Gryt Chat");
+        #[cfg(not(target_os = "macos"))]
+        self.root().join("gryt-chat")
+    }
+
+    pub fn put_electron_folder(&self) {
+        std::fs::create_dir_all(self.electron_folder()).unwrap();
+        std::fs::write(self.electron_folder().join("gryt-global.json"), "{\"theme.accent\":\"violet\"}").unwrap();
+    }
+
+    pub fn cleanup_note(&self) -> Option<Value> {
+        read_json(&self.root().join("gryt-rs").join("electron-handover.json"))
     }
 
     pub fn log(&self) -> String {
         std::fs::read_to_string(self.dir.join("grytrs.log")).unwrap_or_default()
     }
-}
 
-pub use gryt_core::accounts::FIRST;
+    pub fn log_tail(&self) -> String {
+        let log = self.log();
+        let lines: Vec<&str> = log.lines().collect();
+        lines[lines.len().saturating_sub(80)..].join("\n")
+    }
+}
 
 fn read_json(path: &Path) -> Option<Value> {
     serde_json::from_str(&std::fs::read_to_string(path).ok()?).ok()
@@ -494,6 +580,7 @@ pub struct GrytRs {
     lines: std::sync::mpsc::Receiver<String>,
     pub seen: Vec<Value>,
     pub junk: Vec<String>,
+    pub debug_port: u16,
 }
 
 pub enum Line {
@@ -530,6 +617,10 @@ impl GrytRs {
         }
     }
 
+    pub fn seen(&self, t: &str) -> Vec<Value> {
+        self.seen.iter().filter(|v| v["t"] == t).cloned().collect()
+    }
+
     pub fn kill(&mut self) {
         let _ = self.child.kill();
         let _ = self.child.wait();
@@ -537,6 +628,16 @@ impl GrytRs {
 
     pub fn running(&mut self) -> bool {
         self.child.try_wait().ok().flatten().is_none()
+    }
+
+    pub async fn debug(&self, profile: &Profile, line: &str) -> Option<Value> {
+        let token = std::fs::read_to_string(profile.root().join("gryt-rs").join(format!("debug-{}.token", self.debug_port))).ok()?;
+        let mut s = tokio::net::TcpStream::connect(("127.0.0.1", self.debug_port)).await.ok()?;
+        use tokio::io::{AsyncBufReadExt, AsyncWriteExt};
+        s.write_all(format!("auth {token}\n{line}\n").as_bytes()).await.ok()?;
+        let mut answer = String::new();
+        tokio::time::timeout(Duration::from_secs(10), tokio::io::BufReader::new(s).read_line(&mut answer)).await.ok()?.ok()?;
+        serde_json::from_str(answer.trim()).ok().or(Some(Value::String(answer)))
     }
 }
 
@@ -590,6 +691,21 @@ pub enum Cut {
     KillGrytRs,
 }
 
+// What the client's own code hands GrytRS: scripts/handover-e2e/electron.ts.
+#[derive(Debug, Clone)]
+pub struct Side {
+    pub envelope: Value,
+    pub global: Value,
+    pub user: Value,
+    pub history: Vec<Value>,
+}
+
+impl Side {
+    pub fn records(&self) -> Vec<Value> {
+        self.history.iter().flat_map(|b| b.as_array().cloned().unwrap_or_default()).collect()
+    }
+}
+
 pub struct Electron {
     pub seed: [u8; 32],
     pub clients: Vec<Client>,
@@ -598,25 +714,24 @@ pub struct Electron {
     pub extra_hosts: Vec<String>,
 }
 
-fn string_map(v: Value) -> Map<String, Value> {
-    v.as_object().cloned().unwrap_or_default()
-}
-
 impl Electron {
     pub fn new(seed: [u8; 32], clients: Vec<Client>) -> Electron {
-        let mut global = string_map(json!({
+        let mut global = json!({
             "theme.accent": "violet",
             "theme.radius": "full",
             "gryt.hasSeenWelcome": "true",
             "gryt_notification_prefs": "{\"sound\":false}",
             "gryt_electron_window": "{\"x\":1}",
-        }));
+        })
+        .as_object()
+        .cloned()
+        .unwrap();
         for c in &clients {
             global.insert(format!("accessToken_{}", c.host), json!("electron-access"));
             global.insert(format!("refreshToken_{}", c.host), json!("electron-refresh"));
         }
-        let user = string_map(json!({ "micVolume": 70, "noiseGate": 30, "micID": "chromium-mic", "outputDeviceID": "chromium-out", "nickname": "Wren", "servers": {}, "sessionSecret": "x" }));
-        Electron { seed, clients, global, user, extra_hosts: Vec::new() }
+        let user = json!({ "micVolume": 70, "noiseGate": 30, "micID": "chromium-mic", "outputDeviceID": "chromium-out", "nickname": "Wren", "servers": {}, "pushToken": "x" });
+        Electron { seed, clients, global, user: user.as_object().cloned().unwrap(), extra_hosts: Vec::new() }
     }
 
     pub fn fingerprint(&self) -> String {
@@ -625,6 +740,10 @@ impl Electron {
 
     pub fn hosts(&self) -> Vec<String> {
         self.clients.iter().map(|c| c.host.clone()).chain(self.extra_hosts.iter().cloned()).collect()
+    }
+
+    pub fn client(&self, host: &str) -> Option<&Client> {
+        self.clients.iter().find(|c| c.host == host)
     }
 
     fn server_pins(&self) -> Map<String, Value> {
@@ -638,48 +757,37 @@ impl Electron {
         v.as_object().unwrap().iter().map(|(k, v)| (k.clone(), json!(v.to_string()))).collect()
     }
 
-    pub fn envelope(&self) -> Value {
-        let mut servers: Vec<pairing_envelope::Server> = self
-            .clients
-            .iter()
-            .map(|c| pairing_envelope::Server { host: c.host.clone(), name: format!("Server {}", c.host), scope: c.scope.clone(), nickname: None, scheme: Some("http".into()) })
-            .collect();
-        servers.extend(self.extra_hosts.iter().map(|h| pairing_envelope::Server { host: h.clone(), name: "Gone".into(), scope: h.clone(), nickname: None, scheme: Some("http".into()) }));
-        let mut pins: BTreeMap<String, BTreeMap<String, Value>> = BTreeMap::new();
+    pub fn side(&self) -> Side {
+        let client = std::env::var_os("GRYT_CLIENT_DIR").expect("GRYT_CLIENT_DIR names a checkout of Gryt-chat/client with its node_modules");
+        let mut servers: Vec<Value> = self.clients.iter().map(|c| json!({ "host": c.host, "name": format!("Server {}", c.host), "scope": c.scope, "scheme": "http" })).collect();
+        servers.extend(self.extra_hosts.iter().map(|h| json!({ "host": h, "name": "Gone", "scope": h, "scheme": "http" })));
+        let mut pins = Map::new();
+        let mut seen = Vec::new();
         for c in &self.clients {
             for (key, pin) in c.peer_pins.lock().unwrap().iter() {
-                if let Some((scope, member)) = key.split_once(' ') {
-                    pins.entry(scope.into()).or_default().insert(member.into(), serde_json::to_value(pin).unwrap());
-                }
+                pins.insert(key.clone(), serde_json::to_value(pin).unwrap());
+                seen.push(json!(key));
             }
         }
-        let e = Envelope { seed: self.seed, keys: Vec::new(), account: None, servers, pins, history: None, from: "Gryt desktop app".into() };
-        serde_json::from_slice(&pairing_envelope::encode(&e).unwrap()).unwrap()
+        let mut global = self.global.clone();
+        global.extend(self.server_pins());
+        let decrypted: Vec<Value> = self.clients.iter().flat_map(|c| c.decrypted.lock().unwrap().clone()).collect();
+        let input = json!({ "seed": hex(&self.seed), "servers": servers, "pins": pins, "seen": seen, "from": "Gryt desktop app", "decrypted": decrypted, "global": global, "user": self.user });
+        let script = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../scripts/handover-e2e/electron.ts");
+        let mut node = std::process::Command::new("node").arg("--disable-warning=ExperimentalWarning").arg(script).arg(&client).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().expect("node on PATH");
+        node.stdin.take().unwrap().write_all(input.to_string().as_bytes()).unwrap();
+        let out = node.wait_with_output().unwrap();
+        assert!(out.status.success(), "the client's code failed: {}", String::from_utf8_lossy(&out.stderr));
+        let v: Value = serde_json::from_slice(&out.stdout).unwrap();
+        Side { envelope: v["envelope"].clone(), global: v["global"].clone(), user: v["user"].clone(), history: v["history"].as_array().cloned().unwrap_or_default() }
     }
 
-    // globalForGrytRS and userForGrytRS in Gryt-chat/client#1444.
-    pub fn global_for_grytrs(&self) -> Map<String, Value> {
-        let mut all = self.global.clone();
-        all.extend(self.server_pins());
-        all.into_iter()
-            .filter(|(k, v)| v.is_string() && !(k.starts_with("accessToken_") || k.starts_with("refreshToken_") || k.starts_with("fileToken_") || k == "gryt_electron_tokens"))
-            .collect()
+    pub fn quit(&self) {
+        self.clients.iter().for_each(Client::quit);
     }
 
-    pub fn user_for_grytrs(&self) -> Map<String, Value> {
-        self.user.iter().filter(|(k, _)| *k != "servers" && !["token", "secret", "password"].iter().any(|w| k.to_lowercase().contains(w))).map(|(k, v)| (k.clone(), v.clone())).collect()
-    }
-
-    pub fn records(&self) -> Vec<Record> {
-        self.clients.iter().flat_map(|c| c.records.lock().unwrap().clone()).collect()
-    }
-
-    fn client(&self, host: &str) -> Option<&Client> {
-        self.clients.iter().find(|c| c.host == host)
-    }
-
-    // moveToGrytRS in Gryt-chat/client#1444, line for line where it touches the protocol.
-    pub async fn hand_over(&self, profile: &Profile, second_account: bool, mut cut: impl FnMut(&Value) -> Cut) -> (Moved, Option<GrytRs>) {
+    // moveToGrytRS in Gryt-chat/client#1447, with the same-case DM check it asks for.
+    pub async fn hand_over(&self, profile: &Profile, second_account: bool, debug_port: u16, mut cut: impl FnMut(&Value) -> Cut) -> (Moved, Option<GrytRs>) {
         let status = profile.status();
         let mine = self.fingerprint();
         let same_found = status["personKeyFingerprint"] == json!(mine) || status["otherAccounts"].as_array().is_some_and(|a| a.contains(&json!(mine)));
@@ -687,49 +795,48 @@ impl Electron {
         if case == "other" && !second_account {
             return (Moved::NeedsSecondAccount, None);
         }
+        let side = self.side();
         let stand_in = StandIn::start();
         let pid = stand_in.pid();
-        let mut g = profile.import();
+        let mut g = profile.import(debug_port);
         g.electron = Some(stand_in);
-        let (moved, g) = self.drive(g, case, pid, &mut cut).await;
+        let moved = self.drive(&mut g, &side, case, pid, &mut cut).await;
         (moved, Some(g))
     }
 
-    async fn drive(&self, mut g: GrytRs, case: &str, pid: u32, cut: &mut impl FnMut(&Value) -> Cut) -> (Moved, GrytRs) {
+    async fn drive(&self, g: &mut GrytRs, side: &Side, case: &str, pid: u32, cut: &mut impl FnMut(&Value) -> Cut) -> Moved {
         match g.next(Duration::from_secs(60)).await {
             Line::Message(v) if v["t"] == "hello" => {}
-            _ => return (Moved::Failed("no_hello".into()), g),
+            _ => return Moved::Failed("no_hello".into()),
         }
         g.send(&json!({ "t": "hello", "protocol": 1, "app": "1.17.0", "newAccount": case == "other", "pid": pid }));
-        g.send(&json!({ "t": "envelope", "envelope": self.envelope(), "global": self.global_for_grytrs(), "user": self.user_for_grytrs() }));
-        let mut same = false;
+        g.send(&json!({ "t": "envelope", "envelope": side.envelope, "global": side.global, "user": side.user }));
         let added: Arc<Mutex<BTreeSet<String>>> = Arc::default();
         let mut adding = Vec::new();
         loop {
             let m = match g.next(Duration::from_secs(600)).await {
                 Line::Message(m) => m,
-                Line::Exit => return (Moved::Failed("closed".into()), g),
-                Line::Timeout => return (Moved::Failed("timeout".into()), g),
+                Line::Exit => return Moved::Failed("closed".into()),
+                Line::Timeout => return Moved::Failed("timeout".into()),
             };
             match cut(&m) {
                 Cut::Go => {}
                 Cut::CloseStream => {
                     g.close();
-                    return (Moved::Failed("cut".into()), g);
+                    return Moved::Failed("cut".into());
                 }
                 Cut::KillGrytRs => {
                     g.kill();
-                    return (Moved::Failed("cut".into()), g);
+                    return Moved::Failed("cut".into());
                 }
             }
             match m["t"].as_str().unwrap_or_default() {
+                "saved" if m["case"] == "same" => {
+                    g.send(&json!({ "t": "historyEnd" }));
+                }
                 "saved" => {
-                    same = m["case"] == "same";
-                    if !same {
-                        for batch in self.records().chunks(1000) {
-                            let records: Vec<Value> = batch.iter().map(|r| json!({ "scope": r.scope, "conversationId": r.conversation_id, "messageId": r.message_id, "sentAt": r.sent_at, "message": r.message })).collect();
-                            g.send(&json!({ "t": "history", "records": records }));
-                        }
+                    for records in &side.history {
+                        g.send(&json!({ "t": "history", "records": records }));
                     }
                     g.send(&json!({ "t": "historyEnd" }));
                 }
@@ -742,7 +849,7 @@ impl Electron {
                         let (tx, rx) = oneshot::channel();
                         let _ = asks.send(Ask::AddOwn(device, tx));
                         if let Ok(Ok(Ok(results))) = tokio::time::timeout(Duration::from_secs(120), rx).await {
-                            if results.iter().all(|r| r.outcome != OwnDeviceOutcome::Failed) {
+                            if results.iter().all(|r| matches!(r.outcome, OwnDeviceOutcome::Added | OwnDeviceOutcome::AddedByOther)) {
                                 added.lock().unwrap().insert(host);
                             }
                         }
@@ -755,14 +862,14 @@ impl Electron {
                     let servers = m["servers"].as_array().cloned().unwrap_or_default();
                     if servers.len() != self.hosts().len() || !servers.iter().all(|s| s["signedIn"] == true) {
                         g.close();
-                        return (Moved::NotSignedIn, g);
+                        return Moved::NotSignedIn;
                     }
                     let hosts: Vec<String> = servers.iter().filter_map(|s| s["host"].as_str().map(String::from)).collect();
                     let added = added.lock().unwrap().clone();
-                    let missing: Vec<String> = if same { Vec::new() } else { hosts.iter().filter(|h| !added.contains(*h)).cloned().collect() };
+                    let missing: Vec<String> = hosts.iter().filter(|h| !added.contains(*h)).cloned().collect();
                     if !missing.is_empty() {
                         g.close();
-                        return (Moved::NotInDms(missing), g);
+                        return Moved::NotInDms(missing);
                     }
                     for host in &hosts {
                         if let Some(c) = self.client(host) {
@@ -777,12 +884,13 @@ impl Electron {
                     g.send(&json!({ "t": "done" }));
                     g.close();
                     tokio::time::sleep(Duration::from_millis(500)).await;
+                    self.quit();
                     if let Some(e) = g.electron.as_mut() {
                         e.quit();
                     }
-                    return (Moved::Moved, g);
+                    return Moved::Moved;
                 }
-                "failed" => return (Moved::Failed(m["reason"].as_str().unwrap_or("other").into()), g),
+                "failed" => return Moved::Failed(m["reason"].as_str().unwrap_or("other").into()),
                 _ => {}
             }
         }
@@ -796,6 +904,8 @@ pub struct World {
     pub electron: Electron,
     pub friends: Vec<Client>,
     pub dms: Vec<String>,
+    pub roles: Vec<String>,
+    pub extra_devices: Mutex<BTreeSet<String>>,
 }
 
 impl World {
@@ -804,7 +914,7 @@ impl World {
         let seed = gryt_core::seed::generate_seed();
         let friend_seed = gryt_core::seed::generate_seed();
         let mut servers = Vec::new();
-        let (mut clients, mut friends, mut dms) = (Vec::new(), Vec::new(), Vec::new());
+        let (mut clients, mut friends, mut dms, mut roles) = (Vec::new(), Vec::new(), Vec::new(), Vec::new());
         for n in 0..count {
             let server = Server::start(&dir, &format!("server-{n}")).await;
             let electron = Client::join(&server.host, seed, "Wren", None, "Gryt desktop app").await;
@@ -815,12 +925,15 @@ impl World {
             eventually("the friend to get the first message", Duration::from_secs(60), || friend.got.lock().unwrap().iter().any(|g| g.conversation_id == dm).then_some(())).await;
             friend.send(&dm, &electron.me, &format!("hi Wren, Kari here on {n}")).await;
             eventually("Wren to get the answer", Duration::from_secs(60), || electron.got.lock().unwrap().iter().any(|g| g.conversation_id == dm).then_some(())).await;
+            electron.send(&dm, &friend.me, &format!("one more from Wren on {n}")).await;
+            let me = friend.members().await.into_iter().find(|m| m.server_user_id == electron.me).expect("Wren is a member");
+            roles.push(me.role);
             servers.push(server);
             clients.push(electron);
             friends.push(friend);
             dms.push(dm);
         }
-        World { dir, servers, electron: Electron::new(seed, clients), friends, dms }
+        World { dir, servers, electron: Electron::new(seed, clients), friends, dms, roles, extra_devices: Mutex::default() }
     }
 
     pub fn profile(&self, name: &str) -> Profile {
