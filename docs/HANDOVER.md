@@ -59,7 +59,7 @@ GrytRS takes from `global` the `theme.*` keys, notification and contact settings
 | `signIn` | `userCode`, `binding` | Approve this device code with your account session through `gryt-pairing/approve`, as the approving side of linking does |
 | `device` | `host`, `deviceId` | GrytRS's new MLS device on that server is ready. Add it to every DM there |
 | `full` | `host` | That server already has as many of this person's devices as it allows. It shows as `signedIn: false` in `confirmed`, so Electron keeps its device and stays installed. The person frees a device there and runs the move again |
-| `confirmed` | `servers` (`host`, `signedIn`), `history` (records stored) | GrytRS saved everything and signed in |
+| `confirmed` | `servers` (`host`, `signedIn`), `history` (records stored) | GrytRS saved everything and signed in. `signedIn` is true only where its device started and all the history for that server was stored |
 | `failed` | `reason` | Nothing more happens. Electron keeps its device and stays installed |
 
 `reason` is one of `newer_protocol`, `bad_envelope`, `other_identity`, `storage`, `sign_in_failed`, `timeout` or `closed`.
