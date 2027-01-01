@@ -1,0 +1,14 @@
+appId: chat.gryt.mobile
+name: Find the old app's DM in the native app
+---
+- extendedWaitUntil:
+    visible: "Messages.*"
+    timeout: 30000
+- tapOn: "Messages.*"
+- extendedWaitUntil:
+    visible: "${PEER}.*"
+    timeout: 30000
+- tapOn: "${PEER}.*"
+- extendedWaitUntil:
+    visible: ".*${DM_TEXT}.*"
+    timeout: 30000

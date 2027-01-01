@@ -130,6 +130,8 @@ jobs:
       MAESTRO_DRIVER_STARTUP_TIMEOUT: "300000"
       OUT: ${{ github.workspace }}/out
       SERVER_DB: ${{ github.workspace }}/gryt-data/gryt.db
+      ANDROID_AVD_HOME: ${{ runner.temp }}/avd
+      DM_TEXT: written before the update
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -218,8 +220,9 @@ jobs:
           sdk="$ANDROID_HOME/cmdline-tools/latest/bin"
           yes | "$sdk/sdkmanager" --licenses > /dev/null || true
           "$sdk/sdkmanager" emulator "$EMULATOR_IMAGE" > /dev/null
+          mkdir -p "$ANDROID_AVD_HOME"
           echo no | "$sdk/avdmanager" create avd -n upgrade -k "$EMULATOR_IMAGE" -d pixel_6 --force
-          printf 'disk.dataPartition.size=6G\nhw.ramSize=4096\n' >> "$HOME/.android/avd/upgrade.avd/config.ini"
+          printf 'disk.dataPartition.size=6G\nhw.ramSize=4096\n' >> "$ANDROID_AVD_HOME/upgrade.avd/config.ini"
           nohup "$ANDROID_HOME/emulator/emulator" -avd upgrade -no-window -no-audio -no-boot-anim -no-snapshot \
             -gpu swiftshader_indirect -camera-back none -camera-front none > "$OUT/emulator.log" 2>&1 &
           adb wait-for-device
@@ -235,8 +238,23 @@ jobs:
 
       - name: Join with the React Native app
         run: |
+          set -euo pipefail
           adb install apks/old.apk
-          maestro test -e GRYT_TEST_SERVER=127.0.0.1:5077 --debug-output "$OUT/maestro" scripts/phone-upgrade/old-app-join.yaml
+          join() { maestro test -e GRYT_TEST_SERVER=127.0.0.1:5077 --debug-output "$OUT/maestro-$1" scripts/phone-upgrade/old-app-join.yaml; }
+          # Somebody to write to: a first identity joins and takes DMs from anyone, then the app is cleared for the phone's own.
+          join peer
+          sleep 10
+          peer=$(sqlite3 "$SERVER_DB" "SELECT gryt_user_id FROM users LIMIT 1")
+          sqlite3 "$SERVER_DB" "INSERT OR REPLACE INTO contact_prefs VALUES ('$peer', 'everyone', 'everyone', '2027-01-01T00:00:00.000Z')"
+          echo "PEER=$(python3 -c 'import re,sys; print(re.escape(sys.argv[1]))' "$(sqlite3 "$SERVER_DB" "SELECT nickname FROM users LIMIT 1")")" >> "$GITHUB_ENV"
+          join phone
+          [ "$(sqlite3 "$SERVER_DB" "SELECT COUNT(*) FROM users")" = 2 ] || { echo "::error::The second identity didn't join as a second member."; exit 1; }
+
+      - name: Send a DM with the React Native app
+        id: dm
+        continue-on-error: true
+        run: |
+          maestro test -e PEER="$PEER" -e DM_TEXT="$DM_TEXT" --debug-output "$OUT/maestro-dm" scripts/phone-upgrade/old-app-dm.yaml
           # Time for it to publish its keys and save what it has.
           sleep 15
           adb exec-out screencap -p > "$OUT/old-app.png"
@@ -248,6 +266,8 @@ jobs:
           mkdir -p "$OUT/old"
           for f in RKStorage RKStorage-wal RKStorage-shm; do adb pull "/data/data/chat.gryt.mobile/databases/$f" "$OUT/old/" || true; done
           adb shell ls -la /data/data/chat.gryt.mobile/shared_prefs /data/data/chat.gryt.mobile/files/SQLite || true
+          for f in gryt-archive.db gryt-archive.db-wal; do adb pull "/data/data/chat.gryt.mobile/files/SQLite/$f" "$OUT/old/" || true; done
+          echo "Rows in the old app's archive: $(sqlite3 "$OUT/old/gryt-archive.db" "SELECT COUNT(*) FROM messages" || echo none)"
           python3 scripts/phone-upgrade/check.py before "$OUT/old/RKStorage" "$SERVER_DB" "$OUT/before.json"
 
       - name: Install the native app over it
@@ -259,6 +279,12 @@ jobs:
           python3 scripts/phone-upgrade/check.py wait "$SERVER_DB" "$OUT/before.json" 180
           sleep 5
           adb exec-out screencap -p > "$OUT/new-app.png"
+
+      - name: Find the DM in the native app
+        id: dm_kept
+        if: steps.dm.outcome == 'success'
+        continue-on-error: true
+        run: maestro test -e PEER="$PEER" -e DM_TEXT="$DM_TEXT" --debug-output "$OUT/maestro-dm_kept" scripts/phone-upgrade/new-app-dm.yaml
 
       - name: Check it's still the same person
         run: |
@@ -274,6 +300,13 @@ jobs:
           fi
           if grep -A20 "FATAL EXCEPTION" "$OUT/logcat.txt" | grep -q chat.gryt; then
             echo "::error::An app crashed during the test; see logcat."
+            status=1
+          fi
+          if [ "${{ steps.dm.outcome }}" != success ]; then
+            echo "::error::The React Native app couldn't send the DM, so the history import wasn't tested."
+            status=1
+          elif [ "${{ steps.dm_kept.outcome }}" != success ]; then
+            echo "::error::The DM sent from the React Native app isn't in the native app."
             status=1
           fi
           exit $status

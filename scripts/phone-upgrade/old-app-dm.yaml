@@ -1,0 +1,24 @@
+appId: chat.gryt.mobile
+name: Send a DM from the React Native app
+---
+- tapOn: "Messages"
+- tapOn: "New message"
+- extendedWaitUntil:
+    visible: "Message ${PEER}"
+    timeout: 30000
+- tapOn: "Message ${PEER}"
+- extendedWaitUntil:
+    visible: "Message ${PEER}.*"
+    timeout: 30000
+- tapOn: "Message ${PEER}.*"
+- inputText: ${DM_TEXT}
+- tapOn: "Send"
+- runFlow:
+    when:
+      visible: "Agree"
+    commands:
+      - tapOn: "Agree"
+- extendedWaitUntil:
+    visible: ".*${DM_TEXT}.*"
+    timeout: 60000
+- assertNotVisible: ".*Not delivered.*"
