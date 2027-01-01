@@ -133,10 +133,16 @@ impl Looks {
     fn keep(&mut self, want: &[i64], hosts: &HashMap<i64, Rect>, rest: &Value, over: &Value, down: &Value) {
         let all = [rest, over, down].map(|s| translate::page_of(s, &HashMap::new(), Ghosts::new()));
         let [a, b, c] = all.each_ref().map(|(p, w)| by_host(&p.items, w));
+        // The look it goes to says how long it takes.
+        let [there, back] = [over, rest].map(translate::lasting);
         let none = vec![];
         for of in want {
             let [a, b, c] = [&a, &b, &c].map(|m| m.get(of).unwrap_or(&none));
-            self.known.insert(*of, Known { parts: changes([a, b, c]), at: hosts.get(of).copied(), odd: None });
+            let mut parts = changes([a, b, c]);
+            for ((node, ..), c) in &mut parts {
+                c.ms = [&there, &back].map(|m| m.get(node).copied().unwrap_or(0));
+            }
+            self.known.insert(*of, Known { parts, at: hosts.get(of).copied(), odd: None });
         }
     }
 }
@@ -181,7 +187,7 @@ fn changes(looks: [&Vec<(i64, &Item)>; 3]) -> Vec<(Name, Change)> {
         let Some(any) = found.iter().flatten().next() else { continue };
         let [rest, over, down] = found.map(|f| f.cloned().unwrap_or_else(|| Item { fade: 0.0, ..(*any).clone() }));
         if (rest != over || rest != down) && said(&rest) == said(&over) && said(&rest) == said(&down) {
-            out.push((*name, Change { rest, over, down }));
+            out.push((*name, Change { rest, over, down, ms: [0; 2] }));
         }
     }
     out
