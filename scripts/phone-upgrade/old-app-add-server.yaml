@@ -1,6 +1,12 @@
 appId: chat.gryt.mobile
 name: Add a second server in the React Native app
 ---
+- repeat:
+    while:
+      notVisible: "Server"
+    times: 3
+    commands:
+      - back
 - tapOn: "Server"
 - tapOn: "${FROM}.*"
 - extendedWaitUntil:

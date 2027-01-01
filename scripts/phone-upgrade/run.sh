@@ -72,7 +72,12 @@ old_app() {
   maestro_run phone -e GRYT_TEST_SERVER=127.0.0.1:5077 -e SERVER_NAME="Upgrade test A" $here/old-app-join.yaml
   [ "$(sqlite3 "${dbs[0]}" "SELECT COUNT(*) FROM users")" = 2 ] || { echo "::error::The second identity didn't join as a second member."; return 1; }
   echo "PHONE=$(sqlite3 "${dbs[0]}" "SELECT nickname FROM users ORDER BY created_at LIMIT 1 OFFSET 1")" >> "$GITHUB_ENV"
-  maestro_run dm -e PEER="$(esc "$nick")" -e DM_TEXT="$DM_TEXT" $here/old-app-dm.yaml || echo "::error::The React Native app couldn't send the DM."
+  maestro_run dm -e PEER="$(esc "$nick")" -e DM_TEXT="$DM_TEXT" $here/old-app-dm.yaml || true
+  sleep 10
+  local phone
+  phone=$(sqlite3 "${dbs[0]}" "SELECT server_user_id FROM users ORDER BY created_at LIMIT 1 OFFSET 1")
+  [ "$(sqlite3 "${dbs[0]}" "SELECT (SELECT COUNT(*) FROM mls_log WHERE sender_server_user_id = '$phone') + (SELECT COUNT(*) FROM messages WHERE sender_server_id = '$phone')")" -gt 0 ] \
+    || echo "::error::The server got no DM from the React Native app."
   maestro_run add-b -e GRYT_TEST_SERVER=127.0.0.1:5078 -e FROM="Upgrade test A" -e SERVER_NAME="Upgrade test B" $here/old-app-add-server.yaml
   # Time for it to publish its keys and save what it has.
   sleep 15

@@ -35,13 +35,24 @@ name: Send a DM from the React Native app
       - tapOn:
           point: "45%,92%"
 - inputText: ${DM_TEXT}
-- tapOn: "Send"
+- hideKeyboard
+- takeScreenshot: out/maestro/old-app-composer
+# The composer can be missing from the accessibility tree too; Send is its last button. run.sh asks the server.
+- runFlow:
+    when:
+      visible: "Send"
+    commands:
+      - tapOn: "Send"
+- runFlow:
+    when:
+      notVisible: "Send"
+    commands:
+      - tapOn:
+          point: "92%,94%"
+- waitForAnimationToEnd
 - runFlow:
     when:
       visible: "Agree"
     commands:
       - tapOn: "Agree"
-- extendedWaitUntil:
-    visible: ".*${DM_TEXT}.*"
-    timeout: 60000
-- assertNotVisible: ".*Not delivered.*"
+- takeScreenshot: out/maestro/old-app-sent
