@@ -6,7 +6,7 @@ The `Android` workflow builds the native app on every PR that touches it. Run by
 
 Dispatch `Android` on `main`, pick a track (internal, alpha or beta) and type `upgrade test passed` in the confirm box. Production isn't an option, and the upload script refuses it too.
 
-The confirm phrase is a promise that you installed the new build over the one from the React Native app on a real phone and it opened with the account still signed in. The workflow can't check that. It only checks that you typed the phrase and that the run is on the latest commit of `main`. Anything else fails before it builds. The sign-and-upload job checks again. That stops a re-run of an old run, which would ship old code under a newer number. If something merges while the build runs, the upload fails too. Dispatch a new run.
+The confirm phrase is a promise that you installed the new build over the one from the React Native app on a real phone and it opened with the account still signed in. The workflow can't check that. It only checks that you typed the phrase and that the run is on the latest commit of `main`. Anything else fails before it builds. The sign-and-upload job refuses a re-run, since a re-run would ship the old commit under a newer number. Dispatch a new run instead.
 
 The build job is unsigned and holds no secrets. A separate job downloads the bundle, signs it with the upload key, checks the signature and uploads it. A failed upload deletes its Play edit, so nothing half-done is left in the Console.
 
