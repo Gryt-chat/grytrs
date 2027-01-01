@@ -60,6 +60,8 @@ struct Seen {
     page: Value,
     icons: Icons,
     host: u32,
+    // The browser before this one, which can still say something after it closed.
+    gone: u32,
     out: Outbox,
     inbox: Inbox,
     frames: HashSet<u16>,
@@ -99,6 +101,7 @@ async fn media(grant: gryt_core::protocol::VoiceGrant, seen: Arc<Mutex<Seen>>, s
                         let ack = {
                         let mut s = seen.lock().unwrap();
                         match head.kind {
+                            si::STATE if s.gone == sender => {}
                             si::STATE => {
                                 // Each browser counts from one, so nothing carries over from the last.
                                 if s.host != sender {
@@ -231,7 +234,7 @@ impl Person {
 
     fn open_as(&self, private: bool, incognito: bool) {
         self.wait("a browser that is ready", 60, |s| s.browser.available && s.browser.channel.is_none());
-        self.see(|s| (s.page, s.host) = (Value::Null, 0));
+        self.see(|s| (s.page, s.gone, s.host) = (Value::Null, s.host, 0));
         self.send(Command::OpenBrowser { private, incognito });
         self.wait("its browser live", 60, |s| s.browser.live && s.page["tabs"].is_array());
         if private && !incognito {
