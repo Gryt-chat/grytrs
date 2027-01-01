@@ -128,7 +128,8 @@ pub(crate) fn fetch(state: &State, conn: &Conn, p: &Value) {
             None => 50,
         };
         let hidden = msgs::blocked_server_ids_for(&db, &sid)?;
-        let replies = msgs::thread_messages(&db, thread_id, limit, before.as_deref(), &hidden)?;
+        let before_id = p.get("beforeMessageId").and_then(Value::as_str);
+        let replies = msgs::thread_messages(&db, thread_id, limit, before.as_deref(), before_id, &hidden)?;
         let has_more = replies.len() as i64 >= limit;
         let now = crate::time::now_ms();
         let enrich = |list: Vec<Message>| -> rusqlite::Result<Vec<Message>> {

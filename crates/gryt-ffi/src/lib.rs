@@ -733,7 +733,7 @@ impl GrytSession {
                         }
                         unread_json(&st)
                     });
-                    let _ = l.commands.send(Command::FetchThread { conversation_id, thread_id, limit: 50, before });
+                    let _ = l.commands.send(Command::FetchThread { conversation_id, thread_id, limit: 50, before, before_id: text("before_message_id") });
                     shown
                 }
                 _ => Some(json!({ "type": "error", "message": "thread_fetch needs a conversation_id and thread_id" })),

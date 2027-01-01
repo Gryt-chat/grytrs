@@ -9706,6 +9706,7 @@ impl Client {
             thread_id: topic.thread_id,
             limit: 50,
             before: None,
+            before_id: None,
         });
     }
 
@@ -9736,7 +9737,7 @@ impl Client {
         });
     }
 
-    pub fn load_thread(&mut self, thread_id: &str, conversation_id: &str, before: Option<String>) {
+    pub fn load_thread(&mut self, thread_id: &str, conversation_id: &str, before: Option<(String, String)>) {
         {
             let mut st = self.shared.lock().expect("ui state");
             if let Some(open) = st.thread.as_mut() {
@@ -9751,7 +9752,8 @@ impl Client {
             conversation_id: conversation_id.to_string(),
             thread_id: thread_id.to_string(),
             limit: 50,
-            before,
+            before: before.as_ref().map(|b| b.0.clone()),
+            before_id: before.map(|b| b.1),
         });
     }
 
