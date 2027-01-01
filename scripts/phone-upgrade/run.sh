@@ -15,16 +15,29 @@ server_start() {
   p=$(port "$1")
   mkdir -p "$dir"
   [ -f "$dir/secret" ] || openssl rand -hex 32 > "$dir/secret"
-  (cd test-server && PORT=$p HOST=127.0.0.1 DATA_DIR="$dir" DISABLE_S3=true GRYT_IDENTITY_TIERS=local,account JWT_SECRET=$(cat "$dir/secret") \
+  # Two servers advertising the same mDNS name makes the second one throw.
+  (cd test-server && PORT=$p HOST=127.0.0.1 DATA_DIR="$dir" SERVER_NAME="$(cat "$dir/name")" SERVER_INSTANCE_ID="$1" DISABLE_S3=true GRYT_IDENTITY_TIERS=local,account JWT_SECRET=$(cat "$dir/secret") \
     nohup node -r ts-node/register src/index.ts >> "$OUT/server-$1.log" 2>&1 & echo $! > "$dir/pid")
-  for _ in $(seq 1 60); do curl -sf "http://127.0.0.1:$p/info" > /dev/null && return 0; sleep 2; done
+  for _ in $(seq 1 60); do
+    kill -0 "$(cat "$dir/pid")" 2> /dev/null || break
+    curl -sf "http://127.0.0.1:$p/info" > /dev/null && return 0
+    sleep 2
+  done
   echo "::error::Server $1 didn't start."; return 1
 }
 
-server_stop() { kill "$(cat "$servers/$1/pid")"; sleep 2; }
+server_stop() {
+  local pid
+  pid=$(cat "$servers/$1/pid")
+  kill "$pid" 2> /dev/null || true
+  for _ in $(seq 1 20); do kill -0 "$pid" 2> /dev/null || return 0; sleep 1; done
+  kill -9 "$pid" 2> /dev/null || true
+}
 
 # A new server only takes invites, and no env var changes that. /info reads it at boot.
 server_new() {
+  mkdir -p "$servers/$1"
+  echo "$2" > "$servers/$1/name"
   server_start "$1"
   sqlite3 "$servers/$1/gryt.db" "UPDATE server_config SET join_policy='open', display_name='$2', is_configured=1"
   server_stop "$1"
