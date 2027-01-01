@@ -193,6 +193,31 @@ impl Pins {
         self.host_index.insert(host.to_string(), new_key_id.to_string());
     }
 
+    // Hosts this side has never seen take the other side's pin, so their identity scope comes out the same.
+    pub fn add_missing(&mut self, other: &Pins) {
+        for (host, key_id) in &other.host_index {
+            let Some(pin) = other.pins.get(key_id).filter(|_| !self.host_index.contains_key(host)) else { continue };
+            self.pins.entry(key_id.clone()).or_insert_with(|| pin.clone());
+            self.host_index.insert(host.clone(), key_id.clone());
+        }
+        for (host, origin) in &other.lineage_hints {
+            self.lineage_hints.entry(host.clone()).or_insert_with(|| origin.clone());
+        }
+    }
+
+    // A host both sides pinned can still disagree on its origin after a key rotation; the scope the identity was made under wins.
+    pub fn follow_scopes<'a>(&mut self, other: &Pins, servers: impl IntoIterator<Item = (&'a str, &'a str)>) {
+        for (host, scope) in servers {
+            if crate::seed::identity_scope_for(host, self.origin_key_id(host).as_deref()) == scope {
+                continue;
+            }
+            if let Some((key_id, pin)) = other.expected_key_id(host).and_then(|k| Some((k, other.pins.get(k)?))) {
+                self.pins.insert(key_id.to_string(), pin.clone());
+                self.host_index.insert(host.to_string(), key_id.to_string());
+            }
+        }
+    }
+
     pub fn forget_pin(&mut self, key_id: &str) {
         self.pins.remove(key_id);
         self.host_index.retain(|_, id| id != key_id);
@@ -601,6 +626,35 @@ mod tests {
 
     fn blocked(host: &str, expected: &str) -> BlockedServer {
         BlockedServer { host: host.into(), key_id: Some("new".into()), expected_key_id: expected.into(), blocked_at: 5, reason: BlockReason::KeyMismatch }
+    }
+
+    #[test]
+    fn missing_hosts_take_the_other_pin_and_known_ones_keep_theirs() {
+        let mut mine = Pins::default();
+        mine.save_pin("k1", json!({}), "a", None, 1);
+        let mut theirs = Pins::default();
+        theirs.save_pin("k9", json!({}), "a", None, 1);
+        theirs.save_pin("k2", json!({}), "b", Some("k0".into()), 1);
+        theirs.expect_lineage("c", "k7");
+        mine.add_missing(&theirs);
+        assert_eq!((mine.expected_key_id("a"), mine.origin_key_id("b").as_deref()), (Some("k1"), Some("k0")));
+        assert!(!mine.pins.contains_key("k9"));
+        assert_eq!(mine.lineage_hints.get("c").map(String::as_str), Some("k7"));
+    }
+
+    #[test]
+    fn a_host_pinned_after_a_rotation_follows_the_scope_it_was_joined_under() {
+        let mut mine = Pins::default();
+        mine.save_pin("k2", json!({}), "a", None, 1);
+        let mut theirs = Pins::default();
+        theirs.save_pin("k1", json!({}), "a", None, 1);
+        theirs.replace_pin("k1", "k2", json!({}), "a", 2);
+        mine.add_missing(&theirs);
+        assert_eq!(mine.origin_key_id("a").as_deref(), Some("k2"), "the merge alone keeps this side's pin");
+        mine.follow_scopes(&theirs, [("a", "srv:k1")]);
+        assert_eq!(mine.origin_key_id("a").as_deref(), Some("k1"));
+        mine.follow_scopes(&Pins::default(), [("a", "srv:k1")]);
+        assert_eq!(mine.origin_key_id("a").as_deref(), Some("k1"));
     }
 
     #[test]

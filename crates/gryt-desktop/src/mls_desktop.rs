@@ -237,6 +237,15 @@ pub fn finish_reset() {
     gryt_session::mls_dm::finish_reset(&Files);
 }
 
+// For a run that joins with the new seed: a marker still here would delete those joins on the next start.
+pub fn reset_now() -> Result<(), String> {
+    finish_reset();
+    match gryt_session::storage::Storage::get(&Files, gryt_session::mls_dm::RESET) {
+        Ok(None) => Ok(()),
+        _ => Err("the old seed's files are still waiting to be cleared".into()),
+    }
+}
+
 fn now_ms() -> i64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis() as i64)
 }

@@ -49,7 +49,7 @@ async function failure(res, what) {
   try {
     detail = JSON.parse(text).error?.message ?? text;
   } catch {}
-  return new Error(`${what} failed (${res.status}): ${detail}`);
+  return Object.assign(new Error(`${what} failed (${res.status}): ${detail}`), { status: res.status });
 }
 
 async function accessToken(key) {
@@ -79,19 +79,48 @@ async function accessToken(key) {
   return (await res.json()).access_token;
 }
 
-async function api(token, method, path, body) {
-  const res = await fetchWithRetry(
-    `${API}${path}`,
-    {
-      method,
-      headers: { authorization: `Bearer ${token}`, ...(body ? { "content-type": "application/json" } : {}) },
-      body: body ? JSON.stringify(body) : undefined,
-    },
-    `${method} ${path}`,
-  );
+async function api(token, method, path, body, retry = true) {
+  const init = {
+    method,
+    headers: { authorization: `Bearer ${token}`, ...(body ? { "content-type": "application/json" } : {}) },
+    body: body ? JSON.stringify(body) : undefined,
+  };
+  const res = retry ? await fetchWithRetry(`${API}${path}`, init, `${method} ${path}`) : await fetch(`${API}${path}`, init);
   if (!res.ok) throw await failure(res, `${method} ${path}`);
   const text = await res.text();
   return text ? JSON.parse(text) : {};
+}
+
+async function live(token, tracks, versionCode) {
+  const edit = await api(token, "POST", `/applications/${PACKAGE_NAME}/edits`);
+  try {
+    for (const track of tracks) {
+      const { releases = [] } = await api(token, "GET", `/applications/${PACKAGE_NAME}/edits/${edit.id}/tracks/${track}`);
+      if (!releases.some((r) => r.status === "completed" && r.versionCodes?.includes(String(versionCode)))) return false;
+    }
+    return true;
+  } finally {
+    await api(token, "DELETE", `/applications/${PACKAGE_NAME}/edits/${edit.id}`).catch(() => {});
+  }
+}
+
+// A commit whose answer was lost may have gone through, and then a retry gets a 4xx, so ask the tracks.
+export async function commit(token, editId, tracks, versionCode) {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      await api(token, "POST", `/applications/${PACKAGE_NAME}/edits/${editId}:commit`, undefined, false);
+      return;
+    } catch (error) {
+      if (await live(token, tracks, versionCode).catch(() => false)) {
+        console.log(`    the commit said ${error.message}, but versionCode ${versionCode} is live`);
+        return;
+      }
+      const retryable = error.status === undefined || error.status === 429 || error.status >= 500;
+      if (!retryable || attempt >= RETRY_MS.length) throw error;
+      console.log(`    the commit failed (${error.message}); trying again`);
+    }
+    await new Promise((r) => setTimeout(r, RETRY_MS[attempt]));
+  }
 }
 
 async function main() {
@@ -131,7 +160,7 @@ async function main() {
       });
       console.log(`==> track ${track}`);
     }
-    await api(token, "POST", `/applications/${PACKAGE_NAME}/edits/${edit.id}:commit`);
+    await commit(token, edit.id, args.tracks, uploaded.versionCode);
     console.log(`==> committed to ${args.tracks.join(", ")}`);
   } catch (error) {
     // An abandoned edit shows as unfinished changes in the Console until it expires.

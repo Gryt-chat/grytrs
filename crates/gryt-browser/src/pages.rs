@@ -44,7 +44,7 @@ const r=this.getBoundingClientRect();k.setAttribute('xmlns','http://www.w3.org/2
 const CANVAS: &str = r#"async function(last,most){const r=this.getBoundingClientRect(),w=this.width,h=this.height;if(!(w&&h&&r.width>1&&r.height>1))return null;
 const k=Math.min(1,most/Math.max(w,h),2*Math.max(r.width/w,r.height/h)),W=Math.max(1,Math.round(w*k)),H=Math.max(1,Math.round(h*k)),o=new OffscreenCanvas(W,H),c=o.getContext('2d',{willReadFrequently:true}),take=()=>{try{c.drawImage(this,0,0,W,H)}catch{}};
 await new Promise(d=>{const t=setTimeout(()=>{take();d()},120);requestAnimationFrame(()=>{clearTimeout(t);take();d()})});
-let p;try{p=new Uint32Array(c.getImageData(0,0,W,H).data.buffer)}catch{return{locked:document.visibilityState==='visible',glow:r.width>w*6}}let f=2166136261;for(let i=0;i<p.length;i++)f=Math.imul(f^p[i],16777619);f>>>=0;if(f===last)return{hash:f};
+let p;try{p=new Uint32Array(c.getImageData(0,0,W,H).data.buffer)}catch{return{locked:true,glow:r.width>w*6}}let f=2166136261;for(let i=0;i<p.length;i++)f=Math.imul(f^p[i],16777619);f>>>=0;if(f===last)return{hash:f};
 const b=await o.convertToBlob({type:'image/webp',quality:.95}),a=new Uint8Array(await b.arrayBuffer());let s='';for(let i=0;i<a.length;i+=32768)s+=String.fromCharCode(...a.subarray(i,i+32768));return{hash:f,data:btoa(s)}}"#;
 // Whatever Stir misses, a page that seems still is read this often anyway.
 const STILL_FOR: Duration = Duration::from_secs(1);
@@ -79,8 +79,8 @@ struct Canvas {
 enum Read {
     Same,
     New(u32, Vec<u8>),
-    // Another site's picture is in it. False when nothing is drawn of this tab now.
-    Locked(bool),
+    // Another site's picture is in it.
+    Locked,
     // Locked, and a tiny picture blown up: a tint behind something, that nobody misses.
     Glow,
 }
@@ -290,18 +290,15 @@ impl Devtools {
         let got = self.ask_in(&session, "Runtime.callFunctionOn", json!({ "objectId": id, "functionDeclaration": CANVAS, "arguments": [{ "value": last }, { "value": CANVAS_SIDE }], "awaitPromise": true, "returnByValue": true })).await;
         let _ = self.ask_in(&session, "Runtime.releaseObject", json!({ "objectId": id })).await;
         let v = &got.ok()?["result"]["value"];
-        if let Some(drawn) = v["locked"].as_bool() {
-            if v["glow"] == true {
-                return Some(Read::Glow);
-            }
-            return Some(Read::Locked(drawn));
+        if v["locked"] == true {
+            return Some(if v["glow"] == true { Read::Glow } else { Read::Locked });
         }
         let data = v["data"].as_str().and_then(|d| base64::engine::general_purpose::STANDARD.decode(d).ok()).filter(|b| b.len() <= MAX_PICTURE);
         let hash = v["hash"].as_u64()? as u32;
         Some(data.map_or(Read::Same, |d| Read::New(hash, d)))
     }
 
-    // This part of the window as Chromium has drawn it. Asking for only the part would move the page while it's taken.
+    // This part of the window as Chromium draws it, in a tab behind another one too. Asking for only the part would move the page while it's taken.
     async fn window(&mut self, view: [f32; 2], at: Rect) -> Option<(u32, Vec<u8>)> {
         let shot = self.ask("Page.captureScreenshot", json!({ "format": "png", "optimizeForSpeed": true })).await.ok()?;
         let bytes = base64::engine::general_purpose::STANDARD.decode(shot["data"].as_str()?).ok()?;
@@ -514,11 +511,11 @@ impl Reader {
                 if look {
                     left -= 1;
                     let mut read = d.canvas(&name, c.hash).await;
-                    if let Some(Read::Locked(drawn)) = read {
+                    if let Some(Read::Locked) = read {
                         let fresh = c.cut.is_some_and(|t| t.elapsed() < CUT_EVERY);
                         let from = if item.fixed { [0.0; 2] } else { page.scroll };
                         let at = [item.at[0] - from[0], item.at[1] - from[1], item.at[2], item.at[3]];
-                        let got = if drawn && !fresh { d.window(view, at).await } else { None };
+                        let got = if !fresh { d.window(view, at).await } else { None };
                         if got.is_some() {
                             c.cut = Some(Instant::now());
                         }
@@ -541,7 +538,7 @@ impl Reader {
                             lent.insert(known);
                         }
                         Some(Read::Glow) => drop(glows.insert(id.clone())),
-                        Some(Read::Same | Read::Locked(_)) => c.changes = 0,
+                        Some(Read::Same | Read::Locked) => c.changes = 0,
                         None => *c = Canvas::default(),
                     }
                 }

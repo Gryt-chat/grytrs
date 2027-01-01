@@ -48,7 +48,7 @@ One JSON object per line, UTF-8, ending in `\n`, both ways. A line is at most 4 
 - `user` is `users/<id>.json` for the user in use.
 - `records` are history records in the linking history format (`scope`, `conversationId`, `messageId`, `sentAt`, `message`), read from Electron's archive.
 
-GrytRS takes from `global` the `theme.*` keys, notification and contact settings, pinned DMs, server scheme overrides, guest history and claims, a custom identity service, the welcome flag and the words-unsaved flag, all into `local-storage.json`. It reads the `serverIdentity*` keys as its server pins. From `user` it takes the audio, sound, hotkey and per-person volume settings into `user-store.json`. The microphone and speaker start at the default, because Chromium's device ids don't match the system's. Everything else is left behind.
+GrytRS takes from `global` the `theme.*` keys, notification and contact settings, pinned DMs, server scheme overrides, guest history and claims, the welcome flag and the words-unsaved flag, all into `local-storage.json`. The identity service always follows Electron: the envelope's `account` when it has one, otherwise `gryt_custom_auth` and `gryt_custom_identity` from `global`, and the default when those are missing. It reads the `serverIdentity*` keys as its server pins. From `user` it takes the audio, sound, hotkey and per-person volume settings into `user-store.json`. The microphone and speaker start at the default, because Chromium's device ids don't match the system's. Everything else is left behind.
 
 ## GrytRS to Electron
 

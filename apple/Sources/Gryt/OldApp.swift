@@ -18,9 +18,15 @@ public struct OldApp: Decodable, Equatable, Sendable {
     public let tour: Bool
     public let lastChannels: [String: String]
     public let pushToTalk: Bool
+    public let authServer: AuthServer?
+
+    public struct AuthServer: Decodable, Equatable, Sendable {
+        public let issuer: String
+        public let identity: String
+    }
 
     enum CodingKeys: String, CodingKey {
-        case servers, active, welcome, tour, lastChannels = "last_channels", pushToTalk = "push_to_talk"
+        case servers, active, welcome, tour, lastChannels = "last_channels", pushToTalk = "push_to_talk", authServer = "auth_server"
     }
 
     // Only these: the same store holds pages of old messages.
@@ -92,7 +98,12 @@ public struct OldApp: Decodable, Equatable, Sendable {
                 try send(["type": "old_messages", "key": hex, "rows": rows])
             }
         }
-        guard step == SQLITE_DONE else { throw CocoaError(.fileReadCorruptFile) }
+        // A damaged page can't be read now or later, so what came before it is kept.
+        switch step & 0xff {
+        case SQLITE_DONE: break
+        case SQLITE_CORRUPT: NSLog("The old app's messages stop at a damaged page")
+        default: throw CocoaError(.fileReadCorruptFile)
+        }
         try send(["type": "old_messages", "done": true])
         guard let answer = gryt_session_poll_event_json(handle) else { throw GrytError.stopped }
         defer { gryt_string_free(answer) }

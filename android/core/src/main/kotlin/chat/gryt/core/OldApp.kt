@@ -3,8 +3,10 @@ package chat.gryt.core
 import android.content.Context
 import android.content.SharedPreferences
 import android.database.sqlite.SQLiteDatabase
+import android.database.sqlite.SQLiteDatabaseCorruptException
 import android.os.Build
 import android.util.Base64
+import android.util.Log
 import java.io.File
 import java.security.KeyStore
 import javax.crypto.AEADBadTagException
@@ -67,16 +69,29 @@ object OldApp {
 
     private fun pages(db: SQLiteDatabase, key: String) = sequence {
         var last = Long.MIN_VALUE
+        var size = 500
         while (true) {
             val rows = JSONArray()
-            db.rawQuery("SELECT rowid, scope, conversation_id, message_id, sent_at, hex(iv), hex(ct) FROM messages WHERE rowid > $last ORDER BY rowid LIMIT 500", null).use { page ->
-                while (page.moveToNext()) {
-                    last = page.getLong(0)
-                    rows.put(JSONArray((1..6).map { page.getString(it) }))
+            // trap: a cursor fills its whole window before the first row, so a damaged page throws away its batch.
+            // From there it goes one row at a time, and stops at the damage.
+            val damaged = try {
+                db.rawQuery("SELECT rowid, scope, conversation_id, message_id, sent_at, hex(iv), hex(ct) FROM messages WHERE rowid > $last ORDER BY rowid LIMIT $size", null).use { page ->
+                    while (page.moveToNext()) {
+                        last = page.getLong(0)
+                        rows.put(JSONArray((1..6).map { page.getString(it) }))
+                    }
                 }
+                false
+            } catch (e: SQLiteDatabaseCorruptException) {
+                if (size == 1) Log.w("gryt", "the old app's messages stop at a damaged page", e)
+                true
             }
-            if (rows.length() == 0) return@sequence
-            yield(JSONObject(mapOf("type" to "old_messages", "key" to key, "rows" to rows)))
+            if (rows.length() > 0) yield(JSONObject(mapOf("type" to "old_messages", "key" to key, "rows" to rows)))
+            if (damaged && size > 1) {
+                size = 1
+                continue
+            }
+            if (damaged || rows.length() == 0) return@sequence
         }
     }
 

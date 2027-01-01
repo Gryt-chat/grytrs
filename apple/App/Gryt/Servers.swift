@@ -1272,6 +1272,10 @@ final class Shell {
                 defaults.set(old.tour, forKey: "gryt.onboardingTour")
                 defaults.set(old.lastChannels, forKey: "gryt.lastChannels")
                 defaults.set(old.pushToTalk, forKey: "gryt.pushToTalk")
+                if let auth = old.authServer {
+                    defaults.set(auth.issuer, forKey: "gryt.authIssuer")
+                    defaults.set(auth.identity, forKey: "gryt.authIdentity")
+                }
             }
             defaults.set(true, forKey: "gryt.oldAppTaken")
         } catch {

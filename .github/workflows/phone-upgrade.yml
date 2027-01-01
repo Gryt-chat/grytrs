@@ -108,7 +108,7 @@ jobs:
         env:
           GRYT_VOICE_SRC: ${{ github.workspace }}/voice-src
           GRYT_FFI_PROFILE: release
-          GRYT_ANDROID_TARGETS: x86_64-linux-android:x86_64
+          GRYT_ANDROID_TARGETS: x86_64-linux-android:x86_64:x86_64-linux-android
           GRADLE_OPTS: -Dorg.gradle.caching=true
         run: >
           ./gradlew --no-daemon :app:assembleRelease

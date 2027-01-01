@@ -37,6 +37,11 @@ pub fn carry_over(store: &dyn Storage, seed: &[u8; SEED_BYTES], old: &OldApp) ->
     if let Some(hosts) = json_of("account.servers").filter(|h| h[0].is_string() && crate::account::load(store).is_none()) {
         keep(store, crate::account::WAITING_KEY, hosts.to_string().as_bytes())?;
     }
+    let listed = json_of("servers").unwrap_or_default();
+    let guests = guest_servers(&listed, &json_of("guestHistory").unwrap_or_default(), &json_of("account.servers").unwrap_or_default());
+    if !guests.is_empty() {
+        keep(store, crate::account::GUEST_KEY, json!(guests).to_string().as_bytes())?;
+    }
     if let Some(pins) = json_of("peerDmKeyPins").as_ref().and_then(Value::as_object) {
         let pins: BTreeMap<_, _> = pins.iter().filter_map(|(id, p)| Some((id, serde_json::from_value::<PeerPin>(p.clone()).ok()?))).collect();
         keep(store, storage::PEER_PINS_KEY, &serde_json::to_vec(&pins).map_err(|e| e.to_string())?)?;
@@ -51,6 +56,8 @@ pub fn carry_over(store: &dyn Storage, seed: &[u8; SEED_BYTES], old: &OldApp) ->
     }
     let servers: Vec<Value> = json_of("servers").as_ref().and_then(Value::as_array).into_iter().flatten().filter_map(server).collect();
     let host = text("activeServer").filter(|h| servers.iter().any(|s| s["host"] == *h));
+    let auth = json_of("auth-server").unwrap_or_default();
+    let (issuer, identity) = (auth["issuer"].as_str().filter(|s| !s.is_empty()), auth["identityUrl"].as_str().filter(|s| !s.is_empty()));
     Ok(json!({
         "active": host,
         "welcome": json_of("gryt.welcome").is_some_and(|w| w["seen"] == true) || !servers.is_empty(),
@@ -58,6 +65,7 @@ pub fn carry_over(store: &dyn Storage, seed: &[u8; SEED_BYTES], old: &OldApp) ->
         "last_channels": json_of("lastChannels").filter(Value::is_object).unwrap_or_else(|| json!({})),
         "push_to_talk": json_of("gryt:pushToTalk").is_some_and(|p| p["enabled"] == true),
         "servers": servers,
+        "auth_server": (issuer.is_some() || identity.is_some()).then(|| json!({ "issuer": issuer.unwrap_or(gryt_core::oidc::DEFAULT_ISSUER), "identity": identity.unwrap_or(gryt_core::oidc::IDENTITY_SERVICE) })),
     }))
 }
 
@@ -88,6 +96,13 @@ fn guest_keys(seed: &[u8; SEED_BYTES], mut keys: Vec<Key>, hosts: &[String], lin
         keys.push(Key { scope, host: Some(host.clone()), identity });
     }
     Ok(keys)
+}
+
+// Its guest history was a bare list before it had dates.
+fn guest_servers<'a>(servers: &'a Value, visits: &Value, as_account: &Value) -> Vec<&'a str> {
+    let visited = |h: &str| visits.as_array().map_or(visits.get(normalize_host(h)).is_some(), |a| a.iter().any(|v| v.as_str() == Some(&normalize_host(h))));
+    let joined_as_account = |h: &str| as_account.as_array().is_some_and(|a| a.iter().any(|v| v.as_str() == Some(h)));
+    servers.as_array().into_iter().flatten().filter_map(|s| s["host"].as_str()).filter(|h| visited(h) && !joined_as_account(h)).collect()
 }
 
 fn keep(store: &dyn Storage, key: &str, value: &[u8]) -> Result<(), String> {
@@ -228,6 +243,26 @@ mod tests {
     }
 
     #[test]
+    fn a_server_joined_as_a_guest_stays_a_guest_after_the_sign_in() {
+        let store = Memory::default();
+        let mut values = values();
+        values.insert("guestHistory".into(), json!({ "a.example": { "lastUsed": 9 }, "c.example:5000": { "lastUsed": null }, "b.example": { "lastUsed": 3 } }).to_string().into());
+        values.insert("account.servers".into(), json!(["b.example"]).to_string().into());
+        carry_over(&store, &SEED, &OldApp { values: &values, imported_keys: None }).unwrap();
+        let stays = |host| crate::account::stays_guest(&store, host);
+        assert!(stays("a.example") && stays("c.example:5000") && !stays("b.example"), "b.example was joined with the account");
+    }
+
+    #[test]
+    fn a_guest_history_from_before_it_had_dates_counts_too() {
+        let store = Memory::default();
+        let mut values = values();
+        values.insert("guestHistory".into(), json!(["a.example"]).to_string().into());
+        carry_over(&store, &SEED, &OldApp { values: &values, imported_keys: None }).unwrap();
+        assert!(crate::account::stays_guest(&store, "a.example") && !crate::account::stays_guest(&store, "b.example"));
+    }
+
+    #[test]
     fn a_guest_key_brought_to_the_old_app_is_used_where_it_used_it() {
         let store = Memory::default();
         let (key, _) = old_key(9);
@@ -256,5 +291,18 @@ mod tests {
         storage::set_nickname(&store, "Kari N").unwrap();
         carry_over(&store, &SEED, &old).unwrap();
         assert_eq!(nickname(&store).unwrap(), "Kari N");
+    }
+
+    #[test]
+    fn its_own_account_service_is_kept_for_the_next_sign_in() {
+        let mut values = values();
+        let taken = carry_over(&Memory::default(), &SEED, &OldApp { values: &values, imported_keys: None }).unwrap();
+        assert!(taken["auth_server"].is_null(), "Gryt's own");
+        values.insert("auth-server".into(), json!({ "issuer": "https://auth.example/realms/r", "identityUrl": null }).to_string().into());
+        let taken = carry_over(&Memory::default(), &SEED, &OldApp { values: &values, imported_keys: None }).unwrap();
+        assert_eq!(taken["auth_server"], json!({ "issuer": "https://auth.example/realms/r", "identity": gryt_core::oidc::IDENTITY_SERVICE }));
+        values.insert("auth-server".into(), json!({ "issuer": null, "identityUrl": "https://id.example" }).to_string().into());
+        let taken = carry_over(&Memory::default(), &SEED, &OldApp { values: &values, imported_keys: None }).unwrap();
+        assert_eq!(taken["auth_server"], json!({ "issuer": gryt_core::oidc::DEFAULT_ISSUER, "identity": "https://id.example" }), "the half it left as Gryt's");
     }
 }
