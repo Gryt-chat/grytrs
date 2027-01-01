@@ -143,6 +143,16 @@ public struct OldApp: Decodable, Equatable, Sendable {
             }
             if !rows.isEmpty { try send(["type": "old_messages", "key": hex, "devices": rows]) }
         }
+        // Its MLS group states, which still open the messages that reached the server after it was last open.
+        var groups: OpaquePointer?
+        defer { sqlite3_finalize(groups) }
+        if sqlite3_prepare_v2(db, "SELECT scope, id, hex(iv), hex(ct) FROM mls WHERE kind = 'group'", -1, &groups, nil) == SQLITE_OK {
+            var rows: [[String]] = []
+            while sqlite3_step(groups) == SQLITE_ROW {
+                rows.append((0 ..< 4).map { column in sqlite3_column_text(groups, column).map { String(cString: $0) } ?? "" })
+            }
+            if !rows.isEmpty { try send(["type": "old_messages", "key": hex, "groups": rows]) }
+        }
         try send(["type": "old_messages", "done": true])
         guard let answer = gryt_session_poll_event_json(handle) else { throw GrytError.stopped }
         defer { gryt_string_free(answer) }

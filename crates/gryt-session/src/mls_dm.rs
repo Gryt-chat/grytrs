@@ -131,6 +131,7 @@ impl DmEvent {
 
 enum Inbound {
     Message(Decrypted),
+    OldSettled(String),
     DeviceRemoved,
     Problem(DmEvent),
     Asked(String, bool),
@@ -181,6 +182,7 @@ struct Running {
     noting: Option<(String, std::sync::mpsc::Sender<Noted>)>,
     asks: Asks,
     sharing: VecDeque<(String, String, Content)>,
+    old_started: bool,
 }
 
 pub const OWN_IDS_KEY: &str = "mls/own-ids.json";
@@ -206,7 +208,7 @@ pub(crate) fn predecessors(store: &dyn Storage, seed: &[u8; 32], scope: &str) ->
 
 pub fn forget(store: &dyn Storage, scope: &str) -> Result<(), String> {
     let mut first = Ok(());
-    for kind in ["state", "archive", "seen", "removed", "asks", "predecessor"] {
+    for kind in ["state", "archive", "seen", "removed", "asks", "predecessor", "old_groups"] {
         if let Err(e) = store.delete(&key(scope, kind)) {
             first = first.and(Err(e));
         }
@@ -418,7 +420,7 @@ impl Running {
         self.removed.store(true, Ordering::SeqCst);
         let scope = &self.people.scope;
         let _ = store.put(&key(scope, "removed"), now_ms().to_string().as_bytes());
-        for kind in ["archive", "state", "asks", "predecessor"] {
+        for kind in ["archive", "state", "asks", "predecessor", "old_groups"] {
             let _ = store.delete(&key(scope, kind));
         }
         self.archive = Archive::default();
@@ -575,7 +577,7 @@ pub async fn run(host: String, seed: [u8; 32], device_name: String, wire: Wire, 
                 None => return,
                 Some(Input::Ready { scope, me, mls }) => {
                     if store.get(&key(&scope, "removed")).ok().flatten().is_some() {
-                        for kind in ["archive", "state", "asks", "predecessor"] {
+                        for kind in ["archive", "state", "asks", "predecessor", "old_groups"] {
                             let _ = store.delete(&key(&scope, kind));
                         }
                         (publish_again, last_wait, running) = (None, None, None);
@@ -640,6 +642,18 @@ pub async fn run(host: String, seed: [u8; 32], device_name: String, wire: Wire, 
                         }
                         if listed {
                             break;
+                        }
+                    }
+                    if !std::mem::replace(&mut r.old_started, true) {
+                        let groups = crate::old_pending::stashed(&*store, &seed, &scope);
+                        if !groups.is_empty() {
+                            let tx = inbox_tx.clone();
+                            tokio::spawn(crate::old_pending::recover(wire.clone(), r.people.clone(), groups, move |found| {
+                                let _ = tx.send(match found {
+                                    crate::old_pending::Found::Message(m) => Inbound::Message(m),
+                                    crate::old_pending::Found::Settled(c) => Inbound::OldSettled(c),
+                                });
+                            }));
                         }
                     }
                     match r.driver.start().await {
@@ -938,6 +952,12 @@ pub async fn run(host: String, seed: [u8; 32], device_name: String, wire: Wire, 
                     r.asks.sent(&conversation_id, heard, now_ms());
                     r.save_asks(&*store);
                 },
+                Inbound::OldSettled(c) => if let Some(r) = running.as_mut() {
+                    let scope = r.people.scope.clone();
+                    if !r.archive_damaged && !r.removed.load(Ordering::SeqCst) && store.put(&key(&scope, "archive"), &r.archive.seal(&seed, &scope)).is_ok() {
+                        let _ = crate::old_pending::settle(&*store, &seed, &scope, &c);
+                    }
+                },
                 Inbound::DeviceRemoved => if let Some(r) = running.as_mut() {
                     r.wipe(&*store);
                     (publish_again, last_wait, running) = (None, None, None);
@@ -1102,7 +1122,7 @@ async fn open(host: &str, seed: &[u8; 32], device_name: &str, scope: &str, me: &
     driver.set_predecessors(&predecessors(&**store, seed, scope));
     let resume = archive.outbox.clone();
     let asks = store.get(&key(scope, "asks")).ok().flatten().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
-    Ok(Ok(Running { driver, people, held: Vec::new(), archive, archive_damaged, removed, started: false, server_has_mls: false, waiting: Vec::new(), unjoined: Vec::new(), resume, other_identity, keys_pending, publish_refused, pushed: Default::default(), host: host.into(), key_states: BTreeMap::new(), listed: Vec::new(), own_key, plaintext_ok: HashSet::new(), noting: None, asks, sharing: VecDeque::new() }))
+    Ok(Ok(Running { driver, people, held: Vec::new(), archive, archive_damaged, removed, started: false, server_has_mls: false, waiting: Vec::new(), unjoined: Vec::new(), resume, other_identity, keys_pending, publish_refused, pushed: Default::default(), host: host.into(), key_states: BTreeMap::new(), listed: Vec::new(), own_key, plaintext_ok: HashSet::new(), noting: None, asks, sharing: VecDeque::new(), old_started: false }))
 }
 
 async fn session_event(r: &mut Running, store: &dyn Storage, e: Event) -> Result<(), String> {
