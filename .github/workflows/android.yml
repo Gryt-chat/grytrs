@@ -94,6 +94,7 @@ jobs:
         run: |
           ndk=$(sed -n 's/.*ndkVersion = "\(.*\)"/\1/p' android/core/build.gradle.kts)
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;$ndk"
+          echo "NDK_HOME=$ANDROID_HOME/ndk/$ndk" >> "$GITHUB_ENV"
       - id: voice
         run: |
           set -euo pipefail
@@ -124,6 +125,17 @@ jobs:
           ./gradlew --no-daemon :app:bundleRelease :app:assembleRelease
           -Pgryt.versionCode=${{ steps.version.outputs.code }}
           -Pgryt.versionName=${{ steps.version.outputs.name }}
+      - name: Check the voice engine is linked
+        run: |
+          set -euo pipefail
+          # libgryt.so is stripped, so this reads the archive it was linked from.
+          nm="$NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-nm"
+          for triple in aarch64-linux-android x86_64-linux-android; do
+            lib="target/$triple/release/libgryt_ffi.a"
+            syms=$("$nm" -g --defined-only "$lib" 2>/dev/null || true)
+            grep -q ' T gv_voice_start$' <<<"$syms" || { echo "::error::$lib has no voice engine."; exit 1; }
+            echo "voice engine in $lib"
+          done
       - name: Keep the unsigned bundle
         if: github.event_name == 'workflow_dispatch'
         uses: actions/upload-artifact@v4

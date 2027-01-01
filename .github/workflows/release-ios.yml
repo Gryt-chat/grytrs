@@ -1,6 +1,10 @@
 name: Release iOS
 
 on:
+  pull_request:
+    paths:
+      - '.github/workflows/release-ios.yml'
+      - 'apple/build-xcframework.sh'
   workflow_dispatch:
     inputs:
       confirm:
@@ -9,8 +13,8 @@ on:
         type: string
 
 concurrency:
-  group: release-ios
-  cancel-in-progress: false
+  group: ${{ github.event_name == 'workflow_dispatch' && 'release-ios' || format('release-ios-{0}', github.ref) }}
+  cancel-in-progress: ${{ github.event_name != 'workflow_dispatch' }}
 
 permissions:
   contents: read
@@ -27,6 +31,7 @@ jobs:
     timeout-minutes: 60
     steps:
       - name: Refuse without the confirm phrase, off main, or with local themes
+        if: github.event_name == 'workflow_dispatch'
         env:
           CONFIRM: ${{ inputs.confirm }}
         run: |
@@ -50,11 +55,34 @@ jobs:
         with:
           key: release-ios
           save-if: ${{ github.ref == 'refs/heads/main' }}
+      - id: voice
+        run: |
+          set -euo pipefail
+          ref=$(sed -n 's/^  VOICE_REF: //p' .github/workflows/release.yml)
+          [[ "$ref" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::no VOICE_REF in release.yml"; exit 1; }
+          echo "ref=$ref" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@v4
+        with:
+          repository: Gryt-chat/voice
+          ref: ${{ steps.voice.outputs.ref }}
+          path: voice-src
       - name: Build the xcframework
         env:
           GRYT_FFI_RELEASE: "1"
+          GRYT_VOICE_SRC: ${{ github.workspace }}/voice-src
         run: apple/build-xcframework.sh
-      - uses: actions/upload-artifact@v4
+      - name: Check the voice engine is linked
+        run: |
+          set -euo pipefail
+          libs=$(find apple/build/GrytFFI.xcframework -name '*.a')
+          [ -n "$libs" ] || { echo "::error::No library in the xcframework."; exit 1; }
+          for lib in $libs; do
+            syms=$(nm -gU "$lib" 2>/dev/null || true)
+            grep -q ' T _gv_voice_start$' <<<"$syms" || { echo "::error::$lib has no voice engine."; exit 1; }
+            echo "voice engine in $lib"
+          done
+      - if: github.event_name == 'workflow_dispatch'
+        uses: actions/upload-artifact@v4
         with:
           name: gryt-ios-xcframework
           path: apple/build/GrytFFI.xcframework
