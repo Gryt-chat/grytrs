@@ -1,9 +1,11 @@
 use std::collections::BTreeMap;
 
 use gryt_core::friend_list::BOOK_KEY;
+use gryt_core::identity::{Identity, SELF_ISSUER};
 use gryt_core::identity_backup::{self, Key};
+use gryt_core::invites::normalize_host;
 use gryt_core::peer_pins::PeerPin;
-use gryt_core::seed::SEED_BYTES;
+use gryt_core::seed::{identity_scope_for, local_identity, SEED_BYTES};
 use gryt_core::server_pins::{Pins, ServerPin};
 use serde_json::{json, Map, Value};
 
@@ -19,16 +21,17 @@ pub struct OldApp<'a> {
 pub fn carry_over(store: &dyn Storage, seed: &[u8; SEED_BYTES], old: &OldApp) -> Result<Value, String> {
     let text = |key: &str| old.values.get(key).and_then(Value::as_str);
     let json_of = |key: &str| text(key).and_then(|t| serde_json::from_str::<Value>(t).ok());
-    if store.get(storage::IMPORTED_KEY)?.is_none() {
-        let keys = imported(old.imported_keys);
-        if !keys.is_empty() {
-            storage::put_imported_keys(store, seed, &keys)?;
-        }
-    }
     if store.get(storage::PINS_KEY)?.is_none()
         && let Some(pins) = json_of("serverPins").map(|v| server_pins(&v)).filter(|p| !p.pins.is_empty())
     {
         store.put(storage::PINS_KEY, &serde_json::to_vec(&pins).map_err(|e| e.to_string())?)?;
+    }
+    if store.get(storage::IMPORTED_KEY)?.is_none() {
+        let hosts = last_seen(&json_of("servers").unwrap_or_default(), &json_of("serverPins").unwrap_or_default());
+        let keys = guest_keys(seed, imported(old.imported_keys), &hosts, &json_of("identity.linkedScopes").unwrap_or_default(), &storage::try_load_pins(store)?)?;
+        if !keys.is_empty() {
+            storage::put_imported_keys(store, seed, &keys)?;
+        }
     }
     if let Some(pins) = json_of("peerDmKeyPins").as_ref().and_then(Value::as_object) {
         let pins: BTreeMap<_, _> = pins.iter().filter_map(|(id, p)| Some((id, serde_json::from_value::<PeerPin>(p.clone()).ok()?))).collect();
@@ -52,6 +55,35 @@ pub fn carry_over(store: &dyn Storage, seed: &[u8; SEED_BYTES], old: &OldApp) ->
         "push_to_talk": json_of("gryt:pushToTalk").is_some_and(|p| p["enabled"] == true),
         "servers": servers,
     }))
+}
+
+// Every address the old app knew, the one it saw last at the end.
+fn last_seen(servers: &Value, pins: &Value) -> Vec<String> {
+    let listed = servers.as_array().into_iter().flatten().filter_map(|s| s["host"].as_str());
+    let pinned = pins.as_object().into_iter().flatten().map(|(host, _)| host.as_str());
+    let mut hosts: Vec<String> = listed.chain(pinned).map(String::from).collect();
+    hosts.sort_by_key(|h| (pins[h]["lastSeenAt"].as_i64().unwrap_or(0), h.clone()));
+    hosts.dedup();
+    hosts
+}
+
+// The old app made a guest's key under the address, or the scope a linked desktop gave it. Here it's under the server's key, so the one it used is kept as it was.
+fn guest_keys(seed: &[u8; SEED_BYTES], mut keys: Vec<Key>, hosts: &[String], linked: &Value, pins: &Pins) -> Result<Vec<Key>, String> {
+    let old: BTreeMap<String, Vec<u8>> = keys.iter().map(|k| (k.scope.clone(), k.identity.secret_bytes().to_vec())).collect();
+    for host in hosts {
+        let was = linked[normalize_host(host)].as_str().filter(|s| !s.is_empty()).unwrap_or(host);
+        let scope = identity_scope_for(host, pins.origin_key_id(host).as_deref());
+        if was == scope {
+            continue;
+        }
+        let identity = match old.get(was) {
+            Some(secret) => Identity::from_secret(secret, SELF_ISSUER).map_err(|e| e.to_string())?,
+            None => local_identity(seed, was)?,
+        };
+        keys.retain(|k| k.scope != scope);
+        keys.push(Key { scope, host: Some(host.clone()), identity });
+    }
+    Ok(keys)
 }
 
 fn keep(store: &dyn Storage, key: &str, value: &[u8]) -> Result<(), String> {
@@ -107,7 +139,7 @@ mod tests {
     use crate::storage::tests::Memory;
     use crate::storage::{imported_keys, load_peer_pins, nickname, try_load_pins};
 
-    const SEED: [u8; SEED_BYTES] = [3; SEED_BYTES];
+    const SEED: [u8; SEED_BYTES] = *b"a seed only ever used in a test.";
 
     fn values() -> Map<String, Value> {
         let pin = |key: &str, first: i64, last: i64| json!({ "keyId": key, "jwk": { "kty": "EC" }, "firstSeenAt": first, "lastSeenAt": last, "lastHost": "a.example", "originKeyId": key });
@@ -151,6 +183,33 @@ mod tests {
         assert_eq!(nickname(&store).unwrap(), "Kari");
         assert_eq!(storage::install_id(&store).unwrap(), "install");
         assert!(store.get(BOOK_KEY).unwrap().is_some());
+    }
+
+    // What the old app signed in to this address with, and what this one will.
+    fn same_guest(store: &Memory, host: &str, was: &Identity) -> bool {
+        let origin = try_load_pins(store).unwrap().origin_key_id(host);
+        storage::identity_for(store, &SEED, &identity_scope_for(host, origin.as_deref())).unwrap().subject() == was.subject()
+    }
+
+    #[test]
+    fn a_guest_stays_the_same_guest_on_every_server() {
+        let store = Memory::default();
+        let mut values = values();
+        values.insert("identity.linkedScopes".into(), json!({ "b.example": "srv:elsewhere" }).to_string().into());
+        carry_over(&store, &SEED, &OldApp { values: &values, imported_keys: None }).unwrap();
+        for (host, was) in [("a.example", "a.example"), ("b.example", "srv:elsewhere"), ("c.example:5000", "c.example:5000")] {
+            assert!(same_guest(&store, host, &local_identity(&SEED, was).unwrap()), "{host}");
+        }
+    }
+
+    #[test]
+    fn a_guest_key_brought_to_the_old_app_is_used_where_it_used_it() {
+        let store = Memory::default();
+        let (key, _) = old_key(9);
+        let keys = json!({ "a.example": key, "srv:k2": old_key(20).0 }).to_string();
+        carry_over(&store, &SEED, &OldApp { values: &values(), imported_keys: Some(&keys) }).unwrap();
+        assert!(same_guest(&store, "a.example", &local_identity(&std::array::from_fn::<u8, SEED_BYTES, _>(|i| 9 + i as u8), "srv:k1").unwrap()));
+        assert!(same_guest(&store, "b.example", &local_identity(&SEED, "b.example").unwrap()), "the old app never used this one here");
     }
 
     #[test]
