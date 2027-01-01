@@ -4,7 +4,12 @@ use gryt_session::storage::Storage as _;
 // A seed made on first launch and never used isn't anyone yet, so an import may replace it.
 pub fn has_identity() -> bool {
     let seeded = crate::seed_store::Store.seed().ok().flatten().is_some();
-    seeded && (!crate::user_store_file::servers().is_empty() || crate::account::saved_here())
+    used(seeded, !crate::user_store_file::servers().is_empty(), crate::account::saved_here(), crate::seed_store::in_icloud())
+}
+
+// A seed in iCloud Keychain is the phone's, so it counts even unused, and even when it can't be read.
+fn used(seeded: bool, joined: bool, signed_in: bool, in_icloud: bool) -> bool {
+    in_icloud || seeded && (joined || signed_in)
 }
 
 pub fn own_fingerprint() -> Option<String> {
@@ -48,5 +53,16 @@ mod tests {
         crate::user_store_file::save_server("a.example", "A");
         assert!(has_identity());
         crate::user_store_file::forget_server("a.example");
+    }
+
+    #[test]
+    fn a_different_seed_in_icloud_is_another_identity_and_the_same_one_is_same() {
+        use handover::{decide, Case};
+        let (phone, electron) = ("phone", "electron");
+        assert_eq!(decide(used(true, false, false, true), Some(phone), &[], electron, false), Err("other_identity"));
+        assert_eq!(decide(used(true, false, false, true), Some(phone), &[], electron, true), Ok(Case::Added));
+        assert_eq!(decide(used(true, false, false, true), Some(electron), &[], electron, false), Ok(Case::Same));
+        assert_eq!(decide(used(true, false, false, false), Some(phone), &[], electron, false), Ok(Case::Fresh));
+        assert_eq!(decide(used(false, false, false, true), None, &[], electron, false), Err("other_identity"), "an iCloud item that can't be read");
     }
 }

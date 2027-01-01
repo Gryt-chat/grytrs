@@ -141,7 +141,7 @@ fn commit(t: &Taken) -> Result<(), String> {
         pins.follow_scopes(&theirs, t.envelope.servers.iter().map(|s| (s.host.as_str(), s.scope.as_str())));
         gryt_session::storage::save_pins(&crate::seed_store::Store, &pins);
     }
-    crate::pairing_run::keep(&t.envelope, None)?;
+    crate::seed_store::off_icloud(|| crate::pairing_run::keep(&t.envelope, None))?;
     crate::mls_desktop::reset_now()?;
     for (k, v) in handover::missing(&t.global, handover::global_kept, |k| crate::local_store::get_item(k).is_some()) {
         crate::local_store::set_item(k, v.as_str().unwrap_or_default().to_string());
