@@ -1,0 +1,199 @@
+name: Android
+
+on:
+  pull_request:
+    paths:
+      - 'android/**'
+      - 'crates/**'
+      - '!crates/gryt-desktop/**'
+      - 'crates/gryt-desktop/assets/emoji/**'
+      - 'Cargo.toml'
+      - 'Cargo.lock'
+      - '.github/workflows/android.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'android/**'
+      - 'crates/**'
+      - '!crates/gryt-desktop/**'
+      - 'crates/gryt-desktop/assets/emoji/**'
+      - 'Cargo.toml'
+      - 'Cargo.lock'
+      - '.github/workflows/android.yml'
+  workflow_dispatch:
+    inputs:
+      track:
+        description: "Play track"
+        required: true
+        default: internal
+        type: choice
+        options: [internal, alpha, beta]
+      confirm:
+        description: 'Type "upgrade test passed" to upload. See docs/MOBILE-RELEASE.md.'
+        required: true
+        type: string
+      notes:
+        description: "What testers should look at (optional)"
+        required: false
+        type: string
+
+concurrency:
+  group: ${{ github.event_name == 'workflow_dispatch' && 'release-android' || format('android-{0}', github.ref) }}
+  cancel-in-progress: ${{ github.event_name != 'workflow_dispatch' }}
+
+permissions:
+  contents: read
+
+env:
+  CONFIRM_PHRASE: upgrade test passed
+  # Strictly above every versionCode the React Native app can reach; see docs/MOBILE-RELEASE.md.
+  VERSION_CODE_BASE: 1000000
+
+jobs:
+  build:
+    name: Build APK and AAB
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    outputs:
+      version_code: ${{ steps.version.outputs.code }}
+      version_name: ${{ steps.version.outputs.name }}
+    steps:
+      - name: Refuse a dispatch without the confirm phrase
+        if: github.event_name == 'workflow_dispatch'
+        env:
+          CONFIRM: ${{ inputs.confirm }}
+        run: |
+          if [ "$CONFIRM" != "$CONFIRM_PHRASE" ]; then
+            echo "::error::confirm must be exactly \"$CONFIRM_PHRASE\". Nothing was built or uploaded."
+            exit 1
+          fi
+          if [ "$GITHUB_REF" != refs/heads/main ]; then
+            echo "::error::Releases only go out from main."
+            exit 1
+          fi
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android,x86_64-linux-android
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: android
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-${{ runner.os }}-${{ hashFiles('android/**/*.kts', 'android/gradle/wrapper/gradle-wrapper.properties') }}
+          restore-keys: gradle-${{ runner.os }}-
+      - name: Install the NDK
+        run: |
+          ndk=$(sed -n 's/.*ndkVersion = "\(.*\)"/\1/p' android/core/build.gradle.kts)
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;$ndk"
+      - id: voice
+        run: |
+          set -euo pipefail
+          ref=$(sed -n 's/^  VOICE_REF: //p' .github/workflows/release.yml)
+          [[ "$ref" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::no VOICE_REF in release.yml"; exit 1; }
+          echo "ref=$ref" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@v4
+        with:
+          repository: Gryt-chat/voice
+          ref: ${{ steps.voice.outputs.ref }}
+          path: voice-src
+      - id: version
+        run: |
+          set -euo pipefail
+          minutes=$(( ($(date -u +%s) - $(date -u -d 2027-01-01T00:00:00Z +%s)) / 60 ))
+          code=$(( VERSION_CODE_BASE + minutes ))
+          name=$(sed -n 's/^version = "\(.*\)"$/\1/p' crates/gryt-desktop/Cargo.toml | head -n 1)
+          echo "code=$code" >> "$GITHUB_OUTPUT"
+          echo "name=$name" >> "$GITHUB_OUTPUT"
+          echo "versionCode $code, versionName $name"
+      - name: Build unsigned
+        working-directory: android
+        env:
+          GRYT_VOICE_SRC: ${{ github.workspace }}/voice-src
+          GRYT_FFI_PROFILE: release
+          GRADLE_OPTS: -Dorg.gradle.caching=true
+        run: >
+          ./gradlew --no-daemon :app:bundleRelease :app:assembleRelease
+          -Pgryt.versionCode=${{ steps.version.outputs.code }}
+          -Pgryt.versionName=${{ steps.version.outputs.name }}
+      - name: Keep the unsigned bundle
+        if: github.event_name == 'workflow_dispatch'
+        uses: actions/upload-artifact@v4
+        with:
+          name: gryt-android-unsigned
+          path: android/app/build/outputs/bundle/release/app-release.aab
+          retention-days: 14
+
+  release:
+    name: Sign and upload to Play
+    needs: build
+    if: github.event_name == 'workflow_dispatch' && inputs.confirm == 'upgrade test passed' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: actions/download-artifact@v4
+        with:
+          name: gryt-android-unsigned
+          path: bundle
+      - name: Write the upload keystore and the service account key
+        env:
+          KEYSTORE_BASE64: ${{ secrets.GRYT_ANDROID_KEYSTORE_BASE64 }}
+          PLAY_SERVICE_ACCOUNT: ${{ secrets.GRYT_PLAY_SERVICE_ACCOUNT }}
+        run: |
+          set -euo pipefail
+          [ -n "$KEYSTORE_BASE64" ] || { echo "::error::GRYT_ANDROID_KEYSTORE_BASE64 is not set."; exit 1; }
+          [ -n "$PLAY_SERVICE_ACCOUNT" ] || { echo "::error::GRYT_PLAY_SERVICE_ACCOUNT is not set."; exit 1; }
+          printf '%s' "$KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/gryt-upload.jks"
+          printf '%s' "$PLAY_SERVICE_ACCOUNT" > "$RUNNER_TEMP/play-service-account.json"
+          test -s "$RUNNER_TEMP/gryt-upload.jks"
+          python3 -c "import json,sys; json.load(open(sys.argv[1]))" "$RUNNER_TEMP/play-service-account.json"
+      - name: Sign
+        env:
+          STORE_PASS: ${{ secrets.GRYT_ANDROID_KEYSTORE_PASSWORD }}
+          KEY_PASS: ${{ secrets.GRYT_ANDROID_KEY_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.GRYT_ANDROID_KEY_ALIAS }}
+          UPLOAD_SHA256: ${{ secrets.GRYT_ANDROID_UPLOAD_SHA256 }}
+        run: |
+          set -euo pipefail
+          aab="bundle/Gryt-${{ needs.build.outputs.version_name }}-${{ needs.build.outputs.version_code }}.aab"
+          mv bundle/app-release.aab "$aab"
+          jarsigner -keystore "$RUNNER_TEMP/gryt-upload.jks" -storepass:env STORE_PASS -keypass:env KEY_PASS "$aab" "$KEY_ALIAS"
+          cert=$(keytool -printcert -jarfile "$aab" 2>&1 || true)
+          grep -q "SHA256:" <<<"$cert" || { echo "::error::The bundle isn't signed."; exit 1; }
+          got=$(grep -m1 "SHA256:" <<<"$cert" | sed 's/.*SHA256: *//' | tr -d '[:space:]' | tr '[:lower:]' '[:upper:]')
+          echo "Signed, SHA-256 $got"
+          if [ -n "$UPLOAD_SHA256" ]; then
+            want=$(tr -d '[:space:]' <<<"$UPLOAD_SHA256" | tr '[:lower:]' '[:upper:]')
+            [ "$got" = "$want" ] || { echo "::error::Signed with a different key than GRYT_ANDROID_UPLOAD_SHA256."; exit 1; }
+          fi
+          echo "AAB=$aab" >> "$GITHUB_ENV"
+      - name: Upload to Play
+        env:
+          GRYT_PLAY_SERVICE_ACCOUNT: ${{ runner.temp }}/play-service-account.json
+        run: node scripts/playstore-upload.mjs "$AAB" --track "${{ inputs.track }}" --version-code "${{ needs.build.outputs.version_code }}"
+      - name: Keep the signed bundle
+        if: always() && env.AAB != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: gryt-android-${{ inputs.track }}
+          path: ${{ env.AAB }}
+          retention-days: 14
+      - name: Remove the secrets from disk
+        if: always()
+        run: rm -f "$RUNNER_TEMP/gryt-upload.jks" "$RUNNER_TEMP/play-service-account.json"

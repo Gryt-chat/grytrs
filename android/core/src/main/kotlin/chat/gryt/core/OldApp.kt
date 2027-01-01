@@ -3,6 +3,7 @@ package chat.gryt.core
 import android.content.Context
 import android.content.SharedPreferences
 import android.database.sqlite.SQLiteDatabase
+import android.os.Build
 import android.util.Base64
 import java.io.File
 import java.security.KeyStore
@@ -16,7 +17,7 @@ import org.json.JSONObject
 class OldSecureStore(private val prefs: SharedPreferences, private val alias: String = "AES/GCM/NoPadding:key_v1:keystoreUnauthenticated") {
     constructor(context: Context) : this(context.getSharedPreferences("SecureStore", Context.MODE_PRIVATE))
 
-    fun forget() = check(prefs.edit().remove("key_v1-gryt.identity.seed").remove("key_v1-gryt.identity.importedKeys").commit()) { "the old app's key is still there" }
+    fun forget() = check(prefs.edit().remove("key_v1-gryt.identity.seed").remove("key_v1-gryt.identity.importedKeys").remove("key_v1-gryt.account.refresh").remove("key_v1-gryt.account.access").remove("key_v1-gryt.account.id").commit()) { "the old app's key is still there" }
 
     fun holds(key: String) = prefs.contains("key_v1-$key")
 
@@ -38,7 +39,7 @@ class OldSecureStore(private val prefs: SharedPreferences, private val alias: St
 // What the React Native app left on this phone, for the first run after the update from it. It stays where it was.
 object OldApp {
     // Only these: the same store holds pages of old messages.
-    private val wanted = listOf("servers", "activeServer", "serverPins", "peerDmKeyPins", "profile", "gryt:friends", "gryt:notificationPrefs", "gryt:push", "gryt:installId", "gryt:pushToTalk", "gryt.welcome", "gryt.onboardingTour", "lastChannels")
+    private val wanted = listOf("servers", "activeServer", "serverPins", "identity.linkedScopes", "guestHistory", "account.servers", "auth-server", "peerDmKeyPins", "profile", "gryt:friends", "gryt:notificationPrefs", "gryt:push", "gryt:installId", "gryt:pushToTalk", "gryt.welcome", "gryt.onboardingTour", "lastChannels")
 
     fun forget(context: Context) {
         context.deleteDatabase("RKStorage")
@@ -50,7 +51,7 @@ object OldApp {
     internal fun carryOver(storage: DeviceStorage, secure: OldSecureStore, database: File): JSONObject? {
         val keys = secure.read("gryt.identity.importedKeys")
         val values = if (database.exists()) values(database) else if (keys == null) return null else emptyMap()
-        val command = JSONObject(mapOf("type" to "old_app", "values" to JSONObject(values), "imported_keys" to keys))
+        val command = JSONObject(mapOf("type" to "old_app", "values" to JSONObject(values), "imported_keys" to keys, "refresh_token" to secure.read("gryt.account.refresh"), "device" to Build.MODEL, "platform" to "android"))
         val taken = checkNotNull(GrytSession.once(storage, command)) { "no answer about the old app's data" }
         check(taken.optBoolean("ok")) { taken.optString("message") }
         return taken

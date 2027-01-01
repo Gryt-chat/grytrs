@@ -10,8 +10,8 @@ android {
         applicationId = "chat.gryt.mobile"
         minSdk = 26
         targetSdk = 36
-        versionCode = 1
-        versionName = "0.1"
+        versionCode = (findProperty("gryt.versionCode") as String?)?.toInt() ?: 1
+        versionName = findProperty("gryt.versionName") as String? ?: "0.1"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
     buildTypes { debug { applicationIdSuffix = ".native" } }

@@ -2727,7 +2727,8 @@ class Shell(private val context: Context, intent: Intent, internal val scope: Co
             when {
                 !allowed -> {}
                 dev.pushToken != null -> pushToken = dev.pushToken
-                else -> FirebaseMessaging.getInstance().token.addOnSuccessListener { pushToken = it }
+                // No Firebase config in the build means no default app, and getInstance throws.
+                else -> runCatching { FirebaseMessaging.getInstance().token.addOnSuccessListener { pushToken = it } }
             }
         }
     }
