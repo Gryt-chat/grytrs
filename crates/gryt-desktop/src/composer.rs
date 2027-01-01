@@ -224,6 +224,8 @@ pub struct Composer {
     bare: bool,
     // Written straight on a picture of the page it shows on: no fill, a dashed edge, and the page's own size.
     pub on_page: Option<f32>,
+    // How large its letters are, where something else draws the same words at rest.
+    pub letters: Option<f32>,
     // Written like a chat message, with its suggestions and pasted files, but Enter is a new line.
     pub writes_page: bool,
     masked: bool,
@@ -506,6 +508,7 @@ impl Composer {
             masked: false,
             bare: false,
             on_page: None,
+            letters: None,
             writes_page: false,
             dismissed: None,
             keys: None,
@@ -2938,7 +2941,7 @@ impl Render for Composer {
                     div()
                         .flex_1()
                         .min_w(px(0.0))
-                        .text_size(px(if apple { 13.0 } else if plain || self.roomy { t::TEXT_SM } else { 15.0 }))
+                        .text_size(px(self.letters.unwrap_or(if apple { 13.0 } else if plain || self.roomy { t::TEXT_SM } else { 15.0 })))
                         .when(self.min_rows > 0, |d| d.line_height(px(if apple { 16.0 } else { 20.0 })))
                         .when_some(self.on_page, |d, size| d.text_size(px(size)))
                         .when(self.on_page.is_some_and(|s| s > 20.0), |d| d.line_height(px(36.0)).font_family(t::font_body_extrabold()).font_weight(gpui::FontWeight::EXTRA_BOLD))

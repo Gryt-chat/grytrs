@@ -16004,6 +16004,7 @@ fn main() {
                     browser_address: cx.new(|cx| {
                         let mut f = composer::Composer::bare(cx, target.clone(), tr(shared_browser::SEARCH));
                         f.height = Some(24.0);
+                        f.letters = Some(shared_browser::ADDRESS_LETTERS);
                         f
                     }),
                     bot_name: cx.new(|cx| {

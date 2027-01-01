@@ -2162,7 +2162,7 @@ fn address(url: &str, big: bool, field: &gpui::Entity<crate::composer::Composer>
                 .flex()
                 .items_center()
                 .overflow_hidden()
-                .text_size(px(16.0))
+                .text_size(px(ADDRESS_LETTERS))
                 .occlude()
                 .child(site)
                 .child(div().min_w(px(0.0)).truncate().text_color(t::rgb(t::MUTED)).child(rest.to_string()))
@@ -2218,7 +2218,7 @@ fn address_stand_in(big: bool, field: &gpui::Entity<crate::composer::Composer>, 
         .bg(t::rgb(t::NEUTRAL_1))
         .cursor(gpui::CursorStyle::IBeam)
         .child(icons::icon(icons::MAGNIFYING_GLASS_BOLD, 14.0, t::MUTED))
-        .child(div().min_w(px(0.0)).truncate().text_size(px(16.0)).text_color(t::rgb(t::MUTED)).child(tr(SEARCH)))
+        .child(div().min_w(px(0.0)).truncate().text_size(px(ADDRESS_LETTERS)).text_color(t::rgb(t::MUTED)).child(tr(SEARCH)))
         .on_mouse_down(gpui::MouseButton::Left, move |_, window, cx| {
             cx.stop_propagation();
             window.prevent_default();
@@ -2229,6 +2229,7 @@ fn address_stand_in(big: bool, field: &gpui::Entity<crate::composer::Composer>, 
         .into_any_element()
 }
 
+pub const ADDRESS_LETTERS: f32 = 16.0;
 pub const SEARCH: Msg = msg("Search Google or type an address");
 
 // The pictures from Gryt City, each with its own colours, three across and two down, to show while it loads.
