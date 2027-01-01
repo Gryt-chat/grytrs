@@ -184,7 +184,7 @@ on Play, since that's what phones upgrade from.
 The same test on a simulator. Keychain items survive an install over an app with the same bundle id on the simulator.
 `simctl uninstall` deletes them, so never uninstall between the two.
 
-1. Start two throwaway servers on `127.0.0.1:5077` and `:5078` with an open join policy, as `scripts/phone-upgrade/run.sh
+1. Start two throwaway servers on loopback ports 5077 and 5078 with an open join policy, as `scripts/phone-upgrade/run.sh
    server-new` does.
 2. Build the React Native app for the simulator from mobile at `MOBILE_REF`, as `phone-flows.yml` in Gryt-chat/mobile
    does (`expo prebuild`, `pod install`, `xcodebuild -configuration Release`). Bundle id `chat.gryt.app`.
