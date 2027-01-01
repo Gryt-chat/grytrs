@@ -1,4 +1,4 @@
-use gryt_core::trf;
+use gryt_core::{trf, trn};
 use gryt_core::lang::tr;
 use gpui::{div, img, prelude::*, px, AnyElement, Context, MouseButton, Render, Window};
 use crate::ui::Release;
@@ -1749,7 +1749,7 @@ fn bar(view: &Shared, corner: bool, shown: f32, cx: &mut Context<Client>) -> Any
     let browser = browser_is_big();
     let narrow = view.too_narrow_for_both();
     let toggle = (FOCUSED.lock().unwrap().is_some() && !browser && !fullscreen && !narrow && (full || !view.voice_full())).then(|| chat_toggle(full, cx));
-    let toggle = toggle.or_else(|| (narrow && !fullscreen && !in_popout() && !view.voice_sheet && !view.tiny() && view.chat_behind_call()).then(|| show_chat_button(cx)));
+    let toggle = toggle.or_else(|| (view.shows_switch_to_chat() && !in_popout()).then(|| show_chat_button(view.chat_badge(), cx)));
     let fits = corner;
     let corner = corner && !fullscreen;
     let right = if corner && !browser {
@@ -1870,15 +1870,27 @@ pub fn make_room(st: &mut Shared, inside: bool) {
     }
 }
 
-fn show_chat_button(cx: &mut Context<Client>) -> AnyElement {
-    let label = tr("Show chat");
-    ui::icon_button("voice-show-chat", ui::Tone::Neutral, ui::Size::XSmall)
-        .aria_label(label)
-        .tooltip(ui::tip(label.to_string()))
+fn show_chat_button(badge: Option<crate::ChatBadge>, cx: &mut Context<Client>) -> AnyElement {
+    use crate::ChatBadge;
+    let label = match badge {
+        Some(ChatBadge::Mentions(n)) => trn!(n, "Show chat, {count} mention", "Show chat, {count} mentions"),
+        Some(ChatBadge::Dot) => tr("Show chat, new messages").to_string(),
+        None => tr("Show chat").to_string(),
+    };
+    let button = ui::icon_button("voice-show-chat", ui::Tone::Neutral, ui::Size::XSmall)
+        .aria_label(label.clone())
+        .tooltip(ui::tip(label))
         .child(icons::icon(icons::CHAT_TEARDROP_TEXT_FILL, 16.0, t::TEXT))
         .on_release(cx.listener(|this, _, _, cx| {
             this.show_chat();
             cx.notify();
+        }));
+    div()
+        .relative()
+        .child(button)
+        .children(badge.map(|b| match b {
+            ChatBadge::Dot => crate::whats_new::unread_dot().border_2().border_color(rgb(t::NEUTRAL_1)).absolute().top(px(-3.0)).right(px(-3.0)).into_any_element(),
+            ChatBadge::Mentions(n) => div().absolute().top(px(-6.0)).right(px(-8.0)).child(ui::server_badge(n, true)).into_any_element(),
         }))
         .into_any_element()
 }
@@ -2034,6 +2046,148 @@ mod tests {
             was = narrow;
         }
         assert_eq!(flips, 1, "one threshold: narrow below it, room for both above it");
+    }
+
+    fn narrow_call_over(open: &str) -> crate::Shared {
+        use gryt_core::voice_grip::{Stop, PRESET_1};
+        use gryt_session::state::ChannelRow;
+        let mut st = crate::Shared { real_width: Some(900), voice_stop: Stop::At(PRESET_1), ..Default::default() };
+        st.channels = vec![
+            ChannelRow { id: "v".into(), kind: "voice".into(), text_in_voice: true, ..Default::default() },
+            ChannelRow { id: "t".into(), kind: "text".into(), ..Default::default() },
+            ChannelRow { id: "other".into(), kind: "text".into(), ..Default::default() },
+        ];
+        st.in_voice = Some("v".into());
+        st.open = Some(open.into());
+        assert!(st.too_narrow_for_both());
+        st
+    }
+
+    #[test]
+    fn too_narrow_for_both_always_lays_the_call_out_full() {
+        use gryt_core::voice_grip::{Stop, PRESET_1};
+        for width in (521..=2400).step_by(3) {
+            for stop in [Stop::At(PRESET_1), Stop::At(600), Stop::At(900), Stop::Widest, Stop::Full] {
+                let mut st = narrow_call_over("t");
+                st.real_width = Some(width);
+                st.voice_stop = stop;
+                if st.too_narrow_for_both() {
+                    assert!(st.voice_full(), "{width} {stop:?}: no room for both, so the call takes the middle");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn show_chat_is_offered_only_over_a_chat_in_a_window_too_narrow_for_both() {
+        let st = narrow_call_over("t");
+        assert!(st.shows_switch_to_chat());
+        let mut wide = narrow_call_over("t");
+        wide.real_width = Some(2400);
+        assert!(!wide.shows_switch_to_chat());
+        for off in [|s: &mut crate::Shared| s.voice_sheet = true, |s: &mut crate::Shared| s.voice_fullscreen = true, |s: &mut crate::Shared| s.real_width = Some(500)] {
+            let mut st = narrow_call_over("t");
+            off(&mut st);
+            assert!(!st.shows_switch_to_chat());
+        }
+        let mut silent = narrow_call_over("v");
+        silent.channels[0].text_in_voice = false;
+        assert!(!silent.shows_switch_to_chat(), "a call with its text chat off has no chat to show");
+    }
+
+    #[test]
+    fn show_call_is_offered_only_for_a_hidden_server_call_in_a_window_too_narrow_for_both() {
+        use gryt_core::voice_grip::Stop;
+        let mut st = narrow_call_over("t");
+        assert!(!st.shows_switch_to_call(), "the call is on screen");
+        st.voice_stop = Stop::Hidden;
+        assert!(st.shows_switch_to_call());
+        st.real_width = Some(2400);
+        assert!(!st.shows_switch_to_call(), "with room for both the grip brings it back");
+        st.real_width = Some(500);
+        assert!(!st.shows_switch_to_call(), "the phone layout has its own sheet");
+        let mut dms = narrow_call_over("t");
+        dms.panel = crate::Panel::Messages;
+        assert!(dms.shows_switch_to_call(), "from the Messages panel the server call is away too");
+        let mut none = narrow_call_over("t");
+        none.voice_stop = Stop::Hidden;
+        none.in_voice = None;
+        assert!(!none.shows_switch_to_call());
+    }
+
+    #[test]
+    fn a_key_step_that_hides_the_call_in_a_narrow_window_brings_it_back_on_widening() {
+        use gryt_core::voice_grip::Stop;
+        let mut st = narrow_call_over("t");
+        st.voice_stop = Stop::Full;
+        while st.voice_stop != Stop::Hidden {
+            let before = st.voice_stop;
+            st.step_grip(-1);
+            assert_ne!(st.voice_stop, before, "each step moves");
+        }
+        assert!(st.hidden_for_chat);
+        st.real_width = Some(2400);
+        assert!(st.restore_hidden_for_chat());
+        assert_ne!(st.voice_stop, Stop::Hidden);
+        let mut wide = narrow_call_over("t");
+        wide.real_width = Some(2400);
+        wide.voice_stop = gryt_core::voice_grip::Stop::At(gryt_core::voice_grip::PRESET_1);
+        wide.step_grip(-1);
+        assert_eq!((wide.voice_stop, wide.hidden_for_chat), (Stop::Hidden, false), "with room for both, hiding is the user's choice");
+    }
+
+    #[test]
+    fn the_show_chat_badge_is_a_dot_for_new_messages_in_the_chat_it_opens() {
+        let mut st = narrow_call_over("t");
+        assert_eq!(st.chat_badge(), None);
+        st.unread.insert("t".into(), 3);
+        assert_eq!(st.chat_badge(), Some(crate::ChatBadge::Dot));
+        let mut st = narrow_call_over("v");
+        st.unread.insert("v".into(), 1);
+        assert_eq!(st.chat_badge(), Some(crate::ChatBadge::Dot), "the call's own text chat counts when it's the one open");
+    }
+
+    #[test]
+    fn the_show_chat_badge_counts_mentions_of_you_in_the_chat_it_opens() {
+        let mut st = narrow_call_over("t");
+        st.unread.insert("t".into(), 5);
+        st.mentions.insert("t".into(), 2);
+        assert_eq!(st.chat_badge(), Some(crate::ChatBadge::Mentions(2)));
+    }
+
+    #[test]
+    fn the_show_chat_badge_ignores_other_channels() {
+        let mut st = narrow_call_over("t");
+        st.unread.insert("other".into(), 4);
+        st.mentions.insert("other".into(), 1);
+        st.unread.insert("v".into(), 2);
+        assert_eq!(st.chat_badge(), None);
+    }
+
+    #[test]
+    fn in_a_dm_call_the_show_chat_badge_counts_that_dm() {
+        use gryt_core::voice_grip::{Stop, PRESET_1};
+        let mut st = crate::Shared { real_width: Some(900), voice_stop: Stop::At(PRESET_1), panel: crate::Panel::Messages, ..Default::default() };
+        st.dm_open = Some("d".into());
+        st.in_voice = Some("d".into());
+        st.unread.insert("e".into(), 2);
+        assert_eq!(st.chat_badge(), None);
+        st.unread.insert("d".into(), 1);
+        assert_eq!(st.chat_badge(), Some(crate::ChatBadge::Dot));
+    }
+
+    #[test]
+    fn showing_the_chat_clears_the_badge_and_reads_the_chat() {
+        let mut st = narrow_call_over("t");
+        assert_eq!(st.chat_under_call(), Some("t"));
+        let _ = st.state.set_hidden(st.chat_under_call().is_some());
+        st.unread.insert("t".into(), 3);
+        assert_eq!(st.chat_badge(), Some(crate::ChatBadge::Dot));
+        st.hide_call();
+        st.hidden_for_chat = true;
+        assert_eq!((st.chat_under_call(), st.chat_badge()), (None, None));
+        let _ = st.state.set_hidden(st.chat_under_call().is_some());
+        assert_eq!(st.unread.get("t"), None, "shown again, the chat is read");
     }
 
     #[test]

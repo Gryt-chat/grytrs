@@ -339,6 +339,7 @@ fn header(view: &Shared, channel: &crate::ChannelRow, book: &Book, page: Option<
         .pb_3()
         .when(!t::cupertino(), |d| d.border_b_1().border_color(rgb(t::NEUTRAL_6)))
         .child(lead)
+        .children(crate::chat::server_call_pill(view, cx))
         .child(tools)
         .into_any_element()
 }

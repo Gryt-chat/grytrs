@@ -27923,6 +27923,18 @@ msgstr ""
 
 #. Desktop
 #: crates/gryt-desktop/src/voice_view.rs
+msgid "Show chat, new messages"
+msgstr ""
+
+#. Desktop
+#: crates/gryt-desktop/src/voice_view.rs
+msgid "Show chat, {count} mention"
+msgid_plural "Show chat, {count} mentions"
+msgstr[0] ""
+msgstr[1] ""
+
+#. Desktop
+#: crates/gryt-desktop/src/voice_view.rs
 msgid "Starting your screen share…"
 msgstr ""
 

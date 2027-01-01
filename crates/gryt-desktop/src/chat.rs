@@ -4131,7 +4131,7 @@ fn dm_header_parts(view: &Shared, cx: &mut Context<Client>) -> Option<(AnyElemen
     Some((face, subtitle))
 }
 
-fn in_call_pill(view: &Shared, id: &str, cx: &mut Context<Client>) -> AnyElement {
+fn in_call_pill(view: &Shared, id: &str, on: fn(&mut Client), cx: &mut Context<Client>) -> AnyElement {
     let since = view.state.session_starts.get(id).copied().or(view.call_since);
     let seconds = gryt_core::call_clock::elapsed(since, crate::now_ms());
     div()
@@ -4155,18 +4155,23 @@ fn in_call_pill(view: &Shared, id: &str, cx: &mut Context<Client>) -> AnyElement
         .text_color(rgb(t::SUCCESS_11))
         .child(icons::icon(icons::PHONE_FILL, 14.0, t::SUCCESS_11))
         .child(trf!("In the call \u{b7} {time}", time = gryt_core::call_clock::session_clock(seconds)))
-        .on_release(cx.listener(|this, _, _, cx| {
-            this.show_call();
+        .on_release(cx.listener(move |this, _, _, cx| {
+            on(this);
             cx.notify();
         }))
         .into_any_element()
 }
 
-// In a window too narrow for both, a hidden server call comes back from here rather than from the sidebar.
-fn server_call_pill(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
-    let id = view.in_voice.as_deref().filter(|id| view.channels.iter().any(|c| c.id == *id && c.kind == "voice"))?;
-    let hidden = view.voice_stop == gryt_core::voice_grip::Stop::Hidden && view.panel != crate::Panel::Messages;
-    (hidden && view.too_narrow_for_both()).then(|| in_call_pill(view, id, cx))
+// In a window too narrow for both, a hidden server call comes back from here.
+pub fn server_call_pill(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
+    let id = view.in_voice.as_deref().filter(|_| view.shows_switch_to_call())?;
+    let on: fn(&mut Client) = if view.panel == Panel::Messages { Client::back_to_call } else { |c| c.show_call() };
+    Some(in_call_pill(view, id, on, cx))
+}
+
+fn show_own_call(c: &mut Client) {
+    let tiny = c.shared.lock().expect("ui state").tiny();
+    if tiny { c.open_voice_sheet() } else { c.show_call() }
 }
 
 // `start_calls` gates ringing only; answering is `join_voice`.
@@ -4176,7 +4181,10 @@ fn call_action(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
     }
     let id = view.dm_open.clone().filter(|_| open_dm_title(view).is_some())?;
     if view.in_voice.as_deref() == Some(id.as_str()) {
-        return Some(in_call_pill(view, &id, cx));
+        return Some(in_call_pill(view, &id, show_own_call, cx));
+    }
+    if let Some(pill) = server_call_pill(view, cx) {
+        return Some(pill);
     }
     if !(view.can("send_direct_messages") && view.can("start_calls")) {
         return None;

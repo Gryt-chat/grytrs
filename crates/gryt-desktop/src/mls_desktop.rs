@@ -453,7 +453,7 @@ impl MlsEvents for Events {
         let mut s = self.0.lock().expect("archive");
         {
             let mut st = s.shared.lock().expect("ui state");
-            let open = st.dm_open.as_deref() == Some(m.conversation_id.as_str()) && st.panel == crate::Panel::Messages;
+            let open = st.dm_open.as_deref() == Some(m.conversation_id.as_str()) && st.panel == crate::Panel::Messages && st.chat_under_call().is_none();
             st.apply_dm_arrival(&m.conversation_id, &m.sender_server_user_id, &content, open);
             crate::inbox::direct(&st, &m.conversation_id, &m.sender_server_user_id, at, &content);
         }

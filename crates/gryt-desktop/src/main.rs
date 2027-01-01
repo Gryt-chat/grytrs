@@ -400,6 +400,7 @@ use tokio::sync::mpsc::{unbounded_channel, UnboundedSender};
 static SHOWN_HOST: Mutex<String> = Mutex::new(String::new());
 // Messages covers the open channel, so new messages there stay unread.
 static SHOWN_DMS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+static SHOWN_COVERED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 // Frames before the last view is restored show server 0 to nobody, so they read nothing.
 static VIEW_RESTORED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
@@ -1236,8 +1237,47 @@ impl Shared {
         widest(self.room_beside(Stop::At(PRESET_1))).is_none()
     }
 
-    pub fn chat_behind_call(&self) -> bool {
+    pub fn call_has_chat(&self) -> bool {
         !self.call_without_chat()
+    }
+
+    pub fn shows_switch_to_chat(&self) -> bool {
+        self.too_narrow_for_both() && !self.voice_fullscreen && !self.voice_sheet && !self.tiny() && self.call_has_chat()
+    }
+
+    // A server call hidden in a window too narrow for both; the Messages panel goes back to it too.
+    pub fn shows_switch_to_call(&self) -> bool {
+        let server_call = self.in_voice.as_deref().is_some_and(|id| self.channels.iter().any(|c| c.id == id && c.kind == "voice"));
+        let away = self.voice_stop == gryt_core::voice_grip::Stop::Hidden || self.panel == Panel::Messages;
+        server_call && away && self.too_narrow_for_both() && !self.tiny()
+    }
+
+    // The chat a full call hides, which is what Show chat brings back; its messages stay unread until then.
+    pub fn chat_under_call(&self) -> Option<&str> {
+        if self.call_without_chat() || self.voice_stop == gryt_core::voice_grip::Stop::Hidden || !self.voice_full() {
+            return None;
+        }
+        let dm = self.dm_open.as_deref().filter(|id| self.panel == Panel::Messages && self.in_voice.as_deref() == Some(*id));
+        dm.or_else(|| self.server_call().and(self.open.as_deref()))
+    }
+
+    pub fn chat_badge(&self) -> Option<ChatBadge> {
+        let id = self.chat_under_call()?;
+        let (unread, mentions) = if self.panel == Panel::Messages { (self.unread.get(id).copied().unwrap_or(0), 0) } else { row_activity(self, false, id, 0) };
+        if mentions > 0 {
+            Some(ChatBadge::Mentions(mentions))
+        } else {
+            (unread > 0).then_some(ChatBadge::Dot)
+        }
+    }
+
+    pub fn step_grip(&mut self, by: i64) {
+        use gryt_core::voice_grip as grip;
+        if let Some(next) = grip::step(self.voice_stop, by, self.grip_room()) {
+            self.keep_call_width();
+            self.voice_stop = next;
+            self.hidden_for_chat |= next == grip::Stop::Hidden && self.too_narrow_for_both();
+        }
     }
 
     pub fn drop_grip_if_too_narrow(&mut self) -> bool {
@@ -5374,6 +5414,17 @@ impl Client {
         }
     }
 
+    // Shown again after a full call covered it, the DM reads as it does when opened.
+    fn reread_dm_under_call(&self, view: &Shared) {
+        let Some(id) = view.dm_open.clone() else { return };
+        let mut st = self.shared.lock().expect("ui state");
+        st.unread.remove(&id);
+        dm_menu::set_unread(&st.host, &id, false);
+        if let Some(mls) = st.mls.clone() {
+            let _ = mls.send(mls_desktop::Job::Opened { conversation_id: id });
+        }
+    }
+
     pub fn show_chat(&self) {
         let mut st = self.shared.lock().expect("ui state");
         st.hide_call();
@@ -5425,13 +5476,7 @@ impl Client {
     }
 
     pub fn grip_step(&self, by: i64) {
-        use gryt_core::voice_grip as grip;
-        let mut st = self.shared.lock().expect("ui state");
-        let room = st.grip_room();
-        if let Some(next) = grip::step(st.voice_stop, by, room) {
-            st.keep_call_width();
-            st.voice_stop = next;
-        }
+        self.shared.lock().expect("ui state").step_grip(by);
     }
 
     fn tick_voice_retry(&mut self) {
@@ -10584,6 +10629,12 @@ impl Client {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum ChatBadge {
+    Dot,
+    Mentions(usize),
+}
+
 // What the row's own badge counts, so the pill never points at a row without one.
 fn row_activity(view: &Shared, selected: bool, id: &str, threads: usize) -> (usize, usize) {
     let silent = notify_prefs::muted(view, id);
@@ -13028,11 +13079,16 @@ impl Render for Client {
         media_player::shown_in(&if view.panel == Panel::Messages { format!("dm {:?}", view.dm_open) } else { format!("{} {:?}", view.host, view.open) });
         crash::ask(self, window, cx);
         let in_dms = view.panel == Panel::Messages;
-        if *SHOWN_HOST.lock().expect("shown host") != view.host || SHOWN_DMS.load(std::sync::atomic::Ordering::Relaxed) != in_dms {
+        let covered = view.chat_under_call().is_some();
+        let was_covered = SHOWN_COVERED.swap(covered, std::sync::atomic::Ordering::Relaxed);
+        if was_covered && !covered && in_dms {
+            self.reread_dm_under_call(&view);
+        }
+        if *SHOWN_HOST.lock().expect("shown host") != view.host || SHOWN_DMS.load(std::sync::atomic::Ordering::Relaxed) != in_dms || was_covered != covered {
             *SHOWN_HOST.lock().expect("shown host") = view.host.clone();
             SHOWN_DMS.store(in_dms, std::sync::atomic::Ordering::Relaxed);
             for s in self.servers.iter().filter(|_| VIEW_RESTORED.load(std::sync::atomic::Ordering::Relaxed)) {
-                for read in s.shared.lock().expect("ui state").state.set_hidden(s.host != view.host || in_dms) {
+                for read in s.shared.lock().expect("ui state").state.set_hidden(s.host != view.host || in_dms || covered) {
                     let _ = s.commands.send(read);
                 }
             }
