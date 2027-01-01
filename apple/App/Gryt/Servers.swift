@@ -1300,7 +1300,10 @@ final class Shell {
         keep(old.appearance?.dmThemes, "gryt.dmThemes")
         keep(old.pinnedDms, "gryt.pinnedDms")
         keep(old.trustedPictureHosts.map { firstPictureHosts + $0.filter { !firstPictureHosts.contains($0) } }, "gryt.trustedPictureHosts")
-        keep(old.pushChoices, "gryt.pushChoice")
+        if let taken = old.pushChoices {
+            let mine = defaults.dictionary(forKey: "gryt.pushChoice") as? [String: Bool] ?? [:]
+            defaults.set(taken.merging(mine) { _, mine in mine }, forKey: "gryt.pushChoice")
+        }
     }
 
     static let firstPictureHosts = ["youtube-nocookie.com", "twitch.tv"]

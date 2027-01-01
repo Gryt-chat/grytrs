@@ -73,7 +73,7 @@ pub fn carry_over(store: &dyn Storage, seed: &[u8; SEED_BYTES], old: &OldApp) ->
         "appearance": json_of("appearance").filter(Value::is_object).map(|a| appearance(&a)),
         "pinned_dms": strings("gryt:pinnedConversations"),
         "trusted_picture_hosts": strings("gryt:trustedPictureHosts"),
-        "push_choices": json_of("gryt:pushChoice").as_ref().and_then(Value::as_object).map(push_choices),
+        "push_choices": json_of("gryt:pushChoice").as_ref().and_then(Value::as_object).and_then(push_choices),
         "servers": servers,
         "auth_server": (issuer.is_some() || identity.is_some()).then(|| json!({ "issuer": issuer.unwrap_or(gryt_core::oidc::DEFAULT_ISSUER), "identity": identity.unwrap_or(gryt_core::oidc::IDENTITY_SERVICE) })),
     }))
@@ -115,14 +115,16 @@ fn guest_servers<'a>(servers: &'a Value, visits: &Value, as_account: &Value) -> 
     servers.as_array().into_iter().flatten().filter_map(|s| s["host"].as_str()).filter(|h| visited(h) && !joined_as_account(h)).collect()
 }
 
-fn push_choices(old: &Map<String, Value>) -> Map<String, Value> {
-    old.iter()
+fn push_choices(old: &Map<String, Value>) -> Option<Map<String, Value>> {
+    let choices: Map<String, Value> = old
+        .iter()
         .filter_map(|(host, choice)| match choice.as_str() {
             Some("yes") => Some((host.clone(), Value::Bool(true))),
             Some("no") => Some((host.clone(), Value::Bool(false))),
             _ => None,
         })
-        .collect()
+        .collect();
+    (!choices.is_empty()).then_some(choices)
 }
 
 fn contact(old: &Value) -> Value {
@@ -352,6 +354,16 @@ mod tests {
             assert!(out[key].is_null(), "{key}");
         }
         assert!(store.get(storage::DM_TEXT_KEY).unwrap().is_none());
+    }
+
+    #[test]
+    fn no_readable_push_answer_is_no_answer() {
+        for raw in [json!({}), json!({ "a.example": "maybe", "b.example": true }), json!(["a.example"])] {
+            let mut values = values();
+            values.insert("gryt:pushChoice".into(), raw.to_string().into());
+            let out = carry_over(&Memory::default(), &SEED, &OldApp { values: &values, imported_keys: None }).unwrap();
+            assert!(out["push_choices"].is_null(), "{raw}");
+        }
     }
 
     #[test]
