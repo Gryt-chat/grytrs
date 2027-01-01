@@ -130,8 +130,10 @@ jobs:
           set -euo pipefail
           # libgryt.so is stripped, so this reads the archive it was linked from.
           nm="$NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-nm"
-          for triple in aarch64-linux-android x86_64-linux-android; do
-            lib="target/$triple/release/libgryt_ffi.a"
+          libs=$(ls target/*-linux-android*/release/libgryt_ffi.a)
+          abis=$(ls android/core/src/main/jniLibs/*/libgryt.so)
+          [ "$(wc -l <<<"$libs")" = "$(wc -l <<<"$abis")" ] || { echo "::error::Expected one libgryt_ffi.a per ABI."; exit 1; }
+          for lib in $libs; do
             syms=$("$nm" -g --defined-only "$lib" 2>/dev/null || true)
             grep -q ' T gv_voice_start$' <<<"$syms" || { echo "::error::$lib has no voice engine."; exit 1; }
             echo "voice engine in $lib"
