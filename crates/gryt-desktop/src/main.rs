@@ -32,6 +32,7 @@ mod cursors;
 mod drawn_page;
 mod glide;
 mod paint_list;
+mod page_fades;
 mod page_tools;
 mod tab_book;
 mod film;

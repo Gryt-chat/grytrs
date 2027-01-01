@@ -84,6 +84,9 @@ pub struct Change {
     pub rest: Item,
     pub over: Item,
     pub down: Item,
+    // How long the site takes to get there, and back again.
+    #[serde(default)]
+    pub ms: [u16; 2],
 }
 
 // The site's own font for words in this family, weight and slant: files to fetch, the one with ordinary letters first.
@@ -194,14 +197,14 @@ impl Page {
         self.touch.iter().flatten().rev().filter(hit).take_while(|t| t.kind != Point::Nothing).collect()
     }
 
-    // The things in the list that react, by their number: which thing they're in, and how they can look.
-    pub fn changing(&self) -> HashMap<usize, (i64, &Change)> {
+    // The things in the list that react, by their number: which thing they're in, which part of it, and how they can look.
+    pub fn changing(&self) -> HashMap<usize, (i64, usize, &Change)> {
         let place = |i: &Item| i.at.map(f32::to_bits);
-        let mut by: HashMap<[u32; 4], Vec<(i64, &Change)>> = HashMap::new();
-        for (of, c) in self.reacts.iter().flatten().flat_map(|r| r.parts.iter().map(|c| (r.of, c))) {
-            by.entry(place(&c.rest)).or_default().push((of, c));
+        let mut by: HashMap<[u32; 4], Vec<(i64, usize, &Change)>> = HashMap::new();
+        for (of, n, c) in self.reacts.iter().flatten().flat_map(|r| r.parts.iter().enumerate().map(|(n, c)| (r.of, n, c))) {
+            by.entry(place(&c.rest)).or_default().push((of, n, c));
         }
-        let find = |i: &Item| by.get(&place(i))?.iter().find(|(_, c)| *i == c.rest).copied();
+        let find = |i: &Item| by.get(&place(i))?.iter().find(|(_, _, c)| *i == c.rest).copied();
         self.items.iter().enumerate().filter_map(|(n, i)| Some((n, find(i)?))).collect()
     }
 
@@ -388,7 +391,7 @@ mod tests {
 
     #[test]
     fn a_button_is_found_by_how_it_rests() {
-        let change = Change { rest: item(1), over: Item { at: item(1).at, ..item(2) }, down: Item { at: item(1).at, ..item(3) } };
+        let change = Change { rest: item(1), over: Item { at: item(1).at, ..item(2) }, down: Item { at: item(1).at, ..item(3) }, ms: [0; 2] };
         let on = |shown: &Item| Page { items: vec![item(9), shown.clone()], reacts: Some(vec![React { of: 5, parts: vec![change.clone()] }]), ..Default::default() }.changing().keys().copied().collect::<Vec<_>>();
         assert_eq!(on(&change.rest), [1]);
         assert!(on(&change.over).is_empty(), "it looks like that without anybody on it");
