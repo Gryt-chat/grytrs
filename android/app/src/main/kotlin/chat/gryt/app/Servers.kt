@@ -1691,6 +1691,7 @@ class Shell(private val context: Context, intent: Intent, internal val scope: Co
                     putBoolean("gryt.welcome", old.getBoolean("welcome"))
                     putBoolean("gryt.onboardingTour", old.getBoolean("tour"))
                     putBoolean("gryt.pushToTalk", old.getBoolean("push_to_talk"))
+                    old.optJSONObject("auth_server")?.let { putString("gryt.authIssuer", it.getString("issuer")).putString("gryt.authIdentity", it.getString("identity")) }
                 }
                 putBoolean("gryt.oldAppTaken", true)
             }.apply()

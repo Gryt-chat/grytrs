@@ -51,6 +51,8 @@ pub fn carry_over(store: &dyn Storage, seed: &[u8; SEED_BYTES], old: &OldApp) ->
     }
     let servers: Vec<Value> = json_of("servers").as_ref().and_then(Value::as_array).into_iter().flatten().filter_map(server).collect();
     let host = text("activeServer").filter(|h| servers.iter().any(|s| s["host"] == *h));
+    let auth = json_of("auth-server").unwrap_or_default();
+    let (issuer, identity) = (auth["issuer"].as_str().filter(|s| !s.is_empty()), auth["identityUrl"].as_str().filter(|s| !s.is_empty()));
     Ok(json!({
         "active": host,
         "welcome": json_of("gryt.welcome").is_some_and(|w| w["seen"] == true) || !servers.is_empty(),
@@ -58,6 +60,7 @@ pub fn carry_over(store: &dyn Storage, seed: &[u8; SEED_BYTES], old: &OldApp) ->
         "last_channels": json_of("lastChannels").filter(Value::is_object).unwrap_or_else(|| json!({})),
         "push_to_talk": json_of("gryt:pushToTalk").is_some_and(|p| p["enabled"] == true),
         "servers": servers,
+        "auth_server": (issuer.is_some() || identity.is_some()).then(|| json!({ "issuer": issuer.unwrap_or_default(), "identity": identity.unwrap_or_default() })),
     }))
 }
 
@@ -225,6 +228,16 @@ mod tests {
         values.insert("account.servers".into(), json!(["b.example"]).to_string().into());
         carry_over(&store, &SEED, &OldApp { values: &values, imported_keys: None }).unwrap();
         assert!(crate::account::waits_for_sign_in(&store, "b.example") && !crate::account::waits_for_sign_in(&store, "a.example"));
+    }
+
+    #[test]
+    fn its_own_account_service_is_kept_for_the_next_sign_in() {
+        let mut values = values();
+        let taken = carry_over(&Memory::default(), &SEED, &OldApp { values: &values, imported_keys: None }).unwrap();
+        assert!(taken["auth_server"].is_null(), "Gryt's own");
+        values.insert("auth-server".into(), json!({ "issuer": "https://auth.example/realms/r", "identityUrl": null }).to_string().into());
+        let taken = carry_over(&Memory::default(), &SEED, &OldApp { values: &values, imported_keys: None }).unwrap();
+        assert_eq!(taken["auth_server"], json!({ "issuer": "https://auth.example/realms/r", "identity": "" }));
     }
 
     #[test]
