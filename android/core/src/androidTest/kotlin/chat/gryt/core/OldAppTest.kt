@@ -117,7 +117,7 @@ class OldAppTest {
         bytes[bytes.size - pageSize] = 0
         file.writeBytes(bytes)
         val skipped = OldApp.takeMessages(storage, secure, file)
-        assertTrue("$skipped rows reached the import", skipped in 1 until 600)
+        assertTrue("$skipped rows reached the import", skipped in 501 until 600)
     }
 
     @Test
