@@ -4,7 +4,9 @@ on:
   pull_request:
     paths:
       - '.github/workflows/release-ios.yml'
+      - '.github/workflows/release.yml'
       - 'apple/build-xcframework.sh'
+      - 'crates/gryt-voice-engine/**'
   workflow_dispatch:
     inputs:
       confirm:
