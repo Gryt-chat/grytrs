@@ -51,7 +51,7 @@ fn uninstaller(entry: &Uninstall) -> Option<(PathBuf, Vec<String>)> {
         (None, Some(p)) => split_command(p)?,
         _ => return None,
     };
-    let name = program.file_name()?.to_string_lossy().to_lowercase();
+    let name = program.to_string_lossy().rsplit(['\\', '/']).next()?.to_lowercase();
     if !(name.starts_with("uninstall") && name.ends_with(".exe")) {
         return None;
     }
@@ -233,7 +233,8 @@ HKEY_CURRENT_USER\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\5b2c
     fn the_uninstaller_runs_quietly_and_only_if_it_is_one() {
         let entry = uninstall_entry(REG).unwrap();
         let (program, args) = uninstaller(&entry).unwrap();
-        assert_eq!((program.file_name().unwrap().to_str(), args), (Some("Uninstall Gryt Chat.exe"), vec!["/currentuser".to_string(), "/S".to_string()]));
+        assert!(program.to_string_lossy().ends_with("\\Uninstall Gryt Chat.exe"));
+        assert_eq!(args, ["/currentuser", "/S"]);
         let plain = Uninstall { quiet: None, plain: entry.plain.clone() };
         assert_eq!(uninstaller(&plain).unwrap().1, ["/currentuser", "/S"]);
         let other = Uninstall { quiet: Some("\"C:\\Windows\\cmd.exe\" /c del".into()), plain: None };
