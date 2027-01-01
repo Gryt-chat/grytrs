@@ -46,14 +46,16 @@ pub fn next_stop(current: Stop, room: i64) -> Stop {
     }
 }
 
-pub fn dragged_stop(x: i64, room: i64) -> Stop {
-    let Some(most) = widest(room) else {
-        return if x * 2 < room { Stop::Hidden } else { Stop::Full };
+pub fn dragged_stop(x: i64, room: i64, forced: bool) -> Stop {
+    let drawn = x + GUTTER;
+    let most = widest(room).filter(|_| !forced);
+    let Some(most) = most else {
+        return if drawn * 2 < full_width(room) { Stop::Hidden } else { Stop::Full };
     };
     match x {
-        _ if x * 2 < PRESET_1 => Stop::Hidden,
+        _ if drawn * 2 < PRESET_1 + GUTTER => Stop::Hidden,
         _ if x < PRESET_1 => Stop::At(PRESET_1),
-        _ if (x - most) * 2 >= room - most => Stop::Full,
+        _ if (drawn - (most + GUTTER)) * 2 >= full_width(room) - (most + GUTTER) => Stop::Full,
         _ if x >= most => Stop::Widest,
         _ => Stop::At(x),
     }
@@ -212,23 +214,43 @@ mod tests {
 
     #[test]
     fn a_release_lands_on_the_nearer_state() {
-        assert_eq!(dragged_stop(-16, WIDE), Stop::Hidden);
-        assert_eq!(dragged_stop(223, WIDE), Stop::Hidden);
-        assert_eq!(dragged_stop(224, WIDE), Stop::At(PRESET_1));
-        assert_eq!(dragged_stop(447, WIDE), Stop::At(PRESET_1));
-        assert_eq!(dragged_stop(PRESET_1, WIDE), Stop::At(PRESET_1));
-        assert_eq!(dragged_stop(620, WIDE), Stop::At(620));
-        assert_eq!(dragged_stop(1123, WIDE), Stop::At(1123));
-        assert_eq!(dragged_stop(1124, WIDE), Stop::Widest);
-        assert_eq!(dragged_stop(1311, WIDE), Stop::Widest);
-        assert_eq!(dragged_stop(1312, WIDE), Stop::Full);
-        assert_eq!(dragged_stop(WIDE, WIDE), Stop::Full);
+        assert_eq!(dragged_stop(-16, WIDE, false), Stop::Hidden);
+        assert_eq!(dragged_stop(215, WIDE, false), Stop::Hidden);
+        assert_eq!(dragged_stop(216, WIDE, false), Stop::At(PRESET_1));
+        assert_eq!(dragged_stop(447, WIDE, false), Stop::At(PRESET_1));
+        assert_eq!(dragged_stop(PRESET_1, WIDE, false), Stop::At(PRESET_1));
+        assert_eq!(dragged_stop(620, WIDE, false), Stop::At(620));
+        assert_eq!(dragged_stop(1123, WIDE, false), Stop::At(1123));
+        assert_eq!(dragged_stop(1124, WIDE, false), Stop::Widest);
+        assert_eq!(dragged_stop(1311, WIDE, false), Stop::Widest);
+        assert_eq!(dragged_stop(1312, WIDE, false), Stop::Full);
+        assert_eq!(dragged_stop(WIDE, WIDE, false), Stop::Full);
     }
 
     #[test]
     fn with_no_room_beside_a_release_is_the_nearer_of_hidden_and_full() {
-        assert_eq!(dragged_stop(299, 600), Stop::Hidden);
-        assert_eq!(dragged_stop(300, 600), Stop::Full);
+        assert_eq!(dragged_stop(291, 600, false), Stop::Hidden);
+        assert_eq!(dragged_stop(292, 600, false), Stop::Full);
+    }
+
+    #[test]
+    fn a_call_with_no_text_chat_beside_it_lands_hidden_or_full() {
+        assert_eq!(dragged_stop(300, WIDE, true), Stop::Hidden);
+        assert_eq!(dragged_stop(741, WIDE, true), Stop::Hidden);
+        assert_eq!(dragged_stop(742, WIDE, true), Stop::Full);
+        assert_eq!(dragged_stop(1000, WIDE, true), Stop::Full);
+    }
+
+    #[test]
+    fn each_line_sits_halfway_between_the_drawn_widths() {
+        let most = widest(WIDE).unwrap();
+        let half = |a: i64, b: i64| (a + b) / 2;
+        assert_eq!(dragged_stop(half(0, PRESET_1 + 16) - 16, WIDE, false), Stop::At(PRESET_1));
+        assert_eq!(dragged_stop(half(0, PRESET_1 + 16) - 17, WIDE, false), Stop::Hidden);
+        assert_eq!(dragged_stop(half(most + 16, full_width(WIDE)) - 16, WIDE, false), Stop::Full);
+        assert_eq!(dragged_stop(half(most + 16, full_width(WIDE)) - 17, WIDE, false), Stop::Widest);
+        assert_eq!(dragged_stop(half(0, full_width(600)) - 16, 600, false), Stop::Full);
+        assert_eq!(dragged_stop(half(0, full_width(600)) - 17, 600, false), Stop::Hidden);
     }
 
     #[test]
@@ -245,9 +267,9 @@ mod tests {
         for room in [600, 900, WIDE, 2600] {
             let least = drag_width(i64::MIN / 2, room);
             let most = drag_width(i64::MAX / 2, room);
-            assert_eq!(dragged_stop(least, room), Stop::Hidden);
+            assert_eq!(dragged_stop(least, room, false), Stop::Hidden);
             assert_eq!(held_width(least, room), 0, "hidden in {room}");
-            assert_eq!(dragged_stop(most, room), Stop::Full);
+            assert_eq!(dragged_stop(most, room, false), Stop::Full);
             assert_eq!(held_width(most, room), full_width(room), "full in {room}");
             assert_eq!(members_side(Stop::At(most), Some(Stop::Full), false, room, room).0, full_width(room));
         }
@@ -256,7 +278,7 @@ mod tests {
     #[test]
     fn a_held_grip_lays_the_members_out_for_the_landing_not_the_pointer() {
         let x = 1400;
-        let lands = dragged_stop(x, WIDE);
+        let lands = dragged_stop(x, WIDE, false);
         assert_eq!(lands, Stop::Full);
         assert_eq!(members_side(Stop::At(x), Some(lands), false, WIDE, WIDE), (WIDE + 16, true));
         assert_ne!(members_side(Stop::At(x), Some(lands), false, WIDE, WIDE), members_side(Stop::At(x), None, false, WIDE, WIDE));

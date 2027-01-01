@@ -16,10 +16,15 @@ impl Render for NoGhost {
 
 pub fn handle(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
     let dragging = view.grip_from.is_some();
+    let gutter = crate::voice_view::GUTTER_WIDTH;
+    let band = (!crate::ui::over_picture()).then(|| {
+        gpui::deferred(div().absolute().top_0().bottom_0().left(px(-gutter)).w(px(gutter)).bg(rgb(t::BG)))
+    });
     div()
         .relative()
         .w(px(0.0))
         .flex_none()
+        .children(band)
         // Deferred: the chat paints after this column and would cover the grip's right half.
         .child(gpui::deferred(crate::fade::fill(
             div()

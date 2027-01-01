@@ -1,6 +1,6 @@
 use std::cell::RefCell;
 
-use gryt_core::spring::{Spring, CALL};
+use gryt_core::spring::{Spring, CALL, CALL_LANDING};
 
 struct Voice {
     channel: Option<String>,
@@ -96,12 +96,16 @@ pub fn voice(open: Option<&str>, width: f32, held: bool) -> Option<(String, f32,
         } else {
             spring.set_target(if open.is_some() { width as f64 } else { 0.0 });
             if std::mem::take(was_held) {
+                spring.preset = CALL_LANDING;
                 spring.carry(if now - *moved_at > STILL_MS { 0.0 } else { spring.velocity });
                 *at = now;
                 *landing = true;
             }
             step(spring, at, now, *landing);
-            *landing &= !spring.is_settled();
+            if spring.is_settled() {
+                *landing = false;
+                spring.preset = CALL;
+            }
         }
         *was_held = following;
         if spring.is_settled() {

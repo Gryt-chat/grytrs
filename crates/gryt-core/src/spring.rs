@@ -17,6 +17,7 @@ pub const QUICK: Preset = preset(1400.0, 75.0);
 pub const SLIDER: Preset = preset(900.0, 60.0);
 pub const LEVEL: Preset = preset(1600.0, 80.0);
 pub const CALL: Preset = preset(300.0, 30.0);
+pub const CALL_LANDING: Preset = preset(300.0, 34.641016151377546);
 
 static REDUCED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
@@ -139,7 +140,7 @@ mod tests {
 
     #[test]
     fn every_refresh_rate_and_uneven_gaps_trace_the_same_curve() {
-        for preset in [PANEL, SNAPPY, LIST, BOUNCY, QUICK, SLIDER, LEVEL] {
+        for preset in [PANEL, SNAPPY, LIST, BOUNCY, QUICK, SLIDER, LEVEL, CALL, CALL_LANDING] {
             for hz in [60.0, 120.0, 144.0, 240.0] {
                 for (t, v) in run(preset, std::iter::repeat(1.0 / hz), 1.0) {
                     assert!((v - exact(preset, t)).abs() < REST, "{hz} Hz at {t}");
@@ -157,7 +158,7 @@ mod tests {
         let releases = [(1500.0, 1516.0, 8000.0), (452.0, 464.0, 8000.0), (1173.0, 1516.0, 8000.0), (100.0, 0.0, -8000.0), (800.0, 0.0, -3000.0), (600.0, 464.0, -8000.0)];
         for (from, to, speed) in releases {
             for hz in [60.0, 144.0, 240.0] {
-                let mut s = Spring::new(from, CALL);
+                let mut s = Spring::new(from, CALL_LANDING);
                 s.set_target(to);
                 s.carry(speed);
                 let mut t = 0.0;
@@ -167,6 +168,20 @@ mod tests {
                     t += 1.0 / hz;
                 }
                 assert!(s.is_settled(), "{from} to {to} at {hz} Hz");
+            }
+        }
+    }
+
+    #[test]
+    fn a_landing_eases_in_without_ever_crossing_its_target() {
+        for (from, to, speed) in [(316.0, 464.0, 2000.0), (1173.0, 1516.0, 8000.0), (200.0, 0.0, 0.0)] {
+            let mut s = Spring::new(from, CALL_LANDING);
+            s.set_target(to);
+            s.carry(speed);
+            for _ in 0..720 {
+                let (value, _) = s.at(1.0 / 240.0);
+                assert!((to - value) * (from - to).signum() <= 1e-6, "{from} to {to}: {value}");
+                s.step(1.0 / 240.0);
             }
         }
     }
@@ -185,7 +200,7 @@ mod tests {
 
     #[test]
     fn it_settles_on_the_target() {
-        for preset in [PANEL, SNAPPY, LIST, BOUNCY, QUICK, SLIDER, LEVEL] {
+        for preset in [PANEL, SNAPPY, LIST, BOUNCY, QUICK, SLIDER, LEVEL, CALL, CALL_LANDING] {
             let mut s = Spring::new(0.0, preset);
             s.set_target(1.0);
             let mut frames = 0;

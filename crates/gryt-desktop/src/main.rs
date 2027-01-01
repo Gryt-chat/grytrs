@@ -1147,8 +1147,16 @@ impl Shared {
         (answers, None)
     }
 
+    pub fn resting_stop(&self) -> gryt_core::voice_grip::Stop {
+        self.grip_target.unwrap_or(self.voice_stop)
+    }
+
+    pub fn landing(&self, at: i64) -> gryt_core::voice_grip::Stop {
+        gryt_core::voice_grip::dragged_stop(at, self.grip_room(), self.call_without_chat())
+    }
+
     pub fn voice_room(&self) -> i64 {
-        self.room_beside(self.grip_target.unwrap_or(self.voice_stop))
+        self.room_beside(self.resting_stop())
     }
 
     fn room_beside(&self, rest: gryt_core::voice_grip::Stop) -> i64 {
@@ -1221,12 +1229,11 @@ impl Shared {
     }
 
     pub fn voice_full(&self) -> bool {
-        use gryt_core::voice_grip::Stop;
-        self.voice_stop != Stop::Hidden && (self.voice_stop == Stop::Full || self.full_whatever_the_stop())
+        self.resting_stop() == gryt_core::voice_grip::Stop::Full || self.full_whatever_the_stop()
     }
 
     fn full_whatever_the_stop(&self) -> bool {
-        gryt_core::voice_grip::forced_full(self.voice_room()) || self.call_without_chat()
+        self.resting_stop() != gryt_core::voice_grip::Stop::Hidden && (gryt_core::voice_grip::forced_full(self.voice_room()) || self.call_without_chat())
     }
 
     pub fn members_side(&self, room: i64) -> (i64, bool) {
@@ -5359,7 +5366,7 @@ impl Client {
         let at = grip::drag_width((x - st.middle_left() - 8.0).round() as i64, room);
         // Hiding drops the grip, so a drag to the edge draws the call at zero and only hides on release.
         st.voice_stop = grip::Stop::At(at);
-        st.grip_target = Some(grip::dragged_stop(at, room));
+        st.grip_target = Some(st.landing(at));
     }
 
     pub fn grip_released(&self) {
