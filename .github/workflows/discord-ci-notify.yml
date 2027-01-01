@@ -11,4 +11,6 @@ on:
 jobs:
   notify:
     uses: Gryt-chat/.github/.github/workflows/discord-ci-notify.yml@main
-    secrets: inherit
+    secrets:
+      DISCORD_CI_WEBHOOK_URL: ${{ secrets.DISCORD_CI_WEBHOOK_URL }}
+      GRYT_CI_WEBHOOK_URL: ${{ secrets.GRYT_CI_WEBHOOK_URL }}

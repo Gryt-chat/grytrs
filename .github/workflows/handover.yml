@@ -51,7 +51,6 @@ jobs:
           - os: macos-latest
             client: main
     runs-on: ${{ matrix.os }}
-    continue-on-error: ${{ matrix.client == 'main' }}
     timeout-minutes: 150
     steps:
       - uses: actions/checkout@v4
@@ -98,21 +97,3 @@ jobs:
           exe=target/debug/gryt-desktop
           [[ "$RUNNER_OS" == Windows ]] && exe="$exe.exe"
           GRYT_CLIENT_DIR="$PWD/client" GRYT_DESKTOP_EXE="$PWD/$exe" cargo test -p gryt-handover-e2e --locked -- --include-ignored --test-threads=1 --nocapture
-
-  result:
-    needs: handover
-    if: ${{ !cancelled() }}
-    runs-on: ubuntu-latest
-    permissions:
-      actions: read
-    steps:
-      # continue-on-error keeps a red client main leg out of needs.handover.result, so ask the API.
-      - name: Fail if any leg failed
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          failed=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/attempts/$GITHUB_RUN_ATTEMPT/jobs?per_page=100" \
-            --jq '.jobs[] | select(.name | startswith("handover (")) | select(.conclusion != "success" and .conclusion != "skipped") | .name')
-          [[ -z "$failed" ]] && { echo "Every leg passed."; exit 0; }
-          while read -r name; do echo "::error::$name failed"; done <<<"$failed"
-          exit 1
