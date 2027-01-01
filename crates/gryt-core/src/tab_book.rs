@@ -20,6 +20,8 @@ pub struct Book {
     pub marks: Vec<Site>,
     // Where this browser has been, the last one first.
     pub past: Vec<Site>,
+    // A new tab shows the favorites and nothing else.
+    pub only_marks: bool,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -30,6 +32,8 @@ pub struct Site {
     pub icon: u16,
     // When, in milliseconds since 1970. 0 for a bookmark.
     pub at: i64,
+    // How many times it was opened. 0 for a bookmark.
+    pub times: u32,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -84,6 +88,11 @@ pub enum Wish {
     // Bookmarks the page in this tab, or no longer.
     Mark(u32),
     Unmark(String),
+    // A favorite somebody writes, or changes: the address it had before.
+    Keep { was: Option<String>, url: String, title: String },
+    OnlyMarks(bool),
+    // Takes one site out of the history.
+    Drop(String),
     ClearPast,
 }
 
@@ -96,6 +105,7 @@ pub fn zoomed(now: u16, up: bool) -> u16 {
 }
 
 pub const MAX_NAME: usize = 40;
+pub const MAX_ON_NEW_TAB: usize = 12;
 
 impl Book {
     fn has(&self, me: &str, t: &Leaf) -> bool {
@@ -104,6 +114,13 @@ impl Book {
 
     pub fn mine(&self, me: &str, group: u32) -> Vec<&Leaf> {
         self.tabs.iter().filter(|t| t.group == group && self.has(me, t)).collect()
+    }
+
+    // What a new tab shows: the favorites, and then the sites that were opened most. True for a favorite.
+    pub fn on_new_tab(&self) -> Vec<(&Site, bool)> {
+        let mut often: Vec<&Site> = self.past.iter().filter(|p| !self.only_marks && !self.marks.iter().any(|m| m.url == p.url)).collect();
+        often.sort_by_key(|p| std::cmp::Reverse((p.times, p.at)));
+        self.marks.iter().map(|m| (m, true)).chain(often.into_iter().map(|p| (p, false))).take(MAX_ON_NEW_TAB).collect()
     }
 
     // What the others in this group have open and I don't.
@@ -149,6 +166,16 @@ mod tests {
         assert_eq!((ids(b.mine("mia", 1)), ids(b.others("mia", 1))), (vec![1, 2], vec![3]));
         b.owner = Some("leo".into());
         assert_eq!((ids(b.mine("mia", 1)), b.others("mia", 1).len()), (vec![1, 2, 3], 0));
+    }
+
+    #[test]
+    fn a_new_tab_has_the_favorites_first_and_then_what_is_opened_most() {
+        let site = |url: &str, times: u32, at: i64| Site { url: url.into(), times, at, ..Default::default() };
+        let mut b = Book { marks: vec![site("m", 0, 0), site("b", 0, 0)], past: vec![site("a", 1, 9), site("b", 7, 8), site("c", 5, 7), site("d", 5, 8)], ..Default::default() };
+        let urls = |b: &Book| b.on_new_tab().iter().map(|(s, mark)| format!("{}{}", s.url, if *mark { "*" } else { "" })).collect::<Vec<_>>();
+        assert_eq!(urls(&b), ["m*", "b*", "d", "c", "a"]);
+        b.only_marks = true;
+        assert_eq!(urls(&b), ["m*", "b*"]);
     }
 
     #[test]

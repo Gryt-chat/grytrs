@@ -791,6 +791,9 @@ pub async fn drive(socket: &str, run: &mut Run) -> Result<(), String> {
                                 }
                                 Wish::Mark(tab) => tabs.mark(tab),
                                 Wish::Unmark(url) => tabs.unmark(&url),
+                                Wish::Keep { was, url, title } => tabs.keep_mark(was.as_deref(), &url, &title),
+                                Wish::OnlyMarks(on) => tabs.only_marks = on,
+                                Wish::Drop(url) => tabs.past.retain(|p| p.0 != url),
                                 Wish::ClearPast => tabs.past.clear(),
                             }
                             tabs.tidy(|g| opening.iter().any(|m| m.group == g));

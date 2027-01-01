@@ -312,6 +312,11 @@ pub fn may(what: Can) -> bool {
     SERVER.lock().unwrap().as_ref().is_none_or(|(b, _)| b.may(&me_there(), what))
 }
 
+pub fn say(text: &str) {
+    room(|r| r.todo.push(Todo::Note(text.into())));
+    crate::wake();
+}
+
 fn refused() {
     static SAID: Mutex<Option<Instant>> = Mutex::new(None);
     let mut said = SAID.lock().unwrap();
@@ -1845,7 +1850,7 @@ fn cursor_panel(me: &Person, cx: &mut Context<Client>) -> AnyElement {
 
 // Closes what's open over the page, if anything is. Escape does this before it leaves the browser.
 pub fn shut_top() -> bool {
-    PANEL.lock().unwrap().take().is_some() || crate::tab_book::shut() || crate::page_tools::shut_find()
+    PANEL.lock().unwrap().take().is_some() || crate::tab_book::shut() || crate::shortcuts::shut() || crate::page_tools::shut_find()
 }
 
 fn shut_panel() {
@@ -2262,6 +2267,31 @@ fn ahead(view: &crate::Shared, host: u32) -> gpui::Div {
     div().absolute().size(px(1.0)).overflow_hidden().opacity(0.0).children(behind(view, next))
 }
 
+// One place to go on a new tab: something round, and its name.
+pub fn tile(id: (&'static str, u64), name: String, inside: impl IntoElement, k: f32) -> gpui::Stateful<gpui::Div> {
+    use crate::theme as t;
+    let round = div().flex().flex_none().items_center().justify_center().size(px(56.0 * k)).rounded_full().bg(t::rgb(t::NEUTRAL_2)).child(inside);
+    div()
+        .id(id)
+        .group("browser-shortcut")
+        .role(gpui::Role::Button)
+        .aria_label(name.clone())
+        .flex()
+        .flex_col()
+        .items_center()
+        .gap(px(10.0 * k))
+        .relative()
+        .w(px(108.0 * k))
+        .px(px(8.0))
+        .py(px(12.0))
+        .rounded(px(18.0))
+        .cursor_pointer()
+        .hover(|s| s.bg(gpui::Rgba { a: 0.8, ..t::rgb(t::NEUTRAL_4) }))
+        .child(touches(Point::Press))
+        .child(round)
+        .child(div().w_full().truncate().text_center().text_size(px(t::TEXT_SM * k)).font_family(t::font_body_medium()).child(name))
+}
+
 // What lies over the page: the new tab page, or a curtain that lifts from the page of another tab.
 pub fn over_page(view: &crate::Shared, host: u32, track: u8, people: HashMap<u32, Person>, cx: &mut Context<Client>) -> Option<AnyElement> {
     use crate::theme as t;
@@ -2275,39 +2305,20 @@ pub fn over_page(view: &crate::Shared, host: u32, track: u8, people: HashMap<u32
         }
         return Some(div().absolute().inset_0().when(seen < 1.0, |d| d.bg(gpui::Rgba { a: 1.0 - seen, ..t::rgb(t::NEUTRAL_2) })).child(ahead(view, host)).into_any_element());
     }
-    // Bookmarks, or where the group has been until there are any, so everyone sees the same ones.
-    let mut shown = std::collections::HashSet::new();
-    let known = crate::tab_book::of(host).map(|b| {
-        let from = if b.marks.is_empty() { &b.past } else { &b.marks };
-        from.iter().filter(|m| shown.insert(m.url.clone())).take(12).map(|m| Visited { url: m.url.clone(), title: m.title.clone(), icon: m.icon }).collect()
-    });
-    let visited = known.unwrap_or_else(|| room(|r| r.visited.clone()));
+    let book = crate::tab_book::of(host);
+    let known = book.as_ref().map(|b| b.on_new_tab().into_iter().map(|(s, mark)| (s.clone(), mark)).collect::<Vec<_>>());
+    // An older server only says where it has been.
+    let shown = known.unwrap_or_else(|| room(|r| r.visited.iter().map(|v| (gryt_core::tab_book::Site { url: v.url.clone(), title: v.title.clone(), icon: v.icon, ..Default::default() }, false)).collect()));
     let leave = focus(cx);
     NEW_TAB_TOUCH.lock().unwrap().clear();
     let (width, height) = AREA.lock().unwrap().map_or((1184.0, 572.0), |a| (f32::from(a.size.width), f32::from(a.size.height)));
     let k = new_tab_scale(width);
-    let place = |(i, v): (usize, Visited)| {
-        let round = div().flex().flex_none().items_center().justify_center().size(px(56.0 * k)).rounded_full().bg(t::rgb(t::NEUTRAL_2)).child(site_icon(v.icon, 26.0 * k));
-        div()
-            .id(("browser-visited", i as u64))
-            .role(gpui::Role::Button)
-            .aria_label(v.title.clone())
-            .flex()
-            .flex_col()
-            .items_center()
-            .gap(px(10.0 * k))
-            .relative()
-            .w(px(108.0 * k))
-            .px(px(8.0))
-            .py(px(12.0))
-            .rounded(px(18.0))
-            .cursor_pointer()
-            .hover(|s| s.bg(gpui::Rgba { a: 0.8, ..t::rgb(t::NEUTRAL_4) }))
-            .child(touches(Point::Press))
-            .child(round)
-            .child(div().w_full().truncate().text_center().text_size(px(t::TEXT_SM * k)).font_family(t::font_body_medium()).child(v.title))
-            .on_click(move |_, _, _| act(host, track, (0, 0), &Action::Goto(v.url.clone())))
-    };
+    let mut places: Vec<AnyElement> = shown.iter().enumerate().map(|(i, (s, mark))| {
+        let url = s.url.clone();
+        let more = book.as_ref().and_then(|_| crate::shortcuts::dots(s, *mark, i, cx));
+        tile(("browser-visited", i as u64), s.title.clone(), site_icon(s.icon, 26.0 * k), k).children(more).on_click(move |_, _, _| act(host, track, (0, 0), &Action::Goto(url.clone()))).into_any_element()
+    }).collect();
+    places.extend(book.as_ref().and_then(|_| crate::shortcuts::add(shown.len(), k, cx)));
     let picture = behind(view, page.at);
     let name = 64.0 * k;
     let logo = div()
@@ -2353,7 +2364,9 @@ pub fn over_page(view: &crate::Shared, host: u32, track: u8, people: HashMap<u32
             .child(ahead(view, host))
             .child(logo)
             .child(div().id("browser-search").relative().flex().flex_none().w_full().max_w(px(640.0 * k)).on_mouse_down(gpui::MouseButton::Left, |_, _, cx| cx.stop_propagation()).child(touches(Point::Write)).child(if IN_BAR.with(|b| b.get()) { address_stand_in(true, &field, cx) } else { address("", true, &field, cx) }))
-            .child(div().relative().flex().flex_wrap().justify_center().children(visited.into_iter().enumerate().map(place)));
+            .child(div().relative().flex().flex_wrap().justify_center().max_w(px(108.0 * k * 7.0)).children(places))
+            .children(book.as_ref().and_then(|_| crate::shortcuts::settings_button(cx)))
+            .children(crate::shortcuts::popup(host, track, book.as_ref().is_some_and(|b| b.only_marks), cx));
     let people = beside(people, &page);
     // The page behind it is empty and white, so what covers that is there from the start.
     Some(div().absolute().inset_0().bg(t::rgb(t::NEUTRAL_2)).child(div().absolute().inset_0().opacity(seen).child(crate::ui::scaled(scale, inside)).child(cursors::layer(OnNewTab { host }, people))).into_any_element())

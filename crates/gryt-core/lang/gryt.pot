@@ -83,6 +83,7 @@ msgstr ""
 #: crates/gryt-desktop/src/readme.rs
 #: crates/gryt-desktop/src/server_details.rs
 #: crates/gryt-desktop/src/server_overview.rs
+#: crates/gryt-desktop/src/shortcuts.rs
 #: crates/gryt-desktop/src/user_settings.rs
 #: crates/gryt-ffi/src/moderation_pages.rs
 msgid "Remove"
@@ -1107,7 +1108,9 @@ msgstr ""
 #: crates/gryt-core/src/group_dialog.rs
 #: crates/gryt-core/src/templates.rs
 #: crates/gryt-core/src/webhooks.rs
+#: crates/gryt-desktop/src/main.rs
 #: crates/gryt-desktop/src/member_card.rs
+#: crates/gryt-desktop/src/shortcuts.rs
 #: crates/gryt-desktop/src/sidebar_edit.rs
 #: crates/gryt-desktop/src/storage_files.rs
 #: crates/gryt-desktop/src/theme_editor.rs
@@ -1173,6 +1176,7 @@ msgstr ""
 #: crates/gryt-desktop/src/passkeys.rs
 #: crates/gryt-desktop/src/rich_presence_page.rs
 #: crates/gryt-desktop/src/server_details.rs
+#: crates/gryt-desktop/src/shortcuts.rs
 #: crates/gryt-ffi/src/editors.rs
 #: crates/gryt-ffi/src/server_editors.rs
 msgid "Save"
@@ -1817,6 +1821,7 @@ msgstr ""
 #: crates/gryt-desktop/src/server_theme_ui.rs
 #: crates/gryt-desktop/src/share_ui.rs
 #: crates/gryt-desktop/src/shared_browser.rs
+#: crates/gryt-desktop/src/shortcuts.rs
 #: crates/gryt-desktop/src/sidebar_edit.rs
 #: crates/gryt-desktop/src/theme_import.rs
 #: crates/gryt-desktop/src/user_replace.rs
@@ -3220,6 +3225,7 @@ msgstr ""
 #: crates/gryt-desktop/src/media_player.rs
 #: crates/gryt-desktop/src/member_card.rs
 #: crates/gryt-desktop/src/shared_browser.rs
+#: crates/gryt-desktop/src/shortcuts.rs
 msgid "More"
 msgstr ""
 
@@ -5582,8 +5588,9 @@ msgstr ""
 msgid "Add a picture first"
 msgstr ""
 
-#. Android
+#. Android, Desktop
 #: android/app/src/main/kotlin/chat/gryt/app/Servers.kt
+#: crates/gryt-desktop/src/shortcuts.rs
 msgid "Address"
 msgstr ""
 
@@ -25074,6 +25081,11 @@ msgstr ""
 
 #. Desktop
 #: crates/gryt-desktop/src/main.rs
+msgid "gryt.chat"
+msgstr ""
+
+#. Desktop
+#: crates/gryt-desktop/src/main.rs
 msgid "name"
 msgstr ""
 
@@ -26876,6 +26888,31 @@ msgstr ""
 #. Desktop
 #: crates/gryt-desktop/src/shared_browser.rs
 msgid "{name} wants to see your browser."
+msgstr ""
+
+#. Desktop
+#: crates/gryt-desktop/src/shortcuts.rs
+msgid "Add shortcut"
+msgstr ""
+
+#. Desktop
+#: crates/gryt-desktop/src/shortcuts.rs
+msgid "Customize"
+msgstr ""
+
+#. Desktop
+#: crates/gryt-desktop/src/shortcuts.rs
+msgid "Edit shortcut"
+msgstr ""
+
+#. Desktop
+#: crates/gryt-desktop/src/shortcuts.rs
+msgid "Most visited sites"
+msgstr ""
+
+#. Desktop
+#: crates/gryt-desktop/src/shortcuts.rs
+msgid "Write an address, like gryt.chat."
 msgstr ""
 
 #. Desktop
