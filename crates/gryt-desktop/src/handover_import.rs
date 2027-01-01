@@ -183,8 +183,13 @@ fn sign_in(account: &gryt_core::pairing_envelope::Account) -> Result<(), &'stati
     })
 }
 
-fn into_new_account() -> Result<String, String> {
+// Listed only once the identity is written, so an import that stops before that leaves no empty account in the list.
+fn into_new_account(t: &Taken) -> Result<String, String> {
     let (id, name) = crate::accounts::make()?;
+    if let Err(e) = crate::accounts::with(&id, || commit(t)) {
+        let _ = crate::accounts::erase(&id);
+        return Err(e);
+    }
     crate::accounts::add(crate::accounts::Entry { id: id.clone(), name, mail: None, signed_out: false })?;
     Ok(id)
 }
@@ -205,13 +210,10 @@ pub fn begin() {
             std::thread::sleep(Duration::from_millis(250));
         }
         let into = match taken.case {
-            Case::Added => crate::accounts::with(&here, into_new_account).unwrap_or_else(|e| {
-                eprintln!("handover {e}");
-                fail("storage")
-            }),
-            _ => here.clone(),
-        };
-        crate::accounts::with(&into, || commit(&taken)).unwrap_or_else(|e| {
+            Case::Added => crate::accounts::with(&here, || into_new_account(&taken)),
+            _ => crate::accounts::with(&here, || commit(&taken)).map(|()| here.clone()),
+        }
+        .unwrap_or_else(|e| {
             eprintln!("handover couldn't save: {e}");
             fail("storage")
         });
@@ -442,6 +444,20 @@ mod tests {
         assert!(crate::mls_desktop::reset_now().is_err());
         std::fs::remove_dir(&marker).unwrap();
         assert!(crate::mls_desktop::reset_now().is_ok());
+    }
+
+    #[test]
+    fn a_new_account_is_listed_only_once_its_identity_is_written() {
+        let line = json!({ "t": "envelope", "envelope": envelope(), "global": {}, "user": {} }).to_string();
+        let mut taken = opening(&feed(&[hello(), line])).unwrap();
+        let before = crate::accounts::all().len();
+        taken.envelope.keys = vec![json!({ "scope": "srv:x", "privateJwk": { "kty": "EC" }, "publicJwk": { "kty": "EC" } })];
+        assert!(into_new_account(&taken).is_err());
+        assert_eq!(crate::accounts::all().len(), before);
+        taken.envelope.keys = Vec::new();
+        let id = into_new_account(&taken).unwrap();
+        assert!(crate::accounts::all().iter().any(|e| e.id == id));
+        assert_eq!(crate::accounts::with(&id, crate::handover_status::own_fingerprint), handover::fingerprint(&taken.envelope.seed));
     }
 
     #[test]
