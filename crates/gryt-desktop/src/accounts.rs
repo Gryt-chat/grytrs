@@ -124,6 +124,15 @@ pub fn add(entry: Entry) -> Result<(), String> {
     edit(|l| l.add(entry))
 }
 
+pub fn on_disk() -> String {
+    crate::local_store::root().map_or_else(|| FIRST.into(), |r| load(&r).active)
+}
+
+// Only before anything has read the account in use; after that, switching needs a restart.
+pub fn start_with(id: &str) -> Result<(), String> {
+    if edit(|l| l.switch(id, None))? { Ok(()) } else { Err(tr("That account isn't on this PC any more.").into()) }
+}
+
 pub fn switch(id: &str, then: Option<&str>) -> Result<(), String> {
     if !edit(|l| l.switch(id, then))? {
         return Err(tr("That account isn't on this PC any more.").into());

@@ -1247,7 +1247,10 @@ class Shell(private val context: Context, intent: Intent, internal val scope: Co
     private val prefs = accountPrefs(context, AccountList.inUse(context))
     init { GrytEmoji.load(context, prefs.getString("gryt.emojiStyle", null)) }
     private val storage = DeviceStorage(context)
-    init { if (AccountList.inUse(context) == AccountList.FIRST) takeOldApp() }
+    init { if (AccountList.inUse(context) == AccountList.FIRST) {
+        takeOldApp()
+        takeOldMessages()
+    } }
     val sealedDir: String = java.io.File(context.cacheDir, "sealed").path
     private val debuggable = context.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0
     var languageOffers by mutableStateOf(emptyList<LanguageOffer>())
@@ -1692,6 +1695,15 @@ class Shell(private val context: Context, intent: Intent, internal val scope: Co
                 putBoolean("gryt.oldAppTaken", true)
             }.apply()
         }.onFailure { Log.w("gryt", "the old app's data couldn't be read", it) }
+    }
+
+    // Apart from the rest, so a failure here only leaves the messages for the next start.
+    private fun takeOldMessages() {
+        if (!prefs.getBoolean("gryt.oldAppTaken", false) || prefs.getBoolean("gryt.oldMessagesTaken", false)) return
+        runCatching { OldApp.takeMessages(context, storage) }.onSuccess { skipped ->
+            if (skipped > 0) Log.w("gryt", "$skipped of the old app's messages couldn't be opened")
+            prefs.edit().putBoolean("gryt.oldMessagesTaken", true).apply()
+        }.onFailure { Log.w("gryt", "the old app's messages couldn't be read", it) }
     }
 
     fun lastChannel(): String? = activeHost?.let { lastChannels.optString(it).ifEmpty { null } }
@@ -2727,7 +2739,8 @@ class Shell(private val context: Context, intent: Intent, internal val scope: Co
             when {
                 !allowed -> {}
                 dev.pushToken != null -> pushToken = dev.pushToken
-                else -> FirebaseMessaging.getInstance().token.addOnSuccessListener { pushToken = it }
+                // No Firebase config in the build means no default app, and getInstance throws.
+                else -> runCatching { FirebaseMessaging.getInstance().token.addOnSuccessListener { pushToken = it } }
             }
         }
     }

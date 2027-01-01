@@ -102,6 +102,7 @@ pub struct GrytSession {
     storage: Option<Arc<HostStorage>>,
     scan: Mutex<Option<gryt_session::lan_scan::LanScan>>,
     pairing: Mutex<pairing::Runs>,
+    old_messages: Mutex<gryt_session::old_messages::OldMessages>,
     mic_test: Mutex<Option<gryt_voice_engine::Engine>>,
     video: video::Video,
     turn: u64,
@@ -491,6 +492,10 @@ impl GrytSession {
                 Some(store) => identity::old_app(store, &command),
                 None => json!({ "type": "error", "message": "that needs a session with storage" }),
             }),
+            (Some("old_messages"), _) => match self.storage.as_deref() {
+                Some(store) => identity::old_messages(store, &self.old_messages, &command),
+                None => Some(json!({ "type": "error", "message": "that needs a session with storage" })),
+            },
             (Some("lan_scan"), _) => lan::handle(&self.scan, &self.events, &command),
             (Some("link_start" | "link_ready" | "link_joined" | "link_committed" | "link_history_kept" | "link_match" | "link_stop" | "approve_start" | "approve" | "approve_stop"), _) => pairing::handle(&self.pairing, &self.events, self.storage.clone().map(|s| s as Arc<dyn Storage>), &command),
             (Some("lookup"), _) => lookup::spawn(&command, self.storage.clone(), self.events.clone()),
@@ -864,6 +869,8 @@ impl connection::Host for Phone {
         match self.store.as_deref().map(|s| gryt_session::account::for_session(s)) {
             Some(Ok(Some((key, certificate, sub)))) => session = session.with_account(key, certificate, sub),
             Some(Err(_)) => session = session.with_account_unreadable(true),
+            // An invite is the way in for somebody who'd rather be a guest here now.
+            Some(Ok(None)) if self.invite.is_none() && self.store.as_deref().is_some_and(|s| gryt_session::account::waits_for_sign_in(s, &self.host)) => session = session.with_account_unreadable(true),
             _ => {}
         }
         match self.seed {
@@ -934,7 +941,10 @@ fn start(mut phone: Phone, secure: Option<bool>, storage: Option<Arc<HostStorage
         let secure = secure.unwrap_or_else(|| rt.block_on(lookup::pick_secure(&host, storage.as_deref().map(|s| s as &dyn Storage))));
         // shortcut: renewed once per connect, so a certificate that lapses mid-connection waits for the next one.
         if let (Some(store), Some(seed)) = (storage.as_deref(), dm_seed) {
-            rt.block_on(gryt_session::account::fresh(store, &seed));
+            let old = gryt_session::account::has_old(store);
+            if rt.block_on(gryt_session::account::fresh(store, &seed)).is_some() && old {
+                push(&events, gryt_session::account::status(store));
+            }
         }
         let (requests, pushes) = match mls.as_mut() {
             Some(m) => (&mut m.requests, Some(m.pushes.clone())),
@@ -1538,7 +1548,7 @@ pub extern "C" fn gryt_session_new(config_json: *const c_char, storage: *const G
         Some(_) => return std::ptr::null_mut(),
     };
     match parse(config_json) {
-        Some(Value::Object(_)) => Box::into_raw(Box::new(GrytSession { events, link: Mutex::default(), storage, scan: Mutex::default(), pairing: Mutex::default(), mic_test: Mutex::default(), video: video::Video::default(), turn: turn::current() })),
+        Some(Value::Object(_)) => Box::into_raw(Box::new(GrytSession { events, link: Mutex::default(), storage, scan: Mutex::default(), pairing: Mutex::default(), old_messages: Mutex::default(), mic_test: Mutex::default(), video: video::Video::default(), turn: turn::current() })),
         _ => std::ptr::null_mut(),
     }
 }

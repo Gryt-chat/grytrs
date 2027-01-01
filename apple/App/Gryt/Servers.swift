@@ -1265,7 +1265,7 @@ final class Shell {
     private static func takeOldApp(_ defaults: UserDefaults) {
         guard !defaults.bool(forKey: "gryt.oldAppTaken") else { return }
         do {
-            if let old = try OldApp.carryOver(), defaults.data(forKey: "gryt.servers") == nil {
+            if let old = try OldApp.carryOver(device: UIDevice.current.name), defaults.data(forKey: "gryt.servers") == nil {
                 defaults.set(try JSONEncoder().encode(old.servers.map { JoinedServer(host: $0.host, name: $0.name, secure: $0.secure) }), forKey: "gryt.servers")
                 defaults.set(old.active, forKey: "gryt.activeServer")
                 defaults.set(old.welcome, forKey: "gryt.welcome")
@@ -1279,9 +1279,24 @@ final class Shell {
         }
     }
 
+    // Apart from the rest, so a failure here only leaves the messages for the next start.
+    private static func takeOldMessages(_ defaults: UserDefaults) {
+        guard defaults.bool(forKey: "gryt.oldAppTaken"), !defaults.bool(forKey: "gryt.oldMessagesTaken") else { return }
+        do {
+            let skipped = try OldApp.takeMessages()
+            if skipped > 0 { NSLog("\(skipped) of the old app's messages couldn't be opened") }
+            defaults.set(true, forKey: "gryt.oldMessagesTaken")
+        } catch {
+            NSLog("The old app's messages couldn't be read: \(error)")
+        }
+    }
+
     init() {
         let defaults = UserDefaults.account
-        if DeviceStorage.app === DeviceStorage.of(AccountList.first) { Self.takeOldApp(defaults) }
+        if DeviceStorage.app === DeviceStorage.of(AccountList.first) {
+            Self.takeOldApp(defaults)
+            Self.takeOldMessages(defaults)
+        }
         servers = (defaults.data(forKey: "gryt.servers")).flatMap { try? JSONDecoder().decode([JoinedServer].self, from: $0) } ?? []
         activeHost = defaults.string(forKey: "gryt.activeServer")
         welcomeSeen = defaults.bool(forKey: "gryt.welcome")

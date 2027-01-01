@@ -212,7 +212,7 @@ public final class DeviceStorage: @unchecked Sendable {
         var gone = [seedItem(synced: false)]
         if let oldService {
             for name in ["\(oldService):no-auth", oldService] {
-                gone += ["seed", "importedKeys"].map { [kSecClass: kSecClassGenericPassword, kSecAttrService: name, kSecAttrAccount: Data("gryt.identity.\($0)".utf8)] }
+                gone += ["identity.seed", "identity.importedKeys", "archive.key", "account.refresh", "account.access", "account.id"].map { [kSecClass: kSecClassGenericPassword, kSecAttrService: name, kSecAttrAccount: Data("gryt.\($0)".utf8)] }
             }
         } else {
             gone.append(seedItem(synced: true))

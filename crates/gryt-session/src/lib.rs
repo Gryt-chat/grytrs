@@ -9,6 +9,7 @@ pub mod lan_scan;
 pub mod let_in;
 pub mod mls_dm;
 pub mod old_app;
+pub mod old_messages;
 pub mod state;
 pub mod storage;
 pub mod turn;

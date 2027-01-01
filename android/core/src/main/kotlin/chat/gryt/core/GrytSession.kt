@@ -80,12 +80,15 @@ class GrytSession(config: JSONObject = JSONObject(), storage: DeviceStorage? = n
             once(storage, JSONObject(mapOf("type" to "push_open", "tag" to tag, "blob" to blob)))?.takeIf { it.optString("type") == "push_preview" }
 
         // One command that needs the phone's storage and no server, answered on the spot.
-        internal fun once(storage: DeviceStorage, command: JSONObject): JSONObject? {
+        internal fun once(storage: DeviceStorage, command: JSONObject): JSONObject? = each(storage, sequenceOf(command))
+
+        // Several in one session, and the answer after the last.
+        internal fun each(storage: DeviceStorage, commands: Sequence<JSONObject>): JSONObject? {
             val store = GrytNative.storeNew(storage).takeIf { it != 0L } ?: return null
             val handle = GrytNative.sessionNew("{}".toByteArray(), store)
             if (handle == 0L) return null.also { GrytNative.storeFree(store) }
             try {
-                if (GrytNative.sessionSendJson(handle, command.toString().toByteArray()) != 0) return null
+                if (commands.any { GrytNative.sessionSendJson(handle, it.toString().toByteArray()) != 0 }) return null
                 return GrytNative.sessionPollEventJson(handle)?.let { JSONObject(String(it)) }
             } finally {
                 GrytNative.sessionFree(handle)

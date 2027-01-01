@@ -3,6 +3,7 @@ package chat.gryt.core
 import android.content.Context
 import android.content.SharedPreferences
 import android.database.sqlite.SQLiteDatabase
+import android.os.Build
 import android.util.Base64
 import java.io.File
 import java.security.KeyStore
@@ -10,13 +11,14 @@ import javax.crypto.AEADBadTagException
 import javax.crypto.Cipher
 import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
+import org.json.JSONArray
 import org.json.JSONObject
 
 // expo-secure-store's values: AES-GCM in its preferences, under a Keystore key of its own.
 class OldSecureStore(private val prefs: SharedPreferences, private val alias: String = "AES/GCM/NoPadding:key_v1:keystoreUnauthenticated") {
     constructor(context: Context) : this(context.getSharedPreferences("SecureStore", Context.MODE_PRIVATE))
 
-    fun forget() = check(prefs.edit().remove("key_v1-gryt.identity.seed").remove("key_v1-gryt.identity.importedKeys").commit()) { "the old app's key is still there" }
+    fun forget() = check(prefs.edit().remove("key_v1-gryt.identity.seed").remove("key_v1-gryt.identity.importedKeys").remove("key_v1-gryt.archive.key").remove("key_v1-gryt.account.refresh").remove("key_v1-gryt.account.access").remove("key_v1-gryt.account.id").commit()) { "the old app's key is still there" }
 
     fun holds(key: String) = prefs.contains("key_v1-$key")
 
@@ -38,10 +40,44 @@ class OldSecureStore(private val prefs: SharedPreferences, private val alias: St
 // What the React Native app left on this phone, for the first run after the update from it. It stays where it was.
 object OldApp {
     // Only these: the same store holds pages of old messages.
-    private val wanted = listOf("servers", "activeServer", "serverPins", "peerDmKeyPins", "profile", "gryt:friends", "gryt:notificationPrefs", "gryt:push", "gryt:installId", "gryt:pushToTalk", "gryt.welcome", "gryt.onboardingTour", "lastChannels")
+    private val wanted = listOf("servers", "activeServer", "serverPins", "identity.linkedScopes", "guestHistory", "account.servers", "auth-server", "peerDmKeyPins", "profile", "gryt:friends", "gryt:notificationPrefs", "gryt:push", "gryt:installId", "gryt:pushToTalk", "gryt.welcome", "gryt.onboardingTour", "lastChannels")
 
     fun forget(context: Context) {
         context.deleteDatabase("RKStorage")
+        SQLiteDatabase.deleteDatabase(archive(context))
+        check(!archive(context).exists()) { "the old app's messages are still there" }
+    }
+
+    private fun archive(context: Context) = File(context.filesDir, "SQLite/gryt-archive.db")
+
+    // Its decrypted private messages, after carryOver brought the servers' keys and before anything connects. Returns how many rows its key didn't open.
+    fun takeMessages(context: Context, storage: DeviceStorage): Int = takeMessages(storage, OldSecureStore(context), archive(context))
+
+    internal fun takeMessages(storage: DeviceStorage, secure: OldSecureStore, database: File): Int {
+        if (!database.exists()) return 0
+        val key = secure.read("gryt.archive.key") ?: return 0
+        // trap: Android's own handler deletes a database it finds damaged.
+        val kept = SQLiteDatabase.openDatabase(database.path, null, SQLiteDatabase.OPEN_READONLY) { }.use { db ->
+            GrytSession.each(storage, pages(db, key) + JSONObject(mapOf("type" to "old_messages", "done" to true)))
+        }
+        checkNotNull(kept) { "no answer about the old app's messages" }
+        check(kept.optBoolean("ok")) { kept.optString("message") }
+        return kept.getInt("skipped")
+    }
+
+    private fun pages(db: SQLiteDatabase, key: String) = sequence {
+        var last = Long.MIN_VALUE
+        while (true) {
+            val rows = JSONArray()
+            db.rawQuery("SELECT rowid, scope, conversation_id, message_id, sent_at, hex(iv), hex(ct) FROM messages WHERE rowid > $last ORDER BY rowid LIMIT 500", null).use { page ->
+                while (page.moveToNext()) {
+                    last = page.getLong(0)
+                    rows.put(JSONArray((1..6).map { page.getString(it) }))
+                }
+            }
+            if (rows.length() == 0) return@sequence
+            yield(JSONObject(mapOf("type" to "old_messages", "key" to key, "rows" to rows)))
+        }
     }
 
     // Null when the old app was never here. Throws when it was and couldn't be read, so the next start tries again.
@@ -50,7 +86,7 @@ object OldApp {
     internal fun carryOver(storage: DeviceStorage, secure: OldSecureStore, database: File): JSONObject? {
         val keys = secure.read("gryt.identity.importedKeys")
         val values = if (database.exists()) values(database) else if (keys == null) return null else emptyMap()
-        val command = JSONObject(mapOf("type" to "old_app", "values" to JSONObject(values), "imported_keys" to keys))
+        val command = JSONObject(mapOf("type" to "old_app", "values" to JSONObject(values), "imported_keys" to keys, "refresh_token" to secure.read("gryt.account.refresh"), "device" to Build.MODEL, "platform" to "android"))
         val taken = checkNotNull(GrytSession.once(storage, command)) { "no answer about the old app's data" }
         check(taken.optBoolean("ok")) { taken.optString("message") }
         return taken
