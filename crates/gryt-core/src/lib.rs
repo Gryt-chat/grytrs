@@ -138,6 +138,7 @@ pub mod addons;
 pub mod face_framing;
 pub mod oidc;
 pub mod old_archive;
+pub mod old_mls;
 pub mod account_cert;
 pub mod update_check;
 pub mod update_sign;
