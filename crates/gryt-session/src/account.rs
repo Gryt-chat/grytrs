@@ -13,6 +13,8 @@ use crate::storage::Storage;
 pub const KEY: &str = "account";
 // The servers the React Native app joined with its account, until this app is signed in too.
 pub const WAITING_KEY: &str = "accountServers";
+// The servers it joined as a guest. It stayed that guest there after signing in, as it kept those servers' own tokens.
+pub const GUEST_KEY: &str = "guestServers";
 // That app's own sign-in, until this app has one from it.
 const OLD_KEY: &str = "oldSignIn";
 pub const REDIRECT: &str = "gryt://auth/callback";
@@ -139,7 +141,16 @@ async fn take_over(store: &dyn Storage, seed: &[u8; SEED_BYTES]) -> Option<Accou
 
 // Joining one of these as a guest would make them somebody new there.
 pub fn waits_for_sign_in(store: &dyn Storage, host: &str) -> bool {
-    let hosts: Vec<String> = store.get(WAITING_KEY).ok().flatten().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
+    listed(store, WAITING_KEY, host)
+}
+
+// Joining one of these with the account would make them somebody new there.
+pub fn stays_guest(store: &dyn Storage, host: &str) -> bool {
+    listed(store, GUEST_KEY, host)
+}
+
+fn listed(store: &dyn Storage, key: &str, host: &str) -> bool {
+    let hosts: Vec<String> = store.get(key).ok().flatten().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
     hosts.iter().any(|h| h == host)
 }
 

@@ -37,6 +37,11 @@ pub fn carry_over(store: &dyn Storage, seed: &[u8; SEED_BYTES], old: &OldApp) ->
     if let Some(hosts) = json_of("account.servers").filter(|h| h[0].is_string() && crate::account::load(store).is_none()) {
         keep(store, crate::account::WAITING_KEY, hosts.to_string().as_bytes())?;
     }
+    let listed = json_of("servers").unwrap_or_default();
+    let guests = guest_servers(&listed, &json_of("guestHistory").unwrap_or_default(), &json_of("account.servers").unwrap_or_default());
+    if !guests.is_empty() {
+        keep(store, crate::account::GUEST_KEY, json!(guests).to_string().as_bytes())?;
+    }
     if let Some(pins) = json_of("peerDmKeyPins").as_ref().and_then(Value::as_object) {
         let pins: BTreeMap<_, _> = pins.iter().filter_map(|(id, p)| Some((id, serde_json::from_value::<PeerPin>(p.clone()).ok()?))).collect();
         keep(store, storage::PEER_PINS_KEY, &serde_json::to_vec(&pins).map_err(|e| e.to_string())?)?;
@@ -88,6 +93,13 @@ fn guest_keys(seed: &[u8; SEED_BYTES], mut keys: Vec<Key>, hosts: &[String], lin
         keys.push(Key { scope, host: Some(host.clone()), identity });
     }
     Ok(keys)
+}
+
+// Its guest history was a bare list before it had dates.
+fn guest_servers<'a>(servers: &'a Value, visits: &Value, as_account: &Value) -> Vec<&'a str> {
+    let visited = |h: &str| visits.as_array().map_or(visits.get(normalize_host(h)).is_some(), |a| a.iter().any(|v| v.as_str() == Some(&normalize_host(h))));
+    let joined_as_account = |h: &str| as_account.as_array().is_some_and(|a| a.iter().any(|v| v.as_str() == Some(h)));
+    servers.as_array().into_iter().flatten().filter_map(|s| s["host"].as_str()).filter(|h| visited(h) && !joined_as_account(h)).collect()
 }
 
 fn keep(store: &dyn Storage, key: &str, value: &[u8]) -> Result<(), String> {
@@ -225,6 +237,26 @@ mod tests {
         values.insert("account.servers".into(), json!(["b.example"]).to_string().into());
         carry_over(&store, &SEED, &OldApp { values: &values, imported_keys: None }).unwrap();
         assert!(crate::account::waits_for_sign_in(&store, "b.example") && !crate::account::waits_for_sign_in(&store, "a.example"));
+    }
+
+    #[test]
+    fn a_server_joined_as_a_guest_stays_a_guest_after_the_sign_in() {
+        let store = Memory::default();
+        let mut values = values();
+        values.insert("guestHistory".into(), json!({ "a.example": { "lastUsed": 9 }, "c.example:5000": { "lastUsed": null }, "b.example": { "lastUsed": 3 } }).to_string().into());
+        values.insert("account.servers".into(), json!(["b.example"]).to_string().into());
+        carry_over(&store, &SEED, &OldApp { values: &values, imported_keys: None }).unwrap();
+        let stays = |host| crate::account::stays_guest(&store, host);
+        assert!(stays("a.example") && stays("c.example:5000") && !stays("b.example"), "b.example was joined with the account");
+    }
+
+    #[test]
+    fn a_guest_history_from_before_it_had_dates_counts_too() {
+        let store = Memory::default();
+        let mut values = values();
+        values.insert("guestHistory".into(), json!(["a.example"]).to_string().into());
+        carry_over(&store, &SEED, &OldApp { values: &values, imported_keys: None }).unwrap();
+        assert!(crate::account::stays_guest(&store, "a.example") && !crate::account::stays_guest(&store, "b.example"));
     }
 
     #[test]

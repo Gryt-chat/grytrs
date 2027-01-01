@@ -867,7 +867,7 @@ impl connection::Host for Phone {
             session = session.with_note(note);
         }
         match self.store.as_deref().map(|s| gryt_session::account::for_session(s)) {
-            Some(Ok(Some((key, certificate, sub)))) => session = session.with_account(key, certificate, sub),
+            Some(Ok(Some((key, certificate, sub)))) if !self.store.as_deref().is_some_and(|s| gryt_session::account::stays_guest(s, &self.host)) => session = session.with_account(key, certificate, sub),
             Some(Err(_)) => session = session.with_account_unreadable(true),
             // An invite is the way in for somebody who'd rather be a guest here now.
             Some(Ok(None)) if self.invite.is_none() && self.store.as_deref().is_some_and(|s| gryt_session::account::waits_for_sign_in(s, &self.host)) => session = session.with_account_unreadable(true),
