@@ -76,10 +76,20 @@ pub fn identity_for(store: &dyn Storage, seed: &[u8; SEED_BYTES], scope: &str) -
     }
 }
 
+fn seed_tag(seed: &[u8; SEED_BYTES]) -> String {
+    gryt_core::seed::hkdf_sha256(seed, b"", b"gryt seed signs dm key", 16).iter().map(|b| format!("{b:02x}")).collect()
+}
+
+// Tagged with the seed, so a later seed from linking doesn't sign with a key nobody published.
+pub fn note_seed_signs_dm_key(store: &dyn Storage, seed: &[u8; SEED_BYTES], scopes: &[&str]) -> Result<(), String> {
+    store.put(SEED_SIGNS_DM_KEY, serde_json::json!({ "seed": seed_tag(seed), "scopes": scopes }).to_string().as_bytes())
+}
+
 // The React Native app signed in with whatever key it had for a server but always signed its DM key with the seed's, so the server holds that one.
 pub fn dm_identity_for(store: &dyn Storage, seed: &[u8; SEED_BYTES], scope: &str) -> Result<Identity, String> {
-    let seed_signs: Vec<String> = store.get(SEED_SIGNS_DM_KEY)?.and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
-    match seed_signs.iter().any(|s| s == scope) {
+    let noted: serde_json::Value = store.get(SEED_SIGNS_DM_KEY)?.and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
+    let seed_signs = noted["seed"] == seed_tag(seed).as_str() && noted["scopes"].as_array().is_some_and(|s| s.iter().any(|s| s == scope));
+    match seed_signs {
         true => gryt_core::seed::local_identity(seed, scope),
         false => identity_for(store, seed, scope),
     }

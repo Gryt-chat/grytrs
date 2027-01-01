@@ -363,15 +363,20 @@ const LIST_WAIT: std::time::Duration = std::time::Duration::from_secs(3);
 const PUBLISH_AGAIN_MS: u64 = 30_000;
 const PUBLISH_AGAIN_MIN_MS: u64 = 1_000;
 const PUBLISH_AGAIN_MAX_MS: u64 = 60_000;
+const PUBLISH_BACKOFF_MAX: std::time::Duration = std::time::Duration::from_secs(5 * 60);
 
 // trap: the server drops a dm:key:publish over its rate limit without an answer, so a timeout means the same.
 fn publish_again_after(e: &gryt_core::mls_driver::Refusal) -> Option<std::time::Duration> {
     let ms = match e.error.as_str() {
-        "rate_limited" => e.body["retryAfterMs"].as_u64().unwrap_or(PUBLISH_AGAIN_MS),
+        "rate_limited" => e.body["retryAfterMs"].as_f64().filter(|ms| ms.is_finite() && *ms >= 0.0).map_or(PUBLISH_AGAIN_MS, |ms| ms.ceil() as u64),
         "timeout" => PUBLISH_AGAIN_MS,
         _ => return None,
     };
     Some(std::time::Duration::from_millis(ms.clamp(PUBLISH_AGAIN_MIN_MS, PUBLISH_AGAIN_MAX_MS)))
+}
+
+fn backed_off(wait: std::time::Duration, last: Option<std::time::Duration>) -> std::time::Duration {
+    last.map_or(wait, |last| wait.max(last * 2)).min(PUBLISH_BACKOFF_MAX)
 }
 
 async fn next(later: &mut VecDeque<Input>, inputs: &mut UnboundedReceiver<Input>) -> Option<Input> {
@@ -388,6 +393,7 @@ pub async fn run(host: String, seed: [u8; 32], device_name: String, wire: Wire, 
     let mut later: VecDeque<Input> = VecDeque::new();
     let mut members: Option<Event> = None;
     let mut publish_again: Option<(tokio::time::Instant, String, String, bool)> = None;
+    let mut last_wait: Option<std::time::Duration> = None;
     loop {
         let give_up = running.as_ref().and_then(|r| r.waiting.iter().map(|(f, _, _)| f.give_up).min());
         let not_added = running.as_ref().and_then(|r| r.driver.next_due());
@@ -407,6 +413,10 @@ pub async fn run(host: String, seed: [u8; 32], device_name: String, wire: Wire, 
             input = next(&mut later, &mut inputs) => match input {
                 None => return,
                 Some(Input::Ready { scope, me, mls }) => {
+                    if let Some(waiting) = publish_again.as_mut().filter(|p| p.1 == scope && p.2 == me) {
+                        waiting.3 = mls;
+                        continue;
+                    }
                     publish_again = None;
                     if store.get(&key(&scope, "removed")).ok().flatten().is_some() {
                         for kind in ["archive", "state"] {
@@ -419,11 +429,17 @@ pub async fn run(host: String, seed: [u8; 32], device_name: String, wire: Wire, 
                     if running.as_ref().is_none_or(|r| r.people.me != me || r.people.scope != scope) {
                         match open(&host, &seed, &device_name, &scope, &me, &wire, &store, inbox_tx.clone()).await {
                             Ok(Err(wait)) => {
+                                if last_wait.is_none() {
+                                    out(DmEvent::Error(tr("This server didn't take your encryption keys yet, so messages wait. Trying again.").into()));
+                                }
+                                let wait = backed_off(wait, last_wait);
+                                last_wait = Some(wait);
                                 publish_again = Some((tokio::time::Instant::now() + wait, scope, me, mls));
                                 running = None;
                                 continue;
                             }
                             Ok(Ok(r)) => {
+                                last_wait = None;
                                 if r.archive_damaged {
                                     out(DmEvent::Error(tr("The saved messages couldn't be opened, so new ones aren't saved.").into()));
                                 }
@@ -793,11 +809,6 @@ async fn push_register(store: &dyn Storage, p: &PushRequest, device: Option<(&st
 
 async fn open(host: &str, seed: &[u8; 32], device_name: &str, scope: &str, me: &str, wire: &Wire, store: &Arc<dyn Storage>, inbox: UnboundedSender<Inbound>) -> Result<Result<Running, std::time::Duration>, String> {
     let sealed = store.get(&key(scope, "state"))?;
-    let (archive, archive_damaged) = match store.get(&key(scope, "archive")) {
-        Ok(None) => (Archive::default(), false),
-        Ok(Some(b)) => Archive::open(seed, scope, &b).map_or_else(|_| (Archive::default(), true), |a| (a, false)),
-        Err(_) => (Archive::default(), true),
-    };
     let identity = crate::storage::dm_identity_for(&**store, seed, scope)?;
     let own_key = (identity.public_jwk().thumbprint(), gryt_core::identity::b64url(&gryt_core::seed::dm_key_pair(seed, scope)?.public_key));
     let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs() as i64);
@@ -823,6 +834,11 @@ async fn open(host: &str, seed: &[u8; 32], device_name: &str, scope: &str, me: &
     if let Some(wait) = publish_again {
         return Ok(Err(wait));
     }
+    let (archive, archive_damaged) = match store.get(&key(scope, "archive")) {
+        Ok(None) => (Archive::default(), false),
+        Ok(Some(b)) => Archive::open(seed, scope, &b).map_or_else(|_| (Archive::default(), true), |a| (a, false)),
+        Err(_) => (Archive::default(), true),
+    };
     let seen_key = key(scope, "seen");
     let seen_store = store.clone();
     let people = Arc::new(PinnedPeople {
@@ -1031,9 +1047,40 @@ mod mode_tests {
         let after = |ms: u64| Some(std::time::Duration::from_millis(ms));
         assert_eq!(publish_again_after(&refused("rate_limited", json!({ "retryAfterMs": 0 }))), after(1_000));
         assert_eq!(publish_again_after(&refused("rate_limited", json!({ "retryAfterMs": 2_500 }))), after(2_500));
+        assert_eq!(publish_again_after(&refused("rate_limited", json!({ "retryAfterMs": 1_500.2 }))), after(1_501));
+        assert_eq!(publish_again_after(&refused("rate_limited", json!({ "retryAfterMs": -5 }))), after(30_000));
         assert_eq!(publish_again_after(&refused("rate_limited", json!({ "retryAfterMs": 600_000 }))), after(60_000));
         assert_eq!(publish_again_after(&refused("timeout", Value::Null)), after(30_000));
         assert_eq!(publish_again_after(&refused("wrong_member", Value::Null)), None);
+    }
+
+    #[test]
+    fn each_retry_waits_twice_as_long_up_to_five_minutes() {
+        let s = std::time::Duration::from_secs;
+        assert_eq!(backed_off(s(30), None), s(30));
+        assert_eq!(backed_off(s(30), Some(s(30))), s(60));
+        assert_eq!(backed_off(s(1), Some(s(60))), s(120));
+        assert_eq!(backed_off(s(60), Some(s(240))), s(300));
+    }
+
+    #[tokio::test]
+    async fn a_start_while_the_keys_wait_keeps_the_wait_and_says_why() {
+        let publishes = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let counted = publishes.clone();
+        let answer = move |name: &str, _: &Value| match name {
+            "dm:key:publish" => {
+                counted.fetch_add(1, Ordering::SeqCst);
+                json!({ "ok": false, "error": "rate_limited", "message": "Slow down.", "retryAfterMs": 60_000 })
+            }
+            _ => json!({ "ok": true }),
+        };
+        let (mut events, kept) = start_with(Arc::new(Memory::default()), std::array::from_fn(|i| i as u8 + 45), "srv:wait", answer);
+        let first = tokio::time::timeout(std::time::Duration::from_secs(10), events.recv()).await.expect("told").expect("open");
+        assert!(matches!(first, DmEvent::Error(_)), "{first:?}");
+        kept.0.send(Input::Ready { scope: "srv:wait".into(), me: "me".into(), mls: true }).unwrap();
+        tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+        assert_eq!(publishes.load(Ordering::SeqCst), 1);
+        assert!(events.try_recv().is_err(), "told once");
     }
 
     #[tokio::test]

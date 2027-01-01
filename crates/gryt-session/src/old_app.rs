@@ -32,8 +32,7 @@ pub fn carry_over(store: &dyn Storage, seed: &[u8; SEED_BYTES], old: &OldApp) ->
         let hosts = last_used(&servers, &pins, &visits);
         let keys = guest_keys(seed, imported(old.imported_keys), &hosts, &json_of("identity.linkedScopes").unwrap_or_default(), &storage::try_load_pins(store)?)?;
         if !keys.is_empty() {
-            let scopes: Vec<&str> = keys.iter().map(|k| k.scope.as_str()).collect();
-            store.put(storage::SEED_SIGNS_DM_KEY, &serde_json::to_vec(&scopes).map_err(|e| e.to_string())?)?;
+            storage::note_seed_signs_dm_key(store, seed, &keys.iter().map(|k| k.scope.as_str()).collect::<Vec<_>>())?;
             storage::put_imported_keys(store, seed, &keys)?;
         }
     }
@@ -379,6 +378,17 @@ mod tests {
         let (dm, signs_in) = (storage::dm_identity_for(&store, &SEED, "srv:k1").unwrap(), storage::identity_for(&store, &SEED, "srv:k1").unwrap());
         assert_eq!(dm.subject(), local_identity(&SEED, "srv:k1").unwrap().subject());
         assert_ne!(signs_in.subject(), dm.subject(), "it signs in with the key it was linked with");
+    }
+
+    #[test]
+    fn a_seed_from_linking_later_signs_with_the_key_that_came_with_it() {
+        let store = Memory::default();
+        carry_over(&store, &SEED, &OldApp { values: &values(), imported_keys: None }).unwrap();
+        let later: [u8; SEED_BYTES] = *b"a second seed, from a link later";
+        let desktop = local_identity(&std::array::from_fn::<u8, SEED_BYTES, _>(|i| 40 + i as u8), "srv:k1").unwrap();
+        let subject = desktop.subject().to_string();
+        storage::put_imported_keys(&store, &later, &[Key { scope: "srv:k1".into(), host: None, identity: desktop }]).unwrap();
+        assert_eq!(storage::dm_identity_for(&store, &later, "srv:k1").unwrap().subject(), subject);
     }
 
     #[test]
