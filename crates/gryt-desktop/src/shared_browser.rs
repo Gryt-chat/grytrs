@@ -2133,20 +2133,20 @@ fn address(url: &str, big: bool, field: &gpui::Entity<crate::composer::Composer>
         .into_any_element()
 }
 
-// On an empty tab the field itself is on the page, as it can only be drawn once. This one hands the keyboard over.
-fn address_stand_in(field: &gpui::Entity<crate::composer::Composer>, cx: &mut Context<Client>) -> AnyElement {
+// A new tab has two places to type and one field, which goes to the one that's pressed. This is the other one.
+fn address_stand_in(big: bool, field: &gpui::Entity<crate::composer::Composer>, cx: &mut Context<Client>) -> AnyElement {
     use crate::{icons, theme as t};
     let handle = field.read(cx).focus_handle.clone();
     div()
-        .id("browser-address-bar")
+        .id(if big { "browser-search-stand-in" } else { "browser-address-bar" })
         .flex()
         .flex_1()
         .min_w(px(120.0))
         .items_center()
         .gap(px(10.0))
-        .h(px(38.0))
-        .px(px(15.0))
-        .rounded(px(t::radius_md()))
+        .h(px(if big { 58.0 } else { 38.0 }))
+        .px(px(if big { 24.0 } else { 15.0 }))
+        .rounded(px(if big { 29.0 } else { t::radius_md() }))
         .bg(t::rgb(t::NEUTRAL_1))
         .cursor(gpui::CursorStyle::IBeam)
         .child(icons::icon(icons::MAGNIFYING_GLASS_BOLD, 14.0, t::MUTED))
@@ -2154,7 +2154,9 @@ fn address_stand_in(field: &gpui::Entity<crate::composer::Composer>, cx: &mut Co
         .on_mouse_down(gpui::MouseButton::Left, move |_, window, cx| {
             cx.stop_propagation();
             window.prevent_default();
+            IN_BAR.with(|b| b.set(!big));
             window.focus(&handle, cx);
+            window.refresh();
         })
         .into_any_element()
 }
@@ -2290,7 +2292,7 @@ pub fn over_page(view: &crate::Shared, host: u32, track: u8, people: HashMap<u32
             .child(div().absolute().inset_0().opacity(0.15).children(picture))
             .child(ahead(view, host))
             .child(logo)
-            .child(div().id("browser-search").relative().flex().flex_none().w_full().max_w(px(640.0 * k)).on_mouse_down(gpui::MouseButton::Left, |_, _, cx| cx.stop_propagation()).child(touches(Point::Write)).child(address("", true, &field, cx)))
+            .child(div().id("browser-search").relative().flex().flex_none().w_full().max_w(px(640.0 * k)).on_mouse_down(gpui::MouseButton::Left, |_, _, cx| cx.stop_propagation()).child(touches(Point::Write)).child(if IN_BAR.with(|b| b.get()) { address_stand_in(true, &field, cx) } else { address("", true, &field, cx) }))
             .child(div().relative().flex().flex_wrap().justify_center().children(visited.into_iter().enumerate().map(place)));
     let people = beside(people, &page);
     // The page behind it is empty and white, so what covers that is there from the start.
@@ -2377,7 +2379,11 @@ pub fn bar(host: u32, track: u8, b: &ChannelBrowser, look: Look, cx: &mut Contex
     let page = page_of(host);
     let button = |id: &'static str, icon: &'static str, label: &'static str, action: Action| round_button(id, icon, label).on_click(move |_, _, _| act(host, track, (0, 0), &action));
     // Another tab has another address, even for someone about to type.
-    if IN_FIELD.with(|t| t.replace(page.at)) != page.at || !FIELD_FOCUSED.with(|f| f.get()) {
+    let other_tab = IN_FIELD.with(|t| t.replace(page.at)) != page.at;
+    if other_tab {
+        IN_BAR.with(|b| b.set(false));
+    }
+    if other_tab || !FIELD_FOCUSED.with(|f| f.get()) {
         crate::composer::Composer::sync(field, &page.url, cx);
     }
     field.update(cx, |f, _| {
@@ -2414,7 +2420,7 @@ pub fn bar(host: u32, track: u8, b: &ChannelBrowser, look: Look, cx: &mut Contex
         .child(button("browser-back", icons::CARET_LEFT_BOLD, tr("Back"), Action::Back))
         .child(button("browser-forward", icons::CARET_RIGHT_BOLD, tr("Forward"), Action::Forward))
         .child(button("browser-reload", icons::ARROWS_CLOCKWISE_BOLD, tr("Reload"), Action::Reload))
-        .child(div().flex().flex_1().min_w(px(0.0)).mx(px(6.0)).child(if page.is_empty_tab() { address_stand_in(field, cx) } else { address(&page.url, false, field, cx) }))
+        .child(div().flex().flex_1().min_w(px(0.0)).mx(px(6.0)).child(if page.is_empty_tab() && !IN_BAR.with(|b| b.get()) { address_stand_in(false, field, cx) } else { address(&page.url, false, field, cx) }))
         .children(sound)
         .child(watchers(&look.me.name, &look.here, &look.listening, cx))
         .child(round_button("browser-menu-open", icons::DOTS_THREE_BOLD, tr("More")).when(shown.is_some(), |d| d.bg(t::rgb(t::NEUTRAL_6))).on_click(cx.listener(move |_, _, _, cx| {
@@ -2449,6 +2455,8 @@ pub fn bar(host: u32, track: u8, b: &ChannelBrowser, look: Look, cx: &mut Contex
 thread_local! {
     static FIELD: std::cell::RefCell<Option<gpui::Entity<crate::composer::Composer>>> = const { std::cell::RefCell::new(None) };
     static FIELD_FOCUSED: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    // On a new tab: whether the field is up in the bar, and not in the middle of the page.
+    static IN_BAR: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
     static IN_FIELD: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
     // Going somewhere hands the keyboard back to the page.
     static LET_GO: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
