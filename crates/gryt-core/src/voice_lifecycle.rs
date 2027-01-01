@@ -73,6 +73,10 @@ pub fn join_wait_text(left_ms: i64) -> String {
     trf!("You're joining too fast. Try again in {seconds}s.", seconds = ((left_ms.max(0) + 999) / 1000).max(1))
 }
 
+pub const ENGINE_DOWN: Msg = msg("Voice couldn't start, so you're not in the call.");
+
+pub const ENGINE_DOWN_SHORT: Msg = msg("Voice couldn't start");
+
 pub const NO_UDP: Msg = msg("Voice on this server doesn't work with this app yet: its voice server has no UDP port. Whoever runs the server can turn one on.");
 
 pub fn failure_message(

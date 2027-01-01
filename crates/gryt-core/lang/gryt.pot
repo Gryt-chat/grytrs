@@ -3672,6 +3672,7 @@ msgstr ""
 #: crates/gryt-desktop/src/thread_panel.rs
 #: crates/gryt-desktop/src/toasts.rs
 #: crates/gryt-desktop/src/user_settings.rs
+#: crates/gryt-desktop/src/voice_view.rs
 msgid "Try again"
 msgstr ""
 
@@ -21636,6 +21637,16 @@ msgstr ""
 #. Everywhere
 #: crates/gryt-core/src/voice_lifecycle.rs
 msgid "The call dropped and could not be picked back up. Try joining again."
+msgstr ""
+
+#. Everywhere
+#: crates/gryt-core/src/voice_lifecycle.rs
+msgid "Voice couldn't start"
+msgstr ""
+
+#. Everywhere
+#: crates/gryt-core/src/voice_lifecycle.rs
+msgid "Voice couldn't start, so you're not in the call."
 msgstr ""
 
 #. Everywhere

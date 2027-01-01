@@ -42,6 +42,7 @@ pub enum Action {
     SoundSettings,
     VoiceSettings,
     RetryCamera,
+    RetryVoice,
     WhatsNew { version: String },
     SilenceMicWarning,
     SendHistory { host: String, conversation_id: String, to: String, name: String },
@@ -73,6 +74,17 @@ pub fn camera(e: impl Into<String>, now_ms: i64) -> Toast {
     toast.icon = Some(crate::icons::CAMERA_SLASH_FILL);
     toast.action = Some((tr("Try again").into(), Action::RetryCamera));
     toast.second = Some((tr(gryt_core::mic_silence::OPEN_SETTINGS).into(), Action::SoundSettings));
+    toast
+}
+
+pub fn voice_down(now_ms: i64, retried: bool) -> Toast {
+    let mut toast = line("voice-engine", tr(gryt_core::voice_lifecycle::ENGINE_DOWN), Tone::Bad, now_ms);
+    toast.until = now_ms + 12_000;
+    toast.action = Some(if retried {
+        (tr(gryt_core::user_settings::RESTART_NOW).into(), Action::Restart)
+    } else {
+        (tr("Try again").into(), Action::RetryVoice)
+    });
     toast
 }
 

@@ -163,7 +163,8 @@ pub fn panel(
         None if view.in_voice.as_deref() == Some(open) => tr("Voice").to_string(),
         _ => return None,
     };
-    let present = in_channel(&view.roster, open, view.in_voice.as_deref(), &view.me);
+    let failed = view.in_voice.as_deref() == Some(open) && view.voice_state == gryt_core::voice_lifecycle::Connection::Failed;
+    let present = in_channel(&view.roster, open, view.in_voice.as_deref().filter(|_| !failed), &view.me);
     let order = gryt_core::voice_order::ordered(&view.tile_order, &present);
     let order = gryt_core::voice_order::prioritise(&order, |id| {
         let sharing = view.clients.iter().any(|c| c.server_user_id == id && c.screen_share_enabled);
@@ -201,10 +202,10 @@ pub fn panel(
 
     // Over the chat, the call covers the chat's own button for the servers and channels.
 
-    let body = if here.is_empty() && connected {
+    let body = if here.is_empty() && connected && !failed {
         crate::skeletons::voice_view()
     } else if here.is_empty() {
-        empty(connected)
+        empty(connected && !failed)
     } else {
         grid(view, &tiles, &shares, (width - gutter).max(0.0), height, cx)
     };
@@ -238,6 +239,7 @@ pub fn panel(
                             d.child(header(&name, &view.http_base(), here.len(), (connected && !popout && !corner_fits(view, width)).then(|| crate::shared_browser::call_button(view, true, cx)).flatten()))
                         }
                     })
+                    .children(failed.then(|| voice_down_bar(cx)))
                     .children(alone_bar(view, cx))
                     .child(
                         div()
@@ -328,6 +330,33 @@ fn alone_bar(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
             )
             .into_any_element(),
     )
+}
+
+fn voice_down_bar(cx: &mut Context<Client>) -> AnyElement {
+    div()
+        .flex()
+        .flex_none()
+        .items_center()
+        .justify_between()
+        .gap_3()
+        .mb_2()
+        .px_3()
+        .py_2()
+        .rounded(px(4.0))
+        .bg(rgb(t::DANGER_3))
+        .text_size(px(t::TEXT_XS))
+        .text_color(rgb(t::DANGER_11))
+        .child(div().flex_shrink(1.0).min_w(px(0.0)).child(tr(gryt_core::voice_lifecycle::ENGINE_DOWN)))
+        .child(
+            ui::button("voice-retry", ui::Tone::Ghost, ui::Size::XSmall)
+                .flex_none()
+                .child(tr("Try again"))
+                .on_release(cx.listener(|this, _, _, cx| {
+                    this.retry_voice();
+                    cx.notify();
+                })),
+        )
+        .into_any_element()
 }
 
 fn empty(connected: bool) -> AnyElement {

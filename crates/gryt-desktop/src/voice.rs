@@ -10,6 +10,24 @@ static EXE: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
 static LAST_START: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
 static LAST_GAINS: std::sync::Mutex<String> = std::sync::Mutex::new(String::new());
 static LAST_SPAWN: std::sync::Mutex<Option<std::time::Instant>> = std::sync::Mutex::new(None);
+static WANTED: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
+pub static DOWN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+pub fn down() -> bool {
+    DOWN.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+pub fn bundled() -> Option<String> {
+    std::env::current_exe().ok().map(|e| e.with_file_name(format!("gryt-voice{}", std::env::consts::EXE_SUFFIX))).filter(|p| p.is_file()).map(|p| p.to_string_lossy().into_owned())
+}
+
+pub fn want(exe: Option<String>) {
+    *WANTED.lock().unwrap() = exe;
+}
+
+pub fn wanted() -> Option<String> {
+    WANTED.lock().unwrap().clone().or_else(bundled)
+}
 
 pub fn exe() -> Option<String> {
     EXE.lock().unwrap().clone()

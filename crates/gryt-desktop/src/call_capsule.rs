@@ -140,7 +140,8 @@ pub fn card(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
         Some(_) => tr("Call"),
         None => tr("Voice"),
     };
-    let present = crate::voice_view::in_channel(&view.roster, &channel_id, view.in_voice.as_deref(), &view.me);
+    let failed = view.voice_state == gryt_core::voice_lifecycle::Connection::Failed;
+    let present = crate::voice_view::in_channel(&view.roster, &channel_id, view.in_voice.as_deref().filter(|_| !failed), &view.me);
     let people: Vec<&crate::Row> = present.iter().filter_map(|id| view.members.iter().find(|m| &m.id == id)).take(PILE_MAX).collect();
     let seconds = gryt_core::call_clock::elapsed(view.call_since, crate::now_ms());
 
@@ -195,11 +196,12 @@ pub fn card(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
                             .text_size(px(13.0))
                             .font_family(t::font_body_semibold())
                             .font_weight(gpui::FontWeight::SEMIBOLD)
-                            .text_color(rgb(t::SUCCESS_11))
-                            .child(gryt_core::call_clock::capsule_line(
-                                view.call_since.is_some(),
-                                seconds,
-                            )),
+                            .text_color(rgb(if failed { t::DANGER_11 } else { t::SUCCESS_11 }))
+                            .child(if failed {
+                                tr(gryt_core::voice_lifecycle::ENGINE_DOWN_SHORT).to_string()
+                            } else {
+                                gryt_core::call_clock::capsule_line(view.call_since.is_some(), seconds)
+                            }),
                     )
                     .child(
                         div()
