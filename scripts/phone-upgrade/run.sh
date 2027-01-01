@@ -153,7 +153,7 @@ round() {
   [ "$(sent)" -gt "$sent" ] || { echo "::error::Round $n: the server got no new DM from the phone."; status=1; }
   adb shell am force-stop $app
   pull_old "$OUT/old-$n"
-  adb pull $data/shared_prefs/gryt.xml "$OUT/gryt-$n.xml" > /dev/null
+  adb pull $data/shared_prefs/gryt.xml "$OUT/gryt-$n.xml" > /dev/null || echo "<map />" > "$OUT/gryt-$n.xml"
   python3 $here/check.py after "$OUT/before.json" "$(cat "$OUT/since")" "$n" "$OUT/old-$n" "$OUT/gryt-$n.xml" "${dbs[@]}" || status=1
   if grep -E "the old app's (data|messages) couldn't be read|of the old app's messages couldn't be opened" "$OUT/logcat.txt"; then
     echo "::error::Round $n: the native app couldn't read what the React Native app left."
