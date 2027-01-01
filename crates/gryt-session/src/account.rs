@@ -137,6 +137,14 @@ async fn take_over(store: &dyn Storage, seed: &[u8; SEED_BYTES]) -> Option<Accou
     Some(account)
 }
 
+// For a connection's retries, so a first try made offline isn't the only one. Its own thread, as the caller is already inside a runtime.
+pub fn take_over_blocking(store: std::sync::Arc<dyn Storage>, seed: [u8; SEED_BYTES]) -> Option<Account> {
+    if !has_old(&*store) {
+        return None;
+    }
+    std::thread::spawn(move || tokio::runtime::Builder::new_current_thread().enable_all().build().ok()?.block_on(take_over(&*store, &seed))).join().ok().flatten()
+}
+
 // Joining one of these as a guest would make them somebody new there.
 pub fn waits_for_sign_in(store: &dyn Storage, host: &str) -> bool {
     let hosts: Vec<String> = store.get(WAITING_KEY).ok().flatten().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
@@ -451,6 +459,26 @@ mod tests {
         certified.join().unwrap();
         assert_eq!(load(&store).unwrap().tokens.refresh_token, "r2");
         assert!(!has_old(&store) && !waits_for_sign_in(&store, "a.example"));
+    }
+
+    #[test]
+    fn an_old_sign_in_tried_while_offline_is_tried_again_by_the_next_connection_attempt() {
+        let seed: [u8; SEED_BYTES] = std::array::from_fn(|i| i as u8);
+        let store = std::sync::Arc::new(Memory::default());
+        let at = |issuer: &str, service: &str| Where { issuer: issuer.into(), identity_service: service.into(), ..Where::new("Phone", "iPhone") };
+        remember_old(&*store, "old", &at("http://127.0.0.1:1", "http://127.0.0.1:1")).unwrap();
+        assert!(take_over_blocking(store.clone(), seed).is_none() && has_old(&*store));
+
+        let (issuer, refreshed) = serve(|_| (200, json!({ "access_token": jwt(json!({ "sub": "u1" })), "refresh_token": "r2", "expires_in": 300 }).to_string()));
+        let (service, certified) = serve(|r| {
+            let sent: Value = serde_json::from_str(r.split_once("\r\n\r\n").unwrap().1).unwrap();
+            (200, json!({ "certificate": jwt(json!({ "sub": "u1", "exp": now_ms() / 1000 + 864_000, "jwk": sent["jwk"] })) }).to_string())
+        });
+        remember_old(&*store, "old", &at(&issuer, &service)).unwrap();
+        assert_eq!(take_over_blocking(store.clone(), seed).unwrap().certificate.sub, "u1");
+        refreshed.join().unwrap();
+        certified.join().unwrap();
+        assert!(!has_old(&*store) && take_over_blocking(store, seed).is_none(), "nothing left to take over");
     }
 
     #[tokio::test]
