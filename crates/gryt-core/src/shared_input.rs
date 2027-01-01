@@ -117,8 +117,8 @@ impl Action {
             Action::Goto(_) | Action::Back | Action::Forward | Action::Reload | Action::Tab { ask: TabAsk::Reload, .. } => Can::GO,
             Action::NewTab | Action::Open(_) | Action::CloseTab(_) | Action::MoveTab { .. } | Action::Tab { ask: TabAsk::Duplicate | TabAsk::Reopen, .. } => Can::TABS,
             Action::Wish(Wish::Zoom { .. }) => Can::USE,
-            Action::Wish(Wish::Mark(_) | Wish::Unmark(_)) => Can::FAVORITES,
-            Action::ClearData | Action::Wish(Wish::ClearPast) => Can::CLEAR,
+            Action::Wish(Wish::Mark(_) | Wish::Unmark(_) | Wish::Keep { .. } | Wish::OnlyMarks(_)) => Can::FAVORITES,
+            Action::ClearData | Action::Wish(Wish::ClearPast | Wish::Drop(_)) => Can::CLEAR,
             Action::Wish(_) => Can::TABS,
             _ => Can::USE,
         }
