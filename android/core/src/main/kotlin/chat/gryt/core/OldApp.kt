@@ -42,7 +42,7 @@ class OldSecureStore(private val prefs: SharedPreferences, private val alias: St
 // What the React Native app left on this phone, for the first run after the update from it. It stays where it was.
 object OldApp {
     // Only these: the same store holds pages of old messages.
-    private val wanted = listOf("servers", "activeServer", "serverPins", "identity.linkedScopes", "guestHistory", "account.servers", "auth-server", "peerDmKeyPins", "profile", "gryt:friends", "gryt:notificationPrefs", "gryt:push", "gryt:installId", "gryt:pushToTalk", "gryt.welcome", "gryt.onboardingTour", "lastChannels", "gryt:contactPrefs", "gryt:dmTextInNotifications", "appearance", "gryt:pinnedConversations", "gryt:trustedPictureHosts", "gryt:pushChoice")
+    private val wanted = listOf("servers", "activeServer", "serverPins", "identity.linkedScopes", "guestHistory", "account.servers", "auth-server", "peerDmKeyPins", "profile", "gryt:friends", "gryt:notificationPrefs", "gryt:push", "gryt:installId", "gryt:pushToTalk", "gryt.welcome", "gryt.onboardingTour", "gryt.termsAgreement", "lastChannels", "gryt:contactPrefs", "gryt:dmTextInNotifications", "appearance", "gryt:pinnedConversations", "gryt:trustedPictureHosts", "gryt:pushChoice")
 
     fun forget(context: Context) {
         context.deleteDatabase("RKStorage")

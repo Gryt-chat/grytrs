@@ -16,6 +16,7 @@ public struct OldApp: Decodable, Equatable, Sendable {
     public let active: String?
     public let welcome: Bool
     public let tour: Bool
+    public let terms: Terms?
     public let lastChannels: [String: String]
     public let pushToTalk: Bool
     public let authServer: AuthServer?
@@ -28,6 +29,11 @@ public struct OldApp: Decodable, Equatable, Sendable {
     public struct AuthServer: Decodable, Equatable, Sendable {
         public let issuer: String
         public let identity: String
+    }
+
+    public struct Terms: Decodable, Equatable, Sendable {
+        public let version: String
+        public let agreedAt: String
     }
 
     public struct ContactPrefs: Decodable, Equatable, Sendable {
@@ -48,12 +54,12 @@ public struct OldApp: Decodable, Equatable, Sendable {
     }
 
     enum CodingKeys: String, CodingKey {
-        case servers, active, welcome, tour, lastChannels = "last_channels", pushToTalk = "push_to_talk", authServer = "auth_server"
+        case servers, active, welcome, tour, terms, lastChannels = "last_channels", pushToTalk = "push_to_talk", authServer = "auth_server"
         case contactPrefs = "contact_prefs", appearance, pinnedDms = "pinned_dms", trustedPictureHosts = "trusted_picture_hosts", pushChoices = "push_choices"
     }
 
     // Only these: the same store holds pages of old messages.
-    private static let wanted = ["servers", "activeServer", "serverPins", "identity.linkedScopes", "guestHistory", "account.servers", "auth-server", "peerDmKeyPins", "profile", "gryt:friends", "gryt:notificationPrefs", "gryt:push", "gryt:installId", "gryt:pushToTalk", "gryt.welcome", "gryt.onboardingTour", "lastChannels", "gryt:contactPrefs", "gryt:dmTextInNotifications", "appearance", "gryt:pinnedConversations", "gryt:trustedPictureHosts", "gryt:pushChoice"]
+    private static let wanted = ["servers", "activeServer", "serverPins", "identity.linkedScopes", "guestHistory", "account.servers", "auth-server", "peerDmKeyPins", "profile", "gryt:friends", "gryt:notificationPrefs", "gryt:push", "gryt:installId", "gryt:pushToTalk", "gryt.welcome", "gryt.onboardingTour", "gryt.termsAgreement", "lastChannels", "gryt:contactPrefs", "gryt:dmTextInNotifications", "appearance", "gryt:pinnedConversations", "gryt:trustedPictureHosts", "gryt:pushChoice"]
 
     private static var folder: URL {
         URL.applicationSupportDirectory.appending(path: "\(Bundle.main.bundleIdentifier ?? "")/RCTAsyncLocalStorage_V1", directoryHint: .isDirectory)
