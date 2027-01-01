@@ -21,6 +21,14 @@ pub const RULES: &str = "function(at){try{return [...(at<0?this.sheet:this.adopt
 // Run on a picture that has more than one to choose from, and waited for. Until the new one is there, Chromium names the old one.
 pub const CHOSEN: &str = "function(){const s=()=>this.currentSrc;return this.complete?s():new Promise(r=>['load','error'].forEach(e=>this.addEventListener(e,()=>r(s()),{once:true})))}";
 
+// How many levels are read at once. An answer that goes too deep can't be read at all.
+const LEVELS: u32 = 25;
+
+// What's asked for to get the page, for `whole`.
+pub fn read() -> (&'static str, Value) {
+    ("DOM.getDocument", json!({ "depth": LEVELS, "pierce": true }))
+}
+
 // How the page is listened to. Without the spaces, the words on both sides of one would stick together.
 pub fn listen() -> (&'static str, Value) {
     ("DOM.enable", json!({ "includeWhitespace": "all" }))
@@ -29,7 +37,7 @@ pub fn listen() -> (&'static str, Value) {
 // Something Chromium only says when it's asked.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Ask {
-    // DOM.requestChildNodes, which is answered with events.
+    // What `kids` says, which is answered with events.
     Kids(Id),
     // DOM.getAttributes, for `style`.
     Attrs(Id),
@@ -39,6 +47,10 @@ pub enum Ask {
     Rules { sheet: String, node: Id, at: i32 },
     // CHOSEN on this node, for `chosen`.
     Chosen(Id),
+}
+
+pub fn kids(of: Id) -> (&'static str, Value) {
+    ("DOM.requestChildNodes", json!({ "nodeId": of, "depth": LEVELS, "pierce": true }))
 }
 
 // What to tell the apps, and what to ask Chromium for because of it.
