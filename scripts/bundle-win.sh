@@ -28,5 +28,5 @@ python -c 'import lzma, sys
 filters = [{"id": lzma.FILTER_X86}, {"id": lzma.FILTER_LZMA2, "preset": 9 | lzma.PRESET_EXTREME, "dict_size": 1 << 26}]
 open(sys.argv[2], "wb").write(lzma.compress(open(sys.argv[1], "rb").read(), check=lzma.CHECK_CRC32, filters=filters))' "$stage/app.tar" "$out/$xz"
 "$target/GrytRS.exe" --make-setup "$out/$xz" "$version" "$out/GrytRS-$version-win-x64-setup.exe"
-cargo run -q --release --locked -p gryt-core --example update_release -- manifest "$out/$zip" "$version" win "$key" "$out" "$out/$xz"
+cargo run -q --release --locked -p gryt-core --example update_release -- manifest "$out/$zip" "$version" win "$key" "$out" "$out/$xz" "$out/GrytRS-$version-win-x64-setup.exe"
 echo "$out: $zip, $xz, GrytRS-$version-win-x64-setup.exe, latest-win-rs.yml and its .sig"
