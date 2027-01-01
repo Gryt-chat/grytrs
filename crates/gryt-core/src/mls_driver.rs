@@ -1005,6 +1005,10 @@ impl Flight {
         f
     }
 
+    pub fn attachment_ids(&self) -> &[String] {
+        &self.attachment_ids
+    }
+
     pub fn renew(&mut self) {
         self.give_up = std::time::Instant::now() + SEND_GIVE_UP;
     }
