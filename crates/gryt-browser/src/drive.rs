@@ -450,6 +450,8 @@ pub async fn drive(socket: &str, run: &mut Run) -> Result<(), String> {
                             if page {
                                 ask(looked_at(child, size, 100, 0));
                                 ask(on(child, "Input.setInterceptDrags", json!({ "enabled": true })));
+                                // Without this, a passkey request opens Chromium's own window, which nobody sees and which blocks the page.
+                                ask(on(child, "WebAuthn.enable", json!({})));
                                 let target = info["targetId"].as_str().unwrap_or_default();
                                 let restoring = !run.first.is_empty();
                                 // The same tab, after losing the line to Chromium.
