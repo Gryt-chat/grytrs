@@ -115,6 +115,11 @@ pub fn stored() -> Option<Stored> {
     read_stored().ok()?
 }
 
+// Skips the cache, which belongs to the account in use, so it can look at another one.
+pub fn saved_here() -> bool {
+    read_raw(ITEM).ok().flatten().is_some()
+}
+
 // A read error is kept until the next sign-in saves: stored() is polled every second, and each retry can pop a keychain prompt.
 fn read_stored() -> Result<Option<Stored>, String> {
     if let Some(s) = ACCOUNT.lock().unwrap().clone() {
