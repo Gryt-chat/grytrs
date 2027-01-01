@@ -197,6 +197,47 @@ async fn sign_in(o: &mut Options, cur: &mut Current, account: &Account, from: &s
     Err(ended("sign_in_failed"))
 }
 
+// The Electron handover's sign-in: the same device grant, approved over a pipe instead of a relay.
+pub async fn device_sign_in(account: &Account, on_code: impl FnOnce(&str, &str)) -> Result<Tokens, String> {
+    let mut raw = [0u8; 48];
+    rand_core::RngCore::fill_bytes(&mut rand_core::OsRng, &mut raw);
+    let (verifier, nonce) = (b64(&raw[..32]), b64(&raw[32..]));
+    let challenge = b64(&Sha256::digest(verifier.as_bytes()));
+    let failed = |_| "sign_in_failed".to_string();
+    let (status, auth) = post_form(&endpoint(&account.issuer, "auth/device"), &[
+        ("client_id", &account.client_id), ("scope", OIDC_SCOPE), ("code_challenge", &challenge), ("code_challenge_method", "S256"), ("nonce", &nonce),
+    ]).await.map_err(failed)?;
+    let text = |k: &str| auth.get(k).and_then(Value::as_str).unwrap_or_default().to_string();
+    let secs = |k: &str| auth.get(k).and_then(Value::as_f64).filter(|v| *v > 0.0);
+    let (device_code, user_code) = (text("device_code"), text("user_code"));
+    if status != 200 || device_code.is_empty() || user_code.is_empty() {
+        return Err("sign_in_failed".into());
+    }
+    on_code(&user_code, &nonce);
+    let mut interval = secs("interval").unwrap_or(5.0) * 1000.0;
+    let until = now_ms() + (secs("expires_in").unwrap_or(300.0) * 1000.0) as i64;
+    while now_ms() < until {
+        tokio::time::sleep(std::time::Duration::from_millis(interval as u64)).await;
+        let polled = post_form(&endpoint(&account.issuer, "token"), &[
+            ("grant_type", DEVICE_GRANT), ("client_id", &account.client_id), ("device_code", &device_code), ("code_verifier", &verifier),
+        ]).await;
+        let Ok((status, reply)) = polled else { continue };
+        let t = |k: &str| reply.get(k).and_then(Value::as_str).filter(|s| !s.is_empty()).map(str::to_string);
+        if status == 200 {
+            let (Some(id_token), Some(access_token)) = (t("id_token"), t("access_token")) else { return Err("sign_in_failed".into()) };
+            let tokens = Tokens { id_token, access_token, refresh_token: t("refresh_token"), expires_in: reply.get("expires_in").and_then(Value::as_f64) };
+            return check_id_token(tokens, account, &nonce).map_err(|_| "sign_in_failed".into());
+        }
+        match reply.get("error").and_then(Value::as_str) {
+            Some("authorization_pending") => {}
+            Some("slow_down") => interval += 5000.0,
+            _ if status >= 500 => {}
+            _ => return Err("sign_in_failed".into()),
+        }
+    }
+    Err("timeout".into())
+}
+
 fn check_id_token(tokens: Tokens, account: &Account, nonce: &str) -> Result<Tokens, Stop> {
     let claims = crate::oidc::claims(&tokens.id_token).ok_or_else(|| ended("sign_in_failed"))?;
     let aud_has = match &claims["aud"] {

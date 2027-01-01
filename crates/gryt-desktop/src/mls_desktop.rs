@@ -846,9 +846,12 @@ pub fn start(seed: [u8; 32], wire: Wire, shared: Arc<Mutex<Shared>>, session: Un
                         if let Err(e) = &started {
                             eprintln!("mls      start: {e}");
                         }
-                        shared.lock().expect("ui state").state.dm_too_many_devices = started.is_err_and(|e| e.error == "too_many_devices");
+                        let full = started.is_err_and(|e| e.error == "too_many_devices");
+                        shared.lock().expect("ui state").state.dm_too_many_devices = full;
                         check_own_devices(d, &shared, &scope).await;
-                        crate::pairing_run::note_device(&shared.lock().expect("ui state").host, d.device_id());
+                        let host = shared.lock().expect("ui state").host.clone();
+                        crate::pairing_run::note_device(&host, d.device_id());
+                        crate::handover_import::note(&host, d.device_id(), full, again.clone());
                         if let (Some(p), Some(s)) = (&people, &store) {
                             for (f, content) in std::mem::take(&mut waiting) {
                                 waiting.extend(deliver(d, &p.me, s, &shared, f, content).await);
