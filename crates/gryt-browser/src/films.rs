@@ -1,5 +1,6 @@
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
+use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
 use base64::Engine as _;
 use gryt_core::fmp4::{self, Cutter, Piece};
@@ -136,8 +137,29 @@ struct Kino {
     picture: Reel<Cutter>,
     sound: Reel<webm::Cutter>,
     clock: Clock,
+    // Where it was when the site last said so, and when that was. One that plays evenly says nothing more.
+    told: Option<(f64, Instant)>,
     loud: f32,
     heard: u64,
+}
+
+// How often the apps get a fresh clock, in seconds. Its number starts over every 71 minutes.
+const WIND: u32 = 60;
+
+fn now_us() -> u32 {
+    SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_micros() as u32)
+}
+
+impl Kino {
+    fn now(&self) -> f64 {
+        self.told.map_or(self.clock.at, |(at, when)| at + when.elapsed().as_secs_f64() * f64::from(self.clock.rate))
+    }
+
+    fn wound(&self) -> Clock {
+        let winds = self.told.map_or(0, |(_, when)| when.elapsed().as_secs() as u32 / WIND);
+        let c = self.clock;
+        Clock { at: c.at + f64::from(winds * WIND) * f64::from(c.rate), when: c.when.wrapping_add(winds.wrapping_mul(WIND * 1_000_000)), ..c }
+    }
 }
 
 impl<F: Form> Reel<F> {
@@ -218,10 +240,11 @@ impl Films {
         if let Some(at) = v["at"].as_f64() {
             reel.loud = v["loud"].as_f64().unwrap_or(1.0) as f32;
             reel.clock = Clock { at, rate: v["rate"].as_f64().unwrap_or(0.0) as f32, when: (v["now"].as_f64().unwrap_or(0.0) * 1000.0) as u64 as u32 };
+            reel.told = Some((reel.clock.now(now_us()), Instant::now()));
         } else if v["sound"] == true {
-            reel.sound.hear(id, &v, reel.clock.at);
+            reel.sound.hear(id, &v, reel.now());
         } else {
-            reel.picture.hear(id, &v, reel.clock.at);
+            reel.picture.hear(id, &v, reel.now());
         }
     }
 
@@ -231,7 +254,7 @@ impl Films {
 
     // What's worth telling the apps now, soonest first.
     pub fn of(&self, tab: u32) -> Vec<Film> {
-        let mut out: Vec<Film> = self.tabs.get(&tab).into_iter().flatten().map(|(id, r)| Film { id: id.clone(), clock: r.clock, parts: r.picture.near(r.clock.at), sound: r.sound.near(r.clock.at), loud: r.loud }).filter(|f| !f.parts.is_empty()).collect();
+        let mut out: Vec<Film> = self.tabs.get(&tab).into_iter().flatten().map(|(id, r)| Film { id: id.clone(), clock: r.wound(), parts: r.picture.near(r.now()), sound: r.sound.near(r.now()), loud: r.loud }).filter(|f| !f.parts.is_empty()).collect();
         out.sort_by(|a, b| a.id.cmp(&b.id));
         out
     }
@@ -259,15 +282,32 @@ mod tests {
         let mut f = Films::default();
         FILM.chunks(900).for_each(|b| f.hear(1, &data(b, 0.0)));
         FILM.chunks(900).for_each(|b| f.hear(1, &data(b, 100.0)));
-        f.hear(1, &json!({ "film": "abc", "at": 0.5, "rate": 1, "now": 1000.0 }).to_string());
+        let now = now_us();
+        f.hear(1, &json!({ "film": "abc", "at": 0.5, "rate": 1, "now": f64::from(now) / 1000.0 }).to_string());
         let film = &f.of(1)[0];
-        assert_eq!((film.parts.len(), film.clock.at, film.clock.when), (2, 0.5, 1_000_000));
+        assert_eq!((film.parts.len(), film.clock.at, film.clock.when), (2, 0.5, now));
         assert!(film.parts.iter().all(|p| f.bytes(1, &p.name).is_some() && fmp4::head(&f.bytes(1, &p.head).unwrap()).is_some()));
         f.hear(1, &json!({ "film": "abc", "at": 101.0, "rate": 0, "now": 0 }).to_string());
         assert!(f.of(1)[0].parts.iter().all(|p| p.from > 99.0));
         assert!(f.of(2).is_empty());
         f.forget(1);
         assert!(f.of(1).is_empty());
+    }
+
+    #[test]
+    fn a_film_nobody_has_heard_from_for_a_while_has_gone_on() {
+        let mut f = Films::default();
+        for shift in [0.0, 100.0] {
+            FILM.chunks(900).for_each(|b| f.hear(1, &data(b, shift)));
+        }
+        let now = now_us();
+        f.hear(1, &json!({ "film": "abc", "at": 0.5, "rate": 1, "now": f64::from(now) / 1000.0 }).to_string());
+        let reel = f.tabs.get_mut(&1).unwrap().get_mut("abc").unwrap();
+        let (at, when) = reel.told.unwrap();
+        reel.told = when.checked_sub(std::time::Duration::from_secs(100)).map(|w| (at, w));
+        let film = &f.of(1)[0];
+        assert!(film.parts.iter().all(|p| p.from > 99.0), "what was shown before is no use now");
+        assert_eq!((film.clock.at, film.clock.when), (60.5, now.wrapping_add(60_000_000)), "the same clock, wound up");
     }
 
     #[test]
@@ -287,7 +327,7 @@ mod tests {
         f.hear(1, &data(FILM, 0.0));
         assert!(f.of(1)[0].sound.is_empty());
         SOUND.chunks(500).for_each(|b| f.hear(1, &json!({ "film": "abc", "sound": true, "shift": 0, "data": base64::engine::general_purpose::STANDARD.encode(b) }).to_string()));
-        f.hear(1, &json!({ "film": "abc", "at": 0.5, "rate": 1, "loud": 0.25, "now": 1000.0 }).to_string());
+        f.hear(1, &json!({ "film": "abc", "at": 0.5, "rate": 1, "loud": 0.25, "now": f64::from(now_us()) / 1000.0 }).to_string());
         let film = &f.of(1)[0];
         assert!(film.loud == 0.25 && film.sound.len() > 1 && film.sound.windows(2).all(|p| (p[0].to - p[1].from).abs() < 0.03));
         assert!(film.sound.iter().all(|p| film.parts.iter().all(|o| o.name != p.name) && webm::packets(&webm::head(&f.bytes(1, &p.head).unwrap()).unwrap(), &f.bytes(1, &p.name).unwrap()).is_some()));
