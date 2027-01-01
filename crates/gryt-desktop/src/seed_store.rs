@@ -80,7 +80,7 @@ impl gryt_session::storage::Storage for Store {
 
     fn seed(&self) -> Result<Option<[u8; SEED_BYTES]>, String> {
         let dev = dev_seed_file().map(std::path::PathBuf::from);
-        match (&dev, dev.is_none().then(synced).flatten()) {
+        match (&dev, (dev.is_none() && !is_off_icloud()).then(synced).flatten()) {
             (_, Some(s)) => {
                 println!("seed     from iCloud Keychain");
                 Ok(Some(s))
@@ -205,8 +205,11 @@ pub fn identity_for(seed: &[u8; SEED_BYTES], scope: &str) -> Result<Identity, St
 
 pub fn replace(seed: &[u8; SEED_BYTES]) -> Result<(), String> {
     assert_usable_seed(seed)?;
+    if KEEP_OFF_ICLOUD.get() {
+        gryt_session::storage::Storage::put(&Store, OFF_ICLOUD, b"1")?;
+    }
     #[cfg(target_os = "macos")]
-    if dev_seed_file().is_none() {
+    if dev_seed_file().is_none() && !is_off_icloud() {
         write_synced(seed);
     }
     match dev_seed_file() {
@@ -298,6 +301,46 @@ fn synced() -> Option<[u8; SEED_BYTES]> {
     None
 }
 
+// Anything but "not found" counts: a locked or damaged item may still be the phone's seed.
+#[cfg(target_os = "macos")]
+pub fn in_icloud() -> bool {
+    if dev_seed_file().is_some() || crate::accounts::active() != crate::accounts::FIRST {
+        return false;
+    }
+    !matches!(security_framework::passwords::generic_password(synced_options()), Err(e) if e.code() == NOT_FOUND)
+}
+
+#[cfg(not(target_os = "macos"))]
+pub fn in_icloud() -> bool {
+    false
+}
+
+// A locked or damaged item can't be compared, so it counts as another identity.
+pub fn other_than_icloud(seed: &[u8; SEED_BYTES]) -> bool {
+    differs(in_icloud(), is_off_icloud, synced, seed)
+}
+
+fn differs(in_icloud: bool, off: impl FnOnce() -> bool, synced: impl FnOnce() -> Option<[u8; SEED_BYTES]>, seed: &[u8; SEED_BYTES]) -> bool {
+    in_icloud && !off() && synced().as_ref() != Some(seed)
+}
+
+const OFF_ICLOUD: &str = "seed-off-icloud";
+
+thread_local!(static KEEP_OFF_ICLOUD: std::cell::Cell<bool> = const { std::cell::Cell::new(false) });
+
+// An iCloud item that hasn't synced yet looks missing, so the seed written here stays on this Mac and is read from here from then on.
+pub fn off_icloud<T>(f: impl FnOnce() -> T) -> T {
+    KEEP_OFF_ICLOUD.set(true);
+    let out = f();
+    KEEP_OFF_ICLOUD.set(false);
+    out
+}
+
+// A marker that can't be read counts as set, so a read error never lets iCloud back in.
+pub fn is_off_icloud() -> bool {
+    !matches!(gryt_session::storage::Storage::get(&Store, OFF_ICLOUD), Ok(None))
+}
+
 #[cfg(target_os = "macos")]
 fn write_synced(seed: &[u8]) {
     if crate::accounts::active() != crate::accounts::FIRST {
@@ -387,6 +430,16 @@ mod tests {
     use gryt_core::seed::generate_seed;
 
     #[test]
+    fn a_seed_the_import_writes_stays_off_icloud_for_good() {
+        replace(&generate_seed()).unwrap();
+        assert!(!is_off_icloud());
+        off_icloud(|| replace(&generate_seed())).unwrap();
+        assert!(is_off_icloud());
+        replace(&generate_seed()).unwrap();
+        assert!(is_off_icloud(), "a later seed change doesn't write to iCloud either");
+    }
+
+    #[test]
     fn a_release_build_ignores_the_seed_file_override() {
         assert_eq!(seed_file_override(Some("/tmp/seed".into()), false), None);
         assert_eq!(seed_file_override(Some("/tmp/seed".into()), true), Some("/tmp/seed".into()));
@@ -398,5 +451,15 @@ mod tests {
         assert_eq!(from_hex(to_hex(&seed).as_bytes().to_vec()).unwrap(), seed);
         assert_eq!(from_hex(b"zz".to_vec()).unwrap_err(), tr(LOCKED));
         assert_eq!(from_hex(b"0102".to_vec()).unwrap_err(), tr(LOCKED));
+    }
+
+    #[test]
+    fn only_a_seed_unlike_the_icloud_one_is_asked_about() {
+        let (phone, other) = (generate_seed(), generate_seed());
+        assert!(!differs(true, || false, || Some(phone), &phone));
+        assert!(differs(true, || false, || Some(phone), &other));
+        assert!(differs(true, || false, || None, &other));
+        assert!(!differs(true, || true, || Some(phone), &other));
+        assert!(!differs(false, || false, || None, &other));
     }
 }

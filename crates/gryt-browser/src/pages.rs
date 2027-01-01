@@ -1,4 +1,4 @@
-use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
 use std::io::Write;
 use std::time::{Duration, Instant};
 
@@ -56,6 +56,7 @@ const STIR: &str = r#"(()=>{const k=Symbol.for('gryt.scrolls');if(!(k in window)
 const moves=(w,deep)=>{try{if(w.document.getAnimations().some(a=>a.playState==='running'))return true;for(let i=0;deep<4&&i<Math.min(w.length,20);i++)if(moves(w[i],deep+1))return true}catch{}return false};
 return moves(window,0)?null:[window[k],scrollX,scrollY,innerWidth,innerHeight].join()})()"#;
 const MAX_CANVASES: usize = 6;
+const MAX_RULES: usize = 1500;
 const CANVAS_SIDE: u32 = 2048;
 const CUT_EVERY: Duration = Duration::from_millis(700);
 // Reads in a row that find it changed, before it counts as moving all the time.
@@ -136,6 +137,8 @@ pub struct Devtools {
     fonts: Vec<Loaded>,
     // Pages from other sites inside this one.
     kids: Vec<Kid>,
+    // The page's stylesheets, and what each changes when it's pointed at. None until it's been read.
+    sheets: HashMap<String, Option<BTreeSet<String>>>,
 }
 
 struct Kid {
@@ -151,7 +154,7 @@ impl Devtools {
     async fn open(socket: &str, target: &str) -> Result<Devtools, String> {
         let limits = WebSocketConfig::default().max_message_size(Some(MAX_ANSWER)).max_frame_size(Some(MAX_ANSWER));
         let (ws, _) = tokio_tungstenite::connect_async_with_config(socket, Some(limits), false).await.map_err(|e| e.to_string())?;
-        let mut d = Devtools { ws, id: 0, session: String::new(), fonts: vec![], kids: vec![] };
+        let mut d = Devtools { ws, id: 0, session: String::new(), fonts: vec![], kids: vec![], sheets: HashMap::new() };
         let made = d.ask("Target.attachToTarget", json!({ "targetId": target, "flatten": true })).await?;
         d.session = made["sessionId"].as_str().ok_or("no session")?.into();
         for method in ["Page.enable", "DOM.enable", "DOMSnapshot.enable", "CSS.enable", "Performance.enable"] {
@@ -163,6 +166,25 @@ impl Devtools {
 
     pub async fn ask(&mut self, method: &str, params: Value) -> Result<Value, String> {
         self.ask_in(&self.session.clone(), method, params).await
+    }
+
+    // What the page's styles say looks different when it's pointed at.
+    pub async fn hover_rules(&mut self) -> Vec<String> {
+        let new: Vec<String> = self.sheets.iter().filter(|(_, r)| r.is_none()).map(|(id, _)| id.clone()).take(40).collect();
+        for id in new {
+            let css = self.ask("CSS.getStyleSheetText", json!({ "styleSheetId": id })).await.unwrap_or_default();
+            self.sheets.insert(id, Some(crate::looks::hover_heads(css["text"].as_str().unwrap_or_default())));
+        }
+        let all: BTreeSet<&String> = self.sheets.values().flatten().flatten().collect();
+        all.into_iter().take(MAX_RULES).cloned().collect()
+    }
+
+    // One that isn't there any more has nowhere to go.
+    async fn scroll_box(&mut self, id: i64, [x, y]: [f32; 2]) {
+        let Ok(o) = self.ask("DOM.resolveNode", json!({ "backendNodeId": id })).await else { return };
+        let object = o["object"]["objectId"].clone();
+        let _ = self.ask("Runtime.callFunctionOn", json!({ "objectId": object, "functionDeclaration": "function(x,y){this.scrollTo({left:x,top:y,behavior:'instant'})}", "arguments": [{ "value": x }, { "value": y }] })).await;
+        let _ = self.ask("Runtime.releaseObject", json!({ "objectId": object })).await;
     }
 
     // The page as Chromium has it now, and each page from another site inside it.
@@ -241,6 +263,15 @@ impl Devtools {
                     self.fonts.retain(|f| *f != font);
                     self.fonts.insert(0, font);
                     self.fonts.truncate(MAX_FONTS);
+                }
+                if v["sessionId"] == self.session.as_str() && let Some(id) = v["params"]["header"]["styleSheetId"].as_str().filter(|_| v["method"] == "CSS.styleSheetAdded") {
+                    self.sheets.insert(id.into(), None);
+                } else if let Some(id) = v["params"]["styleSheetId"].as_str() {
+                    match v["method"].as_str() {
+                        Some("CSS.styleSheetRemoved") => drop(self.sheets.remove(id)),
+                        Some("CSS.styleSheetChanged") => drop(self.sheets.insert(id.into(), None)),
+                        _ => {}
+                    }
                 }
                 let (p, inside) = (&v["params"], v["params"]["targetInfo"]["type"] == "iframe");
                 if v["method"] == "Target.attachedToTarget"
@@ -399,10 +430,13 @@ async fn give(path: &str, body: &[u8]) -> Result<bool, String> {
 // Everything about the tabs, whole each time. Said again now and then, for a server that started over.
 async fn tell(mut book: watch::Receiver<Book>, room: String) {
     loop {
-        let now = book.borrow_and_update().clone();
-        let mut z = flate2::write::GzEncoder::new(vec![], flate2::Compression::fast());
-        let _ = z.write_all(&serde_json::to_vec(&now).unwrap_or_default());
-        let took = give(&format!("?room={room}&tab={}&whole=1", tab_book::PAGE), &z.finish().unwrap_or_default()).await;
+        let all = book.borrow_and_update().clone();
+        let mut took = Ok(true);
+        for (tab, now) in [(tab_book::PAGE_WITH_PAST, all.clone()), (tab_book::PAGE, Book { past: vec![], ..all })] {
+            let mut z = flate2::write::GzEncoder::new(vec![], flate2::Compression::fast());
+            let _ = z.write_all(&serde_json::to_vec(&now).unwrap_or_default());
+            took = took.and(give(&format!("?room={room}&tab={tab}&whole=1"), &z.finish().unwrap_or_default()).await);
+        }
         let again = if took == Ok(true) { SAY_AGAIN } else { AGAIN };
         if let Ok(Err(_)) = tokio::time::timeout(again, book.changed()).await {
             return;
@@ -460,6 +494,10 @@ impl Reader {
         let mut looks = crate::looks::Looks::default();
         loop {
             let started = Instant::now();
+            let gone = std::mem::take(&mut self.here.people.lock().unwrap().boxes);
+            for (id, to) in gone {
+                d.scroll_box(id, to).await;
+            }
             hover.hold(&mut d, &self.here.people, shot.as_ref().map(|(s, _)| s)).await?;
             let asked = Instant::now();
             if std::mem::take(&mut self.here.people.lock().unwrap().acted) {
@@ -485,24 +523,26 @@ impl Reader {
                 }
             };
             let busy = self.here.people.lock().unwrap().busy(&now, asked);
-            let (mut page, mut whose) = translate::page_of(&now, &frames, looks.ghosts());
+            let (mut page, mut whose) = translate::page_of(&now, &frames, looks.ghosts(), &looks.cards);
             page.places = self.here.people.lock().unwrap().places.iter().map(|(who, at)| (*who, *at)).collect();
             looks.settle(&mut page, &whose, &busy, asked);
             if looks.learn(&mut d, &mut hover, &now, &page, &busy, asked).await? {
                 // Written again, as there's more in it now.
-                (page, whose) = translate::page_of(&now, &frames, looks.ghosts());
+                (page, whose) = translate::page_of(&now, &frames, looks.ghosts(), &looks.cards);
                 looks.settle(&mut page, &whose, &busy, asked);
             }
             page.reacts = Some(looks.reacts());
             shot = Some((now, frames));
             self.here.people.lock().unwrap().meet(&mut page, asked);
             let (places, view) = (page.places.clone(), page.view);
-            let seen = |i: &Item| i.fixed || places.iter().any(|(_, [x, y])| i.at[0] < x + view[0] && i.at[0] + i.at[2] > *x && i.at[1] < y + view[1] && i.at[1] + i.at[3] > *y);
+            let boxes = Page { boxes: page.boxes.clone(), ..Default::default() };
+            let real = |i: &Item| boxes.laid(i.at, i.clip, i.inner, |s| s.by).0;
+            let seen = |i: &Item| { let at = real(i); i.fixed || places.iter().any(|(_, [x, y])| at[0] < x + view[0] && at[0] + at[2] > *x && at[1] < y + view[1] && at[1] + at[3] > *y) };
             let mut left = MAX_CANVASES;
             let mut there: HashSet<String> = HashSet::new();
             let mut glows: HashSet<String> = HashSet::new();
             for item in &mut page.items {
-                let look = left > 0 && seen(item);
+                let (look, place) = (left > 0 && seen(item), real(item));
                 let What::Canvas { id, picture, busy } = &mut item.what else { continue };
                 let name = std::mem::take(id);
                 *id = name_of(target, &name);
@@ -514,7 +554,7 @@ impl Reader {
                     if let Some(Read::Locked) = read {
                         let fresh = c.cut.is_some_and(|t| t.elapsed() < CUT_EVERY);
                         let from = if item.fixed { [0.0; 2] } else { page.scroll };
-                        let at = [item.at[0] - from[0], item.at[1] - from[1], item.at[2], item.at[3]];
+                        let at = [place[0] - from[0], place[1] - from[1], place[2], place[3]];
                         let got = if !fresh { d.window(view, at).await } else { None };
                         if got.is_some() {
                             c.cut = Some(Instant::now());
@@ -567,7 +607,7 @@ impl Reader {
                     missing.push((known, name));
                 }
             }
-            let looks = page.reacts.iter_mut().flatten().flat_map(|r| &mut r.parts).flat_map(|c| [&mut c.rest, &mut c.over, &mut c.down]);
+            let looks = page.reacts.iter_mut().flatten().flat_map(|r| &mut r.parts).flat_map(|c| [&mut c.rest, &mut c.over, &mut c.down].into_iter().chain(c.near.as_mut().map(|n| &mut n.1)));
             for item in page.items.iter_mut().chain(looks) {
                 if let What::Picture { picture, .. } | What::Stencil { picture, .. } = &mut item.what {
                     let known = name_of(target, picture);
@@ -586,6 +626,9 @@ impl Reader {
                 }
                 if !whole && last.as_ref().is_some_and(|l| l.reacts == page.reacts) {
                     head.reacts = None;
+                }
+                if !whole && last.as_ref().is_some_and(|l| l.zones == page.zones) {
+                    head.zones = None;
                 }
                 let update = Update { head, steps: if whole { vec![Step::New(page.items.clone())] } else { changes(old, &page.items) } };
                 let took = give(&format!("?room={}&tab={}&whole={}", self.room, self.tab, u8::from(whole)), &pack(&update)).await?;

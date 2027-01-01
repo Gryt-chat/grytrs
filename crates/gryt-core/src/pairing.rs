@@ -32,6 +32,7 @@ pub fn new_device_end_text(reason: &str) -> &'static str {
         "history_failed" => tr("You're linked, but this device couldn't save your message history. Link again from the other device to get it."),
         "access_denied" => tr("The sign-in was turned down, so nothing was kept. Try again."),
         "expired_token" => tr("The sign-in ran out before the other device approved it, so nothing was kept. Try again."),
+        "not_answered" => tr("The question wasn't answered in time, so nothing was kept. Try again."),
         _ => tr("Linking stopped before it finished."),
     }
 }
@@ -337,6 +338,7 @@ pub const LINK_TITLE: Msg = msg("Link this device");
 pub const LINK_COMPARING_TITLE: Msg = msg("Check the pictures match");
 pub const LINK_WARN: Msg = msg("You\u{2019}ve already used Gryt on this device. Linking swaps its identity for the one on your other device. Servers you joined here as a guest will see you as someone new.");
 pub const LINK_ANYWAY: Msg = msg("Link anyway");
+pub const LINK_OTHER_IDENTITY: Msg = msg("This Mac will use the other device\u{2019}s identity. Your phone keeps the one in iCloud Keychain.");
 pub const LINK_GETTING: Msg = msg("Getting a code\u{2026}");
 pub const LINK_COPY_CODE: Msg = msg("Copy code");
 pub const LINK_CODE_COPIED: Msg = msg("Copied");

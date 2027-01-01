@@ -32,6 +32,7 @@ mod cursors;
 mod drawn_page;
 mod glide;
 mod paint_list;
+mod page_fades;
 mod page_tools;
 mod tab_book;
 mod film;
@@ -87,6 +88,7 @@ mod browser_backgrounds;
 mod gifs;
 mod browser_page_menu;
 mod shared_browser;
+mod shortcuts;
 mod browser_tile;
 mod banner;
 mod search_panel;
@@ -2456,6 +2458,7 @@ impl Client {
                             })
                         }
                         ("new", "comparing") => l.link = Some(NewDevice::Comparing { emoji: linking::sample_emoji(), deadline: now + 60_000, matched: false }),
+                        ("new", "other") => l.link = Some(NewDevice::OtherIdentity { deadline: now + 60_000 }),
                         ("new", "signing") => {
                             l.reach(Step::SigningIn, |s| s.account = Some("sam".into()));
                             l.link = Some(NewDevice::SigningIn);
@@ -10275,7 +10278,7 @@ impl Client {
         if self.shared.lock().expect("ui state").book(id).is_some() {
             self.load_pages(id);
         }
-        let (fetch, reads) = {
+        let (fetch, reads, chat) = {
             let mut st = self.shared.lock().expect("ui state");
             let fetch = switch_open(&mut st, Some(id.to_string()));
             st.pending_jump = None;
@@ -10287,7 +10290,7 @@ impl Client {
             st.editing = None;
             st.picking_for = None;
             st.revision += 1;
-            (fetch, reads)
+            (fetch, reads, !st.has_no_chat(id))
         };
         for read in reads {
             let _ = self.commands.send(read);
@@ -10298,9 +10301,9 @@ impl Client {
                 limit: PAGE,
             });
         }
-        let _ = self.commands.send(Command::FetchPins {
-            conversation_id: id.to_string(),
-        });
+        if chat {
+            let _ = self.commands.send(Command::FetchPins { conversation_id: id.to_string() });
+        }
     }
 
     pub fn join_voice(&mut self, channel_id: &str) {
@@ -16070,6 +16073,11 @@ fn main() {
                     f.height = Some(34.0);
                     f
                 }));
+                shortcuts::keep_fields(["Gryt", "gryt.chat"].map(|hint| cx.new(|cx| {
+                    let mut f = composer::Composer::field(cx, target.clone(), hint);
+                    f.height = Some(40.0);
+                    f
+                })));
                 tab_book::keep_field(cx.new(|cx| {
                     let mut f = composer::Composer::bare(cx, target.clone(), tr("Group name"));
                     f.roomy = true;

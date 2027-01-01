@@ -62,7 +62,7 @@ final class OldAppTests: XCTestCase {
     func testServersAndNameComeOverFromBothKindsOfFile() throws {
         XCTAssertEqual(oldItem("gryt.identity.seed", hex(seed)), errSecSuccess)
         let long = String(repeating: "x", count: 1100)
-        try write(["servers": NSNull(), "activeServer": "a.example", "profile": #"{"nickname":"Kari"}"#, "gryt.welcome": #"{"seen":true}"#, "channelPage:a.example": "left alone"])
+        try write(["servers": NSNull(), "activeServer": "a.example", "profile": #"{"nickname":"Kari"}"#, "gryt.welcome": #"{"seen":true}"#, "channelPage:a.example": "left alone", "gryt:contactPrefs": #"{"global":{"messages":"nobody","calls":"friends"}}"#, "gryt:pushChoice": #"{"a.example":"no"}"#])
         let name = hex(Data(Insecure.MD5.hash(data: Data("servers".utf8))))
         try Data(#"[{"host":"a.example","name":"Kari's","scheme":"https","description":"\#(long)"}]"#.utf8).write(to: folder.appending(path: name))
 
@@ -70,6 +70,8 @@ final class OldAppTests: XCTestCase {
         XCTAssertEqual(taken.servers, [OldApp.Server(host: "a.example", name: "Kari's", secure: true)])
         XCTAssertEqual(taken.active, "a.example")
         XCTAssertTrue(taken.welcome)
+        XCTAssertEqual(taken.contactPrefs, OldApp.ContactPrefs(messages: "nobody", calls: "nobody"))
+        XCTAssertEqual(taken.pushChoices, ["a.example": false])
         XCTAssertEqual(try storage.value("profile").map { String(decoding: $0, as: UTF8.self) }, #"{"nickname":"Kari"}"#)
         XCTAssertEqual(storage.seed().1, seed)
     }

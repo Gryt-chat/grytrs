@@ -5,7 +5,7 @@ use gpui::{px, svg, AnyElement, IntoElement, Styled};
 pub const ICONS: &[(&str, &[u8])] = &[
     ("icons/table-bold.svg", include_bytes!("../assets/icons/table-bold.svg")),
     ("icons/caret-up-bold.svg", include_bytes!("../assets/icons/caret-up-bold.svg")),
-    ("icons/bookmark-simple-fill.svg", include_bytes!("../assets/icons/bookmark-simple-fill.svg")),
+    ("icons/star-fill.svg", include_bytes!("../assets/icons/star-fill.svg")),
     ("icons/code-block-bold.svg", include_bytes!("../assets/icons/code-block-bold.svg")),
     ("icons/arrow-counter-clockwise-bold.svg", include_bytes!("../assets/icons/arrow-counter-clockwise-bold.svg")),
     ("icons/film-strip-regular.svg", include_bytes!("../assets/icons/film-strip-regular.svg")),
@@ -279,7 +279,7 @@ pub const CLOUD_FILL: &str = "icons/cloud-fill.svg";
 pub const SPARKLE_FILL: &str = "icons/sparkle-fill.svg";
 pub const CARET_RIGHT_FILL: &str = "icons/caret-right-fill.svg";
 pub const CARET_UP_BOLD: &str = "icons/caret-up-bold.svg";
-pub const BOOKMARK_SIMPLE_FILL: &str = "icons/bookmark-simple-fill.svg";
+pub const STAR_FILL: &str = "icons/star-fill.svg";
 pub const CARET_UP_FILL: &str = "icons/caret-up-fill.svg";
 pub const ARROW_RIGHT_BOLD: &str = "icons/arrow-right-bold.svg";
 pub const SHUFFLE_BOLD: &str = "icons/shuffle-bold.svg";

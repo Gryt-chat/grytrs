@@ -1,11 +1,11 @@
 use std::collections::{HashMap, HashSet};
 use std::hash::{Hash, Hasher};
 
-use gryt_core::page_list::{Field, Fit, Item, Length, Page, Point, Rect, Sticky, Text, Touch, Turn, What};
+use gryt_core::page_list::{Field, Fit, Item, Length, Page, Point, Rect, Scroller, Sticky, Text, Touch, Turn, What, cross};
 use serde_json::{Value, json};
 
 // What Chromium is asked to tell about each box. `look` finds them by place, so the order is part of the format.
-const STYLES: [&str; 67] = [
+const STYLES: [&str; 68] = [
     "-webkit-text-security", "appearance", "accent-color",
     "visibility", "opacity", "color", "background-color", "background-image", "background-size", "background-position", "background-repeat",
     "border-top-width", "border-right-width", "border-bottom-width", "border-left-width",
@@ -16,11 +16,31 @@ const STYLES: [&str; 67] = [
     "overflow-x", "overflow-y", "position", "mask-image", "mask-size", "mask-position", "object-fit",
     "padding-top", "padding-right", "padding-bottom", "padding-left", "clip-path", "text-overflow", "clip",
     "outline-width", "outline-style", "outline-color", "outline-offset", "content-visibility", "text-transform", "top", "pointer-events", "transform", "rotate", "display", "cursor",
-    "width", "height", "box-sizing", "filter", "mask-composite", "font-stretch", "font-variation-settings",
+    "width", "height", "box-sizing", "filter", "mask-composite", "font-stretch", "font-variation-settings", "transition-duration",
 ];
+
+// Nobody waits longer than this for a button.
+const LONGEST: f32 = 1000.0;
 
 pub fn ask() -> Value {
     json!({ "computedStyles": STYLES.as_slice(), "includePaintOrder": true, "includeDOMRects": true })
+}
+
+// How long each element takes to change its look, in milliseconds. Those that do it at once are left out.
+pub fn lasting(shot: &Value) -> HashMap<i64, u16> {
+    let text = |i: &Value| i.as_i64().and_then(|i| shot["strings"].get(i as usize)).and_then(Value::as_str).unwrap_or_default();
+    let at = STYLES.iter().position(|s| *s == "transition-duration").unwrap_or_default();
+    let mut out = HashMap::new();
+    for doc in shot["documents"].as_array().into_iter().flatten() {
+        let (ids, layout) = (&doc["nodes"]["backendNodeId"], &doc["layout"]);
+        for (node, style) in layout["nodeIndex"].as_array().into_iter().flatten().zip(layout["styles"].as_array().into_iter().flatten()) {
+            let ms = text(&style[at]).split(',').map(|s| px(s.trim()) * 1000.0).fold(0.0, f32::max).min(LONGEST);
+            if let Some(id) = ids[node.as_u64().unwrap_or(u64::MAX) as usize].as_i64().filter(|_| ms > 0.0) {
+                out.insert(id, ms as u16);
+            }
+        }
+    }
+    out
 }
 
 // Whether a pointer lands on this rather than on what's behind it.
@@ -194,11 +214,6 @@ fn family(names: &str, stretch: &str, settings: &str) -> String {
     }
 }
 
-fn cross(a: Rect, b: Rect) -> Rect {
-    let (x, y) = (a[0].max(b[0]), a[1].max(b[1]));
-    [x, y, ((a[0] + a[2]).min(b[0] + b[2]) - x).max(0.0), ((a[1] + a[3]).min(b[1] + b[3]) - y).max(0.0)]
-}
-
 // Only which way it's turned: how big it became is in its place already.
 fn turn(transform: &str, rotate: &str) -> Option<Turn> {
     let own = transform.strip_prefix("matrix(").and_then(|m| {
@@ -265,6 +280,11 @@ struct Around {
     curve: Option<(Rect, [f32; 4])>,
     // The colour of the nearest box behind that hides what's further back.
     behind: u32,
+    // The box that scrolls it, and how much of that is worth telling about.
+    inner: Option<u16>,
+    reach: Option<Rect>,
+    // Something between it and that box holds on to whatever is placed freely.
+    held: bool,
 }
 
 const STRAIGHT: Turn = [1.0, 0.0, 0.0, 1.0];
@@ -286,6 +306,8 @@ struct Doc<'a> {
     // Not a page inside another one, where nothing stays put by itself.
     outer: bool,
     sticky: std::cell::RefCell<Vec<Sticky>>,
+    // The part of each that's seen now, what the apps are told, and how things are around it.
+    boxes: std::cell::RefCell<Vec<(Rect, Scroller, Around)>>,
 }
 
 impl<'a> Doc<'a> {
@@ -324,6 +346,32 @@ impl<'a> Doc<'a> {
         })
     }
 
+    // The same as it would be outside this box.
+    fn out_of(&self, a: Around, b: u16) -> Around {
+        let before = self.boxes.borrow()[usize::from(b)].2;
+        Around { clip: before.clip, inner: before.inner, reach: before.reach, curve: before.curve, held: before.held, ..a }
+    }
+
+    // A box the apps can scroll by themselves: what's seen of it, and the rest. None for anything odd, which the server scrolls.
+    fn scroller(&self, n: usize, l: usize, a: &Around) -> Option<(Rect, Scroller)> {
+        if !self.outer || ["HTML", "BODY", "TEXTAREA"].contains(&self.name(n)) || a.turn.iter().zip(STRAIGHT).any(|(t, s)| (t - s).abs() > 0.01) {
+            return None;
+        }
+        let rect = |k: &str| <[f64; 4]>::try_from(numbers(&self.doc["layout"][k][l])).ok().map(|r| r.map(|n| n as f32));
+        let ([left, top, w, h], [x, y, all_w, all_h]) = (rect("clientRects")?, rect("scrollRects")?);
+        let goes = |k: &str, room: f32| if ["auto", "scroll"].contains(&self.look(l, k)) && room > 1.0 { room } else { 0.0 };
+        let most = [goes("overflow-x", all_w - w), goes("overflow-y", all_h - h)];
+        let at = self.at(l);
+        let view = cross(a.clip, [at[0] + left, at[1] + top, w, h]);
+        if most == [0.0; 2] || x < 0.0 || y < 0.0 || view[2] < 1.0 || view[3] < 1.0 || self.boxes.borrow().len() >= MAX_BOXES {
+            return None;
+        }
+        let border = |k: &str| px(self.look(l, &format!("border-{k}-width")));
+        let bars = [at[3] - h - border("top") - border("bottom") > 2.0, at[2] - w - border("left") - border("right") > 2.0];
+        let id = self.doc["nodes"]["backendNodeId"][n].as_i64()?;
+        Some((view, Scroller { id, at: view, fixed: a.fixed, by: [x, y], most, bars, inside: a.inner }))
+    }
+
     fn around(&self, node: Option<usize>, top: Around, known: &mut HashMap<usize, Around>) -> Around {
         let Some(n) = node else { return top };
         if let Some(a) = known.get(&n) {
@@ -339,10 +387,24 @@ impl<'a> Doc<'a> {
                 a.turn = times(a.turn, t);
             }
             a.behind = color(self.look(l, "background-color")).filter(|c| c & 0xff == 0xff).unwrap_or(a.behind);
-            if self.look(l, "position") == "fixed" {
-                (a.fixed, a.clip, a.sticky, a.curve) = (self.outer || a.fixed, top.clip, None, None);
+            let position = self.look(l, "position");
+            if position == "fixed" {
+                (a.fixed, a.clip, a.sticky, a.curve, a.inner, a.reach) = (self.outer || a.fixed, top.clip, None, None, None, None);
             }
             let top_at = self.look(l, "top");
+            // What's placed freely only scrolls with a box that holds it.
+            while let Some(b) = a.inner.filter(|_| position == "absolute" && !a.held) {
+                a = self.out_of(a, b);
+            }
+            // A heading that has stopped at the top of its box stands still while the rest goes by.
+            if let Some(b) = a.inner.filter(|_| position == "sticky" && top_at.ends_with("px")) {
+                let view = self.boxes.borrow()[usize::from(b)].0;
+                if self.at(l)[1] <= view[1] + px(top_at) + 0.5 {
+                    a = self.out_of(a, b);
+                    a.clip = cross(a.clip, view);
+                }
+            }
+            a.held |= !["static", ""].contains(&position) || !["none", ""].contains(&self.look(l, "transform"));
             if self.outer && self.look(l, "position") == "sticky" && top_at.ends_with("px") && !a.fixed && a.sticky.is_none() && a.clip == top.clip {
                 let (at, home) = (self.at(l), parent.and_then(|p| self.of_node.get(&p)).map_or(top.clip, |p| self.at(*p)));
                 // Once it follows along, where it came from isn't told, so that's taken to be the top of its box.
@@ -355,6 +417,14 @@ impl<'a> Doc<'a> {
             let cut = !["visible", ""].contains(&self.look(l, "overflow-x")) || !["visible", ""].contains(&self.look(l, "overflow-y"));
             if hidden {
                 a.clip = [0.0; 4];
+            } else if let Some(s) = self.scroller(n, l, &a) {
+                let (view, content) = (s.0, [s.0[0] - s.1.by[0], s.0[1] - s.1.by[1], s.0[2] + s.1.most[0], s.0[3] + s.1.most[1]]);
+                let mut all = self.boxes.borrow_mut();
+                let i = all.len() as u16;
+                all.push((view, s.1, Around { held: a.held, ..a }));
+                (a.clip, a.inner, a.curve, a.cut) = (content, Some(i), None, false);
+                a.reach = Some([view[0] - REACH, view[1] - REACH, view[2] + 2.0 * REACH, view[3] + 2.0 * REACH]);
+                a.held = !["static", ""].contains(&position);
             } else if cut && !["HTML", "BODY"].contains(&name) {
                 a.clip = cross(a.clip, self.at(l));
                 let round = self.round(l, self.at(l));
@@ -393,11 +463,11 @@ pub fn owner(name: &str) -> (Option<&str>, &str) {
 }
 
 pub fn page(snapshot: &Value, frames: &Frames) -> Page {
-    page_of(snapshot, frames, Ghosts::new()).0
+    page_of(snapshot, frames, Ghosts::new(), &HashSet::new()).0
 }
 
 // The same, and what each thing in it belongs to.
-pub fn page_of(snapshot: &Value, frames: &Frames, ghosts: Ghosts) -> (Page, Vec<Whose>) {
+pub fn page_of(snapshot: &Value, frames: &Frames, ghosts: Ghosts, cards: &HashSet<i64>) -> (Page, Vec<Whose>) {
     let strings = snapshot["strings"].as_array().map(Vec::as_slice).unwrap_or_default();
     let main = &snapshot["documents"][0];
     let long = |k: &str| main[k].as_f64().unwrap_or(0.0) as f32;
@@ -405,15 +475,38 @@ pub fn page_of(snapshot: &Value, frames: &Frames, ghosts: Ghosts) -> (Page, Vec<
     let window = numbers(&main["layout"]["bounds"][0]);
     let view = [2, 3].map(|i| window.get(i).copied().unwrap_or(0.0) as f32);
     let scroll = [long("scrollOffsetX"), long("scrollOffsetY")];
-    let mut out = Page { width: long("contentWidth").max(view[0]), height: long("contentHeight").max(view[1]), view, scroll, doc: main["nodes"]["backendNodeId"][0].as_i64().unwrap_or(0), scrollers: scrollers(main, strings), url: main["documentURL"].as_u64().and_then(|i| strings.get(i as usize)).and_then(Value::as_str).unwrap_or_default().into(), ..Default::default() };
+    let mut out = Page { width: long("contentWidth").max(view[0]), height: long("contentHeight").max(view[1]), view, scroll, doc: main["nodes"]["backendNodeId"][0].as_i64().unwrap_or(0), url: main["documentURL"].as_u64().and_then(|i| strings.get(i as usize)).and_then(Value::as_str).unwrap_or_default().into(), ..Default::default() };
     let all = [0.0, 0.0, out.width, out.height];
-    let mut aside = Aside { ghosts, ..Default::default() };
-    document(snapshot, frames, 0, (0.0, 0.0), Around { clip: all, fade: 1.0, fixed: false, icon: false, cut: false, sticky: None, turn: STRAIGHT, curve: None, behind: 0xffffffff }, 0, &mut out.items, &mut aside);
+    let mut aside = Aside { ghosts, cards: cards.clone(), ..Default::default() };
+    document(snapshot, frames, 0, (0.0, 0.0), Around { clip: all, fade: 1.0, fixed: false, icon: false, cut: false, sticky: None, turn: STRAIGHT, curve: None, behind: 0xffffffff, inner: None, reach: None, held: false }, 0, &mut out.items, &mut aside);
     out.sticky = aside.sticky;
-    for t in aside.touch.iter_mut().filter(|t| t.fixed) {
+    out.boxes = aside.boxes;
+    // What the apps scroll themselves, the server doesn't.
+    let local: Vec<i64> = out.boxes.iter().map(|b| b.id).collect();
+    out.scrollers = scrollers(main, strings, &local);
+    // Everything in a box is told as if it hadn't scrolled, so scrolling changes nothing in the list.
+    let back: Vec<[f32; 2]> = totals(&out.boxes);
+    let still = |r: &mut Rect, inner: Option<u16>| if let Some([x, y]) = inner.and_then(|i| back.get(usize::from(i))) { (r[0], r[1]) = (r[0] + x, r[1] + y) };
+    for b in &mut out.boxes {
+        still(&mut b.at, b.inside);
+        if b.fixed {
+            (b.at[0], b.at[1]) = (b.at[0] - scroll[0], b.at[1] - scroll[1]);
+        }
+    }
+    for i in &mut out.items {
+        still(&mut i.at, i.inner);
+        still(&mut i.clip, i.inner);
+    }
+    aside.touch.iter_mut().chain(&mut aside.zones).for_each(|t| still(&mut t.at, t.inner));
+    if let Some(f) = &mut aside.field {
+        still(&mut f.at, f.inner);
+        still(&mut f.room, f.inner);
+    }
+    for t in aside.touch.iter_mut().chain(&mut aside.zones).filter(|t| t.fixed) {
         (t.at[0], t.at[1]) = (t.at[0] - scroll[0], t.at[1] - scroll[1]);
     }
     out.touch = Some(aside.touch);
+    out.zones = Some(aside.zones);
     out.field = aside.field;
     if let Some(f) = out.field.as_mut().filter(|f| f.fixed) {
         for r in [&mut f.at, &mut f.room] {
@@ -439,7 +532,7 @@ const SELECTED: u32 = 0x3b82_f659;
 // What's selected, and where the text cursor stands.
 fn marks(v: &Value, shift: (f32, f32), clip: Rect) -> Vec<Item> {
     let n = |v: &Value| v.as_f64().unwrap_or(0.0) as f32;
-    let item = |at: Rect, fill: u32| Item { at: [at[0] + shift.0, at[1] + shift.1, at[2], at[3]], clip, fade: 1.0, fixed: false, sticky: None, turn: None, what: What::Box { round: [0.0; 4], fill } };
+    let item = |at: Rect, fill: u32| Item { at: [at[0] + shift.0, at[1] + shift.1, at[2], at[3]], clip, fade: 1.0, fixed: false, sticky: None, turn: None, inner: None, what: What::Box { round: [0.0; 4], fill } };
     let mut out: Vec<Item> = v["rows"].as_array().into_iter().flatten().map(|r| item([0, 1, 2, 3].map(|i| n(&r[i])), SELECTED)).collect();
     if let Some(c) = v["caret"].as_array() {
         out.push(item([n(&c[0]), n(&c[1]), 1.5, n(&c[2])], color(c[3].as_str().unwrap_or_default()).unwrap_or(0xff)));
@@ -475,13 +568,14 @@ fn rows_of(d: &Doc, node: usize, lines: &HashMap<usize, Vec<usize>>, bounds: &Va
 }
 
 // Boxes that scroll on their own, so the wheel over them isn't for the page.
-fn scrollers(doc: &Value, strings: &[Value]) -> Vec<Rect> {
+fn scrollers(doc: &Value, strings: &[Value], not: &[i64]) -> Vec<Rect> {
     let l = &doc["layout"];
     let place = |name: &str| STYLES.iter().position(|s| *s == name).unwrap_or(0);
     let (down, tag) = (place("overflow-y"), &doc["nodes"]["nodeName"]);
     let text = |v: &Value| v.as_u64().and_then(|i| strings.get(i as usize)).and_then(Value::as_str).unwrap_or_default();
     (0..l["nodeIndex"].as_array().map_or(0, Vec::len))
         .filter(|i| ["auto", "scroll"].contains(&text(&l["styles"][i][down])) && !["HTML", "BODY"].contains(&text(&tag[l["nodeIndex"][i].as_u64().unwrap_or(0) as usize])))
+        .filter(|i| !not.contains(&doc["nodes"]["backendNodeId"][l["nodeIndex"][i].as_u64().unwrap_or(0) as usize].as_i64().unwrap_or(0)))
         .filter(|i| l["scrollRects"][i][3].as_f64() > l["clientRects"][i][3].as_f64().map(|h| h + 1.0))
         .map(|i| { let b = numbers(&l["bounds"][i]); [0, 1, 2, 3].map(|n| b.get(n).copied().unwrap_or(0.0) as f32) })
         .collect()
@@ -513,11 +607,29 @@ fn bars(at: Rect, border: [f32; 4], inner: &[f64], scrolled: &[f64]) -> Vec<(Rec
     out
 }
 
+// How far everything in each box has gone, with the boxes that one is in.
+fn totals(boxes: &[Scroller]) -> Vec<[f32; 2]> {
+    let mut out: Vec<[f32; 2]> = vec![];
+    for b in boxes {
+        let more = b.inside.and_then(|i| out.get(usize::from(i)).copied()).unwrap_or_default();
+        out.push([b.by[0] + more[0], b.by[1] + more[1]]);
+    }
+    out
+}
+
+const MAX_BOXES: usize = 60;
+// How far beyond its edges a box is told about, so there's something to see while it scrolls.
+const REACH: f32 = 1500.0;
+
 // What a page has besides the things to draw.
 #[derive(Default)]
 struct Aside {
+    boxes: Vec<Scroller>,
     sticky: Vec<Sticky>,
     touch: Vec<Touch>,
+    // What the page's own styles change when it's pointed at, and where those are.
+    cards: HashSet<i64>,
+    zones: Vec<Touch>,
     // For each thing in the list.
     whose: Vec<Whose>,
     ghosts: Ghosts,
@@ -529,10 +641,18 @@ pub type Ghosts = HashMap<i64, Vec<Item>>;
 
 impl Aside {
     // What was drawn since the last time is this one's, and what it could show as well goes in behind it, see-through.
-    fn done(&mut self, whose: Whose, out: &mut Vec<Item>) {
+    fn done(&mut self, whose: Whose, out: &mut Vec<Item>, d: &Doc) {
         let from = self.whose.len();
+        let Some(ghosts) = self.ghosts.get(&whose.node) else { return self.whose.resize(out.len(), whose) };
+        // They were told as if nothing had scrolled, and everything here is still where Chromium has it.
+        let gone = totals(&d.boxes.borrow().iter().map(|b| b.1).collect::<Vec<_>>());
+        let ghosts: Vec<Item> = ghosts.iter().map(|g| {
+            let [x, y] = g.inner.and_then(|i| gone.get(usize::from(i)).copied()).unwrap_or_default();
+            let by = |r: Rect| [r[0] - x, r[1] - y, r[2], r[3]];
+            Item { at: by(g.at), clip: by(g.clip), fade: 0.0, ..g.clone() }
+        }).collect();
         let same = |a: &Item, b: &Item| (a.at, &a.what) == (b.at, &b.what);
-        let more: Vec<Item> = self.ghosts.get(&whose.node).into_iter().flatten().filter(|g| !out[from..].iter().any(|i| same(i, g))).map(|g| Item { fade: 0.0, ..g.clone() }).collect();
+        let more: Vec<Item> = ghosts.into_iter().filter(|g| !out[from..].iter().any(|i| same(i, g))).collect();
         out.splice(from..from, more);
         self.whose.resize(out.len(), whose);
     }
@@ -543,14 +663,18 @@ impl Aside {
 pub struct Whose {
     pub node: i64,
     pub host: i64,
+    // The nearest other one around that.
+    pub card: i64,
 }
 
 // What a press here would be on. A pointer that's only passed down from outside doesn't count.
-fn host(d: &Doc, node: usize, ids: &[f64]) -> i64 {
+fn host(d: &Doc, node: usize, ids: &[f64], cards: &HashSet<i64>) -> (i64, i64) {
     let up = |n: usize| d.parent.get(n).copied().filter(|p| *p >= 0.0).map(|p| p as usize);
     let hand = |n: Option<usize>| n.and_then(|n| d.of_node.get(&n)).is_some_and(|l| d.look(*l, "cursor") == "pointer");
-    let own = |n: &usize| d.kinds.get(*n) == Some(&1.0) && (["A", "BUTTON", "SELECT", "SUMMARY", "INPUT", "TEXTAREA"].contains(&d.name(*n)) || hand(Some(*n)) && !hand(up(*n)));
-    std::iter::successors(Some(node), |n| up(*n)).find(own).and_then(|n| ids.get(n)).map_or(0, |i| *i as i64)
+    let own = |n: &usize| d.kinds.get(*n) == Some(&1.0) && (["A", "BUTTON", "SELECT", "SUMMARY", "INPUT", "TEXTAREA"].contains(&d.name(*n)) || hand(Some(*n)) && !hand(up(*n)) || ids.get(*n).is_some_and(|i| cards.contains(&(*i as i64))));
+    let id = |n: usize| ids.get(n).map_or(0, |i| *i as i64);
+    let Some(host) = std::iter::successors(Some(node), |n| up(*n)).find(&own) else { return (0, 0) };
+    (id(host), std::iter::successors(up(host), |n| up(*n)).find(&own).map_or(0, id))
 }
 
 const MAX_TOUCH: usize = 3000;
@@ -567,7 +691,7 @@ fn document(snapshot: &Value, others: &Frames, which: usize, shift: (f32, f32), 
         of_node.entry(*n).or_insert(l);
     }
     let nodes = &doc["nodes"];
-    let d = Doc { strings, doc, parent: numbers(&nodes["parentIndex"]), names: numbers(&nodes["nodeName"]), kinds: numbers(&nodes["nodeType"]), of_node, bounds: layout["bounds"].as_array().into_iter().flatten().map(numbers).collect(), shift, scroll: if deep == 0 { doc["scrollOffsetY"].as_f64().unwrap_or(0.0) as f32 } else { f32::MIN }, outer: deep == 0, sticky: Default::default() };
+    let d = Doc { strings, doc, parent: numbers(&nodes["parentIndex"]), names: numbers(&nodes["nodeName"]), kinds: numbers(&nodes["nodeType"]), of_node, bounds: layout["bounds"].as_array().into_iter().flatten().map(numbers).collect(), shift, scroll: if deep == 0 { doc["scrollOffsetY"].as_f64().unwrap_or(0.0) as f32 } else { f32::MIN }, outer: deep == 0, sticky: Default::default(), boxes: Default::default() };
     let (sources, frames, ids) = (d.rare("currentSourceURL"), d.rare("contentDocumentIndex"), numbers(&nodes["backendNodeId"]));
     let written: HashMap<&str, _> = ["inputValue", "textValue"].map(|k| (k, d.rare(k))).into();
     let marked = |k: &str| -> HashSet<usize> { nodes[k]["index"].as_array().into_iter().flatten().filter_map(|n| Some(n.as_u64()? as usize)).collect() };
@@ -593,10 +717,16 @@ fn document(snapshot: &Value, others: &Frames, which: usize, shift: (f32, f32), 
         let root = deep == 0 && (d.name(n) == "HTML" || d.name(n) == "BODY" && !backed);
         let parent = d.parent.get(n).copied().filter(|p| *p >= 0.0).map(|p| p as usize);
         let (outer, own) = (d.around(parent, top, &mut known), d.around(Some(n), top, &mut known));
+        // The box it scrolls with itself, which isn't the one it opens, and not always the one its parent is in.
+        let base = own.inner.and_then(|i| d.boxes.borrow().get(usize::from(i)).filter(|b| Some(b.1.id) == ids.get(n).map(|i| *i as i64)).map(|b| b.2)).unwrap_or(own);
+        let outer = if base.inner == outer.inner { outer } else { Around { clip: base.clip, inner: base.inner, reach: base.reach, curve: base.curve, ..outer } };
+        let inner = outer.inner.filter(|_| deep == 0);
+        let near = |r: Rect| outer.reach.is_none_or(|all| { let c = cross(r, all); c[2] > 0.0 && c[3] > 0.0 });
         let look = |k: &str| d.look(l, k);
-        aside.done(here, out);
+        aside.done(here, out, &d);
         let node = ids.get(n).filter(|_| deep == 0).map_or(0, |i| *i as i64);
-        here = Whose { node, host: if node == 0 { 0 } else { host(&d, n, &ids) } };
+        let (host, card) = if node == 0 { (0, 0) } else { host(&d, n, &ids, &aside.cards) };
+        here = Whose { node, host, card };
         if outer.icon || own.fade <= 0.0 || look("visibility") == "hidden" || outer.clip[2] <= 0.0 || outer.clip[3] <= 0.0 {
             continue;
         }
@@ -609,13 +739,13 @@ fn document(snapshot: &Value, others: &Frames, which: usize, shift: (f32, f32), 
                 let to = (from + longs.get(*row).copied().unwrap_or(0.0).max(0.0) as usize).min(whole.len());
                 let text = String::from_utf16_lossy(whole.get(from..to).unwrap_or_default()).replace(|c: char| c.is_whitespace(), " ");
                 let seen = cross(at, outer.clip);
-                let Some(ink) = color(look("color")).filter(|_| !text.trim().is_empty() && seen[2] > 0.0 && seen[3] > 0.0) else { continue };
+                let Some(ink) = color(look("color")).filter(|_| !text.trim().is_empty() && seen[2] > 0.0 && seen[3] > 0.0 && near(at)) else { continue };
                 let under = look("text-decoration-line").contains("underline").then(|| color(look("text-decoration-color")).unwrap_or(ink));
                 let cut = outer.cut && at[0] + at[2] > outer.clip[0] + outer.clip[2] + 0.5;
                 let words = Text { text, family: family(look("font-family"), look("font-stretch"), look("font-variation-settings")), size: px(look("font-size")), weight: look("font-weight").parse().unwrap_or(400), italic: look("font-style") == "italic", color: ink, under, cut, loose: false };
-                let line = |y: f32, what| Item { at: [at[0], y, at[2], (words.size / 14.0).max(1.0)], clip: outer.clip, fade: own.fade, fixed, sticky: stuck, turn: None, what };
+                let line = |y: f32, what| Item { at: [at[0], y, at[2], (words.size / 14.0).max(1.0)], clip: outer.clip, fade: own.fade, fixed, sticky: stuck, turn: None, inner, what };
                 let struck = look("text-decoration-line").contains("line-through").then(|| line(at[1] + at[3] * 0.55, What::Box { round: [0.0; 4], fill: color(look("text-decoration-color")).unwrap_or(ink) }));
-                out.push(Item { at, clip: outer.clip, fade: own.fade, fixed, sticky: stuck, turn: None, what: What::Text(words) });
+                out.push(Item { at, clip: outer.clip, fade: own.fade, fixed, sticky: stuck, turn: None, inner, what: What::Text(words) });
                 out.extend(struck);
             }
             continue;
@@ -623,7 +753,7 @@ fn document(snapshot: &Value, others: &Frames, which: usize, shift: (f32, f32), 
         let at = d.at(l);
         let shadows = look("box-shadow");
         let seen = cross(at, outer.clip);
-        if d.kinds.get(n) == Some(&3.0) || (seen[2] <= 0.0 || seen[3] <= 0.0) && shadows == "none" && !root {
+        if d.kinds.get(n) == Some(&3.0) || (seen[2] <= 0.0 || seen[3] <= 0.0 || !near(at)) && shadows == "none" && !root {
             continue;
         }
         let of = |key: &str| attributes(n).find(|(k, _)| *k == key).map_or("", |(_, v)| v);
@@ -639,9 +769,12 @@ fn document(snapshot: &Value, others: &Frames, which: usize, shift: (f32, f32), 
         if let Some(kind) = kind.filter(|_| aside.touch.len() < MAX_TOUCH && seen[2] > 0.0 && seen[3] > 0.0) {
             let at = seen.map(f32::round);
             // Most things in a link say they're a link too.
-            if aside.touch.last().is_none_or(|t| t.kind != kind || t.fixed != fixed || cross(t.at, at) != at) {
-                aside.touch.push(Touch { at, fixed, kind, of: here.host });
+            if aside.touch.last().is_none_or(|t| t.kind != kind || t.fixed != fixed || t.inner != inner || cross(t.at, at) != at) {
+                aside.touch.push(Touch { at, fixed, kind, of: here.host, inner });
             }
+        }
+        if aside.cards.contains(&node) && seen[2] > 0.0 && seen[3] > 0.0 {
+            aside.zones.push(Touch { at: seen.map(f32::round), fixed, kind: Point::Nothing, of: node, inner });
         }
         let turned = own.turn.iter().zip(STRAIGHT).any(|(t, s)| (t - s).abs() > 0.01);
         let at = if turned {
@@ -651,8 +784,8 @@ fn document(snapshot: &Value, others: &Frames, which: usize, shift: (f32, f32), 
         } else {
             at
         };
-        let (all, out) = (top.clip, std::cell::RefCell::new(&mut *out));
-        let within = |clip: Rect, at: Rect, what: What| out.borrow_mut().push(Item { at, clip: cross(outer.clip, clip), fade: own.fade, fixed, sticky: stuck, turn: turned.then_some(own.turn), what });
+        let (all, out) = (if inner.is_some() { outer.clip } else { top.clip }, std::cell::RefCell::new(&mut *out));
+        let within = |clip: Rect, at: Rect, what: What| out.borrow_mut().push(Item { at, clip: cross(outer.clip, clip), fade: own.fade, fixed, sticky: stuck, turn: turned.then_some(own.turn), inner, what });
         let put = |at: Rect, what: What| within(all, at, what);
         // Chromium draws these itself, and tells only the old look they'd have without that.
         let plain = ["INPUT", "BUTTON", "TEXTAREA"].contains(&d.name(n)) && look("appearance") != "none" && ["inset", "outset"].contains(&look("border-top-style"));
@@ -740,7 +873,8 @@ fn document(snapshot: &Value, others: &Frames, which: usize, shift: (f32, f32), 
         } else if wide.iter().any(|w| *w > 0.0) {
             put(at, What::Border { round, wide, color: color_of.map(|c| c.unwrap_or(0)) });
         }
-        if !root {
+        let opened = own.inner.is_some_and(|i| Some(d.boxes.borrow()[usize::from(i)].1.id) == ids.get(n).map(|i| *i as i64));
+        if !root && !opened {
             for (bar, half) in bars(at, wide, &numbers(&layout["clientRects"][l]), &numbers(&layout["scrollRects"][l])) {
                 put(bar, What::Box { round: [half; 4], fill: BAR });
             }
@@ -807,11 +941,13 @@ fn document(snapshot: &Value, others: &Frames, which: usize, shift: (f32, f32), 
                 let line = size * 1.2;
                 let told = &snapshot["marked"]["field"];
                 let here = deep == 0 && told["scrolled"] == false && numbers(&told["at"]).iter().zip(at).all(|(a, b)| (*a as f32 - b).abs() < 1.0);
-                if here && let Some(written) = told["text"].as_str() {
+                if here && told["text"].is_string() {
+                    // Read after the picture, so a letter can have come in between. The app lets go of its own once these match, so they have to be the picture's.
+                    let written = if typed.is_some() { &*words } else { "" };
                     let n = |k: &str| told[k].as_u64().unwrap_or(0) as u32;
                     let top = if name == "INPUT" { content[1] + (content[3] - line) / 2.0 } else { content[1] };
                     let words = Text { text: written.into(), family: family(look("font-family"), look("font-stretch"), look("font-variation-settings")), size, weight: look("font-weight").parse().unwrap_or(400), italic: look("font-style") == "italic", color: ink, under: None, cut: false, loose: true };
-                    aside.field = Some(Field { room: cross(outer.clip, content), at: [content[0], top, content[2], line], fixed, words, chosen: [n("from"), n("to")], ink: told["ink"].as_str().and_then(self::color).unwrap_or(ink), secret: told["secret"] == true });
+                    aside.field = Some(Field { room: cross(outer.clip, content), at: [content[0], top, content[2], line], fixed, words, chosen: [n("from"), n("to")], ink: told["ink"].as_str().and_then(self::color).unwrap_or(ink), secret: told["secret"] == true, inner });
                 }
                 let first = if name == "INPUT" { content[1] + (content[3] - line) / 2.0 } else { content[1] };
                 for (i, row) in words.lines().enumerate().filter(|(_, r)| !r.trim().is_empty()) {
@@ -857,9 +993,10 @@ fn document(snapshot: &Value, others: &Frames, which: usize, shift: (f32, f32), 
             _ => {}
         }
     }
-    aside.done(here, out);
+    aside.done(here, out, &d);
     if deep == 0 {
         aside.sticky = d.sticky.take();
+        aside.boxes = d.boxes.take().into_iter().map(|b| b.1).collect();
     }
 }
 
@@ -1027,6 +1164,31 @@ mod tests {
     }
 
     #[test]
+    fn a_box_that_scrolls_is_told_as_if_it_had_not() {
+        let strings = ["", "HTML", "DIV", "rgb(1, 2, 3)", "auto", "sticky", "0px"];
+        let look = |s: &[(&str, usize)]| {
+            let mut l = vec![0; STYLES.len()];
+            s.iter().for_each(|(k, v)| l[STYLES.iter().position(|s| s == k).unwrap()] = *v);
+            l
+        };
+        // A box of 100 with 1000 in it, a heading that stays, and something at 50 and at 900 in there.
+        let shot = |by: i64| json!({ "strings": strings, "documents": [{ "contentWidth": 300, "contentHeight": 300,
+            "nodes": { "backendNodeId": [1, 2, 3, 4, 5], "nodeType": [1, 1, 1, 1, 1], "nodeName": [1, 2, 2, 2, 2], "parentIndex": [-1, 0, 1, 1, 1] },
+            "layout": { "nodeIndex": [0, 1, 2, 3, 4], "bounds": [[0, 0, 300, 300], [10, 10, 100, 100], [10, 10, 100, 9], [10, 60 - by, 50, 20], [10, 910 - by, 50, 20]],
+                "clientRects": [[], [0, 0, 100, 100], [], [], []], "scrollRects": [[], [0, by, 100, 1000], [], [], []], "paintOrders": [0, 1, 2, 3, 4],
+                "styles": [look(&[]), look(&[("overflow-y", 4)]), look(&[("background-color", 3), ("position", 5), ("top", 6)]), look(&[("background-color", 3)]), look(&[("background-color", 3)])] } }] });
+        let (top, down) = (page(&shot(0), &Frames::new()), page(&shot(300), &Frames::new()));
+        assert_eq!((top.boxes.len(), top.boxes[0].at, top.boxes[0].most, down.boxes[0].by), (1, [10.0, 10.0, 100.0, 100.0], [0.0, 900.0], [0.0, 300.0]));
+        assert!(top.scrollers.is_empty(), "the server leaves it alone");
+        assert_eq!(top.items, down.items);
+        let all: Vec<_> = down.items.iter().map(|i| (i.at[1], i.inner)).collect();
+        assert_eq!(all, [(10.0, None), (60.0, Some(0)), (910.0, Some(0))]);
+        let seen = |p: &Page, n: usize| { let i = &p.items[n]; p.laid(i.at, cross(i.at, i.clip), i.inner, |b| b.by) };
+        assert_eq!(seen(&top, 1), ([10.0, 60.0, 50.0, 20.0], [10.0, 60.0, 50.0, 20.0]));
+        assert_eq!((seen(&down, 1).1[3], seen(&down, 2).0[1]), (0.0, 610.0), "scrolled out, and further down");
+    }
+
+    #[test]
     fn what_is_typed_in_a_password_field_is_dots() {
         let drawn = |kind: &str, dots: &str| {
             let mut look = vec![0; STYLES.len()];
@@ -1040,6 +1202,22 @@ mod tests {
         };
         let dots = "\u{2022}".repeat(4);
         assert_eq!([drawn("text", "none"), drawn("password", "none"), drawn("Password", "none"), drawn("text", "disc")], ["owls".to_string(), dots.clone(), dots.clone(), dots]);
+    }
+
+    #[test]
+    fn a_field_says_what_the_picture_shows() {
+        let told = |picture: Value| {
+            let mut look = vec![0; STYLES.len()];
+            for (name, at) in [("color", 3), ("font-size", 4)] {
+                look[STYLES.iter().position(|s| *s == name).unwrap()] = at;
+            }
+            let shot = json!({ "strings": ["", "INPUT", "ow", "rgb(1, 2, 3)", "10px", "placeholder", "Search"], "documents": [{ "contentWidth": 90, "contentHeight": 90,
+                "nodes": { "backendNodeId": [44], "nodeType": [1], "nodeName": [1], "parentIndex": [-1], "attributes": [[5, 6]], "inputValue": picture },
+                "layout": { "nodeIndex": [0], "bounds": [[5, 5, 80, 20]], "styles": [look], "paintOrders": [1] } }],
+                "marked": { "rows": [], "caret": null, "field": { "at": [5, 5, 80, 20], "text": "owl", "from": 3, "to": 3, "ink": "", "secret": false, "scrolled": false } } });
+            page(&shot, &Frames::new()).field.unwrap().words.text.to_string()
+        };
+        assert_eq!([told(json!({ "index": [0], "value": [2] })), told(json!({ "index": [], "value": [] }))], ["ow", ""]);
     }
 
     #[test]

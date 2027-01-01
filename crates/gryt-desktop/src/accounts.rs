@@ -108,6 +108,8 @@ fn copy_settings(from: &Path, to: &Path) -> std::io::Result<()> {
 // Makes the folder only. The account shows up once `add` lists it, so a failed sign-in leaves nothing in the picker.
 pub fn make() -> Result<(String, String), String> {
     let root = crate::local_store::root().ok_or(tr("No folder to keep your accounts in."))?;
+    // A missing list is rebuilt from the folders, which would show this one before `add`.
+    edit(|_| ())?;
     crate::local_store::flush();
     crate::user_store_file::flush();
     let id = gryt_core::accounts::new_id();
@@ -160,10 +162,10 @@ pub fn sign_out(id: &str) -> Result<(), String> {
 }
 
 // Only what the first account wrote. Its folder also holds the servers this PC hosts, add-ons and the other accounts.
-const FIRST_FILES: [&str; 32] = [
+const FIRST_FILES: [&str; 33] = [
     "account", "account-pending", "avatar", "background", "calls", "card-presets", "card-presets.json", "chat-media-volume", "discord-imports.json", "encrypted-since.json", "hidden-dms.json", "history-asks.json",
     "identity-seed", "imported-identities", "imported-identities.json", "known-own-devices.json", "lan-servers.json", "last-channels.json", "last-view.json", "linked-device-notices.json", "local-storage.json", "mls",
-    "own-ids.json", "peer-pins.json", "server-order.json", "recent-reactions.json", "running.json", "server-pins.json", "terms-agreement.json", "unencrypted-marks-hidden.json", "user-store.json", "user-store.lock",
+    "own-ids.json", "peer-pins.json", "server-order.json", "recent-reactions.json", "running.json", "seed-off-icloud.json", "server-pins.json", "terms-agreement.json", "unencrypted-marks-hidden.json", "user-store.json", "user-store.lock",
 ];
 
 fn erase_files(root: &Path, id: &str) -> std::io::Result<()> {
@@ -178,7 +180,7 @@ fn erase_files(root: &Path, id: &str) -> std::io::Result<()> {
     Ok(())
 }
 
-fn erase(id: &str) -> Result<(), String> {
+pub(crate) fn erase(id: &str) -> Result<(), String> {
     let root = crate::local_store::root().ok_or(tr("No folder to keep your accounts in."))?;
     with(id, || {
         let _ = crate::account::sign_out_raw();

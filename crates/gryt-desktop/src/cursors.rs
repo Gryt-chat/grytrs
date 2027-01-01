@@ -36,6 +36,7 @@ pub trait Ground: 'static {
 
 const GONE_AFTER: Duration = Duration::from_secs(5);
 const FADE: Duration = Duration::from_millis(400);
+static FADING_SOON: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 // The point stays close to where it's told to be, and the name comes swinging after.
 const POINT: Preset = Preset { stiffness: 2200.0, damping: 64.0, mass: 1.0 };
 const TAG: Preset = Preset { stiffness: 620.0, damping: 30.0, mass: 1.0 };
@@ -296,7 +297,11 @@ fn out_of_view(who: &Person, look: &CursorLook, angle: f32) -> gpui::Stateful<gp
         )
 }
 
-pub const SIDES: [f32; 3] = [22.0, 28.0, 36.0];
+pub const SIDES: [f32; cursor_look::SIZES as usize] = [22.0, 28.0, 36.0, 46.0, 58.0];
+
+pub fn side_of(look: &CursorLook) -> f32 {
+    SIDES[usize::from(look.size.min(cursor_look::SIZES - 1))]
+}
 
 fn art(what: Drawn) -> (&'static str, &'static str) {
     let shape = match what {
@@ -354,7 +359,7 @@ fn sparks(t: f32, tip: (f32, f32), side: f32, color: gpui::Rgba) -> gpui::Div {
 
 pub fn pointer(who: &Person, look: &CursorLook, touched: Touched, lean: f32, drift: (f32, f32)) -> gpui::Div {
     use crate::theme as t;
-    let side = SIDES[usize::from(look.size.min(2))];
+    let side = side_of(look);
     let k = side / 28.0;
     let color = who.color(look);
     let ink = if cursor_look::dark_ink(color) { gpui::rgb(0x16171c) } else { gpui::rgb(0xffffff) };
@@ -386,6 +391,8 @@ struct Seen {
     pose: Pose,
     look: CursorLook,
     touched: Touched,
+    // Until it's gone, if it stays where it is.
+    left: Duration,
     alpha: f32,
 }
 
@@ -409,7 +416,7 @@ fn step(ground: &impl Ground, people: &HashMap<u32, Person>, area: Bounds<Pixels
             let (touched, changing) = c.touch(ground.under(who, pose.at, area.origin + point(px(x), px(y))), now, dt);
             moving |= going || changing || left < FADE;
             (pose.at, pose.drift) = ((x, y), (tag.0 - x, tag.1 - y));
-            seen.push(Seen { who, pose, look: c.look, touched, alpha: (left.as_secs_f32() / FADE.as_secs_f32()).min(1.0) });
+            seen.push(Seen { who, pose, look: c.look, touched, left, alpha: (left.as_secs_f32() / FADE.as_secs_f32()).min(1.0) });
         }
         seen.sort_by_key(|s| s.who);
         (seen, moving)
@@ -427,6 +434,14 @@ pub fn layer(ground: impl Ground, people: HashMap<u32, Person>) -> impl IntoElem
             let (seen, moving) = step(&ground, &people, area, size);
             if moving {
                 window.request_animation_frame();
+            } else if let Some(left) = seen.iter().map(|s| s.left).min().filter(|_| !FADING_SOON.swap(true, std::sync::atomic::Ordering::Relaxed)) {
+                // Nothing else draws the screen when all of them stand still.
+                cx.spawn(async move |cx| {
+                    cx.background_executor().timer(left.saturating_sub(FADE)).await;
+                    FADING_SOON.store(false, std::sync::atomic::Ordering::Relaxed);
+                    crate::wake();
+                })
+                .detach();
             }
             let (here, out): (Vec<_>, Vec<_>) = seen.into_iter().partition(|s| (0.0..=size.0).contains(&s.pose.at.0) && (0.0..=size.1).contains(&s.pose.at.1));
             let mut spots: Vec<_> = out.iter().map(|s| edge(s.pose.at, size)).collect();
@@ -437,10 +452,13 @@ pub fn layer(ground: impl Ground, people: HashMap<u32, Person>) -> impl IntoElem
                 drawing
             };
             let mut drawings = vec![];
+            let mine = crate::shared_browser::my_look();
             for s in here {
                 let Some(person) = people.get(&s.who) else { continue };
-                let (dx, dy) = tip_of(s.touched.drawn, SIDES[usize::from(s.look.size.min(2))]);
-                drawings.push(put(pointer(person, &s.look, s.touched, s.pose.lean, s.pose.drift).opacity(s.alpha).into_any_element(), (s.pose.at.0 - dx, s.pose.at.1 - dy)));
+                // How large they are and whether they're named is up to whoever looks at them.
+                let look = CursorLook { size: mine.size, named: mine.named, ..s.look };
+                let (dx, dy) = tip_of(s.touched.drawn, side_of(&look));
+                drawings.push(put(pointer(person, &look, s.touched, s.pose.lean, s.pose.drift).opacity(s.alpha).into_any_element(), (s.pose.at.0 - dx, s.pose.at.1 - dy)));
             }
             for (s, ((x, y), angle)) in out.into_iter().zip(spots) {
                 let (Some(person), Some(go)) = (people.get(&s.who), ground.way_to(s.who)) else { continue };

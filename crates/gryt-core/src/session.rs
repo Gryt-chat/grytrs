@@ -441,6 +441,7 @@ pub enum Command {
     OpenBrowser { private: bool, incognito: bool },
     // Each names the browser it's about, by who that is on the server. Without a user it's for everyone, and whoever comes later.
     ShowBrowser { host: String, user: Option<String>, access: crate::channel_browser::Access },
+    BrowserGuests { host: String, can: crate::channel_browser::Can },
     AskForBrowser { host: String },
     CloseBrowser { host: String },
     BrowserHere { host: String, on: bool, listening: bool },
@@ -987,6 +988,7 @@ impl Session {
                 self.emit("browser:open", json!({ "private": private, "key": key, "another": true, "incognito": incognito }))
             }
             Command::ShowBrowser { host, user, access } => self.emit("browser:show", json!({ "hostId": host, "userId": user, "access": access as u8 })),
+            Command::BrowserGuests { host, can } => self.emit("browser:show", json!({ "hostId": host, "guests": can.0 })),
             Command::AskForBrowser { host } => self.emit("browser:ask", json!({ "hostId": host })),
             Command::CloseBrowser { host } => self.emit("browser:close", json!({ "hostId": host })),
             Command::BrowserHere { host, on, listening } => self.emit("browser:here", json!({ "hostId": host, "in": on, "listening": listening })),

@@ -6,8 +6,9 @@ use std::time::{Duration, Instant};
 
 use gpui::{Bounds, Pixels, Window, point, prelude::*, px, size};
 use gryt_core::http::get_with;
-use gryt_core::page_list::{Change, Item, Page, Point, Update, What};
+use gryt_core::page_list::{Change, Item, Page, Point, Scroller, Update, What};
 
+use crate::page_fades::Fades;
 use crate::paint_list::{self, Placed, Shown, Source};
 
 const MAX_STEPS: usize = 128 << 20;
@@ -68,6 +69,89 @@ fn mine<T>(f: impl FnOnce(&mut Mine) -> T) -> T {
     f(MINE.lock().unwrap().get_or_insert_with(Default::default).entry(TAB.load(Ordering::Relaxed)).or_default())
 }
 
+// A box in the page that this person scrolls. It moves at once, and the server hears about it after.
+struct Boxed {
+    to: [f32; 2],
+    shown: [f32; 2],
+    told: [f32; 2],
+    told_at: Option<Instant>,
+    // Where the server had it last, and when this person last scrolled it.
+    had: [f32; 2],
+    mine: Option<Instant>,
+    painted: Option<Instant>,
+}
+
+// By the page, and Chromium's number for the box.
+static BOXES: Mutex<Option<HashMap<(i64, i64), Boxed>>> = Mutex::new(None);
+const MY_TURN: Duration = Duration::from_millis(600);
+
+fn boxed<T>(f: impl FnOnce(&mut HashMap<(i64, i64), Boxed>) -> T) -> T {
+    f(BOXES.lock().unwrap().get_or_insert_with(Default::default))
+}
+
+// How far each box of this page has scrolled for this person, and whether one is still on its way.
+fn step_boxes(page: &Page, now: Instant) -> bool {
+    boxed(|all| {
+        all.retain(|(doc, id), _| *doc == page.doc && page.boxes.iter().any(|b| b.id == *id));
+        let mut moving = false;
+        for s in &page.boxes {
+            let b = all.entry((page.doc, s.id)).or_insert(Boxed { to: s.by, shown: s.by, told: s.by, told_at: None, had: s.by, mine: None, painted: None });
+            if b.had != s.by {
+                b.had = s.by;
+                // Somebody else scrolled it, or the page did.
+                if b.mine.is_none_or(|t| now.duration_since(t) > MY_TURN) {
+                    (b.to, b.told) = (s.by, s.by);
+                }
+            }
+            let dt = b.painted.replace(now).map_or(0.0, |t| now.duration_since(t).as_secs_f32()).min(0.1);
+            let k = 1.0 - (-dt / GLIDE).exp();
+            for i in [0, 1] {
+                b.to[i] = b.to[i].clamp(0.0, s.most[i]);
+                let far = b.to[i] - b.shown[i];
+                b.shown[i] = if far.abs() < 0.5 { b.to[i] } else { b.shown[i] + far * k };
+            }
+            moving |= b.shown != b.to || b.told != b.to;
+        }
+        moving
+    })
+}
+
+// How far this one has scrolled, as this person sees it.
+pub fn gone(page: &Page) -> impl Fn(&Scroller) -> [f32; 2] + use<> {
+    let all: HashMap<i64, [f32; 2]> = boxed(|all| all.iter().filter(|((doc, _), _)| *doc == page.doc).map(|((_, id), b)| (*id, b.shown)).collect());
+    move |s| all.get(&s.id).copied().unwrap_or(s.by)
+}
+
+// Scrolls the innermost box here that can still go that way. False when that's for the page.
+fn wheel_in_box(page: &Page, on: [f32; 2], at: (f32, f32), by: [f32; 2], smooth: bool, now: Instant) -> bool {
+    let under = page.boxes_under(on, at, gone(page));
+    boxed(|all| {
+        for s in under {
+            let Some(b) = all.get_mut(&(page.doc, s.id)) else { continue };
+            let to = [0, 1].map(|i| (b.to[i] + by[i]).clamp(0.0, s.most[i]));
+            // One that just stopped at its end keeps the wheel, or the page would take off.
+            if to == b.to && b.mine.is_none_or(|t| now.duration_since(t) > MY_TURN) {
+                continue;
+            }
+            (b.to, b.mine) = (to, Some(now));
+            if !smooth {
+                b.shown = b.to;
+            }
+            return true;
+        }
+        false
+    })
+}
+
+// A box to tell the server about, when it's time to.
+pub fn box_news(now: Instant) -> Option<(i64, [f32; 2])> {
+    boxed(|all| {
+        let ((_, id), b) = all.iter_mut().find(|(_, b)| b.told != b.to && b.told_at.is_none_or(|t| now.duration_since(t) >= TELL_EVERY))?;
+        (b.told, b.told_at) = (b.to, Some(now));
+        Some((*id, b.to))
+    })
+}
+
 // Where on the page the window's top left corner is for this person.
 pub fn scrolled() -> [f32; 2] {
     mine(|m| m.shown)
@@ -87,6 +171,9 @@ pub fn put(page: &Page, down: f32) {
 
 // The wheel, with the pointer as a part of the window. False when it's for something inside the page, or there's nowhere to go.
 pub fn wheel(page: &Page, at: (f32, f32), by: [f32; 2], smooth: bool) -> bool {
+    if wheel_in_box(page, scrolled(), at, by, smooth, Instant::now()) {
+        return true;
+    }
     mine(|m| {
         let on = [m.shown[0] + at.0 * page.view[0], m.shown[1] + at.1 * page.view[1]];
         if page.scrollers.iter().any(|r| on[0] >= r[0] && on[0] < r[0] + r[2] && on[1] >= r[1] && on[1] < r[1] + r[3]) {
@@ -307,14 +394,14 @@ static MY_SPOT: Mutex<Option<Spot>> = Mutex::new(None);
 static THEIRS: Mutex<Vec<(u32, Spot)>> = Mutex::new(vec![]);
 
 fn things(page: &Page, on: [f32; 2], (at, down): Spot) -> Vec<(i64, bool)> {
-    page.under(on, at).into_iter().map(|t| (t.of, down)).collect()
+    page.lit_by(on, at, gone(page)).into_iter().map(|of| (of, down)).collect()
 }
 
 // True when something on the page looks different because of it.
 pub fn point_at(page: &Page, spot: Option<Spot>) -> bool {
     let was = std::mem::replace(&mut *MY_SPOT.lock().unwrap(), spot);
     let on = scrolled();
-    let of = |s: Option<Spot>| s.map(|s| (things(page, on, s), page.under(on, s.0).first().map(|t| t.kind)));
+    let of = |s: Option<Spot>| s.map(|s| (things(page, on, s), page.under(on, s.0, gone(page)).first().map(|t| t.kind)));
     was != spot && of(was) != of(spot)
 }
 
@@ -325,23 +412,27 @@ pub fn they_point_at(who: u32, spot: Spot) {
 // What I point at. None when my cursor isn't on the page.
 pub fn my_point(page: &Page) -> Option<Point> {
     let (at, _) = (*MY_SPOT.lock().unwrap())?;
-    Some(page.under(scrolled(), at).first().map_or(Point::Nothing, |t| t.kind))
+    Some(page.under(scrolled(), at, gone(page)).first().map_or(Point::Nothing, |t| t.kind))
 }
 
 // How the things under these cursors look, by their number in the list. The rest are as if nobody was there.
-fn dressed(page: &Page, changing: &HashMap<usize, (i64, Change)>, spots: &[(i64, bool)]) -> HashMap<usize, Item> {
-    let look = |(of, c): &(i64, Change)| {
+fn dressed(page: &Page, changing: &Changing, spots: &[(i64, bool)], fades: &mut Fades, now: Instant) -> HashMap<usize, Item> {
+    fades.keep(page.doc, || changing.values().map(|(of, n, _)| (*of, *n)).collect());
+    let mut look = |(of, n, c): &(i64, usize, Change)| {
         let on: Vec<bool> = spots.iter().filter(|(t, _)| t == of).map(|(_, down)| *down).collect();
-        if on.is_empty() { c.rest.clone() } else if on.contains(&true) { c.down.clone() } else { c.over.clone() }
+        let near = c.near.as_ref().filter(|(card, _)| spots.iter().any(|(t, _)| t == card)).map(|(_, look)| look);
+        let to = if on.is_empty() { near.unwrap_or(&c.rest) } else if on.contains(&true) { &c.down } else { &c.over };
+        fades.look((*of, *n), c, to, now)
     };
     changing.iter().map(|(n, c)| (*n, look(c))).filter(|(n, i)| page.items.get(*n) != Some(i)).collect()
 }
 
-type Changing = HashMap<usize, (i64, Change)>;
+type Changing = HashMap<usize, (i64, usize, Change)>;
 
 thread_local! {
     // For the page that was drawn last.
     static CHANGING: std::cell::RefCell<Option<(Arc<Page>, Changing)>> = const { std::cell::RefCell::new(None) };
+    static FADES: std::cell::RefCell<Fades> = Default::default();
 }
 
 struct Browser<'a> {
@@ -416,6 +507,7 @@ pub fn view(page: Arc<Page>, site: Site, me: u32, stream: Option<u64>, area: imp
             g.retain(|t, _| *t == tab);
             g.entry(tab).or_default().step(&page, Instant::now())
         });
+        let moving = step_boxes(&page, Instant::now()) | moving;
         if moving || !gliding.is_empty() || mine(|m| m.told != m.to) {
             window.request_animation_frame();
         }
@@ -428,11 +520,18 @@ pub fn view(page: Arc<Page>, site: Site, me: u32, stream: Option<u64>, area: imp
         spots.extend(std::mem::take(&mut *THEIRS.lock().unwrap()).into_iter().flat_map(|(who, s)| things(&page, page.place_of(who), s)));
         let looks = CHANGING.with_borrow_mut(|c| {
             if c.as_ref().is_none_or(|(p, _)| !Arc::ptr_eq(p, &page)) {
-                let all: Changing = page.changing().into_iter().map(|(n, (of, c))| (n, (of, c.clone()))).collect();
-                all.values().flat_map(|(_, c)| [&c.over, &c.down]).for_each(|i| paint_list::ready(i, &source, window, cx));
+                let all: Changing = page.changing().into_iter().map(|(n, (of, part, c))| (n, (of, part, c.clone()))).collect();
+                all.values().flat_map(|(_, _, c)| [&c.over, &c.down]).for_each(|i| paint_list::ready(i, &source, window, cx));
                 *c = Some((page.clone(), all));
             }
-            c.as_ref().map(|(_, all)| dressed(&page, all, &spots)).unwrap_or_default()
+            let now = Instant::now();
+            FADES.with_borrow_mut(|f| {
+                let looks = c.as_ref().map(|(_, all)| dressed(&page, all, &spots, f, now)).unwrap_or_default();
+                if f.going(now) {
+                    window.request_animation_frame();
+                }
+                looks
+            })
         });
         let shown = Shown { area, scroll, zoom, gliding, lit: crate::page_tools::lit(&page), looks, typed: crate::typed::shown(&page, Instant::now()) };
         if shown.typed.is_some() {
@@ -457,7 +556,7 @@ mod tests {
 
     #[test]
     fn steps_are_followed_and_a_broken_one_starts_over() {
-        let item = |x: f32| Item { at: [x, 0.0, 1.0, 1.0], clip: [0.0, 0.0, 9.0, 9.0], fade: 1.0, fixed: false, sticky: None, turn: None, what: What::Video(None) };
+        let item = |x: f32| Item { at: [x, 0.0, 1.0, 1.0], clip: [0.0, 0.0, 9.0, 9.0], fade: 1.0, fixed: false, sticky: None, turn: None, inner: None, what: What::Video(None) };
         let whole = packed(vec![Step::New(vec![item(1.0), item(2.0)])]);
         let next = packed(vec![Step::Keep(1, 1), Step::New(vec![item(3.0)])]);
         let all = [&7u64.to_be_bytes()[..], &whole, &next].concat();
@@ -465,6 +564,27 @@ mod tests {
         assert_eq!((last, page.items, page.scroll), (7, vec![item(2.0), item(3.0)], [0.0, 3.0]));
         assert!(read_steps(&[&8u64.to_be_bytes()[..], &next].concat(), &Page::default()).is_none(), "a change to a page it never got");
         assert!(read_steps(&all[..all.len() - 1], &Page::default()).is_none() && read_steps(&[1, 2], &Page::default()).is_none());
+    }
+
+    #[test]
+    fn a_box_scrolls_here_first_and_then_the_page() {
+        let s = Scroller { id: 9, at: [0.0, 0.0, 100.0, 100.0], fixed: false, by: [0.0; 2], most: [0.0, 50.0], bars: [false, true], inside: None };
+        let mut page = Page { doc: 4411, view: [200.0, 200.0], boxes: vec![s], ..Default::default() };
+        let (t, ms) = (Instant::now(), Duration::from_millis);
+        step_boxes(&page, t);
+        let wheel = |page: &Page, at: (f32, f32), dy: f32, now: Instant| wheel_in_box(page, [0.0; 2], at, [0.0, dy], false, now);
+        assert!(!wheel(&page, (0.9, 0.9), 30.0, t), "beside it");
+        assert!(wheel(&page, (0.2, 0.2), 30.0, t));
+        assert_eq!((gone(&page)(&page.boxes[0]), box_news(t), box_news(t)), ([0.0, 30.0], Some((9, [0.0, 30.0])), None));
+        page.boxes[0].by = [0.0, 10.0];
+        step_boxes(&page, t + ms(100));
+        assert_eq!(gone(&page)(&page.boxes[0]), [0.0, 30.0], "an old answer doesn't pull it back");
+        assert!(wheel(&page, (0.2, 0.2), 90.0, t + ms(200)));
+        assert!(wheel(&page, (0.2, 0.2), 90.0, t + ms(300)), "at the end it keeps the wheel for a moment");
+        assert!(!wheel(&page, (0.2, 0.2), 90.0, t + ms(2000)));
+        page.boxes[0].by = [0.0, 20.0];
+        step_boxes(&page, t + ms(3000));
+        assert!(step_boxes(&page, t + ms(3050)) && gone(&page)(&page.boxes[0])[1] < 50.0, "somebody else scrolled it");
     }
 
     #[test]
@@ -478,11 +598,11 @@ mod tests {
 
     #[test]
     fn whoever_is_on_a_button_makes_it_look_like_it() {
-        let item = |fade: f32| Item { at: [0.0, 0.0, 9.0, 9.0], clip: [0.0; 4], fade, fixed: false, sticky: None, turn: None, what: What::Video(None) };
-        let change = Change { rest: item(0.1), over: item(0.2), down: item(0.3) };
+        let item = |fade: f32| Item { at: [0.0, 0.0, 9.0, 9.0], clip: [0.0; 4], fade, fixed: false, sticky: None, turn: None, inner: None, what: What::Video(None) };
+        let change = Change { rest: item(0.1), over: item(0.2), down: item(0.3), ms: [0; 2], near: Some((6, item(0.5))) };
         let page = Page { items: vec![item(0.1)], ..Default::default() };
-        let look = |page: &Page, spots: &[(i64, bool)]| dressed(page, &HashMap::from([(0, (5, change.clone()))]), spots).remove(&0).map(|i| i.fade);
-        assert_eq!([look(&page, &[]), look(&page, &[(6, true)]), look(&page, &[(5, false)]), look(&page, &[(5, false), (5, true)])], [None, None, Some(0.2), Some(0.3)]);
+        let look = |page: &Page, spots: &[(i64, bool)]| dressed(page, &HashMap::from([(0, (5, 0, change.clone()))]), spots, &mut Fades::default(), Instant::now()).remove(&0).map(|i| i.fade);
+        assert_eq!([look(&page, &[]), look(&page, &[(6, true)]), look(&page, &[(5, false)]), look(&page, &[(5, false), (5, true)])], [None, Some(0.5), Some(0.2), Some(0.3)], "on the card around it, on it, and pressed");
     }
 
     #[test]

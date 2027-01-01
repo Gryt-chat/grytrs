@@ -7,6 +7,8 @@ use hyper::body::Incoming;
 use hyper::{Method, Request, StatusCode};
 use serde_json::json;
 
+use gryt_core::tab_book::{PAGE, PAGE_WITH_PAST};
+
 use crate::http::{Res, State, full, json};
 use crate::upload_post::{error, unread};
 
@@ -42,7 +44,7 @@ impl Inner {
         }
         if !self.tabs.contains_key(&tab) && self.tabs.len() >= MAX_TABS {
             // The one that was heard from longest ago goes.
-            let old = self.tabs.iter().filter(|(t, _)| **t != gryt_core::tab_book::PAGE).min_by_key(|(_, s)| s.back().map(|(n, _)| *n)).map(|(t, _)| *t);
+            let old = self.tabs.iter().filter(|(t, _)| ![PAGE, PAGE_WITH_PAST].contains(t)).min_by_key(|(_, s)| s.back().map(|(n, _)| *n)).map(|(t, _)| *t);
             old.map(|t| self.tabs.remove(&t));
         }
         let steps = self.tabs.entry(tab).or_default();
@@ -156,6 +158,12 @@ pub(crate) async fn handle(state: &State, req: Request<Incoming>, host: &str, pi
     let gone = || error(StatusCode::FORBIDDEN, "forbidden", "You're not in the shared browser.");
     let named = Some(asked("host")).filter(|h| !h.is_empty());
     let Some(its) = state.browser.seen_by(&who, named.as_deref()) else { return gone() };
+    // The history of a private browser is only for its owner.
+    let tab = match tab {
+        PAGE | PAGE_WITH_PAST if state.browser.sees_past(&who, &its) => PAGE_WITH_PAST,
+        PAGE_WITH_PAST => PAGE,
+        t => t,
+    };
     let relay = state.browser_page.of(&its);
     let seen = asked("after").parse().unwrap_or(0);
     let until = tokio::time::Instant::now() + WAIT;

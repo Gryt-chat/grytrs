@@ -88,7 +88,7 @@ mod tests {
     use gryt_core::page_list::Text;
 
     fn field(text: &str, chosen: [u32; 2]) -> Field {
-        Field { room: [0.0; 4], at: [5.0, 6.0, 90.0, 20.0], fixed: false, words: Text { text: text.into(), ..Default::default() }, chosen, ink: 0xff, secret: false }
+        Field { room: [0.0; 4], at: [5.0, 6.0, 90.0, 20.0], fixed: false, words: Text { text: text.into(), ..Default::default() }, chosen, ink: 0xff, secret: false, inner: None }
     }
 
     #[test]

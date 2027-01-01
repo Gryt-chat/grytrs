@@ -31,7 +31,7 @@ enum Pick {
     Everyone,
 }
 
-// What the server's book says about a tab. Without one everybody decides, and closing is for everyone.
+// What the server's book says about a tab. Without one, closing is for everyone.
 #[derive(Clone, Copy)]
 struct Book {
     known: bool,
@@ -41,10 +41,11 @@ struct Book {
 
 impl Book {
     fn of(host: u32, id: u32) -> Book {
-        let Some(b) = crate::tab_book::of(host) else { return Book { known: false, decides: true, others: false } };
+        let decides = crate::shared_browser::may(gryt_core::channel_browser::Can::TABS);
+        let Some(b) = crate::tab_book::of(host) else { return Book { known: false, decides, others: false } };
         let me = crate::shared_browser::me_there();
         let others = b.owner.is_none() && b.tabs.iter().any(|t| t.id == id && t.open.iter().any(|p| *p != me));
-        Book { known: true, decides: b.decides(&me), others }
+        Book { known: true, decides, others }
     }
 }
 
@@ -143,7 +144,7 @@ mod tests {
         assert_eq!(picks(&tabs, 3, old), [ask(TabAsk::Reopen), Some(Pick::Close), Some(Pick::Others)], "an empty tab at the end");
         assert_eq!(picks(&tabs[..1], 1, old).last(), Some(&ask(TabAsk::Reopen)), "the last tab stays");
         assert_eq!(picks(&[tab(1, "One", true, None), tab(2, "Two", false, None)], 1, old), [Some(Pick::Close), Some(Pick::Others), Some(Pick::Right)], "an older server");
-        assert_eq!(picks(&tabs, 2, Book { decides: false, ..old }), [ask(TabAsk::Reload), ask(TabAsk::CopyLink), Some(Pick::Mute(true))], "somebody else's private browser");
+        assert_eq!(picks(&tabs, 2, Book { decides: false, ..old }), [ask(TabAsk::Reload), ask(TabAsk::CopyLink), Some(Pick::Mute(true))], "somebody who may not change the tabs");
         let shared = picks(&tabs, 2, Book { known: true, decides: true, others: true });
         assert!(shared.contains(&Some(Pick::Group)) && shared.last() == Some(&Some(Pick::Everyone)));
         assert_eq!((closes(&tabs, 2, Pick::Others), closes(&tabs, 1, Pick::Right), closes(&tabs, 3, Pick::Close)), (vec![1, 3], vec![2, 3], vec![3]));

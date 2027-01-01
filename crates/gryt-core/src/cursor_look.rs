@@ -11,7 +11,8 @@ pub enum Shape {
 }
 
 pub const SHAPES: [(Shape, Msg); 4] = [(Shape::Arrow, msg("Arrow")), (Shape::Kite, msg("Kite")), (Shape::Dot, msg("Dot")), (Shape::Star, msg("Star"))];
-pub const SIZES: [Msg; 3] = [msg("Small"), msg("Medium"), msg("Large")];
+// How many sizes there are to pick from.
+pub const SIZES: u8 = 5;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct CursorLook {
@@ -64,7 +65,7 @@ impl CursorLook {
         CursorLook {
             color: (flags & 1 != 0).then_some([red, green, blue]),
             shape: SHAPES.get(usize::from(kind & 15)).map_or(Shape::Arrow, |s| s.0),
-            size: (kind >> 4).min(SIZES.len() as u8 - 1),
+            size: (kind >> 4).min(SIZES - 1),
             named: flags & 2 == 0,
         }
     }
@@ -78,7 +79,7 @@ impl CursorLook {
         CursorLook {
             color: v["color"].as_str().and_then(rgb),
             shape: SHAPES.iter().find(|s| v["shape"] == s.1.english()).map_or(plain.shape, |s| s.0),
-            size: v["size"].as_u64().map_or(plain.size, |s| s.min(SIZES.len() as u64 - 1) as u8),
+            size: v["size"].as_u64().map_or(plain.size, |s| s.min(u64::from(SIZES - 1)) as u8),
             named: v["named"].as_bool().unwrap_or(plain.named),
         }
     }
@@ -127,7 +128,7 @@ mod tests {
     #[test]
     fn a_strange_look_is_still_drawable() {
         let odd = CursorLook::from_bytes(&[255; 5]);
-        assert_eq!((odd.shape, odd.size), (Shape::Arrow, 2));
+        assert_eq!((odd.shape, odd.size), (Shape::Arrow, SIZES - 1));
         assert_eq!(CursorLook::from_bytes(&[1, 2]), CursorLook::default());
         assert_eq!(CursorLook::from_json(&Value::Null), CursorLook::default());
     }

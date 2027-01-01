@@ -46,6 +46,9 @@ pub struct Shown {
     pub typed: Option<crate::typed::Typed>,
 }
 
+// How thick the scrollbar of a box in the page is.
+const BAR: f32 = 6.0;
+
 // SVGs are drawn at twice their size.
 const SVG_SCALE: f32 = 2.0;
 // A tiny picture behind a whole page would be drawn a million times.
@@ -119,6 +122,7 @@ pub fn paint(page: &Page, shown: &Shown, source: &dyn Source, window: &mut Windo
     window.with_content_mask(Some(gpui::ContentMask { bounds }), |window| {
         window.paint_quad(gpui::fill(bounds, gpui::white()));
         let field = page.field.as_ref().zip(shown.typed.as_ref());
+        let gone = crate::drawn_page::gone(page);
         for (n, item) in page.items.iter().enumerate() {
             let item = shown.looks.get(&n).unwrap_or(item);
             // The text cursor comes last of all, and jumps where everything else glides.
@@ -133,6 +137,13 @@ pub fn paint(page: &Page, shown: &Shown, source: &dyn Source, window: &mut Windo
             }
             let on_its_way = shown.gliding.get(&n).filter(|_| !caret).map(|p| Item { at: p.at, clip: p.clip, fade: p.fade, ..item.clone() });
             let item = on_its_way.as_ref().unwrap_or(item);
+            let inside = item.inner.map(|_| { let (at, clip) = page.laid(item.at, item.clip, item.inner, &gone); Item { at, clip, ..item.clone() } });
+            // Where it is in Chromium's own window, for what's cut out of its picture.
+            let there = item.inner.map_or(item.at, |_| page.laid(item.at, item.clip, item.inner, |s| s.by).0);
+            let item = inside.as_ref().unwrap_or(item);
+            if item.inner.is_some() && (item.clip[2] <= 0.0 || item.clip[3] <= 0.0) {
+                continue;
+            }
             let [aside, mut up] = if item.fixed { [0.0; 2] } else { scroll };
             if let Some(s) = item.sticky.and_then(|i| page.sticky.get(usize::from(i))) {
                 up -= s.shift(scroll[1]);
@@ -157,18 +168,40 @@ pub fn paint(page: &Page, shown: &Shown, source: &dyn Source, window: &mut Windo
                     let at = place(item.at);
                     let placed = Placed { at, seen: at.intersect(&place(item.clip)).intersect(&bounds) };
                     window.paint_quad(gpui::fill(placed.seen, gpui::black()));
-                    source.moving(item, &placed, window);
+                    source.moving(&Item { at: there, ..item.clone() }, &placed, window);
                 } else {
                     thing(item, source, zoom, &place, shown.lit.get(&n).map_or(&[], Vec::as_slice), window, cx);
                 }
             });
         }
     });
+    window.with_content_mask(Some(gpui::ContentMask { bounds }), |window| {
+        let gone = crate::drawn_page::gone(page);
+        for s in &page.boxes {
+            let ([x, y, w, h], [_, _, sw, sh]) = page.laid(s.at, s.at, s.inside, &gone);
+            if sw <= 0.0 || sh <= 0.0 {
+                continue;
+            }
+            let [aside, up] = if s.fixed { [0.0; 2] } else { scroll };
+            let thumb = |seen: f32, most: f32, by: f32| { let long = (seen * seen / (seen + most)).max(BAR * 2.0).min(seen); (by / most * (seen - long), long) };
+            let mut bar = |r: Rect| window.paint_quad(gpui::fill(Bounds::new(bounds.origin + point(px((r[0] - aside) * zoom), px((r[1] - up) * zoom)), size(px(r[2] * zoom), px(r[3] * zoom))), gpui::rgba(0x7a7a7ad9)).corner_radii(px(BAR / 2.0 * zoom)));
+            let by = gone(s);
+            if s.bars[1] && s.most[1] > 0.0 {
+                let (down, long) = thumb(h, s.most[1], by[1]);
+                bar([x + w + BAR / 2.0, y + down, BAR, long]);
+            }
+            if s.bars[0] && s.most[0] > 0.0 {
+                let (along, long) = thumb(w, s.most[0], by[0]);
+                bar([x + along, y + h + BAR / 2.0, long, BAR]);
+            }
+        }
+    });
     if let Some((f, typed)) = page.field.as_ref().zip(shown.typed.as_ref()) {
         let [aside, up] = if f.fixed { [0.0; 2] } else { scroll };
         let place = |[x, y, w, h]: Rect| Bounds::new(bounds.origin + point(px((x - aside) * zoom), px((y - up) * zoom)), size(px(w * zoom), px(h * zoom)));
-        let clip = place(f.room).intersect(&bounds);
-        window.with_content_mask(Some(gpui::ContentMask { bounds: clip }), |window| write(f, typed, zoom, place(f.at), window, cx));
+        let (at, room) = page.laid(f.at, f.room, f.inner, crate::drawn_page::gone(page));
+        let clip = place(room).intersect(&bounds);
+        window.with_content_mask(Some(gpui::ContentMask { bounds: clip }), |window| write(f, typed, zoom, place(at), window, cx));
     }
     let kept = PICTURES.with_borrow(|p| p.iter().map(|(name, k)| (name.clone(), k.bytes(), k.drawn.elapsed())).collect());
     too_many(kept, MAX_KEPT, MAX_BYTES).iter().for_each(|name| let_go(name, window));

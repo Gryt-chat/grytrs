@@ -855,12 +855,15 @@ pub fn start(seed: [u8; 32], wire: Wire, shared: Arc<Mutex<Shared>>, session: Un
                         if let Err(e) = &started {
                             eprintln!("mls      start: {e}");
                         }
+                        let ok = started.is_ok();
                         let full = started.is_err_and(|e| e.error == "too_many_devices");
                         shared.lock().expect("ui state").state.dm_too_many_devices = full;
                         check_own_devices(d, &shared, &scope).await;
                         let host = shared.lock().expect("ui state").host.clone();
                         crate::pairing_run::note_device(&host, d.device_id());
-                        crate::handover_import::note(&host, d.device_id(), full, again.clone());
+                        if ok || full {
+                            crate::handover_import::note(&host, d.device_id(), full, again.clone());
+                        }
                         if let (Some(p), Some(s)) = (&people, &store) {
                             for (f, content) in std::mem::take(&mut waiting) {
                                 waiting.extend(deliver(d, &p.me, s, &shared, f, content).await);
@@ -1281,7 +1284,7 @@ pub fn start(seed: [u8; 32], wire: Wire, shared: Arc<Mutex<Shared>>, session: Un
                             } else {
                                 for r in &records {
                                     if let Some(m) = gryt_core::pairing_history::from_record(r) {
-                                        s.archive.adopt(&r.conversation_id, m);
+                                        s.archive.adopt_missing(&r.conversation_id, m);
                                     }
                                 }
                                 s.save();

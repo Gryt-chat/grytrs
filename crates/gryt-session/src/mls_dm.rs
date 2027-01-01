@@ -167,6 +167,7 @@ struct Running {
     resume: Vec<Outboxed>,
     // Some when the account's key here isn't this seed's; true if this device registered before that rule.
     other_identity: Option<bool>,
+    keys_pending: Option<std::time::Duration>,
     pushed: std::collections::HashSet<(String, u64)>,
     host: String,
     key_states: BTreeMap<String, member_keys::MemberKeyState>,
@@ -360,6 +361,33 @@ impl Running {
 }
 
 const LIST_WAIT: std::time::Duration = std::time::Duration::from_secs(3);
+const PUBLISH_AGAIN_MS: u64 = 30_000;
+const PUBLISH_AGAIN_MIN_MS: u64 = 1_000;
+const PUBLISH_AGAIN_MAX_MS: u64 = 60_000;
+const PUBLISH_BACKOFF_MAX: std::time::Duration = std::time::Duration::from_secs(5 * 60);
+
+// trap: the server drops a dm:key:publish over its rate limit without an answer, so a timeout means the same.
+fn publish_again_after(e: &gryt_core::mls_driver::Refusal) -> Option<std::time::Duration> {
+    let ms = match e.error.as_str() {
+        "rate_limited" => e.body["retryAfterMs"].as_f64().filter(|ms| ms.is_finite() && *ms >= 0.0).map_or(PUBLISH_AGAIN_MS, |ms| ms.ceil() as u64),
+        "timeout" => PUBLISH_AGAIN_MS,
+        _ => return None,
+    };
+    Some(std::time::Duration::from_millis(ms.clamp(PUBLISH_AGAIN_MIN_MS, PUBLISH_AGAIN_MAX_MS)))
+}
+
+fn backed_off(wait: std::time::Duration, last: Option<std::time::Duration>) -> std::time::Duration {
+    last.map_or(wait, |last| wait.max(last * 2)).min(PUBLISH_BACKOFF_MAX)
+}
+
+fn hold_keys(wait: std::time::Duration, scope: &str, me: &str, mls: bool, last_wait: &mut Option<(String, String, std::time::Duration)>, out: &mut impl FnMut(DmEvent)) -> (tokio::time::Instant, String, String, bool) {
+    if last_wait.is_none() {
+        out(DmEvent::Error(tr("This server didn't take your encryption keys yet, so messages wait. Trying again.").into()));
+    }
+    let wait = backed_off(wait, last_wait.as_ref().map(|w| w.2));
+    *last_wait = Some((scope.into(), me.into(), wait));
+    (tokio::time::Instant::now() + wait, scope.into(), me.into(), mls)
+}
 
 async fn next(later: &mut VecDeque<Input>, inputs: &mut UnboundedReceiver<Input>) -> Option<Input> {
     match later.pop_front() {
@@ -374,14 +402,22 @@ pub async fn run(host: String, seed: [u8; 32], device_name: String, wire: Wire, 
     let mut running: Option<Running> = None;
     let mut later: VecDeque<Input> = VecDeque::new();
     let mut members: Option<Event> = None;
+    let mut publish_again: Option<(tokio::time::Instant, String, String, bool)> = None;
+    let mut last_wait: Option<(String, String, std::time::Duration)> = None;
     loop {
         let give_up = running.as_ref().and_then(|r| r.waiting.iter().map(|(f, _, _)| f.give_up).min());
+        let not_added = running.as_ref().and_then(|r| r.driver.next_due());
         tokio::select! {
             // trap: the server lists the requests before their messages, so its events are read before those.
             biased;
             _ = tokio::time::sleep_until(give_up.unwrap_or_else(std::time::Instant::now).into()), if give_up.is_some() => {
                 if let Some(r) = running.as_mut() {
                     r.give_up(&*store, &seed, &mut out);
+                }
+            }
+            _ = tokio::time::sleep_until(not_added.unwrap_or_else(std::time::Instant::now).into()), if not_added.is_some() => {
+                if let Some(r) = running.as_mut() {
+                    r.driver.run_due().await;
                 }
             }
             input = next(&mut later, &mut inputs) => match input {
@@ -391,13 +427,33 @@ pub async fn run(host: String, seed: [u8; 32], device_name: String, wire: Wire, 
                         for kind in ["archive", "state"] {
                             let _ = store.delete(&key(&scope, kind));
                         }
-                        running = None;
+                        (publish_again, last_wait, running) = (None, None, None);
                         out(DmEvent::Removed);
                         continue;
                     }
-                    if running.as_ref().is_none_or(|r| r.people.me != me || r.people.scope != scope) {
+                    let held = publish_again.as_ref().is_some_and(|p| p.1 == scope && p.2 == me);
+                    let same = running.as_ref().is_some_and(|r| r.people.me == me && r.people.scope == scope);
+                    if held && !same {
+                        publish_again.as_mut().expect("held").3 = mls;
+                        continue;
+                    }
+                    if !held {
+                        publish_again = None;
+                    }
+                    if last_wait.as_ref().is_some_and(|w| w.0 != scope || w.1 != me) {
+                        last_wait = None;
+                    }
+                    if !same {
                         match open(&host, &seed, &device_name, &scope, &me, &wire, &store, inbox_tx.clone()).await {
-                            Ok(r) => {
+                            Ok(Err(wait)) => {
+                                publish_again = Some(hold_keys(wait, &scope, &me, mls, &mut last_wait, &mut out));
+                                running = None;
+                                continue;
+                            }
+                            Ok(Ok(r)) => {
+                                if r.keys_pending.is_none() {
+                                    last_wait = None;
+                                }
                                 if r.archive_damaged {
                                     out(DmEvent::Error(tr("The saved messages couldn't be opened, so new ones aren't saved.").into()));
                                 }
@@ -408,6 +464,21 @@ pub async fn run(host: String, seed: [u8; 32], device_name: String, wire: Wire, 
                             }
                             Err(e) => { out(DmEvent::Error(e)); continue; }
                         }
+                    } else if !held && let Some(r) = running.as_mut().filter(|r| r.keys_pending.is_some()) {
+                        r.keys_pending = match publish_keys(&seed, &device_name, &scope, &me, &wire, &store).await {
+                            Ok(KeysPublished { again: Some(wait), .. }) => Some(wait),
+                            Ok(KeysPublished { refused: Some(e), .. }) | Err(e) => { out(DmEvent::Error(e)); None }
+                            Ok(p) => {
+                                if !p.unlinked {
+                                    r.other_identity = None;
+                                }
+                                last_wait = None;
+                                None
+                            }
+                        };
+                    }
+                    if let Some(wait) = running.as_mut().filter(|_| !held).and_then(|r| r.keys_pending) {
+                        publish_again = Some(hold_keys(wait, &scope, &me, mls, &mut last_wait, &mut out));
                     }
                     let r = running.as_mut().expect("opened above");
                     r.server_has_mls = mls;
@@ -662,6 +733,11 @@ pub async fn run(host: String, seed: [u8; 32], device_name: String, wire: Wire, 
                     out(DmEvent::Mode { conversation_id, peer, mode, reason });
                 }
             },
+            _ = tokio::time::sleep_until(publish_again.as_ref().map_or_else(tokio::time::Instant::now, |p| p.0)), if publish_again.is_some() => {
+                if let Some((_, scope, me, mls)) = publish_again.take() {
+                    later.push_back(Input::Ready { scope, me, mls });
+                }
+            }
             Some(p) = pushes.recv() => if let Some(r) = running.as_mut() {
                 let mine = p.name == "mls:devices:changed" && p.data.first().is_some_and(|v| v["serverUserId"] == r.people.me.as_str());
                 if let Err(e) = push(r, p, &commands).await {
@@ -760,28 +836,51 @@ async fn push_register(store: &dyn Storage, p: &PushRequest, device: Option<(&st
     Ok(payload)
 }
 
-async fn open(host: &str, seed: &[u8; 32], device_name: &str, scope: &str, me: &str, wire: &Wire, store: &Arc<dyn Storage>, inbox: UnboundedSender<Inbound>) -> Result<Running, String> {
+struct KeysPublished {
+    unlinked: bool,
+    refused: Option<String>,
+    again: Option<std::time::Duration>,
+}
+
+async fn publish_keys(seed: &[u8; 32], device_name: &str, scope: &str, me: &str, wire: &Wire, store: &Arc<dyn Storage>) -> Result<KeysPublished, String> {
+    let identity = crate::storage::dm_identity_for(&**store, seed, scope)?;
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs() as i64);
+    let mut ids: member_keys::OwnIds = store.get(OWN_IDS_KEY).ok().flatten().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
+    let member = match member_keys::id_to_sign(&mut ids, scope, &identity.public_jwk().thumbprint(), me) {
+        Err(e) => return Ok(KeysPublished { unlinked: false, refused: Some(e), again: None }),
+        Ok(member) => member,
+    };
+    store.put(OWN_IDS_KEY, &serde_json::to_vec(&ids).map_err(|e| e.to_string())?)?;
+    let mut published = member_keys::publish(wire, &identity, seed, scope, &member, device_name, now).await;
+    let mut unlinked = false;
+    // An unlinked device with its own key here registers nothing new, as the app does (GRYT-1868).
+    if published.as_ref().is_err_and(|e| e.error == "other_identity") {
+        published = member_keys::publish_as_account(wire, &identity, seed, scope, &member, device_name, now).await;
+        unlinked = published.is_err();
+    }
+    let again = published.as_ref().err().and_then(publish_again_after);
+    match published {
+        Err(e) if again.is_none() && !unlinked => Err(e.to_string()),
+        _ => Ok(KeysPublished { unlinked, refused: None, again }),
+    }
+}
+
+async fn open(host: &str, seed: &[u8; 32], device_name: &str, scope: &str, me: &str, wire: &Wire, store: &Arc<dyn Storage>, inbox: UnboundedSender<Inbound>) -> Result<Result<Running, std::time::Duration>, String> {
     let sealed = store.get(&key(scope, "state"))?;
+    let identity = crate::storage::dm_identity_for(&**store, seed, scope)?;
+    let own_key = (identity.public_jwk().thumbprint(), gryt_core::identity::b64url(&gryt_core::seed::dm_key_pair(seed, scope)?.public_key));
+    let published = publish_keys(seed, device_name, scope, me, wire, store).await?;
+    let registered = sealed.is_some();
+    // A device registered before the other key was bound keeps working while the account fallback waits.
+    let keys_pending = published.again.filter(|_| published.unlinked && registered);
+    if let Some(wait) = published.again.filter(|_| keys_pending.is_none()) {
+        return Ok(Err(wait));
+    }
+    let (other_identity, publish_refused) = (published.unlinked.then_some(registered), published.refused);
     let (archive, archive_damaged) = match store.get(&key(scope, "archive")) {
         Ok(None) => (Archive::default(), false),
         Ok(Some(b)) => Archive::open(seed, scope, &b).map_or_else(|_| (Archive::default(), true), |a| (a, false)),
         Err(_) => (Archive::default(), true),
-    };
-    let identity = crate::storage::identity_for(&**store, seed, scope)?;
-    let own_key = (identity.public_jwk().thumbprint(), gryt_core::identity::b64url(&gryt_core::seed::dm_key_pair(seed, scope)?.public_key));
-    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs() as i64);
-    let mut ids: member_keys::OwnIds = store.get(OWN_IDS_KEY).ok().flatten().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
-    let (other_identity, publish_refused) = match member_keys::id_to_sign(&mut ids, scope, &identity.public_jwk().thumbprint(), me) {
-        Err(e) => (None, Some(e)),
-        Ok(member) => {
-            store.put(OWN_IDS_KEY, &serde_json::to_vec(&ids).map_err(|e| e.to_string())?)?;
-            // An unlinked device with its own key here registers nothing new, as the app does (GRYT-1868).
-            let other_identity = match member_keys::publish(wire, &identity, seed, scope, &member, device_name, now).await {
-                Err(e) if e.error == "other_identity" => member_keys::publish_as_account(wire, &identity, seed, scope, &member, device_name, now).await.err().map(|_| sealed.is_some()),
-                r => r.map(|()| None).map_err(|e| e.to_string())?,
-            };
-            (other_identity, None)
-        }
     };
     let seen_key = key(scope, "seen");
     let seen_store = store.clone();
@@ -808,7 +907,7 @@ async fn open(host: &str, seed: &[u8; 32], device_name: &str, scope: &str, me: &
     });
     let driver = Driver::open(sealed.as_deref(), *seed, scope, device_name, me, wire.clone(), people.clone(), Box::new(Inbox(inbox)), save)?;
     let resume = archive.outbox.clone();
-    Ok(Running { driver, people, held: Vec::new(), archive, archive_damaged, removed, started: false, server_has_mls: false, waiting: Vec::new(), resume, other_identity, publish_refused, pushed: Default::default(), host: host.into(), key_states: BTreeMap::new(), listed: Vec::new(), own_key, plaintext_ok: HashSet::new(), noting: None })
+    Ok(Ok(Running { driver, people, held: Vec::new(), archive, archive_damaged, removed, started: false, server_has_mls: false, waiting: Vec::new(), resume, other_identity, keys_pending, publish_refused, pushed: Default::default(), host: host.into(), key_states: BTreeMap::new(), listed: Vec::new(), own_key, plaintext_ok: HashSet::new(), noting: None }))
 }
 
 async fn session_event(r: &mut Running, store: &dyn Storage, e: Event) -> Result<(), String> {
@@ -872,6 +971,10 @@ async fn push(r: &mut Running, p: Push, commands: &UnboundedSender<Command>) -> 
             None => Ok(()),
         },
         "mls:devices:changed" => r.driver.handle_devices_changed(v["serverUserId"].as_str().unwrap_or_default()).await.map_err(|e| e.message),
+        "mls:add:requested" => {
+            let s = |k: &str| v[k].as_str().unwrap_or_default();
+            r.driver.handle_add_request(s("conversationId"), s("serverUserId"), s("deviceId")).await.map_err(|e| e.message)
+        }
         _ => Ok(()),
     }
 }
@@ -958,6 +1061,220 @@ mod mode_tests {
     #[tokio::test]
     async fn a_start_that_failed_offline_never_says_the_server_has_no_mls() {
         assert_eq!(mode_after_ready(|_| refused("offline"), true).await, mode("refused", "offline"));
+    }
+
+    type Kept = (UnboundedSender<Input>, UnboundedReceiver<Command>, UnboundedSender<Push>);
+
+    fn start_with(store: Arc<dyn Storage>, seed: [u8; 32], scope: &str, mut answer: impl FnMut(&str, &Value) -> Value + Send + 'static) -> (UnboundedReceiver<DmEvent>, Kept) {
+        let (tx, mut rx) = unbounded_channel::<gryt_core::transport::Request>();
+        tokio::spawn(async move {
+            while let Some(r) = rx.recv().await {
+                let body = answer(&r.name, &r.payload);
+                let _ = r.reply.send(gryt_core::transport::Reply { data: vec![body], binary: vec![] });
+            }
+        });
+        let (inputs, input_rx) = unbounded_channel();
+        let (commands, commands_rx) = unbounded_channel();
+        let (pushes_tx, pushes) = unbounded_channel();
+        let (events, event_rx) = unbounded_channel();
+        tokio::spawn(run("keys.test".into(), seed, "phone".into(), Wire::new(tx), store, commands, input_rx, pushes, move |e| {
+            let _ = events.send(e);
+        }));
+        inputs.send(Input::Ready { scope: scope.into(), me: "me".into(), mls: true }).unwrap();
+        (event_rx, (inputs, commands_rx, pushes_tx))
+    }
+
+    #[test]
+    fn a_publish_is_tried_again_no_sooner_than_a_second_and_no_later_than_a_minute() {
+        let refused = |error: &str, body: Value| gryt_core::mls_driver::Refusal { error: error.into(), message: String::new(), body };
+        let after = |ms: u64| Some(std::time::Duration::from_millis(ms));
+        assert_eq!(publish_again_after(&refused("rate_limited", json!({ "retryAfterMs": 0 }))), after(1_000));
+        assert_eq!(publish_again_after(&refused("rate_limited", json!({ "retryAfterMs": 2_500 }))), after(2_500));
+        assert_eq!(publish_again_after(&refused("rate_limited", json!({ "retryAfterMs": 1_500.2 }))), after(1_501));
+        assert_eq!(publish_again_after(&refused("rate_limited", json!({ "retryAfterMs": -5 }))), after(30_000));
+        assert_eq!(publish_again_after(&refused("rate_limited", json!({ "retryAfterMs": 600_000 }))), after(60_000));
+        assert_eq!(publish_again_after(&refused("timeout", Value::Null)), after(30_000));
+        assert_eq!(publish_again_after(&refused("wrong_member", Value::Null)), None);
+    }
+
+    #[test]
+    fn each_retry_waits_twice_as_long_up_to_five_minutes() {
+        let s = std::time::Duration::from_secs;
+        assert_eq!(backed_off(s(30), None), s(30));
+        assert_eq!(backed_off(s(30), Some(s(30))), s(60));
+        assert_eq!(backed_off(s(1), Some(s(60))), s(120));
+        assert_eq!(backed_off(s(60), Some(s(240))), s(300));
+    }
+
+    #[tokio::test]
+    async fn a_start_while_the_keys_wait_keeps_the_wait_and_says_why() {
+        let publishes = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let counted = publishes.clone();
+        let answer = move |name: &str, _: &Value| match name {
+            "dm:key:publish" => {
+                counted.fetch_add(1, Ordering::SeqCst);
+                json!({ "ok": false, "error": "rate_limited", "message": "Slow down.", "retryAfterMs": 60_000 })
+            }
+            _ => json!({ "ok": true }),
+        };
+        let (mut events, kept) = start_with(Arc::new(Memory::default()), std::array::from_fn(|i| i as u8 + 45), "srv:wait", answer);
+        let first = tokio::time::timeout(std::time::Duration::from_secs(10), events.recv()).await.expect("told").expect("open");
+        assert!(matches!(first, DmEvent::Error(_)), "{first:?}");
+        kept.0.send(Input::Ready { scope: "srv:wait".into(), me: "me".into(), mls: true }).unwrap();
+        tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+        assert_eq!(publishes.load(Ordering::SeqCst), 1);
+        assert!(events.try_recv().is_err(), "told once");
+    }
+
+    #[tokio::test]
+    async fn publishing_the_keys_is_tried_again_after_a_rate_limit() {
+        let mut tries = 0;
+        let answer = move |name: &str, _: &Value| {
+            tries += usize::from(name == "dm:key:publish");
+            match name {
+                "dm:key:publish" if tries == 1 => json!({ "ok": false, "error": "rate_limited", "message": "Slow down.", "retryAfterMs": 10 }),
+                "dm:key:publish" | "mls:person:publish" => json!({ "ok": true }),
+                _ => refused("too_many_devices"),
+            }
+        };
+        let (mut events, _kept) = start_with(Arc::new(Memory::default()), std::array::from_fn(|i| i as u8 + 21), "srv:again", answer);
+        while !matches!(tokio::time::timeout(std::time::Duration::from_secs(15), events.recv()).await.expect("a start").expect("open"), DmEvent::DeviceLimit(_)) {}
+    }
+
+    fn slow_down(ms: u64) -> Value {
+        json!({ "ok": false, "error": "rate_limited", "message": "Slow down.", "retryAfterMs": ms })
+    }
+
+    async fn soon<T>(rx: &mut UnboundedReceiver<T>) -> T {
+        tokio::time::timeout(std::time::Duration::from_secs(10), rx.recv()).await.expect("in time").expect("open")
+    }
+
+    fn notices(events: &mut UnboundedReceiver<DmEvent>) -> usize {
+        std::iter::from_fn(|| events.try_recv().ok()).filter(|e| matches!(e, DmEvent::Error(_))).count()
+    }
+
+    #[tokio::test]
+    async fn each_failed_publish_waits_twice_as_long_and_says_so_once() {
+        let (tried, mut tries) = unbounded_channel::<std::time::Instant>();
+        let answer = move |name: &str, _: &Value| match name {
+            "dm:key:publish" => {
+                let _ = tried.send(std::time::Instant::now());
+                slow_down(1_000)
+            }
+            _ => json!({ "ok": true }),
+        };
+        let (mut events, _kept) = start_with(Arc::new(Memory::default()), std::array::from_fn(|i| i as u8 + 57), "srv:backoff", answer);
+        let (_, second, third) = (soon(&mut tries).await, soon(&mut tries).await, soon(&mut tries).await);
+        assert!(third - second >= std::time::Duration::from_millis(1_900), "{:?}", third - second);
+        tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+        assert_eq!(notices(&mut events), 1);
+    }
+
+    #[tokio::test]
+    async fn a_start_somewhere_else_starts_the_wait_over() {
+        let (tried, mut tries) = unbounded_channel::<std::time::Instant>();
+        let answer = move |name: &str, _: &Value| match name {
+            "dm:key:publish" => {
+                let _ = tried.send(std::time::Instant::now());
+                slow_down(1_000)
+            }
+            _ => json!({ "ok": true }),
+        };
+        let (mut events, kept) = start_with(Arc::new(Memory::default()), std::array::from_fn(|i| i as u8 + 61), "srv:one", answer);
+        soon(&mut tries).await;
+        assert!(matches!(soon(&mut events).await, DmEvent::Error(_)));
+        kept.0.send(Input::Ready { scope: "srv:two".into(), me: "me".into(), mls: true }).unwrap();
+        let (moved, again) = (soon(&mut tries).await, soon(&mut tries).await);
+        assert!(again - moved < std::time::Duration::from_millis(1_700), "{:?}", again - moved);
+        assert_eq!(notices(&mut events), 1);
+    }
+
+    #[tokio::test]
+    async fn a_removal_isnt_held_back_by_a_key_wait() {
+        let store: Arc<dyn Storage> = Arc::new(Memory::default());
+        let answer = |name: &str, _: &Value| if name == "dm:key:publish" { slow_down(60_000) } else { json!({ "ok": true }) };
+        let (mut events, kept) = start_with(store.clone(), std::array::from_fn(|i| i as u8 + 65), "srv:gone", answer);
+        assert!(matches!(soon(&mut events).await, DmEvent::Error(_)));
+        store.put(&key("srv:gone", "removed"), b"1").unwrap();
+        kept.0.send(Input::Ready { scope: "srv:gone".into(), me: "me".into(), mls: true }).unwrap();
+        let e = tokio::time::timeout(std::time::Duration::from_secs(2), events.recv()).await.expect("not held back").expect("open");
+        assert_eq!(e, DmEvent::Removed);
+    }
+
+    #[tokio::test]
+    async fn a_device_registered_before_keeps_working_while_the_account_fallback_waits() {
+        let store: Arc<dyn Storage> = Arc::new(Memory::default());
+        let seed: [u8; 32] = std::array::from_fn(|i| i as u8 + 69);
+        let (_, first) = start_with(store.clone(), seed, "srv:before", |_: &str, _: &Value| json!({ "ok": true }));
+        for _ in 0..100 {
+            if store.get(&key("srv:before", "state")).unwrap().is_some() {
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+        }
+        assert!(store.get(&key("srv:before", "state")).unwrap().is_some(), "registered");
+        drop(first);
+        let answer = |name: &str, payload: &Value| match name {
+            "dm:key:publish" if payload["replace"] == true => slow_down(60_000),
+            "dm:key:publish" => json!({ "ok": false, "error": "other_identity", "message": "Another key." }),
+            _ => json!({ "ok": true }),
+        };
+        let (mut events, _kept) = start_with(store, seed, "srv:before", answer);
+        loop {
+            match soon(&mut events).await {
+                DmEvent::OtherIdentity { registered } => break assert!(registered),
+                _ => {}
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn an_old_app_guest_signs_its_dm_key_with_the_key_the_old_app_signed_it_with() {
+        let seed: [u8; 32] = std::array::from_fn(|i| i as u8 + 33);
+        let store = crate::storage::tests::Memory::default();
+        let pins = json!({ "a.example": { "keyId": "k1", "jwk": { "kty": "EC" }, "pinnedAt": 1, "originKeyId": "k1" } });
+        let values: serde_json::Map<String, Value> = [("serverPins", pins), ("servers", json!([{ "host": "a.example" }]))].into_iter().map(|(k, v)| (k.to_string(), Value::String(v.to_string()))).collect();
+        crate::old_app::carry_over(&store, &seed, &crate::old_app::OldApp { values: &values, imported_keys: None }).unwrap();
+        let (bindings, mut signed) = unbounded_channel::<String>();
+        let answer = move |name: &str, payload: &Value| {
+            if name == "dm:key:publish" {
+                let _ = bindings.send(payload["binding"].as_str().unwrap_or_default().to_string());
+            }
+            json!({ "ok": true })
+        };
+        let _running = start_with(Arc::new(store), seed, "srv:k1", answer);
+        let binding = tokio::time::timeout(std::time::Duration::from_secs(10), signed.recv()).await.expect("a publish").expect("open");
+        let by = gryt_core::dm_binding::verify(&binding, "srv:k1", Some("me")).unwrap().identity_thumbprint;
+        assert_eq!(by, gryt_core::seed::local_identity(&seed, "srv:k1").unwrap().public_jwk().thumbprint());
+    }
+
+    #[tokio::test]
+    async fn a_message_in_a_group_this_device_isnt_in_makes_it_ask_to_be_added() {
+        let (tx, mut rx) = unbounded_channel::<gryt_core::transport::Request>();
+        let (called, mut calls) = unbounded_channel::<String>();
+        tokio::spawn(async move {
+            while let Some(r) = rx.recv().await {
+                let body = match r.name.as_str() {
+                    "dm:key:publish" | "mls:person:publish" | "mls:add:request" => json!({ "ok": true }),
+                    _ => refused("too_many_devices"),
+                };
+                let _ = called.send(r.name.clone());
+                let _ = r.reply.send(gryt_core::transport::Reply { data: vec![body], binary: vec![] });
+            }
+        });
+        let (inputs, input_rx) = unbounded_channel();
+        let (commands, _keep) = unbounded_channel();
+        let (pushes_tx, pushes) = unbounded_channel();
+        let (events, mut event_rx) = unbounded_channel();
+        let seed: [u8; 32] = std::array::from_fn(|i| i as u8 + 21);
+        tokio::spawn(run("added.test".into(), seed, "phone".into(), Wire::new(tx), Arc::new(Memory::default()), commands, input_rx, pushes, move |e| {
+            let _ = events.send(e);
+        }));
+        inputs.send(Input::Ready { scope: "srv:added".into(), me: "me".into(), mls: true }).unwrap();
+        while !matches!(tokio::time::timeout(std::time::Duration::from_secs(10), event_rx.recv()).await.expect("a start").expect("open"), DmEvent::DeviceLimit(_)) {}
+        let entry = json!({ "conversationId": "c1", "groupId": "aa", "seq": 1, "kind": "application", "epoch": 1, "senderServerUserId": "them", "senderDeviceId": "d1", "data": gryt_core::socketio::placeholder(0) });
+        pushes_tx.send(Push { name: "mls:message".into(), data: vec![entry], binary: vec![vec![1]] }).unwrap();
+        while tokio::time::timeout(std::time::Duration::from_secs(10), calls.recv()).await.expect("asked to be added").expect("open") != "mls:add:request" {}
     }
 
     #[tokio::test]

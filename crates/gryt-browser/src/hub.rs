@@ -1,8 +1,8 @@
-use std::collections::{BTreeSet, HashMap, HashSet, VecDeque};
+use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
-use gryt_core::channel_browser::TRACK;
+use gryt_core::channel_browser::{Can, TRACK};
 use gryt_core::shared_input::{self as si, Action, Blob, Head, Inbox, Outbox};
 
 const FORGET_STAMP: Duration = Duration::from_secs(5);
@@ -16,11 +16,11 @@ pub enum HostEvent {
     Left(u32),
 }
 
-// Who may use the page. The server names them all, and a public browser has no owner.
+// Who may do what. The server names them all, and a public browser has no owner.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Rights {
     pub owner: Option<String>,
-    pub users: BTreeSet<String>,
+    pub users: BTreeMap<String, Can>,
 }
 
 #[derive(Default)]
@@ -38,12 +38,17 @@ struct Inner {
 }
 
 impl Inner {
-    fn owns(&self, who: u32) -> bool {
-        self.rights.owner.is_some() && self.people.get(&who) == self.rights.owner.as_ref()
+    // None for somebody who may do nothing here.
+    fn can(&self, who: u32) -> Option<Can> {
+        self.rights.users.get(self.people.get(&who)?).copied()
     }
 
     fn may(&self, who: u32) -> bool {
-        self.people.get(&who).is_some_and(|p| self.rights.users.contains(p))
+        self.can(who).is_some()
+    }
+
+    fn may_press(&self, who: u32) -> bool {
+        self.can(who).is_some_and(|c| c.has(Can::USE))
     }
 }
 
@@ -54,10 +59,10 @@ impl Hub {
     pub fn set_rights(&self, rights: Rights) {
         let mut h = self.0.lock().unwrap();
         let known: HashSet<u32> = h.people.keys().chain(h.inbox.keys()).copied().collect();
-        let could: Vec<u32> = known.into_iter().filter(|w| h.may(*w)).collect();
+        let could: Vec<(u32, bool)> = known.into_iter().filter(|w| h.may(*w)).map(|w| (w, h.may_press(w))).collect();
         h.rights = rights;
-        for who in could {
-            if !h.may(who) {
+        for (who, pressed) in could {
+            if !h.may(who) || pressed && !h.may_press(who) {
                 h.events.retain(|e| !matches!(e, HostEvent::Move { who: w, .. } | HostEvent::Act { who: w, .. } if *w == who));
                 h.events.push_back(HostEvent::Left(who));
             }
@@ -84,7 +89,7 @@ impl Hub {
         match head.kind {
             si::MOVE => {
                 let old = h.moved.get(&sender).is_some_and(|(stamp, at)| head.seq.wrapping_sub(*stamp) as i32 <= 0 && now.duration_since(*at) < FORGET_STAMP);
-                if old || !h.may(sender) || h.me.is_some_and(|me| me != head.to) {
+                if old || !h.may_press(sender) || h.me.is_some_and(|me| me != head.to) {
                     return;
                 }
                 h.moved.insert(sender, (head.seq, now));
@@ -100,8 +105,8 @@ impl Hub {
                 }
                 let took = h.inbox.entry(sender).or_default().take(&head, body);
                 (h.me, _) = (Some(head.to), h.owed.insert(sender));
-                let (may, owns) = (h.may(sender), h.rights.owner.is_none() || h.owns(sender));
-                h.events.extend(took.into_iter().filter(|(_, a)| may && (owns || *a != Action::ClearData)).map(|(at, action)| HostEvent::Act { who: sender, at, action }));
+                let can = h.can(sender);
+                h.events.extend(took.into_iter().filter(|(_, a)| can.is_some_and(|c| c.has(a.needs()))).map(|(at, action)| HostEvent::Act { who: sender, at, action }));
             }
             si::ACK => {
                 if let Some(o) = h.out.get_mut(&sender) {
@@ -160,7 +165,7 @@ mod tests {
     }
 
     fn rights(owner: Option<&str>, users: &[&str]) -> Rights {
-        Rights { owner: owner.map(String::from), users: users.iter().map(|u| u.to_string()).collect() }
+        Rights { owner: owner.map(String::from), users: users.iter().map(|u| (u.to_string(), if owner.is_none_or(|o| o == *u) { Can::ALL } else { Can::GUEST })).collect() }
     }
 
     fn hub(owner: Option<&str>, users: &[&str]) -> Hub {
@@ -229,6 +234,30 @@ mod tests {
         h.set_rights(rights(Some("mia"), &["mia"]));
         assert_eq!(h.events(), [HostEvent::Act { who: 1, at: (5, 6), action: Action::Back }, HostEvent::Left(2)], "what they had sent is dropped, and a held button let go");
         h.incoming(2, &event(4, &DOWN), t);
+        assert_eq!(h.events(), []);
+    }
+
+    #[test]
+    fn everybody_only_does_what_they_may() {
+        let (h, t) = (hub(None, &["mia", "leo"]), Instant::now());
+        let asks = [DOWN, Action::Back, Action::NewTab, Action::Wish(gryt_core::tab_book::Wish::Mark(1)), Action::Wish(gryt_core::tab_book::Wish::ClearPast), Action::Look(3)];
+        let set = |can: Can| h.set_rights(Rights { owner: None, users: [("leo".to_string(), can)].into() });
+        let mut seq = 0;
+        let mut done = |can: Can| {
+            set(can);
+            h.events();
+            for a in &asks {
+                seq += 1;
+                h.incoming(2, &event(seq, a), t);
+            }
+            h.events().into_iter().filter_map(|e| if let HostEvent::Act { action, .. } = e { asks.iter().position(|a| *a == action) } else { None }).collect::<Vec<_>>()
+        };
+        assert_eq!([done(Can::USE), done(Can::GO), done(Can::TABS), done(Can::FAVORITES), done(Can::CLEAR), done(Can::ALL)], [vec![0, 5], vec![1, 5], vec![2, 5], vec![3, 5], vec![4, 5], vec![0, 1, 2, 3, 4, 5]]);
+        h.incoming(2, &moving(1), t);
+        assert_eq!(h.events().len(), 1);
+        set(Can::CLEAR);
+        assert_eq!(h.events(), [HostEvent::Left(2)], "a held button is let go");
+        h.incoming(2, &moving(2), t);
         assert_eq!(h.events(), []);
     }
 

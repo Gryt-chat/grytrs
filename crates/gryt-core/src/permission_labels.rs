@@ -19,6 +19,11 @@ pub static LABELS: &[(&str, Msg, Msg)] = &[
     ("open_private_browser", msg("Open a private browser"), msg("Open the server's browser with their own saved tabs, and choose who else can use it.")),
     ("open_public_browser", msg("Open a public browser"), msg("Open the server's browser for everyone in the channel who may join it.")),
     ("join_browser", msg("Join a browser"), msg("Watch a browser someone opened, and use it when they're let in. Without it, they only see that one is open.")),
+    ("use_browser", msg("Click and type in a browser"), msg("Use the pages in a public browser. In a private one its owner decides, here and for the four below.")),
+    ("navigate_browser", msg("Go to addresses"), msg("Use the address field, back, forward and reload in a public browser. Links in pages still work without it.")),
+    ("manage_browser_tabs", msg("Manage browser tabs"), msg("Open, close, move and group the tabs in a public browser.")),
+    ("edit_browser_favorites", msg("Edit browser favorites"), msg("Add and remove the favorites in a public browser.")),
+    ("clear_browser_data", msg("Clear browser history and data"), msg("Clear the history of a public browser, and sign it out of every site.")),
     ("start_calls", msg("Start calls"), msg("Ring somebody in a direct message. Answering one is Join voice, so a role without this can still be called.")),
     ("change_nickname", msg("Change nickname"), msg("Rename themselves on this server.")),
     ("set_activity", msg("Set what you are doing"), msg("Write a line about themselves under their name, which everybody here reads. A plugin can write it for them.")),
@@ -53,7 +58,7 @@ pub static LABELS: &[(&str, Msg, Msg)] = &[
 
 pub static GROUPS: &[(Msg, Msg, &[&str])] = &[
     (msg("Text"), msg("Reading is a permission of its own — a role without it is here and cannot see the place."), &["read_messages", "send_messages", "edit_own_messages", "delete_own_messages", "attach_files", "add_reactions", "use_external_emojis", "send_direct_messages", "create_groups", "report_messages", "use_link_previews", "mention_everyone"]),
-    (msg("Voice"), msg("Joining and speaking are separate, so a role can listen without being heard."), &["join_voice", "speak", "share_video", "share_screen", "open_private_browser", "open_public_browser", "join_browser", "start_calls"]),
+    (msg("Voice"), msg("Joining and speaking are separate, so a role can listen without being heard."), &["join_voice", "speak", "share_video", "share_screen", "open_private_browser", "open_public_browser", "join_browser", "use_browser", "navigate_browser", "manage_browser_tabs", "edit_browser_favorites", "clear_browser_data", "start_calls"]),
     (msg("Themselves and each other"), msg("What somebody may change about their own presence, and who they can see."), &["change_nickname", "set_activity", "change_avatar", "upload_avatar_image", "upload_banner_image", "view_members", "create_invite"]),
     (msg("Moderation"), msg("Acting on other people. All of these still refuse against an equal or higher role."), &["manage_messages", "kick_members", "ban_members", "view_bans", "mute_members", "deafen_members", "disconnect_members", "view_reports", "manage_reports", "manage_join_requests", "manage_invites"]),
     (msg("Administration"), msg("Changing the server itself."), &["manage_channels", "manage_sidebar", "manage_emojis", "manage_webhooks", "view_audit_log", "view_server_status", "view_diagnostics", "manage_roles", "manage_bots", "manage_server", "replace_identity"]),
@@ -93,7 +98,7 @@ mod tests {
 
     #[test]
     fn the_catalogue_came_across_whole() {
-        assert_eq!(LABELS.len(), 49);
+        assert_eq!(LABELS.len(), 54);
     }
 
     #[test]

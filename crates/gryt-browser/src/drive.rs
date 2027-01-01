@@ -450,6 +450,8 @@ pub async fn drive(socket: &str, run: &mut Run) -> Result<(), String> {
                             if page {
                                 ask(looked_at(child, size, 100, 0));
                                 ask(on(child, "Input.setInterceptDrags", json!({ "enabled": true })));
+                                // Without this, a passkey request opens Chromium's own window, which nobody sees and which blocks the page.
+                                ask(on(child, "WebAuthn.enable", json!({})));
                                 let target = info["targetId"].as_str().unwrap_or_default();
                                 let restoring = !run.first.is_empty();
                                 // The same tab, after losing the line to Chromium.
@@ -659,6 +661,9 @@ pub async fn drive(socket: &str, run: &mut Run) -> Result<(), String> {
                             if let Action::Place { x, y } = action {
                                 people.places.insert(*who, [*x as f32, *y as f32]);
                             }
+                            if let Action::Box { id, x, y } = action {
+                                people.boxes.insert(*id, [*x as f32, *y as f32]);
+                            }
                             if let Action::Tall(h) = action {
                                 people.tall.insert(*who, u32::from(*h));
                             }
@@ -689,12 +694,6 @@ pub async fn drive(socket: &str, run: &mut Run) -> Result<(), String> {
                 for (who, action) in asked {
                     let user = hub.name(who);
                     let sat = seats.at.get(&who).copied();
-                    let about_tabs = matches!(action, Action::NewTab | Action::Open(_) | Action::CloseTab(_) | Action::MoveTab { .. } | Action::Wish(_) | Action::Tab { ask: TabAsk::Duplicate | TabAsk::Reopen, .. });
-                    let about_tabs = about_tabs && !matches!(&action, Action::Wish(w) if w.for_all());
-                    if about_tabs && tabs.owner.as_ref().is_some_and(|o| *o != user) {
-                        note(&hub, who, "Only the person who opened a private browser can open and close tabs here.");
-                        continue;
-                    }
                     let mine = |tabs: &mut Tabs| Making { who: Some(who), group: tabs.group_near(sat), ..Default::default() };
                     let shown = sat.and_then(|id| tabs.all.iter().find(|t| t.id == id && !t.asleep())).or(tabs.shown()).map(|t| t.session.clone()).unwrap_or_default();
                     if matches!(action, Action::NewTab | Action::ShowTab(_)) {
@@ -795,6 +794,9 @@ pub async fn drive(socket: &str, run: &mut Run) -> Result<(), String> {
                                 }
                                 Wish::Mark(tab) => tabs.mark(tab),
                                 Wish::Unmark(url) => tabs.unmark(&url),
+                                Wish::Keep { was, url, title } => tabs.keep_mark(was.as_deref(), &url, &title),
+                                Wish::OnlyMarks(on) => tabs.only_marks = on,
+                                Wish::Drop(url) => tabs.past.retain(|p| p.0 != url),
                                 Wish::ClearPast => tabs.past.clear(),
                             }
                             tabs.tidy(|g| opening.iter().any(|m| m.group == g));

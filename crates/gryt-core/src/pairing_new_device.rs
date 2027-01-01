@@ -5,7 +5,7 @@ use tokio::sync::{mpsc, oneshot, watch};
 
 use crate::pairing_crypto::{self as pc, PairingKey, Session};
 use crate::pairing_envelope::{self as pe, Account, Envelope, Server};
-use crate::pairing_relay::{b64, ended, now_ms, open_json, reason_for, seal_json, unb64, Mailbox, Relay, Stop};
+use crate::pairing_relay::{b64, ended, now_ms, open_json, reason_for, seal_json, unb64, Mailbox, Message, Relay, RelayError, Stop};
 
 pub const APPROVAL_MS: i64 = 60_000;
 const OIDC_SCOPE: &str = "openid profile email offline_access";
@@ -24,6 +24,7 @@ pub enum State {
     Showing { qr: String, code: String, expires_at: String, renewed: Option<&'static str> },
     Comparing { emoji: [(&'static str, Msg); 4], deadline_ms: i64 },
     SigningIn { username: String, from: String },
+    OtherIdentity { from: String, deadline_ms: i64 },
     Joining { servers: Vec<Server>, from: String },
     Linked { from: String },
     Done { from: String },
@@ -56,6 +57,7 @@ pub struct Options {
     pub relay_origin: Option<String>,
     pub approval_ms: i64,
     pub commit: Box<dyn FnOnce(&Envelope, Option<&Tokens>) -> Result<(), String> + Send>,
+    pub other_identity: Option<Box<dyn Fn(&Envelope) -> bool + Send>>,
     pub on_state: Box<dyn Fn(&State) + Send + Sync>,
     pub stop: watch::Receiver<Option<&'static str>>,
     pub ready: oneshot::Receiver<Vec<ServerDevice>>,
@@ -80,6 +82,18 @@ async fn or_stop<T>(stop: &mut watch::Receiver<Option<&'static str>>, f: impl st
     tokio::select! {
         r = f => r,
         r = stop.wait_for(Option::is_some) => Err(ended(r.ok().and_then(|r| *r).unwrap_or("cancelled"))),
+    }
+}
+
+// Anything from the other device while this device's user decides means it gave up or was tampered with.
+async fn answer(matched: &mut mpsc::UnboundedReceiver<()>, heard: impl std::future::Future<Output = Result<Option<Message>, RelayError>>) -> Result<(), Stop> {
+    tokio::select! {
+        m = matched.recv() => m.ok_or_else(|| ended("cancelled")),
+        m = heard => Err(match m {
+            Ok(Some(_)) => ended("tampered"),
+            Ok(None) => ended("not_answered"),
+            Err(e) => Stop::from(e),
+        }),
     }
 }
 
@@ -286,6 +300,14 @@ async fn run_inner(o: &mut Options, current: &mut Option<Current>) -> Result<Str
         Some(account) => Some(sign_in(o, cur, account, &envelope.from).await?),
         None => None,
     };
+    // Asked after the sign-in, which the other device waits only a minute for. The tokens are used at commit, so the question waits less than half their life.
+    if o.other_identity.as_ref().is_some_and(|other| other(&envelope)) {
+        while o.matched.try_recv().is_ok() {}
+        let life_ms = tokens.as_ref().and_then(|t| t.expires_in).map_or(o.approval_ms, |s| (s * 500.0) as i64);
+        let deadline_ms = now_ms() + o.approval_ms.min(life_ms);
+        (o.on_state)(&State::OtherIdentity { from: envelope.from.clone(), deadline_ms });
+        or_stop(&mut o.stop, answer(&mut o.matched, cur.mailbox.next(&o.relay, Some(deadline_ms)))).await?;
+    }
     let commit = std::mem::replace(&mut o.commit, Box::new(|_, _| Ok(())));
     commit(&envelope, tokens.as_ref()).map_err(|_| ended("tampered"))?;
     let mut needs = o.history.take();
@@ -370,6 +392,7 @@ mod tests {
                 println!("N commit from={} servers={:?} tokens={}", e.from, e.servers.iter().map(|s| &s.host).collect::<Vec<_>>(), t.is_some());
                 Ok(())
             }),
+            other_identity: None,
             on_state: Box::new(move |s| {
                 println!("N {s:?}");
                 match s {
@@ -388,6 +411,24 @@ mod tests {
             matched,
         };
         assert!(matches!(run(o).await, State::Done { .. }));
+    }
+
+    #[tokio::test(flavor = "current_thread")]
+    async fn the_other_identity_question_ends_on_cancel_silence_a_message_or_a_closed_relay() {
+        let (tx, mut matched) = mpsc::unbounded_channel();
+        let never = || std::future::pending::<Result<Option<Message>, RelayError>>();
+        let (stop_tx, mut stop) = watch::channel(None);
+        stop_tx.send(Some("cancelled")).unwrap();
+        assert_eq!(or_stop(&mut stop, answer(&mut matched, never())).await.map_err(|e| reason_for(&e)), Err("cancelled".into()));
+        assert_eq!(answer(&mut matched, async { Ok(None) }).await.map_err(|e| reason_for(&e)), Err("not_answered".into()));
+        let closed = RelayError { status: 410, code: "expired".into() };
+        assert_eq!(answer(&mut matched, async { Err(closed) }).await.map_err(|e| reason_for(&e)), Err("expired".into()));
+        let message = Message { seq: 1, kind: "sealed".into(), pk_a: None, pk_n: None, body: None };
+        assert_eq!(answer(&mut matched, async { Ok(Some(message)) }).await.map_err(|e| reason_for(&e)), Err("tampered".into()));
+        tx.send(()).unwrap();
+        assert!(answer(&mut matched, never()).await.is_ok());
+        drop(tx);
+        assert_eq!(answer(&mut matched, never()).await.map_err(|e| reason_for(&e)), Err("cancelled".into()));
     }
 
     #[test]

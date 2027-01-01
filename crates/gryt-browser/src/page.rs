@@ -373,7 +373,9 @@ pub struct Tabs {
     // The tab the owner looked at last.
     pub last: u32,
     pub marks: Vec<(String, String, Vec<u8>)>,
-    pub past: std::collections::VecDeque<(String, String, Vec<u8>, i64)>,
+    // Address, title, icon, when, and how many times.
+    pub past: std::collections::VecDeque<(String, String, Vec<u8>, i64, u32)>,
+    pub only_marks: bool,
 }
 
 impl Tabs {

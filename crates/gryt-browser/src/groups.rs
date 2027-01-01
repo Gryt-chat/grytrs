@@ -14,6 +14,7 @@ pub const FILE: &str = "groups.json";
 const NAP: Duration = Duration::from_secs(30 * 60);
 const MAX_CLOSED: usize = 50;
 const MAX_MARKS: usize = 200;
+const MAX_ADDRESS: usize = 2000;
 const MAX_PAST: usize = 300;
 
 pub struct Shelf {
@@ -146,8 +147,9 @@ impl Tabs {
             groups: self.groups.iter().map(|g| Group { id: g.id, name: g.name.clone() }).collect(),
             tabs: self.all.iter().map(|t| Leaf { id: t.id, group: t.group, title: title(t), url: if t.real() { t.url.chars().take(2000).collect() } else { String::new() }, icon: icon(&t.icon), playing: t.playing, muted: t.muted, asleep: t.asleep(), loading: t.loading || t.waking, zoom: t.zoom, open: t.open.clone() }).collect(),
             closed: self.kept.iter().map(|k| Closed { id: k.id, name: k.pages.name.clone(), tabs: k.pages.tabs.iter().map(|(_, title, i)| (title.clone(), icon(i))).collect() }).collect(),
-            marks: self.marks.iter().map(|(url, title, i)| Site { url: url.clone(), title: title.clone(), icon: icon(i), at: 0 }).collect(),
-            past: self.past.iter().map(|(url, title, i, at)| Site { url: url.clone(), title: title.clone(), icon: icon(i), at: *at }).collect(),
+            marks: self.marks.iter().map(|(url, title, i)| Site { url: url.clone(), title: title.clone(), icon: icon(i), ..Default::default() }).collect(),
+            past: self.past.iter().map(|(url, title, i, at, times)| Site { url: url.clone(), title: title.clone(), icon: icon(i), at: *at, times: *times }).collect(),
+            only_marks: self.only_marks,
         }
     }
 
@@ -179,6 +181,23 @@ impl Tabs {
         self.marks.retain(|m| m.0 != url);
     }
 
+    // A favorite somebody wrote, or a change to one that's there.
+    pub fn keep_mark(&mut self, was: Option<&str>, url: &str, title: &str) {
+        let Some(url) = si::address(url).filter(|u| u.len() <= MAX_ADDRESS) else { return };
+        let title: String = title.trim().chars().take(MAX_NAME).collect();
+        let site = url.split("://").nth(1).unwrap_or(&url).split(['/', '?', '#']).next().unwrap_or_default();
+        let title = if title.is_empty() { site.trim_start_matches("www.").to_string() } else { title };
+        let seen = self.marks.iter().map(|m| (&m.0, &m.2)).chain(self.past.iter().map(|p| (&p.0, &p.2))).chain(self.all.iter().map(|t| (&t.url, &t.icon)));
+        let icon = seen.filter(|(u, i)| **u == url && !i.is_empty()).map(|(_, i)| i.clone()).next().unwrap_or_default();
+        self.marks.retain(|m| m.0 != url || was == Some(m.0.as_str()));
+        let new = (url, title, icon);
+        match self.marks.iter().position(|m| was == Some(m.0.as_str())) {
+            Some(at) => self.marks[at] = new,
+            None if self.marks.len() < MAX_MARKS => self.marks.push(new),
+            None => {}
+        }
+    }
+
     // The page in this tab, once it has said what it's called. The same one again only moves up.
     pub fn been(&mut self, tab: u32, now: i64) {
         let Some(t) = self.all.iter_mut().find(|t| t.id == tab && t.real() && !t.title.is_empty() && !t.title.starts_with("http") && !t.asleep()) else { return };
@@ -188,10 +207,12 @@ impl Tabs {
             for p in self.past.iter_mut().filter(|p| p.0 == url) {
                 (p.1, p.2) = (title.clone(), icon.clone());
             }
+            self.marks.iter_mut().filter(|m| m.0 == url && m.2.is_empty()).for_each(|m| m.2 = icon.clone());
             return;
         }
+        let times = self.past.iter().find(|p| p.0 == url).map_or(0, |p| p.4);
         self.past.retain(|p| p.0 != url);
-        self.past.push_front((url, title, icon, now));
+        self.past.push_front((url, title, icon, now, times.saturating_add(1)));
         self.past.truncate(MAX_PAST);
     }
 
@@ -225,7 +246,7 @@ impl Tabs {
         let at = open.iter().position(|g| Some(g.id) == shown).unwrap_or(0);
         json!({ "at": at, "groups": open.iter().map(|g| self.pages(g).write()).collect::<Vec<_>>(), "closed": self.kept.iter().map(|k| k.pages.write()).collect::<Vec<_>>(),
             "marks": self.marks.iter().map(|(url, title, i)| json!([url, title, base64::engine::general_purpose::STANDARD.encode(i)])).collect::<Vec<_>>(),
-            "past": self.past.iter().map(|(url, title, _, at)| json!([url, title, "", at])).collect::<Vec<_>>() }).to_string()
+            "past": self.past.iter().map(|(url, title, _, at, times)| json!([url, title, "", at, times])).collect::<Vec<_>>(), "onlyMarks": self.only_marks }).to_string()
     }
 
     // The way it was when it closed. Returns the tab that was in front.
@@ -236,8 +257,9 @@ impl Tabs {
             self.groups_made += 1;
             self.kept.push(Kept { id: self.groups_made, pages });
         }
-        let sites = |k: &str, most: usize| v[k].as_array().into_iter().flatten().filter_map(|s| Some((si::address(s[0].as_str()?)?, s[1].as_str()?.to_string(), base64::engine::general_purpose::STANDARD.decode(s[2].as_str().unwrap_or_default()).unwrap_or_default(), s[3].as_i64().unwrap_or(0)))).take(most).collect::<Vec<_>>();
-        self.marks = sites("marks", MAX_MARKS).into_iter().map(|(u, t, i, _)| (u, t, i)).collect();
+        let sites = |k: &str, most: usize| v[k].as_array().into_iter().flatten().filter_map(|s| Some((si::address(s[0].as_str()?)?, s[1].as_str()?.to_string(), base64::engine::general_purpose::STANDARD.decode(s[2].as_str().unwrap_or_default()).unwrap_or_default(), s[3].as_i64().unwrap_or(0), s[4].as_u64().map_or(1, |n| n as u32)))).take(most).collect::<Vec<_>>();
+        self.marks = sites("marks", MAX_MARKS).into_iter().map(|(u, t, i, ..)| (u, t, i)).collect();
+        self.only_marks = v["onlyMarks"] == true;
         self.past = sites("past", MAX_PAST).into();
         let fronts: Vec<u32> = all("groups").into_iter().filter_map(|p| self.lay_out(p)).collect();
         fronts.get(v["at"].as_u64().unwrap_or(0) as usize).or(fronts.first()).copied()
@@ -345,6 +367,25 @@ mod tests {
         t.been(1, 60);
         assert!(t.past.is_empty(), "an open page isn't a new visit");
         assert!(t.book().marks.is_empty());
+    }
+
+    #[test]
+    fn favorites_can_be_written_and_changed() {
+        let mut t = tabs();
+        let all = |t: &Tabs| t.book().marks.into_iter().map(|m| (m.url, m.title)).collect::<Vec<_>>();
+        let site = |url: &str, title: &str| (url.to_string(), title.to_string());
+        t.keep_mark(None, "a.example", "  Mine ");
+        t.keep_mark(None, "https://www.b.example/x?y", "");
+        t.keep_mark(None, "file:///etc/passwd", "no");
+        assert_eq!(all(&t), [site("https://a.example", "Mine"), site("https://www.b.example/x?y", "b.example")]);
+        t.keep_mark(Some("https://a.example"), "https://c.example", "C");
+        assert_eq!(all(&t)[0], site("https://c.example", "C"), "in the same place");
+        t.keep_mark(Some("https://c.example"), "https://www.b.example/x?y", "B");
+        assert_eq!(all(&t), [site("https://www.b.example/x?y", "B")], "never twice");
+        t.only_marks = true;
+        let mut later = Tabs::default();
+        later.read(&t.written());
+        assert!(later.book().only_marks && all(&later) == all(&t));
     }
 
     #[test]

@@ -1262,10 +1262,11 @@ final class Shell {
     }
 
     // Before anything connects or asks for a name, which would make new ones.
-    private static func takeOldApp(_ defaults: UserDefaults) {
-        guard !defaults.bool(forKey: "gryt.oldAppTaken") else { return }
+    private static func takeOldApp(_ defaults: UserDefaults) -> Bool {
+        guard !defaults.bool(forKey: "gryt.oldAppTaken") else { return false }
         do {
-            if let old = try OldApp.carryOver(device: UIDevice.current.name), defaults.data(forKey: "gryt.servers") == nil {
+            let old = try OldApp.carryOver(device: UIDevice.current.name)
+            if let old, defaults.data(forKey: "gryt.servers") == nil {
                 defaults.set(try JSONEncoder().encode(old.servers.map { JoinedServer(host: $0.host, name: $0.name, secure: $0.secure) }), forKey: "gryt.servers")
                 defaults.set(old.active, forKey: "gryt.activeServer")
                 defaults.set(old.welcome, forKey: "gryt.welcome")
@@ -1277,11 +1278,35 @@ final class Shell {
                     defaults.set(auth.identity, forKey: "gryt.authIdentity")
                 }
             }
+            if let old { takeOldSettings(old, defaults) }
             defaults.set(true, forKey: "gryt.oldAppTaken")
+            return false
         } catch {
             NSLog("The old app's data couldn't be read: \(error)")
+            return true
         }
     }
+
+    // Before contact is read, so the servers are only ever told the old answer.
+    private static func takeOldSettings(_ old: OldApp, _ defaults: UserDefaults) {
+        func keep(_ value: Any?, _ key: String) {
+            if let value, defaults.object(forKey: key) == nil { defaults.set(value, forKey: key) }
+        }
+        keep(old.contactPrefs.flatMap { try? JSONEncoder().encode(ContactPrefs(messages: $0.messages, calls: $0.calls)) }, "gryt.contactPrefs")
+        keep(old.appearance?.appearance, "gryt.appearance")
+        keep(old.appearance?.messageLayout, "gryt.messageLayout")
+        keep(old.appearance?.ownSide, "gryt.ownSide")
+        keep(old.appearance?.sounds, "gryt.sounds")
+        keep(old.appearance?.dmThemes, "gryt.dmThemes")
+        keep(old.pinnedDms, "gryt.pinnedDms")
+        keep(old.trustedPictureHosts.map { firstPictureHosts + $0.filter { !firstPictureHosts.contains($0) } }, "gryt.trustedPictureHosts")
+        if let taken = old.pushChoices {
+            let mine = defaults.dictionary(forKey: "gryt.pushChoice") as? [String: Bool] ?? [:]
+            defaults.set(taken.merging(mine) { _, mine in mine }, forKey: "gryt.pushChoice")
+        }
+    }
+
+    static let firstPictureHosts = ["youtube-nocookie.com", "twitch.tv"]
 
     // Apart from the rest, so a failure here only leaves the messages for the next start.
     private static func takeOldMessages(_ defaults: UserDefaults) {
@@ -1297,8 +1322,9 @@ final class Shell {
 
     init() {
         let defaults = UserDefaults.account
+        var oldAppFailed = false
         if DeviceStorage.app === DeviceStorage.of(AccountList.first) {
-            Self.takeOldApp(defaults)
+            oldAppFailed = Self.takeOldApp(defaults)
             Self.takeOldMessages(defaults)
         }
         servers = (defaults.data(forKey: "gryt.servers")).flatMap { try? JSONDecoder().decode([JoinedServer].self, from: $0) } ?? []
@@ -1316,12 +1342,14 @@ final class Shell {
         playSounds = defaults.object(forKey: "gryt.sounds") as? Bool ?? true
         messageLayout = defaults.string(forKey: "gryt.messageLayout") ?? "bubbles"
         ownSide = defaults.string(forKey: "gryt.ownSide") ?? "right"
-        trustedPictureHosts = defaults.stringArray(forKey: "gryt.trustedPictureHosts") ?? ["youtube-nocookie.com", "twitch.tv"]
+        trustedPictureHosts = defaults.stringArray(forKey: "gryt.trustedPictureHosts") ?? Self.firstPictureHosts
         authIssuer = defaults.string(forKey: "gryt.authIssuer") ?? ""
         authIdentity = defaults.string(forKey: "gryt.authIdentity") ?? ""
         themeId = defaults.string(forKey: "gryt.theme")
         showDmThemes = defaults.object(forKey: "gryt.dmThemes") as? Bool ?? true
-        contact = (defaults.data(forKey: "gryt.contactPrefs")).flatMap { try? JSONDecoder().decode(ContactPrefs.self, from: $0) } ?? ContactPrefs()
+        // Not saved: the next start tries the old app's rule again.
+        let untilOldRule = oldAppFailed ? ContactPrefs(messages: "nobody", calls: "nobody") : ContactPrefs()
+        contact = (defaults.data(forKey: "gryt.contactPrefs")).flatMap { try? JSONDecoder().decode(ContactPrefs.self, from: $0) } ?? untilOldRule
         switch defaults.string(forKey: "devOpen") {
         case "switcher": switcherOpen = true
         case "add": addServerOpen = true

@@ -362,6 +362,15 @@ pub fn link_matched(c: &mut Client) {
         *matched = true;
     }
 }
+// Straight to the steps, so the dialog can't be closed while the link is being kept.
+pub fn link_anyway(c: &mut Client) {
+    let sent = MATCHED.lock().unwrap().as_ref().is_some_and(|tx| tx.send(()).is_ok());
+    let mut st = c.shared.lock().expect("ui state");
+    if sent && matches!(st.linking.link, Some(crate::linking::NewDevice::OtherIdentity { .. })) {
+        st.linking.link = Some(crate::linking::NewDevice::SigningIn);
+    }
+}
+
 static TO_JOIN: Mutex<Vec<String>> = Mutex::new(Vec::new());
 static JOINED: Mutex<BTreeMap<String, Arc<Mutex<crate::Shared>>>> = Mutex::new(BTreeMap::new());
 static SCOPES: Mutex<BTreeMap<String, String>> = Mutex::new(BTreeMap::new());
@@ -395,6 +404,7 @@ fn shown_link(state: &pn::State) -> crate::linking::NewDevice {
         pn::State::Showing { qr, code, renewed, .. } => N::Showing { qr: qr.clone(), code: code.clone(), renewed: renewed.is_some() },
         pn::State::Comparing { emoji: e, deadline_ms } => N::Comparing { emoji: emoji(e), deadline: *deadline_ms, matched: false },
         pn::State::SigningIn { .. } => N::SigningIn,
+        pn::State::OtherIdentity { deadline_ms, .. } => N::OtherIdentity { deadline: *deadline_ms },
         pn::State::Joining { .. } => N::Joining,
         pn::State::Linked { .. } => N::Linked { done: false },
         pn::State::Done { .. } => N::Linked { done: true },
@@ -402,10 +412,17 @@ fn shown_link(state: &pn::State) -> crate::linking::NewDevice {
     }
 }
 
-pub(crate) fn keep(envelope: &Envelope, tokens: Option<&pn::Tokens>) -> Result<(), String> {
+// Keys this account already had stay and win a scope both have, so a failed write can't lose them.
+pub(crate) fn union(mut kept: Vec<identity_backup::Key>, theirs: Vec<identity_backup::Key>) -> Vec<identity_backup::Key> {
+    let known: std::collections::BTreeSet<String> = kept.iter().map(|k| k.scope.clone()).collect();
+    kept.extend(theirs.into_iter().filter(|k| !known.contains(&k.scope)));
+    kept
+}
+
+pub(crate) fn keep(envelope: &Envelope, tokens: Option<&pn::Tokens>, kept: Vec<identity_backup::Key>) -> Result<(), String> {
     let keys = identity_backup::restore(&serde_json::json!({ "type": identity_backup::BACKUP_TYPE, "version": 2, "identities": envelope.keys }).to_string())?.keys;
     crate::mls_desktop::new_seed(&envelope.seed, envelope.servers.iter().map(|s| s.scope.clone()))?;
-    crate::seed_store::put_imported_keys(&keys)?;
+    crate::seed_store::put_imported_keys(&union(kept, keys))?;
     *SCOPES.lock().unwrap() = envelope.servers.iter().map(|s| (s.scope.clone(), s.host.clone())).collect();
     use gryt_core::server_scheme as ss;
     for s in &envelope.servers {
@@ -436,8 +453,13 @@ pub(crate) fn keep(envelope: &Envelope, tokens: Option<&pn::Tokens>) -> Result<(
 }
 
 // A device with no servers joins in this run. One that had servers joins nothing until the restart it's offered, which does the reset.
-fn keep_linked(envelope: &Envelope, tokens: Option<&pn::Tokens>, fresh: bool) -> Result<(), String> {
-    keep(envelope, tokens)?;
+fn keep_linked(envelope: &Envelope, tokens: Option<&pn::Tokens>, fresh: bool, other_identity: bool) -> Result<(), String> {
+    // The user was asked first. The phone reads iCloud's seed, so another one stays on this Mac.
+    if other_identity {
+        crate::seed_store::off_icloud(|| keep(envelope, tokens, Vec::new()))?;
+    } else {
+        keep(envelope, tokens, Vec::new())?;
+    }
     if fresh {
         crate::mls_desktop::reset_now().map_err(|e| {
             eprintln!("pairing  {e}");
@@ -467,6 +489,8 @@ pub fn start_link(c: &Client) {
         .name("link-device".into())
         .spawn(move || {
             let (ready_tx, ready_rx) = oneshot::channel::<Vec<ServerDevice>>();
+            let asking = Arc::new(std::sync::atomic::AtomicBool::new(false));
+            let asked = asking.clone();
             let ready_tx = Mutex::new(Some(ready_tx));
             let set = move |s: &pn::State| {
                 println!("pairing  new device {}", variant(s));
@@ -489,6 +513,7 @@ pub fn start_link(c: &Client) {
                         pn::State::Linked { .. } => st.linking.reach(Step::Chats, |_| {}),
                         pn::State::Done { .. } => st.linking.reach(Step::Done, |_| {}),
                         pn::State::Ended { .. } => crate::linking::over(),
+                        pn::State::OtherIdentity { .. } => {}
                         _ => st.linking.steps = None,
                     }
                 }
@@ -501,7 +526,15 @@ pub fn start_link(c: &Client) {
                 relay_origin: custom,
                 approval_ms: pn::APPROVAL_MS,
                 // keep() signs in with block_on, which panics inside this thread's runtime.
-                commit: Box::new(move |e, t| std::thread::scope(|s| s.spawn(|| keep_linked(e, t, fresh)).join().unwrap_or_else(|_| Err(tr("Linking failed.").into())))),
+                commit: Box::new(move |e, t| {
+                    let other = asked.load(std::sync::atomic::Ordering::SeqCst);
+                    std::thread::scope(|s| s.spawn(|| keep_linked(e, t, fresh, other)).join().unwrap_or_else(|_| Err(tr("Linking failed.").into())))
+                }),
+                other_identity: Some(Box::new(move |e| {
+                    let other = crate::seed_store::other_than_icloud(&e.seed);
+                    asking.store(other, std::sync::atomic::Ordering::SeqCst);
+                    other
+                })),
                 on_state: Box::new(set),
                 stop: stop_rx,
                 ready: ready_rx,
@@ -610,7 +643,7 @@ mod tests {
         e["keys"] = serde_json::json!([]);
         let line = serde_json::json!({ "t": "envelope", "envelope": e, "global": {}, "user": {} }).to_string();
         let Ok(gryt_core::handover::FromElectron::Envelope { envelope, .. }) = gryt_core::handover::read(&line) else { panic!("not an envelope") };
-        super::keep_linked(&envelope, None, true).unwrap();
+        super::keep_linked(&envelope, None, true, false).unwrap();
         let dir = crate::local_store::config_base().unwrap().join("gryt-rs");
         let archive = dir.join(gryt_session::mls_dm::key(&envelope.servers[0].scope, "archive"));
         std::fs::write(&archive, b"joined while linking").unwrap();
