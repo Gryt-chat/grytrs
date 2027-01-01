@@ -5,7 +5,7 @@ use std::path::Path;
 const USAGE: &str = "usage:
   update_release keygen <key file>
   update_release pubkey <key file>
-  update_release manifest <zip> <version> <mac|win|linux|cli-<os>-<arch>> <key file> <out dir> [the same as .tar.xz]
+  update_release manifest <zip> <version> <mac|win|linux|cli-<os>-<arch>> <key file> <out dir> [the same as .tar.xz] [the setup .exe]
   update_release server <folder with the programs> <version> <mac-arm64|win-x64|linux-x64> <beta|latest> <key file> <out dir>
   update_release noise <the library> <version> <mac-arm64|win-x64|linux-x64|linux-arm64> <key file> <out dir>";
 
@@ -15,7 +15,7 @@ fn main() {
     let done = match args.as_slice() {
         ["keygen", key] => keygen(Path::new(key)),
         ["pubkey", key] => read_key(Path::new(key)).map(|k| print_public(&k)),
-        ["manifest", zip, version, platform, key, out, xz @ ..] if xz.len() < 2 => manifest(&[&[*zip], xz].concat(), version, platform, Path::new(key), Path::new(out)),
+        ["manifest", zip, version, platform, key, out, xz @ ..] if xz.len() < 3 => manifest(&[&[*zip], xz].concat(), version, platform, Path::new(key), Path::new(out)),
         ["server", dir, version, platform, channel, key, out] => server(Path::new(dir), version, platform, *channel == "beta", Path::new(key), Path::new(out)),
         ["noise", library, version, platform, key, out] => noise(Path::new(library), version, platform, Path::new(key), Path::new(out)),
         _ => Err(USAGE.to_string()),
