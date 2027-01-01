@@ -108,6 +108,8 @@ fn copy_settings(from: &Path, to: &Path) -> std::io::Result<()> {
 // Makes the folder only. The account shows up once `add` lists it, so a failed sign-in leaves nothing in the picker.
 pub fn make() -> Result<(String, String), String> {
     let root = crate::local_store::root().ok_or(tr("No folder to keep your accounts in."))?;
+    // A missing list is rebuilt from the folders, which would show this one before `add`.
+    edit(|_| ())?;
     crate::local_store::flush();
     crate::user_store_file::flush();
     let id = gryt_core::accounts::new_id();
@@ -178,7 +180,7 @@ fn erase_files(root: &Path, id: &str) -> std::io::Result<()> {
     Ok(())
 }
 
-fn erase(id: &str) -> Result<(), String> {
+pub(crate) fn erase(id: &str) -> Result<(), String> {
     let root = crate::local_store::root().ok_or(tr("No folder to keep your accounts in."))?;
     with(id, || {
         let _ = crate::account::sign_out_raw();
