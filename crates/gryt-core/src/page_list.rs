@@ -24,6 +24,9 @@ pub struct Page {
     pub over: (u32, u8, String),
     // Boxes in the page that scroll on their own.
     pub scrollers: Vec<Rect>,
+    // Those the apps scroll themselves. One comes after the one it's in.
+    #[serde(default)]
+    pub boxes: Vec<Scroller>,
     pub sticky: Vec<Sticky>,
     pub films: Vec<Film>,
     #[serde(default)]
@@ -56,6 +59,8 @@ pub struct Touch {
     // Which thing on the page it is. 0 when that isn't told.
     #[serde(default)]
     pub of: i64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub inner: Option<u16>,
 }
 
 // A field for one line of words, with the text cursor in it.
@@ -70,6 +75,8 @@ pub struct Field {
     pub chosen: [u32; 2],
     pub ink: u32,
     pub secret: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub inner: Option<u16>,
 }
 
 // One thing that can be pressed, and what in it changes. The apps show it at once, and the server comes after.
@@ -141,6 +148,22 @@ impl Clock {
     }
 }
 
+// A box in the page that scrolls by itself. Its things say which one they belong to.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Scroller {
+    // Chromium's number for the element.
+    pub id: i64,
+    // The part of it that's seen, where the things around it are counted from.
+    pub at: Rect,
+    pub fixed: bool,
+    // How far it has scrolled, and how far it can.
+    pub by: [f32; 2],
+    pub most: [f32; 2],
+    // Whether the site shows a scrollbar: along the bottom, and on the side.
+    pub bars: [bool; 2],
+    pub inside: Option<u16>,
+}
+
 // Something that follows along for part of the page. Its things say which one they belong to.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Sticky {
@@ -156,6 +179,12 @@ impl Sticky {
     pub fn shift(&self, scroll: f32) -> f32 {
         (scroll + self.top).min(self.last).max(self.first) - self.at
     }
+}
+
+// The part that's in both. Nothing wide or tall when there's none.
+pub fn cross(a: Rect, b: Rect) -> Rect {
+    let (x, y) = (a[0].max(b[0]), a[1].max(b[1]));
+    [x, y, ((a[0] + a[2]).min(b[0] + b[2]) - x).max(0.0), ((a[1] + a[3]).min(b[1] + b[3]) - y).max(0.0)]
 }
 
 // What the server sends each time: the page without its things, and how to get those from the ones before.
@@ -182,18 +211,40 @@ impl Page {
         self.items.iter().all(|i| matches!(i.what, What::Box { .. }))
     }
 
+    // Where something really is, and what it's cut off by, when its boxes have scrolled this far.
+    pub fn laid(&self, mut at: Rect, mut clip: Rect, inner: Option<u16>, by: impl Fn(&Scroller) -> [f32; 2]) -> (Rect, Rect) {
+        let mut next = inner;
+        while let Some(s) = next.and_then(|i| self.boxes.get(usize::from(i))) {
+            let [x, y] = by(s);
+            for r in [&mut at, &mut clip] {
+                (r[0], r[1]) = (r[0] - x, r[1] - y);
+            }
+            clip = cross(clip, s.at);
+            next = s.inside;
+        }
+        (at, clip)
+    }
+
+    fn holds(&self, r: Rect, inner: Option<u16>, fixed: bool, on: [f32; 2], at: (f32, f32), by: impl Fn(&Scroller) -> [f32; 2]) -> bool {
+        let (x, y) = (at.0 * self.view[0], at.1 * self.view[1]);
+        let (x, y) = if fixed { (x, y) } else { (x + on[0], y + on[1]) };
+        let r = self.laid(r, r, inner, by).1;
+        x >= r[0] && x < r[0] + r[2] && y >= r[1] && y < r[1] + r[3]
+    }
+
+    // The boxes here, the innermost first.
+    pub fn boxes_under(&self, on: [f32; 2], at: (f32, f32), by: impl Fn(&Scroller) -> [f32; 2]) -> Vec<&Scroller> {
+        self.boxes.iter().rev().filter(|s| self.holds(s.at, s.inside, s.fixed, on, at, &by)).collect()
+    }
+
     // What somebody points at, from where they are in their window: 0 to 1 each way.
-    pub fn pointed(&self, who: u32, at: (f32, f32)) -> Point {
-        self.under(self.place_of(who), at).first().map_or(Point::Nothing, |t| t.kind)
+    pub fn pointed(&self, who: u32, at: (f32, f32), by: impl Fn(&Scroller) -> [f32; 2]) -> Point {
+        self.under(self.place_of(who), at, by).first().map_or(Point::Nothing, |t| t.kind)
     }
 
     // The topmost thing here for someone who has scrolled to this place, and those it's inside.
-    pub fn under(&self, on: [f32; 2], at: (f32, f32)) -> Vec<&Touch> {
-        let (x, y) = (at.0 * self.view[0], at.1 * self.view[1]);
-        let hit = |t: &&Touch| {
-            let (x, y) = if t.fixed { (x, y) } else { (x + on[0], y + on[1]) };
-            x >= t.at[0] && x < t.at[0] + t.at[2] && y >= t.at[1] && y < t.at[1] + t.at[3]
-        };
+    pub fn under(&self, on: [f32; 2], at: (f32, f32), by: impl Fn(&Scroller) -> [f32; 2]) -> Vec<&Touch> {
+        let hit = |t: &&Touch| self.holds(t.at, t.inner, t.fixed, on, at, &by);
         self.touch.iter().flatten().rev().filter(hit).take_while(|t| t.kind != Point::Nothing).collect()
     }
 
@@ -209,7 +260,7 @@ impl Page {
     }
 
     pub fn head(&self) -> Page {
-        Page { items: vec![], places: self.places.clone(), scrollers: self.scrollers.clone(), sticky: self.sticky.clone(), films: self.films.clone(), fonts: self.fonts.clone(), touch: self.touch.clone(), reacts: self.reacts.clone(), field: self.field.clone(), url: self.url.clone(), over: self.over.clone(), ..*self }
+        Page { items: vec![], places: self.places.clone(), scrollers: self.scrollers.clone(), boxes: self.boxes.clone(), sticky: self.sticky.clone(), films: self.films.clone(), fonts: self.fonts.clone(), touch: self.touch.clone(), reacts: self.reacts.clone(), field: self.field.clone(), url: self.url.clone(), over: self.over.clone(), ..*self }
     }
 
     pub fn next(&self, u: Update) -> Option<Page> {
@@ -237,6 +288,9 @@ pub struct Item {
     // Turned or mirrored about its middle: where its own x and y axes point.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub turn: Option<Turn>,
+    // The box it scrolls with. Its place and clip are then counted as if nothing in there had scrolled.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub inner: Option<u16>,
     pub what: What,
 }
 
@@ -364,12 +418,12 @@ mod tests {
     use super::*;
 
     fn item(n: u32) -> Item {
-        Item { at: [n as f32, 0.0, 1.0, 1.0], clip: [0.0, 0.0, 9.0, 9.0], fade: 1.0, fixed: false, sticky: None, turn: None, what: What::Box { round: [0.0; 4], fill: n } }
+        Item { at: [n as f32, 0.0, 1.0, 1.0], clip: [0.0, 0.0, 9.0, 9.0], fade: 1.0, fixed: false, sticky: None, turn: None, inner: None, what: What::Box { round: [0.0; 4], fill: n } }
     }
 
     #[test]
     fn the_video_is_only_needed_for_what_cannot_be_drawn_and_is_near() {
-        let page = |y: f32, what: What| Page { view: [100.0, 100.0], items: vec![Item { at: [0.0, y, 50.0, 50.0], clip: [0.0; 4], fade: 1.0, fixed: false, sticky: None, turn: None, what }], ..Default::default() };
+        let page = |y: f32, what: What| Page { view: [100.0, 100.0], items: vec![Item { at: [0.0, y, 50.0, 50.0], clip: [0.0; 4], fade: 1.0, fixed: false, sticky: None, turn: None, inner: None, what }], ..Default::default() };
         let canvas = |picture: Option<&str>, busy: bool| What::Canvas { id: "c".into(), picture: picture.map(String::from), busy };
         let needs = |p: Page| p.needs_video([0.0, 0.0]);
         assert_eq!([needs(page(0.0, canvas(Some("p"), false))), needs(page(0.0, canvas(Some("p"), true))), needs(page(0.0, canvas(None, false))), needs(page(0.0, What::Box { round: [0.0; 4], fill: 1 }))], [false, true, true, false]);
@@ -382,9 +436,9 @@ mod tests {
 
     #[test]
     fn somebody_points_at_the_topmost_thing_where_they_are() {
-        let t = |at: Rect, fixed: bool, kind: Point| Touch { at, fixed, kind, of: 0 };
+        let t = |at: Rect, fixed: bool, kind: Point| Touch { at, fixed, kind, of: 0, inner: None };
         let p = Page { view: [100.0, 100.0], places: vec![(1, [0.0, 0.0]), (2, [0.0, 500.0])], touch: Some(vec![t([0.0, 0.0, 50.0, 50.0], false, Point::Press), t([0.0, 500.0, 50.0, 50.0], false, Point::Write), t([40.0, 40.0, 20.0, 20.0], true, Point::Nothing)]), ..Default::default() };
-        assert_eq!([p.pointed(1, (0.1, 0.1)), p.pointed(2, (0.1, 0.1)), p.pointed(1, (0.45, 0.45)), p.pointed(1, (0.9, 0.1))], [Point::Press, Point::Write, Point::Nothing, Point::Nothing]);
+        assert_eq!([p.pointed(1, (0.1, 0.1), |s| s.by), p.pointed(2, (0.1, 0.1), |s| s.by), p.pointed(1, (0.45, 0.45), |s| s.by), p.pointed(1, (0.9, 0.1), |s| s.by)], [Point::Press, Point::Write, Point::Nothing, Point::Nothing]);
         let next = p.next(Update { head: Page { touch: None, ..p.head() }, steps: vec![] }).unwrap();
         assert_eq!(next.touch, p.touch, "left out when it's as before");
     }

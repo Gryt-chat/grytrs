@@ -108,7 +108,7 @@ impl Looks {
     fn wanted(&self, page: &Page, busy: &BTreeSet<i64>) -> Vec<i64> {
         let near = |at: &[f32; 4]| page.places.iter().any(|(_, [_, y])| at[1] < y + 2.0 * page.view[1] && at[1] + at[3] > y - page.view[1]);
         let mut seen = HashSet::new();
-        page.touch.iter().flatten().filter(|t| t.kind == Point::Press && t.of != 0 && (t.fixed || near(&t.at))).map(|t| t.of).filter(|of| !busy.contains(of) && !self.known.contains_key(of) && self.tries.get(of).is_none_or(|n| *n < TRIES) && seen.insert(*of)).take(AT_ONCE).collect()
+        page.touch.iter().flatten().filter(|t| t.kind == Point::Press && t.of != 0 && (t.fixed || t.inner.is_some() || near(&t.at))).map(|t| t.of).filter(|of| !busy.contains(of) && !self.known.contains_key(of) && self.tries.get(of).is_none_or(|n| *n < TRIES) && seen.insert(*of)).take(AT_ONCE).collect()
     }
 
     // True when the page has to be written again, with something see-through in it.
@@ -204,7 +204,7 @@ mod tests {
     use super::*;
 
     fn item(fill: u32) -> Item {
-        Item { at: [0.0, 0.0, 10.0, 10.0], clip: [0.0, 0.0, 99.0, 99.0], fade: 1.0, fixed: false, sticky: None, turn: None, what: What::Box { round: [0.0; 4], fill } }
+        Item { at: [0.0, 0.0, 10.0, 10.0], clip: [0.0, 0.0, 99.0, 99.0], fade: 1.0, fixed: false, sticky: None, turn: None, inner: None, what: What::Box { round: [0.0; 4], fill } }
     }
 
     #[test]
@@ -229,7 +229,7 @@ mod tests {
 
     #[test]
     fn only_what_is_near_and_new_is_learned() {
-        let touch = |of: i64, y: f32| gryt_core::page_list::Touch { at: [0.0, y, 10.0, 10.0], fixed: false, kind: Point::Press, of };
+        let touch = |of: i64, y: f32| gryt_core::page_list::Touch { at: [0.0, y, 10.0, 10.0], fixed: false, kind: Point::Press, of, inner: None };
         let page = Page { view: [100.0; 2], places: vec![(1, [0.0; 2])], touch: Some(vec![touch(7, 0.0), touch(8, 5000.0), touch(9, 50.0), touch(10, 50.0)]), ..Default::default() };
         let mut l = Looks { known: BTreeMap::from([(9, Known::default())]), ..Default::default() };
         assert_eq!(l.wanted(&page, &BTreeSet::from([10])), [7]);
@@ -246,7 +246,7 @@ mod tests {
         let went = changes([&vec![(8, &one)], &vec![], &vec![]]);
         assert_eq!((went[0].1.rest.fade, went[0].1.over.fade), (1.0, 0.0));
         let mut l = Looks::default();
-        let spot = |y: f32| gryt_core::page_list::Touch { at: [0.0, y, 10.0, 10.0], fixed: false, kind: Point::Press, of: 7 };
+        let spot = |y: f32| gryt_core::page_list::Touch { at: [0.0, y, 10.0, 10.0], fixed: false, kind: Point::Press, of: 7, inner: None };
         l.known.insert(7, Known { parts: came, at: Some(spot(0.0).at), odd: None });
         assert_eq!(l.ghosts()[&9].len(), 1);
         let whose = [Whose { node: 8, host: 7 }];
