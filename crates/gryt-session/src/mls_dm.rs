@@ -376,12 +376,18 @@ pub async fn run(host: String, seed: [u8; 32], device_name: String, wire: Wire, 
     let mut members: Option<Event> = None;
     loop {
         let give_up = running.as_ref().and_then(|r| r.waiting.iter().map(|(f, _, _)| f.give_up).min());
+        let not_added = running.as_ref().and_then(|r| r.driver.next_due());
         tokio::select! {
             // trap: the server lists the requests before their messages, so its events are read before those.
             biased;
             _ = tokio::time::sleep_until(give_up.unwrap_or_else(std::time::Instant::now).into()), if give_up.is_some() => {
                 if let Some(r) = running.as_mut() {
                     r.give_up(&*store, &seed, &mut out);
+                }
+            }
+            _ = tokio::time::sleep_until(not_added.unwrap_or_else(std::time::Instant::now).into()), if not_added.is_some() => {
+                if let Some(r) = running.as_mut() {
+                    r.driver.run_due().await;
                 }
             }
             input = next(&mut later, &mut inputs) => match input {
@@ -872,6 +878,10 @@ async fn push(r: &mut Running, p: Push, commands: &UnboundedSender<Command>) -> 
             None => Ok(()),
         },
         "mls:devices:changed" => r.driver.handle_devices_changed(v["serverUserId"].as_str().unwrap_or_default()).await.map_err(|e| e.message),
+        "mls:add:requested" => {
+            let s = |k: &str| v[k].as_str().unwrap_or_default();
+            r.driver.handle_add_request(s("conversationId"), s("serverUserId"), s("deviceId")).await.map_err(|e| e.message)
+        }
         _ => Ok(()),
     }
 }
@@ -958,6 +968,35 @@ mod mode_tests {
     #[tokio::test]
     async fn a_start_that_failed_offline_never_says_the_server_has_no_mls() {
         assert_eq!(mode_after_ready(|_| refused("offline"), true).await, mode("refused", "offline"));
+    }
+
+    #[tokio::test]
+    async fn a_message_in_a_group_this_device_isnt_in_makes_it_ask_to_be_added() {
+        let (tx, mut rx) = unbounded_channel::<gryt_core::transport::Request>();
+        let (called, mut calls) = unbounded_channel::<String>();
+        tokio::spawn(async move {
+            while let Some(r) = rx.recv().await {
+                let body = match r.name.as_str() {
+                    "dm:key:publish" | "mls:person:publish" | "mls:add:request" => json!({ "ok": true }),
+                    _ => refused("too_many_devices"),
+                };
+                let _ = called.send(r.name.clone());
+                let _ = r.reply.send(gryt_core::transport::Reply { data: vec![body], binary: vec![] });
+            }
+        });
+        let (inputs, input_rx) = unbounded_channel();
+        let (commands, _keep) = unbounded_channel();
+        let (pushes_tx, pushes) = unbounded_channel();
+        let (events, mut event_rx) = unbounded_channel();
+        let seed: [u8; 32] = std::array::from_fn(|i| i as u8 + 21);
+        tokio::spawn(run("added.test".into(), seed, "phone".into(), Wire::new(tx), Arc::new(Memory::default()), commands, input_rx, pushes, move |e| {
+            let _ = events.send(e);
+        }));
+        inputs.send(Input::Ready { scope: "srv:added".into(), me: "me".into(), mls: true }).unwrap();
+        while !matches!(tokio::time::timeout(std::time::Duration::from_secs(10), event_rx.recv()).await.expect("a start").expect("open"), DmEvent::DeviceLimit(_)) {}
+        let entry = json!({ "conversationId": "c1", "groupId": "aa", "seq": 1, "kind": "application", "epoch": 1, "senderServerUserId": "them", "senderDeviceId": "d1", "data": gryt_core::socketio::placeholder(0) });
+        pushes_tx.send(Push { name: "mls:message".into(), data: vec![entry], binary: vec![vec![1]] }).unwrap();
+        while tokio::time::timeout(std::time::Duration::from_secs(10), calls.recv()).await.expect("asked to be added").expect("open") != "mls:add:request" {}
     }
 
     #[tokio::test]
