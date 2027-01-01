@@ -95,10 +95,14 @@ impl Hub {
             // What someone without the right sends is answered all the same, or it would be sent again for ever.
             si::EVENT => {
                 // Without an answer it's sent again, so nothing is lost while their name or their right is on its way.
+                if !h.may(sender) {
+                    println!("log  not yet: {sender} seq {} people {:?} users {:?}", head.seq, h.people, h.rights.users);
+                }
                 if !h.may(sender) && now.saturating_duration_since(*h.strange.entry(sender).or_insert(now)) < NAMED_WITHIN {
                     return;
                 }
                 let took = h.inbox.entry(sender).or_default().take(&head, body);
+                println!("log  event from {sender} seq {} took {:?} named {} may {} done {}", head.seq, took.iter().map(|(_, a)| a).collect::<Vec<_>>(), h.people.contains_key(&sender), h.may(sender), h.inbox[&sender].done());
                 (h.me, _) = (Some(head.to), h.owed.insert(sender));
                 let (may, owns) = (h.may(sender), h.rights.owner.is_none() || h.owns(sender));
                 h.events.extend(took.into_iter().filter(|(_, a)| may && (owns || *a != Action::ClearData)).map(|(at, action)| HostEvent::Act { who: sender, at, action }));

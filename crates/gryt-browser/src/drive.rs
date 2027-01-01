@@ -412,6 +412,7 @@ pub async fn drive(socket: &str, run: &mut Run) -> Result<(), String> {
                         }
                         continue;
                     }
+                    if v["result"]["loaderId"].is_string() || v["result"]["errorText"].is_string() { println!("log  navigated {}", v["result"]); }
                     if v["error"].is_object() {
                         eprintln!("browser  {}", v["error"]);
                     }
@@ -641,7 +642,8 @@ pub async fn drive(socket: &str, run: &mut Run) -> Result<(), String> {
                         strangers.insert(who, Instant::now());
                     }
                     let tab = seats.at.get(&who).copied().unwrap_or(tabs.shown);
-                    let Some(session) = tabs.all.iter().find(|t| t.id == tab && !t.asleep()).map(|t| t.session.clone()) else { continue };
+                    let Some(session) = tabs.all.iter().find(|t| t.id == tab && !t.asleep()).map(|t| t.session.clone()) else { println!("log  no tab {tab} for {e:?}: {:?}", tabs.all.iter().map(|t| (t.id, t.session.clone(), t.asleep())).collect::<Vec<_>>()); continue };
+                    if matches!(&e, HostEvent::Act { action: Action::Goto(_), .. }) { println!("log  goto in tab {tab} session {session}"); }
                     let driver = drivers.entry(tab).or_insert_with(|| Driver::new(tabs.all.iter().find(|t| t.id == tab).map_or(size, |t| through(size, t.zoom, t.tall))));
                     let here = seats.tabs.entry(tab).or_default();
                     let mut people = here.people.lock().unwrap();

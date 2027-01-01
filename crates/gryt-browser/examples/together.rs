@@ -198,7 +198,7 @@ impl Person {
         let from = Instant::now();
         while !self.see(&mut done) {
             if from.elapsed() > Duration::from_secs(secs) {
-                self.see(|s| println!("FAILED: {} never saw {what}. browser {:?}, page {}, refused {:?}", self.name, s.browser, s.page, s.refused));
+                self.see(|s| println!("FAILED: {} never saw {what}. browser {:?}, page {}, refused {:?}, host {} waiting {}", self.name, s.browser, s.page, s.refused, s.host, s.out.waiting()));
                 std::process::exit(1);
             }
             std::thread::sleep(Duration::from_millis(20));

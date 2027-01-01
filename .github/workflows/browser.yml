@@ -55,6 +55,6 @@ jobs:
           docker rm -f plain >/dev/null
       # Ubuntu 24.04 forbids unprivileged user namespaces, which Chromium's sandbox is made of.
       - run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
-      - run: bash scripts/browser-together.sh
+      - run: for i in 1 2 3 4 5; do echo "round $i"; bash scripts/browser-together.sh || exit 1; done
       - if: always()
         run: bash scripts/browser-measure.sh
