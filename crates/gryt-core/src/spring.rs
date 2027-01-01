@@ -16,6 +16,8 @@ pub const BOUNCY: Preset = preset(500.0, 25.0);
 pub const QUICK: Preset = preset(1400.0, 75.0);
 pub const SLIDER: Preset = preset(900.0, 60.0);
 pub const LEVEL: Preset = preset(1600.0, 80.0);
+pub const CALL: Preset = preset(300.0, 30.0);
+pub const CALL_LANDING: Preset = preset(300.0, 34.641016151377546);
 
 static REDUCED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
@@ -63,6 +65,22 @@ impl Spring {
 
     pub fn is_settled(&self) -> bool {
         self.value == self.target && self.velocity == 0.0
+    }
+
+    pub fn carry(&mut self, speed: f64) {
+        let gap = self.target - self.value;
+        let most = (self.preset.stiffness / self.preset.mass).sqrt() * gap.abs();
+        self.velocity = if speed * gap > 0.0 { speed.clamp(-most, most) } else { 0.0 };
+    }
+
+    pub fn step_landing(&mut self, dt: f64) -> bool {
+        let side = self.value - self.target;
+        self.step(dt);
+        if side * (self.value - self.target) < 0.0 {
+            self.value = self.target;
+            self.velocity = 0.0;
+        }
+        !self.is_settled()
     }
 }
 
@@ -122,7 +140,7 @@ mod tests {
 
     #[test]
     fn every_refresh_rate_and_uneven_gaps_trace_the_same_curve() {
-        for preset in [PANEL, SNAPPY, LIST, BOUNCY, QUICK, SLIDER, LEVEL] {
+        for preset in [PANEL, SNAPPY, LIST, BOUNCY, QUICK, SLIDER, LEVEL, CALL, CALL_LANDING] {
             for hz in [60.0, 120.0, 144.0, 240.0] {
                 for (t, v) in run(preset, std::iter::repeat(1.0 / hz), 1.0) {
                     assert!((v - exact(preset, t)).abs() < REST, "{hz} Hz at {t}");
@@ -136,8 +154,53 @@ mod tests {
     }
 
     #[test]
+    fn a_release_never_passes_where_it_lands() {
+        let releases = [(1500.0, 1516.0, 8000.0), (452.0, 464.0, 8000.0), (1173.0, 1516.0, 8000.0), (100.0, 0.0, -8000.0), (800.0, 0.0, -3000.0), (600.0, 464.0, -8000.0)];
+        for (from, to, speed) in releases {
+            for hz in [60.0, 144.0, 240.0] {
+                let mut s = Spring::new(from, CALL_LANDING);
+                s.set_target(to);
+                s.carry(speed);
+                let mut t = 0.0;
+                while t < 3.0 && s.step_landing(1.0 / hz) {
+                    let past = (to - s.value) * (from - to).signum();
+                    assert!(past <= 2.0, "{from} to {to} at {speed} px/s, {hz} Hz: {}", s.value);
+                    t += 1.0 / hz;
+                }
+                assert!(s.is_settled(), "{from} to {to} at {hz} Hz");
+            }
+        }
+    }
+
+    #[test]
+    fn a_landing_eases_in_without_ever_crossing_its_target() {
+        for (from, to, speed) in [(316.0, 464.0, 2000.0), (1173.0, 1516.0, 8000.0), (200.0, 0.0, 0.0)] {
+            let mut s = Spring::new(from, CALL_LANDING);
+            s.set_target(to);
+            s.carry(speed);
+            for _ in 0..720 {
+                let (value, _) = s.at(1.0 / 240.0);
+                assert!((to - value) * (from - to).signum() <= 1e-6, "{from} to {to}: {value}");
+                s.step(1.0 / 240.0);
+            }
+        }
+    }
+
+    #[test]
+    fn a_release_only_keeps_speed_toward_where_it_lands_and_no_more_than_the_gap_allows() {
+        let mut s = Spring::new(436.0, CALL);
+        s.set_target(464.0);
+        s.carry(-500.0);
+        assert_eq!(s.velocity, 0.0);
+        s.carry(8000.0);
+        assert!((s.velocity - 300f64.sqrt() * 28.0).abs() < 1e-9);
+        s.carry(100.0);
+        assert_eq!(s.velocity, 100.0);
+    }
+
+    #[test]
     fn it_settles_on_the_target() {
-        for preset in [PANEL, SNAPPY, LIST, BOUNCY, QUICK, SLIDER, LEVEL] {
+        for preset in [PANEL, SNAPPY, LIST, BOUNCY, QUICK, SLIDER, LEVEL, CALL, CALL_LANDING] {
             let mut s = Spring::new(0.0, preset);
             s.set_target(1.0);
             let mut frames = 0;
