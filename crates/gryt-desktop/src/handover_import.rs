@@ -136,6 +136,8 @@ fn commit(t: &Taken) -> Result<(), String> {
         gryt_session::storage::save_pins(&crate::seed_store::Store, &pins);
     }
     crate::pairing_run::keep(&t.envelope, None)?;
+    // No driver in this process holds the old seed yet. Left for the next start, the reset would also wipe what this run saves.
+    crate::mls_desktop::finish_reset();
     for (k, v) in handover::missing(&t.global, handover::global_kept, |k| crate::local_store::get_item(k).is_some()) {
         crate::local_store::set_item(k, v.as_str().unwrap_or_default().to_string());
     }
