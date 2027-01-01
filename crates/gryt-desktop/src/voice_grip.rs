@@ -59,3 +59,31 @@ pub fn handle(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
         .press(crate::press_scale::Scales { rest: 1.0, hover: 1.1, press: 0.92 })))
         .into_any_element()
 }
+
+// A card's rounded corner shows whatever lies under it, so the strip reaches one corner radius under the covering card.
+pub fn gap_strip(edge: f32, gap: f32, radius: f32, behind: bool) -> (f32, f32) {
+    if behind {
+        (edge - gap, gap + radius)
+    } else {
+        (edge - gap - radius, gap + radius)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::gap_strip;
+
+    #[test]
+    fn the_gap_strip_fills_the_corners_of_the_covering_card_and_stays_off_the_covered_one() {
+        let (gap, radius) = (16.0, 20.0);
+        for edge in [16.0, 200.0, 464.0, 900.0] {
+            let (left, w) = gap_strip(edge, gap, radius, true);
+            assert_eq!(left, edge - gap, "over a call behind the chat it starts where the call is cut off");
+            assert!(left + w >= edge + radius, "it reaches past the chat card's corners");
+
+            let (left, w) = gap_strip(edge, gap, radius, false);
+            assert!(left <= edge - gap - radius, "it reaches past the voice card's corners");
+            assert_eq!(left + w, edge, "over a covered chat it stops where the chat shows");
+        }
+    }
+}

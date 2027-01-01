@@ -13593,11 +13593,14 @@ impl Render for Client {
                     });
                     let grip = grip.filter(|_| !view.tiny());
                     let gap_w = voice_view::GUTTER_WIDTH.min(voice_drawn);
-                    let gap = |on: bool| {
+                    let gap = |on: bool, on_call: bool| {
                         (on && voice_panel.is_some() && !ui::over_picture())
-                            .then(|| div().absolute().top_0().bottom_0().left(px(voice_drawn - gap_w)).w(px(gap_w)).bg(rgb(t::BG)))
+                            .then(|| {
+                                let (left, w) = voice_grip::gap_strip(voice_drawn, gap_w, t::radius_lg().max(t::radius_surface()), on_call);
+                                div().absolute().top_0().bottom_0().left(px(left)).w(px(w)).bg(rgb(t::BG))
+                            })
                     };
-                    let (gap_over_call, gap_over_chat) = (gap(behind), gap(covered > 0.0));
+                    let (gap_over_call, gap_over_chat) = (gap(behind, true), gap(covered > 0.0, false));
                     // Paint order is the stacking order: whichever is being covered goes first, and the gap strip sits on it.
                     let column = div().relative().flex().flex_1().min_w(px(0.0))
                         // The voice panel's gutter is the row's gap, so the column takes that gap back and the chat stops short of it.
