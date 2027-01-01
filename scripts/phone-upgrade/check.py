@@ -1,13 +1,18 @@
 #!/usr/bin/env python3
-"""Compares who the phone is before and after the native app is installed over the React Native one.
-Usage: check.py before <RKStorage> <server db> <out.json> | wait <server db> <before.json> <seconds> | after <gryt.xml> <server db> <before.json>"""
+"""What the servers and the phone say about who the phone is, before and after the native app replaces the React Native one.
+  check.py before <old app dir> <out.json> <server db>...
+  check.py wait <before.json> <since, ISO UTC> <seconds> <server db>...
+  check.py after <before.json> <since> <round> <old app dir> <gryt.xml> <server db>..."""
 import base64
 import hashlib
 import json
+import os
 import sqlite3
 import sys
 import time
 import xml.etree.ElementTree as ET
+
+OLD_FILES = ["databases/RKStorage", "shared_prefs/SecureStore.xml", "files/SQLite/gryt-archive.db"]
 
 
 def unb64(s):
@@ -29,87 +34,115 @@ def binding(jwt):
 
 def members(db):
     con = sqlite3.connect(db, timeout=10)
-    rows = con.execute("SELECT gryt_user_id, server_user_id, nickname, dm_key_binding FROM users ORDER BY created_at").fetchall()
+    rows = con.execute("SELECT gryt_user_id, server_user_id, nickname, dm_key_binding, last_seen FROM users ORDER BY created_at").fetchall()
+    roles = {}
+    for user, role in con.execute("SELECT server_user_id, role FROM roles ORDER BY role"):
+        roles.setdefault(user, []).append(role)
     con.close()
-    return [{"gryt_user_id": g, "server_user_id": s, "nickname": n, "binding": binding(b)} for g, s, n, b in rows]
+    return {s: {"gryt_user_id": g, "nickname": n, "roles": roles.get(s, []), "binding": binding(b), "last_seen": seen} for g, s, n, b, seen in rows}
 
 
-def hosts(servers):
-    return sorted(s["host"] for s in servers if s.get("host"))
+def servers_at(dbs):
+    return {os.path.basename(os.path.dirname(os.path.abspath(db))): members(db) for db in dbs}
 
 
-def fail(errors):
+def hashes(old_dir):
+    out = {}
+    for f in OLD_FILES:
+        for part in (f, f + "-wal"):
+            p = os.path.join(old_dir, part)
+            out[part] = hashlib.sha256(open(p, "rb").read()).hexdigest() if os.path.exists(p) else None
+    return out
+
+
+def listed(servers):
+    return [[s["host"], s.get("name") or s["host"]] for s in servers if s.get("host")]
+
+
+def fail(errors, ok):
     for e in errors:
         print(f"::error::{e}")
+    if not errors:
+        print(ok)
     sys.exit(1 if errors else 0)
 
 
-def before(rkstorage, server_db, out):
-    con = sqlite3.connect(rkstorage)
+def before(old_dir, out, *dbs):
+    con = sqlite3.connect(os.path.join(old_dir, "databases/RKStorage"))
     row = con.execute("SELECT value FROM catalystLocalStorage WHERE key = 'servers'").fetchone()
     con.close()
-    seen = {"servers": hosts(json.loads(row[0])) if row else [], "members": members(server_db)}
+    seen = {"servers": listed(json.loads(row[0])) if row else [], "at": servers_at(dbs), "files": hashes(old_dir)}
     json.dump(seen, open(out, "w"), indent=2)
     print(json.dumps(seen, indent=2))
     errors = []
-    if not seen["servers"]:
-        errors.append("The React Native app has no servers saved.")
-    if not seen["members"]:
-        errors.append("The server has no members after the React Native app joined.")
-    errors += [f"{m['nickname']} has no DM key on the server, so the seed can't be compared." for m in seen["members"] if not m["binding"]]
-    fail(errors)
+    if len(seen["servers"]) != len(dbs):
+        errors.append(f"The React Native app has {len(seen['servers'])} servers saved, not {len(dbs)}.")
+    for name, people in seen["at"].items():
+        errors += [f"{name}: {m['nickname']} has no DM key on the server, so the seed can't be compared." for m in people.values() if not m["binding"]]
+    if not seen["files"]["files/SQLite/gryt-archive.db"]:
+        errors.append("The React Native app has no message archive.")
+    fail(errors, "Read the React Native app and the servers.")
+
+
+def reconnected(old, dbs, since):
+    now = servers_at(dbs)
+    return now, {name: [s for s, m in people.items() if s in old["at"][name] and m["last_seen"] > since] for name, people in now.items()}
+
+
+def wait(before_json, since, seconds, *dbs):
+    old = json.load(open(before_json))
+    deadline = time.time() + int(seconds)
+    while True:
+        _, back = reconnected(old, dbs, since)
+        if all(back.values()) or time.time() > deadline:
+            break
+        time.sleep(3)
+    print(json.dumps(back))
 
 
 def native_prefs(path):
-    prefs = {}
-    for el in ET.parse(path).getroot():
-        prefs[el.get("name")] = el.text if el.tag == "string" else el.get("value")
-    return prefs
+    return {el.get("name"): el.text if el.tag == "string" else el.get("value") for el in ET.parse(path).getroot()}
 
 
-def republished(now, was):
-    return [m for m in now if m["binding"] and was.get(m["server_user_id"], {}).get("binding") and m["binding"]["iat"] != was[m["server_user_id"]]["binding"]["iat"]]
-
-
-def wait(server_db, before_json, seconds):
-    was = {m["server_user_id"]: m for m in json.load(open(before_json))["members"]}
-    deadline = time.time() + int(seconds)
-    while not republished(members(server_db), was) and time.time() < deadline:
-        time.sleep(3)
-
-
-def after(prefs_xml, server_db, before_json):
+def after(before_json, since, round, old_dir, prefs_xml, *dbs):
     old = json.load(open(before_json))
-    was = {m["server_user_id"]: m for m in old["members"]}
-    now = members(server_db)
-    published = republished(now, was)
+    now, back = reconnected(old, dbs, since)
     prefs = native_prefs(prefs_xml)
-    servers = hosts(json.loads(prefs.get("gryt.servers") or "[]"))
-    print(json.dumps({"servers": servers, "members": now, "oldAppTaken": prefs.get("gryt.oldAppTaken"), "oldMessagesTaken": prefs.get("gryt.oldMessagesTaken")}, indent=2))
+    servers = listed(json.loads(prefs.get("gryt.servers") or "[]"))
+    print(json.dumps({"servers": servers, "at": now, "oldAppTaken": prefs.get("gryt.oldAppTaken"), "oldMessagesTaken": prefs.get("gryt.oldMessagesTaken")}, indent=2))
 
     errors = []
-    if prefs.get("gryt.oldAppTaken") != "true":
-        errors.append("The native app didn't finish taking the old app's data (gryt.oldAppTaken isn't set).")
+    for flag in ("gryt.oldAppTaken", "gryt.oldMessagesTaken"):
+        if prefs.get(flag) != "true":
+            errors.append(f"{flag} isn't set, so the native app didn't finish taking the old app's data.")
     if servers != old["servers"]:
-        errors.append(f"Server list changed: the React Native app had {old['servers']}, the native app has {servers}.")
-    same = lambda ms: sorted((m["gryt_user_id"], m["server_user_id"]) for m in ms)
-    if same(now) != same(old["members"]):
-        errors.append(f"The server's members changed: before {same(old['members'])}, after {same(now)}. The phone joined as somebody new.")
-    if not published:
-        errors.append("The native app never published its DM key, so it can't be shown to be the same person.")
-    for m in published:
-        a, b = was[m["server_user_id"]]["binding"], m["binding"]
-        for part, what in (("identity", "identity key"), ("dm", "DM key, derived from the seed"), ("scope", "DM key scope"), ("sub", "member id in the DM key binding")):
-            if a[part] != b[part]:
-                errors.append(f"{m['nickname']} ({m['server_user_id']}): {what} differs. Before {a[part]}, after {b[part]}.")
-    if not errors:
-        print(f"Same person: {len(now)} member(s), the same servers {servers}, and the same seed-derived DM key.")
-    fail(errors)
+        errors.append(f"Servers, their order or names changed: the React Native app had {old['servers']}, the native app has {servers}.")
+    for name, people in now.items():
+        was = old["at"][name]
+        if sorted(people) != sorted(was):
+            errors.append(f"{name}: members changed from {sorted(was)} to {sorted(people)}. The phone joined as somebody new.")
+        if not back[name]:
+            errors.append(f"{name}: no member it had before connected, so the phone isn't back as itself.")
+        for s in set(people) & set(was):
+            a, b = was[s], people[s]
+            if a["gryt_user_id"] != b["gryt_user_id"] or a["roles"] != b["roles"]:
+                errors.append(f"{name}: {s} was {a['gryt_user_id']} {a['roles']}, is {b['gryt_user_id']} {b['roles']}.")
+            if a["binding"] and b["binding"]:
+                for part, what in (("identity", "identity key"), ("dm", "DM key, derived from the seed"), ("scope", "DM key scope"), ("sub", "member id in the DM key binding")):
+                    if a["binding"][part] != b["binding"][part]:
+                        errors.append(f"{name}: {a['nickname']} ({s}): {what} differs. Before {a['binding'][part]}, after {b['binding'][part]}.")
+            elif a["binding"]:
+                errors.append(f"{name}: {a['nickname']} ({s}) lost its DM key on the server.")
+        if round == "1" and not any(people[s]["binding"] and was[s]["binding"] and people[s]["binding"]["iat"] != was[s]["binding"]["iat"] for s in back[name]):
+            errors.append(f"{name}: the native app didn't publish its DM key, so its seed can't be compared.")
+    changed = [f for f, h in hashes(old_dir).items() if h != old["files"][f]]
+    if changed:
+        errors.append(f"The old app's data changed: {changed}.")
+    fail(errors, f"Same person on {len(now)} servers, same servers in the same order, and the old app's data untouched.")
 
 
 if __name__ == "__main__":
-    cmd, *args = sys.argv[1:]
     commands = {"before": before, "wait": wait, "after": after}
-    if cmd not in commands:
+    if len(sys.argv) < 2 or sys.argv[1] not in commands:
         sys.exit(__doc__)
-    commands[cmd](*args)
+    commands[sys.argv[1]](*sys.argv[2:])

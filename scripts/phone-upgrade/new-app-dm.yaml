@@ -1,5 +1,5 @@
 appId: chat.gryt.mobile
-name: Find the old app's DM in the native app
+name: The old app's DM is in the native app once, in the right conversation, from the phone
 ---
 - extendedWaitUntil:
     visible: "Messages.*"
@@ -12,3 +12,8 @@ name: Find the old app's DM in the native app
 - extendedWaitUntil:
     visible: ".*${DM_TEXT}.*"
     timeout: 30000
+- assertNotVisible:
+    text: ".*${DM_TEXT}.*"
+    index: 1
+# Each message row starts with its sender's name.
+- assertVisible: "${PHONE}"

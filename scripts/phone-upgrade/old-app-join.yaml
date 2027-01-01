@@ -10,9 +10,9 @@ name: Make an identity in the React Native app and join the test server
 - tapOn: "Add a server"
 - inputText: ${GRYT_TEST_SERVER}
 - extendedWaitUntil:
-    visible: "Add Upgrade test"
+    visible: "Add ${SERVER_NAME}"
     timeout: 30000
-- tapOn: "Add Upgrade test"
+- tapOn: "Add ${SERVER_NAME}"
 - extendedWaitUntil:
     visible: "Not now"
     timeout: 20000

@@ -124,12 +124,16 @@ jobs:
     name: Install it over the React Native app
     needs: [old-app, new-app]
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        # killed: stopped during its first start. offline: no network then. server-down: server B is off then.
+        scenario: [plain]
     env:
       MAESTRO_CLI_NO_ANALYTICS: "1"
       MAESTRO_DRIVER_STARTUP_TIMEOUT: "300000"
       OUT: ${{ github.workspace }}/out
-      SERVER_DB: ${{ github.workspace }}/gryt-data/gryt.db
       DM_TEXT: written before the update
     steps:
       - uses: actions/checkout@v4
@@ -179,29 +183,11 @@ jobs:
           ref: ${{ env.SERVER_REF }}
           path: test-server
 
-      - name: Start a throwaway Gryt server
-        working-directory: test-server
-        env:
-          PORT: "5077"
-          HOST: 127.0.0.1
-          DATA_DIR: ${{ github.workspace }}/gryt-data
-          DISABLE_S3: "true"
-          GRYT_IDENTITY_TIERS: local,account
+      - name: Start two throwaway Gryt servers
         run: |
-          set -euo pipefail
-          yarn install --frozen-lockfile
-          export JWT_SECRET=$(openssl rand -hex 32)
-          start() { nohup node -r ts-node/register src/index.ts >> "$OUT/server.log" 2>&1 & echo $! > "$RUNNER_TEMP/server.pid"; }
-          ready() { for _ in $(seq 1 60); do curl -sf http://127.0.0.1:5077/info > /dev/null && return 0; sleep 2; done; return 1; }
-          start
-          ready
-          # A new server only takes invites, and no env var changes that. /info reads it at boot.
-          sqlite3 "$DATA_DIR/gryt.db" "UPDATE server_config SET join_policy='open', display_name='Upgrade test', is_configured=1"
-          kill "$(cat "$RUNNER_TEMP/server.pid")"
-          sleep 2
-          start
-          ready
-          curl -s http://127.0.0.1:5077/info | grep -q '"joinPolicy":"open"'
+          (cd test-server && yarn install --frozen-lockfile)
+          scripts/phone-upgrade/run.sh server-new a "Upgrade test A"
+          scripts/phone-upgrade/run.sh server-new b "Upgrade test B"
 
       - name: Install Maestro
         run: |
@@ -237,87 +223,36 @@ jobs:
           adb wait-for-device
           for s in window_animation_scale transition_animation_scale animator_duration_scale; do adb shell settings put global $s 0; done
           adb reverse tcp:5077 tcp:5077
+          adb reverse tcp:5078 tcp:5078
           nohup adb logcat -v threadtime > "$OUT/logcat.txt" 2>&1 &
 
-      - name: Join with the React Native app
-        run: |
-          set -euo pipefail
-          adb install apks/old.apk
-          join() { maestro test -e GRYT_TEST_SERVER=127.0.0.1:5077 --debug-output "$OUT/maestro-$1" scripts/phone-upgrade/old-app-join.yaml; }
-          # Somebody to write to: a first identity joins and takes DMs from anyone, then the app is cleared for the phone's own.
-          join peer
-          sleep 10
-          peer=$(sqlite3 "$SERVER_DB" "SELECT gryt_user_id FROM users LIMIT 1")
-          sqlite3 "$SERVER_DB" "INSERT OR REPLACE INTO contact_prefs VALUES ('$peer', 'everyone', 'everyone', '2027-01-01T00:00:00.000Z')"
-          echo "PEER=$(python3 -c 'import re,sys; print(re.escape(sys.argv[1]))' "$(sqlite3 "$SERVER_DB" "SELECT nickname FROM users LIMIT 1")")" >> "$GITHUB_ENV"
-          join phone
-          [ "$(sqlite3 "$SERVER_DB" "SELECT COUNT(*) FROM users")" = 2 ] || { echo "::error::The second identity didn't join as a second member."; exit 1; }
+      - name: Join both servers and send a DM with the React Native app
+        run: scripts/phone-upgrade/run.sh old-app
 
-      - name: Send a DM with the React Native app
-        id: dm
-        continue-on-error: true
-        run: |
-          maestro test -e PEER="$PEER" -e DM_TEXT="$DM_TEXT" --debug-output "$OUT/maestro-dm" scripts/phone-upgrade/old-app-dm.yaml
-          # Time for it to publish its keys and save what it has.
-          sleep 15
-          adb exec-out screencap -p > "$OUT/old-app.png"
+      - name: Read the React Native app and the servers
+        if: success() || failure()
+        run: scripts/phone-upgrade/run.sh before
 
-      - name: Read who the React Native app is
-        run: |
-          set -euo pipefail
-          adb shell am force-stop chat.gryt.mobile
-          mkdir -p "$OUT/old"
-          for f in RKStorage RKStorage-wal RKStorage-shm; do adb pull "/data/data/chat.gryt.mobile/databases/$f" "$OUT/old/" || true; done
-          adb shell ls -la /data/data/chat.gryt.mobile/shared_prefs /data/data/chat.gryt.mobile/files/SQLite || true
-          for f in gryt-archive.db gryt-archive.db-wal; do adb pull "/data/data/chat.gryt.mobile/files/SQLite/$f" "$OUT/old/" || true; done
-          echo "Rows in the old app's archive: $(sqlite3 "$OUT/old/gryt-archive.db" "SELECT COUNT(*) FROM messages" || echo none)"
-          python3 scripts/phone-upgrade/check.py before "$OUT/old/RKStorage" "$SERVER_DB" "$OUT/before.json"
+      - name: Install the native app over it (${{ matrix.scenario }})
+        if: success() || failure()
+        run: scripts/phone-upgrade/run.sh upgrade ${{ matrix.scenario }}
 
-      - name: Install the native app over it
-        run: |
-          set -euo pipefail
-          adb install -r apks/new.apk
-          adb shell dumpsys package chat.gryt.mobile | grep -m2 -E 'versionCode|versionName'
-          adb shell monkey -p chat.gryt.mobile -c android.intent.category.LAUNCHER 1
-          python3 scripts/phone-upgrade/check.py wait "$SERVER_DB" "$OUT/before.json" 180
-          sleep 5
-          adb exec-out screencap -p > "$OUT/new-app.png"
+      - name: Check after the update
+        if: success() || failure()
+        run: scripts/phone-upgrade/run.sh round 1
 
-      - name: Find the DM in the native app
-        id: dm_kept
-        if: steps.dm.outcome == 'success'
-        continue-on-error: true
-        run: maestro test -e PEER="$PEER" -e DM_TEXT="$DM_TEXT" --debug-output "$OUT/maestro-dm_kept" scripts/phone-upgrade/new-app-dm.yaml
+      - name: Check after a restart
+        if: success() || failure()
+        run: scripts/phone-upgrade/run.sh round 2
 
-      - name: Check it's still the same person
-        run: |
-          set -euo pipefail
-          adb shell am force-stop chat.gryt.mobile
-          mkdir -p "$OUT/new"
-          adb pull /data/data/chat.gryt.mobile/shared_prefs/gryt.xml "$OUT/new/gryt.xml"
-          status=0
-          python3 scripts/phone-upgrade/check.py after "$OUT/new/gryt.xml" "$SERVER_DB" "$OUT/before.json" || status=1
-          if grep -E "the old app's (data|messages) couldn't be read|of the old app's messages couldn't be opened" "$OUT/logcat.txt"; then
-            echo "::error::The native app couldn't read what the React Native app left."
-            status=1
-          fi
-          if grep -A20 "FATAL EXCEPTION" "$OUT/logcat.txt" | grep -q chat.gryt; then
-            echo "::error::An app crashed during the test; see logcat."
-            status=1
-          fi
-          if [ "${{ steps.dm.outcome }}" != success ]; then
-            echo "::error::The React Native app couldn't send the DM, so the history import wasn't tested."
-            status=1
-          elif [ "${{ steps.dm_kept.outcome }}" != success ]; then
-            echo "::error::The DM sent from the React Native app isn't in the native app."
-            status=1
-          fi
-          exit $status
+      - name: Check after a second restart
+        if: success() || failure()
+        run: scripts/phone-upgrade/run.sh round 3
 
       - name: Keep the logs
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: phone-upgrade-logs
+          name: phone-upgrade-${{ matrix.scenario }}
           path: out
           retention-days: 14
