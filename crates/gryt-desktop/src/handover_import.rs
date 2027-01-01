@@ -30,6 +30,27 @@ pub fn note(host: &str, device_id: &str, full: bool, jobs: tokio::sync::mpsc::Un
     }
 }
 
+// A server that was full stays unconfirmed until a later start gets a device there.
+fn news(told: &mut BTreeMap<String, bool>, host: &str, n: &Noted) -> Option<ToElectron> {
+    match told.get(host) {
+        Some(false) => None,
+        Some(true) if n.full => None,
+        _ => {
+            told.insert(host.into(), n.full);
+            Some(if n.full { ToElectron::Full { host: host.into() } } else { ToElectron::Device { host: host.into(), device_id: n.device_id.clone() } })
+        }
+    }
+}
+
+// Full counts as settled, so confirmed goes out at once with that server unconfirmed; Electron stays installed.
+fn settled(told: &BTreeMap<String, bool>, hosts: &[(String, String)]) -> bool {
+    hosts.iter().all(|(_, h)| told.contains_key(h))
+}
+
+fn signed_in(told: &BTreeMap<String, bool>, lost: &std::collections::BTreeSet<String>, host: &str) -> bool {
+    told.get(host) == Some(&false) && !lost.contains(host)
+}
+
 fn send(m: &ToElectron) {
     if let Some(out) = OUT.lock().unwrap().as_mut() {
         let _ = out.write_all(handover::line(m).as_bytes()).and_then(|()| out.flush());
@@ -301,33 +322,36 @@ fn put(host: &str, records: Vec<Record>) -> Result<(), String> {
 
 fn carry_on(lines: Receiver<Result<FromElectron, String>>, hosts: Vec<(String, String)>, pid: u32) {
     let until = Instant::now() + JOINING;
-    let mut told = std::collections::BTreeSet::new();
+    let mut told = BTreeMap::new();
+    let mut lost = std::collections::BTreeSet::new();
     let mut waiting: BTreeMap<String, Vec<Record>> = BTreeMap::new();
     let (mut stored, mut ended, mut confirmed) = (0, false, false);
     loop {
         for (_, host) in &hosts {
-            if let Some(n) = NOTED.lock().unwrap().get(host).filter(|_| !told.contains(host)) {
-                send(&if n.full { ToElectron::Full { host: host.clone() } } else { ToElectron::Device { host: host.clone(), device_id: n.device_id.clone() } });
-                told.insert(host.clone());
+            if let Some(m) = NOTED.lock().unwrap().get(host).and_then(|n| news(&mut told, host, n)) {
+                send(&m);
             }
         }
         for (host, records) in std::mem::take(&mut waiting) {
-            if !told.contains(&host) {
+            if !told.contains_key(&host) {
                 waiting.insert(host, records);
                 continue;
             }
             let count = records.len();
             match put(&host, records) {
                 Ok(()) => stored += count,
-                Err(e) => eprintln!("handover history for {host} wasn't kept: {e}"),
+                Err(e) => {
+                    eprintln!("handover history for {host} wasn't kept: {e}");
+                    lost.insert(host);
+                }
             }
         }
-        let all_in = hosts.iter().all(|(_, h)| told.contains(h));
+        let all_in = settled(&told, &hosts);
         if Instant::now() > until {
-            waiting.retain(|host, _| told.contains(host));
+            waiting.retain(|host, _| told.contains_key(host));
         }
         if ended && waiting.is_empty() && !confirmed && (all_in || Instant::now() > until) {
-            let servers = hosts.iter().map(|(_, h)| (h.clone(), told.contains(h))).collect();
+            let servers = hosts.iter().map(|(_, h)| (h.clone(), signed_in(&told, &lost, h))).collect();
             send(&ToElectron::Confirmed { servers, history: stored });
             confirmed = true;
         }
@@ -608,6 +632,23 @@ mod tests {
             left > 0
         }));
         assert!(!others_quit(|| true));
+    }
+
+    #[test]
+    fn only_a_server_with_a_device_and_all_its_history_counts_as_signed_in() {
+        let (jobs, _rx) = tokio::sync::mpsc::unbounded_channel();
+        let noted = |full| Noted { device_id: "d1".into(), full, jobs: jobs.clone() };
+        let (mut told, mut lost) = (BTreeMap::new(), std::collections::BTreeSet::new());
+        assert_eq!(news(&mut told, "a.example", &noted(true)), Some(ToElectron::Full { host: "a.example".into() }));
+        assert_eq!(news(&mut told, "a.example", &noted(true)), None);
+        assert!(!signed_in(&told, &lost, "a.example"), "full isn't joined");
+        let hosts = [("s1".to_string(), "a.example".to_string())];
+        assert!(settled(&told, &hosts), "a full server doesn't hold up confirmed");
+        assert_eq!(news(&mut told, "a.example", &noted(false)), Some(ToElectron::Device { host: "a.example".into(), device_id: "d1".into() }));
+        assert_eq!(news(&mut told, "a.example", &noted(true)), None);
+        assert!(signed_in(&told, &lost, "a.example"));
+        lost.insert("a.example".to_string());
+        assert!(!signed_in(&told, &lost, "a.example"), "history that wasn't kept keeps Electron around");
     }
 
     #[test]
