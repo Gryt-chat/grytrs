@@ -463,11 +463,11 @@ pub fn owner(name: &str) -> (Option<&str>, &str) {
 }
 
 pub fn page(snapshot: &Value, frames: &Frames) -> Page {
-    page_of(snapshot, frames, Ghosts::new()).0
+    page_of(snapshot, frames, Ghosts::new(), &HashSet::new()).0
 }
 
 // The same, and what each thing in it belongs to.
-pub fn page_of(snapshot: &Value, frames: &Frames, ghosts: Ghosts) -> (Page, Vec<Whose>) {
+pub fn page_of(snapshot: &Value, frames: &Frames, ghosts: Ghosts, cards: &HashSet<i64>) -> (Page, Vec<Whose>) {
     let strings = snapshot["strings"].as_array().map(Vec::as_slice).unwrap_or_default();
     let main = &snapshot["documents"][0];
     let long = |k: &str| main[k].as_f64().unwrap_or(0.0) as f32;
@@ -477,7 +477,7 @@ pub fn page_of(snapshot: &Value, frames: &Frames, ghosts: Ghosts) -> (Page, Vec<
     let scroll = [long("scrollOffsetX"), long("scrollOffsetY")];
     let mut out = Page { width: long("contentWidth").max(view[0]), height: long("contentHeight").max(view[1]), view, scroll, doc: main["nodes"]["backendNodeId"][0].as_i64().unwrap_or(0), url: main["documentURL"].as_u64().and_then(|i| strings.get(i as usize)).and_then(Value::as_str).unwrap_or_default().into(), ..Default::default() };
     let all = [0.0, 0.0, out.width, out.height];
-    let mut aside = Aside { ghosts, ..Default::default() };
+    let mut aside = Aside { ghosts, cards: cards.clone(), ..Default::default() };
     document(snapshot, frames, 0, (0.0, 0.0), Around { clip: all, fade: 1.0, fixed: false, icon: false, cut: false, sticky: None, turn: STRAIGHT, curve: None, behind: 0xffffffff, inner: None, reach: None, held: false }, 0, &mut out.items, &mut aside);
     out.sticky = aside.sticky;
     out.boxes = aside.boxes;
@@ -497,15 +497,16 @@ pub fn page_of(snapshot: &Value, frames: &Frames, ghosts: Ghosts) -> (Page, Vec<
         still(&mut i.at, i.inner);
         still(&mut i.clip, i.inner);
     }
-    aside.touch.iter_mut().for_each(|t| still(&mut t.at, t.inner));
+    aside.touch.iter_mut().chain(&mut aside.zones).for_each(|t| still(&mut t.at, t.inner));
     if let Some(f) = &mut aside.field {
         still(&mut f.at, f.inner);
         still(&mut f.room, f.inner);
     }
-    for t in aside.touch.iter_mut().filter(|t| t.fixed) {
+    for t in aside.touch.iter_mut().chain(&mut aside.zones).filter(|t| t.fixed) {
         (t.at[0], t.at[1]) = (t.at[0] - scroll[0], t.at[1] - scroll[1]);
     }
     out.touch = Some(aside.touch);
+    out.zones = Some(aside.zones);
     out.field = aside.field;
     if let Some(f) = out.field.as_mut().filter(|f| f.fixed) {
         for r in [&mut f.at, &mut f.room] {
@@ -626,6 +627,9 @@ struct Aside {
     boxes: Vec<Scroller>,
     sticky: Vec<Sticky>,
     touch: Vec<Touch>,
+    // What the page's own styles change when it's pointed at, and where those are.
+    cards: HashSet<i64>,
+    zones: Vec<Touch>,
     // For each thing in the list.
     whose: Vec<Whose>,
     ghosts: Ghosts,
@@ -659,14 +663,18 @@ impl Aside {
 pub struct Whose {
     pub node: i64,
     pub host: i64,
+    // The nearest other one around that.
+    pub card: i64,
 }
 
 // What a press here would be on. A pointer that's only passed down from outside doesn't count.
-fn host(d: &Doc, node: usize, ids: &[f64]) -> i64 {
+fn host(d: &Doc, node: usize, ids: &[f64], cards: &HashSet<i64>) -> (i64, i64) {
     let up = |n: usize| d.parent.get(n).copied().filter(|p| *p >= 0.0).map(|p| p as usize);
     let hand = |n: Option<usize>| n.and_then(|n| d.of_node.get(&n)).is_some_and(|l| d.look(*l, "cursor") == "pointer");
-    let own = |n: &usize| d.kinds.get(*n) == Some(&1.0) && (["A", "BUTTON", "SELECT", "SUMMARY", "INPUT", "TEXTAREA"].contains(&d.name(*n)) || hand(Some(*n)) && !hand(up(*n)));
-    std::iter::successors(Some(node), |n| up(*n)).find(own).and_then(|n| ids.get(n)).map_or(0, |i| *i as i64)
+    let own = |n: &usize| d.kinds.get(*n) == Some(&1.0) && (["A", "BUTTON", "SELECT", "SUMMARY", "INPUT", "TEXTAREA"].contains(&d.name(*n)) || hand(Some(*n)) && !hand(up(*n)) || ids.get(*n).is_some_and(|i| cards.contains(&(*i as i64))));
+    let id = |n: usize| ids.get(n).map_or(0, |i| *i as i64);
+    let Some(host) = std::iter::successors(Some(node), |n| up(*n)).find(&own) else { return (0, 0) };
+    (id(host), std::iter::successors(up(host), |n| up(*n)).find(&own).map_or(0, id))
 }
 
 const MAX_TOUCH: usize = 3000;
@@ -717,7 +725,8 @@ fn document(snapshot: &Value, others: &Frames, which: usize, shift: (f32, f32), 
         let look = |k: &str| d.look(l, k);
         aside.done(here, out, &d);
         let node = ids.get(n).filter(|_| deep == 0).map_or(0, |i| *i as i64);
-        here = Whose { node, host: if node == 0 { 0 } else { host(&d, n, &ids) } };
+        let (host, card) = if node == 0 { (0, 0) } else { host(&d, n, &ids, &aside.cards) };
+        here = Whose { node, host, card };
         if outer.icon || own.fade <= 0.0 || look("visibility") == "hidden" || outer.clip[2] <= 0.0 || outer.clip[3] <= 0.0 {
             continue;
         }
@@ -763,6 +772,9 @@ fn document(snapshot: &Value, others: &Frames, which: usize, shift: (f32, f32), 
             if aside.touch.last().is_none_or(|t| t.kind != kind || t.fixed != fixed || t.inner != inner || cross(t.at, at) != at) {
                 aside.touch.push(Touch { at, fixed, kind, of: here.host, inner });
             }
+        }
+        if aside.cards.contains(&node) && seen[2] > 0.0 && seen[3] > 0.0 {
+            aside.zones.push(Touch { at: seen.map(f32::round), fixed, kind: Point::Nothing, of: node, inner });
         }
         let turned = own.turn.iter().zip(STRAIGHT).any(|(t, s)| (t - s).abs() > 0.01);
         let at = if turned {

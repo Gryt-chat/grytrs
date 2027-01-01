@@ -105,7 +105,7 @@ mod tests {
 
     #[test]
     fn a_look_comes_and_goes_in_the_sites_own_time() {
-        let c = Change { rest: item(0xff, 0.0), over: item(0xffff_ffff, 10.0), down: item(0xff, 0.0), ms: [200, 100] };
+        let c = Change { rest: item(0xff, 0.0), over: item(0xffff_ffff, 10.0), down: item(0xff, 0.0), ms: [200, 100], near: None };
         let (mut f, t) = (Fades::default(), Instant::now());
         let at = |ms: u64| t + Duration::from_millis(ms);
         let mut x = |to: &Item, ms: u64| (f.look((5, 0), &c, to, at(ms)).at[0], f.going(at(ms)));

@@ -1,4 +1,4 @@
-use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
 use std::io::Write;
 use std::time::{Duration, Instant};
 
@@ -56,6 +56,7 @@ const STIR: &str = r#"(()=>{const k=Symbol.for('gryt.scrolls');if(!(k in window)
 const moves=(w,deep)=>{try{if(w.document.getAnimations().some(a=>a.playState==='running'))return true;for(let i=0;deep<4&&i<Math.min(w.length,20);i++)if(moves(w[i],deep+1))return true}catch{}return false};
 return moves(window,0)?null:[window[k],scrollX,scrollY,innerWidth,innerHeight].join()})()"#;
 const MAX_CANVASES: usize = 6;
+const MAX_RULES: usize = 1500;
 const CANVAS_SIDE: u32 = 2048;
 const CUT_EVERY: Duration = Duration::from_millis(700);
 // Reads in a row that find it changed, before it counts as moving all the time.
@@ -136,6 +137,8 @@ pub struct Devtools {
     fonts: Vec<Loaded>,
     // Pages from other sites inside this one.
     kids: Vec<Kid>,
+    // The page's stylesheets, and what each changes when it's pointed at. None until it's been read.
+    sheets: HashMap<String, Option<BTreeSet<String>>>,
 }
 
 struct Kid {
@@ -151,7 +154,7 @@ impl Devtools {
     async fn open(socket: &str, target: &str) -> Result<Devtools, String> {
         let limits = WebSocketConfig::default().max_message_size(Some(MAX_ANSWER)).max_frame_size(Some(MAX_ANSWER));
         let (ws, _) = tokio_tungstenite::connect_async_with_config(socket, Some(limits), false).await.map_err(|e| e.to_string())?;
-        let mut d = Devtools { ws, id: 0, session: String::new(), fonts: vec![], kids: vec![] };
+        let mut d = Devtools { ws, id: 0, session: String::new(), fonts: vec![], kids: vec![], sheets: HashMap::new() };
         let made = d.ask("Target.attachToTarget", json!({ "targetId": target, "flatten": true })).await?;
         d.session = made["sessionId"].as_str().ok_or("no session")?.into();
         for method in ["Page.enable", "DOM.enable", "DOMSnapshot.enable", "CSS.enable", "Performance.enable"] {
@@ -163,6 +166,17 @@ impl Devtools {
 
     pub async fn ask(&mut self, method: &str, params: Value) -> Result<Value, String> {
         self.ask_in(&self.session.clone(), method, params).await
+    }
+
+    // What the page's styles say looks different when it's pointed at.
+    pub async fn hover_rules(&mut self) -> Vec<String> {
+        let new: Vec<String> = self.sheets.iter().filter(|(_, r)| r.is_none()).map(|(id, _)| id.clone()).take(40).collect();
+        for id in new {
+            let css = self.ask("CSS.getStyleSheetText", json!({ "styleSheetId": id })).await.unwrap_or_default();
+            self.sheets.insert(id, Some(crate::looks::hover_heads(css["text"].as_str().unwrap_or_default())));
+        }
+        let all: BTreeSet<&String> = self.sheets.values().flatten().flatten().collect();
+        all.into_iter().take(MAX_RULES).cloned().collect()
     }
 
     // One that isn't there any more has nowhere to go.
@@ -249,6 +263,15 @@ impl Devtools {
                     self.fonts.retain(|f| *f != font);
                     self.fonts.insert(0, font);
                     self.fonts.truncate(MAX_FONTS);
+                }
+                if v["sessionId"] == self.session.as_str() && let Some(id) = v["params"]["header"]["styleSheetId"].as_str().filter(|_| v["method"] == "CSS.styleSheetAdded") {
+                    self.sheets.insert(id.into(), None);
+                } else if let Some(id) = v["params"]["styleSheetId"].as_str() {
+                    match v["method"].as_str() {
+                        Some("CSS.styleSheetRemoved") => drop(self.sheets.remove(id)),
+                        Some("CSS.styleSheetChanged") => drop(self.sheets.insert(id.into(), None)),
+                        _ => {}
+                    }
                 }
                 let (p, inside) = (&v["params"], v["params"]["targetInfo"]["type"] == "iframe");
                 if v["method"] == "Target.attachedToTarget"
@@ -500,12 +523,12 @@ impl Reader {
                 }
             };
             let busy = self.here.people.lock().unwrap().busy(&now, asked);
-            let (mut page, mut whose) = translate::page_of(&now, &frames, looks.ghosts());
+            let (mut page, mut whose) = translate::page_of(&now, &frames, looks.ghosts(), &looks.cards);
             page.places = self.here.people.lock().unwrap().places.iter().map(|(who, at)| (*who, *at)).collect();
             looks.settle(&mut page, &whose, &busy, asked);
             if looks.learn(&mut d, &mut hover, &now, &page, &busy, asked).await? {
                 // Written again, as there's more in it now.
-                (page, whose) = translate::page_of(&now, &frames, looks.ghosts());
+                (page, whose) = translate::page_of(&now, &frames, looks.ghosts(), &looks.cards);
                 looks.settle(&mut page, &whose, &busy, asked);
             }
             page.reacts = Some(looks.reacts());
@@ -584,7 +607,7 @@ impl Reader {
                     missing.push((known, name));
                 }
             }
-            let looks = page.reacts.iter_mut().flatten().flat_map(|r| &mut r.parts).flat_map(|c| [&mut c.rest, &mut c.over, &mut c.down]);
+            let looks = page.reacts.iter_mut().flatten().flat_map(|r| &mut r.parts).flat_map(|c| [&mut c.rest, &mut c.over, &mut c.down].into_iter().chain(c.near.as_mut().map(|n| &mut n.1)));
             for item in page.items.iter_mut().chain(looks) {
                 if let What::Picture { picture, .. } | What::Stencil { picture, .. } = &mut item.what {
                     let known = name_of(target, picture);
@@ -603,6 +626,9 @@ impl Reader {
                 }
                 if !whole && last.as_ref().is_some_and(|l| l.reacts == page.reacts) {
                     head.reacts = None;
+                }
+                if !whole && last.as_ref().is_some_and(|l| l.zones == page.zones) {
+                    head.zones = None;
                 }
                 let update = Update { head, steps: if whole { vec![Step::New(page.items.clone())] } else { changes(old, &page.items) } };
                 let took = give(&format!("?room={}&tab={}&whole={}", self.room, self.tab, u8::from(whole)), &pack(&update)).await?;
