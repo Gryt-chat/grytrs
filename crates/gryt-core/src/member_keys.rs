@@ -128,7 +128,7 @@ pub fn id_to_sign(own_ids: &mut OwnIds, scope: &str, thumbprint: &str, me: &str)
 }
 
 pub struct Published {
-    pub identity: Identity,
+    pub identity: Option<Identity>,
     pub result: Result<(), Refusal>,
     pub unlinked: bool,
 }
@@ -141,19 +141,22 @@ pub async fn publish_own(wire: &Wire, seed: &[u8], scope: &str, me: &str, import
     let seed_print = seed_key.public_jwk().thumbprint();
     let mut tries = vec![seed_key];
     tries.extend(imported.filter(|i| i.public_jwk().thumbprint() != seed_print));
-    for identity in tries {
+    let last = tries.len() - 1;
+    for (i, identity) in tries.into_iter().enumerate() {
         *own_ids = before.clone();
-        let member = id_to_sign(own_ids, scope, &identity.public_jwk().thumbprint(), me)?;
+        let Ok(member) = id_to_sign(own_ids, scope, &identity.public_jwk().thumbprint(), me) else { continue };
         match publish(wire, &identity, seed, scope, &member, device_name, now).await {
             Err(e) if e.error == "other_identity" => continue,
-            result => return Ok(Published { identity, result, unlinked: false }),
+            // Unanswered with another key still to try, so which one the server holds is still open.
+            Err(e) if i < last && matches!(e.error.as_str(), "rate_limited" | "timeout") => return Ok(Published { identity: None, result: Err(e), unlinked: false }),
+            result => return Ok(Published { identity: Some(identity), result, unlinked: false }),
         }
     }
     *own_ids = before;
     let identity = seed::local_identity(seed, scope)?;
     let member = id_to_sign(own_ids, scope, &seed_print, me)?;
     let result = publish_as_account(wire, &identity, seed, scope, &member, device_name, now).await;
-    Ok(Published { unlinked: result.is_err(), identity, result })
+    Ok(Published { unlinked: result.is_err(), identity: Some(identity), result })
 }
 
 pub async fn publish(wire: &Wire, identity: &Identity, seed: &[u8], scope: &str, member: &OwnMemberId, device_name: &str, now: i64) -> Result<(), Refusal> {
@@ -234,6 +237,40 @@ mod publish_own_tests {
         i.public_jwk().thumbprint()
     }
 
+    fn took(p: &Published) -> String {
+        p.identity.as_ref().map(print).unwrap_or_default()
+    }
+
+    fn slow_first() -> Wire {
+        let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel::<crate::transport::Request>();
+        tokio::spawn(async move {
+            while let Some(r) = rx.recv().await {
+                let _ = r.reply.send(crate::transport::Reply { data: vec![json!({ "ok": false, "error": "rate_limited", "message": "Slow down.", "retryAfterMs": 1_000 })], binary: vec![] });
+            }
+        });
+        Wire::new(tx)
+    }
+
+    #[tokio::test]
+    async fn an_unanswered_seed_key_claims_no_key_while_another_is_left_to_try() {
+        let ((seed, own), (_, imported)) = (key(1), key(2));
+        let p = publish_own(&slow_first(), &seed, SCOPE, "u1", Some(imported), &mut OwnIds::new(), "phone", 0).await.unwrap();
+        assert!(p.identity.is_none() && p.result.is_err_and(|e| e.error == "rate_limited"));
+        let p = publish_own(&slow_first(), &seed, SCOPE, "u1", None, &mut OwnIds::new(), "phone", 0).await.unwrap();
+        assert_eq!(took(&p), print(&own), "with only the seed's key there's nothing else it could be");
+    }
+
+    #[tokio::test]
+    async fn a_seed_key_this_device_wont_sign_with_here_falls_through_to_the_imported_one() {
+        let ((seed, own), (_, imported)) = (key(1), key(2));
+        let held = print(&imported);
+        let (wire, _) = server(Some(held.clone()), false);
+        let mut ids = OwnIds::new();
+        ids.insert(format!("{SCOPE} {}", print(&own)), "someone-else".into());
+        let p = publish_own(&wire, &seed, SCOPE, "u1", Some(imported), &mut ids, "phone", 0).await.unwrap();
+        assert_eq!((took(&p), p.result.is_ok()), (held, true));
+    }
+
     fn key(n: u8) -> ([u8; 32], Identity) {
         let seed: [u8; 32] = std::array::from_fn(|i| n ^ i as u8);
         let identity = seed::local_identity(&seed, SCOPE).unwrap();
@@ -272,7 +309,7 @@ mod publish_own_tests {
         let (wire, _) = server(Some(print(&own)), false);
         let p = publish_own(&wire, &seed, SCOPE, "u1", Some(imported), &mut OwnIds::new(), "phone", 0).await.unwrap();
         assert!(p.result.is_ok() && !p.unlinked);
-        assert_eq!(print(&p.identity), print(&own));
+        assert_eq!(took(&p), print(&own));
     }
 
     #[tokio::test]
@@ -282,7 +319,7 @@ mod publish_own_tests {
         let (wire, mut signed) = server(Some(held.clone()), false);
         let mut ids = OwnIds::new();
         let p = publish_own(&wire, &seed, SCOPE, "u1", Some(imported), &mut ids, "phone", 0).await.unwrap();
-        assert_eq!((print(&p.identity), p.result.is_ok(), p.unlinked), (held.clone(), true, false));
+        assert_eq!((took(&p), p.result.is_ok(), p.unlinked), (held.clone(), true, false));
         assert_eq!(signed.recv().await.unwrap(), print(&own), "the seed's key goes first");
         assert!(ids.contains_key(&format!("{SCOPE} {held}")) && !ids.contains_key(&format!("{SCOPE} {}", print(&own))), "only the accepted key's member id is kept");
     }
@@ -293,11 +330,11 @@ mod publish_own_tests {
         let (wire, _) = server(Some("another".into()), false);
         let p = publish_own(&wire, &seed, SCOPE, "u1", Some(imported), &mut OwnIds::new(), "phone", 0).await.unwrap();
         assert!(p.unlinked && p.result.is_err());
-        assert_eq!(print(&p.identity), print(&own));
+        assert_eq!(took(&p), print(&own));
         let (wire, _) = server(Some("another".into()), true);
         let p = publish_own(&wire, &seed, SCOPE, "u1", None, &mut OwnIds::new(), "phone", 0).await.unwrap();
         assert!(!p.unlinked && p.result.is_ok());
-        assert_eq!(print(&p.identity), print(&own));
+        assert_eq!(took(&p), print(&own));
     }
 
     #[tokio::test]
@@ -305,7 +342,7 @@ mod publish_own_tests {
         let ((seed, own), (_, imported)) = (key(1), key(2));
         let (wire, mut signed) = server(None, false);
         let p = publish_own(&wire, &seed, SCOPE, "u1", Some(imported), &mut OwnIds::new(), "phone", 0).await.unwrap();
-        assert_eq!((print(&p.identity), p.result.is_ok()), (print(&own), true));
+        assert_eq!((took(&p), p.result.is_ok()), (print(&own), true));
         assert_eq!(signed.recv().await.unwrap(), print(&own));
         assert!(signed.try_recv().is_err());
     }

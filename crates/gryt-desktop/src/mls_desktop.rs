@@ -836,7 +836,7 @@ pub fn start(seed: [u8; 32], wire: Wire, shared: Arc<Mutex<Shared>>, session: Un
                                 Err(e) => eprintln!("mls      keys not published: {e}"),
                                 Ok(()) => {}
                             }
-                            Some(p.identity)
+                            p.identity
                         }
                     };
                     if let (Some(identity), Ok(dm)) = (signer, gryt_core::seed::dm_key_pair(&seed, &scope)) {

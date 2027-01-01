@@ -723,7 +723,8 @@ pub async fn run(host: String, seed: [u8; 32], device_name: String, wire: Wire, 
             },
             _ = tokio::time::sleep_until(publish_again.as_ref().map_or_else(tokio::time::Instant::now, |p| p.0)), if publish_again.is_some() => {
                 if let Some((_, scope, me, mls)) = publish_again.take() {
-                    match running.as_mut().filter(|r| r.people.scope == scope && r.people.me == me && r.keys_pending.is_some()) {
+                    let removed = store.get(&key(&scope, "removed")).ok().flatten().is_some();
+                    match running.as_mut().filter(|r| r.people.scope == scope && r.people.me == me && r.keys_pending.is_some() && !removed && !r.removed.load(Ordering::SeqCst)) {
                         Some(r) => {
                             r.keys_pending = match publish_keys(&seed, &device_name, &scope, &me, &wire, &store).await {
                                 Ok(KeysPublished { again: Some(wait), .. }) => Some(wait),
@@ -731,6 +732,9 @@ pub async fn run(host: String, seed: [u8; 32], device_name: String, wire: Wire, 
                                 Ok(p) => {
                                     if !p.unlinked {
                                         r.other_identity = None;
+                                    }
+                                    if let Some(signer) = &p.identity {
+                                        r.own_key.0 = signer.public_jwk().thumbprint();
                                     }
                                     last_wait = None;
                                     None
@@ -757,7 +761,7 @@ pub async fn run(host: String, seed: [u8; 32], device_name: String, wire: Wire, 
                 Inbound::Problem(e) => out(e),
                 Inbound::DeviceRemoved => if let Some(r) = running.as_mut() {
                     r.wipe(&*store);
-                    running = None;
+                    (publish_again, last_wait, running) = (None, None, None);
                     out(DmEvent::Removed);
                 },
                 Inbound::Message(m) => {
@@ -843,7 +847,7 @@ async fn push_register(store: &dyn Storage, p: &PushRequest, device: Option<(&st
 }
 
 struct KeysPublished {
-    identity: gryt_core::identity::Identity,
+    identity: Option<gryt_core::identity::Identity>,
     unlinked: bool,
     refused: Option<String>,
     again: Option<std::time::Duration>,
@@ -854,7 +858,7 @@ async fn publish_keys(seed: &[u8; 32], device_name: &str, scope: &str, me: &str,
     let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs() as i64);
     let mut ids: member_keys::OwnIds = store.get(OWN_IDS_KEY).ok().flatten().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
     let p = match member_keys::publish_own(wire, seed, scope, me, imported, &mut ids, device_name, now).await {
-        Err(e) => return Ok(KeysPublished { identity: gryt_core::seed::local_identity(seed, scope)?, unlinked: false, refused: Some(e), again: None }),
+        Err(e) => return Ok(KeysPublished { identity: Some(gryt_core::seed::local_identity(seed, scope)?), unlinked: false, refused: Some(e), again: None }),
         Ok(p) => p,
     };
     store.put(OWN_IDS_KEY, &serde_json::to_vec(&ids).map_err(|e| e.to_string())?)?;
@@ -869,7 +873,6 @@ async fn publish_keys(seed: &[u8; 32], device_name: &str, scope: &str, me: &str,
 async fn open(host: &str, seed: &[u8; 32], device_name: &str, scope: &str, me: &str, wire: &Wire, store: &Arc<dyn Storage>, inbox: UnboundedSender<Inbound>) -> Result<Result<Running, std::time::Duration>, String> {
     let sealed = store.get(&key(scope, "state"))?;
     let published = publish_keys(seed, device_name, scope, me, wire, store).await?;
-    let own_key = (published.identity.public_jwk().thumbprint(), gryt_core::identity::b64url(&gryt_core::seed::dm_key_pair(seed, scope)?.public_key));
     let registered = sealed.is_some();
     // A device registered before the other key was bound keeps working while the account fallback waits.
     let keys_pending = published.again.filter(|_| published.unlinked && registered);
@@ -877,6 +880,8 @@ async fn open(host: &str, seed: &[u8; 32], device_name: &str, scope: &str, me: &
         return Ok(Err(wait));
     }
     let (other_identity, publish_refused) = (published.unlinked.then_some(registered), published.refused);
+    let signer = published.identity.map_or_else(|| gryt_core::seed::local_identity(seed, scope), Ok)?;
+    let own_key = (signer.public_jwk().thumbprint(), gryt_core::identity::b64url(&gryt_core::seed::dm_key_pair(seed, scope)?.public_key));
     let (archive, archive_damaged) = match store.get(&key(scope, "archive")) {
         Ok(None) => (Archive::default(), false),
         Ok(Some(b)) => Archive::open(seed, scope, &b).map_or_else(|_| (Archive::default(), true), |a| (a, false)),
@@ -1275,6 +1280,119 @@ mod mode_tests {
         tokio::time::sleep(std::time::Duration::from_millis(300)).await;
         assert!(!std::iter::from_fn(|| events.try_recv().ok()).any(|e| matches!(e, DmEvent::OtherIdentity { .. })));
         assert_eq!(publishes.load(Ordering::SeqCst), 4);
+    }
+
+    fn counting(publishes: &Arc<std::sync::atomic::AtomicUsize>, refusals: usize) -> impl FnMut(&str, &Value) -> Value + Send + 'static {
+        let (counted, mut replaced) = (publishes.clone(), 0);
+        move |name: &str, payload: &Value| match name {
+            "dm:key:publish" => {
+                counted.fetch_add(1, Ordering::SeqCst);
+                match payload["replace"] == true {
+                    true => {
+                        replaced += 1;
+                        if replaced <= refusals { slow_down(1_000) } else { json!({ "ok": true }) }
+                    }
+                    false => json!({ "ok": false, "error": "other_identity", "message": "Another key." }),
+                }
+            }
+            _ => json!({ "ok": true }),
+        }
+    }
+
+    async fn reaches(publishes: &std::sync::atomic::AtomicUsize, n: usize) -> usize {
+        for _ in 0..200 {
+            if publishes.load(Ordering::SeqCst) >= n {
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+        }
+        publishes.load(Ordering::SeqCst)
+    }
+
+    #[tokio::test]
+    async fn a_fallback_refused_again_is_tried_again_later() {
+        let store: Arc<dyn Storage> = Arc::new(Memory::default());
+        let seed: [u8; 32] = std::array::from_fn(|i| i as u8 + 81);
+        register(&store, seed, "srv:twice").await;
+        let publishes = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let (_events, _kept) = start_with(store, seed, "srv:twice", counting(&publishes, 2));
+        assert_eq!(reaches(&publishes, 6).await, 6);
+    }
+
+    #[tokio::test]
+    async fn a_removal_during_a_fallback_wait_stops_the_publishing() {
+        let store: Arc<dyn Storage> = Arc::new(Memory::default());
+        let seed: [u8; 32] = std::array::from_fn(|i| i as u8 + 85);
+        register(&store, seed, "srv:wiped").await;
+        let publishes = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let (mut events, mut kept) = start_with(store.clone(), seed, "srv:wiped", counting(&publishes, 1));
+        listed(&mut kept.1).await;
+        store.put(&key("srv:wiped", "removed"), b"1").unwrap();
+        while soon(&mut events).await != DmEvent::Removed {}
+        assert_eq!(publishes.load(Ordering::SeqCst), 2);
+    }
+
+    #[tokio::test]
+    async fn a_start_during_a_wait_passes_on_its_mls_answer() {
+        let mut tries = 0;
+        let answer = move |name: &str, _: &Value| {
+            tries += usize::from(name == "dm:key:publish");
+            match name {
+                "dm:key:publish" if tries == 1 => slow_down(1_000),
+                _ => json!({ "ok": true }),
+            }
+        };
+        let (mut events, mut kept) = start_with(Arc::new(Memory::default()), std::array::from_fn(|i| i as u8 + 89), "srv:fresh", answer);
+        assert!(matches!(soon(&mut events).await, DmEvent::Error(_)));
+        kept.0.send(Input::Ready { scope: "srv:fresh".into(), me: "me".into(), mls: false }).unwrap();
+        listed(&mut kept.1).await;
+        kept.0.send(Input::Mode { conversation_id: "c1".into(), peer: "them".into() }).unwrap();
+        loop {
+            if let DmEvent::Mode { reason, .. } = soon(&mut events).await {
+                break assert_eq!(reason, Some("server_without_mls"));
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn the_comparison_code_uses_the_key_the_server_took() {
+        let store: Arc<dyn Storage> = Arc::new(Memory::default());
+        let (seed, scope) = (std::array::from_fn::<u8, 32, _>(|i| i as u8 + 93), "srv:took");
+        let desktop_seed: [u8; 32] = std::array::from_fn(|i| i as u8 + 97);
+        let imported = gryt_core::seed::local_identity(&desktop_seed, scope).unwrap();
+        let held = imported.public_jwk().thumbprint();
+        crate::storage::put_imported_keys(&*store, &seed, &[gryt_core::identity_backup::Key { scope: scope.into(), host: None, identity: imported }]).unwrap();
+        let expect = held.clone();
+        let answer = move |name: &str, payload: &Value| match name {
+            "dm:key:publish" => match gryt_core::dm_binding::verify(payload["binding"].as_str().unwrap_or_default(), scope, None).map(|v| v.identity_thumbprint) {
+                Ok(by) if by == expect => json!({ "ok": true }),
+                _ => json!({ "ok": false, "error": "other_identity", "message": "Another key." }),
+            },
+            _ => json!({ "ok": true }),
+        };
+        let (mut events, mut kept) = start_with(store, seed, scope, answer);
+        listed(&mut kept.1).await;
+        let them_seed: [u8; 32] = std::array::from_fn(|i| i as u8 + 101);
+        let them = gryt_core::seed::local_identity(&them_seed, scope).unwrap();
+        let them_dm = gryt_core::seed::dm_key_pair(&them_seed, scope).unwrap().public_key;
+        let mut member: gryt_core::protocol::Member = serde_json::from_value(json!({ "serverUserId": "them" })).unwrap();
+        member.dm_key_binding = Some(gryt_core::dm_binding::sign(&them, &them_dm, scope, 1));
+        // Pinned on first sight; a code is only shown for a key already pinned.
+        for _ in 0..2 {
+            kept.0.send(Input::Session(Event::Members(vec![member.clone()]))).unwrap();
+        }
+        kept.0.send(Input::Codes { peer: "them".into() }).unwrap();
+        let code = loop {
+            if let DmEvent::Codes { code, .. } = soon(&mut events).await {
+                break code;
+            }
+        };
+        let own_dm = gryt_core::identity::b64url(&gryt_core::seed::dm_key_pair(&seed, scope).unwrap().public_key);
+        let (them_print, them_dm) = (them.public_jwk().thumbprint(), gryt_core::identity::b64url(&them_dm));
+        use gryt_core::comparison_code::{comparison_code, Side};
+        let mine = Side { thumbprint: &held, dm_public_key: &own_dm, person_public_key: None };
+        let theirs = Side { thumbprint: &them_print, dm_public_key: &them_dm, person_public_key: None };
+        assert_eq!(code, Some(comparison_code(&mine, &theirs)));
     }
 
     #[tokio::test]
