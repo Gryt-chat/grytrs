@@ -29,7 +29,7 @@ Set these as repository secrets. The release job is the only one that reads them
 
 ## Push
 
-The build has no Firebase config, so the app can't fetch a push token yet. It skips push instead of crashing. Adding `google-services.json` and the Gradle plugin turns it on.
+Store builds have push. The Firebase config is in `android/app/src/main/res/values/push.xml`: the same app id, API key, sender id and project as the React Native app's `google-services.json`, under the resource names the Google services plugin would generate. Firebase reads them when the app starts, so there's no plugin and no secret. A build without them skips push instead of crashing.
 
 ## Checking the script
 
