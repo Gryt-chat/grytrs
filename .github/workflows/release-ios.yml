@@ -1,0 +1,196 @@
+name: Release iOS
+
+on:
+  workflow_dispatch:
+    inputs:
+      confirm:
+        description: 'Type "upgrade test passed" to upload to TestFlight.'
+        required: true
+        type: string
+
+concurrency:
+  group: release-ios
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+env:
+  CONFIRM_PHRASE: upgrade test passed
+  BUILD_NUMBER_BASE: 1000000
+  BUILD_NUMBER_EPOCH: 1798761600
+
+jobs:
+  build:
+    name: Build the Rust library
+    runs-on: macos-latest
+    timeout-minutes: 60
+    steps:
+      - name: Refuse without the confirm phrase, off main, or with local themes
+        env:
+          CONFIRM: ${{ inputs.confirm }}
+        run: |
+          if [ "$CONFIRM" != "$CONFIRM_PHRASE" ]; then
+            echo "::error::confirm must be exactly \"$CONFIRM_PHRASE\". Nothing was built or uploaded."
+            exit 1
+          fi
+          if [ "$GITHUB_REF" != refs/heads/main ]; then
+            echo "::error::Releases only go out from main."
+            exit 1
+          fi
+          if [ -n "${GRYT_LOCAL_THEMES:-}" ]; then
+            echo "::error::GRYT_LOCAL_THEMES is set. A release build must not carry local themes."
+            exit 1
+          fi
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-ios,aarch64-apple-ios-sim,aarch64-apple-darwin
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: release-ios
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      - name: Build the xcframework
+        env:
+          GRYT_FFI_RELEASE: "1"
+        run: apple/build-xcframework.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: gryt-ios-xcframework
+          path: apple/build/GrytFFI.xcframework
+          retention-days: 1
+
+  release:
+    name: Sign and upload to TestFlight
+    needs: build
+    if: github.event_name == 'workflow_dispatch' && inputs.confirm == 'upgrade test passed' && github.ref == 'refs/heads/main'
+    runs-on: macos-latest
+    timeout-minutes: 60
+    steps:
+      - name: Check the secrets
+        env:
+          KEY_P8: ${{ secrets.GRYT_IOS_ASC_KEY_P8 }}
+          KEY_ID: ${{ secrets.GRYT_IOS_ASC_KEY_ID }}
+          ISSUER_ID: ${{ secrets.GRYT_IOS_ASC_ISSUER_ID }}
+          CERT_P12: ${{ secrets.GRYT_IOS_DIST_CERT_P12 }}
+          CERT_PASSWORD: ${{ secrets.GRYT_IOS_DIST_CERT_PASSWORD }}
+        run: |
+          missing=""
+          [ -n "$KEY_P8" ] || missing="$missing GRYT_IOS_ASC_KEY_P8"
+          [ -n "$KEY_ID" ] || missing="$missing GRYT_IOS_ASC_KEY_ID"
+          [ -n "$ISSUER_ID" ] || missing="$missing GRYT_IOS_ASC_ISSUER_ID"
+          [ -n "$CERT_P12" ] || missing="$missing GRYT_IOS_DIST_CERT_P12"
+          [ -n "$CERT_PASSWORD" ] || missing="$missing GRYT_IOS_DIST_CERT_PASSWORD"
+          if [ -n "$missing" ]; then
+            echo "::error::Missing secrets:$missing"
+            exit 1
+          fi
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: gryt-ios-xcframework
+          path: apple/build/GrytFFI.xcframework
+
+      - name: Write the App Store Connect key
+        env:
+          KEY_P8: ${{ secrets.GRYT_IOS_ASC_KEY_P8 }}
+          KEY_ID: ${{ secrets.GRYT_IOS_ASC_KEY_ID }}
+        run: |
+          mkdir -p ~/.appstoreconnect/private_keys
+          KEY=~/.appstoreconnect/private_keys/"AuthKey_$KEY_ID.p8"
+          printf '%s' "$KEY_P8" > "$KEY"
+          grep -q "BEGIN PRIVATE KEY" "$KEY" || {
+            echo "::error::GRYT_IOS_ASC_KEY_P8 has no PEM header. Paste the whole .p8 file."
+            exit 1
+          }
+
+      - name: Import the distribution certificate
+        env:
+          CERT_P12: ${{ secrets.GRYT_IOS_DIST_CERT_P12 }}
+          CERT_PASSWORD: ${{ secrets.GRYT_IOS_DIST_CERT_PASSWORD }}
+        run: |
+          KEYCHAIN="$RUNNER_TEMP/gryt-signing.keychain-db"
+          KEYCHAIN_PASSWORD=$(uuidgen)
+          security create-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN"
+          security set-keychain-settings -lut 21600 "$KEYCHAIN"
+          security unlock-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN"
+          printf '%s' "$CERT_P12" | base64 --decode > "$RUNNER_TEMP/dist.p12"
+          security import "$RUNNER_TEMP/dist.p12" -k "$KEYCHAIN" -P "$CERT_PASSWORD" -T /usr/bin/codesign
+          rm -f "$RUNNER_TEMP/dist.p12"
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$KEYCHAIN_PASSWORD" "$KEYCHAIN" > /dev/null
+          security list-keychains -d user -s "$KEYCHAIN" login.keychain-db
+          security find-identity -v -p codesigning "$KEYCHAIN" | grep -q "Apple Distribution" || {
+            echo "::error::The .p12 holds no Apple Distribution identity with its private key."
+            exit 1
+          }
+
+      - name: Archive and export
+        env:
+          KEY_ID: ${{ secrets.GRYT_IOS_ASC_KEY_ID }}
+          ISSUER_ID: ${{ secrets.GRYT_IOS_ASC_ISSUER_ID }}
+          LANG: en_US.UTF-8
+          LC_ALL: en_US.UTF-8
+        run: |
+          set -euo pipefail
+          KEY="$HOME/.appstoreconnect/private_keys/AuthKey_$KEY_ID.p8"
+          minutes=$(( ($(date -u +%s) - BUILD_NUMBER_EPOCH) / 60 ))
+          BUILD=$(( BUILD_NUMBER_BASE + minutes ))
+          VERSION=$(sed -n 's/^version = "\(.*\)"$/\1/p' crates/gryt-desktop/Cargo.toml | head -n 1)
+          echo "CFBundleVersion $BUILD, version $VERSION"
+          AUTH=(-allowProvisioningUpdates -authenticationKeyPath "$KEY" -authenticationKeyID "$KEY_ID" -authenticationKeyIssuerID "$ISSUER_ID")
+          xcodebuild -project apple/App/Gryt.xcodeproj -scheme GrytApp -configuration Release \
+            -destination 'generic/platform=iOS' -archivePath "$RUNNER_TEMP/Gryt.xcarchive" \
+            CURRENT_PROJECT_VERSION="$BUILD" MARKETING_VERSION="$VERSION" "${AUTH[@]}" archive
+          cat > "$RUNNER_TEMP/ExportOptions.plist" <<PLIST
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0">
+          <dict>
+            <key>method</key><string>app-store-connect</string>
+            <key>teamID</key><string>8883W2XTQ8</string>
+            <key>signingStyle</key><string>automatic</string>
+            <key>signingCertificate</key><string>Apple Distribution</string>
+            <key>uploadSymbols</key><true/>
+            <key>destination</key><string>export</string>
+          </dict>
+          </plist>
+          PLIST
+          xcodebuild -exportArchive -archivePath "$RUNNER_TEMP/Gryt.xcarchive" \
+            -exportOptionsPlist "$RUNNER_TEMP/ExportOptions.plist" -exportPath "$RUNNER_TEMP/export" "${AUTH[@]}"
+
+      - name: Check the ipa
+        run: |
+          set -euo pipefail
+          IPA=$(find "$RUNNER_TEMP/export" -name "*.ipa" | head -1)
+          rm -rf "$RUNNER_TEMP/verify"
+          unzip -q "$IPA" -d "$RUNNER_TEMP/verify"
+          APP=$(find "$RUNNER_TEMP/verify/Payload" -maxdepth 1 -name "*.app" | head -1)
+          SIGNING=$(codesign -dvvv "$APP" 2>&1 || true)
+          grep -q "^Authority=Apple Distribution" <<<"$SIGNING" || { echo "::error::The ipa is not distribution-signed."; exit 1; }
+          for id in broadcast share notify; do
+            appex=$(grep -l "chat.gryt.app.$id" "$APP"/PlugIns/*.appex/Info.plist 2>/dev/null | head -1 || true)
+            [ -n "$appex" ] || { echo "::error::The extension chat.gryt.app.$id is not in the ipa."; exit 1; }
+            dir=$(dirname "$appex")
+            codesign -dvvv "$dir" 2>&1 | grep -q "^Authority=Apple Distribution" || { echo "::error::$id is not distribution-signed."; exit 1; }
+            codesign -d --entitlements :- "$dir" 2>/dev/null | grep -q "group.chat.gryt.app" || { echo "::error::$id lost its app group."; exit 1; }
+          done
+          BUILD=$(/usr/libexec/PlistBuddy -c "Print CFBundleVersion" "$APP/Info.plist")
+          for appex in "$APP"/PlugIns/*.appex; do
+            [ "$(/usr/libexec/PlistBuddy -c "Print CFBundleVersion" "$appex/Info.plist")" = "$BUILD" ] || { echo "::error::$appex has another build number than the app."; exit 1; }
+          done
+          if grep -rqa "local-themes" "$APP"; then
+            echo "::error::The binary contains local-themes."
+            exit 1
+          fi
+          echo "ipa=$IPA" >> "$GITHUB_ENV"
+          echo "Build $BUILD, version $(/usr/libexec/PlistBuddy -c "Print CFBundleShortVersionString" "$APP/Info.plist")"
+
+      - name: Upload to TestFlight
+        env:
+          KEY_ID: ${{ secrets.GRYT_IOS_ASC_KEY_ID }}
+          ISSUER_ID: ${{ secrets.GRYT_IOS_ASC_ISSUER_ID }}
+        run: xcrun altool --upload-app -t ios -f "$ipa" --apiKey "$KEY_ID" --apiIssuer "$ISSUER_ID"
+
+      - name: Remove the signing keychain
+        if: always()
+        run: security delete-keychain "$RUNNER_TEMP/gryt-signing.keychain-db" || true
