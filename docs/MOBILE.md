@@ -252,7 +252,7 @@ becomes the default, and try 10 ms frames as the lever. Independent of the UI ch
 | C | none | none new | none new; every current npm package stays |
 
 Rust targets for all of them: `aarch64-apple-ios`, `aarch64-apple-ios-sim`, `aarch64-linux-android`,
-`x86_64-linux-android` for the emulator.
+`armv7-linux-androideabi` for 32-bit phones, `x86_64-linux-android` for the emulator.
 
 Option A removes about 60 npm packages, among them react-native, expo and 25 `expo-*` packages,
 reanimated, gesture-handler, bottom-sheet, flash-list, live-markdown, react-native-webrtc,
