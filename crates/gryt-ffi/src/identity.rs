@@ -1,8 +1,10 @@
 use gryt_core::lang::tr;
 use std::collections::BTreeSet;
+use std::sync::Mutex;
 
 use gryt_core::seed::{generate_seed, identity_scope_for, seed_to_words, words_to_seed, SEED_BYTES};
 use gryt_session::mls_dm;
+use gryt_session::old_messages::OldMessages;
 use gryt_session::storage::{try_load_pins, seed_or_create, shared_keys, Storage, BACKUP_UNREACHABLE};
 use serde_json::{json, Value};
 
@@ -29,6 +31,21 @@ pub fn old_app(store: &dyn Storage, command: &Value) -> Value {
     }
     (out["type"], out["ok"]) = ("old_app".into(), true.into());
     out
+}
+
+// Rows come a page at a time and get no answer; the last command has `done`, and its answer says whether they were kept.
+pub fn old_messages(store: &dyn Storage, read: &Mutex<OldMessages>, command: &Value) -> Option<Value> {
+    let mut read = read.lock().expect("old messages");
+    if command["done"] != true {
+        read.add(command["key"].as_str().unwrap_or_default(), command["rows"].as_array().map_or(&[], Vec::as_slice));
+        return None;
+    }
+    let old = std::mem::take(&mut *read);
+    let skipped = old.skipped;
+    Some(match seed_or_create(store).and_then(|s| old.keep(store, &s.bytes)) {
+        Ok(()) => json!({ "type": "old_messages", "ok": true, "skipped": skipped }),
+        Err(message) => json!({ "type": "old_messages", "ok": false, "message": message }),
+    })
 }
 
 pub fn restore(store: &dyn Storage, command: &Value) -> Value {
@@ -108,6 +125,19 @@ mod tests {
         assert_eq!(start_new(&fresh, &json!({ "hosts": ["one.example"] }))["ok"], true);
         assert_eq!(mls(&fresh, "one.example"), 0);
         assert_ne!(words(&fresh)["words"], mine);
+    }
+
+    #[test]
+    fn old_messages_come_a_page_at_a_time_and_answer_once() {
+        let (phone, read) = (Memory::default(), Mutex::default());
+        let old: Value = serde_json::from_str(include_str!("../../gryt-session/src/old_messages_fixture.json")).unwrap();
+        for row in old["rows"].as_array().unwrap() {
+            assert!(old_messages(&phone, &read, &json!({ "type": "old_messages", "key": old["key"], "rows": [row] })).is_none());
+        }
+        assert_eq!(mls(&phone, "a.example"), 0, "nothing is written halfway");
+        let done = json!({ "type": "old_messages", "done": true });
+        assert_eq!(old_messages(&phone, &read, &done), Some(json!({ "type": "old_messages", "ok": true, "skipped": 0 })));
+        assert_eq!(mls(&phone, "a.example"), 1);
     }
 
     fn mls(store: &Memory, host: &str) -> usize {

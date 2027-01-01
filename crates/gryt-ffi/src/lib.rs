@@ -102,6 +102,7 @@ pub struct GrytSession {
     storage: Option<Arc<HostStorage>>,
     scan: Mutex<Option<gryt_session::lan_scan::LanScan>>,
     pairing: Mutex<pairing::Runs>,
+    old_messages: Mutex<gryt_session::old_messages::OldMessages>,
     mic_test: Mutex<Option<gryt_voice_engine::Engine>>,
     video: video::Video,
     turn: u64,
@@ -491,6 +492,10 @@ impl GrytSession {
                 Some(store) => identity::old_app(store, &command),
                 None => json!({ "type": "error", "message": "that needs a session with storage" }),
             }),
+            (Some("old_messages"), _) => match self.storage.as_deref() {
+                Some(store) => identity::old_messages(store, &self.old_messages, &command),
+                None => Some(json!({ "type": "error", "message": "that needs a session with storage" })),
+            },
             (Some("lan_scan"), _) => lan::handle(&self.scan, &self.events, &command),
             (Some("link_start" | "link_ready" | "link_joined" | "link_committed" | "link_history_kept" | "link_match" | "link_stop" | "approve_start" | "approve" | "approve_stop"), _) => pairing::handle(&self.pairing, &self.events, self.storage.clone().map(|s| s as Arc<dyn Storage>), &command),
             (Some("lookup"), _) => lookup::spawn(&command, self.storage.clone(), self.events.clone()),
@@ -1543,7 +1548,7 @@ pub extern "C" fn gryt_session_new(config_json: *const c_char, storage: *const G
         Some(_) => return std::ptr::null_mut(),
     };
     match parse(config_json) {
-        Some(Value::Object(_)) => Box::into_raw(Box::new(GrytSession { events, link: Mutex::default(), storage, scan: Mutex::default(), pairing: Mutex::default(), mic_test: Mutex::default(), video: video::Video::default(), turn: turn::current() })),
+        Some(Value::Object(_)) => Box::into_raw(Box::new(GrytSession { events, link: Mutex::default(), storage, scan: Mutex::default(), pairing: Mutex::default(), old_messages: Mutex::default(), mic_test: Mutex::default(), video: video::Video::default(), turn: turn::current() })),
         _ => std::ptr::null_mut(),
     }
 }

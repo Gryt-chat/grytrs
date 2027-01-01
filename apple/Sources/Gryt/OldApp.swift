@@ -2,6 +2,7 @@ import CryptoKit
 import Foundation
 import GrytFFI
 import Security
+import SQLite3
 
 // What the React Native app left on this phone, for the first run after the update from it. It stays where it was.
 public struct OldApp: Decodable, Equatable, Sendable {
@@ -29,8 +30,12 @@ public struct OldApp: Decodable, Equatable, Sendable {
         URL.applicationSupportDirectory.appending(path: "\(Bundle.main.bundleIdentifier ?? "")/RCTAsyncLocalStorage_V1", directoryHint: .isDirectory)
     }
 
+    private static var archive: URL { URL.documentsDirectory.appending(path: "SQLite/gryt-archive.db") }
+
     public static func forget() throws {
-        do { try FileManager.default.removeItem(at: folder) } catch CocoaError.fileNoSuchFile {}
+        for url in [folder] + ["", "-wal", "-shm"].map({ URL(filePath: archive.path(percentEncoded: false) + $0) }) {
+            do { try FileManager.default.removeItem(at: url) } catch CocoaError.fileNoSuchFile {}
+        }
     }
 
     // Nil when the old app was never here. Throws when it was and couldn't be read, so the next start tries again.
@@ -52,6 +57,47 @@ public struct OldApp: Decodable, Equatable, Sendable {
         defer { gryt_string_free(answer) }
         // Without "ok" the answer has none of the fields, so it fails to decode.
         return try JSONDecoder().decode(OldApp.self, from: Data(String(cString: answer).utf8))
+    }
+
+    // Its decrypted private messages, after carryOver brought the servers' keys and before anything connects. Returns how many rows its key didn't open.
+    public static func takeMessages(storage: DeviceStorage = .app) throws -> Int {
+        try takeMessages(storage: storage, archive: archive)
+    }
+
+    static func takeMessages(storage: DeviceStorage, archive: URL) throws -> Int {
+        let path = archive.path(percentEncoded: false)
+        guard FileManager.default.fileExists(atPath: path), let key = try storage.oldItem("gryt.archive.key") else { return 0 }
+        var db: OpaquePointer?
+        defer { sqlite3_close(db) }
+        guard sqlite3_open_v2(path, &db, SQLITE_OPEN_READONLY, nil) == SQLITE_OK else { throw CocoaError(.fileReadUnknown) }
+        var query: OpaquePointer?
+        defer { sqlite3_finalize(query) }
+        let sql = "SELECT scope, conversation_id, message_id, sent_at, hex(iv), hex(ct) FROM messages ORDER BY rowid"
+        guard sqlite3_prepare_v2(db, sql, -1, &query, nil) == SQLITE_OK else { throw CocoaError(.fileReadCorruptFile) }
+        guard let handle = withUnsafePointer(to: DeviceStorage.callbacks(storage), { gryt_session_new("{}", $0) }) else { throw GrytError.badConfig }
+        defer { gryt_session_free(handle) }
+        func send(_ command: [String: Any]) throws {
+            let json = String(decoding: try JSONSerialization.data(withJSONObject: command), as: UTF8.self)
+            guard gryt_session_send_json(handle, json) == 0 else { throw GrytError.stopped }
+        }
+        let hex = String(decoding: key, as: UTF8.self)
+        var step = sqlite3_step(query)
+        while step == SQLITE_ROW {
+            try autoreleasepool {
+                var rows: [[String]] = []
+                while step == SQLITE_ROW, rows.count < 500 {
+                    rows.append((0 ..< 6).map { column in sqlite3_column_text(query, column).map { String(cString: $0) } ?? "" })
+                    step = sqlite3_step(query)
+                }
+                try send(["type": "old_messages", "key": hex, "rows": rows])
+            }
+        }
+        guard step == SQLITE_DONE else { throw CocoaError(.fileReadCorruptFile) }
+        try send(["type": "old_messages", "done": true])
+        guard let answer = gryt_session_poll_event_json(handle) else { throw GrytError.stopped }
+        defer { gryt_string_free(answer) }
+        struct Kept: Decodable { let skipped: Int }
+        return try JSONDecoder().decode(Kept.self, from: Data(String(cString: answer).utf8)).skipped
     }
 
     static func values(in folder: URL) throws -> [String: String]? {
