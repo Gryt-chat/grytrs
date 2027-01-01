@@ -163,7 +163,7 @@ pub async fn serve(listener: TcpListener, mut cfg: Config, db: Option<rusqlite::
     crate::emoji_queue::start(&cfg);
     crate::mls_retention::start(&cfg);
     crate::management::start(&cfg);
-    crate::metrics::start(cfg.cfg.metrics_port);
+    crate::metrics::start(cfg.cfg.metrics_host.clone(), cfg.cfg.metrics_port);
     crate::discord::bridge::start(&cfg);
     crate::discord_import::resume(&cfg);
     crate::link_history::clear_on_start(&cfg);

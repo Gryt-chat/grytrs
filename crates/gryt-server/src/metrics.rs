@@ -145,19 +145,19 @@ pub(crate) fn render() -> String {
     out
 }
 
-pub(crate) fn start(port: u16) {
+pub(crate) fn start(host: String, port: u16) {
     if port == 0 {
         return eprintln!("METRICS_PORT=0, so metrics are recorded but not served anywhere");
     }
     tokio::spawn(async move {
-        let listener = match tokio::net::TcpListener::bind(("0.0.0.0", port)).await {
+        let listener = match tokio::net::TcpListener::bind((host.as_str(), port)).await {
             Ok(l) => l,
             Err(e) => {
                 let because = if e.kind() == std::io::ErrorKind::AddrInUse { format!("port {port} is already in use, most likely by another Gryt server on this host") } else { e.to_string() };
-                return eprintln!("Metrics are not being served: {because}. Set METRICS_PORT to a free port, or METRICS_PORT=0 to stop trying.");
+                return eprintln!("Metrics are not being served: {because}. Set METRICS_PORT to a free port, METRICS_HOST to an address this machine has, or METRICS_PORT=0 to stop trying.");
             }
         };
-        eprintln!("Metrics on {port} (container-only; do not publish this port)");
+        eprintln!("Metrics on {host}:{port} (container-only; do not publish this port)");
         while let Ok((stream, _)) = listener.accept().await {
             tokio::spawn(async move {
                 let svc = service_fn(|req: hyper::Request<hyper::body::Incoming>| async move {

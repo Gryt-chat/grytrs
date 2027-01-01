@@ -57,6 +57,7 @@ pub struct Config {
     pub voice_channel_name: Option<String>,
     pub additional_channels: Option<String>,
     pub metrics_port: u16,
+    pub metrics_host: String,
     pub message_cache_ttl_ms: Option<i64>,
     pub browser: Option<crate::browser_process::Settings>,
     // The identities the server made for its own browsers. They are never listed as members.
@@ -157,6 +158,7 @@ impl Config {
                 Some(Ok(p)) => p,
                 Some(Err(_)) => 0,
             },
+            metrics_host: get("METRICS_HOST").unwrap_or("127.0.0.1").to_string(),
             message_cache_ttl_ms: get("MESSAGE_CACHE_TTL_MS").map_or(Some(30_000), crate::js::parse_int),
             browser: crate::browser_process::Settings::from(get),
             browser_ids: vec![],
@@ -277,6 +279,12 @@ mod tests {
         assert!(c.cors_origins.contains(&"https://app.gryt.chat".to_string()));
         assert!(c.cors_origins.contains(&"http://localhost:3666".to_string()));
         assert!(!c.uploads_disabled);
+    }
+
+    #[test]
+    fn metrics_stay_on_this_machine_unless_told_otherwise() {
+        assert_eq!(cfg(&[]).metrics_host, "127.0.0.1");
+        assert_eq!(cfg(&[("METRICS_HOST", "0.0.0.0")]).metrics_host, "0.0.0.0");
     }
 
     #[test]
