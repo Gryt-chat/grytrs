@@ -2,7 +2,19 @@ appId: chat.gryt.mobile
 name: Send a DM from the React Native app
 ---
 - tapOn: "Messages"
-- tapOn: "New message"
+- waitForAnimationToEnd
+# The Messages screen can be missing from the accessibility tree; New sits top right.
+- runFlow:
+    when:
+      visible: "New message"
+    commands:
+      - tapOn: "New message"
+- runFlow:
+    when:
+      notVisible: "Message ${PEER}"
+    commands:
+      - tapOn:
+          point: "86%,8%"
 - extendedWaitUntil:
     visible: "Message ${PEER}"
     timeout: 30000

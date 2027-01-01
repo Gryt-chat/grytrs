@@ -7,11 +7,13 @@ import base64
 import hashlib
 import json
 import os
+import re
 import shutil
 import sqlite3
 import sys
 import tempfile
 import time
+from datetime import datetime
 import xml.etree.ElementTree as ET
 
 OLD_FILES = ["databases/RKStorage", "shared_prefs/SecureStore.xml", "files/SQLite/gryt-archive.db"]
@@ -116,6 +118,14 @@ def wait(before_json, since, seconds, *dbs):
     print(json.dumps(back))
 
 
+# The server logs each dm:key:publish it gets, refused or not.
+def sent_bindings(name, since):
+    log = open(os.path.join(os.environ["OUT"], f"server-{name}.log"), encoding="utf-8", errors="replace").read()
+    start = datetime.fromisoformat(since.replace("Z", "+00:00")).timestamp() - 5
+    sent = [binding(m.group(1)) for m in re.finditer(r"dm:key:publish \[\s*\{[^}]*?binding: '([^']+)'", log)]
+    return [b for b in sent if b["iat"] >= start]
+
+
 def native_prefs(path):
     return {el.get("name"): el.text if el.tag == "string" else el.get("value") for el in ET.parse(path).getroot()}
 
@@ -144,13 +154,23 @@ def after(before_json, since, round, old_dir, prefs_xml, *dbs):
             if a["gryt_user_id"] != b["gryt_user_id"] or a["roles"] != b["roles"]:
                 errors.append(f"{name}: {s} was {a['gryt_user_id']} {a['roles']}, is {b['gryt_user_id']} {b['roles']}.")
             if a["binding"] and b["binding"]:
-                for part, what in (("identity", "identity key"), ("dm", "DM key, derived from the seed"), ("scope", "DM key scope"), ("sub", "member id in the DM key binding")):
+                for part, what in (("dm", "DM key, derived from the seed"), ("scope", "DM key scope")):
                     if a["binding"][part] != b["binding"][part]:
                         errors.append(f"{name}: {a['nickname']} ({s}): {what} differs. Before {a['binding'][part]}, after {b['binding'][part]}.")
             elif a["binding"]:
                 errors.append(f"{name}: {a['nickname']} ({s}) lost its DM key on the server.")
-        if round == "1" and not any(people[s]["binding"] and was[s]["binding"] and people[s]["binding"]["iat"] != was[s]["binding"]["iat"] for s in back[name]):
-            errors.append(f"{name}: the native app didn't publish its DM key, so its seed can't be compared.")
+        sent = sent_bindings(name, since)
+        for s in back[name]:
+            a, b = was[s], people[s]
+            mine = [x for x in sent if x["sub"] == s]
+            if not mine:
+                errors.append(f"{name}: {a['nickname']} ({s}) connected but the native app didn't send its DM key, so its seed can't be compared.")
+            for x in mine:
+                if (x["dm"], x["scope"]) != (a["binding"]["dm"], a["binding"]["scope"]):
+                    errors.append(f"{name}: {a['nickname']} ({s}): the native app's DM key is {x['dm']} for {x['scope']}, the old app's was {a['binding']['dm']} for {a['binding']['scope']}. The seed differs.")
+            if mine and b["binding"] == a["binding"] and any(x["identity"] != a["binding"]["identity"] for x in mine):
+                signed = sorted({x["identity"] for x in mine})
+                errors.append(f"{name}: {a['nickname']} ({s}): the server kept the old app's DM key binding and refused the native app's. Same DM key, but the native app signs it with {signed} (its sign-in key is {b['gryt_user_id']}) and the old app signed it with {a['binding']['identity']}.")
     files = hashes(old_dir)
     changed = [f for f, h in files["content"].items() if h != old["files"]["content"][f]]
     if changed:

@@ -129,7 +129,7 @@ jobs:
       fail-fast: false
       matrix:
         # killed: stopped during its first start. offline: no network then. server-down: server B is off then.
-        scenario: [plain]
+        scenario: [plain, killed, offline, server-down]
     env:
       MAESTRO_CLI_NO_ANALYTICS: "1"
       MAESTRO_DRIVER_STARTUP_TIMEOUT: "300000"
@@ -252,7 +252,7 @@ jobs:
       - name: Keep the logs
         if: always()
         run: |
-          for s in a b; do cp "$RUNNER_TEMP/servers/$s/gryt.db" "$OUT/server-$s.db" || true; done
+          for s in a b; do for f in "" -wal -shm; do cp "$RUNNER_TEMP/servers/$s/gryt.db$f" "$OUT/server-$s.db$f" || true; done; done
           cp -r "$HOME/.maestro/tests" "$OUT/maestro-tests" || true
       - if: always()
         uses: actions/upload-artifact@v4
