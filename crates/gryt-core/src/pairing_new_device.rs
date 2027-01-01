@@ -24,6 +24,7 @@ pub enum State {
     Showing { qr: String, code: String, expires_at: String, renewed: Option<&'static str> },
     Comparing { emoji: [(&'static str, Msg); 4], deadline_ms: i64 },
     SigningIn { username: String, from: String },
+    OtherIdentity { from: String },
     Joining { servers: Vec<Server>, from: String },
     Linked { from: String },
     Done { from: String },
@@ -56,6 +57,7 @@ pub struct Options {
     pub relay_origin: Option<String>,
     pub approval_ms: i64,
     pub commit: Box<dyn FnOnce(&Envelope, Option<&Tokens>) -> Result<(), String> + Send>,
+    pub other_identity: Option<Box<dyn Fn(&Envelope) -> bool + Send>>,
     pub on_state: Box<dyn Fn(&State) + Send + Sync>,
     pub stop: watch::Receiver<Option<&'static str>>,
     pub ready: oneshot::Receiver<Vec<ServerDevice>>,
@@ -286,6 +288,13 @@ async fn run_inner(o: &mut Options, current: &mut Option<Current>) -> Result<Str
         Some(account) => Some(sign_in(o, cur, account, &envelope.from).await?),
         None => None,
     };
+    // Asked after the sign-in, which the other device waits only a minute for.
+    if o.other_identity.as_ref().is_some_and(|other| other(&envelope)) {
+        while o.matched.try_recv().is_ok() {}
+        (o.on_state)(&State::OtherIdentity { from: envelope.from.clone() });
+        let matched = &mut o.matched;
+        or_stop(&mut o.stop, async { matched.recv().await.ok_or_else(|| ended("cancelled")) }).await?;
+    }
     let commit = std::mem::replace(&mut o.commit, Box::new(|_, _| Ok(())));
     commit(&envelope, tokens.as_ref()).map_err(|_| ended("tampered"))?;
     let mut needs = o.history.take();
@@ -370,6 +379,7 @@ mod tests {
                 println!("N commit from={} servers={:?} tokens={}", e.from, e.servers.iter().map(|s| &s.host).collect::<Vec<_>>(), t.is_some());
                 Ok(())
             }),
+            other_identity: None,
             on_state: Box::new(move |s| {
                 println!("N {s:?}");
                 match s {

@@ -395,6 +395,7 @@ fn shown_link(state: &pn::State) -> crate::linking::NewDevice {
         pn::State::Showing { qr, code, renewed, .. } => N::Showing { qr: qr.clone(), code: code.clone(), renewed: renewed.is_some() },
         pn::State::Comparing { emoji: e, deadline_ms } => N::Comparing { emoji: emoji(e), deadline: *deadline_ms, matched: false },
         pn::State::SigningIn { .. } => N::SigningIn,
+        pn::State::OtherIdentity { .. } => N::OtherIdentity,
         pn::State::Joining { .. } => N::Joining,
         pn::State::Linked { .. } => N::Linked { done: false },
         pn::State::Done { .. } => N::Linked { done: true },
@@ -444,7 +445,12 @@ pub(crate) fn keep(envelope: &Envelope, tokens: Option<&pn::Tokens>, kept: Vec<i
 
 // A device with no servers joins in this run. One that had servers joins nothing until the restart it's offered, which does the reset.
 fn keep_linked(envelope: &Envelope, tokens: Option<&pn::Tokens>, fresh: bool) -> Result<(), String> {
-    keep(envelope, tokens, Vec::new())?;
+    // The user was asked first. The phone reads iCloud's seed, so another one stays on this Mac.
+    if crate::seed_store::other_than_icloud(&envelope.seed) {
+        crate::seed_store::off_icloud(|| keep(envelope, tokens, Vec::new()))?;
+    } else {
+        keep(envelope, tokens, Vec::new())?;
+    }
     if fresh {
         crate::mls_desktop::reset_now().map_err(|e| {
             eprintln!("pairing  {e}");
@@ -496,6 +502,7 @@ pub fn start_link(c: &Client) {
                         pn::State::Linked { .. } => st.linking.reach(Step::Chats, |_| {}),
                         pn::State::Done { .. } => st.linking.reach(Step::Done, |_| {}),
                         pn::State::Ended { .. } => crate::linking::over(),
+                        pn::State::OtherIdentity { .. } => {}
                         _ => st.linking.steps = None,
                     }
                 }
@@ -509,6 +516,7 @@ pub fn start_link(c: &Client) {
                 approval_ms: pn::APPROVAL_MS,
                 // keep() signs in with block_on, which panics inside this thread's runtime.
                 commit: Box::new(move |e, t| std::thread::scope(|s| s.spawn(|| keep_linked(e, t, fresh)).join().unwrap_or_else(|_| Err(tr("Linking failed.").into())))),
+                other_identity: Some(Box::new(|e| crate::seed_store::other_than_icloud(&e.seed))),
                 on_state: Box::new(set),
                 stop: stop_rx,
                 ready: ready_rx,

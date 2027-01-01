@@ -14624,6 +14624,11 @@ msgstr ""
 
 #. Everywhere
 #: crates/gryt-core/src/pairing.rs
+msgid "The device you’re linking from has a different identity. This Mac shares its current one with your phone through iCloud Keychain. If you link anyway, this Mac and your phone will be different identities from then on."
+msgstr ""
+
+#. Everywhere
+#: crates/gryt-core/src/pairing.rs
 msgid "The last one wasn’t approved in time, so this is a new code."
 msgstr ""
 

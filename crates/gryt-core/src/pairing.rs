@@ -337,6 +337,7 @@ pub const LINK_TITLE: Msg = msg("Link this device");
 pub const LINK_COMPARING_TITLE: Msg = msg("Check the pictures match");
 pub const LINK_WARN: Msg = msg("You\u{2019}ve already used Gryt on this device. Linking swaps its identity for the one on your other device. Servers you joined here as a guest will see you as someone new.");
 pub const LINK_ANYWAY: Msg = msg("Link anyway");
+pub const LINK_OTHER_IDENTITY: Msg = msg("The device you\u{2019}re linking from has a different identity. This Mac shares its current one with your phone through iCloud Keychain. If you link anyway, this Mac and your phone will be different identities from then on.");
 pub const LINK_GETTING: Msg = msg("Getting a code\u{2026}");
 pub const LINK_COPY_CODE: Msg = msg("Copy code");
 pub const LINK_CODE_COPIED: Msg = msg("Copied");

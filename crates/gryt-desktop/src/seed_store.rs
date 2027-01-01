@@ -315,6 +315,15 @@ pub fn in_icloud() -> bool {
     false
 }
 
+// A locked or damaged item can't be compared, so it counts as another identity.
+pub fn other_than_icloud(seed: &[u8; SEED_BYTES]) -> bool {
+    differs(in_icloud(), is_off_icloud, synced, seed)
+}
+
+fn differs(in_icloud: bool, off: impl FnOnce() -> bool, synced: impl FnOnce() -> Option<[u8; SEED_BYTES]>, seed: &[u8; SEED_BYTES]) -> bool {
+    in_icloud && !off() && synced().as_ref() != Some(seed)
+}
+
 const OFF_ICLOUD: &str = "seed-off-icloud";
 
 thread_local!(static KEEP_OFF_ICLOUD: std::cell::Cell<bool> = const { std::cell::Cell::new(false) });
@@ -442,5 +451,15 @@ mod tests {
         assert_eq!(from_hex(to_hex(&seed).as_bytes().to_vec()).unwrap(), seed);
         assert_eq!(from_hex(b"zz".to_vec()).unwrap_err(), tr(LOCKED));
         assert_eq!(from_hex(b"0102".to_vec()).unwrap_err(), tr(LOCKED));
+    }
+
+    #[test]
+    fn only_a_seed_unlike_the_icloud_one_is_asked_about() {
+        let (phone, other) = (generate_seed(), generate_seed());
+        assert!(!differs(true, || false, || Some(phone), &phone));
+        assert!(differs(true, || false, || Some(phone), &other));
+        assert!(differs(true, || false, || None, &other));
+        assert!(!differs(true, || true, || Some(phone), &other));
+        assert!(!differs(false, || false, || None, &other));
     }
 }
