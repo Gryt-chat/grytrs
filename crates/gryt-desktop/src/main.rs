@@ -2456,6 +2456,7 @@ impl Client {
                             })
                         }
                         ("new", "comparing") => l.link = Some(NewDevice::Comparing { emoji: linking::sample_emoji(), deadline: now + 60_000, matched: false }),
+                        ("new", "other") => l.link = Some(NewDevice::OtherIdentity { deadline: now + 60_000 }),
                         ("new", "signing") => {
                             l.reach(Step::SigningIn, |s| s.account = Some("sam".into()));
                             l.link = Some(NewDevice::SigningIn);
