@@ -13612,23 +13612,19 @@ impl Render for Client {
                             .into_any_element()
                     });
                     let grip = grip.filter(|_| !view.tiny());
-                    let gap_w = voice_view::GUTTER_WIDTH.min(voice_drawn);
-                    let gap = |on: bool, on_call: bool| {
-                        (on && voice_panel.is_some() && !ui::over_picture())
-                            .then(|| {
-                                let (left, w) = voice_grip::gap_strip(voice_drawn, gap_w, t::radius_lg().max(t::radius_surface()), on_call);
-                                div().absolute().top_0().bottom_0().left(px(left)).w(px(w)).bg(rgb(t::BG))
-                            })
-                    };
-                    let (gap_over_call, gap_over_chat) = (gap(behind, true), gap(covered > 0.0, false));
+                    let strip = voice_panel
+                        .as_ref()
+                        .filter(|_| !ui::over_picture())
+                        .and_then(|_| voice_grip::gap_strip(voice_drawn, voice_min, chat_left, covered))
+                        .map(voice_grip::gap_strip_element);
                     // Paint order is the stacking order: whichever is being covered goes first, and the gap strip sits on it.
                     let column = div().relative().flex().flex_1().min_w(px(0.0))
                         // The voice panel's gutter is the row's gap, so the column takes that gap back and the chat stops short of it.
                         .mr(px(-16.0));
                     if behind {
-                        column.children(voice_panel).children(gap_over_call).children(grip).child(chat_layer).into_any_element()
+                        column.children(voice_panel).children(strip).children(grip).child(chat_layer).into_any_element()
                     } else {
-                        column.child(chat_layer).children(gap_over_chat).children(voice_panel).children(grip).into_any_element()
+                        column.child(chat_layer).children(strip).children(voice_panel).children(grip).into_any_element()
                     }
                 }])
                 .chain((!view.tiny()).then(|| {
