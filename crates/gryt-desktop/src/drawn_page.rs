@@ -8,6 +8,7 @@ use gpui::{Bounds, Pixels, Window, point, prelude::*, px, size};
 use gryt_core::http::get_with;
 use gryt_core::page_list::{Change, Item, Page, Point, Update, What};
 
+use crate::page_fades::Fades;
 use crate::paint_list::{self, Placed, Shown, Source};
 
 const MAX_STEPS: usize = 128 << 20;
@@ -329,19 +330,22 @@ pub fn my_point(page: &Page) -> Option<Point> {
 }
 
 // How the things under these cursors look, by their number in the list. The rest are as if nobody was there.
-fn dressed(page: &Page, changing: &HashMap<usize, (i64, Change)>, spots: &[(i64, bool)]) -> HashMap<usize, Item> {
-    let look = |(of, c): &(i64, Change)| {
+fn dressed(page: &Page, changing: &Changing, spots: &[(i64, bool)], fades: &mut Fades, now: Instant) -> HashMap<usize, Item> {
+    fades.keep(page.doc, || changing.values().map(|(of, n, _)| (*of, *n)).collect());
+    let mut look = |(of, n, c): &(i64, usize, Change)| {
         let on: Vec<bool> = spots.iter().filter(|(t, _)| t == of).map(|(_, down)| *down).collect();
-        if on.is_empty() { c.rest.clone() } else if on.contains(&true) { c.down.clone() } else { c.over.clone() }
+        let to = if on.is_empty() { &c.rest } else if on.contains(&true) { &c.down } else { &c.over };
+        fades.look((*of, *n), c, to, now)
     };
     changing.iter().map(|(n, c)| (*n, look(c))).filter(|(n, i)| page.items.get(*n) != Some(i)).collect()
 }
 
-type Changing = HashMap<usize, (i64, Change)>;
+type Changing = HashMap<usize, (i64, usize, Change)>;
 
 thread_local! {
     // For the page that was drawn last.
     static CHANGING: std::cell::RefCell<Option<(Arc<Page>, Changing)>> = const { std::cell::RefCell::new(None) };
+    static FADES: std::cell::RefCell<Fades> = Default::default();
 }
 
 struct Browser<'a> {
@@ -428,11 +432,18 @@ pub fn view(page: Arc<Page>, site: Site, me: u32, stream: Option<u64>, area: imp
         spots.extend(std::mem::take(&mut *THEIRS.lock().unwrap()).into_iter().flat_map(|(who, s)| things(&page, page.place_of(who), s)));
         let looks = CHANGING.with_borrow_mut(|c| {
             if c.as_ref().is_none_or(|(p, _)| !Arc::ptr_eq(p, &page)) {
-                let all: Changing = page.changing().into_iter().map(|(n, (of, c))| (n, (of, c.clone()))).collect();
-                all.values().flat_map(|(_, c)| [&c.over, &c.down]).for_each(|i| paint_list::ready(i, &source, window, cx));
+                let all: Changing = page.changing().into_iter().map(|(n, (of, part, c))| (n, (of, part, c.clone()))).collect();
+                all.values().flat_map(|(_, _, c)| [&c.over, &c.down]).for_each(|i| paint_list::ready(i, &source, window, cx));
                 *c = Some((page.clone(), all));
             }
-            c.as_ref().map(|(_, all)| dressed(&page, all, &spots)).unwrap_or_default()
+            let now = Instant::now();
+            FADES.with_borrow_mut(|f| {
+                let looks = c.as_ref().map(|(_, all)| dressed(&page, all, &spots, f, now)).unwrap_or_default();
+                if f.going(now) {
+                    window.request_animation_frame();
+                }
+                looks
+            })
         });
         let shown = Shown { area, scroll, zoom, gliding, lit: crate::page_tools::lit(&page), looks, typed: crate::typed::shown(&page, Instant::now()) };
         if shown.typed.is_some() {
@@ -479,9 +490,9 @@ mod tests {
     #[test]
     fn whoever_is_on_a_button_makes_it_look_like_it() {
         let item = |fade: f32| Item { at: [0.0, 0.0, 9.0, 9.0], clip: [0.0; 4], fade, fixed: false, sticky: None, turn: None, what: What::Video(None) };
-        let change = Change { rest: item(0.1), over: item(0.2), down: item(0.3) };
+        let change = Change { rest: item(0.1), over: item(0.2), down: item(0.3), ms: [0; 2] };
         let page = Page { items: vec![item(0.1)], ..Default::default() };
-        let look = |page: &Page, spots: &[(i64, bool)]| dressed(page, &HashMap::from([(0, (5, change.clone()))]), spots).remove(&0).map(|i| i.fade);
+        let look = |page: &Page, spots: &[(i64, bool)]| dressed(page, &HashMap::from([(0, (5, 0, change.clone()))]), spots, &mut Fades::default(), Instant::now()).remove(&0).map(|i| i.fade);
         assert_eq!([look(&page, &[]), look(&page, &[(6, true)]), look(&page, &[(5, false)]), look(&page, &[(5, false), (5, true)])], [None, None, Some(0.2), Some(0.3)]);
     }
 

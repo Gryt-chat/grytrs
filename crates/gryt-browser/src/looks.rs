@@ -1,7 +1,7 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::time::{Duration, Instant};
 
-use gryt_core::page_list::{Change, Item, Page, Point, React, What};
+use gryt_core::page_list::{Change, Item, Page, Point, React, Rect, What};
 use serde_json::{Value, json};
 
 use crate::hover::{Hover, around};
@@ -20,6 +20,8 @@ const FINISH: &str = "for(const a of document.getAnimations())if(a instanceof CS
 #[derive(Default)]
 struct Known {
     parts: Vec<(Name, Change)>,
+    // Where the thing itself was then.
+    at: Option<Rect>,
     // Another look than the resting one, and since when it has stood still.
     odd: Option<(Vec<Option<Item>>, Instant)>,
 }
@@ -61,12 +63,18 @@ impl Looks {
             places.entry(w.host).or_default().insert(name, at);
         }
         let tries = &mut self.tries;
+        let hosts = hosts(page);
         self.known.retain(|of, k| {
             // Something with nothing in it, like a link laid over a card, has nothing to change.
             if k.parts.is_empty() {
                 return true;
             }
             let Some(here) = places.get(of) else { return false };
+            // What nobody sees can't be seen to move, so the thing it belongs to says it.
+            if k.at != hosts.get(of).copied() && k.parts.iter().any(|(_, c)| c.rest.fade <= 0.0) {
+                *tries.entry(*of).or_default() += u8::from(!busy.contains(of));
+                return false;
+            }
             let at: Vec<Option<usize>> = k.parts.iter().map(|(name, _)| here.get(name).copied()).collect();
             let is = |look: fn(&Change) -> &Item| k.parts.iter().zip(&at).all(|((_, c), at)| at.map_or(look(c).fade <= 0.0, |at| page.items[at] == *look(c)));
             if is(|c| &c.rest) {
@@ -118,19 +126,29 @@ impl Looks {
         // Let go whatever happened, or the page would stay like that.
         held(d, &names, &[]).await?;
         self.last = Some(Instant::now());
-        self.keep(&want, shot, &over?, &down?);
+        self.keep(&want, &hosts(page), shot, &over?, &down?);
         Ok(true)
     }
 
-    fn keep(&mut self, want: &[i64], rest: &Value, over: &Value, down: &Value) {
+    fn keep(&mut self, want: &[i64], hosts: &HashMap<i64, Rect>, rest: &Value, over: &Value, down: &Value) {
         let all = [rest, over, down].map(|s| translate::page_of(s, &HashMap::new(), Ghosts::new()));
         let [a, b, c] = all.each_ref().map(|(p, w)| by_host(&p.items, w));
+        // The look it goes to says how long it takes.
+        let [there, back] = [over, rest].map(translate::lasting);
         let none = vec![];
         for of in want {
             let [a, b, c] = [&a, &b, &c].map(|m| m.get(of).unwrap_or(&none));
-            self.known.insert(*of, Known { parts: changes([a, b, c]), odd: None });
+            let mut parts = changes([a, b, c]);
+            for ((node, ..), c) in &mut parts {
+                c.ms = [&there, &back].map(|m| m.get(node).copied().unwrap_or(0));
+            }
+            self.known.insert(*of, Known { parts, at: hosts.get(of).copied(), odd: None });
         }
     }
+}
+
+fn hosts(page: &Page) -> HashMap<i64, Rect> {
+    page.touch.iter().flatten().filter(|t| t.kind == Point::Press).map(|t| (t.of, t.at)).collect()
 }
 
 fn by_host<'a>(items: &'a [Item], whose: &[Whose]) -> HashMap<i64, Vec<(i64, &'a Item)>> {
@@ -169,7 +187,7 @@ fn changes(looks: [&Vec<(i64, &Item)>; 3]) -> Vec<(Name, Change)> {
         let Some(any) = found.iter().flatten().next() else { continue };
         let [rest, over, down] = found.map(|f| f.cloned().unwrap_or_else(|| Item { fade: 0.0, ..(*any).clone() }));
         if (rest != over || rest != down) && said(&rest) == said(&over) && said(&rest) == said(&down) {
-            out.push((*name, Change { rest, over, down }));
+            out.push((*name, Change { rest, over, down, ms: [0; 2] }));
         }
     }
     out
@@ -194,7 +212,7 @@ mod tests {
         let (whose, none, on) = ([Whose { node: 8, host: 7 }], BTreeSet::new(), BTreeSet::from([7]));
         let start = Instant::now();
         let mut l = Looks { doc: 1, ..Default::default() };
-        let known = || Known { parts: changes([&vec![(8, &item(1))], &vec![(8, &item(2))], &vec![(8, &item(3))]]), odd: None };
+        let known = || Known { parts: changes([&vec![(8, &item(1))], &vec![(8, &item(2))], &vec![(8, &item(3))]]), at: None, odd: None };
         l.known.insert(7, known());
         let mut read = |l: &mut Looks, item: Item, busy: &BTreeSet<i64>, ms: u64| {
             let mut page = Page { doc: 1, items: vec![item], ..Default::default() };
@@ -228,7 +246,13 @@ mod tests {
         let went = changes([&vec![(8, &one)], &vec![], &vec![]]);
         assert_eq!((went[0].1.rest.fade, went[0].1.over.fade), (1.0, 0.0));
         let mut l = Looks::default();
-        l.known.insert(7, Known { parts: came, odd: None });
+        let spot = |y: f32| gryt_core::page_list::Touch { at: [0.0, y, 10.0, 10.0], fixed: false, kind: Point::Press, of: 7 };
+        l.known.insert(7, Known { parts: came, at: Some(spot(0.0).at), odd: None });
         assert_eq!(l.ghosts()[&9].len(), 1);
+        let whose = [Whose { node: 8, host: 7 }];
+        for (y, left) in [(0.0, 1), (40.0, 0)] {
+            l.settle(&mut Page { items: vec![one.clone()], touch: Some(vec![spot(y)]), ..Default::default() }, &whose, &BTreeSet::new(), Instant::now());
+            assert_eq!(l.known.len(), left, "it stays behind when the button moves");
+        }
     }
 }

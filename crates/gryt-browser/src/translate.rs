@@ -5,7 +5,7 @@ use gryt_core::page_list::{Field, Fit, Item, Length, Page, Point, Rect, Sticky, 
 use serde_json::{Value, json};
 
 // What Chromium is asked to tell about each box. `look` finds them by place, so the order is part of the format.
-const STYLES: [&str; 67] = [
+const STYLES: [&str; 68] = [
     "-webkit-text-security", "appearance", "accent-color",
     "visibility", "opacity", "color", "background-color", "background-image", "background-size", "background-position", "background-repeat",
     "border-top-width", "border-right-width", "border-bottom-width", "border-left-width",
@@ -16,11 +16,31 @@ const STYLES: [&str; 67] = [
     "overflow-x", "overflow-y", "position", "mask-image", "mask-size", "mask-position", "object-fit",
     "padding-top", "padding-right", "padding-bottom", "padding-left", "clip-path", "text-overflow", "clip",
     "outline-width", "outline-style", "outline-color", "outline-offset", "content-visibility", "text-transform", "top", "pointer-events", "transform", "rotate", "display", "cursor",
-    "width", "height", "box-sizing", "filter", "mask-composite", "font-stretch", "font-variation-settings",
+    "width", "height", "box-sizing", "filter", "mask-composite", "font-stretch", "font-variation-settings", "transition-duration",
 ];
+
+// Nobody waits longer than this for a button.
+const LONGEST: f32 = 1000.0;
 
 pub fn ask() -> Value {
     json!({ "computedStyles": STYLES.as_slice(), "includePaintOrder": true, "includeDOMRects": true })
+}
+
+// How long each element takes to change its look, in milliseconds. Those that do it at once are left out.
+pub fn lasting(shot: &Value) -> HashMap<i64, u16> {
+    let text = |i: &Value| i.as_i64().and_then(|i| shot["strings"].get(i as usize)).and_then(Value::as_str).unwrap_or_default();
+    let at = STYLES.iter().position(|s| *s == "transition-duration").unwrap_or_default();
+    let mut out = HashMap::new();
+    for doc in shot["documents"].as_array().into_iter().flatten() {
+        let (ids, layout) = (&doc["nodes"]["backendNodeId"], &doc["layout"]);
+        for (node, style) in layout["nodeIndex"].as_array().into_iter().flatten().zip(layout["styles"].as_array().into_iter().flatten()) {
+            let ms = text(&style[at]).split(',').map(|s| px(s.trim()) * 1000.0).fold(0.0, f32::max).min(LONGEST);
+            if let Some(id) = ids[node.as_u64().unwrap_or(u64::MAX) as usize].as_i64().filter(|_| ms > 0.0) {
+                out.insert(id, ms as u16);
+            }
+        }
+    }
+    out
 }
 
 // Whether a pointer lands on this rather than on what's behind it.
@@ -807,7 +827,9 @@ fn document(snapshot: &Value, others: &Frames, which: usize, shift: (f32, f32), 
                 let line = size * 1.2;
                 let told = &snapshot["marked"]["field"];
                 let here = deep == 0 && told["scrolled"] == false && numbers(&told["at"]).iter().zip(at).all(|(a, b)| (*a as f32 - b).abs() < 1.0);
-                if here && let Some(written) = told["text"].as_str() {
+                if here && told["text"].is_string() {
+                    // Read after the picture, so a letter can have come in between. The app lets go of its own once these match, so they have to be the picture's.
+                    let written = if typed.is_some() { &*words } else { "" };
                     let n = |k: &str| told[k].as_u64().unwrap_or(0) as u32;
                     let top = if name == "INPUT" { content[1] + (content[3] - line) / 2.0 } else { content[1] };
                     let words = Text { text: written.into(), family: family(look("font-family"), look("font-stretch"), look("font-variation-settings")), size, weight: look("font-weight").parse().unwrap_or(400), italic: look("font-style") == "italic", color: ink, under: None, cut: false, loose: true };
@@ -1040,6 +1062,22 @@ mod tests {
         };
         let dots = "\u{2022}".repeat(4);
         assert_eq!([drawn("text", "none"), drawn("password", "none"), drawn("Password", "none"), drawn("text", "disc")], ["owls".to_string(), dots.clone(), dots.clone(), dots]);
+    }
+
+    #[test]
+    fn a_field_says_what_the_picture_shows() {
+        let told = |picture: Value| {
+            let mut look = vec![0; STYLES.len()];
+            for (name, at) in [("color", 3), ("font-size", 4)] {
+                look[STYLES.iter().position(|s| *s == name).unwrap()] = at;
+            }
+            let shot = json!({ "strings": ["", "INPUT", "ow", "rgb(1, 2, 3)", "10px", "placeholder", "Search"], "documents": [{ "contentWidth": 90, "contentHeight": 90,
+                "nodes": { "backendNodeId": [44], "nodeType": [1], "nodeName": [1], "parentIndex": [-1], "attributes": [[5, 6]], "inputValue": picture },
+                "layout": { "nodeIndex": [0], "bounds": [[5, 5, 80, 20]], "styles": [look], "paintOrders": [1] } }],
+                "marked": { "rows": [], "caret": null, "field": { "at": [5, 5, 80, 20], "text": "owl", "from": 3, "to": 3, "ink": "", "secret": false, "scrolled": false } } });
+            page(&shot, &Frames::new()).field.unwrap().words.text.to_string()
+        };
+        assert_eq!([told(json!({ "index": [0], "value": [2] })), told(json!({ "index": [], "value": [] }))], ["ow", ""]);
     }
 
     #[test]
