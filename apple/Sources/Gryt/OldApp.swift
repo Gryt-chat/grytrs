@@ -23,6 +23,7 @@ public struct OldApp: Decodable, Equatable, Sendable {
     public let appearance: Appearance?
     public let pinnedDms: [String]?
     public let trustedPictureHosts: [String]?
+    public let pushChoices: [String: Bool]?
 
     public struct AuthServer: Decodable, Equatable, Sendable {
         public let issuer: String
@@ -48,11 +49,11 @@ public struct OldApp: Decodable, Equatable, Sendable {
 
     enum CodingKeys: String, CodingKey {
         case servers, active, welcome, tour, lastChannels = "last_channels", pushToTalk = "push_to_talk", authServer = "auth_server"
-        case contactPrefs = "contact_prefs", appearance, pinnedDms = "pinned_dms", trustedPictureHosts = "trusted_picture_hosts"
+        case contactPrefs = "contact_prefs", appearance, pinnedDms = "pinned_dms", trustedPictureHosts = "trusted_picture_hosts", pushChoices = "push_choices"
     }
 
     // Only these: the same store holds pages of old messages.
-    private static let wanted = ["servers", "activeServer", "serverPins", "identity.linkedScopes", "guestHistory", "account.servers", "auth-server", "peerDmKeyPins", "profile", "gryt:friends", "gryt:notificationPrefs", "gryt:push", "gryt:installId", "gryt:pushToTalk", "gryt.welcome", "gryt.onboardingTour", "lastChannels", "gryt:contactPrefs", "gryt:dmTextInNotifications", "appearance", "gryt:pinnedConversations", "gryt:trustedPictureHosts"]
+    private static let wanted = ["servers", "activeServer", "serverPins", "identity.linkedScopes", "guestHistory", "account.servers", "auth-server", "peerDmKeyPins", "profile", "gryt:friends", "gryt:notificationPrefs", "gryt:push", "gryt:installId", "gryt:pushToTalk", "gryt.welcome", "gryt.onboardingTour", "lastChannels", "gryt:contactPrefs", "gryt:dmTextInNotifications", "appearance", "gryt:pinnedConversations", "gryt:trustedPictureHosts", "gryt:pushChoice"]
 
     private static var folder: URL {
         URL.applicationSupportDirectory.appending(path: "\(Bundle.main.bundleIdentifier ?? "")/RCTAsyncLocalStorage_V1", directoryHint: .isDirectory)

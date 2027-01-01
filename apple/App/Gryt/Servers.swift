@@ -1300,6 +1300,7 @@ final class Shell {
         keep(old.appearance?.dmThemes, "gryt.dmThemes")
         keep(old.pinnedDms, "gryt.pinnedDms")
         keep(old.trustedPictureHosts.map { firstPictureHosts + $0.filter { !firstPictureHosts.contains($0) } }, "gryt.trustedPictureHosts")
+        keep(old.pushChoices, "gryt.pushChoice")
     }
 
     static let firstPictureHosts = ["youtube-nocookie.com", "twitch.tv"]
