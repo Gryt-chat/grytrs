@@ -652,6 +652,8 @@ pub async fn drive(socket: &str, run: &mut Run) -> Result<(), String> {
                             if !people.with_chromium(*who) && driver.held().is_none() {
                                 continue;
                             }
+                            // Dragging can mark text, which lays nothing out again.
+                            people.acted |= driver.held().is_some();
                         }
                         HostEvent::Act { who, action, .. } => {
                             if let Action::Place { x, y } = action {
@@ -664,6 +666,7 @@ pub async fn drive(socket: &str, run: &mut Run) -> Result<(), String> {
                             if let Action::Goto(_) = action {
                                 going.remove(&session);
                             }
+                            people.acted |= !matches!(action, Action::Place { .. });
                             let there = matches!(action, Action::Place { .. } | Action::KeyDown { .. } | Action::Copy { .. }) || action.is_pointer();
                             if let Some([x, y]) = (there && driver.held().is_none()).then(|| people.follow(*who)).flatten() {
                                 queue.push_back((Some(session.clone()), FIRST, json!({ "expression": format!("scrollTo({{left:{x},top:{y},behavior:'instant'}})") })));
