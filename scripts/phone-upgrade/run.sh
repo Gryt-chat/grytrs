@@ -6,11 +6,12 @@ cd "$(dirname "$0")/../.."
 here=scripts/phone-upgrade
 app=chat.gryt.mobile
 data=/data/data/$app
-dbs=("$OUT/servers/a/gryt.db" "$OUT/servers/b/gryt.db")
+servers="$RUNNER_TEMP/servers"
+dbs=("$servers/a/gryt.db" "$servers/b/gryt.db")
 port() { [ "$1" = a ] && echo 5077 || echo 5078; }
 
 server_start() {
-  local dir="$OUT/servers/$1" p
+  local dir="$servers/$1" p
   p=$(port "$1")
   mkdir -p "$dir"
   [ -f "$dir/secret" ] || openssl rand -hex 32 > "$dir/secret"
@@ -20,12 +21,12 @@ server_start() {
   echo "::error::Server $1 didn't start."; return 1
 }
 
-server_stop() { kill "$(cat "$OUT/servers/$1/pid")"; sleep 2; }
+server_stop() { kill "$(cat "$servers/$1/pid")"; sleep 2; }
 
 # A new server only takes invites, and no env var changes that. /info reads it at boot.
 server_new() {
   server_start "$1"
-  sqlite3 "$OUT/servers/$1/gryt.db" "UPDATE server_config SET join_policy='open', display_name='$2', is_configured=1"
+  sqlite3 "$servers/$1/gryt.db" "UPDATE server_config SET join_policy='open', display_name='$2', is_configured=1"
   server_stop "$1"
   server_start "$1"
   curl -s "http://127.0.0.1:$(port "$1")/info" | grep -q '"joinPolicy":"open"'
@@ -37,7 +38,11 @@ launch() { adb shell monkey -p $app -c android.intent.category.LAUNCHER 1 > /dev
 
 maestro_run() {
   local name=$1; shift
-  maestro test --debug-output "$OUT/maestro/$name" "$@"
+  mkdir -p "$OUT/maestro"
+  maestro test "$@" && return 0
+  adb exec-out screencap -p > "$OUT/maestro/$name.png"
+  adb shell uiautomator dump /sdcard/ui.xml > /dev/null && adb pull /sdcard/ui.xml "$OUT/maestro/$name.xml" > /dev/null
+  return 1
 }
 
 old_app() {
@@ -79,7 +84,9 @@ before() {
 now() { date -u +%Y-%m-%dT%H:%M:%S.000Z; }
 
 upgrade() {
+  adb shell ls -la $data/files/SQLite
   adb install -r apks/new.apk
+  adb shell ls -la $data/files/SQLite
   adb shell dumpsys package $app | grep -m2 -E 'versionCode|versionName'
   now > "$OUT/since"
   case "$1" in
@@ -118,6 +125,7 @@ round() {
   python3 $here/check.py wait "$OUT/before.json" "$(cat "$OUT/since")" 180 "${dbs[@]}"
   sleep 5
   adb exec-out screencap -p > "$OUT/new-app-$n.png"
+  maestro_run "no-ask-$n" $here/new-app-no-ask.yaml || { echo "::error::Round $n: the native app asks about notifications the old app already had an answer for."; status=1; }
   maestro_run "dm-kept-$n" -e PEER="$(esc "$PEER")" -e PHONE="$(esc "$PHONE")" -e DM_TEXT="$DM_TEXT" $here/new-app-dm.yaml || { echo "::error::Round $n: the old DM isn't in the native app exactly once, from the phone."; status=1; }
   adb shell am force-stop $app
   pull_old "$OUT/old-$n"

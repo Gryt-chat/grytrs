@@ -251,6 +251,10 @@ jobs:
 
       - name: Keep the logs
         if: always()
+        run: |
+          for s in a b; do cp "$RUNNER_TEMP/servers/$s/gryt.db" "$OUT/server-$s.db" || true; done
+          cp -r "$HOME/.maestro/tests" "$OUT/maestro-tests" || true
+      - if: always()
         uses: actions/upload-artifact@v4
         with:
           name: phone-upgrade-${{ matrix.scenario }}

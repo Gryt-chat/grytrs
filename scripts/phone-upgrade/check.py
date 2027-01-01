@@ -7,8 +7,10 @@ import base64
 import hashlib
 import json
 import os
+import shutil
 import sqlite3
 import sys
+import tempfile
 import time
 import xml.etree.ElementTree as ET
 
@@ -46,13 +48,27 @@ def servers_at(dbs):
     return {os.path.basename(os.path.dirname(os.path.abspath(db))): members(db) for db in dbs}
 
 
+def raw(p):
+    return hashlib.sha256(open(p, "rb").read()).hexdigest() if os.path.exists(p) else None
+
+
+# A database's rows, read from a copy with its WAL, so the check doesn't change what it reads.
+def rows(p):
+    if not os.path.exists(p):
+        return None
+    with tempfile.TemporaryDirectory() as tmp:
+        for part in ("", "-wal"):
+            if os.path.exists(p + part):
+                shutil.copy(p + part, os.path.join(tmp, "db" + part))
+        con = sqlite3.connect(os.path.join(tmp, "db"))
+        dump = "\n".join(con.iterdump())
+        con.close()
+    return hashlib.sha256(dump.encode()).hexdigest()
+
+
 def hashes(old_dir):
-    out = {}
-    for f in OLD_FILES:
-        for part in (f, f + "-wal"):
-            p = os.path.join(old_dir, part)
-            out[part] = hashlib.sha256(open(p, "rb").read()).hexdigest() if os.path.exists(p) else None
-    return out
+    files = {f: (raw if f.endswith(".xml") else rows)(os.path.join(old_dir, f)) for f in OLD_FILES}
+    return {"content": files, "bytes": {f + part: raw(os.path.join(old_dir, f + part)) for f in OLD_FILES for part in ("", "-wal")}}
 
 
 def listed(servers):
@@ -79,7 +95,7 @@ def before(old_dir, out, *dbs):
         errors.append(f"The React Native app has {len(seen['servers'])} servers saved, not {len(dbs)}.")
     for name, people in seen["at"].items():
         errors += [f"{name}: {m['nickname']} has no DM key on the server, so the seed can't be compared." for m in people.values() if not m["binding"]]
-    if not seen["files"]["files/SQLite/gryt-archive.db"]:
+    if not seen["files"]["content"]["files/SQLite/gryt-archive.db"]:
         errors.append("The React Native app has no message archive.")
     fail(errors, "Read the React Native app and the servers.")
 
@@ -135,9 +151,13 @@ def after(before_json, since, round, old_dir, prefs_xml, *dbs):
                 errors.append(f"{name}: {a['nickname']} ({s}) lost its DM key on the server.")
         if round == "1" and not any(people[s]["binding"] and was[s]["binding"] and people[s]["binding"]["iat"] != was[s]["binding"]["iat"] for s in back[name]):
             errors.append(f"{name}: the native app didn't publish its DM key, so its seed can't be compared.")
-    changed = [f for f, h in hashes(old_dir).items() if h != old["files"][f]]
+    files = hashes(old_dir)
+    changed = [f for f, h in files["content"].items() if h != old["files"]["content"][f]]
     if changed:
         errors.append(f"The old app's data changed: {changed}.")
+    touched = [f for f, h in files["bytes"].items() if h != old["files"]["bytes"][f]]
+    if touched:
+        print(f"::warning::The old app's files were written to with the same rows: {touched}.")
     fail(errors, f"Same person on {len(now)} servers, same servers in the same order, and the old app's data untouched.")
 
 
