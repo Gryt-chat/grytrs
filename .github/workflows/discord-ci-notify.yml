@@ -1,0 +1,16 @@
+name: Discord CI notification
+
+# Reports failed runs to #ci, and the recovery. An unlisted workflow notifies nobody.
+
+on:
+  workflow_run:
+    workflows:
+      - Electron handover
+    types: [completed]
+
+jobs:
+  notify:
+    uses: Gryt-chat/.github/.github/workflows/discord-ci-notify.yml@main
+    secrets:
+      DISCORD_CI_WEBHOOK_URL: ${{ secrets.DISCORD_CI_WEBHOOK_URL }}
+      GRYT_CI_WEBHOOK_URL: ${{ secrets.GRYT_CI_WEBHOOK_URL }}

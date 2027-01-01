@@ -30,7 +30,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: handover-${{ github.ref }}
+  group: handover-${{ github.event_name }}-${{ github.ref }}
   cancel-in-progress: true
 
 env:
@@ -51,7 +51,6 @@ jobs:
           - os: macos-latest
             client: main
     runs-on: ${{ matrix.os }}
-    continue-on-error: ${{ matrix.client == 'main' }}
     timeout-minutes: 150
     steps:
       - uses: actions/checkout@v4
