@@ -1380,7 +1380,7 @@ struct SessionArgs {
     secure: bool,
     nickname: String,
     secret: Option<String>,
-    voice_grants: Option<UnboundedSender<Granted>>,
+    voice_grants: UnboundedSender<Granted>,
 }
 
 struct Client {
@@ -14137,7 +14137,7 @@ fn report_connected(st: &Shared, server: &UnboundedSender<Command>) {
     }
 }
 
-fn spawn_voice_joiner(mut grants: tokio::sync::mpsc::UnboundedReceiver<Granted>) {
+fn spawn_voice_joiner(mut grants: tokio::sync::mpsc::UnboundedReceiver<Granted>, real_voice: bool) {
     let (leave_tx, mut leaves) = tokio::sync::mpsc::unbounded_channel();
     let _ = SFU_LEAVE.set(leave_tx);
     let (here_tx, mut still_here) = tokio::sync::mpsc::unbounded_channel();
@@ -14180,6 +14180,20 @@ fn spawn_voice_joiner(mut grants: tokio::sync::mpsc::UnboundedReceiver<Granted>)
                         voice::command(line);
                         let stream = format!("gryt-voice:{}", udp.session);
                         announce_seat(&server, &shared, &stream, joined);
+                        let silent = (!real_voice).then(|| {
+                            let (udp, shared) = (udp.clone(), shared.clone());
+                            let answered = move || {
+                                let mut st = shared.lock().expect("ui state");
+                                if gryt_core::voice_lifecycle::peer_connected_settles(st.voice_state) {
+                                    st.voice_state = gryt_core::voice_lifecycle::Connection::Connected;
+                                }
+                            };
+                            tokio::spawn(async move {
+                                if let Err(e) = gryt_core::silent_call::hold(udp, answered).await {
+                                    eprintln!("voice    audio address: {e}");
+                                }
+                            })
+                        });
                         let open = SEND_OPEN.load(std::sync::atomic::Ordering::Relaxed);
                         voice::command(format!("sending {}", u8::from(open)));
                         let video = link.video.clone().map(|offer| tokio::spawn(video_receive::run(offer)));
@@ -14222,8 +14236,8 @@ fn spawn_voice_joiner(mut grants: tokio::sync::mpsc::UnboundedReceiver<Granted>)
                         };
                         // Dropped here: a socket held open while waiting for the next call keeps us in the room until the SFU times out.
                         drop(held);
-                        if let Some(v) = video {
-                            v.abort();
+                        for task in [video, silent].into_iter().flatten() {
+                            task.abort();
                         }
                         let mut st = shared.lock().expect("ui state");
                         st.voice_senders.clear();
@@ -14410,7 +14424,7 @@ fn spawn_session(
     key: Option<String>,
     shared: Arc<Mutex<Shared>>,
     mut commands: tokio::sync::mpsc::UnboundedReceiver<Command>,
-    voice_grants: Option<UnboundedSender<Granted>>,
+    voice_grants: UnboundedSender<Granted>,
     auto_voice: Option<String>,
     auto_tx: UnboundedSender<Command>,
 ) {
@@ -15202,15 +15216,8 @@ fn spawn_session(
                         Event::VoiceGranted(g) => {
                             let (status, joined) = st.state.apply_voice_granted(&g);
                             st.status = status;
-                            match voice_grants.as_ref() {
-                                Some(tx) => {
-                                    st.voice_deadline = Some(now_ms() + gryt_core::voice_lifecycle::CONNECT_TIMEOUT_MS);
-                                    let _ = tx.send((g, auto_tx.clone(), joined, shared.clone()));
-                                }
-                                None => {
-                                    let _ = auto_tx.send(joined);
-                                }
-                            }
+                            st.voice_deadline = Some(now_ms() + gryt_core::voice_lifecycle::CONNECT_TIMEOUT_MS);
+                            let _ = voice_grants.send((g, auto_tx.clone(), joined, shared.clone()));
                         }
                         Event::Typing(who, typing) => st.state.apply_typing(who, typing, now_ms()),
                         Event::Latency(ms) => st.state.apply_latency(ms),
@@ -15473,8 +15480,7 @@ fn main() {
         None => (voice::Engine::synthetic(12), false),
     };
 
-    let (grant_tx, grant_rx) = unbounded_channel();
-    let voice_grants = real_voice.then(|| grant_tx.clone());
+    let (voice_grants, grant_rx) = unbounded_channel();
 
     let mut servers: Vec<Server> = Vec::new();
     let contact_prefs = local_store::contact_prefs();
@@ -15523,9 +15529,7 @@ fn main() {
         debug::serve(port, target.clone(), debug_tx.clone());
     }
     embedded_server::auto_start_if_needed();
-    if real_voice {
-        spawn_voice_joiner(grant_rx);
-    }
+    spawn_voice_joiner(grant_rx, real_voice);
 
     let app = application().with_assets(icons::Assets);
     app.on_open_urls(|urls| urls.iter().for_each(|url| links::queue(url)));
