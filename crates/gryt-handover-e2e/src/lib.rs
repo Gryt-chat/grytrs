@@ -1,4 +1,4 @@
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::io::{BufRead, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, Stdio};
@@ -484,14 +484,14 @@ impl Profile {
                 }
             }
         });
-        GrytRs { child, electron: None, stdin, lines, seen: Vec::new(), junk: Vec::new(), debug_port }
+        GrytRs::new(child, stdin, lines, debug_port)
     }
 
     pub fn run(&self, debug_port: u16) -> GrytRs {
         let port = debug_port.to_string();
         let child = self.command(&["--debug-port", &port]).stdin(Stdio::null()).stdout(Stdio::null()).spawn().unwrap();
         let (_, lines) = std::sync::mpsc::channel();
-        GrytRs { child, electron: None, stdin: None, lines, seen: Vec::new(), junk: Vec::new(), debug_port }
+        GrytRs::new(child, None, lines, debug_port)
     }
 
     pub fn accounts(&self) -> Value {
@@ -574,15 +574,15 @@ fn read_json(path: &Path) -> Option<Value> {
 }
 
 pub struct GrytRs {
-    pub child: Child,
-    pub electron: Option<StandIn>,
-    stdin: Option<ChildStdin>,
-    lines: std::sync::mpsc::Receiver<String>,
-    pub seen: Vec<Value>,
-    pub junk: Vec<String>,
+    child: Mutex<Child>,
+    stdin: Mutex<Option<ChildStdin>>,
+    lines: Mutex<std::sync::mpsc::Receiver<String>>,
+    seen: Mutex<Vec<Value>>,
+    pub junk: Mutex<Vec<String>>,
     pub debug_port: u16,
 }
 
+#[derive(Debug)]
 pub enum Line {
     Message(Value),
     Exit,
@@ -590,25 +590,31 @@ pub enum Line {
 }
 
 impl GrytRs {
-    pub fn send(&mut self, v: &Value) -> bool {
-        let Some(stdin) = self.stdin.as_mut() else { return false };
-        stdin.write_all(format!("{v}\n").as_bytes()).and_then(|()| stdin.flush()).is_ok()
+    fn new(child: Child, stdin: Option<ChildStdin>, lines: std::sync::mpsc::Receiver<String>, debug_port: u16) -> GrytRs {
+        GrytRs { child: Mutex::new(child), stdin: Mutex::new(stdin), lines: Mutex::new(lines), seen: Mutex::default(), junk: Mutex::default(), debug_port }
     }
 
-    pub fn close(&mut self) {
-        self.stdin = None;
+    pub fn send(&self, v: &Value) -> bool {
+        let mut stdin = self.stdin.lock().unwrap();
+        let Some(pipe) = stdin.as_mut() else { return false };
+        pipe.write_all(format!("{v}\n").as_bytes()).and_then(|()| pipe.flush()).is_ok()
     }
 
-    pub async fn next(&mut self, within: Duration) -> Line {
+    pub fn close(&self) {
+        *self.stdin.lock().unwrap() = None;
+    }
+
+    pub async fn next(&self, within: Duration) -> Line {
         let until = tokio::time::Instant::now() + within;
         loop {
-            match self.lines.try_recv() {
+            let got = self.lines.lock().unwrap().try_recv();
+            match got {
                 Ok(line) => match serde_json::from_str::<Value>(&line) {
                     Ok(v) if v["t"].is_string() => {
-                        self.seen.push(v.clone());
+                        self.seen.lock().unwrap().push(v.clone());
                         return Line::Message(v);
                     }
-                    _ => self.junk.push(line),
+                    _ => self.junk.lock().unwrap().push(line),
                 },
                 Err(std::sync::mpsc::TryRecvError::Disconnected) => return Line::Exit,
                 Err(std::sync::mpsc::TryRecvError::Empty) if tokio::time::Instant::now() > until => return Line::Timeout,
@@ -617,17 +623,22 @@ impl GrytRs {
         }
     }
 
+    pub fn all_seen(&self) -> Vec<Value> {
+        self.seen.lock().unwrap().clone()
+    }
+
     pub fn seen(&self, t: &str) -> Vec<Value> {
-        self.seen.iter().filter(|v| v["t"] == t).cloned().collect()
+        self.seen.lock().unwrap().iter().filter(|v| v["t"] == t).cloned().collect()
     }
 
-    pub fn kill(&mut self) {
-        let _ = self.child.kill();
-        let _ = self.child.wait();
+    pub fn kill(&self) {
+        let mut child = self.child.lock().unwrap();
+        let _ = child.kill();
+        let _ = child.wait();
     }
 
-    pub fn running(&mut self) -> bool {
-        self.child.try_wait().ok().flatten().is_none()
+    pub fn running(&self) -> bool {
+        self.child.lock().unwrap().try_wait().ok().flatten().is_none()
     }
 
     pub async fn debug(&self, profile: &Profile, line: &str) -> Option<Value> {
@@ -681,6 +692,7 @@ pub enum Moved {
     NeedsSecondAccount,
     NotSignedIn,
     NotInDms(Vec<String>),
+    RetiredWithoutGrytRs(Vec<String>),
     Failed(String),
 }
 
@@ -714,6 +726,7 @@ pub struct Electron {
     pub extra_hosts: Vec<String>,
     pub names: HashMap<String, String>,
     pub failing_adds: BTreeSet<String>,
+    retired: Mutex<BTreeMap<String, String>>,
 }
 
 impl Electron {
@@ -733,7 +746,7 @@ impl Electron {
             global.insert(format!("refreshToken_{}", c.host), json!("electron-refresh"));
         }
         let user = json!({ "micVolume": 70, "noiseGate": 30, "micID": "chromium-mic", "outputDeviceID": "chromium-out", "nickname": "Wren", "servers": {}, "pushToken": "x" });
-        Electron { seed, clients, global, user: user.as_object().cloned().unwrap(), extra_hosts: Vec::new(), names: HashMap::new(), failing_adds: BTreeSet::new() }
+        Electron { seed, clients, global, user: user.as_object().cloned().unwrap(), extra_hosts: Vec::new(), names: HashMap::new(), failing_adds: BTreeSet::new(), retired: Mutex::default() }
     }
 
     pub fn fingerprint(&self) -> String {
@@ -759,8 +772,7 @@ impl Electron {
         v.as_object().unwrap().iter().map(|(k, v)| (k.clone(), json!(v.to_string()))).collect()
     }
 
-    pub fn side(&self) -> Side {
-        let client = std::env::var_os("GRYT_CLIENT_DIR").expect("GRYT_CLIENT_DIR names a checkout of Gryt-chat/client with its node_modules");
+    fn input(&self) -> Value {
         let mut servers: Vec<Value> = self.clients.iter().map(|c| json!({ "host": c.host, "name": self.names.get(&c.host).cloned().unwrap_or_else(|| c.host.clone()), "scope": c.scope, "scheme": "http" })).collect();
         servers.extend(self.extra_hosts.iter().map(|h| json!({ "host": h, "name": "Gone", "scope": h, "scheme": "http" })));
         let mut pins = Map::new();
@@ -774,10 +786,13 @@ impl Electron {
         let mut global = self.global.clone();
         global.extend(self.server_pins());
         let decrypted: Vec<Value> = self.clients.iter().flat_map(|c| c.decrypted.lock().unwrap().clone()).collect();
-        let input = json!({ "seed": hex(&self.seed), "servers": servers, "pins": pins, "seen": seen, "from": "Gryt desktop app", "decrypted": decrypted, "global": global, "user": self.user });
-        let script = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../scripts/handover-e2e/electron.ts");
-        let mut node = std::process::Command::new("node").arg("--disable-warning=ExperimentalWarning").arg(script).arg(&client).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().expect("node on PATH");
-        node.stdin.take().unwrap().write_all(input.to_string().as_bytes()).unwrap();
+        json!({ "seed": hex(&self.seed), "servers": servers, "pins": pins, "seen": seen, "from": "Gryt desktop app", "decrypted": decrypted, "global": global, "user": self.user })
+    }
+
+    pub fn side(&self) -> Side {
+        let (script, client) = Self::script();
+        let mut node = std::process::Command::new("node").arg("--disable-warning=ExperimentalWarning").arg(script).arg(&client).arg("side").stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().expect("node on PATH");
+        node.stdin.take().unwrap().write_all(format!("{}\n", self.input()).as_bytes()).unwrap();
         let out = node.wait_with_output().unwrap();
         assert!(out.status.success(), "the client's code failed: {}", String::from_utf8_lossy(&out.stderr));
         let v: Value = serde_json::from_slice(&out.stdout).unwrap();
@@ -788,8 +803,24 @@ impl Electron {
         self.clients.iter().for_each(Client::quit);
     }
 
-    // moveToGrytRS in Gryt-chat/client#1447, with the same-case DM check it asks for.
-    pub async fn hand_over(&self, profile: &Profile, second_account: bool, debug_port: u16, mut cut: impl FnMut(&Value) -> Cut) -> (Moved, Option<GrytRs>) {
+    fn script() -> (PathBuf, std::ffi::OsString) {
+        let client = std::env::var_os("GRYT_CLIENT_DIR").expect("GRYT_CLIENT_DIR names a checkout of Gryt-chat/client with its node_modules");
+        (Path::new(env!("CARGO_MANIFEST_DIR")).join("../../scripts/handover-e2e/electron.ts"), client)
+    }
+
+    async fn retired_before(&self) -> Map<String, Value> {
+        let mut out = Map::new();
+        for (host, grytrs) in self.retired.lock().unwrap().clone() {
+            let Some(c) = self.client(&host) else { continue };
+            if c.own_devices().await.is_ok_and(|d| !d.iter().any(|d| d.this_device)) {
+                out.insert(host, json!(grytrs));
+            }
+        }
+        out
+    }
+
+    // Runs the client's own runHandover under node; this side answers its calls with GrytRS's pipes and the MLS clients.
+    pub async fn hand_over(&self, profile: &Profile, second_account: bool, debug_port: u16, cut: impl FnMut(&Value) -> Cut + Send + 'static) -> (Moved, Option<Arc<GrytRs>>) {
         let status = profile.status();
         let mine = self.fingerprint();
         let same_found = status["personKeyFingerprint"] == json!(mine) || status["otherAccounts"].as_array().is_some_and(|a| a.contains(&json!(mine)));
@@ -797,115 +828,157 @@ impl Electron {
         if case == "other" && !second_account {
             return (Moved::NeedsSecondAccount, None);
         }
-        let side = self.side();
-        let stand_in = StandIn::start();
-        let pid = stand_in.pid();
-        let mut g = profile.import(debug_port);
-        g.electron = Some(stand_in);
-        let moved = self.drive(&mut g, &side, case, pid, &mut cut).await;
-        (moved, Some(g))
-    }
-
-    async fn drive(&self, g: &mut GrytRs, side: &Side, case: &str, pid: u32, cut: &mut impl FnMut(&Value) -> Cut) -> Moved {
-        match g.next(Duration::from_secs(60)).await {
-            Line::Message(v) if v["t"] == "hello" => match cut(&v) {
-                Cut::Go => {}
-                Cut::CloseStream => {
-                    g.close();
-                    return Moved::Failed("cut".into());
-                }
-                Cut::KillGrytRs => {
-                    g.kill();
-                    return Moved::Failed("cut".into());
-                }
-            },
-            _ => return Moved::Failed("no_hello".into()),
-        }
-        g.send(&json!({ "t": "hello", "protocol": 1, "app": "1.17.0", "newAccount": case == "other", "pid": pid }));
-        g.send(&json!({ "t": "envelope", "envelope": side.envelope, "global": side.global, "user": side.user }));
-        let added: Arc<Mutex<BTreeSet<String>>> = Arc::default();
-        let mut adding = Vec::new();
-        loop {
-            let m = match g.next(Duration::from_secs(600)).await {
-                Line::Message(m) => m,
-                Line::Exit => return Moved::Failed("closed".into()),
-                Line::Timeout => return Moved::Failed("timeout".into()),
-            };
-            match cut(&m) {
-                Cut::Go => {}
-                Cut::CloseStream => {
-                    g.close();
-                    return Moved::Failed("cut".into());
-                }
-                Cut::KillGrytRs => {
-                    g.kill();
-                    return Moved::Failed("cut".into());
+        let stand_in = Arc::new(Mutex::new(StandIn::start()));
+        let pid = stand_in.lock().unwrap().pid();
+        let mut input = self.input();
+        input["hosts"] = json!(self.hosts());
+        input["retiredBefore"] = json!(self.retired_before().await);
+        input["opening"] = json!({ "protocol": 1, "app": "1.17.0", "newAccount": case == "other", "pid": pid });
+        let (script, client) = Self::script();
+        let mut node = std::process::Command::new("node").arg("--disable-warning=ExperimentalWarning").arg(script).arg(&client).arg("move").stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::inherit()).spawn().expect("node on PATH");
+        let node_in = Arc::new(Mutex::new(node.stdin.take()));
+        let (asked_tx, mut asked) = mpsc::unbounded_channel::<Value>();
+        let out = node.stdout.take().unwrap();
+        std::thread::spawn(move || {
+            for line in std::io::BufReader::new(out).lines().map_while(Result::ok) {
+                if let Ok(v) = serde_json::from_str::<Value>(&line) {
+                    let _ = asked_tx.send(v);
                 }
             }
-            match m["t"].as_str().unwrap_or_default() {
-                "saved" if m["case"] == "same" => {
-                    g.send(&json!({ "t": "historyEnd" }));
+        });
+        let answer = {
+            let node_in = node_in.clone();
+            move |id: &Value, value: Value| {
+                if let Some(pipe) = node_in.lock().unwrap().as_mut() {
+                    let _ = pipe.write_all(format!("{}\n", json!({ "id": id, "value": value })).as_bytes()).and_then(|()| pipe.flush());
                 }
-                "saved" => {
-                    for records in &side.history {
-                        g.send(&json!({ "t": "history", "records": records }));
-                    }
-                    g.send(&json!({ "t": "historyEnd" }));
+            }
+        };
+        answer(&json!(0), input);
+        let g = Arc::new(profile.import(debug_port));
+        let cut = Arc::new(Mutex::new(cut));
+        let (gone_tx, mut gone) = mpsc::unbounded_channel::<()>();
+        let asks: HashMap<String, mpsc::UnboundedSender<Ask>> = self.clients.iter().filter(|c| !self.failing_adds.contains(&c.host)).map(|c| (c.host.clone(), c.asks.clone())).collect();
+        let retired = Arc::new(Mutex::new(BTreeMap::new()));
+        let mut forget = false;
+        let moved = loop {
+            let req = tokio::select! {
+                r = asked.recv() => match r { Some(r) => r, None => break Moved::Failed("node_exited".into()) },
+                _ = gone.recv() => {
+                    let _ = node.kill();
+                    g.close();
+                    break Moved::Failed("cut".into());
                 }
-                "device" => {
-                    let (host, device) = (m["host"].as_str().unwrap_or_default().to_string(), m["deviceId"].as_str().unwrap_or_default().to_string());
-                    let Some(c) = self.client(&host).filter(|_| !self.failing_adds.contains(&host)) else { continue };
-                    let asks = c.asks.clone();
-                    let added = added.clone();
-                    adding.push(tokio::spawn(async move {
-                        let (tx, rx) = oneshot::channel();
-                        let _ = asks.send(Ask::AddOwn(device, tx));
-                        if let Ok(Ok(Ok(results))) = tokio::time::timeout(Duration::from_secs(120), rx).await {
-                            if results.iter().all(|r| matches!(r.outcome, OwnDeviceOutcome::Added | OwnDeviceOutcome::AddedByOther)) {
-                                added.lock().unwrap().insert(host);
+            };
+            let (id, op) = (req["id"].clone(), req["op"].as_str().unwrap_or_default().to_string());
+            let (g, answer, cut, gone_tx, asks, retired, stand_in) = (g.clone(), answer.clone(), cut.clone(), gone_tx.clone(), asks.clone(), retired.clone(), stand_in.clone());
+            match op.as_str() {
+                "result" => break moved_from(&req["result"]),
+                "forgetRetired" => forget = true,
+                "finish" => {
+                    stand_in.lock().unwrap().quit();
+                    answer(&id, json!(true));
+                }
+                "start" => answer(&id, json!(true)),
+                "send" => answer(&id, json!(g.send(&req["line"]))),
+                "close" => {
+                    g.close();
+                    answer(&id, Value::Null);
+                }
+                "next" => {
+                    tokio::spawn(async move {
+                        let within = Duration::from_millis(req["within"].as_u64().unwrap_or(60_000));
+                        let v = match g.next(within).await {
+                            Line::Message(v) => {
+                                let what = (cut.lock().unwrap())(&v);
+                                match what {
+                                    Cut::Go => v,
+                                    Cut::KillGrytRs => {
+                                        g.kill();
+                                        json!("exit")
+                                    }
+                                    Cut::CloseStream => {
+                                        let _ = gone_tx.send(());
+                                        return;
+                                    }
+                                }
                             }
-                        }
-                    }));
+                            Line::Exit => json!("exit"),
+                            Line::Timeout => json!("timeout"),
+                        };
+                        answer(&id, v);
+                    });
                 }
-                "confirmed" => {
-                    for a in adding.drain(..) {
-                        let _ = a.await;
-                    }
-                    let servers = m["servers"].as_array().cloned().unwrap_or_default();
-                    if servers.len() != self.hosts().len() || !servers.iter().all(|s| s["signedIn"] == true) {
-                        g.close();
-                        return Moved::NotSignedIn;
-                    }
-                    let hosts: Vec<String> = servers.iter().filter_map(|s| s["host"].as_str().map(String::from)).collect();
-                    let added = added.lock().unwrap().clone();
-                    let missing: Vec<String> = hosts.iter().filter(|h| !added.contains(*h)).cloned().collect();
-                    if !missing.is_empty() {
-                        g.close();
-                        return Moved::NotInDms(missing);
-                    }
-                    for host in &hosts {
-                        if let Some(c) = self.client(host) {
-                            if let Ok(devices) = c.own_devices().await {
+                "addDevice" => {
+                    let (host, device) = (req["host"].as_str().unwrap_or_default().to_string(), req["deviceId"].as_str().unwrap_or_default().to_string());
+                    tokio::spawn(async move {
+                        let Some(ask) = asks.get(&host) else { return answer(&id, Value::Null) };
+                        let (tx, rx) = oneshot::channel();
+                        let _ = ask.send(Ask::AddOwn(device, tx));
+                        let v = match tokio::time::timeout(Duration::from_secs(120), rx).await {
+                            Ok(Ok(Ok(results))) => json!(results.iter().map(|r| json!({ "outcome": outcome(&r.outcome) })).collect::<Vec<_>>()),
+                            _ => Value::Null,
+                        };
+                        answer(&id, v);
+                    });
+                }
+                "retire" => {
+                    let host = req["host"].as_str().unwrap_or_default().to_string();
+                    let grytrs = req["grytrsDevice"].as_str().unwrap_or_default().to_string();
+                    let ask = self.client(&host).map(|c| c.asks.clone());
+                    tokio::spawn(async move {
+                        if let Some(ask) = ask {
+                            let (tx, rx) = oneshot::channel();
+                            let _ = ask.send(Ask::Devices(tx));
+                            if let Ok(Ok(Ok(devices))) = tokio::time::timeout(Duration::from_secs(60), rx).await {
                                 if let Some(me) = devices.iter().find(|d| d.this_device) {
-                                    let _ = c.remove_own_device(&me.device_id).await;
+                                    retired.lock().unwrap().insert(host.clone(), grytrs);
+                                    let (tx, rx) = oneshot::channel();
+                                    let _ = ask.send(Ask::Remove(me.device_id.clone(), tx));
+                                    let _ = tokio::time::timeout(Duration::from_secs(60), rx).await;
                                 }
                             }
                         }
-                        g.send(&json!({ "t": "retired", "host": host }));
-                    }
-                    g.send(&json!({ "t": "done" }));
-                    g.close();
-                    tokio::time::sleep(Duration::from_millis(500)).await;
-                    self.quit();
-                    if let Some(e) = g.electron.as_mut() {
-                        e.quit();
-                    }
-                    return Moved::Moved;
+                        answer(&id, Value::Null);
+                    });
                 }
-                "failed" => return Moved::Failed(m["reason"].as_str().unwrap_or("other").into()),
-                _ => {}
+                other => panic!("the client's run asked for {other}"),
             }
+        };
+        let mut kept = self.retired.lock().unwrap();
+        if forget {
+            kept.clear();
+        } else {
+            kept.extend(retired.lock().unwrap().clone());
         }
+        drop(kept);
+        let _ = node.wait();
+        if moved == Moved::Moved {
+            tokio::time::sleep(Duration::from_millis(500)).await;
+            self.quit();
+        }
+        stand_in.lock().unwrap().quit();
+        (moved, Some(g))
+    }
+}
+
+fn outcome(o: &OwnDeviceOutcome) -> &'static str {
+    match o {
+        OwnDeviceOutcome::Added => "added",
+        OwnDeviceOutcome::AddedByOther => "added_by_other",
+        OwnDeviceOutcome::Failed => "failed",
+    }
+}
+
+fn moved_from(r: &Value) -> Moved {
+    let list = |k: &str| r[k].as_array().into_iter().flatten().filter_map(|h| h.as_str().map(String::from)).collect::<Vec<_>>();
+    match r["kind"].as_str().unwrap_or_default() {
+        "moved" => Moved::Moved,
+        "needs_second_account" => Moved::NeedsSecondAccount,
+        "not_in_dms" => Moved::NotInDms(list("servers")),
+        "retired_without_grytrs" => Moved::RetiredWithoutGrytRs(list("retired")),
+        "failed" if r["reason"] == "not_signed_in" => Moved::NotSignedIn,
+        _ => Moved::Failed(r["reason"].as_str().unwrap_or("other").into()),
     }
 }
 
