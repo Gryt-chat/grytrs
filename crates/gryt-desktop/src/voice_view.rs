@@ -1774,7 +1774,7 @@ fn bar(view: &Shared, corner: bool, shown: f32, cx: &mut Context<Client>) -> Any
         .as_deref()
         .is_some_and(|id| crate::dm_feeds::store().all().iter().any(|e| e.conversation.conversation_id == id));
     let fullscreen = view.voice_fullscreen;
-    let full = view.voice_stop == gryt_core::voice_grip::Stop::Full;
+    let full = view.resting_stop() == gryt_core::voice_grip::Stop::Full;
     // The browser has these on its own bar.
     let browser = browser_is_big();
     let toggle = (FOCUSED.lock().unwrap().is_some() && !browser && !fullscreen && (full || !view.voice_full())).then(|| chat_toggle(full, cx));
@@ -2084,6 +2084,18 @@ mod tests {
         assert_eq!(st.landing(300), Stop::Hidden);
         assert_eq!(st.landing(line - 1), Stop::Hidden);
         assert_eq!(st.landing(line), Stop::Full);
+    }
+
+    #[test]
+    fn a_drag_toward_hidden_is_never_full_even_with_text_chat_off() {
+        use gryt_core::voice_grip::Stop;
+        let mut st = crate::Shared { real_width: Some(1700), voice_stop: Stop::At(120), grip_target: Some(Stop::Hidden), ..Default::default() };
+        st.channels = vec![gryt_session::state::ChannelRow { id: "v".into(), kind: "voice".into(), text_in_voice: false, ..Default::default() }];
+        st.open = Some("v".into());
+        st.in_voice = Some("v".into());
+        assert!(!st.voice_full());
+        st.grip_target = Some(Stop::Full);
+        assert!(st.voice_full());
     }
 
     #[test]

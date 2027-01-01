@@ -13592,14 +13592,20 @@ impl Render for Client {
                             .into_any_element()
                     });
                     let grip = grip.filter(|_| !view.tiny());
-                    // Paint order is the stacking order: whichever is being covered goes first.
+                    let gap_w = voice_view::GUTTER_WIDTH.min(voice_drawn);
+                    let gap = |on: bool| {
+                        (on && voice_panel.is_some() && !ui::over_picture())
+                            .then(|| div().absolute().top_0().bottom_0().left(px(voice_drawn - gap_w)).w(px(gap_w)).bg(rgb(t::BG)))
+                    };
+                    let (gap_over_call, gap_over_chat) = (gap(behind), gap(covered > 0.0));
+                    // Paint order is the stacking order: whichever is being covered goes first, and the gap strip sits on it.
                     let column = div().relative().flex().flex_1().min_w(px(0.0))
                         // The voice panel's gutter is the row's gap, so the column takes that gap back and the chat stops short of it.
                         .mr(px(-16.0));
                     if behind {
-                        column.children(voice_panel).children(grip).child(chat_layer).into_any_element()
+                        column.children(voice_panel).children(gap_over_call).children(grip).child(chat_layer).into_any_element()
                     } else {
-                        column.child(chat_layer).children(voice_panel).children(grip).into_any_element()
+                        column.child(chat_layer).children(gap_over_chat).children(voice_panel).children(grip).into_any_element()
                     }
                 }])
                 .chain((!view.tiny()).then(|| {
