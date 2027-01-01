@@ -394,7 +394,7 @@ static MY_SPOT: Mutex<Option<Spot>> = Mutex::new(None);
 static THEIRS: Mutex<Vec<(u32, Spot)>> = Mutex::new(vec![]);
 
 fn things(page: &Page, on: [f32; 2], (at, down): Spot) -> Vec<(i64, bool)> {
-    page.under(on, at, gone(page)).into_iter().map(|t| (t.of, down)).collect()
+    page.lit_by(on, at, gone(page)).into_iter().map(|of| (of, down)).collect()
 }
 
 // True when something on the page looks different because of it.
@@ -420,7 +420,8 @@ fn dressed(page: &Page, changing: &Changing, spots: &[(i64, bool)], fades: &mut 
     fades.keep(page.doc, || changing.values().map(|(of, n, _)| (*of, *n)).collect());
     let mut look = |(of, n, c): &(i64, usize, Change)| {
         let on: Vec<bool> = spots.iter().filter(|(t, _)| t == of).map(|(_, down)| *down).collect();
-        let to = if on.is_empty() { &c.rest } else if on.contains(&true) { &c.down } else { &c.over };
+        let near = c.near.as_ref().filter(|(card, _)| spots.iter().any(|(t, _)| t == card)).map(|(_, look)| look);
+        let to = if on.is_empty() { near.unwrap_or(&c.rest) } else if on.contains(&true) { &c.down } else { &c.over };
         fades.look((*of, *n), c, to, now)
     };
     changing.iter().map(|(n, c)| (*n, look(c))).filter(|(n, i)| page.items.get(*n) != Some(i)).collect()
@@ -598,10 +599,10 @@ mod tests {
     #[test]
     fn whoever_is_on_a_button_makes_it_look_like_it() {
         let item = |fade: f32| Item { at: [0.0, 0.0, 9.0, 9.0], clip: [0.0; 4], fade, fixed: false, sticky: None, turn: None, inner: None, what: What::Video(None) };
-        let change = Change { rest: item(0.1), over: item(0.2), down: item(0.3), ms: [0; 2] };
+        let change = Change { rest: item(0.1), over: item(0.2), down: item(0.3), ms: [0; 2], near: Some((6, item(0.5))) };
         let page = Page { items: vec![item(0.1)], ..Default::default() };
         let look = |page: &Page, spots: &[(i64, bool)]| dressed(page, &HashMap::from([(0, (5, 0, change.clone()))]), spots, &mut Fades::default(), Instant::now()).remove(&0).map(|i| i.fade);
-        assert_eq!([look(&page, &[]), look(&page, &[(6, true)]), look(&page, &[(5, false)]), look(&page, &[(5, false), (5, true)])], [None, None, Some(0.2), Some(0.3)]);
+        assert_eq!([look(&page, &[]), look(&page, &[(6, true)]), look(&page, &[(5, false)]), look(&page, &[(5, false), (5, true)])], [None, Some(0.5), Some(0.2), Some(0.3)], "on the card around it, on it, and pressed");
     }
 
     #[test]

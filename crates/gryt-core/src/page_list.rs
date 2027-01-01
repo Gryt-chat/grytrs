@@ -36,6 +36,9 @@ pub struct Page {
     // How they look when they're pointed at. None when it's as before.
     #[serde(default)]
     pub reacts: Option<Vec<React>>,
+    // Things that look different when they're pointed at, and do nothing when they're pressed. Left out when it's as before.
+    #[serde(default)]
+    pub zones: Option<Vec<Touch>>,
     // The one that's written in now, when what's typed can be shown before the server has it.
     #[serde(default)]
     pub field: Option<Field>,
@@ -94,6 +97,9 @@ pub struct Change {
     // How long the site takes to get there, and back again.
     #[serde(default)]
     pub ms: [u16; 2],
+    // A card it's in, and how it looks when only that is pointed at.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub near: Option<(i64, Item)>,
 }
 
 // The site's own font for words in this family, weight and slant: files to fetch, the one with ordinary letters first.
@@ -211,6 +217,22 @@ impl Page {
         self.items.iter().all(|i| matches!(i.what, What::Box { .. }))
     }
 
+    // Everything here that changes its look, from what's in front and outwards.
+    pub fn lit_by(&self, on: [f32; 2], at: (f32, f32), by: impl Fn(&Scroller) -> [f32; 2]) -> Vec<i64> {
+        let touched = self.under(on, at, &by);
+        let first = touched.first().copied();
+        // Something in front that lies outside a card, like a menu over it, keeps the pointer off it.
+        let free = |z: &&Touch| first.is_none_or(|t| t.fixed == z.fixed && { let c = cross(self.laid(t.at, t.at, t.inner, &by).1, self.laid(z.at, z.at, z.inner, &by).1); c[2] > 0.0 && c[3] > 0.0 });
+        let zones = self.zones.iter().flatten().rev().filter(|z| self.holds(z.at, z.inner, z.fixed, on, at, &by)).filter(free);
+        let mut out: Vec<i64> = vec![];
+        for of in touched.iter().map(|t| t.of).chain(zones.map(|z| z.of)) {
+            if !out.contains(&of) {
+                out.push(of);
+            }
+        }
+        out
+    }
+
     // Where something really is, and what it's cut off by, when its boxes have scrolled this far.
     pub fn laid(&self, mut at: Rect, mut clip: Rect, inner: Option<u16>, by: impl Fn(&Scroller) -> [f32; 2]) -> (Rect, Rect) {
         let mut next = inner;
@@ -260,13 +282,14 @@ impl Page {
     }
 
     pub fn head(&self) -> Page {
-        Page { items: vec![], places: self.places.clone(), scrollers: self.scrollers.clone(), boxes: self.boxes.clone(), sticky: self.sticky.clone(), films: self.films.clone(), fonts: self.fonts.clone(), touch: self.touch.clone(), reacts: self.reacts.clone(), field: self.field.clone(), url: self.url.clone(), over: self.over.clone(), ..*self }
+        Page { items: vec![], places: self.places.clone(), scrollers: self.scrollers.clone(), boxes: self.boxes.clone(), sticky: self.sticky.clone(), films: self.films.clone(), fonts: self.fonts.clone(), touch: self.touch.clone(), reacts: self.reacts.clone(), zones: self.zones.clone(), field: self.field.clone(), url: self.url.clone(), over: self.over.clone(), ..*self }
     }
 
     pub fn next(&self, u: Update) -> Option<Page> {
         let touch = u.head.touch.clone().or_else(|| self.touch.clone());
         let reacts = u.head.reacts.clone().or_else(|| self.reacts.clone());
-        Some(Page { items: follow(&self.items, &u.steps)?, touch, reacts, ..u.head })
+        let zones = u.head.zones.clone().or_else(|| self.zones.clone());
+        Some(Page { items: follow(&self.items, &u.steps)?, touch, reacts, zones, ..u.head })
     }
 
     pub fn place_of(&self, who: u32) -> [f32; 2] {
@@ -444,8 +467,18 @@ mod tests {
     }
 
     #[test]
+    fn a_card_reacts_around_its_link_but_not_under_a_menu() {
+        let t = |at: Rect, kind: Point, of: i64| Touch { at, fixed: false, kind, of, inner: None };
+        let mut p = Page { view: [100.0, 100.0], touch: Some(vec![t([10.0, 10.0, 20.0, 20.0], Point::Press, 2)]), zones: Some(vec![t([0.0, 0.0, 50.0, 50.0], Point::Nothing, 1)]), ..Default::default() };
+        let on = |p: &Page, at: (f32, f32)| p.lit_by([0.0; 2], at, |s| s.by);
+        assert_eq!([on(&p, (0.15, 0.15)), on(&p, (0.45, 0.45)), on(&p, (0.9, 0.9))], [vec![2, 1], vec![1], vec![]]);
+        p.touch.as_mut().unwrap().push(Touch { fixed: true, ..t([0.0, 0.0, 100.0, 100.0], Point::Press, 3) });
+        assert_eq!(on(&p, (0.45, 0.45)), [3]);
+    }
+
+    #[test]
     fn a_button_is_found_by_how_it_rests() {
-        let change = Change { rest: item(1), over: Item { at: item(1).at, ..item(2) }, down: Item { at: item(1).at, ..item(3) }, ms: [0; 2] };
+        let change = Change { rest: item(1), over: Item { at: item(1).at, ..item(2) }, down: Item { at: item(1).at, ..item(3) }, ms: [0; 2], near: None };
         let on = |shown: &Item| Page { items: vec![item(9), shown.clone()], reacts: Some(vec![React { of: 5, parts: vec![change.clone()] }]), ..Default::default() }.changing().keys().copied().collect::<Vec<_>>();
         assert_eq!(on(&change.rest), [1]);
         assert!(on(&change.over).is_empty(), "it looks like that without anybody on it");
