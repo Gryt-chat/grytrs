@@ -39,7 +39,7 @@ pub(crate) fn sweep(state: &State, now: i64) {
 }
 
 pub(crate) fn first_page(state: &State, db: &Connection, conversation_id: &str, limit: i64, now: i64) -> rusqlite::Result<Vec<Message>> {
-    let Some(ttl) = state.cfg.message_cache_ttl_ms else { return msgs::list_messages(db, conversation_id, limit, None, &Default::default()) };
+    let Some(ttl) = state.cfg.message_cache_ttl_ms else { return msgs::list_messages(db, conversation_id, limit, None, None, &Default::default()) };
     let want = limit.max(0) as usize;
     if let Some(e) = state.messages.lock().unwrap().entries.get(conversation_id)
         && now - e.at < ttl
@@ -47,7 +47,7 @@ pub(crate) fn first_page(state: &State, db: &Connection, conversation_id: &str, 
     {
         return Ok(e.items[e.items.len().saturating_sub(want)..].to_vec());
     }
-    let items = msgs::list_messages(db, conversation_id, limit, None, &Default::default())?;
+    let items = msgs::list_messages(db, conversation_id, limit, None, None, &Default::default())?;
     let whole = items.len() < want;
     state.messages.lock().unwrap().entries.insert(conversation_id.into(), Entry { items: items.clone(), at: now, whole });
     Ok(items)

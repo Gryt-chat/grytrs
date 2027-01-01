@@ -40,9 +40,9 @@ pub fn command(st: &mut ServerState, commands: &UnboundedSender<Command>, comman
         return Some(json!({ "type": "error", "message": format!("{kind} needs the open conversation_id") }));
     };
     let send = match kind {
-        "history_older" if !st.loading_older && !st.exhausted => st.messages.first().and_then(|m| m.fetch_cursor()).map(|before| {
+        "history_older" if !st.loading_older && !st.exhausted => gryt_core::chat_view::older_cursor(&st.messages, false, false).map(|(before, before_id)| {
             st.loading_older = true;
-            Command::FetchBefore { conversation_id, limit: PAGE, before }
+            Command::FetchBefore { conversation_id, limit: PAGE, before, before_id: Some(before_id) }
         }),
         "history_newer" if !st.loading_newer && st.present.is_some() => st.messages.last().and_then(|m| m.fetch_cursor()).map(|after| {
             st.loading_newer = true;

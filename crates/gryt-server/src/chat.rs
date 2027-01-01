@@ -278,7 +278,7 @@ fn history(state: &State, db: &Connection, conversation_id: &str, sid: &str, pay
             Some(a) => {
                 let half = (limit / 2).max(1);
                 let at = a["created_at"].as_str().unwrap_or("").to_string();
-                let older = msgs::list_messages(db, conversation_id, half, Some(&at), &hidden)?;
+                let older = msgs::list_messages(db, conversation_id, half, Some(&at), None, &hidden)?;
                 let newer = msgs::list_messages_after(db, conversation_id, half, &at, &hidden)?;
                 (has_older, has_newer) = (Some(older.len() as i64 >= half), Some(newer.len() as i64 >= half));
                 let placeholder = a.get("mls_placeholder").and_then(|p| p.get("sender_server_id")).and_then(Value::as_str).unwrap_or("");
@@ -295,11 +295,11 @@ fn history(state: &State, db: &Connection, conversation_id: &str, sid: &str, pay
         has_newer = Some(items.len() as i64 >= limit);
         items
     } else if let Some(before) = &before {
-        msgs::list_messages(db, conversation_id, limit, Some(before), &hidden)?
+        msgs::list_messages(db, conversation_id, limit, Some(before), payload.get("beforeMessageId").and_then(Value::as_str), &hidden)?
     } else if hidden.is_empty() {
         crate::message_cache::first_page(state, db, conversation_id, limit, crate::time::now_ms())?
     } else {
-        msgs::list_messages(db, conversation_id, limit, None, &hidden)?
+        msgs::list_messages(db, conversation_id, limit, None, None, &hidden)?
     };
 
     let has_more = has_older.unwrap_or(after.is_some() || items.len() as i64 >= limit);

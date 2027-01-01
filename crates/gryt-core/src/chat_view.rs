@@ -198,7 +198,7 @@ mod tests {
     #[test]
     fn older_pages_start_at_the_oldest_row_until_the_server_says_stop() {
         let rows = [row(serde_json::json!({ "messageId": "a", "createdAt": "2026-12-01T10:00:00.000Z" })), row(serde_json::json!({ "messageId": "b", "createdAt": "2026-12-02T10:00:00.000Z" }))];
-        assert_eq!(older_cursor(&rows, false, false).as_deref(), Some("2026-12-01T10:00:00.000Z"));
+        assert_eq!(older_cursor(&rows, false, false), Some(("2026-12-01T10:00:00.000Z".into(), "a".into())));
         assert_eq!(older_cursor(&rows, true, false), None);
         assert_eq!(older_cursor(&rows, false, true), None);
         assert_eq!(older_cursor(&[], false, false), None);
@@ -293,11 +293,12 @@ pub fn marked_unencrypted(m: &crate::protocol::Message) -> bool {
     m.sealed.is_none() && m.mls_placeholder.is_none() && !m.is_system_line()
 }
 
-pub fn older_cursor(rows: &[crate::protocol::Message], loading: bool, exhausted: bool) -> Option<String> {
+pub fn older_cursor(rows: &[crate::protocol::Message], loading: bool, exhausted: bool) -> Option<(String, String)> {
     if loading || exhausted {
         return None;
     }
-    rows.first()?.fetch_cursor()
+    let oldest = rows.first()?;
+    Some((oldest.fetch_cursor()?, oldest.message_id.clone()))
 }
 
 pub fn has_older(of: &crate::protocol::PageOf, got: usize, page: usize) -> bool {
