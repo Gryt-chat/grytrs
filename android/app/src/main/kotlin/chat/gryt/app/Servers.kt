@@ -6,6 +6,7 @@ import android.content.ClipDescription
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
+import android.content.SharedPreferences
 import android.content.pm.ApplicationInfo
 import android.content.res.Resources
 import android.graphics.BitmapFactory
@@ -1242,6 +1243,7 @@ class DevSettings(val seed: String?, val nickname: String?, val open: String?, v
 val FACE = (72 * Resources.getSystem().displayMetrics.density).toInt()
 val PICTURE = (300 * Resources.getSystem().displayMetrics.density).toInt()
 private const val IMAGES_KEPT = 96L shl 20
+private val FIRST_PICTURE_HOSTS = listOf("youtube-nocookie.com", "twitch.tv")
 
 class Shell(private val context: Context, intent: Intent, internal val scope: CoroutineScope) {
     private val prefs = accountPrefs(context, AccountList.inUse(context))
@@ -1367,7 +1369,7 @@ class Shell(private val context: Context, intent: Intent, internal val scope: Co
         if (account != null) signOut()
     }
 
-    var trustedPictureHosts by mutableStateOf(prefs.getStringSet("gryt.trustedPictureHosts", null)?.sorted() ?: listOf("youtube-nocookie.com", "twitch.tv"))
+    var trustedPictureHosts by mutableStateOf(prefs.getStringSet("gryt.trustedPictureHosts", null)?.sorted() ?: FIRST_PICTURE_HOSTS)
         private set
 
     fun trustPictureHost(host: String) = savePictureHosts(trustedPictureHosts + host)
@@ -1693,9 +1695,27 @@ class Shell(private val context: Context, intent: Intent, internal val scope: Co
                     putBoolean("gryt.pushToTalk", old.getBoolean("push_to_talk"))
                     old.optJSONObject("auth_server")?.let { putString("gryt.authIssuer", it.getString("issuer")).putString("gryt.authIdentity", it.getString("identity")) }
                 }
+                if (old != null) takeOldSettings(old)
                 putBoolean("gryt.oldAppTaken", true)
             }.apply()
         }.onFailure { Log.w("gryt", "the old app's data couldn't be read", it) }
+    }
+
+    // Before contact is read, so the servers are only ever told the old answer.
+    private fun SharedPreferences.Editor.takeOldSettings(old: JSONObject) {
+        val absent = { key: String -> !prefs.contains(key) }
+        old.optJSONObject("contact_prefs")?.takeIf { absent("gryt.contactPrefs") }?.let { putString("gryt.contactPrefs", it.toString()) }
+        old.optJSONObject("appearance")?.let { a ->
+            for ((from, to) in listOf("appearance" to "gryt.appearance", "message_layout" to "gryt.messageLayout", "own_side" to "gryt.ownSide")) {
+                a.text(from)?.takeIf { absent(to) }?.let { putString(to, it) }
+            }
+            for ((from, to) in listOf("sounds" to "gryt.sounds", "dm_themes" to "gryt.dmThemes")) {
+                (a.opt(from) as? Boolean)?.takeIf { absent(to) }?.let { putBoolean(to, it) }
+            }
+        }
+        val strings = { key: String -> old.optJSONArray(key)?.let { list -> (0 until list.length()).map { list.getString(it) } } }
+        strings("pinned_dms")?.takeIf { absent("gryt.pinnedDms") }?.let { putString("gryt.pinnedDms", it.joinToString("\n")) }
+        strings("trusted_picture_hosts")?.takeIf { absent("gryt.trustedPictureHosts") }?.let { putStringSet("gryt.trustedPictureHosts", (FIRST_PICTURE_HOSTS + it).toSet()) }
     }
 
     // Apart from the rest, so a failure here only leaves the messages for the next start.

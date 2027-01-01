@@ -93,6 +93,28 @@ mod tests {
     use mls_dm::RESET;
 
     #[test]
+    fn the_server_is_told_the_old_apps_nobody() {
+        use gryt_core::session::{Action, Session};
+        let phone = Memory::default();
+        let values = json!({ "gryt:contactPrefs": json!({ "global": { "messages": "nobody", "calls": "everyone" }, "servers": {} }).to_string() });
+        let taken = old_app(&phone, &json!({ "type": "old_app", "values": values }));
+        let mut kept = if taken["contact_prefs"].is_null() { json!({ "messages": "friends", "calls": "friends" }) } else { taken["contact_prefs"].clone() };
+        kept["type"] = "contact_prefs".into();
+        let (commands, mut sent) = tokio::sync::mpsc::unbounded_channel();
+        assert!(crate::dm::contact_prefs(&commands, "a.example", &kept).is_none());
+        let mut session = Session::new(gryt_core::identity::Identity::generate(), "Kari", "a.example");
+        assert!(session.apply(sent.try_recv().unwrap()).is_none());
+        let told: Vec<String> = session
+            .on_frame(r#"42["server:joined",{"accessToken":"at"}]"#)
+            .into_iter()
+            .filter_map(|a| if let Action::Send(f) = a { Some(f) } else { None })
+            .filter(|f| f.starts_with(r#"42["contact:prefs:set""#))
+            .collect();
+        assert_eq!(told.len(), 1, "{told:?}");
+        assert!(told[0].contains(r#""messages":"nobody""#) && told[0].contains(r#""calls":"nobody""#), "{}", told[0]);
+    }
+
+    #[test]
     fn the_words_restore_the_same_seed_on_another_store() {
         let phone = Memory::default();
         let shown = words(&phone);

@@ -1,5 +1,6 @@
 use std::collections::btree_map::{BTreeMap, Entry};
 
+use gryt_core::contact_prefs::{self, stricter_of};
 use gryt_core::friend_list::BOOK_KEY;
 use gryt_core::identity::{Identity, SELF_ISSUER};
 use gryt_core::identity_backup::{self, Key};
@@ -54,6 +55,10 @@ pub fn carry_over(store: &dyn Storage, seed: &[u8; SEED_BYTES], old: &OldApp) ->
     if let Some(id) = text("gryt:installId").filter(|id| !id.is_empty()) {
         keep(store, storage::INSTALL_ID_KEY, id.as_bytes())?;
     }
+    if text("gryt:dmTextInNotifications") == Some("0") {
+        keep(store, storage::DM_TEXT_KEY, b"0")?;
+    }
+    let strings = |key: &str| json_of(key).as_ref().and_then(Value::as_array).map(|a| a.iter().filter(|v| v.is_string()).cloned().collect::<Vec<_>>());
     let servers: Vec<Value> = json_of("servers").as_ref().and_then(Value::as_array).into_iter().flatten().filter_map(server).collect();
     let host = text("activeServer").filter(|h| servers.iter().any(|s| s["host"] == *h));
     let auth = json_of("auth-server").unwrap_or_default();
@@ -64,6 +69,10 @@ pub fn carry_over(store: &dyn Storage, seed: &[u8; SEED_BYTES], old: &OldApp) ->
         "tour": text("gryt.onboardingTour") == Some("true"),
         "last_channels": json_of("lastChannels").filter(Value::is_object).unwrap_or_else(|| json!({})),
         "push_to_talk": json_of("gryt:pushToTalk").is_some_and(|p| p["enabled"] == true),
+        "contact_prefs": json_of("gryt:contactPrefs").map(|p| contact(&p)),
+        "appearance": json_of("appearance").filter(Value::is_object).map(|a| appearance(&a)),
+        "pinned_dms": strings("gryt:pinnedConversations"),
+        "trusted_picture_hosts": strings("gryt:trustedPictureHosts"),
         "servers": servers,
         "auth_server": (issuer.is_some() || identity.is_some()).then(|| json!({ "issuer": issuer.unwrap_or(gryt_core::oidc::DEFAULT_ISSUER), "identity": identity.unwrap_or(gryt_core::oidc::IDENTITY_SERVICE) })),
     }))
@@ -103,6 +112,26 @@ fn guest_servers<'a>(servers: &'a Value, visits: &Value, as_account: &Value) -> 
     let visited = |h: &str| visits.as_array().map_or(visits.get(normalize_host(h)).is_some(), |a| a.iter().any(|v| v.as_str() == Some(&normalize_host(h))));
     let joined_as_account = |h: &str| as_account.as_array().is_some_and(|a| a.iter().any(|v| v.as_str() == Some(h)));
     servers.as_array().into_iter().flatten().filter_map(|s| s["host"].as_str()).filter(|h| visited(h) && !joined_as_account(h)).collect()
+}
+
+// The phone has one answer for every server, so a stricter one the old app kept for a single server now holds for all.
+fn contact(old: &Value) -> Value {
+    let stored = contact_prefs::parse_stored(old);
+    let overrides = stored.servers.values();
+    let messages = overrides.clone().filter_map(|o| o.messages).fold(stored.global.messages, stricter_of);
+    let calls = overrides.filter_map(|o| o.calls).fold(stored.global.calls, stricter_of);
+    json!({ "messages": messages.as_str(), "calls": stricter_of(calls, messages).as_str() })
+}
+
+fn appearance(old: &Value) -> Value {
+    let one_of = |key: &str, allowed: &[&str]| old[key].as_str().filter(|v| allowed.iter().any(|a| a == v)).map(String::from);
+    json!({
+        "appearance": one_of("appearance", &["system", "light", "dark"]),
+        "message_layout": one_of("messageLayout", &["cozy", "compact", "bubbles"]),
+        "own_side": one_of("ownMessageSide", &["left", "right"]),
+        "sounds": old["sounds"].as_bool(),
+        "dm_themes": old["showDmThemes"].as_bool(),
+    })
 }
 
 fn keep(store: &dyn Storage, key: &str, value: &[u8]) -> Result<(), String> {
@@ -280,6 +309,50 @@ mod tests {
         carry_over(&store, &SEED, &OldApp { values: &Map::new(), imported_keys: Some(&keys) }).unwrap();
         assert_eq!(identity_backup::export(None, &imported_keys(&store, &SEED).unwrap(), 0), backup);
         assert!(carry_over(&Memory::default(), &SEED, &OldApp { values: &values(), imported_keys: Some("not json") }).is_ok());
+    }
+
+    #[test]
+    fn the_phones_own_settings_come_over() {
+        let store = Memory::default();
+        let mut values = values();
+        let appearance = json!({ "appearance": "light", "messageLayout": "compact", "ownMessageSide": "left", "sounds": false, "showDmThemes": false, "activeThemeId": "t" });
+        for (key, value) in [
+            ("gryt:contactPrefs", json!({ "global": { "messages": "everyone", "calls": "nobody" }, "servers": {} })),
+            ("appearance", appearance),
+            ("gryt:pinnedConversations", json!(["a.example/c1", 4])),
+            ("gryt:trustedPictureHosts", json!(["pictures.example"])),
+        ] {
+            values.insert(key.into(), value.to_string().into());
+        }
+        values.insert("gryt:dmTextInNotifications".into(), "0".into());
+        let out = carry_over(&store, &SEED, &OldApp { values: &values, imported_keys: None }).unwrap();
+        assert_eq!(out["contact_prefs"], json!({ "messages": "everyone", "calls": "nobody" }));
+        assert_eq!(out["appearance"], json!({ "appearance": "light", "message_layout": "compact", "own_side": "left", "sounds": false, "dm_themes": false }));
+        assert_eq!((&out["pinned_dms"], &out["trusted_picture_hosts"]), (&json!(["a.example/c1"]), &json!(["pictures.example"])));
+        assert_eq!(store.get(storage::DM_TEXT_KEY).unwrap().as_deref(), Some(&b"0"[..]), "message text stays hidden");
+    }
+
+    #[test]
+    fn settings_the_old_app_never_changed_are_left_to_this_one() {
+        let store = Memory::default();
+        let out = carry_over(&store, &SEED, &OldApp { values: &values(), imported_keys: None }).unwrap();
+        for key in ["contact_prefs", "appearance", "pinned_dms", "trusted_picture_hosts"] {
+            assert!(out[key].is_null(), "{key}");
+        }
+        assert!(store.get(storage::DM_TEXT_KEY).unwrap().is_none());
+    }
+
+    #[test]
+    fn nobody_stays_nobody() {
+        let taken = |prefs: Value| {
+            let mut values = values();
+            values.insert("gryt:contactPrefs".into(), prefs.to_string().into());
+            carry_over(&Memory::default(), &SEED, &OldApp { values: &values, imported_keys: None }).unwrap()["contact_prefs"].clone()
+        };
+        let nobody = json!({ "messages": "nobody", "calls": "nobody" });
+        assert_eq!(taken(json!({ "global": { "messages": "nobody", "calls": "everyone" } })), nobody, "no calls from people who can't write");
+        assert_eq!(taken(json!({ "global": { "messages": "everyone", "calls": "everyone" }, "servers": { "a.example": { "messages": "nobody" } } })), nobody, "a server's own nobody");
+        assert_eq!(taken(json!({ "global": { "messages": "friends", "calls": "friends" }, "servers": { "a.example": { "messages": "everyone", "calls": "everyone" } } })), json!({ "messages": "friends", "calls": "friends" }));
     }
 
     #[test]
