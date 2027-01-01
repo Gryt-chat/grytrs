@@ -1201,7 +1201,6 @@ mod mode_tests {
         assert_eq!(e, DmEvent::Removed);
     }
 
-    #[tokio::test]
     async fn register(store: &Arc<dyn Storage>, seed: [u8; 32], scope: &str) {
         let (_, first) = start_with(store.clone(), seed, scope, |_: &str, _: &Value| json!({ "ok": true }));
         for _ in 0..100 {
