@@ -20327,7 +20327,6 @@ msgstr ""
 
 #. Everywhere
 #: crates/gryt-core/src/theme/editor.rs
-#: crates/gryt-core/src/voice_grip.rs
 msgid "Full"
 msgstr ""
 
@@ -21628,23 +21627,6 @@ msgid "other"
 msgid_plural "others"
 msgstr[0] ""
 msgstr[1] ""
-
-#. Everywhere, Desktop
-#: crates/gryt-core/src/voice_grip.rs
-#: crates/gryt-desktop/src/latency_panel.rs
-#: crates/gryt-desktop/src/main.rs
-msgid "Hidden"
-msgstr ""
-
-#. Everywhere
-#: crates/gryt-core/src/voice_grip.rs
-msgid "Narrow"
-msgstr ""
-
-#. Everywhere
-#: crates/gryt-core/src/voice_grip.rs
-msgid "Wide"
-msgstr ""
 
 #. Everywhere
 #: crates/gryt-core/src/voice_lifecycle.rs
@@ -24665,6 +24647,12 @@ msgstr ""
 #. Desktop
 #: crates/gryt-desktop/src/latency_panel.rs
 msgid "Estimated one-way"
+msgstr ""
+
+#. Desktop
+#: crates/gryt-desktop/src/latency_panel.rs
+#: crates/gryt-desktop/src/main.rs
+msgid "Hidden"
 msgstr ""
 
 #. Desktop

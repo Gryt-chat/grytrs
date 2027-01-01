@@ -202,6 +202,7 @@ pub fn panel(
         && !popout
         && !view.voice_sheet
         && view.channels.iter().any(|c| c.id == open && c.text_in_voice)
+        && view.resting_stop() != gryt_core::voice_grip::Stop::Hidden
         && gryt_core::voice_grip::forced_full(view.voice_room());
 
     // Over the chat, the call covers the chat's own button for the servers and channels.
@@ -1773,7 +1774,7 @@ fn bar(view: &Shared, corner: bool, shown: f32, cx: &mut Context<Client>) -> Any
         .as_deref()
         .is_some_and(|id| crate::dm_feeds::store().all().iter().any(|e| e.conversation.conversation_id == id));
     let fullscreen = view.voice_fullscreen;
-    let full = view.voice_stop == gryt_core::voice_grip::Stop::Full;
+    let full = view.resting_stop() == gryt_core::voice_grip::Stop::Full;
     // The browser has these on its own bar.
     let browser = browser_is_big();
     let toggle = (FOCUSED.lock().unwrap().is_some() && !browser && !fullscreen && (full || !view.voice_full())).then(|| chat_toggle(full, cx));
@@ -2047,6 +2048,76 @@ mod tests {
         assert!(st.restore_hidden_for_chat());
         assert_eq!(st.voice_stop, Stop::At(PRESET_1));
         assert!(!st.hidden_for_chat);
+    }
+
+    #[test]
+    fn a_held_grip_lays_out_the_room_and_members_as_after_letting_go() {
+        use gryt_core::voice_grip::{drag_width, Stop};
+        for text in [true, false] {
+            for width in [1200, 1280, 1700, 2400] {
+                let mut st = crate::Shared { real_width: Some(width), ..Default::default() };
+                st.channels = vec![gryt_session::state::ChannelRow { id: "v".into(), kind: "voice".into(), text_in_voice: text, ..Default::default() }];
+                st.open = Some("v".into());
+                st.in_voice = Some("v".into());
+                let room = st.grip_room();
+                for x in (-16..=room).step_by(8) {
+                    let lands = st.landing(x);
+                    st.voice_stop = Stop::At(drag_width(x, room));
+                    st.grip_target = Some(lands);
+                    let held = (st.voice_room(), st.members_side(st.voice_room()), st.voice_full());
+                    st.voice_stop = lands;
+                    st.grip_target = None;
+                    assert_eq!(held, (st.voice_room(), st.members_side(st.voice_room()), st.voice_full()), "{x} in {width}, text {text}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn with_text_chat_off_a_release_lands_on_the_nearer_of_hidden_and_full() {
+        use gryt_core::voice_grip::{full_width, Stop};
+        let mut st = crate::Shared { real_width: Some(1700), ..Default::default() };
+        st.channels = vec![gryt_session::state::ChannelRow { id: "v".into(), kind: "voice".into(), text_in_voice: false, ..Default::default() }];
+        st.open = Some("v".into());
+        st.in_voice = Some("v".into());
+        let line = full_width(st.grip_room()) / 2 - 16;
+        assert_eq!(st.landing(300), Stop::Hidden);
+        assert_eq!(st.landing(line - 1), Stop::Hidden);
+        assert_eq!(st.landing(line), Stop::Full);
+    }
+
+    #[test]
+    fn a_drag_toward_hidden_is_never_full_even_with_text_chat_off() {
+        use gryt_core::voice_grip::Stop;
+        let mut st = crate::Shared { real_width: Some(1700), voice_stop: Stop::At(120), grip_target: Some(Stop::Hidden), ..Default::default() };
+        st.channels = vec![gryt_session::state::ChannelRow { id: "v".into(), kind: "voice".into(), text_in_voice: false, ..Default::default() }];
+        st.open = Some("v".into());
+        st.in_voice = Some("v".into());
+        assert!(!st.voice_full());
+        st.grip_target = Some(Stop::Full);
+        assert!(st.voice_full());
+    }
+
+    #[test]
+    fn a_call_hidden_for_its_chat_returns_by_the_narrowest_call_in_a_mid_sized_window() {
+        use gryt_core::voice_grip::{forced_full, Stop, PRESET_1};
+        for width in (1184..=1343).step_by(8) {
+            let mut at_rest = crate::Shared { real_width: Some(width), voice_stop: Stop::At(PRESET_1), ..Default::default() };
+            at_rest.in_voice = Some("v".into());
+            let fits = !forced_full(at_rest.voice_room());
+            let mut st = crate::Shared { real_width: Some(width), voice_stop: Stop::Hidden, hidden_for_chat: true, ..Default::default() };
+            st.in_voice = Some("v".into());
+            assert_eq!(st.restore_hidden_for_chat(), fits, "{width}");
+            assert_eq!(st.voice_stop, if fits { Stop::At(PRESET_1) } else { Stop::Hidden }, "{width}");
+        }
+    }
+
+    #[test]
+    fn a_drag_into_the_hide_zone_lays_the_members_out_with_no_call() {
+        use gryt_core::voice_grip::Stop;
+        let mut st = crate::Shared { real_width: Some(1700), voice_stop: Stop::At(200), grip_target: Some(Stop::Hidden), ..Default::default() };
+        st.in_voice = Some("v".into());
+        assert_eq!(st.members_side(st.voice_room()), (0, false));
     }
 
     #[test]
