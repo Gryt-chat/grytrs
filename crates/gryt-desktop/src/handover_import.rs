@@ -186,11 +186,13 @@ fn sign_in(account: &gryt_core::pairing_envelope::Account) -> Result<(), &'stati
 // Listed only once the identity is written, so an import that stops before that leaves no empty account in the list.
 fn into_new_account(t: &Taken) -> Result<String, String> {
     let (id, name) = crate::accounts::make()?;
-    if let Err(e) = crate::accounts::with(&id, || commit(t)) {
-        let _ = crate::accounts::erase(&id);
+    let listed = crate::accounts::with(&id, || commit(t)).and_then(|()| crate::accounts::add(crate::accounts::Entry { id: id.clone(), name, mail: None, signed_out: false }));
+    if let Err(e) = listed {
+        if let Err(left) = crate::accounts::erase(&id) {
+            eprintln!("handover couldn't remove the unlisted account it made: {left}");
+        }
         return Err(e);
     }
-    crate::accounts::add(crate::accounts::Entry { id: id.clone(), name, mail: None, signed_out: false })?;
     Ok(id)
 }
 
