@@ -855,9 +855,12 @@ impl<'a> Boxes<'a> {
 
     // A box that has a shape and was given its width is as tall as that makes it, or as what's in it. Taffy only does this for a width of its own.
     fn shape(&mut self, me: usize, inputs: &mut LayoutInput) {
+        if matches!(self.all[me].what, What::Thing(_)) {
+            return self.shrink(me, inputs);
+        }
         let s = &self.all[me].style;
         let (Some(ratio), Some(wide), None) = (s.aspect_ratio, inputs.known_dimensions.width, inputs.known_dimensions.height) else { return };
-        if !s.size.height.is_auto() || matches!(self.all[me].what, What::Thing(_)) {
+        if !s.size.height.is_auto() {
             return;
         }
         let all = Size { width: inputs.parent_size.width, height: inputs.parent_size.width };
@@ -879,6 +882,23 @@ impl<'a> Boxes<'a> {
         };
         inputs.known_dimensions.height = Some(tall.min(most).max(least).max(own));
         inputs.known_dimensions_are_definite.height = true;
+    }
+
+    // A picture with a width of its own that there's no room for is as tall as its shape makes it then. Taffy keeps the height from before.
+    fn shrink(&self, me: usize, inputs: &mut LayoutInput) {
+        let s = &self.all[me].style;
+        let around = Size { width: inputs.parent_size.width, height: inputs.parent_size.width };
+        let edges = s.padding.resolve_or_zero(around, calc) + s.border.resolve_or_zero(around, calc);
+        let (across, down) = if s.box_sizing == BoxSizing::BorderBox { (0.0, 0.0) } else { (edges.left + edges.right, edges.top + edges.bottom) };
+        let (Some(ratio), Some(own)) = (s.aspect_ratio, s.size.width.maybe_resolve(around.width, calc)) else { return };
+        let limit = |v: f32, least: LengthPercentageAuto, most: LengthPercentageAuto, of: Option<f32>| v.min(most.maybe_resolve(of, calc).unwrap_or(f32::INFINITY)).max(least.maybe_resolve(of, calc).unwrap_or(0.0));
+        let wide = inputs.known_dimensions.width.map_or_else(|| limit(own, s.min_size.width, s.max_size.width, around.width), |w| w - across);
+        let was = own / ratio + down;
+        if !s.size.height.is_auto() || wide >= own || inputs.known_dimensions.height.is_some_and(|h| (h - was).abs() > 0.1) {
+            return;
+        }
+        let tall = limit((wide / ratio).max(0.0), s.min_size.height, s.max_size.height, inputs.parent_size.height);
+        inputs.known_dimensions = Size { width: Some(wide + across), height: Some(tall + down) };
     }
 
     fn compute(&mut self, id: NodeId, inputs: LayoutInput, floats: Option<&mut BlockContext<'_>>) -> LayoutOutput {
@@ -1250,6 +1270,14 @@ pub(crate) mod tests {
             all
         });
         move |id| all[&id]
+    }
+
+    #[test]
+    fn a_picture_that_has_to_shrink_keeps_its_shape() {
+        let css = "img{display:block;max-width:100%;height:auto} .in{position:relative;width:30px} .p{position:absolute;top:5px;left:2px;width:100%}";
+        let sized = |id: Id, kids| { let mut i = el(id, "img", "", kids); if let Told::Element { attrs, .. } = &mut i.what { attrs.extend([("width".into(), "60".into()), ("height".into(), "100".into())]) } i };
+        let at = places(css, vec![el(2, "div", "in", vec![sized(3, vec![])]), el(4, "div", "in", vec![el(5, "picture", "p", vec![el(6, "source", "", vec![]), sized(7, vec![])])]), el(8, "div", "in", vec![el(9, "picture", "", vec![sized(10, vec![])])])]);
+        assert_eq!([3, 7, 10].map(|i| [at(i)[2], at(i)[3].round()]), [[30.0, 50.0]; 3]);
     }
 
     #[test]
