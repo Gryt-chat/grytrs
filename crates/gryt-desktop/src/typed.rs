@@ -188,7 +188,7 @@ mod tests {
     }
 
     fn field(text: &str, chosen: [u32; 2]) -> Field {
-        Field { room: [0.0; 4], at: [5.0, 6.0, 90.0, 20.0], fixed: false, words: Text { text: text.into(), loose: true, ..Default::default() }, chosen, ink: 0xff, secret: false, inner: None }
+        Field { room: [0.0; 4], at: [5.0, 6.0, 90.0, 20.0], fixed: false, words: Text { text: text.into(), loose: true, ..Default::default() }, chosen, ink: 0xff, secret: false, inner: None, sticky: None }
     }
 
     fn page(text: &str, at: u32, done: u32, given: u32) -> Page {

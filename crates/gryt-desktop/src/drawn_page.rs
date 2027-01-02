@@ -577,7 +577,7 @@ mod tests {
 
     #[test]
     fn a_box_scrolls_here_first_and_then_the_page() {
-        let s = Scroller { id: 9, at: [0.0, 0.0, 100.0, 100.0], fixed: false, by: [0.0; 2], most: [0.0, 50.0], bars: [false, true], inside: None };
+        let s = Scroller { id: 9, at: [0.0, 0.0, 100.0, 100.0], fixed: false, by: [0.0; 2], most: [0.0, 50.0], bars: [false, true], gutter: [0.0; 2], inside: None, sticky: None };
         let mut page = Page { doc: 4411, view: [200.0, 200.0], boxes: vec![s], ..Default::default() };
         let (t, ms) = (Instant::now(), Duration::from_millis);
         step_boxes(&page, t);

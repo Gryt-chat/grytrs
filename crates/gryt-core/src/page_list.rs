@@ -73,6 +73,8 @@ pub struct Touch {
     pub of: i64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub inner: Option<u16>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sticky: Option<u16>,
 }
 
 // What's behind chosen words.
@@ -92,6 +94,8 @@ pub struct Field {
     pub secret: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub inner: Option<u16>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sticky: Option<u16>,
 }
 
 // One thing that can be pressed, and what in it changes. The apps show it at once, and the server comes after.
@@ -179,8 +183,16 @@ pub struct Scroller {
     pub most: [f32; 2],
     // Whether the site shows a scrollbar: along the bottom, and on the side.
     pub bars: [bool; 2],
+    // How much room they take there.
+    #[serde(default)]
+    pub gutter: [f32; 2],
     pub inside: Option<u16>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sticky: Option<u16>,
 }
+
+// The box that something scrolls with, and what it sticks with.
+pub type Held = [Option<u16>; 2];
 
 // Something that follows along for part of the page. Its things say which one they belong to.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
@@ -190,6 +202,9 @@ pub struct Sticky {
     pub top: f32,
     pub first: f32,
     pub last: f32,
+    // The box it sticks in. None when that's the window.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub inner: Option<u16>,
 }
 
 impl Sticky {
@@ -234,8 +249,8 @@ impl Page {
         let touched = self.under(on, at, &by);
         let first = touched.first().copied();
         // Something in front that lies outside a card, like a menu over it, keeps the pointer off it.
-        let free = |z: &&Touch| first.is_none_or(|t| t.fixed == z.fixed && { let c = cross(self.laid(t.at, t.at, t.inner, &by).1, self.laid(z.at, z.at, z.inner, &by).1); c[2] > 0.0 && c[3] > 0.0 });
-        let zones = self.zones.iter().flatten().rev().filter(|z| self.holds(z.at, z.inner, z.fixed, on, at, &by)).filter(free);
+        let free = |z: &&Touch| first.is_none_or(|t| t.fixed == z.fixed && { let c = cross(self.laid(t.at, t.at, [t.inner, t.sticky], on[1], &by).1, self.laid(z.at, z.at, [z.inner, z.sticky], on[1], &by).1); c[2] > 0.0 && c[3] > 0.0 });
+        let zones = self.zones.iter().flatten().rev().filter(|z| self.holds(z.at, [z.inner, z.sticky], z.fixed, on, at, &by)).filter(free);
         let mut out: Vec<i64> = vec![];
         for of in touched.iter().map(|t| t.of).chain(zones.map(|z| z.of)) {
             if !out.contains(&of) {
@@ -246,29 +261,34 @@ impl Page {
     }
 
     // Where something really is, and what it's cut off by, when its boxes have scrolled this far.
-    pub fn laid(&self, mut at: Rect, mut clip: Rect, inner: Option<u16>, by: impl Fn(&Scroller) -> [f32; 2]) -> (Rect, Rect) {
-        let mut next = inner;
-        while let Some(s) = next.and_then(|i| self.boxes.get(usize::from(i))) {
+    pub fn laid(&self, mut at: Rect, mut clip: Rect, [mut next, mut sticky]: Held, down: f32, by: impl Fn(&Scroller) -> [f32; 2]) -> (Rect, Rect) {
+        loop {
+            let scrolls = next.and_then(|i| self.boxes.get(usize::from(i)));
+            if let Some(s) = sticky.and_then(|i| self.sticky.get(usize::from(i))).filter(|s| s.inner == next) {
+                let more = s.shift(scrolls.map_or(down, |b| b.at[1] + by(b)[1]));
+                (at[1], clip[1], sticky) = (at[1] + more, clip[1] + more, None);
+            }
+            let Some(s) = scrolls else { break };
             let [x, y] = by(s);
             for r in [&mut at, &mut clip] {
                 (r[0], r[1]) = (r[0] - x, r[1] - y);
             }
             clip = cross(clip, s.at);
-            next = s.inside;
+            (next, sticky) = (s.inside, sticky.or(s.sticky));
         }
         (at, clip)
     }
 
-    fn holds(&self, r: Rect, inner: Option<u16>, fixed: bool, on: [f32; 2], at: (f32, f32), by: impl Fn(&Scroller) -> [f32; 2]) -> bool {
+    fn holds(&self, r: Rect, held: Held, fixed: bool, on: [f32; 2], at: (f32, f32), by: impl Fn(&Scroller) -> [f32; 2]) -> bool {
         let (x, y) = (at.0 * self.view[0], at.1 * self.view[1]);
         let (x, y) = if fixed { (x, y) } else { (x + on[0], y + on[1]) };
-        let r = self.laid(r, r, inner, by).1;
+        let r = self.laid(r, r, held, on[1], by).1;
         x >= r[0] && x < r[0] + r[2] && y >= r[1] && y < r[1] + r[3]
     }
 
     // The boxes here, the innermost first.
     pub fn boxes_under(&self, on: [f32; 2], at: (f32, f32), by: impl Fn(&Scroller) -> [f32; 2]) -> Vec<&Scroller> {
-        self.boxes.iter().rev().filter(|s| self.holds(s.at, s.inside, s.fixed, on, at, &by)).collect()
+        self.boxes.iter().rev().filter(|s| self.holds(s.at, [s.inside, s.sticky], s.fixed, on, at, &by)).collect()
     }
 
     // What somebody points at, from where they are in their window: 0 to 1 each way.
@@ -278,7 +298,7 @@ impl Page {
 
     // The topmost thing here for someone who has scrolled to this place, and those it's inside.
     pub fn under(&self, on: [f32; 2], at: (f32, f32), by: impl Fn(&Scroller) -> [f32; 2]) -> Vec<&Touch> {
-        let hit = |t: &&Touch| self.holds(t.at, t.inner, t.fixed, on, at, &by);
+        let hit = |t: &&Touch| self.holds(t.at, [t.inner, t.sticky], t.fixed, on, at, &by);
         self.touch.iter().flatten().rev().filter(hit).take_while(|t| t.kind != Point::Nothing).collect()
     }
 
@@ -483,7 +503,7 @@ mod tests {
 
     #[test]
     fn somebody_points_at_the_topmost_thing_where_they_are() {
-        let t = |at: Rect, fixed: bool, kind: Point| Touch { at, fixed, kind, of: 0, inner: None };
+        let t = |at: Rect, fixed: bool, kind: Point| Touch { at, fixed, kind, of: 0, inner: None, sticky: None };
         let p = Page { view: [100.0, 100.0], places: vec![(1, [0.0, 0.0]), (2, [0.0, 500.0])], touch: Some(vec![t([0.0, 0.0, 50.0, 50.0], false, Point::Press), t([0.0, 500.0, 50.0, 50.0], false, Point::Write), t([40.0, 40.0, 20.0, 20.0], true, Point::Nothing)]), ..Default::default() };
         assert_eq!([p.pointed(1, (0.1, 0.1), |s| s.by), p.pointed(2, (0.1, 0.1), |s| s.by), p.pointed(1, (0.45, 0.45), |s| s.by), p.pointed(1, (0.9, 0.1), |s| s.by)], [Point::Press, Point::Write, Point::Nothing, Point::Nothing]);
         let next = p.next(Update { head: Page { touch: None, ..p.head() }, steps: vec![] }).unwrap();
@@ -492,7 +512,7 @@ mod tests {
 
     #[test]
     fn a_card_reacts_around_its_link_but_not_under_a_menu() {
-        let t = |at: Rect, kind: Point, of: i64| Touch { at, fixed: false, kind, of, inner: None };
+        let t = |at: Rect, kind: Point, of: i64| Touch { at, fixed: false, kind, of, inner: None, sticky: None };
         let mut p = Page { view: [100.0, 100.0], touch: Some(vec![t([10.0, 10.0, 20.0, 20.0], Point::Press, 2)]), zones: Some(vec![t([0.0, 0.0, 50.0, 50.0], Point::Nothing, 1)]), ..Default::default() };
         let on = |p: &Page, at: (f32, f32)| p.lit_by([0.0; 2], at, |s| s.by);
         assert_eq!([on(&p, (0.15, 0.15)), on(&p, (0.45, 0.45)), on(&p, (0.9, 0.9))], [vec![2, 1], vec![1], vec![]]);
@@ -533,7 +553,7 @@ mod tests {
     #[test]
     fn a_sticky_header_follows_until_its_box_ends() {
         // Seen while Chromium is at the top: it's at 100, stops 10 from the top, and its box ends at 500.
-        let s = Sticky { at: 100.0, top: 10.0, first: 100.0, last: 500.0 };
+        let s = Sticky { at: 100.0, top: 10.0, first: 100.0, last: 500.0, inner: None };
         assert_eq!([0.0, 90.0, 200.0, 900.0].map(|at| s.shift(at)), [0.0, 0.0, 110.0, 400.0]);
     }
 

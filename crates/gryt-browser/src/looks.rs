@@ -347,7 +347,7 @@ mod tests {
 
     #[test]
     fn only_what_is_near_and_new_is_learned() {
-        let touch = |of: i64, y: f32| gryt_core::page_list::Touch { at: [0.0, y, 10.0, 10.0], fixed: false, kind: Point::Press, of, inner: None };
+        let touch = |of: i64, y: f32| gryt_core::page_list::Touch { at: [0.0, y, 10.0, 10.0], fixed: false, kind: Point::Press, of, inner: None, sticky: None };
         let page = Page { view: [100.0; 2], places: vec![(1, [0.0; 2])], touch: Some(vec![touch(7, 0.0), touch(8, 5000.0), touch(9, 50.0), touch(10, 50.0)]), ..Default::default() };
         let mut l = Looks { known: BTreeMap::from([(9, Known::default())]), ..Default::default() };
         assert_eq!(l.wanted(&page, &BTreeSet::from([10])), [7]);
@@ -364,7 +364,7 @@ mod tests {
         let went = changes([&vec![(8, &one)], &vec![], &vec![]]);
         assert_eq!((went[0].1.rest.fade, went[0].1.over.fade), (1.0, 0.0));
         let mut l = Looks::default();
-        let spot = |y: f32| gryt_core::page_list::Touch { at: [0.0, y, 10.0, 10.0], fixed: false, kind: Point::Press, of: 7, inner: None };
+        let spot = |y: f32| gryt_core::page_list::Touch { at: [0.0, y, 10.0, 10.0], fixed: false, kind: Point::Press, of: 7, inner: None, sticky: None };
         l.known.insert(7, Known { parts: came, at: Some(spot(0.0).at), by: 7, odd: None });
         assert_eq!(l.ghosts()[&9].len(), 1);
         let whose = [Whose { node: 8, host: 7, card: 0 }];

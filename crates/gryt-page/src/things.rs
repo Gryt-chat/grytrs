@@ -64,7 +64,7 @@ impl Draw<'_, '_> {
         let at = [inner[0], top, inner[2], tall];
         let mut chosen = caret.split(' ').filter_map(|n| n.parse().ok());
         let (from, secret) = (chosen.next().unwrap_or(0), e.attr("type").is_some_and(|t| t.eq_ignore_ascii_case("password")));
-        self.writing = Some(Field { room, at: around(self.now, at), fixed: self.stays, words: text.clone(), chosen: [from, chosen.next().unwrap_or(from)], ink, secret, inner: None });
+        self.writing = Some(Field { room, at: around(self.now, at), fixed: self.stays, words: text.clone(), chosen: [from, chosen.next().unwrap_or(from)], ink, secret, inner: None, sticky: None });
         if !text.text.is_empty() {
             self.push(at, room, fade, What::Text(text));
         }
