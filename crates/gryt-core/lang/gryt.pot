@@ -21678,7 +21678,7 @@ msgstr ""
 
 #. Everywhere
 #: crates/gryt-core/src/voice_lifecycle.rs
-msgid "Voice on this server doesn't work with this app yet: its voice server has no UDP port. Whoever runs the server can turn one on."
+msgid "Voice on this server doesn't work with this app yet. Whoever runs the server has to update it and fill in its public address."
 msgstr ""
 
 #. Everywhere
