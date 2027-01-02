@@ -1135,6 +1135,7 @@ fn apply(st: &mut ServerState, host: &str, secure: bool, s: &Session, event: Eve
             let mut out = message_json(st, &m, &url);
             let here = st.open.as_deref() == Some(m.conversation_id.as_str()) && m.thread_id.is_none();
             send(st.apply_message_arrival(m, now_ms()).1);
+            st.cap_cache(None);
             // Shown while history is open at an old message: it waits at the present, below the window.
             out["below"] = json!(here && st.present.is_some());
             Some(out)

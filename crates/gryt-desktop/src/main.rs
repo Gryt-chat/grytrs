@@ -14993,6 +14993,7 @@ fn spawn_session(
                                 });
                             }
                             let (appended, read) = st.state.apply_message_arrival(m, now_ms());
+                            group_dm::cap_history(&mut st);
                             if appended {
                                 st.appended += 1;
                             }

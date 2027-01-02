@@ -121,6 +121,14 @@ pub fn load_older(st: &Shared, conversation_id: &str) -> Option<Command> {
     Some(Command::FetchBefore { conversation_id: conversation_id.to_string(), limit: crate::PAGE, before, before_id: Some(before_id) })
 }
 
+// The one that's read stays whole, so it never jumps.
+pub fn cap_history(st: &mut Shared) {
+    let reading = open_group(st);
+    for id in st.state.cap_cache(reading.as_deref()) {
+        OLDER.lock().expect("group older").remove(&format!("{}/{id}", st.host));
+    }
+}
+
 pub fn fetch_refused(host: &str) {
     let prefix = format!("{host}/");
     for (key, (loading, _)) in OLDER.lock().expect("group older").iter_mut() {

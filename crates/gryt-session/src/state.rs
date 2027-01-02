@@ -710,6 +710,14 @@ impl ServerState {
         }
     }
 
+    // Chats nobody is reading keep their newest messages. Says which ones lost some, as those can be paged back in.
+    pub fn cap_cache(&mut self, reading: Option<&str>) -> Vec<String> {
+        let long = self.cache.iter_mut().filter(|(id, _)| Some(id.as_str()) != reading);
+        let cut: Vec<String> = long.filter_map(|(id, list)| gryt_core::history_window::keep_newest(list).then(|| id.clone())).collect();
+        cut.iter().for_each(|id| drop(self.ended.remove(id)));
+        cut
+    }
+
     pub fn cache_pages(&mut self, elsewhere: Vec<Message>) {
         let mut by_channel: HashMap<String, Vec<Message>> = HashMap::new();
         for m in elsewhere {
@@ -2229,6 +2237,19 @@ mod tests {
         st.apply_deleted("2");
         st.cache_pages(vec![msg("b", "2")]);
         assert_eq!(st.cache["b"].len(), 2);
+    }
+
+    #[test]
+    fn a_long_chat_is_cut_once_nobody_reads_it_and_can_be_paged_again() {
+        let mut st = ServerState::default();
+        for id in ["a", "b"] {
+            st.cache_pages((0..310).map(|n| msg(id, &format!("{id}{n:03}"))).collect());
+            st.ended.insert(id.into());
+        }
+        assert_eq!(st.cap_cache(Some("a")), ["b"]);
+        assert_eq!((st.cache["a"].len(), st.cache["b"].len(), st.cache["b"][0].message_id.as_str()), (310, gryt_core::history_window::CAP, "b010"));
+        assert_eq!((st.ended.contains("a"), st.ended.contains("b")), (true, false));
+        assert!(st.cap_cache(Some("a")).is_empty());
     }
 
     #[test]
