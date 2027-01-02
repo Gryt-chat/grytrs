@@ -159,7 +159,7 @@
 "out": {
 "valid": true,
 "width": 1,
-"height": 3,
+"height": 1,
 "pages": 3
 }
 },
@@ -181,7 +181,7 @@
 "out": {
 "valid": true,
 "width": 1,
-"height": 481,
+"height": 1,
 "pages": 481
 }
 },
@@ -203,7 +203,7 @@
 "out": {
 "valid": true,
 "width": 1000,
-"height": 99000,
+"height": 1000,
 "pages": 99
 }
 },
@@ -285,7 +285,7 @@
 "out": {
 "valid": true,
 "width": 1,
-"height": 3,
+"height": 1,
 "pages": 3
 }
 },
@@ -933,7 +933,7 @@
 "out": {
 "valid": true,
 "width": 1,
-"height": 239,
+"height": 1,
 "pages": 239
 }
 },
@@ -955,7 +955,7 @@
 "out": {
 "valid": true,
 "width": 1,
-"height": 288,
+"height": 1,
 "pages": 288
 }
 },
@@ -977,7 +977,7 @@
 "out": {
 "valid": true,
 "width": 1000,
-"height": 48000,
+"height": 1000,
 "pages": 48
 }
 },
@@ -1005,13 +1005,13 @@
 "out": {
 "valid": true,
 "width": 1000,
-"height": 58000,
+"height": 1000,
 "pages": 58
 },
 "rust": {
 "valid": true,
 "width": 1000,
-"height": 59000,
+"height": 1000,
 "pages": 59
 }
 },
@@ -1033,7 +1033,7 @@
 "out": {
 "valid": true,
 "width": 1000,
-"height": 49000,
+"height": 1000,
 "pages": 49
 }
 },
@@ -1055,7 +1055,7 @@
 "out": {
 "valid": true,
 "width": 1000,
-"height": 60000,
+"height": 1000,
 "pages": 60
 }
 },
