@@ -367,7 +367,7 @@ const PUBLISH_AGAIN_MAX_MS: u64 = 60_000;
 const PUBLISH_BACKOFF_MAX: std::time::Duration = std::time::Duration::from_secs(5 * 60);
 
 // trap: the server drops a dm:key:publish over its rate limit without an answer, so a timeout means the same.
-fn publish_again_after(e: &gryt_core::mls_driver::Refusal) -> Option<std::time::Duration> {
+pub(crate) fn publish_again_after(e: &gryt_core::mls_driver::Refusal) -> Option<std::time::Duration> {
     let ms = match e.error.as_str() {
         "rate_limited" => e.body["retryAfterMs"].as_f64().filter(|ms| ms.is_finite() && *ms >= 0.0).map_or(PUBLISH_AGAIN_MS, |ms| ms.ceil() as u64),
         "timeout" => PUBLISH_AGAIN_MS,
@@ -376,7 +376,7 @@ fn publish_again_after(e: &gryt_core::mls_driver::Refusal) -> Option<std::time::
     Some(std::time::Duration::from_millis(ms.clamp(PUBLISH_AGAIN_MIN_MS, PUBLISH_AGAIN_MAX_MS)))
 }
 
-fn backed_off(wait: std::time::Duration, last: Option<std::time::Duration>) -> std::time::Duration {
+pub(crate) fn backed_off(wait: std::time::Duration, last: Option<std::time::Duration>) -> std::time::Duration {
     last.map_or(wait, |last| wait.max(last * 2)).min(PUBLISH_BACKOFF_MAX)
 }
 

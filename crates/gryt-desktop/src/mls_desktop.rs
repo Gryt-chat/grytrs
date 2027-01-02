@@ -12,6 +12,7 @@ use gryt_core::protocol::{Member, Message};
 use gryt_core::sealed_attachment::SealedAttachmentKey;
 use gryt_core::session::{Command, Event, Session};
 use gryt_core::transport::Push;
+use gryt_session::key_wait::KeyWait;
 use serde_json::json;
 use tokio::sync::mpsc::{unbounded_channel, UnboundedSender};
 
@@ -551,6 +552,35 @@ fn send_toast(shared: &Arc<Mutex<Shared>>, news: Option<(&str, crate::toasts::To
     crate::wake();
 }
 
+async fn publish_keys_again(wire: &Wire, seed: &[u8; 32], shared: &Arc<Mutex<Shared>>, again: &UnboundedSender<Job>, due: KeyWait) -> Option<KeyWait> {
+    if removed_here(&due.scope) {
+        return None;
+    }
+    let imported = crate::seed_store::imported_keys().ok().and_then(|keys| keys.into_iter().find(|k| k.scope == due.scope)).map(|k| k.identity);
+    let mut ids = own_ids();
+    let p = match member_keys::publish_own(wire, seed, &due.scope, &due.me, imported, &mut ids, &device_name(), now_ms() / 1000).await {
+        Ok(p) => p,
+        Err(e) => {
+            status(shared, trf!("Encrypted messages: {why}", why = e));
+            return None;
+        }
+    };
+    save_own_ids(&ids);
+    if let Some(next) = KeyWait::after(&p.result, &due.scope, &due.me, Some(&due)) {
+        return Some(next);
+    }
+    let mut st = shared.lock().expect("ui state");
+    if let (Some(identity), Ok(dm)) = (&p.identity, gryt_core::seed::dm_key_pair(seed, &due.scope)) {
+        st.own_compare = Some((identity.public_jwk().thumbprint(), gryt_core::identity::b64url(&dm.public_key)));
+    }
+    if st.awaiting_link && !p.unlinked {
+        let _ = again.send(Job::Ready { scope: due.scope, me: due.me });
+    }
+    drop(st);
+    crate::wake();
+    None
+}
+
 fn status(shared: &Arc<Mutex<Shared>>, text: String) {
     shared.lock().expect("ui state").status = text;
     crate::wake();
@@ -712,12 +742,16 @@ pub fn start(seed: [u8; 32], wire: Wire, shared: Arc<Mutex<Shared>>, session: Un
         let mut listed = false;
         let listed_now = Arc::new(std::sync::atomic::AtomicBool::new(false));
         let mut before_list: Option<(String, String)> = None;
+        let mut keys_again: Option<KeyWait> = None;
         loop {
-            let next = match waiting.iter().map(|(f, _)| f.give_up).chain(driver.as_ref().and_then(Driver::next_due)).min() {
+            let next = match waiting.iter().map(|(f, _)| f.give_up).chain(driver.as_ref().and_then(Driver::next_due)).chain(keys_again.as_ref().map(|k| k.at)).min() {
                 None => rx.recv().await,
                 Some(at) => match tokio::time::timeout_at(at.into(), rx.recv()).await {
                     Ok(job) => job,
                     Err(_) => {
+                        if let Some(due) = keys_again.take_if(|k| k.at <= std::time::Instant::now()) {
+                            keys_again = publish_keys_again(&wire, &seed, &shared, &again, due).await;
+                        }
                         if let Some(d) = driver.as_mut() {
                             d.run_due().await;
                         }
@@ -761,6 +795,7 @@ pub fn start(seed: [u8; 32], wire: Wire, shared: Arc<Mutex<Shared>>, session: Un
                             }
                         }
                         shared.lock().expect("ui state").dm_device_removed = true;
+                        keys_again = None;
                         crate::wake();
                         continue;
                     }
@@ -823,6 +858,7 @@ pub fn start(seed: [u8; 32], wire: Wire, shared: Arc<Mutex<Shared>>, session: Un
                     let mut unlinked = false;
                     let imported = crate::seed_store::imported_keys().ok().and_then(|keys| keys.into_iter().find(|k| k.scope == scope)).map(|k| k.identity);
                     let mut ids = own_ids();
+                    let last = keys_again.take();
                     let signer = match member_keys::publish_own(&wire, &seed, &scope, &me, imported, &mut ids, &device_name(), now_ms() / 1000).await {
                         Err(e) => {
                             status(&shared, trf!("Encrypted messages: {why}", why = e));
@@ -830,6 +866,7 @@ pub fn start(seed: [u8; 32], wire: Wire, shared: Arc<Mutex<Shared>>, session: Un
                         }
                         Ok(p) => {
                             save_own_ids(&ids);
+                            keys_again = KeyWait::after(&p.result, &scope, &me, last.as_ref());
                             match &p.result {
                                 // Another key is the account's here: a device that never registered waits to be linked (GRYT-1868).
                                 Err(_) if p.unlinked => unlinked = !registered,
