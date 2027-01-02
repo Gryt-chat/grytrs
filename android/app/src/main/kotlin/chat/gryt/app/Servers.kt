@@ -237,6 +237,13 @@ class ServerConnection(val server: JoinedServer, private val scope: CoroutineSco
     val dmCodes = mutableStateMapOf<String, DmCodes>()
     var reachable by mutableStateOf<Set<String>?>(null)
     var mlsReady by mutableStateOf(false)
+    var mlsError by mutableStateOf<String?>(null)
+    var needsLink by mutableStateOf(false)
+    val mlsLine: String? get() = when {
+        mlsReady -> null
+        needsLink -> tr("This phone doesn't have your message key yet. Link it from a device you already use.")
+        else -> mlsError
+    }
     var friends by mutableStateOf(emptyList<Person>())
     var blocked by mutableStateOf(emptyList<Person>())
     // What a blocked person writes in a shared chat stays out of sight, as on desktop.
@@ -802,6 +809,8 @@ class ServerConnection(val server: JoinedServer, private val scope: CoroutineSco
         online = false
         mlsReady = false
         mlsDevice = null
+        mlsError = null
+        needsLink = false
         ringing?.let { onRingEnded(it.conversationId, null) }
         ringing = null
         calling = null
@@ -1100,8 +1109,12 @@ class ServerConnection(val server: JoinedServer, private val scope: CoroutineSco
             "mls_ready" -> {
                 mlsReady = true
                 mlsDevice = event.text("device_id")
+                mlsError = null
+                needsLink = false
                 onMlsReady()
             }
+            "mls_error" -> mlsError = event.text("message")
+            "mls_other_identity" -> needsLink = !event.optBoolean("registered")
             "dm_devices" -> {
                 ownDevices = event.optJSONArray("devices")?.objects()?.map { OwnDevice(it.getString("device_id"), it.text("name"), it.optBoolean("this_device")) }
                 ownDevicesError = event.text("message")

@@ -3460,10 +3460,12 @@ msgstr ""
 
 #. Android, iPhone, Everywhere
 #: android/app/src/main/kotlin/chat/gryt/app/Identity.kt
+#: android/app/src/main/kotlin/chat/gryt/app/Messages.kt
 #: android/app/src/main/kotlin/chat/gryt/app/ServerScreen.kt
 #: android/app/src/main/kotlin/chat/gryt/app/Servers.kt
 #: android/app/src/main/kotlin/chat/gryt/app/You.kt
 #: apple/App/Gryt/Identity.swift
+#: apple/App/Gryt/Messages.swift
 #: apple/App/Gryt/ServerScreen.swift
 #: apple/App/Gryt/Servers.swift
 #: apple/App/Gryt/You.swift
@@ -5788,6 +5790,12 @@ msgstr ""
 #: android/app/src/main/kotlin/chat/gryt/app/Servers.kt
 #: crates/gryt-core/src/theme/library.rs
 msgid "Theme link"
+msgstr ""
+
+#. Android, iPhone
+#: android/app/src/main/kotlin/chat/gryt/app/Servers.kt
+#: apple/App/Gryt/Servers.swift
+msgid "This phone doesn't have your message key yet. Link it from a device you already use."
 msgstr ""
 
 #. Android, iPhone

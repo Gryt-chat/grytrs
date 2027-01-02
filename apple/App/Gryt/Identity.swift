@@ -171,6 +171,7 @@ struct DevicesScreen: View {
 private struct ServerDevices: View {
     let server: JoinedServer
     let connection: ServerConnection
+    @Environment(Shell.self) private var shell
     @State private var removing: OwnDevice?
 
     var body: some View {
@@ -178,7 +179,11 @@ private struct ServerDevices: View {
             if !connection.online {
                 note(tr("Connect to this server to see your devices there."))
             } else if !connection.mlsReady {
-                note(tr("This server doesn't have encrypted DMs."))
+                note(connection.mlsLine ?? tr("This server doesn't have encrypted DMs."))
+                if connection.needsLink {
+                    GrytButton(title: tr("Link this device"), tone: .neutral, size: .small) { shell.youPath.append(.linkThis) }
+                        .frame(maxWidth: .infinity, alignment: .leading).padding([.leading, .bottom], 16)
+                }
             } else if let error = connection.ownDevicesError {
                 note(error)
             } else if let list = connection.ownDevices {

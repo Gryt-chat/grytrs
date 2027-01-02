@@ -112,9 +112,15 @@ struct DmScreen: View {
                     ConnectionNotice(connection: connection)
                     if let notice {
                         VStack(spacing: 8) {
-                            Text(notice).font(Theme.font(13)).foregroundStyle(Theme.danger).multilineTextAlignment(.center)
+                            Text(notice).font(Theme.font(13)).foregroundStyle(Theme.dangerText).multilineTextAlignment(.center)
                             ForEach(problem?.actions ?? [], id: \.action) { a in
                                 GrytButton(title: a.label, tone: .neutral, size: .small) { act(a.action) }
+                            }
+                            if link {
+                                GrytButton(title: tr("Link this device"), tone: .neutral, size: .small) {
+                                    shell.tab = .you
+                                    shell.youPath = [.linkThis]
+                                }
                             }
                         }
                         .padding(.vertical, 8).padding(.horizontal, 16).frame(maxWidth: .infinity).background(Theme.surfaceRaised)
@@ -186,7 +192,8 @@ struct DmScreen: View {
     }
 
     private var problem: DmNotice? { connection.dmNotices[conversation.id] }
-    private var notice: String? { problem?.text ?? dmNotice(connection.dmModes[conversation.id], conversation) }
+    private var notice: String? { problem?.text ?? dmNotice(connection.dmModes[conversation.id], conversation) ?? connection.mlsLine }
+    private var link: Bool { connection.needsLink && problem == nil && dmNotice(connection.dmModes[conversation.id], conversation) == nil && notice != nil }
 
     private var themeable: Bool { conversation.themes && held == nil && shell.dmDraft == nil }
     private var themesAfter: Double { bubbles ? 0.5 : 0.65 }

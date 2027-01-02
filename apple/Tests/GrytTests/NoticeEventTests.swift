@@ -16,6 +16,11 @@ final class NoticeEventTests: XCTestCase {
         XCTAssertEqual(cleared, .dmNotice(conversationId: "dm_1", peer: "Ada", text: nil, actions: []))
     }
 
+    func testKeyProblemsBeforeDmsStartAreRead() throws {
+        XCTAssertEqual(try decode(#"{"type":"mls_error","message":"Trying again."}"#), .mlsError("Trying again."))
+        XCTAssertEqual(try decode(#"{"type":"mls_other_identity","registered":false}"#), .mlsOtherIdentity(registered: false))
+    }
+
     func testAnApprovalAskCarriesEveryLine() throws {
         let event = try decode(#"{"type":"approve_ask","ask_id":"a1","title":"T","body":"B","approve":"Approve","not_me":"Not me","not_me_title":"NT","not_me_body":"NB"}"#)
         guard case let .approveAsk(ask) = event else { return XCTFail("\(event)") }
