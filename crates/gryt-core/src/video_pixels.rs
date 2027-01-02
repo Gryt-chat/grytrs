@@ -2,6 +2,19 @@ pub fn nv12_len(width: usize, height: usize) -> usize {
     width * height + width.div_ceil(2) * 2 * height.div_ceil(2)
 }
 
+// The picture out of a decoder's own buffer, where each row can be longer and there can be more rows. None when the buffer is too short for it.
+pub fn nv12_cut(raw: &[u8], (stride, rows): (usize, usize), (width, height): (usize, usize)) -> Option<Vec<u8>> {
+    let mut out = Vec::with_capacity(nv12_len(width, height));
+    for y in 0..height {
+        out.extend_from_slice(raw.get(y * stride..y * stride + width)?);
+    }
+    let colour = raw.get(stride * rows..)?;
+    for y in 0..height.div_ceil(2) {
+        out.extend_from_slice(colour.get(y * stride..y * stride + width.div_ceil(2) * 2)?);
+    }
+    Some(out)
+}
+
 pub fn bgra_to_nv12(width: usize, height: usize, bgra: &[u8]) -> Vec<u8> {
     let mut out = vec![0u8; nv12_len(width, height)];
     let (y_plane, uv) = out.split_at_mut(width * height);
@@ -77,5 +90,14 @@ mod tests {
         let back = nv12_to_bgra(3, 3, &bgra_to_nv12(3, 3, &bgra));
         assert_eq!(back.len(), 36);
         assert!(worst(&bgra, &back) <= 2);
+    }
+
+    #[test]
+    fn a_picture_is_cut_out_of_a_bigger_buffer_and_never_out_of_a_short_one() {
+        // Three wide and three high, in rows of five, with one row to spare before the colours.
+        let raw: Vec<u8> = (0..30).collect();
+        let want = [0, 1, 2, 5, 6, 7, 10, 11, 12, 20, 21, 22, 23, 25, 26, 27, 28];
+        assert_eq!(nv12_cut(&raw, (5, 4), (3, 3)).unwrap(), want);
+        assert_eq!((nv12_cut(&raw[..28], (5, 4), (3, 3)), nv12_cut(&raw[..9], (5, 4), (3, 3)), nv12_cut(&[], (0, 0), (0, 0))), (None, None, Some(vec![])));
     }
 }
