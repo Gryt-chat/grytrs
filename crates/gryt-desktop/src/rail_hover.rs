@@ -41,6 +41,7 @@ struct Pointed {
     over: bool,
     left: i64,
     open: bool,
+    built: bool,
 }
 
 static POINTED: Mutex<Option<Pointed>> = Mutex::new(None);
@@ -63,7 +64,7 @@ pub fn point(target: Target, over: bool) {
                 TIP_CLOSED.store(now, Relaxed);
             }
             let instant = target.is_tip() && now - TIP_CLOSED.load(Relaxed) < rc::TIP_GROUP_MS;
-            *p = Some(Pointed { target, entered: now, over: true, left: now, open: instant });
+            *p = Some(Pointed { target, entered: now, over: true, left: now, open: instant, built: true });
         }
         _ => {}
     }
@@ -88,9 +89,18 @@ fn settle(q: &mut Pointed, now: i64) -> bool {
     q.open
 }
 
+// Face anchors must be built on every render, or the tip counts its avatar as gone.
+fn still_built(q: &mut Pointed) -> bool {
+    !matches!(q.target, Target::Face { .. }) || std::mem::replace(&mut q.built, false)
+}
+
 fn shown() -> Option<(Target, i64)> {
     let mut p = POINTED.lock().expect("rail hover");
     let q = p.as_mut()?;
+    if !still_built(q) {
+        *p = None;
+        return None;
+    }
     if settle(q, crate::now_ms()) {
         return Some((q.target.clone(), q.entered));
     }
@@ -101,6 +111,12 @@ fn shown() -> Option<(Target, i64)> {
 }
 
 pub fn anchor(target: &Target) -> AnyElement {
+    if matches!(target, Target::Face { .. }) {
+        if let Some(q) = POINTED.lock().expect("rail hover").as_mut().filter(|q| q.target.probe() == target.probe()) {
+            q.target = target.clone();
+            q.built = true;
+        }
+    }
     probe::probe(target.probe())
 }
 
@@ -218,7 +234,7 @@ mod tests {
 
     #[test]
     fn the_card_waits_then_outlasts_the_pointer_briefly() {
-        let mut q = Pointed { target: Target::Card("a".into()), entered: 0, over: true, left: 0, open: false };
+        let mut q = Pointed { target: Target::Card("a".into()), entered: 0, over: true, left: 0, open: false, built: true };
         assert!(!settle(&mut q, 599));
         assert!(settle(&mut q, 600));
         q.over = false;
@@ -229,11 +245,20 @@ mod tests {
 
     #[test]
     fn a_tip_closes_at_once() {
-        let mut q = Pointed { target: Target::Tip("Add new server"), entered: 0, over: true, left: 0, open: false };
+        let mut q = Pointed { target: Target::Tip("Add new server"), entered: 0, over: true, left: 0, open: false, built: true };
         assert!(settle(&mut q, 600));
         q.over = false;
         q.left = 700;
         assert!(!settle(&mut q, 700));
+    }
+
+    #[test]
+    fn a_face_tip_goes_once_its_avatar_is_not_built() {
+        let mut q = Pointed { target: Target::Face { key: "u1".into(), name: "Kari".into(), status: None }, entered: 0, over: true, left: 0, open: true, built: true };
+        assert!(still_built(&mut q));
+        assert!(!still_built(&mut q));
+        q.target = Target::Tip("Add new server");
+        assert!(still_built(&mut q));
     }
 
     #[test]
