@@ -359,6 +359,10 @@ impl Looks {
                 mine.extend(e.sheets.iter().filter_map(|s| css.get(s)).map(|c| sheet(&page, c, media, Origin::Author)));
             }
             mine.extend(page.given(root).iter().filter_map(|s| css.get(s)).map(|c| sheet(&page, c, "", Origin::Author)));
+            // The same text twice counts where it's last, and Stylo takes each only once.
+            let mut later = HashSet::new();
+            let mut mine: Vec<_> = mine.into_iter().rev().filter(|s| later.insert(s.0)).collect();
+            mine.reverse();
             if let Kind::Shadow(_) = page.nodes[root as usize].kind {
                 shadows.push((root, mine.into_iter().map(|s| s.1).collect()));
             } else {
@@ -719,5 +723,12 @@ pub(crate) mod tests {
         let l = step(l, vec![Change::SheetOut("a".into())]);
         let l = step(l, vec![whole(1, "b"), sheet("b", "p{color:#00f}"), sheet("in", "p{color:#0f0}")]);
         assert_eq!(get(&l, 2, "color"), "rgb(0, 0, 255)");
+    }
+
+    #[test]
+    fn the_same_sheet_twice_counts_where_it_is_last() {
+        let style = |id, name: &str| Branch { sheets: vec![name.into()], ..el(id, "style", &[], vec![]) };
+        let l = looks(vec![style(5, "a"), style(6, "b"), style(7, "a2"), el(3, "p", &[], vec![])], &[("a", "p{color:#f00}"), ("b", "p{color:#0f0}"), ("a2", "p{color:#f00}")], SCREEN);
+        assert_eq!(get(&l, 3, "color"), "rgb(255, 0, 0)");
     }
 }

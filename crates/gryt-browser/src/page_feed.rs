@@ -301,9 +301,14 @@ impl Feed {
         self.read.choosing.clear();
         self.read.waiting.clear();
         let root = self.read.branch(&answer["root"], Space::Html)?;
-        // The apps let go of all they had, also of sheets that came before their page.
-        let sheets = self.tree.sheets.iter().map(|(id, css)| Change::Sheet { id: id.clone(), css: css.clone() });
-        self.keep(sheets.chain([Change::Whole(root)]).collect()).ok()
+        // Answers that were on their way are forgotten when a page is read again, so what's missing is asked for once more.
+        for (name, css) in &mut self.read.sheets {
+            css.asked = !self.tree.sheets.contains_key(name);
+            if css.asked {
+                self.read.ask.push(Ask::Css(name.clone()));
+            }
+        }
+        self.keep(vec![Change::Whole(root)]).ok()
     }
 
     fn keep(&mut self, changes: Vec<Change>) -> Result<Told, Lost> {
@@ -614,9 +619,10 @@ mod tests {
         link["backendNodeId"] = 103.into();
         f.whole(&json!({ "root": { "nodeId": 1, "nodeType": 9, "nodeName": "#document", "localName": "", "children": [link], "adoptedStyleSheets": ["b"] } })).unwrap();
         assert_eq!((&f.tree.get(3).unwrap().sheets[..], &f.tree.get(1).unwrap().sheets[..]), (&["a".to_string()][..], &["b".to_string()][..]));
+        let mut again = || f.whole(&json!({ "root": { "nodeId": 1, "nodeType": 9, "nodeName": "#document", "localName": "", "children": [] } })).unwrap().ask;
+        assert_eq!(again(), [Ask::Css("a".into())], "its words hadn't come yet");
         f.sheet("a", Some("p{top:1px}")).unwrap();
-        let again = f.whole(&json!({ "root": { "nodeId": 1, "nodeType": 9, "nodeName": "#document", "localName": "", "children": [] } })).unwrap();
-        assert_eq!(again.changes[0], Change::Sheet { id: "a".into(), css: "p{top:1px}".into() }, "one that was told before is told again");
+        assert!(f.whole(&json!({ "root": { "nodeId": 1, "nodeType": 9, "nodeName": "#document", "localName": "", "children": [] } })).unwrap().ask.is_empty());
     }
 
     #[test]
