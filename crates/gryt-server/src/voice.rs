@@ -1329,6 +1329,11 @@ mod peer_tests {
         super::on_peer_joined(&state, &lounge, "ua");
         super::stream_set(&state, &crate::socket::Conn::test("a"), &json!("s1"));
         assert_eq!(sfu.tracked("ua").map(|t| t.room_id), Some(lounge), "channel_joined can't admit until the next sync");
+
+        sfu.untrack("ua");
+        sfu.track(&super::sfu_room_id(&state, "den"), "ua");
+        super::stream_set(&state, &crate::socket::Conn::test("a"), &json!("s2"));
+        assert_eq!(sfu.tracked("ua").map(|t| t.room_id), Some("ua:s2".into()), "a peer still in another room kept it");
     }
 
     #[test]
