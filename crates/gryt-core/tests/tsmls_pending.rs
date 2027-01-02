@@ -1,5 +1,9 @@
+use std::collections::HashMap;
+
+use gryt_core::mls_driver::MlsPins;
 use gryt_core::old_mls::{decode_stash, encode_stash, open_mls_group, read_pending, Entry, OldGroup, Opened, Who};
 use serde_json::Value;
+use sha2::{Digest, Sha256};
 
 // Written by scripts/tsmls-pending-fixture.mjs against ts-mls 1.6.4-gryt.1, as the released phone app left its rows.
 fn fixture() -> Value {
@@ -41,6 +45,25 @@ fn entries(f: &Value, conversation: &str) -> Vec<Entry> {
 
 fn my_person_key(f: &Value) -> [u8; 32] {
     gryt_core::person_key::derive(&unhex(f["mySeed"].as_str().unwrap()), f["scope"].as_str().unwrap()).unwrap().public_key
+}
+
+struct Pinned(HashMap<[u8; 32], String>);
+
+impl MlsPins for Pinned {
+    fn person_of(&self, _: &str, key: &[u8; 32]) -> Option<String> {
+        self.0.get(key).cloned()
+    }
+
+    fn seen_on_mls(&self, _: &str) -> bool {
+        false
+    }
+
+    fn mark_seen_on_mls(&self, _: &str) {}
+}
+
+fn pins(f: &Value) -> Pinned {
+    let friend = gryt_core::person_key::derive(&Sha256::digest(b"gryt-tsmls-pending-friend"), f["scope"].as_str().unwrap()).unwrap().public_key;
+    Pinned(HashMap::from([(my_person_key(f), "u1".to_string()), (friend, "u2".to_string())]))
 }
 
 fn read(f: &Value, i: usize, log: &[Entry]) -> Vec<Opened> {
@@ -101,8 +124,9 @@ fn the_group_row_opens_only_with_its_own_key_scope_and_id() {
 }
 
 fn read_with(f: &Value, g: &OldGroup, log: &[Entry]) -> Vec<Opened> {
-    let who = Who { scope: f["scope"].as_str().unwrap(), me: f["me"].as_str().unwrap(), my_person_key: my_person_key(f), peer: f["friend"].as_str().unwrap() };
-    read_pending(g, &who, log)
+    let pins = pins(f);
+    let who = Who { scope: f["scope"].as_str().unwrap(), my_person_key: my_person_key(f), pins: &pins };
+    read_pending(g, &who, log).opened
 }
 
 #[test]
@@ -154,8 +178,9 @@ fn a_replay_or_an_entry_at_or_before_the_cursor_gives_nothing_new() {
 #[test]
 fn someone_elses_seed_reads_the_senders_the_other_way_round_and_gets_refused() {
     let f = fixture();
-    let who = Who { scope: f["scope"].as_str().unwrap(), me: "u1", my_person_key: [7; 32], peer: "u2" };
-    assert!(read_pending(&group(&f, 0), &who, &entries(&f, "dm_a")).is_empty(), "two other people in a DM tree");
-    let who = Who { scope: "srv:elsewhere", me: "u1", my_person_key: my_person_key(&f), peer: "u2" };
-    assert!(read_pending(&group(&f, 0), &who, &entries(&f, "dm_a")).is_empty());
+    let pins = pins(&f);
+    let who = Who { scope: f["scope"].as_str().unwrap(), my_person_key: [7; 32], pins: &pins };
+    assert!(read_pending(&group(&f, 0), &who, &entries(&f, "dm_a")).opened.is_empty(), "two other people in a DM tree");
+    let who = Who { scope: "srv:elsewhere", my_person_key: my_person_key(&f), pins: &pins };
+    assert!(read_pending(&group(&f, 0), &who, &entries(&f, "dm_a")).opened.is_empty());
 }
