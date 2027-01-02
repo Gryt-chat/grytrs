@@ -14,8 +14,9 @@ export CC_armv7_linux_androideabi="$tc/armv7a-linux-androideabi26-clang" AR_armv
 export CARGO_TARGET_ARMV7_LINUX_ANDROIDEABI_LINKER="$tc/armv7a-linux-androideabi26-clang"
 profile="${GRYT_FFI_PROFILE:-dev}"
 dir=$([ "$profile" = dev ] && echo debug || echo "$profile")
-for t in aarch64-linux-android:arm64-v8a:aarch64-linux-android x86_64-linux-android:x86_64:x86_64-linux-android \
-  armv7-linux-androideabi:armeabi-v7a:armv7a-linux-androideabi; do
+# GRYT_ANDROID_TARGETS=x86_64-linux-android:x86_64:x86_64-linux-android builds one ABI, for an emulator.
+for t in ${GRYT_ANDROID_TARGETS:-aarch64-linux-android:arm64-v8a:aarch64-linux-android x86_64-linux-android:x86_64:x86_64-linux-android \
+  armv7-linux-androideabi:armeabi-v7a:armv7a-linux-androideabi}; do
   triple="${t%%:*}" rest="${t#*:}"
   abi="${rest%%:*}" clang="${rest#*:}"
   cargo build -q -p gryt-ffi --profile "$profile" --target "$triple" ${GRYT_FFI_FEATURES:+--features "$GRYT_FFI_FEATURES"}

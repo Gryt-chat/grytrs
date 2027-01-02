@@ -1,0 +1,10 @@
+appId: chat.gryt.mobile
+name: The phone can write a new DM in the old conversation
+---
+- assertNotVisible: "Can't send yet.*"
+- tapOn: "Message ${PEER}"
+- inputText: ${NEW_TEXT}
+- tapOn: "Send"
+- extendedWaitUntil:
+    visible: ".*${NEW_TEXT}.*"
+    timeout: 30000
