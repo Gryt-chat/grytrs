@@ -186,7 +186,7 @@ pub(crate) async fn handle(state: &State, req: Request<Incoming>, host: &str, pi
     let query = crate::uploads::query(req.uri().query());
     let asked = |k: &str| query.get(k).cloned().flatten().unwrap_or_default();
     let tab = asked("tab").parse().unwrap_or(0);
-    if !picture.is_empty() && (picture.len() != 64 || !picture.bytes().all(|b| b.is_ascii_hexdigit())) {
+    if !picture.is_empty() && gryt_core::page_list::file_name(picture).is_none() {
         return unread(req, error(StatusCode::NOT_FOUND, "not_found", "No such picture"));
     }
     if req.method() == Method::POST {

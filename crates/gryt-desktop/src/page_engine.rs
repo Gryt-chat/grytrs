@@ -285,6 +285,11 @@ fn plain(name: &str) -> Option<&str> {
     name.strip_prefix("gryt:").map(|n| n.split('#').next().unwrap_or(n))
 }
 
+// A file with many weights in it is asked for at the one that's used.
+fn one_weight(file: &str, (from, to): (f32, f32), asked: f32) -> String {
+    if from < to { format!("{file}-{}", asked.clamp(from, to).round()) } else { file.into() }
+}
+
 // One page that's followed, on a thread of its own.
 struct Work {
     tab: (u32, u32),
@@ -576,7 +581,7 @@ impl Letters for Fonts {
         // The first family that the page brought or that this computer has.
         let own = w.names.iter().take_while(|n| crate::paint_list::installed(n, &self.here).is_none()).map(|n| faces_for(&self.faces, n, &w)).find(|f| !f.is_empty()).unwrap_or_default();
         let ordinary = |f: &Face| f.letters.is_empty() || f.letters.iter().any(|(a, b)| (*a..=*b).contains(&0x61));
-        let mut files: Vec<(bool, String)> = own.iter().filter_map(|f| Some((!ordinary(f), plain(f.files.first()?)?.to_string()))).collect();
+        let mut files: Vec<(bool, String)> = own.iter().filter_map(|f| Some((!ordinary(f), one_weight(plain(f.files.first()?)?, f.weight, w.weight)))).collect();
         files.sort_by_key(|f| f.0);
         let files: Vec<String> = files.into_iter().map(|f| f.1).collect();
         // shortcut: only the file with ordinary letters, until it's known which letters the page has.
@@ -647,6 +652,7 @@ mod tests {
 
     #[test]
     fn a_file_is_known_by_its_name_only() {
+        assert_eq!((one_weight("abc", (100.0, 900.0), 700.0), one_weight("abc", (400.0, 400.0), 700.0)), ("abc-700".into(), "abc".into()));
         assert_eq!((plain("gryt:abc#icon"), plain("gryt:abc"), plain("data:x")), (Some("abc"), Some("abc"), None));
     }
 
