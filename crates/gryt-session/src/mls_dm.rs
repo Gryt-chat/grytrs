@@ -182,10 +182,6 @@ struct Running {
     sharing: VecDeque<(String, String, Content)>,
 }
 
-fn message(o: &Outboxed) -> Content {
-    Content::Message { id: o.id.clone(), text: o.text.clone(), reply_to: o.reply_to.clone(), attachments: None }
-}
-
 pub const OWN_IDS_KEY: &str = "mls/own-ids.json";
 
 pub fn note_account_sign_in(store: &dyn Storage, now: i64) -> Result<(), String> {
@@ -305,7 +301,7 @@ impl Running {
     }
 
     fn sync_outbox(&mut self, store: &dyn Storage, seed: &[u8; 32]) {
-        let held = self.waiting.iter().chain(&self.unjoined).filter(|(_, _, c)| matches!(c, Content::Message { .. })).map(|(_, o, _)| o.clone());
+        let held = self.waiting.iter().chain(&self.unjoined).map(|(_, o, _)| o.clone());
         let outbox: Vec<Outboxed> = held.chain(self.resume.iter().cloned()).collect();
         if self.archive.outbox != outbox {
             self.archive.outbox = outbox;
@@ -345,11 +341,11 @@ impl Running {
         let (due, rest): (Vec<_>, Vec<_>) = std::mem::take(&mut self.resume).into_iter().partition(|o| members.contains_key(&o.conversation_id));
         self.resume = rest;
         for o in due {
-            let sent = self.archive.messages(&o.conversation_id).iter().any(|m| m.message_id == o.id);
+            let content = o.content();
+            let sent = matches!(content, Content::Message { .. }) && self.archive.messages(&o.conversation_id).iter().any(|m| m.message_id == o.id);
             let Some(peer) = members[&o.conversation_id].iter().find(|m| **m != self.people.me).cloned() else { continue };
             if !sent {
-                let flight = Flight::for_content(&o.conversation_id, &peer, &message(&o), Some(sender_name), &[]);
-                let content = message(&o);
+                let flight = Flight::for_content(&o.conversation_id, &peer, &content, Some(sender_name), &o.files);
                 self.send(store, seed, flight, o, content, out).await;
             }
         }
@@ -374,7 +370,7 @@ impl Running {
     fn take_back(&mut self, conversation_id: &str, content: &Content) -> bool {
         let Content::Delete { id } = content else { return false };
         let this = |o: &Outboxed| o.conversation_id == conversation_id && o.id == *id;
-        let unsent = self.waiting.iter().chain(&self.unjoined).any(|(_, o, c)| this(o) && matches!(c, Content::Message { .. })) || self.resume.iter().any(this);
+        let unsent = self.waiting.iter().chain(&self.unjoined).any(|(_, o, c)| this(o) && matches!(c, Content::Message { .. })) || self.resume.iter().any(|o| this(o) && o.is_message());
         if unsent {
             self.waiting.retain(|(_, o, _)| !this(o));
             self.unjoined.retain(|(_, o, _)| !this(o));
@@ -728,7 +724,7 @@ pub async fn run(host: String, seed: [u8; 32], device_name: String, wire: Wire, 
                 }
                 Some(Input::History { conversation_id, page }) => {
                     let (messages, pending) = running.as_ref().map_or_else(Default::default, |r| {
-                        let pending = r.archive.outbox.iter().filter(|o| o.conversation_id == conversation_id).cloned().collect();
+                        let pending = r.archive.outbox.iter().filter(|o| o.conversation_id == conversation_id && o.is_message()).cloned().collect();
                         (r.archive.messages(&conversation_id).to_vec(), pending)
                     });
                     out(DmEvent::History { conversation_id, messages, pending, page });
@@ -761,15 +757,11 @@ pub async fn run(host: String, seed: [u8; 32], device_name: String, wire: Wire, 
                         out(failed("other_identity"));
                         continue;
                     }
-                    let (text, reply_to) = match &content {
-                        Content::Message { text, reply_to, .. } => (text.clone(), reply_to.clone()),
-                        _ => (String::new(), None),
-                    };
-                    let o = Outboxed { conversation_id, id: content.id().into(), text, reply_to, at: now_ms() };
                     let files: Vec<String> = match &content {
                         Content::Message { attachments: Some(a), .. } => a.keys().cloned().collect(),
                         _ => Vec::new(),
                     };
+                    let o = Outboxed::new(&conversation_id, &content, &files, now_ms());
                     let flight = Flight::for_content(&o.conversation_id, &peer, &content, Some(&device_name), &files);
                     if r.holds(&o.conversation_id) {
                         r.send_held(&*store, &seed, &o.conversation_id, &mut out).await;
@@ -1948,6 +1940,10 @@ mod mode_tests {
         key_packages: Vec<Vec<u8>>,
         welcome: Option<(Value, Vec<u8>)>,
         sends: usize,
+        acked: bool,
+        offline: bool,
+        open: Option<Box<dyn FnMut(&[u8]) -> Option<Vec<u8>> + Send>>,
+        heard: Vec<(Content, Vec<String>)>,
     }
 
     fn friend_seed() -> [u8; 32] {
@@ -1975,8 +1971,18 @@ mod mode_tests {
                     "mls:groupinfo:get" => (refused("no_group_info"), vec![]),
                     "mls:devices" => (json!({ "ok": true, "devices": [] }), vec![]),
                     "mls:log:fetch" => (json!({ "ok": true, "entries": [] }), vec![]),
+                    "mls:welcome:ack" => {
+                        l.acked = true;
+                        (json!({ "ok": true }), vec![])
+                    }
+                    "mls:send" if l.offline => (refused("offline"), vec![]),
                     "mls:send" => {
                         l.sends += 1;
+                        let files = r.payload["attachmentIds"].as_array().into_iter().flatten().filter_map(|v| v.as_str().map(String::from)).collect();
+                        let plain = r.attachments.first().and_then(|m| l.open.as_mut().and_then(|open| open(m)));
+                        if let Some(dm_archive::Read::Content(c)) = plain.map(|p| dm_archive::read(&p)) {
+                            l.heard.push((c, files));
+                        }
                         (json!({ "ok": true, "seq": 1 }), vec![])
                     }
                     _ => (json!({ "ok": true }), vec![]),
@@ -1994,9 +2000,14 @@ mod mode_tests {
         let mut group = friend.create_group(None).unwrap();
         let mut l = lobby.lock().unwrap();
         let data = friend.add(&mut group, &l.key_packages[..1], now).unwrap().welcome.unwrap();
+        friend.merge(&mut group).unwrap();
         let group_id: String = group.group_id().as_slice().iter().map(|b| format!("{b:02x}")).collect();
         let w = json!({ "welcomeId": "w1", "conversationId": C1, "groupId": group_id, "deviceId": l.device, "data": gryt_core::socketio::placeholder(0) });
         l.welcome = Some((w.clone(), data.clone()));
+        l.open = Some(Box::new(move |m| match friend.process(&mut group, m) {
+            Ok(gryt_core::mls::Processed::Application(plain, _)) => Some(plain),
+            _ => None,
+        }));
         (w, data)
     }
 
@@ -2107,7 +2118,7 @@ mod mode_tests {
         let (seed, scope, lobby) = (std::array::from_fn(|i| i as u8 + 125), "srv:stall", Arc::new(Mutex::new(Lobby::default())));
         let store: Arc<dyn Storage> = Arc::new(Memory::default());
         let mut archive = Archive::default();
-        archive.outbox = ["m1", "m2", "m3"].map(|id| Outboxed { conversation_id: C1.into(), id: id.into(), text: "hei".into(), reply_to: None, at: 1 }).to_vec();
+        archive.outbox = ["m1", "m2", "m3"].map(|id| Outboxed { conversation_id: C1.into(), id: id.into(), text: "hei".into(), at: 1, ..Default::default() }).to_vec();
         store.put(&key(scope, "archive"), &archive.seal(&seed, scope)).unwrap();
         let started = std::time::Instant::now();
         let (mut events, _kept) = start_in_lobby(store, seed, scope, lobby);
@@ -2134,6 +2145,49 @@ mod mode_tests {
         until(&mut events, |e| matches!(e, DmEvent::Joined { .. })).await;
         tokio::time::sleep(std::time::Duration::from_millis(500)).await;
         assert_eq!(lobby.lock().unwrap().sends, 0);
+    }
+
+    fn every_kind(files: serde_json::Map<String, Value>) -> [Content; 4] {
+        [
+            Content::Message { id: "m3".into(), text: "look".into(), reply_to: None, attachments: Some(files) },
+            Content::Edit { id: "m3".into(), text: "look again".into(), attachments: None },
+            Content::Reaction { id: "m3".into(), emoji: "👍".into(), add: true },
+            Content::Delete { id: "m0".into() },
+        ]
+    }
+
+    fn a_file(id: &str) -> serde_json::Map<String, Value> {
+        let key = json!({ "id": "a1", "key": gryt_core::pairing_relay::b64(&[1; 32]), "iv": gryt_core::pairing_relay::b64(&[2; 12]), "mime": "image/png" });
+        serde_json::Map::from_iter([(id.to_string(), key)])
+    }
+
+    #[tokio::test]
+    async fn every_kind_of_send_held_offline_is_kept_over_a_restart_and_sent_whole() {
+        let (seed, scope, lobby) = (std::array::from_fn(|i| i as u8 + 89), "srv:kinds", Arc::new(Mutex::new(Lobby::default())));
+        let store: Arc<dyn Storage> = Arc::new(Memory::default());
+        let (mut events, kept) = start_in_lobby(store.clone(), seed, scope, lobby.clone());
+        until(&mut events, |e| matches!(e, DmEvent::Ready { .. })).await;
+        let (w, data) = friend_adds(&lobby, scope);
+        kept.2.send(Push { name: "mls:welcome".into(), data: vec![w], binary: vec![data] }).unwrap();
+        until(&mut events, |e| matches!(e, DmEvent::Joined { .. })).await;
+        lobby.lock().unwrap().offline = true;
+        let sends = every_kind(a_file("f1"));
+        for content in sends.clone() {
+            kept.0.send(Input::Send { conversation_id: C1.into(), content }).unwrap();
+            until(&mut events, |e| matches!(e, DmEvent::Waiting { .. })).await;
+        }
+        drop(kept);
+        let saved = Archive::open(&seed, scope, &store.get(&key(scope, "archive")).unwrap().expect("saved")).unwrap();
+        assert_eq!(saved.outbox.iter().map(|o| o.content()).collect::<Vec<_>>(), sends);
+        lobby.lock().unwrap().offline = false;
+        let (_events, _kept) = start_in_lobby(store, seed, scope, lobby.clone());
+        let until = std::time::Instant::now() + std::time::Duration::from_secs(30);
+        while lobby.lock().unwrap().heard.len() < 4 && std::time::Instant::now() < until {
+            tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+        }
+        let files = |n: usize| if n == 0 { vec!["f1".to_string()] } else { vec![] };
+        let want: Vec<(Content, Vec<String>)> = sends.into_iter().enumerate().map(|(n, c)| (c, files(n))).collect();
+        assert_eq!(lobby.lock().unwrap().heard, want);
     }
 }
 

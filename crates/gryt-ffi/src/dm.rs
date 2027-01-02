@@ -634,7 +634,7 @@ mod tests {
         let mut e = event_json(DmEvent::Message { conversation_id: "c".into(), seq: 2, sender: "u".into(), device: "d".into(), at: 0, content, live: true });
         with_blocks(&st, &mut e);
         assert_eq!((&e["reply_to"], &e["quote"]), (&json!("m1"), &json!("yes please")));
-        let o = dm_archive::Outboxed { conversation_id: "c".into(), id: "m3".into(), text: String::new(), reply_to: Some("m2".into()), at: 0 };
+        let o = dm_archive::Outboxed { conversation_id: "c".into(), id: "m3".into(), text: String::new(), reply_to: Some("m2".into()), at: 0, ..Default::default() };
         let mut h = event_json(DmEvent::History { conversation_id: "c".into(), messages: vec![], pending: vec![o], page: Page::default() });
         with_blocks(&st, &mut h);
         assert_eq!((&h["pending"][0]["reply_to"], &h["pending"][0]["quote"]), (&json!("m2"), &json!("a message")));
@@ -700,7 +700,7 @@ mod tests {
 
     #[test]
     fn waiting_messages_carry_a_time_the_apps_can_read() {
-        let o = dm_archive::Outboxed { conversation_id: "c".into(), id: "m".into(), text: "hi".into(), reply_to: None, at: 1_764_806_400_000 };
+        let o = dm_archive::Outboxed { conversation_id: "c".into(), id: "m".into(), text: "hi".into(), reply_to: None, at: 1_764_806_400_000, ..Default::default() };
         let e = event_json(DmEvent::History { conversation_id: "c".into(), messages: vec![], pending: vec![o], page: Page::default() });
         assert_eq!(e["pending"][0]["created_at"], ms_to_iso(1_764_806_400_000));
         assert!(e["pending"][0]["created_at"].as_str().unwrap().starts_with("2025-12-04T"));

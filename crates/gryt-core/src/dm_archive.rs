@@ -378,7 +378,7 @@ pub struct Archive {
     pub outbox: Vec<Outboxed>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Outboxed {
     pub conversation_id: String,
@@ -386,6 +386,33 @@ pub struct Outboxed {
     pub text: String,
     pub reply_to: Option<String>,
     pub at: i64,
+    // The send as it goes on the wire; outboxes from before it only held plain messages.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub content: Option<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub files: Vec<String>,
+}
+
+impl Outboxed {
+    pub fn new(conversation_id: &str, content: &Content, files: &[String], at: i64) -> Self {
+        let (text, reply_to) = match content {
+            Content::Message { text, reply_to, .. } => (text.clone(), reply_to.clone()),
+            _ => (String::new(), None),
+        };
+        let wire = String::from_utf8(encode(content)).ok();
+        Self { conversation_id: conversation_id.into(), id: content.id().into(), text, reply_to, at, content: wire, files: files.to_vec() }
+    }
+
+    pub fn content(&self) -> Content {
+        match self.content.as_deref().map(|c| read(c.as_bytes())) {
+            Some(Read::Content(c)) => c,
+            _ => Content::Message { id: self.id.clone(), text: self.text.clone(), reply_to: self.reply_to.clone(), attachments: None },
+        }
+    }
+
+    pub fn is_message(&self) -> bool {
+        matches!(self.content(), Content::Message { .. })
+    }
 }
 
 pub const MAX_HISTORY_BATCH_BYTES: usize = 48 * 1024;
@@ -614,11 +641,29 @@ mod import_tests {
     #[test]
     fn an_outbox_survives_sealing_and_old_archives_still_open() {
         let mut a = Archive::default();
-        a.outbox.push(Outboxed { conversation_id: "dm_1".into(), id: "m1".into(), text: "hei".into(), reply_to: None, at: 5 });
+        a.outbox.push(Outboxed { conversation_id: "dm_1".into(), id: "m1".into(), text: "hei".into(), reply_to: None, at: 5, ..Default::default() });
         let seed = [7u8; 32];
         assert_eq!(Archive::open(&seed, "s", &a.seal(&seed, "s")).unwrap().outbox, a.outbox);
         let old: Archive = serde_json::from_str(r#"{"conversations":{}}"#).unwrap();
         assert!(old.outbox.is_empty());
+    }
+
+    #[test]
+    fn every_kind_of_send_comes_back_out_of_the_outbox_whole() {
+        let files = Map::from_iter([("f1".to_string(), json!({ "id": "a", "key": crate::pairing_relay::b64(&[1; 32]), "iv": crate::pairing_relay::b64(&[2; 12]), "mime": "image/png" }))]);
+        let sends = [
+            Content::Message { id: "m1".into(), text: "hei".into(), reply_to: Some("m0".into()), attachments: Some(files.clone()) },
+            Content::Edit { id: "m1".into(), text: "hallo".into(), attachments: Some(files) },
+            Content::Delete { id: "m1".into() },
+            Content::Reaction { id: "m1".into(), emoji: "👍".into(), add: true },
+        ];
+        for c in sends {
+            let o = Outboxed::new("dm_1", &c, &["f1".into()], 5);
+            let back: Outboxed = serde_json::from_slice(&serde_json::to_vec(&o).unwrap()).unwrap();
+            assert_eq!((back.content(), back.files.as_slice(), back.is_message()), (c.clone(), &["f1".to_string()][..], matches!(c, Content::Message { .. })));
+        }
+        let old: Outboxed = serde_json::from_str(r#"{"conversationId":"dm_1","id":"m1","text":"hei","replyTo":null,"at":5}"#).unwrap();
+        assert_eq!(old.content(), Content::Message { id: "m1".into(), text: "hei".into(), reply_to: None, attachments: None });
     }
 
     #[test]

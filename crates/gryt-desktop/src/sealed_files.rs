@@ -289,16 +289,16 @@ mod tests {
 
     #[test]
     fn saving_writes_the_servers_bytes_and_a_refusal_writes_nothing() {
-        let base = crate::images::tests::serve(|path| if path.contains("/f1?") { (200, b"the original".to_vec()) } else { (401, b"no".to_vec()) });
+        let base = crate::images::tests::serve(|path| if path.contains("/save-f1?") { (200, b"the original".to_vec()) } else { (401, b"no".to_vec()) });
         let mut shared = Shared::default();
         shared.host = base.trim_start_matches("http://").into();
         shared.file_access = gryt_core::files::Access::Token("t0".into());
         let shared = Mutex::new(shared);
         let dir = std::env::temp_dir().join(format!("gryt-save-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
-        save_to(&shared, "f1", &dir.join("a.jpg")).unwrap();
+        save_to(&shared, "save-f1", &dir.join("a.jpg")).unwrap();
         assert_eq!(std::fs::read(dir.join("a.jpg")).unwrap(), b"the original");
-        assert!(save_to(&shared, "f2", &dir.join("b.jpg")).is_err());
+        assert!(save_to(&shared, "save-f2", &dir.join("b.jpg")).is_err());
         assert!(!dir.join("b.jpg").exists());
         std::fs::remove_dir_all(&dir).unwrap();
     }
