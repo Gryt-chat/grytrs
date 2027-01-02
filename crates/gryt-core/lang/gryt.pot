@@ -9803,6 +9803,16 @@ msgstr ""
 
 #. Everywhere
 #: crates/gryt-core/src/debug_overlay.rs
+msgid "Lay out shared pages in Gryt"
+msgstr ""
+
+#. Everywhere
+#: crates/gryt-core/src/debug_overlay.rs
+msgid "Our own page engine. It's new, and some pages still look wrong or react in the wrong place."
+msgstr ""
+
+#. Everywhere
+#: crates/gryt-core/src/debug_overlay.rs
 msgid "Reveals diagnostics and internals across every section. They appear in a different colour so you can tell them apart."
 msgstr ""
 

@@ -13,6 +13,7 @@ publish = false
 # Unpacks shared pages. Already in the tree.
 flate2 = "1"
 gryt-core = { path = "../gryt-core" }
+gryt-page = { path = "../gryt-page" }
 gryt-session = { path = "../gryt-session" }
 gryt-helper = { path = "../gryt-helper" }
 gryt-xz = { path = "../gryt-xz" }

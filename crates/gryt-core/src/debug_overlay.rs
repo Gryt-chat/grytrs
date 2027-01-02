@@ -53,6 +53,8 @@ pub const SHOW_BROWSER_OVERLAY: Msg = msg("Show shared browser debug overlay");
 pub const SHOW_BROWSER_OVERLAY_TEXT: Msg = msg("A floating overlay with what the server draws and sends, and what arrives here.");
 pub const DRAW_BROWSER_PAGES: Msg = msg("Draw shared pages in Gryt");
 pub const DRAW_BROWSER_PAGES_TEXT: Msg = msg("Sharp text at any size, and a tab each. Turn it off to get a video of the page instead, if one looks wrong.");
+pub const PAGE_ENGINE: Msg = msg("Lay out shared pages in Gryt");
+pub const PAGE_ENGINE_TEXT: Msg = msg("Our own page engine. It's new, and some pages still look wrong or react in the wrong place.");
 pub const BROWSER_TITLE: &str = "Browser Debug";
 
 // Where the picture is held up, from the server's figures and what arrives here. In the order the picture takes.

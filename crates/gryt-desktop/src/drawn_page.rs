@@ -246,7 +246,7 @@ pub fn news(now: Instant) -> Option<[f32; 2]> {
 }
 
 // The server's address and what to show it.
-type Site = (String, String);
+pub type Site = (String, String);
 
 struct Live {
     host: u32,

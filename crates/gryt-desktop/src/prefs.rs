@@ -25,7 +25,7 @@ pub fn set_user_volume(server_user_id: &str, percent: Option<u32>) {
     *USER_VOLUMES.lock().expect("user volumes") = crate::user_store_file::set_user_volume(server_user_id, percent);
 }
 
-fn switches() -> [(&'static AtomicBool, &'static str, bool); 16] {
+fn switches() -> [(&'static AtomicBool, &'static str, bool); 17] {
     [
         (&BLUR_PROFANITY, "blurProfanity", true),
         (&AUTO_LOAD_EMBEDS, "autoLoadEmbeds", false),
@@ -35,6 +35,7 @@ fn switches() -> [(&'static AtomicBool, &'static str, bool); 16] {
         (&crate::debug_overlay::SHOW_BROWSER, "showBrowserDebugOverlay", false),
         (&crate::cursors::HIDDEN, "hideBrowserCursors", false),
         (&crate::drawn_page::ON, "drawBrowserPages", true),
+        (&crate::page_engine::ON, "pageEngine", false),
         (&crate::debug_overlay::SHOW_PEER_LATENCY, "showPeerLatency", true),
         (&crate::add_server::OFFICIAL_HIDDEN, "officialServerHidden", false),
         (&MIC_SILENT_DISMISSED, "micSilentWarningDismissed", false),
