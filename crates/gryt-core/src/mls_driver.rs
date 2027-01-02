@@ -270,6 +270,7 @@ pub struct Driver {
     seen: HashSet<String>,
     reconciled: HashSet<String>,
     asked: HashMap<String, std::time::Instant>,
+    joined_for_ask: HashMap<String, std::time::Instant>,
     joins: HashMap<String, HashMap<String, Join>>,
 }
 
@@ -343,6 +344,7 @@ impl Driver {
             seen: HashSet::new(),
             reconciled: HashSet::new(),
             asked: HashMap::new(),
+            joined_for_ask: HashMap::new(),
             joins: HashMap::new(),
         };
         if sealed.is_none() {
@@ -353,6 +355,14 @@ impl Driver {
 
     pub fn device_id(&self) -> &str {
         &self.mls.device.device_id
+    }
+
+    pub fn set_predecessors(&mut self, keys: &[[u8; 32]]) {
+        self.mls.set_predecessors(keys);
+    }
+
+    pub fn predecessor_count(&self) -> usize {
+        self.mls.predecessor_count()
     }
 
     pub fn sign_key(&self) -> [u8; 32] {
@@ -839,7 +849,8 @@ impl Driver {
     pub async fn handle_message(&mut self, entry: LogEntry) -> Result<(), Refusal> {
         let c = entry.conversation_id.clone();
         let Some(mut group) = self.load(&c) else {
-            if entry.kind == "application" && entry.sender_device_id != self.device_id() {
+            // A commit can be a member getting in, with a GroupInfo this device may join from where the last one failed.
+            if (entry.kind == "application" || self.asked.contains_key(&c)) && entry.sender_device_id != self.device_id() {
                 self.not_added.entry(c).or_insert_with(|| std::time::Instant::now() + NOT_ADDED_GRACE);
             }
             return Ok(());
@@ -1271,6 +1282,9 @@ impl Driver {
         self.left.remove(conversation_id);
         self.events.on_joined(conversation_id, &group_id);
         self.publish_group_info(conversation_id, &group).await;
+        for old in self.mls.predecessors_in(&group) {
+            let _ = self.remove_own_device(&old).await;
+        }
         true
     }
 
@@ -1541,6 +1555,16 @@ impl Driver {
     pub async fn handle_add_request(&mut self, conversation_id: &str, server_user_id: &str, device_id: &str) -> Result<(), DriverError> {
         if device_id == self.device_id() {
             return Ok(());
+        }
+        // A device that hasn't sent since an update isn't in yet, and may be the only one left able to get in.
+        if self.load(conversation_id).is_none() {
+            if self.joined_for_ask.get(conversation_id).is_some_and(|t| t.elapsed() < ASK_AGAIN) {
+                return Ok(());
+            }
+            self.joined_for_ask.insert(conversation_id.into(), std::time::Instant::now());
+            if !self.join_if_outside(conversation_id).await {
+                return Ok(());
+            }
         }
         let Some(mut group) = self.load(conversation_id) else { return Ok(()) };
         if !self.catch_up(conversation_id, &mut group).await? {
@@ -2017,6 +2041,148 @@ mod lost_groups {
         });
         let d = Driver::open(None, std::array::from_fn(|i| i as u8 + 3), SCOPE, "laptop", "me", Wire::new(tx), Arc::new(Everyone), Box::new(NoEvents), Box::new(|_| {})).unwrap();
         (d, asked)
+    }
+
+    fn gryt1_scope() -> String {
+        let f: Value = serde_json::from_str(include_str!("../tests/tsmls_groupinfo_gryt1_fixture.json")).unwrap();
+        f["scope"].as_str().unwrap().into()
+    }
+
+    fn gryt1(key: &str) -> Vec<u8> {
+        let f: Value = serde_json::from_str(include_str!("../tests/tsmls_groupinfo_gryt1_fixture.json")).unwrap();
+        unhex(f[key].as_str().unwrap()).unwrap()
+    }
+
+    // Serves whatever GroupInfo is in `info` and takes every commit.
+    fn serving(seed: &str, predecessor: bool) -> (Driver, Arc<Mutex<Vec<String>>>, Arc<Mutex<Vec<u8>>>) {
+        let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel::<Request>();
+        let (asked, info) = (Arc::new(Mutex::new(Vec::new())), Arc::new(Mutex::new(gryt1("groupInfo"))));
+        let (log, served) = (asked.clone(), info.clone());
+        tokio::spawn(async move {
+            while let Some(r) = rx.recv().await {
+                log.lock().unwrap().push(r.name.clone());
+                let (data, binary) = match r.name.as_str() {
+                    "mls:groupinfo:get" => (json!({ "ok": true, "groupInfo": placeholder(0) }), vec![served.lock().unwrap().clone()]),
+                    "mls:commit" => (json!({ "ok": true, "seq": 2 }), vec![]),
+                    _ => (json!({ "ok": true }), vec![]),
+                };
+                let _ = r.reply.send(crate::transport::Reply { data: vec![data], binary });
+            }
+        });
+        let mut d = Driver::open(None, gryt1(seed).try_into().unwrap(), &gryt1_scope(), "new", "me", Wire::new(tx), Arc::new(Everyone), Box::new(NoEvents), Box::new(|_| {})).unwrap();
+        if predecessor {
+            d.set_predecessors(&[gryt1("phoneSignKey").try_into().unwrap()]);
+        }
+        (d, asked, info)
+    }
+
+    #[tokio::test]
+    async fn the_phone_gets_in_with_its_old_key_leaves_a_groupinfo_and_retires_the_old_device() {
+        let (mut d, asked, _) = serving("phoneSeed", true);
+        assert!(d.join_if_outside("c").await);
+        let asked = asked.lock().unwrap();
+        assert!(asked.contains(&"mls:groupinfo:put".to_string()));
+        assert!(asked.contains(&"mls:device:remove".to_string()));
+    }
+
+    #[tokio::test]
+    async fn a_device_that_asked_joins_once_a_member_got_in_and_left_a_groupinfo() {
+        let (mut d, asked, info) = serving("friendSeed", false);
+        let scope = gryt1_scope();
+        assert!(!d.join_if_outside("c").await);
+        let mut phone = Mls::new(MlsDevice::create(&gryt1("phoneSeed"), &scope, "phone", now_s()).unwrap(), &scope, |_| true);
+        phone.set_predecessors(&[gryt1("phoneSignKey").try_into().unwrap()]);
+        let (group, commit) = phone.join_external(&gryt1("groupInfo")).unwrap();
+        let entry = LogEntry { conversation_id: "c".into(), group_id: hex(group.group_id().as_slice()), seq: 2, kind: "commit".into(), epoch: 1, sender_server_user_id: "me".into(), sender_device_id: phone.device.device_id.clone(), data: commit, created_at: String::new() };
+        d.handle_message(entry.clone()).await.unwrap();
+        assert!(d.next_due().is_none(), "a device that never asked leaves commits alone");
+        d.ask_to_be_added("c", false).await.unwrap();
+        *info.lock().unwrap() = phone.group_info_for_joining(&group).unwrap();
+        d.handle_message(entry).await.unwrap();
+        assert!(d.next_due().is_some());
+        tokio::time::sleep(NOT_ADDED_GRACE + Duration::from_millis(100)).await;
+        d.run_due().await;
+        assert!(d.group_record("c").is_some());
+        assert!(asked.lock().unwrap().contains(&"mls:groupinfo:put".to_string()));
+    }
+
+    #[tokio::test]
+    async fn a_stream_of_asks_tries_one_join() {
+        let (mut d, asked, _) = serving("friendSeed", false);
+        for _ in 0..3 {
+            d.handle_add_request("c", "someone", "their-device").await.unwrap();
+        }
+        assert_eq!(asked.lock().unwrap().iter().filter(|n| *n == "mls:groupinfo:get").count(), 1);
+        assert!(d.group_record("c").is_none());
+    }
+
+    #[derive(Default)]
+    struct Server {
+        info: Vec<u8>,
+        key_package: Vec<u8>,
+        welcome: Vec<u8>,
+        devices: Vec<(String, String)>,
+        seq: u64,
+    }
+
+    fn served_by(server: Arc<Mutex<Server>>, seed: &str, me: &str) -> Driver {
+        let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel::<Request>();
+        tokio::spawn(async move {
+            while let Some(r) = rx.recv().await {
+                let mut s = server.lock().unwrap();
+                let (data, binary) = match r.name.as_str() {
+                    "mls:groupinfo:get" => (json!({ "ok": true, "groupInfo": placeholder(0) }), vec![s.info.clone()]),
+                    "mls:groupinfo:put" => {
+                        s.info = r.attachments[0].clone();
+                        (json!({ "ok": true }), vec![])
+                    }
+                    "mls:commit" => {
+                        if let Some(w) = r.attachments.get(1) {
+                            s.welcome = w.clone();
+                        }
+                        s.seq += 1;
+                        (json!({ "ok": true, "seq": s.seq }), vec![])
+                    }
+                    "mls:keypackages:publish" if s.key_package.is_empty() => {
+                        s.key_package = r.attachments[0].clone();
+                        (json!({ "ok": true }), vec![])
+                    }
+                    "mls:devices" => (json!({ "ok": true, "devices": s.devices.iter().map(|(u, d)| json!({ "serverUserId": u, "deviceId": d })).collect::<Vec<_>>() }), vec![]),
+                    "mls:keypackages:claim" => {
+                        let (u, d) = s.devices.last().cloned().unwrap();
+                        (json!({ "ok": true, "keyPackages": [{ "serverUserId": u, "deviceId": d, "keyPackage": placeholder(0) }] }), vec![s.key_package.clone()])
+                    }
+                    "mls:log:fetch" => (json!({ "ok": true, "entries": [] }), vec![]),
+                    _ => (json!({ "ok": true }), vec![]),
+                };
+                let _ = r.reply.send(crate::transport::Reply { data: vec![data], binary });
+            }
+        });
+        Driver::open(None, gryt1(seed).try_into().unwrap(), &gryt1_scope(), "new", me, Wire::new(tx), Arc::new(Everyone), Box::new(NoEvents), Box::new(|_| {})).unwrap()
+    }
+
+    #[tokio::test]
+    async fn a_phone_that_never_sent_gets_in_when_a_keyless_friend_asks_and_adds_them() {
+        let f: Value = serde_json::from_str(include_str!("../tests/tsmls_groupinfo_gryt1_fixture.json")).unwrap();
+        let old_friend = f["devices"][1].as_str().unwrap().to_string();
+        let server = Arc::new(Mutex::new(Server { info: gryt1("groupInfo"), ..Default::default() }));
+        let mut phone = served_by(server.clone(), "phoneSeed", "me");
+        phone.set_predecessors(&[gryt1("phoneSignKey").try_into().unwrap()]);
+        let mut friend = served_by(server.clone(), "friendSeed", "someone");
+        server.lock().unwrap().devices = vec![("me".into(), phone.device_id().into()), ("someone".into(), old_friend), ("someone".into(), friend.device_id().into())];
+        friend.top_up(&json!({ "unclaimed": 0, "target": 1, "lastResort": true }), false).await.unwrap();
+        assert!(!friend.join_if_outside("c").await);
+
+        phone.handle_add_request("c", "someone", friend.device_id()).await.unwrap();
+        let mut group = phone.load("c").expect("the phone got in by itself");
+        let welcome = server.lock().unwrap().welcome.clone();
+        assert!(!welcome.is_empty(), "and added the friend");
+        let (group_id, friend_id) = (hex(group.group_id().as_slice()), friend.device_id().to_string());
+        friend.handle_welcome(WelcomeDelivery { welcome_id: "w1".into(), conversation_id: Some("c".into()), group_id, device_id: friend_id, data: welcome }).await.unwrap();
+
+        let hello = phone.mls.encrypt(&mut group, b"hello").unwrap();
+        let mut theirs = friend.load("c").expect("the friend got in from the Welcome");
+        assert!(matches!(friend.mls.process(&mut theirs, &hello), Ok(Processed::Application(m, _)) if m == b"hello"));
     }
 
     #[tokio::test]

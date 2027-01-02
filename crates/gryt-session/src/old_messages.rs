@@ -1,17 +1,18 @@
 use std::collections::{BTreeMap, HashSet};
 
 use gryt_core::dm_archive::{Archive, Archived};
-use gryt_core::old_archive::{open_row, unhex};
+use gryt_core::old_archive::{open_mls_device, open_row, unhex};
 use gryt_core::seed::{identity_scope_for, SEED_BYTES};
 use serde_json::Value;
 
-use crate::mls_dm::key;
+use crate::mls_dm::{key, PREDECESSOR};
 use crate::storage::{try_load_pins, Storage};
 
 // The React Native app's decrypted private messages, by its scope and conversation, until every row is read.
 #[derive(Default)]
 pub struct OldMessages {
     found: BTreeMap<String, BTreeMap<String, Vec<Archived>>>,
+    devices: BTreeMap<String, [u8; 32]>,
     pub skipped: usize,
 }
 
@@ -27,9 +28,22 @@ impl OldMessages {
         }
     }
 
+    pub fn add_devices(&mut self, old_key: &str, rows: &[Value]) {
+        let Some(old_key) = unhex(old_key).and_then(|k| <[u8; 32]>::try_from(k).ok()) else { return };
+        for row in rows.iter().filter_map(|r| serde_json::from_value::<[String; 3]>(r.clone()).ok()) {
+            if let Some(k) = open_mls_device(&old_key, &row) {
+                self.devices.insert(row[0].clone(), k);
+            }
+        }
+    }
+
     // trap: an open MLS driver saves its own copy over this, so it runs before anything connects, and after the pins came over.
     pub fn keep(self, store: &dyn Storage, seed: &[u8; SEED_BYTES]) -> Result<usize, String> {
         let pins = try_load_pins(store)?;
+        for (host, leaf) in &self.devices {
+            let scope = identity_scope_for(host, pins.origin_key_id(host).as_deref());
+            store.put(&key(&scope, "predecessor"), &gryt_core::mls_store::seal_as(PREDECESSOR, seed, &scope, leaf))?;
+        }
         let mut unfiled = 0;
         for (host, conversations) in self.found {
             // The old app filed messages under the address; here it's the server's key.
@@ -102,6 +116,23 @@ mod tests {
 
     fn archive(store: &Memory, scope: &str) -> Archive {
         Archive::open(&SEED, scope, &sealed(store, scope).unwrap()).unwrap()
+    }
+
+    #[test]
+    fn the_old_apps_device_key_is_kept_sealed_for_its_server() {
+        use aes_gcm::aead::{Aead, KeyInit, Payload};
+        let (old_key, iv) = ([3u8; 32], [4u8; 12]);
+        let hex = |b: &[u8]| b.iter().map(|x| format!("{x:02x}")).collect::<String>();
+        let aad = format!("gryt-archive-v1:mls:{}", json!(["a.example", "device", ""]));
+        let record = json!({ "deviceId": "d1", "signKey": { "$bytes": gryt_core::identity::b64url(&[5; 32]) } });
+        let ct = aes_gcm::Aes256Gcm::new(&old_key.into()).encrypt(&iv.into(), Payload { msg: record.to_string().as_bytes(), aad: aad.as_bytes() }).unwrap();
+        let store = store();
+        let mut old = OldMessages::default();
+        old.add_devices(&hex(&old_key), &[json!(["a.example", hex(&iv), hex(&ct)]), json!(["b.example", hex(&iv), hex(&ct)])]);
+        old.keep(&store, &SEED).unwrap();
+        assert_eq!(crate::mls_dm::predecessors(&store, &SEED, "srv:k1"), vec![[5; 32]]);
+        assert!(store.get(&key("srv:k1", "predecessor")).unwrap().unwrap() != [5; 32]);
+        assert!(store.get(&key("b.example", "predecessor")).unwrap().is_none());
     }
 
     #[test]

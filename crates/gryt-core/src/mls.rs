@@ -80,6 +80,7 @@ pub struct Mls {
     pub device: MlsDevice,
     pub scope: String,
     trust: Box<dyn Fn(&DeviceCertificate) -> bool + Send + Sync>,
+    predecessors: Vec<SigningKey>,
 }
 
 pub enum Processed {
@@ -169,7 +170,12 @@ pub struct KeyPackageInfo {
 
 impl Mls {
     pub fn new(device: MlsDevice, scope: &str, trust: impl Fn(&DeviceCertificate) -> bool + Send + Sync + 'static) -> Self {
-        Self { provider: OpenMlsRustCrypto::default(), device, scope: scope.into(), trust: Box::new(trust) }
+        Self { provider: OpenMlsRustCrypto::default(), device, scope: scope.into(), trust: Box::new(trust), predecessors: Vec::new() }
+    }
+
+    // The leaf keys of the devices this one replaced, for signing a GroupInfo an older app wrote again.
+    pub fn set_predecessors(&mut self, keys: &[[u8; 32]]) {
+        self.predecessors = keys.iter().map(SigningKey::from_bytes).collect();
     }
 
     fn trusted(&self, credential: &Credential, signature_key: &[u8]) -> bool {
@@ -299,7 +305,8 @@ impl Mls {
     }
 
     pub fn group_info_device_ids(&self, group_info: &[u8]) -> Result<Vec<String>, String> {
-        let MlsMessageBodyIn::GroupInfo(info) = unwire(group_info)? else {
+        let readable = crate::group_info_repair::readable(group_info);
+        let MlsMessageBodyIn::GroupInfo(info) = unwire(readable.as_deref().unwrap_or(group_info))? else {
             return Err("That isn't a GroupInfo.".into());
         };
         let tree = info.extensions().ratchet_tree().ok_or("That GroupInfo has no tree.")?;
@@ -448,7 +455,8 @@ impl Mls {
     }
 
     pub fn join_external_newer(&self, group_info: &[u8], highest_seen: impl Fn(&[u8]) -> Option<u64>) -> Result<(MlsGroup, Vec<u8>), String> {
-        let MlsMessageBodyIn::GroupInfo(info) = unwire(group_info)? else {
+        let resigned = if crate::group_info_repair::needs_repair(group_info) { Some(crate::group_info_repair::resign(group_info, &self.predecessors)?) } else { None };
+        let MlsMessageBodyIn::GroupInfo(info) = unwire(resigned.as_deref().unwrap_or(group_info))? else {
             return Err("That isn't a GroupInfo.".into());
         };
         if MlsGroup::load(self.provider.storage(), info.group_id()).map_err(|e| format!("{e:?}"))?.is_some() {
@@ -479,6 +487,15 @@ impl Mls {
             return Err("A device in that group has no certificate we trust.".into());
         }
         Ok((group, wire(bundle.commit())?))
+    }
+
+    pub fn predecessor_count(&self) -> usize {
+        self.predecessors.len()
+    }
+
+    pub fn predecessors_in(&self, group: &MlsGroup) -> Vec<String> {
+        let keys: Vec<[u8; 32]> = self.predecessors.iter().map(|k| k.verifying_key().to_bytes()).collect();
+        self.members(group).unwrap_or_default().into_iter().filter(|(_, c)| keys.contains(&c.leaf_signature_key)).map(|(_, c)| c.device_id).collect()
     }
 
     pub fn members(&self, group: &MlsGroup) -> Result<Vec<(u32, DeviceCertificate)>, String> {

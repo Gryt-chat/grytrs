@@ -133,6 +133,16 @@ public struct OldApp: Decodable, Equatable, Sendable {
         case SQLITE_CORRUPT: NSLog("The old app's messages stop at a damaged page")
         default: throw CocoaError(.fileReadCorruptFile)
         }
+        // Its MLS device per server, whose key signs again a GroupInfo it wrote in the form OpenMLS refuses.
+        var devices: OpaquePointer?
+        defer { sqlite3_finalize(devices) }
+        if sqlite3_prepare_v2(db, "SELECT scope, hex(iv), hex(ct) FROM mls WHERE kind = 'device' AND id = ''", -1, &devices, nil) == SQLITE_OK {
+            var rows: [[String]] = []
+            while sqlite3_step(devices) == SQLITE_ROW {
+                rows.append((0 ..< 3).map { column in sqlite3_column_text(devices, column).map { String(cString: $0) } ?? "" })
+            }
+            if !rows.isEmpty { try send(["type": "old_messages", "key": hex, "devices": rows]) }
+        }
         try send(["type": "old_messages", "done": true])
         guard let answer = gryt_session_poll_event_json(handle) else { throw GrytError.stopped }
         defer { gryt_string_free(answer) }

@@ -94,6 +94,45 @@ final class OldAppTests: XCTestCase {
         XCTAssertTrue((1 ..< 600).contains(skipped), "\(skipped) rows reached the import")
     }
 
+    // As the old app's SqliteMlsStateStore seals a device record: AES-GCM under the archive key, the AAD naming the row.
+    private func deviceRow(_ db: OpaquePointer?, scope: String, sealedFor: String) throws {
+        let sign = Data(repeating: 5, count: 32).base64EncodedString().replacingOccurrences(of: "+", with: "-").replacingOccurrences(of: "/", with: "_").replacingOccurrences(of: "=", with: "")
+        let record = Data(#"{"deviceId":"d1","signKey":{"$bytes":"\#(sign)"}}"#.utf8)
+        let aad = Data(#"gryt-archive-v1:mls:["\#(sealedFor)","device",""]"#.utf8)
+        let iv = Data(repeating: 9, count: 12)
+        let box = try AES.GCM.seal(record, using: SymmetricKey(data: seed), nonce: AES.GCM.Nonce(data: iv), authenticating: aad)
+        let sql = "INSERT INTO mls VALUES ('\(scope)', 'device', '', x'\(hex(iv))', x'\(hex(box.ciphertext + box.tag))')"
+        XCTAssertEqual(sqlite3_exec(db, sql, nil, nil, nil), SQLITE_OK)
+    }
+
+    private func archive(withMls: Bool) throws -> URL {
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let file = folder.appending(path: "gryt-archive.db")
+        var db: OpaquePointer?
+        XCTAssertEqual(sqlite3_open(file.path(percentEncoded: false), &db), SQLITE_OK)
+        defer { sqlite3_close(db) }
+        XCTAssertEqual(sqlite3_exec(db, "CREATE TABLE messages (scope TEXT, conversation_id TEXT, message_id TEXT, sent_at INTEGER, iv BLOB, ct BLOB)", nil, nil, nil), SQLITE_OK)
+        if withMls {
+            XCTAssertEqual(sqlite3_exec(db, "CREATE TABLE mls (scope TEXT, kind TEXT, id TEXT, iv BLOB, ct BLOB)", nil, nil, nil), SQLITE_OK)
+            try deviceRow(db, scope: "a.example", sealedFor: "a.example")
+            try deviceRow(db, scope: "b.example", sealedFor: "a.example")
+        }
+        return file
+    }
+
+    func testTheOldAppsMlsDeviceKeyComesOverForItsOwnServerOnly() throws {
+        XCTAssertEqual(oldItem("gryt.archive.key", hex(seed)), errSecSuccess)
+        XCTAssertEqual(try OldApp.takeMessages(storage: storage, archive: try archive(withMls: true)), 0)
+        XCTAssertNotNil(try storage.value("mls/a_example.predecessor"))
+        XCTAssertNil(try storage.value("mls/b_example.predecessor"), "a row sealed for another server doesn't open")
+    }
+
+    func testAnOldAppWithoutAnMlsTableStillHandsItsMessagesOver() throws {
+        XCTAssertEqual(oldItem("gryt.archive.key", hex(seed)), errSecSuccess)
+        XCTAssertEqual(try OldApp.takeMessages(storage: storage, archive: try archive(withMls: false)), 0)
+        XCTAssertNil(try storage.value("mls/a_example.predecessor"))
+    }
+
     func testNoOldAppMakesNothing() throws {
         XCTAssertNil(try OldApp.carryOver(storage: storage, folder: folder))
         XCTAssertNil(storage.seed().1)
