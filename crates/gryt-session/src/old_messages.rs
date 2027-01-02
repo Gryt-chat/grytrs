@@ -57,9 +57,18 @@ impl OldMessages {
         }
         for (host, groups) in &self.groups {
             let scope = identity_scope_for(host, pins.origin_key_id(host).as_deref());
-            if store.get(&key(&scope, "removed"))?.is_none() {
-                crate::old_pending::stash(store, seed, &scope, groups)?;
+            if store.get(&key(&scope, "removed"))?.is_some() {
+                continue;
             }
+            let Ok(mine) = gryt_core::person_key::derive(seed, &scope).map(|k| k.public_key) else { continue };
+            if crate::old_pending::stash(store, seed, &scope, groups).is_err() {
+                continue;
+            }
+            let leaves: Vec<[u8; 32]> = self.devices.get(host).into_iter().copied().collect();
+            let mut old: Vec<String> = groups.iter().flat_map(|g| g.own_devices_signing_with(&scope, &mine, &leaves)).collect();
+            old.sort();
+            old.dedup();
+            let _ = crate::old_pending::keep_old_devices(store, &scope, &old);
         }
         let mut unfiled = 0;
         for (host, conversations) in self.found {

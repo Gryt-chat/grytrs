@@ -130,8 +130,8 @@ impl DmEvent {
 }
 
 enum Inbound {
-    Message(Decrypted, bool),
-    OldSettled(String),
+    Message(Decrypted, Option<String>),
+    OldSettled(String, String),
     DeviceRemoved,
     Problem(DmEvent),
     Asked(String, bool),
@@ -141,7 +141,7 @@ struct Inbox(UnboundedSender<Inbound>);
 
 impl MlsEvents for Inbox {
     fn on_message(&mut self, m: Decrypted) {
-        let _ = self.0.send(Inbound::Message(m, false));
+        let _ = self.0.send(Inbound::Message(m, None));
     }
     fn on_device_removed(&mut self) {
         let _ = self.0.send(Inbound::DeviceRemoved);
@@ -182,8 +182,7 @@ struct Running {
     noting: Option<(String, std::sync::mpsc::Sender<Noted>)>,
     asks: Asks,
     sharing: VecDeque<(String, String, Content)>,
-    old_started: bool,
-    retire: Vec<String>,
+    old_done: bool,
 }
 
 pub const OWN_IDS_KEY: &str = "mls/own-ids.json";
@@ -209,7 +208,7 @@ pub(crate) fn predecessors(store: &dyn Storage, seed: &[u8; 32], scope: &str) ->
 
 pub fn forget(store: &dyn Storage, scope: &str) -> Result<(), String> {
     let mut first = Ok(());
-    for kind in ["state", "archive", "seen", "removed", "asks", "predecessor", "old_groups"] {
+    for kind in ["state", "archive", "seen", "removed", "asks", "predecessor", "old_groups", "old_devices"] {
         if let Err(e) = store.delete(&key(scope, kind)) {
             first = first.and(Err(e));
         }
@@ -257,6 +256,26 @@ pub fn finish_reset(store: &dyn Storage) {
 }
 
 impl Running {
+    // The old phone's leaf stays in every group until its device is off the server's list.
+    async fn retire_old(&mut self, store: &dyn Storage, seed: &[u8; 32]) {
+        let scope = self.people.scope.clone();
+        if !self.started || !crate::old_pending::stashed(store, seed, &scope).is_empty() {
+            return;
+        }
+        let mut left = Vec::new();
+        for old in crate::old_pending::old_devices(store, &scope) {
+            if old == self.driver.device_id() {
+                continue;
+            }
+            match self.driver.remove_own_device(&old).await {
+                Ok(()) => {}
+                Err(e) if e.refusal.as_ref().is_some_and(|r| r.error == "unknown_device") => {}
+                Err(_) => left.push(old),
+            }
+        }
+        let _ = crate::old_pending::keep_old_devices(store, &scope, &left);
+    }
+
     fn judge_keys<T>(&mut self, store: &dyn Storage, change: impl FnOnce(&mut Pins) -> T) -> Result<T, String> {
         let p = &self.people;
         let mut pins = p.pins.lock().unwrap();
@@ -421,7 +440,7 @@ impl Running {
         self.removed.store(true, Ordering::SeqCst);
         let scope = &self.people.scope;
         let _ = store.put(&key(scope, "removed"), now_ms().to_string().as_bytes());
-        for kind in ["archive", "state", "asks", "predecessor", "old_groups"] {
+        for kind in ["archive", "state", "asks", "predecessor", "old_groups", "old_devices"] {
             let _ = store.delete(&key(scope, kind));
         }
         self.archive = Archive::default();
@@ -578,7 +597,7 @@ pub async fn run(host: String, seed: [u8; 32], device_name: String, wire: Wire, 
                 None => return,
                 Some(Input::Ready { scope, me, mls }) => {
                     if store.get(&key(&scope, "removed")).ok().flatten().is_some() {
-                        for kind in ["archive", "state", "asks", "predecessor", "old_groups"] {
+                        for kind in ["archive", "state", "asks", "predecessor", "old_groups", "old_devices"] {
                             let _ = store.delete(&key(&scope, kind));
                         }
                         (publish_again, last_wait, running) = (None, None, None);
@@ -645,20 +664,15 @@ pub async fn run(host: String, seed: [u8; 32], device_name: String, wire: Wire, 
                             break;
                         }
                     }
-                    if !std::mem::replace(&mut r.old_started, true) {
+                    if !r.old_done {
                         let groups = crate::old_pending::stashed(&*store, &seed, &scope);
-                        let predecessors = predecessors(&*store, &seed, &scope);
-                        r.retire = groups.iter().flat_map(|g| g.own_devices_signing_with(&scope, &r.people.own_person_key, &predecessors)).filter(|d| d != r.driver.device_id()).collect();
-                        r.retire.sort();
-                        r.retire.dedup();
-                        if !groups.is_empty() {
-                            let tx = inbox_tx.clone();
-                            tokio::spawn(crate::old_pending::recover(wire.clone(), r.people.clone(), groups, move |found| {
-                                let _ = tx.send(match found {
-                                    crate::old_pending::Found::Message(m) => Inbound::Message(m, true),
-                                    crate::old_pending::Found::Settled(c) => Inbound::OldSettled(c),
-                                });
-                            }));
+                        let (found, finished) = crate::old_pending::recover(&wire, &r.people, groups).await;
+                        r.old_done = finished;
+                        for f in found {
+                            let _ = inbox_tx.send(match f {
+                                crate::old_pending::Found::Message(m) => Inbound::Message(m, Some(scope.clone())),
+                                crate::old_pending::Found::Settled(c) => Inbound::OldSettled(scope.clone(), c),
+                            });
                         }
                     }
                     match r.driver.start().await {
@@ -667,6 +681,7 @@ pub async fn run(host: String, seed: [u8; 32], device_name: String, wire: Wire, 
                             out(DmEvent::DeviceLimit(false));
                             out(DmEvent::Ready { device_id: r.driver.device_id().into() });
                             r.flush(&*store, &seed, &device_name, uploads.as_deref(), &mut out).await;
+                            r.retire_old(&*store, &seed).await;
                         }
                         Err(e) => {
                             out(DmEvent::DeviceLimit(e.error == "too_many_devices"));
@@ -957,16 +972,10 @@ pub async fn run(host: String, seed: [u8; 32], device_name: String, wire: Wire, 
                     r.asks.sent(&conversation_id, heard, now_ms());
                     r.save_asks(&*store);
                 },
-                Inbound::OldSettled(c) => if let Some(r) = running.as_mut() {
-                    let scope = r.people.scope.clone();
+                Inbound::OldSettled(scope, c) => if let Some(r) = running.as_mut().filter(|r| r.people.scope == scope) {
                     if !r.archive_damaged && !r.removed.load(Ordering::SeqCst) && store.put(&key(&scope, "archive"), &r.archive.seal(&seed, &scope)).is_ok() {
                         let _ = crate::old_pending::settle(&*store, &seed, &scope, &c);
-                        // The old phone's leaf stays in every group until its device is off the server's list.
-                        if crate::old_pending::stashed(&*store, &seed, &scope).is_empty() {
-                            for old in std::mem::take(&mut r.retire) {
-                                let _ = r.driver.remove_own_device(&old).await;
-                            }
-                        }
+                        r.retire_old(&*store, &seed).await;
                     }
                 },
                 Inbound::DeviceRemoved => if let Some(r) = running.as_mut() {
@@ -975,7 +984,11 @@ pub async fn run(host: String, seed: [u8; 32], device_name: String, wire: Wire, 
                     out(DmEvent::Removed);
                 },
                 Inbound::Message(m, old) => {
-                    let live = running.as_mut().is_some_and(|r| r.pushed.remove(&(m.conversation_id.clone(), m.seq)));
+                    if old.as_ref().is_some_and(|scope| running.as_ref().is_none_or(|r| r.people.scope != *scope)) {
+                        continue;
+                    }
+                    let old = old.is_some();
+                    let live = !old && running.as_mut().is_some_and(|r| r.pushed.remove(&(m.conversation_id.clone(), m.seq)));
                     let content = match dm_archive::read(&m.plaintext) {
                         dm_archive::Read::Content(c) => c,
                         dm_archive::Read::Newer => continue,
@@ -984,7 +997,7 @@ pub async fn run(host: String, seed: [u8; 32], device_name: String, wire: Wire, 
                             continue;
                         }
                     };
-                    // A recovery that ran before its group was settled hands the same messages over again.
+                    // Dying between handing these over and settling their group hands them over again next time.
                     if old && matches!(content, dm_archive::Content::Message { .. }) && running.as_ref().is_some_and(|r| r.archive.messages(&m.conversation_id).iter().any(|a| a.message_id == content.id())) {
                         continue;
                     }
@@ -1137,7 +1150,7 @@ async fn open(host: &str, seed: &[u8; 32], device_name: &str, scope: &str, me: &
     driver.set_predecessors(&predecessors(&**store, seed, scope));
     let resume = archive.outbox.clone();
     let asks = store.get(&key(scope, "asks")).ok().flatten().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
-    Ok(Ok(Running { driver, people, held: Vec::new(), archive, archive_damaged, removed, started: false, server_has_mls: false, waiting: Vec::new(), unjoined: Vec::new(), resume, other_identity, keys_pending, publish_refused, pushed: Default::default(), host: host.into(), key_states: BTreeMap::new(), listed: Vec::new(), own_key, plaintext_ok: HashSet::new(), noting: None, asks, sharing: VecDeque::new(), old_started: false, retire: Vec::new() }))
+    Ok(Ok(Running { driver, people, held: Vec::new(), archive, archive_damaged, removed, started: false, server_has_mls: false, waiting: Vec::new(), unjoined: Vec::new(), resume, other_identity, keys_pending, publish_refused, pushed: Default::default(), host: host.into(), key_states: BTreeMap::new(), listed: Vec::new(), own_key, plaintext_ok: HashSet::new(), noting: None, asks, sharing: VecDeque::new(), old_done: false }))
 }
 
 async fn session_event(r: &mut Running, store: &dyn Storage, e: Event) -> Result<(), String> {
@@ -1481,6 +1494,41 @@ mod mode_tests {
         assert_eq!(opened(store.clone()).await, 1);
         keep_predecessor(&*store, &[1; 32], "srv:old");
         assert_eq!(opened(store).await, 0);
+    }
+
+    #[tokio::test]
+    async fn the_old_phone_comes_off_the_server_once_started_and_a_failed_removal_is_tried_next_time() {
+        let (tx, mut rx) = unbounded_channel::<gryt_core::transport::Request>();
+        let removed = Arc::new(std::sync::Mutex::new(Vec::new()));
+        let seen = removed.clone();
+        tokio::spawn(async move {
+            while let Some(r) = rx.recv().await {
+                let body = match (r.name.as_str(), r.payload["deviceId"].as_str()) {
+                    ("mls:device:remove", Some(d)) => {
+                        seen.lock().unwrap().push(d.to_string());
+                        match d {
+                            "gone" => refused("unknown_device"),
+                            "offline" => refused("failed"),
+                            _ => json!({ "ok": true }),
+                        }
+                    }
+                    _ => json!({ "ok": true }),
+                };
+                let _ = r.reply.send(gryt_core::transport::Reply { data: vec![body], binary: vec![] });
+            }
+        });
+        let store: Arc<dyn Storage> = Arc::new(Memory::default());
+        let seed: [u8; 32] = std::array::from_fn(|i| i as u8 + 71);
+        let (inbox, _inbox_rx) = unbounded_channel();
+        let Ok(Ok(mut r)) = open("retire.test", &seed, "phone", "srv:retire", "me", &Wire::new(tx), &store, inbox).await else { panic!("not opened") };
+        let this = r.driver.device_id().to_string();
+        crate::old_pending::keep_old_devices(&*store, "srv:retire", &["old".into(), "gone".into(), "offline".into(), this]).unwrap();
+        r.retire_old(&*store, &seed).await;
+        assert!(removed.lock().unwrap().is_empty(), "not before the driver started");
+        r.started = true;
+        r.retire_old(&*store, &seed).await;
+        assert_eq!(*removed.lock().unwrap(), ["old", "gone", "offline"]);
+        assert_eq!(crate::old_pending::old_devices(&*store, "srv:retire"), ["offline"]);
     }
 
     async fn register(store: &Arc<dyn Storage>, seed: [u8; 32], scope: &str) {
