@@ -207,15 +207,27 @@ impl Inline {
         let mut options = LineBreakOptions::default();
         options.word_option = Some(word);
         let cuts: std::collections::HashSet<usize> = LineSegmenter::new_auto(options).segment_str(&whole).collect();
-        let mut items = vec![];
+        let mut items: Vec<Item> = vec![];
+        let may = |span: usize| self.spans[span].style.get_inherited_text().text_wrap_mode == Wrap::Wrap;
+        // The spans it's in now, how many of them were around what came before too, and the last of those if that was a space.
+        let (mut inside, mut shared, mut blank_in) = (vec![0], 1, None);
         for (p, base) in self.pieces.iter().zip(starts) {
+            // After a space it's the space that says if the line may end, and otherwise what's around both.
+            let ends = may(blank_in.unwrap_or(inside[shared - 1]));
             match p {
                 Piece::Open(s) | Piece::Close(s) => {
                     let open = matches!(p, Piece::Open(_));
                     let (m, edge) = side(&self.spans[*s].style, open, around);
-                    items.push(Item { kind: if open { Kind::Open } else { Kind::Close }, wide: m + edge, span: *s, node: None, at: 0, end: 0, cut: open && cuts.contains(&base), force: false });
+                    items.push(Item { kind: if open { Kind::Open } else { Kind::Close }, wide: m + edge, span: *s, node: None, at: 0, end: 0, cut: false, force: false });
+                    if open {
+                        inside.push(*s);
+                    } else {
+                        inside.truncate((inside.len() - 1).max(1));
+                        shared = shared.min(inside.len());
+                    }
+                    continue;
                 }
-                Piece::Box { span, at } => items.push(Item { kind: Kind::Box(*at), wide: sized(*at).wide, span: *span, node: None, at: 0, end: 0, cut: true, force: false }),
+                Piece::Box { span, at } => items.push(Item { kind: Kind::Box(*at), wide: sized(*at).wide, span: *span, node: None, at: 0, end: 0, cut: ends, force: false }),
                 Piece::NewLine(s) => items.push(Item { kind: Kind::NewLine, wide: 0.0, span: *s, node: None, at: 0, end: 0, cut: false, force: false }),
                 Piece::Text { from, to, span, node } => {
                     let text = &self.text[*from..*to];
@@ -223,7 +235,7 @@ impl Inline {
                     let t = s.style.get_inherited_text();
                     let size = s.style.get_font().font_size.computed_size();
                     let (letter, space) = (t.letter_spacing.0.resolve(size).px(), t.word_spacing.resolve(size).px());
-                    let wraps = t.text_wrap_mode == Wrap::Wrap;
+                    let wraps = may(*span);
                     let force = wraps && (t.overflow_wrap != OverflowWrap::Normal || t.word_break == WordBreak::BreakWord);
                     let shaped = letters.shape(s.font, text);
                     for (k, (i, w)) in shaped.iter().copied().enumerate() {
@@ -232,10 +244,12 @@ impl Inline {
                         let (blank, tab) = (c == ' ', c == '\t');
                         let hangs = blank && t.white_space_collapse != Collapse::BreakSpaces;
                         let wide = if tab { letters.shape(s.font, " ").first().map_or(0.0, |(_, w)| *w) * 8.0 } else { w } + letter + if blank || c == '\u{a0}' { space } else { 0.0 };
-                        items.push(Item { kind: if hangs { Kind::Space } else { Kind::Letter }, wide, span: *span, node: *node, at: from + i, end, cut: wraps && base + i > 0 && cuts.contains(&(base + i)), force });
+                        items.push(Item { kind: if hangs { Kind::Space } else { Kind::Letter }, wide, span: *span, node: *node, at: from + i, end, cut: if i == 0 { ends } else { wraps } && base + i > 0 && cuts.contains(&(base + i)), force });
                     }
                 }
             }
+            shared = inside.len();
+            blank_in = items.last().filter(|i| i.kind == Kind::Space || (i.kind == Kind::Letter && self.text[i.at..].starts_with(' '))).map(|i| i.span);
         }
         // A cut before a word is one before the start of what the word is in.
         for i in (1..items.len()).rev() {
