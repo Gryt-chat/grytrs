@@ -691,4 +691,31 @@ pub(crate) mod tests {
         };
         assert_eq!((back(""), back(":root{color-scheme:light dark}")), (0xffff_ffff, 0x3b3b_3bff));
     }
+
+    #[test]
+    fn the_next_page_has_its_own_styles_from_the_start() {
+        let whole = |first: Id, name: &str| {
+            let style = Branch { sheets: vec![name.into()], ..el(first, "style", &[], vec![]) };
+            let mut frame = el(first + 2, "iframe", &[], vec![]);
+            let inner = Branch { sheets: vec!["in".into()], ..el(first + 11, "style", &[], vec![]) };
+            frame.inside = Some(Box::new(Branch { id: first + 10, what: What::Page { quirks: false }, inside: None, sheets: vec![], kids: vec![el(first + 12, "html", &[], vec![inner])] }));
+            Change::Whole(Branch { id: first + 20, what: What::Page { quirks: false }, inside: None, sheets: vec![], kids: vec![el(first + 21, "html", &[], vec![style, el(first + 1, "p", &[], vec![]), frame])] })
+        };
+        let sheet = |name: &str, css: &str| Change::Sheet { id: name.into(), css: css.into() };
+        let mut t = Tree::default();
+        for c in [whole(100, "a"), sheet("a", "p{color:#f00}")] { t.apply(c).unwrap() }
+        let mut l = Looks::new(Page::new(&t), &t.sheets.clone(), SCREEN);
+        l.work_out();
+        let mut step = |l: Looks, all: Vec<Change>| {
+            if all.iter().any(|c| matches!(c, Change::Whole(_))) { t = Tree::default() }
+            let mut touched = Touched::default();
+            for c in all { touched.note(&t, &c); t.apply(c).unwrap() }
+            let mut l = l.again(&t, &t.sheets, SCREEN, &touched);
+            l.work_out();
+            l
+        };
+        let l = step(l, vec![Change::SheetOut("a".into())]);
+        let l = step(l, vec![whole(1, "b"), sheet("b", "p{color:#00f}"), sheet("in", "p{color:#0f0}")]);
+        assert_eq!(get(&l, 2, "color"), "rgb(0, 0, 255)");
+    }
 }

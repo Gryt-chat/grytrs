@@ -1,4 +1,4 @@
-use gryt_core::page_list::{Held, Rect, Touch};
+use gryt_core::page_list::{Held, Rect, Touch, cross};
 use gryt_page::draw::Spot;
 use std::collections::HashMap;
 
@@ -21,6 +21,8 @@ pub type Now = [(Rect, Rect); 2];
 pub struct Map {
     // From the back to the front.
     pairs: Vec<Pair>,
+    // Those of them that are films, canvases and pages inside the page.
+    things: Vec<Pair>,
     // How far down the page something is in each, from the top.
     down: Vec<[f32; 2]>,
 }
@@ -45,21 +47,23 @@ fn both_down(all: &[[f32; 2]]) -> Vec<[f32; 2]> {
 
 impl Map {
     // `spots` is where our layout has each element, in the order Chromium numbers the lines of one that goes over many.
-    pub fn new(touch: &[Touch], spots: &[Spot], tall: [f32; 2]) -> Map {
+    pub fn new(things: &[Touch], touch: &[Touch], spots: &[Spot], tall: [f32; 2]) -> Map {
         let mut ours: HashMap<i64, Vec<Spot>> = HashMap::new();
         spots.iter().for_each(|s| ours.entry(s.of).or_default().push(*s));
         let mut seen: HashMap<i64, usize> = HashMap::new();
-        let pairs: Vec<Pair> = touch.iter().filter_map(|t| {
+        let mut pair = |t: &Touch| {
             let all = ours.get(&t.of)?;
             let n = seen.entry(t.of).or_default();
             let Spot { at: here, fixed, held, .. } = all[(*n).min(all.len() - 1)];
             *n += 1;
             (fixed == t.fixed && here[2] > 0.0 && here[3] > 0.0 && t.at[2] > 0.0 && t.at[3] > 0.0).then_some(Pair { here, there: t.at, fixed, held, inner: t.inner })
-        }).collect();
+        };
+        let things: Vec<Pair> = things.iter().filter_map(&mut pair).collect();
+        let pairs: Vec<Pair> = things.iter().copied().chain(touch.iter().filter_map(pair)).collect();
         let mut down: Vec<[f32; 2]> = pairs.iter().filter(|p| !p.fixed && p.held == [None; 2] && p.inner.is_none()).map(|p| [p.here[1], p.there[1]]).collect();
         down.extend([[0.0, 0.0], tall]);
         down.sort_by(|a, b| a[0].total_cmp(&b[0]).then(a[1].total_cmp(&b[1])));
-        Map { pairs, down: both_down(&down) }
+        Map { pairs, things, down: both_down(&down) }
     }
 
     // How far down this is in the other layout.
@@ -86,6 +90,12 @@ impl Map {
     pub fn moved(&self, all: &[Touch]) -> Vec<Touch> {
         all.iter().filter_map(|t| {
             let near = self.pairs.iter().find(|p| p.there == t.at && p.fixed == t.fixed && p.inner == t.inner);
+            // In a page inside the page, which only Chromium lays out.
+            let around = self.things.iter().filter(|_| near.is_none()).find(|p| p.inner == t.inner && p.fixed == t.fixed && cross(p.there, t.at) == t.at);
+            if let Some(p) = around {
+                let at = [t.at[0] + p.here[0] - p.there[0], t.at[1] + p.here[1] - p.there[1], t.at[2], t.at[3]];
+                return Some(Touch { at, inner: p.held[0], sticky: p.held[1], ..t.clone() });
+            }
             // Its box may be another one here, or none.
             if near.is_none() && t.inner.is_some() {
                 return None;
@@ -119,7 +129,7 @@ mod tests {
         // Our page is 100 taller above the button, and the link goes over two lines in both.
         let theirs = [touch(1, [10.0, 400.0, 40.0, 20.0], false), touch(2, [0.0, 600.0, 50.0, 10.0], false), touch(2, [0.0, 610.0, 20.0, 10.0], false), touch(3, [0.0, 0.0, 100.0, 30.0], true)];
         let ours = [spot(1, [20.0, 500.0, 80.0, 20.0], false), spot(2, [0.0, 700.0, 60.0, 10.0], false), spot(2, [0.0, 710.0, 10.0, 10.0], false), spot(3, [0.0, 0.0, 100.0, 60.0], true)];
-        Map::new(&theirs, &ours, [1100.0, 1000.0])
+        Map::new(&[], &theirs, &ours, [1100.0, 1000.0])
     }
 
     #[test]
@@ -146,7 +156,7 @@ mod tests {
 
     #[test]
     fn one_that_is_further_up_in_ours_folds_nothing() {
-        let m = Map::new(&[touch(1, [0.0, 100.0, 9.0, 9.0], false), touch(2, [500.0, 50.0, 9.0, 9.0], false)], &[spot(1, [0.0, 100.0, 9.0, 9.0], false), spot(2, [500.0, 200.0, 9.0, 9.0], false)], [300.0, 300.0]);
+        let m = Map::new(&[], &[touch(1, [0.0, 100.0, 9.0, 9.0], false), touch(2, [500.0, 50.0, 9.0, 9.0], false)], &[spot(1, [0.0, 100.0, 9.0, 9.0], false), spot(2, [500.0, 200.0, 9.0, 9.0], false)], [300.0, 300.0]);
         assert!([0.0, 100.0, 150.0, 200.0, 299.0].windows(2).all(|y| m.down(y[0], false) < m.down(y[1], false)));
     }
 
@@ -158,7 +168,7 @@ mod tests {
             theirs.push(touch(i, at(i as f32 * 100.0 + 5.0), false));
             ours.push(spot(i, at(i as f32 * 100.0 + 10.0), false));
         }
-        let m = Map::new(&theirs, &ours, [1000.0, 1000.0]);
+        let m = Map::new(&[], &theirs, &ours, [1000.0, 1000.0]);
         assert_eq!([m.down(310.0, false), m.down(810.0, false)], [305.0, 805.0]);
         assert_eq!(both_down(&[]), Vec::<[f32; 2]>::new());
     }
@@ -172,11 +182,19 @@ mod tests {
     #[test]
     fn one_in_a_box_is_hit_where_it_is_seen_and_folds_nothing() {
         let there = Touch { inner: Some(4), ..touch(1, [0.0, 50.0, 10.0, 10.0], false) };
-        let m = Map::new(&[there.clone()], &[Spot { held: [Some(2), None], ..spot(1, [0.0, 900.0, 20.0, 20.0], false) }], [300.0, 300.0]);
+        let m = Map::new(&[], &[there.clone()], &[Spot { held: [Some(2), None], ..spot(1, [0.0, 900.0, 20.0, 20.0], false) }], [300.0, 300.0]);
         let now = |p: &Pair| [([0.0, 100.0, 20.0, 20.0], [0.0, 110.0, 20.0, 10.0]), (p.there, p.there)];
         assert_eq!(m.across([10.0, 115.0], [0.0; 2], [0.0; 2], false, now), [5.0, 57.5]);
         assert_eq!(m.across([10.0, 105.0], [0.0; 2], [0.0; 2], false, now), [10.0, 105.0], "that part is cut off");
         let moved = m.moved(&[there.clone(), Touch { at: [1.0; 4], ..there }]);
         assert_eq!(moved.iter().map(|t| (t.at[1], t.inner)).collect::<Vec<_>>(), [(900.0, Some(2))], "one whose box isn't known is left out");
+    }
+
+    #[test]
+    fn a_page_inside_the_page_moves_with_all_that_is_in_it() {
+        let frame = touch(7, [0.0, 100.0, 50.0, 50.0], false);
+        let m = Map::new(&[frame], &[], &[spot(7, [10.0, 140.0, 50.0, 50.0], false)], [300.0, 300.0]);
+        assert_eq!(m.moved(&[touch(8, [5.0, 110.0, 9.0, 9.0], false)])[0].at, [15.0, 150.0, 9.0, 9.0]);
+        assert_eq!(m.across([15.0, 150.0], [0.0; 2], [0.0; 2], false, still), [5.0, 110.0]);
     }
 }
