@@ -222,7 +222,8 @@ pub(crate) fn validate(b: &[u8], animated: bool) -> Result<Checked, &'static str
     if ycbcr.is_none() {
         decode_first(b, fmt).map_err(|_| UNREADABLE)?;
     }
-    Ok(Checked { width: w.into(), height: u64::from(h) * stacked, pages })
+    // One frame's height. Anything that fits a picture in a box needs that, and not all frames on top of each other.
+    Ok(Checked { width: w.into(), height: h.into(), pages })
 }
 
 #[cfg(test)]

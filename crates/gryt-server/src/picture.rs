@@ -226,7 +226,12 @@ mod tests {
         let frames = (0..2).map(|i| image::Frame::new(image::RgbaImage::from_pixel(40, 20, image::Rgba([i * 200, 0, 0, 255]))));
         image::codecs::gif::GifEncoder::new(&mut gif).encode_frames(frames).unwrap();
         let kept = cut_avatar(&gif, "image/gif", AVATAR_BOX, "avatars", 1 << 20).unwrap();
-        assert_eq!((kept.body == gif, kept.width, kept.height, kept.processing), (true, 40, 40, None));
+        assert_eq!((kept.body == gif, kept.width, kept.height, kept.processing), (true, 40, 20, None));
+        // Twenty frames are taller than the box together, and each of them fits.
+        let mut long = Vec::new();
+        image::codecs::gif::GifEncoder::new(&mut long).encode_frames((0..20).map(|i| image::Frame::new(image::RgbaImage::from_pixel(40, 20, image::Rgba([i * 10, 0, 0, 255]))))).unwrap();
+        let kept = cut_avatar(&long, "image/gif", AVATAR_BOX, "avatars", 1 << 20).unwrap();
+        assert_eq!((kept.body == long, kept.height, kept.processing), (true, 20, None));
         let big = cut_avatar(&gif, "image/gif", AVATAR_BOX, "avatars", 10).unwrap();
         assert_eq!((big.mime.as_str(), big.width, big.processing), ("image/avif", 256, Some("gif")));
         let (body, thumb) = animate(&gif, true, AVATAR_BOX).unwrap();
