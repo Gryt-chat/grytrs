@@ -155,7 +155,7 @@ fn tone(tone: rc::Tone) -> u32 {
 fn card(server: &Server, hosts: &[String]) -> gpui::Div {
     let (name, statuses, in_voice) = {
         let st = server.shared.lock().expect("ui state");
-        let voice = st.in_voice.is_some().then(|| rc::Voice {
+        let voice = (st.in_voice.is_some() && st.voice_state != gryt_core::voice_lifecycle::Connection::Failed).then(|| rc::Voice {
             live: st.call_since.is_some(),
             muted: st.muted || st.server_muted,
             reconnecting: st.voice_state == gryt_core::voice_lifecycle::Connection::Reconnecting,

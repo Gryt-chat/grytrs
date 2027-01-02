@@ -1085,6 +1085,11 @@ impl Shared {
         let channel = self.channels.iter().find(|c| Some(c.id.as_str()) == self.in_voice.as_deref());
         gryt_core::permissions::can_in(channel.map(|c| &c.answers), |p| self.can(p), permission)
     }
+
+    pub fn call_media(&self) -> (bool, bool) {
+        let working = self.voice_state != gryt_core::voice_lifecycle::Connection::Failed;
+        (working && self.may_in_call("share_video"), working && self.may_in_call("share_screen"))
+    }
 }
 
 impl Shared {
@@ -1563,6 +1568,7 @@ struct Client {
     audio_select_open: bool,
     audio_device_open: Option<call_devices::Menu>,
     audio_devices_asked: bool,
+    engine_restart_due: bool,
     pub(crate) test_mic: bool,
     monitor_sent: u8,
     spectrum_sent: &'static str,
@@ -4119,10 +4125,14 @@ impl Client {
             self.ask_devices();
             let (mic, speaker) = user_store_file::devices();
             if mic.is_empty() || speaker.is_empty() {
-                self.restart_engine();
+                self.engine_restart_due = true;
             } else {
                 self.engine.send(&format!("mic {mic}"));
             }
+        }
+        if self.engine_restart_due && voice::restart_allowed() {
+            self.engine_restart_due = false;
+            self.restart_engine();
         }
         let in_call = self.shared.lock().expect("ui state").in_voice.is_some();
         let monitor = match (on_audio, self.test_mic, in_call) {
@@ -4873,6 +4883,7 @@ impl Client {
         let in_call = self.call_server().0.lock().expect("ui state").in_voice.is_some();
         let Some(engine) = started else {
             self.routed = false;
+            voice::DOWN.store(true, std::sync::atomic::Ordering::Relaxed);
             if in_call {
                 self.leave_voice_after_engine_loss();
             }
@@ -4880,6 +4891,7 @@ impl Client {
         };
         configure_engine(&engine);
         self.engine = engine;
+        voice::DOWN.store(false, std::sync::atomic::Ordering::Relaxed);
         if in_call {
             self.send_bitrate(self.call_cap());
         }
@@ -4895,17 +4907,15 @@ impl Client {
 
     fn leave_voice_after_engine_loss(&mut self) {
         let (call, commands) = self.call_server();
-        {
-            let mut st = call.lock().expect("ui state");
-            st.in_voice = None;
-            st.voice_state = gryt_core::voice_lifecycle::Connection::Disconnected;
-            st.status = "voice engine stopped".into();
-        }
+        let channel = call.lock().expect("ui state").in_voice.take();
         share_ui::unwatch_all();
         close_sfu();
         let _ = commands.send(Command::VoiceJoined(false));
         let _ = commands.send(Command::VoiceStream(String::new()));
         self.restore_channel_rules();
+        if let Some(channel) = channel {
+            voice_failed(&mut call.lock().expect("ui state"), &channel);
+        }
     }
 
     pub fn choose_mic(&mut self, name: String) {
@@ -5484,6 +5494,9 @@ impl Client {
         let dropped = SFU_DROPPED.swap(false, std::sync::atomic::Ordering::Relaxed);
         let no_udp = SFU_NO_UDP.swap(false, std::sync::atomic::Ordering::Relaxed);
         let mut st = call.lock().expect("ui state");
+        if st.voice_state == Connection::Failed {
+            return;
+        }
         // Retrying cannot help: the SFU is up but was started without a UDP voice port.
         if no_udp && st.in_voice.is_some() {
             st.voice_deadline = None;
@@ -8401,6 +8414,11 @@ impl Client {
     }
 
     pub fn toast_action(&mut self, id: &str, action: &toasts::Action) {
+        if *action == toasts::Action::RetryVoice {
+            toasts::dismiss(&mut self.shared.lock().expect("ui state"), id);
+            self.retry_voice();
+            return;
+        }
         if *action == toasts::Action::RetryCamera {
             toasts::dismiss(&mut self.shared.lock().expect("ui state"), id);
             #[cfg(any(windows, target_os = "macos", target_os = "linux"))]
@@ -8454,7 +8472,7 @@ impl Client {
             toasts::Action::SilenceMicWarning => {
                 crate::prefs::set(&crate::prefs::MIC_SILENT_DISMISSED, true);
             }
-            toasts::Action::RetryCamera => {}
+            toasts::Action::RetryCamera | toasts::Action::RetryVoice => {}
             toasts::Action::Restart => crate::crash::relaunch(),
             toasts::Action::UndoReadme { channel_id, own } => {
                 let _ = self.commands.send(Command::Readme(gryt_core::protocol::events::README_SET, serde_json::json!({ "channelId": channel_id, "own": own })));
@@ -10386,17 +10404,70 @@ impl Client {
         if !Arc::ptr_eq(&self.call_server().0, &self.shared) {
             self.leave_voice();
         }
+        if voice::down() && !self.revive_voice() {
+            voice_failed(&mut self.shared.lock().expect("ui state"), channel_id);
+            return;
+        }
         self.restore_channel_rules();
         self.apply_channel_rules(channel_id);
         {
             let mut st = self.shared.lock().expect("ui state");
             st.status = "asking for a voice seat".into();
             st.in_voice = Some(channel_id.to_string());
+            if st.voice_state == gryt_core::voice_lifecycle::Connection::Failed {
+                st.voice_state = gryt_core::voice_lifecycle::Connection::Disconnected;
+            }
         }
         let cap = self.shared.lock().expect("ui state").channels.iter().find(|c| c.id == channel_id).and_then(|c| c.max_bitrate);
         self.send_bitrate(cap);
         // `voice:channel:joined` waits for the grant: the server only knows the room once the request has finished.
         let _ = self.commands.send(Command::JoinVoice(channel_id.to_string()));
+    }
+
+    fn revive_voice(&mut self) -> bool {
+        let Some(exe) = voice::wanted() else { return false };
+        let name = std::path::Path::new(&exe).file_name().unwrap_or_default().to_string_lossy().into_owned();
+        let engine = match voice::Engine::spawn(&exe) {
+            Ok(engine) => engine,
+            Err(e) => {
+                eprintln!("voice    {name} still would not start: {e}");
+                return false;
+            }
+        };
+        println!("voice    {name} started on retry");
+        configure_engine(&engine);
+        if !self.real_voice {
+            audio_devices::watch();
+        }
+        self.engine = engine;
+        self.real_voice = true;
+        self.routed = false;
+        self.monitor_sent = 0;
+        self.spectrum_sent = "spectrum 0";
+        voice::DOWN.store(false, std::sync::atomic::Ordering::Relaxed);
+        true
+    }
+
+    pub fn retry_voice(&mut self) {
+        let call = self.call_server().0;
+        let failed = {
+            let mut st = call.lock().expect("ui state");
+            toasts::dismiss(&mut st, toasts::VOICE_DOWN);
+            st.in_voice.clone().filter(|_| st.voice_state == gryt_core::voice_lifecycle::Connection::Failed)
+        };
+        match failed {
+            Some(channel) if Arc::ptr_eq(&call, &self.shared) => self.join_voice(&channel),
+            failed if voice::down() && self.revive_voice() => {
+                if failed.is_some() {
+                    self.leave_voice();
+                }
+                return;
+            }
+            _ => {}
+        }
+        if voice::down() {
+            toasts::push(&mut call.lock().expect("ui state"), toasts::voice_down(now_ms(), true));
+        }
     }
 
     fn apply_channel_rules(&mut self, channel_id: &str) {
@@ -13206,11 +13277,11 @@ impl Render for Client {
         let call_on_screen = view.in_voice.is_some() && (dm_call_open || view.server_call() == view.in_voice.as_deref());
         let call = self.call_server().0;
         let (rail_call, rail_live, rail_face, rail_muted, rail_deafened, rail_media) = if Arc::ptr_eq(&call, &self.shared) {
-            let media = (view.may_in_call("share_video"), view.may_in_call("share_screen"));
+            let media = view.call_media();
             (view.in_voice.is_some() && !call_on_screen, view.call_since.is_some(), call_capsule::face(&view, cx), view.muted || view.server_muted, view.deafened || view.server_deafened, media)
         } else {
             let st = call.lock().expect("ui state");
-            let media = (st.may_in_call("share_video"), st.may_in_call("share_screen"));
+            let media = st.call_media();
             (true, st.call_since.is_some(), call_capsule::face(&st, cx), st.muted || st.server_muted, st.deafened || st.server_deafened, media)
         };
         let rail_key = rail_cache::key(&rail_cache::Inputs {
@@ -14549,6 +14620,40 @@ fn show_down(st: &mut Shared, gave_up: bool) {
     }
 }
 
+fn voice_failed(st: &mut Shared, channel: &str) {
+    fail_call(st, channel);
+    sounds::voice(sounds::Voice::Failed);
+}
+
+#[derive(Debug, PartialEq)]
+enum Rejoin {
+    Ask(String),
+    Failed,
+    Nothing,
+}
+
+fn rejoin(st: &mut Shared, auto_voice: Option<&str>, down: bool) -> Rejoin {
+    let Some(ch) = st.in_voice.clone().or_else(|| auto_voice.map(str::to_string)) else { return Rejoin::Nothing };
+    if !down {
+        st.in_voice = Some(ch.clone());
+        return Rejoin::Ask(ch);
+    }
+    if st.voice_state == gryt_core::voice_lifecycle::Connection::Failed {
+        return Rejoin::Nothing;
+    }
+    fail_call(st, &ch);
+    Rejoin::Failed
+}
+
+fn fail_call(st: &mut Shared, channel: &str) {
+    st.in_voice = Some(channel.to_string());
+    st.voice_state = gryt_core::voice_lifecycle::Connection::Failed;
+    st.voice_deadline = None;
+    st.voice_retry_at = None;
+    st.status = "voice engine would not start".into();
+    toasts::push(st, toasts::voice_down(now_ms(), false));
+}
+
 fn spawn_session(
     host: String,
     secure: bool,
@@ -14716,9 +14821,12 @@ fn spawn_session(
                             st.token = s.access_token().unwrap_or_default().to_string();
                             discord_members::load(&st);
                             // A reconnect leaves the server with no seat for us, so a call we were in asks again, as the web engine does.
-                            if let Some(ch) = st.in_voice.clone().or_else(|| auto_voice.clone()) {
-                                st.in_voice = Some(ch.clone());
-                                let _ = auto_tx.send(Command::JoinVoice(ch));
+                            match rejoin(&mut st, auto_voice.as_deref(), voice::down()) {
+                                Rejoin::Ask(ch) => {
+                                    let _ = auto_tx.send(Command::JoinVoice(ch));
+                                }
+                                Rejoin::Failed => sounds::voice(sounds::Voice::Failed),
+                                Rejoin::Nothing => {}
                             }
                             let _ = auto_tx.send(Command::ListDirectMessages);
                             st.status = "joined".into();
@@ -15603,17 +15711,17 @@ fn main() {
 
     let activate = args.activate || std::env::var_os(crash::RESTARTED).is_some();
 
-    let bundled = std::env::current_exe().ok().map(|e| e.with_file_name(format!("gryt-voice{}", std::env::consts::EXE_SUFFIX))).filter(|p| p.is_file()).map(|p| p.to_string_lossy().into_owned());
-    let (engine, real_voice) = match args.voice_exe.as_ref().or(bundled.as_ref()) {
-        Some(path) => match voice::Engine::spawn(path) {
+    voice::want(args.voice_exe.clone());
+    let (engine, real_voice) = match voice::wanted() {
+        Some(path) => match voice::Engine::spawn(&path) {
             Ok(engine) => {
-                println!("voice    {}", std::path::Path::new(path).file_name().unwrap_or_default().to_string_lossy());
+                println!("voice    {}", std::path::Path::new(&path).file_name().unwrap_or_default().to_string_lossy());
                 configure_engine(&engine);
                 audio_devices::watch();
                 (engine, true)
             }
             Err(e) => {
-                eprintln!("voice    {} would not start: {e} — falling back to synthetic", std::path::Path::new(path).file_name().unwrap_or_default().to_string_lossy());
+                eprintln!("voice    {} would not start: {e} — falling back to synthetic", std::path::Path::new(&path).file_name().unwrap_or_default().to_string_lossy());
                 (voice::Engine::synthetic(12), false)
             }
         },
@@ -15622,7 +15730,8 @@ fn main() {
 
     let (grant_tx, grant_rx) = unbounded_channel();
     let test_voice = !real_voice && args.test_voice;
-    let voice_grants = (real_voice || test_voice).then(|| grant_tx.clone());
+    voice::DOWN.store(!real_voice && !test_voice, std::sync::atomic::Ordering::Relaxed);
+    let voice_grants = Some(grant_tx.clone());
 
     let mut servers: Vec<Server> = Vec::new();
     let contact_prefs = local_store::contact_prefs();
@@ -15671,9 +15780,7 @@ fn main() {
         debug::serve(port, target.clone(), debug_tx.clone());
     }
     embedded_server::auto_start_if_needed();
-    if real_voice || test_voice {
-        spawn_voice_joiner(grant_rx, real_voice);
-    }
+    spawn_voice_joiner(grant_rx, !test_voice);
 
     let app = application().with_assets(icons::Assets);
     app.on_open_urls(|urls| urls.iter().for_each(|url| links::queue(url)));
@@ -16415,6 +16522,7 @@ fn main() {
                     audio_select_open: false,
                     audio_device_open: None,
                     audio_devices_asked: false,
+                    engine_restart_due: false,
                     test_mic: false,
                     monitor_sent: 0,
                     spectrum_sent: "spectrum 0",
@@ -16851,5 +16959,33 @@ mod avatar_tests {
         };
         assert!(st.avatar_url("discord:7").is_some_and(|u| u.contains("/api/link-preview/image/lp-7")));
         assert_eq!(st.avatar_url("someone"), None);
+    }
+}
+
+#[cfg(test)]
+mod voice_down_tests {
+    use super::{fail_call, rejoin, toasts, Rejoin, Shared};
+    use gryt_core::voice_lifecycle::Connection;
+
+    #[test]
+    fn a_join_without_a_voice_engine_fails_in_the_open_and_offers_a_retry() {
+        let mut st = Shared { voice_deadline: Some(1), ..Default::default() };
+        fail_call(&mut st, "v");
+        assert_eq!((st.in_voice.as_deref(), st.voice_state, st.voice_deadline), (Some("v"), Connection::Failed, None));
+        let toast = st.toasts.iter().find(|t| t.id == "voice-engine").expect("a toast");
+        assert_eq!((toast.tone, toast.action.as_ref().map(|a| &a.1)), (toasts::Tone::Bad, Some(&toasts::Action::RetryVoice)));
+        assert_eq!(toasts::voice_down(0, true).action.map(|a| a.1), Some(toasts::Action::Restart));
+    }
+
+    #[test]
+    fn a_reconnect_with_no_voice_engine_fails_the_call_instead_of_asking_for_a_seat() {
+        let mut st = Shared::default();
+        assert_eq!(rejoin(&mut st, Some("v"), true), Rejoin::Failed);
+        assert_eq!((st.in_voice.as_deref(), st.voice_state), (Some("v"), Connection::Failed));
+        st.toasts.clear();
+        assert_eq!(rejoin(&mut st, None, true), Rejoin::Nothing);
+        assert!(st.toasts.is_empty());
+        assert_eq!(rejoin(&mut st, None, false), Rejoin::Ask("v".into()));
+        assert_eq!(rejoin(&mut Shared::default(), None, true), Rejoin::Nothing);
     }
 }
