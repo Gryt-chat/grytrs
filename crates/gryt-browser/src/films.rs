@@ -239,7 +239,7 @@ impl Films {
         reel.heard = self.heard;
         if let Some(at) = v["at"].as_f64() {
             reel.loud = v["loud"].as_f64().unwrap_or(1.0) as f32;
-            reel.clock = Clock { at, rate: v["rate"].as_f64().unwrap_or(0.0) as f32, when: (v["now"].as_f64().unwrap_or(0.0) * 1000.0) as u64 as u32 };
+            reel.clock = Clock { at, rate: v["rate"].as_f64().unwrap_or(0.0) as f32, when: (v["now"].as_f64().unwrap_or(0.0) * 1000.0).round() as u64 as u32 };
             reel.told = Some((reel.clock.now(now_us()), Instant::now()));
         } else if v["sound"] == true {
             reel.sound.hear(id, &v, reel.now());
