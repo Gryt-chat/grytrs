@@ -1,3 +1,4 @@
+pub mod boxes;
 pub mod dom;
 mod hints;
 pub mod letters;
@@ -6,3 +7,4 @@ pub mod looks;
 pub mod page;
 pub mod sizes;
 mod switches;
+pub mod table;
