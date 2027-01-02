@@ -3,7 +3,6 @@ use style::color::{AbsoluteColor, ColorSpace};
 use style::properties::ComputedValues;
 use style::values::computed::{Image, Length as Px, LengthPercentage};
 use style::values::generics::background::BackgroundSize;
-use style::values::generics::image::{GenericGradient, GradientItem};
 use style::values::generics::length::GenericLengthPercentageOrAuto as OrAuto;
 use style::values::generics::position::GenericZIndex;
 use style::values::specified::box_::DisplayInside;
@@ -470,7 +469,14 @@ impl<'a, 'b> Draw<'a, 'b> {
             self.push(r, clip, fade, What::Box { round, fill });
         }
         for (n, image) in b.background_image.0.iter().enumerate().rev() {
-            if let Some(what) = self.image(s, image, n, round, r) {
+            if let Image::Gradient(g) = image {
+                let (size, x, y, again) = (&b.background_size.0, &b.background_position_x.0, &b.background_position_y.0, &b.background_repeat.0);
+                let fit = fit_of(&size[n % size.len()], &x[n % x.len()], &y[n % y.len()], &again[n % again.len()]);
+                for (part, what) in crate::gradients::gradient(s, g, fit, round, r) {
+                    self.push(r, cross(clip, around(self.now, part)), fade, what);
+                }
+            }
+            if let Some(what) = self.image(s, image, n, round) {
                 self.push(r, clip, fade, what);
             }
         }
@@ -484,51 +490,13 @@ impl<'a, 'b> Draw<'a, 'b> {
         }
     }
 
-    fn image(&self, s: &ComputedValues, image: &Image, n: usize, round: [f32; 4], r: Rect) -> Option<What> {
+    fn image(&self, s: &ComputedValues, image: &Image, n: usize, round: [f32; 4]) -> Option<What> {
         let b = s.get_background();
         match image {
             Image::Url(u) => {
                 let (size, x, y, repeat) = (&b.background_size.0, &b.background_position_x.0, &b.background_position_y.0, &b.background_repeat.0);
                 let fit = fit_of(&size[n % size.len()], &x[n % x.len()], &y[n % y.len()], &repeat[n % repeat.len()]);
                 Some(What::Picture { round, picture: u.url()?.as_str().to_string(), fit })
-            }
-            Image::Gradient(g) => {
-                let (items, angle) = match &**g {
-                    GenericGradient::Linear { items, direction, .. } => {
-                        use style::values::computed::image::LineDirection as D;
-                        use style::values::specified::position::{HorizontalPositionKeyword as H, VerticalPositionKeyword as V};
-                        let slope = |h: &H, v: &V| {
-                            let up = (r[2] / r[3].max(1.0)).atan().to_degrees();
-                            match (h, v) {
-                                (H::Right, V::Top) => 90.0 - up,
-                                (H::Right, V::Bottom) => 90.0 + up,
-                                (H::Left, V::Bottom) => 270.0 - up,
-                                (H::Left, V::Top) => 270.0 + up,
-                            }
-                        };
-                        let angle = match direction {
-                            D::Angle(a) => a.degrees(),
-                            D::Horizontal(H::Left) => 270.0,
-                            D::Horizontal(H::Right) => 90.0,
-                            D::Vertical(V::Top) => 0.0,
-                            D::Vertical(V::Bottom) => 180.0,
-                            D::Corner(h, v) => slope(h, v),
-                        };
-                        (items, angle)
-                    }
-                    // shortcut: a round gradient is drawn as one from the top, until the list can say more.
-                    GenericGradient::Radial { items, .. } => (items, 180.0),
-                    _ => return None,
-                };
-                // shortcut: only the first and the last colour, as that's all the list can say.
-                let mut stops = items.iter().filter_map(|i| match i {
-                    GradientItem::SimpleColorStop(c) => Some((rgba(s.resolve_color(c)), None)),
-                    GradientItem::ComplexColorStop { color, position } => Some((rgba(s.resolve_color(color)), position.to_percentage().map(|p| p.0))),
-                    _ => None,
-                });
-                let from = stops.next()?;
-                let to = stops.next_back().unwrap_or(from);
-                Some(What::Gradient { round, angle, from: (from.0, from.1.unwrap_or(0.0)), to: (to.0, to.1.unwrap_or(1.0)) })
             }
             _ => None,
         }

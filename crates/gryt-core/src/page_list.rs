@@ -217,6 +217,27 @@ impl Sticky {
     }
 }
 
+// A colour, and where it is from 0 to 1.
+pub type Stop = (u32, f32);
+
+// One piece for each pair of colours, as the apps draw two at a time. Each is the whole box, seen through its own strip.
+pub fn strips([x, y, w, h]: Rect, angle: f32, stops: &[Stop]) -> Vec<(Rect, Stop, Stop)> {
+    let (first, last) = (stops[0], stops[stops.len() - 1]);
+    if stops.len() == 2 || angle % 90.0 != 0.0 {
+        return vec![([x, y, w, h], first, last)];
+    }
+    let mut ends = vec![(first.0, 0.0)];
+    ends.extend(stops.iter().map(|s| (s.0, s.1.clamp(0.0, 1.0))));
+    ends.push((last.0, 1.0));
+    let part = |a: f32, b: f32| match angle as i32 {
+        0 => [x, y + h * (1.0 - b), w, h * (b - a)],
+        90 => [x + w * a, y, w * (b - a), h],
+        180 => [x, y + h * a, w, h * (b - a)],
+        _ => [x + w * (1.0 - b), y, w * (b - a), h],
+    };
+    ends.windows(2).filter(|p| p[1].1 > p[0].1).map(|p| (part(p[0].1, p[1].1), p[0], p[1])).collect()
+}
+
 // The part that's in both. Nothing wide or tall when there's none.
 pub fn cross(a: Rect, b: Rect) -> Rect {
     let (x, y) = (a[0].max(b[0]), a[1].max(b[1]));
