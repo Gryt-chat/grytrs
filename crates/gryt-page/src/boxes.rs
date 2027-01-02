@@ -146,7 +146,11 @@ impl<'a> Boxes<'a> {
     fn made_up(&mut self, look: Arc<ComputedValues>, text: &str) -> usize {
         let mut lines = Inline { spans: vec![span(None, look.clone(), None, self.letters)], ..Default::default() };
         lines.add_text(text, 0, None);
-        let style = sizes::of(&look);
+        let mut style = sizes::of(&look);
+        // An empty table is how many sites get under what floats, and it does that as any other block.
+        if text.is_empty() && look.get_box().display.inside() == DisplayInside::Table {
+            (style.display, style.item_is_table) = (Display::Block, false);
+        }
         let what = if text.is_empty() { What::Box } else { What::Lines(Box::new(lines)) };
         self.push(None, look, style, what, vec![])
     }
@@ -733,6 +737,11 @@ impl<'a> Boxes<'a> {
             available_space: Size { width: space.map_definite_value(|w| (w - m[1] - m[3]).max(0.0)), height: AvailableSpace::MaxContent },
             vertical_margins_are_collapsible: Line::FALSE,
         };
+        let mut input = input;
+        if mode == RunMode::PerformLayout && self.all[k].style.size.width.is_auto() && matches!(self.all[k].what, What::Box) {
+            let fits = self.hugged(k, input, input.available_space.width.into_option());
+            (input.known_dimensions.width, input.known_dimensions_are_definite.width) = (Some(fits), true);
+        }
         let mut out = self.compute_child_layout(NodeId::from(k), input);
         if mode == RunMode::PerformLayout {
             self.all[k].layout.size = out.size;
@@ -765,17 +774,25 @@ impl<'a> Boxes<'a> {
         }
     }
 
+    // As wide as what's in it, but no wider than there's room for, when that can be.
+    fn hugged(&mut self, k: usize, input: LayoutInput, room: Option<f32>) -> f32 {
+        let mut wide = |space| self.compute_child_layout(NodeId::from(k), LayoutInput { run_mode: RunMode::ComputeSize, axis: taffy::tree::RequestedAxis::Horizontal, available_space: Size { width: space, height: AvailableSpace::MaxContent }, ..input }).size.width;
+        let most = wide(AvailableSpace::MaxContent);
+        match room {
+            Some(r) if most > r => wide(AvailableSpace::MinContent).max(r).min(most),
+            _ => most,
+        }
+    }
+
     // A row is as wide as all that's in it, also when its items say they start from nothing and grow. Taffy goes by what they start from.
     fn row(&mut self, me: usize, mut inputs: LayoutInput) -> LayoutOutput {
         let id = NodeId::from(me);
         // Once it's known how wide it gets, a part of that is a real width for what's in it.
-        if inputs.run_mode == RunMode::PerformLayout {
-            if inputs.known_dimensions.width.is_none() {
-                let size = self.row(me, LayoutInput { run_mode: RunMode::ComputeSize, axis: taffy::tree::RequestedAxis::Horizontal, ..inputs }).size;
-                inputs.known_dimensions.width = Some(size.width);
-            }
-            inputs.known_dimensions_are_definite.width = true;
+        let room = inputs.available_space.width.into_option();
+        if inputs.known_dimensions.width.is_none() && (room.is_some() || inputs.run_mode == RunMode::PerformLayout) {
+            inputs.known_dimensions.width = Some(self.hugged(me, inputs, room));
         }
+        inputs.known_dimensions_are_definite.width = inputs.known_dimensions.width.is_some();
         let across = matches!(self.all[me].style.flex_direction, FlexDirection::Row | FlexDirection::RowReverse);
         let by_itself = inputs.known_dimensions.width.is_none();
         if !across || !by_itself {
@@ -1310,6 +1327,46 @@ pub(crate) mod tests {
         let class = |id, c: &str| Some(Change::Attr { id, name: "class".into(), value: Some(c.into()) });
         assert_eq!(at(2.0, class(3, "c")), ([100.0, 0.0], true, false), "this one never ends");
         assert_eq!(at(3.25, None).0, [100.0, 75.0], "and is on its way back");
+    }
+
+    #[test]
+    fn icons_with_spaces_between_them_stay_on_their_line() {
+        let icon = |id| with(id, Space::Svg, "svg", &[("viewBox", "0 0 10 10")], vec![]);
+        let link = |id, n| el(id, "a", "", vec![el(id + 1, "span", "", vec![icon(id + 2)]), words(n, "\n ")]);
+        let at = places(".r{display:flex} svg{width:10px;height:10px}", vec![el(2, "div", "r", vec![el(3, "div", "", vec![link(4, 20), words(21, "\n "), link(7, 22)])])]);
+        assert_eq!((at(3)[2], at(9)[0], at(6)[1] - at(9)[1]), (25.0, 15.0, 0.0));
+    }
+
+    #[test]
+    fn an_empty_table_after_what_floats_gets_under_it() {
+        let at = places(".c::after{content:'';display:table;clear:both} .f{float:left;width:100%}", vec![el(2, "div", "c", vec![el(3, "div", "f", vec![words(4, "owl")])])]);
+        assert_eq!(at(2)[3], 10.0);
+    }
+
+    #[test]
+    fn a_row_in_a_row_is_as_tall_as_its_parts_are_at_their_own_width() {
+        let css = ".m{display:flex} .p{display:flex;flex-wrap:wrap;box-sizing:border-box;max-width:120px;margin:0 auto;padding:0 10px} .f{width:100%} .t{width:60%} .a{width:40%}";
+        let at = places(css, vec![el(2, "div", "m", vec![el(3, "div", "p", vec![el(4, "div", "f", vec![words(5, "owl")]), el(6, "div", "t", vec![words(7, &"owl ".repeat(12))]), el(8, "div", "a", vec![words(9, "owl")])])])]);
+        assert_eq!((at(3)[2], at(4)[3], at(6)[3], at(8)[0].round()), (120.0, 10.0, 40.0, 110.0));
+        // And as wide as it may be when they're on many lines, with its own edges counted.
+        let css = format!(".m{{display:flex;flex-direction:column}} {}", css.replace(".m{display:flex}", ""));
+        let at = places(&css, vec![el(2, "div", "m", vec![el(3, "div", "p", vec![el(4, "div", "f", vec![words(5, "owl")]), el(6, "div", "t", vec![words(7, &"owl ".repeat(4))]), el(8, "div", "a", vec![words(9, "owl")])])])]);
+        assert_eq!((at(3)[2], at(3)[3], at(4)[3]), (120.0, 30.0, 10.0));
+    }
+
+    #[test]
+    fn parts_that_are_a_whole_together_fit_on_a_line() {
+        let css = ".f{display:flex;flex-wrap:wrap;width:976px} .a{width:20%} .b{width:60%}";
+        let at = places(css, vec![el(2, "div", "f", vec![el(3, "div", "a", vec![]), el(4, "div", "b", vec![]), el(5, "div", "a", vec![words(6, "owl")])])]);
+        assert_eq!((at(5)[0].round(), at(5)[1]), (781.0, 0.0));
+    }
+
+    #[test]
+    fn a_box_that_hugs_what_is_in_it_goes_no_wider_than_its_room() {
+        let css = ".w{width:180px} .o{display:inline-block} .f{display:flex;flex-wrap:wrap} .a{width:20%} .b{width:60%}";
+        let many = "owl ".repeat(14);
+        let at = places(css, vec![el(40, "div", "w", vec![el(2, "div", "o", vec![el(3, "div", "f", vec![el(4, "div", "a", vec![words(5, "owl")]), el(6, "div", "b", vec![words(7, &many)]), el(8, "div", "a", vec![words(9, "owl")])])])])]);
+        assert_eq!((at(2)[2], at(6)[2].round(), at(8)[0].round(), at(8)[1]), (180.0, 108.0, 144.0, 0.0));
     }
 
     #[test]
