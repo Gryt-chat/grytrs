@@ -480,7 +480,7 @@ fn fetch_font(file: &str, source: &dyn Source, window: &Window, cx: &mut App) {
 // The first file has the ordinary letters, and the others what it lacks.
 fn own_font(text: &Text) -> Option<gpui::Font> {
     let files = FACES.with_borrow(|f| f.iter().find(|f| f.weight == text.weight && f.italic == text.italic && f.family == text.family).map(|f| f.files.clone()))?;
-    let mut here = files.iter().filter(|f| FILES.with_borrow(|all| all.get(*f) == Some(&true))).map(|f| font_name(f));
+    let mut here = files.iter().filter(|f| FILES.with_borrow(|all| all.get(*f) == Some(&true)) || crate::page_engine::has_font(f)).map(|f| font_name(f));
     let mut font = gpui::font(here.next()?);
     let rest: Vec<String> = here.collect();
     font.fallbacks = (!rest.is_empty()).then(|| gpui::FontFallbacks::from_fonts(rest));

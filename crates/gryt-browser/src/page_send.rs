@@ -23,6 +23,8 @@ const AGAIN: Duration = Duration::from_secs(1);
 // How often the fields are asked what they say, and how many times less often when that hasn't changed for a while.
 const BEAT: Duration = Duration::from_millis(50);
 const LAZY: u32 = 8;
+// Between two tries for a sheet that couldn't be had.
+const SLOW: u32 = 20;
 const LIVELY: Duration = Duration::from_secs(3);
 const MAX_FIELDS: usize = 300;
 
@@ -133,6 +135,13 @@ impl Talk {
             }
         }
         told.changes
+    }
+
+    fn retry(&mut self) {
+        if self.ready {
+            let ask = self.feed.failed();
+            self.told(Ok(Told { changes: vec![], ask }));
+        }
     }
 
     // Asks the fields what they say. One that's new has to be found first.
@@ -345,6 +354,9 @@ impl One {
                 }
                 _ = beat.tick() => {
                     beats = beats.wrapping_add(1);
+                    if beats.is_multiple_of(SLOW) {
+                        talk.retry();
+                    }
                     if said.elapsed() < LIVELY || beats.is_multiple_of(LAZY) {
                         talk.beat();
                     }

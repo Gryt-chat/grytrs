@@ -90,6 +90,8 @@ struct Css {
     asked: bool,
     // Changed again while the answer was on its way.
     again: bool,
+    // How many times its words couldn't be had.
+    failed: u8,
 }
 
 #[derive(Default)]
@@ -291,6 +293,13 @@ impl Feed {
         self.read.names.get(name).map(String::as_str)
     }
 
+    // Sheets whose words couldn't be had the last time, to be asked for once more. Not for ever, as some can't be read.
+    pub fn failed(&mut self) -> Vec<Ask> {
+        let tree = &self.tree;
+        let late = self.read.sheets.iter_mut().filter(|(name, css)| !css.asked && (1..5).contains(&css.failed) && !tree.sheets.contains_key(*name));
+        late.map(|(name, css)| { css.asked = true; Ask::Css(name.clone()) }).collect()
+    }
+
     // The answer to DOM.getDocument.
     pub fn whole(&mut self, answer: &Value) -> Option<Told> {
         self.read.unseen.clear();
@@ -418,7 +427,7 @@ impl Feed {
                 if let Some(id) = owner.and_then(|o| read.owners.get(&o)).filter(|id| what(**id).is_some()) {
                     changes.push(Change::Uses { id: *id, sheets: vec![name.clone()] });
                 }
-                read.sheets.insert(name.clone(), Css { url: text(&h["sourceURL"]), inline: h["isInline"] == true, owner, asked: true, again: false });
+                read.sheets.insert(name.clone(), Css { url: text(&h["sourceURL"]), inline: h["isInline"] == true, owner, asked: true, again: false, failed: 0 });
                 read.ask.push(Ask::Css(name));
             }
             // The window is another size, and then another picture can fit better.
@@ -483,6 +492,7 @@ impl Feed {
     pub fn sheet(&mut self, name: &str, new: Option<&str>) -> Result<Told, Lost> {
         let Some(css) = self.read.sheets.get_mut(name) else { return Ok(Told::default()) };
         css.asked = false;
+        css.failed += u8::from(new.is_none());
         let again = std::mem::take(&mut css.again);
         let (owner, own) = (css.owner.filter(|_| css.inline), Url::parse(&css.url).ok());
         let owner = owner.and_then(|o| self.read.owners.get(&o));
@@ -639,6 +649,20 @@ mod tests {
         f.sheet("b", Some("")).unwrap();
         f.hear("DOM.adoptedStyleSheetsModified", &json!({ "nodeId": 1, "adoptedStyleSheets": ["x", "b"] })).unwrap();
         assert_eq!(changed(&mut f, "b"), [rules("b", 1, 1)]);
+    }
+
+    #[test]
+    fn a_sheet_that_couldnt_be_had_is_asked_for_again() {
+        let mut f = styled();
+        f.hear("CSS.styleSheetAdded", &added("b", None)).unwrap();
+        assert!(f.failed().is_empty(), "the first answer is on its way");
+        for _ in 0..4 {
+            f.sheet("b", None).unwrap();
+            assert_eq!(f.failed(), [Ask::Css("b".into())]);
+            assert!(f.failed().is_empty(), "once at a time");
+        }
+        f.sheet("b", None).unwrap();
+        assert!(f.failed().is_empty(), "some can't be read at all");
     }
 
     #[test]

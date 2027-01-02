@@ -305,6 +305,9 @@ struct Work {
     sizes: HashMap<String, [f32; 2]>,
     // Everything that was asked for, as one that can't be had isn't asked for again.
     asked: HashSet<String>,
+    tries: HashMap<String, u8>,
+    // When those that couldn't be had, or had to wait, are asked for again.
+    retry: Option<Instant>,
     coming: JoinSet<(String, bool, Vec<u8>)>,
     made_for: Window,
     // What's told to be under a cursor in the tree.
@@ -316,7 +319,7 @@ struct Work {
 
 impl Work {
     fn new(tab: (u32, u32), text: Arc<TextSystem>) -> Work {
-        Work { tab, tree: Tree::default(), looks: None, touched: Touched::default(), fonts: Fonts::new(text), sizes: HashMap::new(), asked: HashSet::new(), coming: JoinSet::new(), made_for: Window::default(), marked: HashSet::new(), began: Instant::now(), next: None }
+        Work { tab, tree: Tree::default(), looks: None, touched: Touched::default(), fonts: Fonts::new(text), sizes: HashMap::new(), asked: HashSet::new(), tries: HashMap::new(), retry: None, coming: JoinSet::new(), made_for: Window::default(), marked: HashSet::new(), began: Instant::now(), next: None }
     }
 
     async fn follow(mut self) {
@@ -356,6 +359,7 @@ impl Work {
             }
             let pointed = with_live(self.tab, |l| l.pointed.clone()).unwrap_or_default();
             new |= self.point(&pointed);
+            new |= self.retry.take_if(|t| *t <= Instant::now()).is_some();
             let (start, steps_on) = (Instant::now(), !new);
             new |= self.next.is_some_and(|t| t <= start);
             if new && self.tree.root.is_some() {
@@ -416,6 +420,13 @@ impl Work {
     fn took(&mut self, file: Result<(String, bool, Vec<u8>), tokio::task::JoinError>) -> bool {
         let Ok((name, font, bytes)) = file else { return false };
         if bytes.is_empty() {
+            // It can be late or the site can be slow, so it's tried a few times more.
+            let tries = self.tries.entry(name.clone()).or_default();
+            *tries += 1;
+            if *tries < 5 {
+                self.asked.remove(&name);
+                self.retry = Some(Instant::now() + Duration::from_secs((*tries).into()));
+            }
             return false;
         }
         if font {
@@ -433,7 +444,11 @@ impl Work {
     }
 
     fn ask(&mut self, name: &str, font: bool, site: &Site) {
-        if self.coming.len() >= AT_ONCE || !self.asked.insert(name.into()) {
+        if self.coming.len() >= AT_ONCE && !self.asked.contains(name) {
+            self.retry.get_or_insert_with(|| Instant::now() + MOST);
+            return;
+        }
+        if !self.asked.insert(name.into()) {
             return;
         }
         let (url, token, name) = (crate::shared_browser::page_url(&site.0, &format!("/{name}")), site.1.clone(), name.to_string());
@@ -494,7 +509,8 @@ impl Work {
             left -= 1;
         };
         self.looks = Some(looks);
-        for name in std::mem::take(&mut self.fonts.missing) {
+        let missing: Vec<String> = self.fonts.used.values().flat_map(|f| &f.files).filter(|f| !has_font(f)).cloned().collect();
+        for name in missing {
             self.ask(&name, true, site);
         }
         for i in &mut items {
@@ -563,9 +579,8 @@ struct Fonts {
     known: HashMap<String, usize>,
     made: Vec<(gpui::Font, f32, Metrics)>,
     words: HashMap<(usize, String), Vec<(usize, f32)>>,
-    // Fonts of the page's own that are used, and the files for them that aren't here.
+    // Fonts of the page's own that are used.
     used: HashMap<String, page_list::Face>,
-    missing: Vec<String>,
     // Letters can be as wide as another font has them since last time.
     changed: bool,
 }
@@ -573,13 +588,12 @@ struct Fonts {
 impl Fonts {
     fn new(text: Arc<TextSystem>) -> Fonts {
         let here = text.all_font_names().into_iter().collect();
-        Fonts { lines: WindowTextSystem::new(text.clone()), text, here, faces: vec![], known: HashMap::new(), made: vec![], words: HashMap::new(), used: HashMap::new(), missing: vec![], changed: false }
+        Fonts { lines: WindowTextSystem::new(text.clone()), text, here, faces: vec![], known: HashMap::new(), made: vec![], words: HashMap::new(), used: HashMap::new(), changed: false }
     }
 
     fn start(&mut self, faces: Vec<Face>) {
         // Its own memory of lines only goes when a window draws, and there's none.
         self.lines = WindowTextSystem::new(self.text.clone());
-        self.missing.clear();
         if self.faces != faces || self.words.len() > MAX_WORDS {
             self.forget();
             self.faces = faces;
@@ -628,9 +642,6 @@ impl Letters for Fonts {
             },
         };
         if let Some(f) = first {
-            if !has_font(&f) {
-                self.missing.push(f.clone());
-            }
             let face = page_list::Face { family: w.css.clone(), weight: w.weight as u16, italic: w.slanted, files: vec![f] };
             self.used.insert(format!("{} {} {}", w.css, w.weight, w.slanted), face);
         }
