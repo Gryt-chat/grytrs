@@ -933,6 +933,10 @@ impl DriverError {
     fn new(code: &'static str, message: &str) -> Self {
         Self { code, message: message.into(), refusal: None }
     }
+
+    pub fn not_let_in(&self) -> bool {
+        self.code == "waiting_for_welcome"
+    }
 }
 
 impl From<Refusal> for DriverError {
@@ -988,6 +992,10 @@ impl Flight {
             m: Some(content.id().into()),
         });
         f
+    }
+
+    pub fn renew(&mut self) {
+        self.give_up = std::time::Instant::now() + SEND_GIVE_UP;
     }
 }
 
@@ -1226,7 +1234,10 @@ impl Driver {
         self.records.groups.insert(conversation_id.into(), GroupRecord { group_id: group_id.clone(), cursor: 0, joined_epoch: 0, pending_commit: None });
         self.persist();
         match self.call("mls:group:create", json!({ "conversationId": conversation_id, "groupId": group_id }), vec![]).await {
-            Ok(_) => Ok(true),
+            Ok(_) => {
+                self.events.on_joined(conversation_id, &group_id);
+                Ok(true)
+            }
             Err(e) => {
                 let mut group = group;
                 self.drop_group(conversation_id, Some(&mut group));
@@ -1301,6 +1312,7 @@ impl Driver {
             self.drop_group(conversation_id, Some(&mut group));
             return false;
         }
+        self.events.on_joined(conversation_id, &group_id);
         self.publish_group_info(conversation_id, &group).await;
         true
     }
@@ -1695,6 +1707,17 @@ mod own_device_order {
         let s = |v: &[&str]| v.iter().map(|x| x.to_string()).collect::<Vec<_>>();
         assert_eq!(super::first_in(&s(&["c", "gone", "a"]), s(&["a", "b", "c", "d"])), s(&["c", "a", "b", "d"]));
         assert_eq!(super::first_in(&[], s(&["b", "a"])), s(&["b", "a"]));
+    }
+}
+
+#[cfg(test)]
+mod flight_renew {
+    #[test]
+    fn a_renewed_flight_gets_the_whole_wait_again() {
+        let mut f = super::Flight::new("c1", "them", b"hi", &[]);
+        f.give_up = std::time::Instant::now() - std::time::Duration::from_secs(1);
+        f.renew();
+        assert!(f.give_up > std::time::Instant::now() + super::SEND_GIVE_UP - std::time::Duration::from_secs(5));
     }
 }
 
