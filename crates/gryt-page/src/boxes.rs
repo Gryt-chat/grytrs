@@ -48,6 +48,13 @@ pub struct Bx {
     cache: Cache,
 }
 
+impl Bx {
+    // Not one made for loose words, which has the look of the box around it.
+    pub fn is_own(&self) -> bool {
+        self.node.is_some() || self.look.is_pseudo_style()
+    }
+}
+
 pub struct Boxes<'a> {
     pub all: Vec<Bx>,
     pub(crate) looks: &'a Looks,
