@@ -40,6 +40,7 @@ pub fn old_messages(store: &dyn Storage, read: &Mutex<OldMessages>, command: &Va
         let old_key = command["key"].as_str().unwrap_or_default();
         read.add(old_key, command["rows"].as_array().map_or(&[], Vec::as_slice));
         read.add_devices(old_key, command["devices"].as_array().map_or(&[], Vec::as_slice));
+        read.add_groups(old_key, command["groups"].as_array().map_or(&[], Vec::as_slice));
         return None;
     }
     let old = std::mem::take(&mut *read);

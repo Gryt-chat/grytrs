@@ -61,7 +61,7 @@ object OldApp {
         val key = secure.read("gryt.archive.key") ?: return 0
         // trap: Android's own handler deletes a database it finds damaged.
         val kept = SQLiteDatabase.openDatabase(database.path, null, SQLiteDatabase.OPEN_READONLY) { }.use { db ->
-            GrytSession.each(storage, pages(db, key) + listOfNotNull(devices(db, key)) + JSONObject(mapOf("type" to "old_messages", "done" to true)))
+            GrytSession.each(storage, pages(db, key) + listOfNotNull(devices(db, key), groups(db, key)) + JSONObject(mapOf("type" to "old_messages", "done" to true)))
         }
         checkNotNull(kept) { "no answer about the old app's messages" }
         check(kept.optBoolean("ok")) { kept.optString("message") }
@@ -79,6 +79,19 @@ object OldApp {
             Log.w("gryt", "the old app's MLS devices couldn't be read", e)
         }
         return if (rows.length() == 0) null else JSONObject(mapOf("type" to "old_messages", "key" to key, "devices" to rows))
+    }
+
+    // Its MLS group states, which still open the messages that reached the server after it was last open.
+    private fun groups(db: SQLiteDatabase, key: String): JSONObject? {
+        val rows = JSONArray()
+        try {
+            db.rawQuery("SELECT scope, id, hex(iv), hex(ct) FROM mls WHERE kind = 'group'", null).use { c ->
+                while (c.moveToNext()) rows.put(JSONArray((0..3).map { c.getString(it) }))
+            }
+        } catch (e: SQLiteException) {
+            Log.w("gryt", "the old app's MLS groups couldn't be read", e)
+        }
+        return if (rows.length() == 0) null else JSONObject(mapOf("type" to "old_messages", "key" to key, "groups" to rows))
     }
 
     private fun pages(db: SQLiteDatabase, key: String) = sequence {

@@ -2,6 +2,7 @@ use std::collections::{BTreeMap, HashSet};
 
 use gryt_core::dm_archive::{Archive, Archived};
 use gryt_core::old_archive::{open_mls_device, open_row, unhex};
+use gryt_core::old_mls::{open_mls_group, OldGroup};
 use gryt_core::seed::{identity_scope_for, SEED_BYTES};
 use serde_json::Value;
 
@@ -13,6 +14,7 @@ use crate::storage::{try_load_pins, Storage};
 pub struct OldMessages {
     found: BTreeMap<String, BTreeMap<String, Vec<Archived>>>,
     devices: BTreeMap<String, [u8; 32]>,
+    groups: BTreeMap<String, Vec<OldGroup>>,
     pub skipped: usize,
 }
 
@@ -37,6 +39,15 @@ impl OldMessages {
         }
     }
 
+    pub fn add_groups(&mut self, old_key: &str, rows: &[Value]) {
+        let Some(old_key) = unhex(old_key).and_then(|k| <[u8; 32]>::try_from(k).ok()) else { return };
+        for row in rows.iter().filter_map(|r| serde_json::from_value::<[String; 4]>(r.clone()).ok()) {
+            if let Some(g) = open_mls_group(&old_key, &row) {
+                self.groups.entry(row[0].clone()).or_default().push(g);
+            }
+        }
+    }
+
     // trap: an open MLS driver saves its own copy over this, so it runs before anything connects, and after the pins came over.
     pub fn keep(self, store: &dyn Storage, seed: &[u8; SEED_BYTES]) -> Result<usize, String> {
         let pins = try_load_pins(store)?;
@@ -45,6 +56,25 @@ impl OldMessages {
             store.put(&key(&scope, "predecessor"), &gryt_core::mls_store::seal_as(PREDECESSOR, seed, &scope, leaf))?;
         }
         let mut unfiled = 0;
+        for (host, groups) in &self.groups {
+            let scope = identity_scope_for(host, pins.origin_key_id(host).as_deref());
+            if store.get(&key(&scope, "removed"))?.is_some() {
+                continue;
+            }
+            let Ok(mine) = gryt_core::person_key::derive(seed, &scope).map(|k| k.public_key) else {
+                unfiled += groups.len();
+                continue;
+            };
+            if crate::old_pending::stash(store, seed, &scope, groups).is_err() {
+                unfiled += groups.len();
+                continue;
+            }
+            let leaves: Vec<[u8; 32]> = self.devices.get(host).into_iter().copied().collect();
+            let mut old: Vec<String> = groups.iter().flat_map(|g| g.own_devices_signing_with(&scope, &mine, &leaves)).collect();
+            old.sort();
+            old.dedup();
+            let _ = crate::old_pending::keep_old_devices(store, &scope, &old);
+        }
         for (host, conversations) in self.found {
             // The old app filed messages under the address; here it's the server's key.
             let scope = identity_scope_for(&host, pins.origin_key_id(&host).as_deref());

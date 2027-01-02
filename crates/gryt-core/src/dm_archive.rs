@@ -376,6 +376,9 @@ pub struct Archive {
     pub conversations: BTreeMap<String, Vec<Archived>>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub outbox: Vec<Outboxed>,
+    // The highest seq of the old phone app's groups already handed over, per conversation.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub old_read: BTreeMap<String, u64>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
