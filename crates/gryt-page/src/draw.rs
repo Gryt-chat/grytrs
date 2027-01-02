@@ -1,0 +1,585 @@
+use style::computed_values::visibility::T::Visible;
+use style::color::{AbsoluteColor, ColorSpace};
+use style::properties::ComputedValues;
+use style::values::computed::{Image, Length as Px, LengthPercentage};
+use style::values::generics::background::BackgroundSize;
+use style::values::generics::image::{GenericGradient, GradientItem};
+use style::values::generics::length::GenericLengthPercentageOrAuto as OrAuto;
+use style::values::generics::position::GenericZIndex;
+use style::values::specified::box_::DisplayInside;
+use style::values::specified::text::TextDecorationLine;
+
+use gryt_core::page_list::{Fit, Item, Length, Rect, Text, What, cross};
+
+use crate::boxes::{Boxes, What as Inside};
+use crate::lines::{Piece, Words};
+use crate::looks::Looks;
+use crate::page::{At, Kind};
+use crate::sizes::edges;
+
+// Where a point goes: a, b, c, d, and how far it's moved.
+type Move = [f32; 6];
+const STILL: Move = [1.0, 0.0, 0.0, 1.0, 0.0, 0.0];
+
+// First `b`, and then `a`.
+fn then(a: Move, b: Move) -> Move {
+    [
+        a[0] * b[0] + a[2] * b[1],
+        a[1] * b[0] + a[3] * b[1],
+        a[0] * b[2] + a[2] * b[3],
+        a[1] * b[2] + a[3] * b[3],
+        a[0] * b[4] + a[2] * b[5] + a[4],
+        a[1] * b[4] + a[3] * b[5] + a[5],
+    ]
+}
+
+fn go(m: Move, p: [f32; 2]) -> [f32; 2] {
+    [m[0] * p[0] + m[2] * p[1] + m[4], m[1] * p[0] + m[3] * p[1] + m[5]]
+}
+
+// The straight box around where this one goes.
+pub(crate) fn around(m: Move, r: Rect) -> Rect {
+    if m == STILL {
+        return r;
+    }
+    let p = [[0.0, 0.0], [1.0, 0.0], [0.0, 1.0], [1.0, 1.0]].map(|[x, y]| go(m, [r[0] + x * r[2], r[1] + y * r[3]]));
+    let (x, y) = (p.iter().map(|p| p[0]).fold(f32::MAX, f32::min), p.iter().map(|p| p[1]).fold(f32::MAX, f32::min));
+    [x, y, p.iter().map(|p| p[0]).fold(f32::MIN, f32::max) - x, p.iter().map(|p| p[1]).fold(f32::MIN, f32::max) - y]
+}
+
+const EVERYWHERE: Rect = [-1e6, -1e6, 2e6, 2e6];
+
+// Red, green, blue and how solid it is, a byte each.
+pub(crate) fn rgba(c: AbsoluteColor) -> u32 {
+    let c = c.to_color_space(ColorSpace::Srgb);
+    c.raw_components().iter().fold(0, |n, v| n << 8 | (v.clamp(0.0, 1.0) * 255.0).round() as u32)
+}
+
+fn long(v: &LengthPercentage) -> Length {
+    match (v.to_length(), v.to_percentage()) {
+        (Some(l), _) => Length::Px(l.px()),
+        (_, Some(p)) => Length::Part(p.0),
+        _ => Length::Auto,
+    }
+}
+
+fn fit_of(size: &style::values::computed::BackgroundSize, x: &LengthPercentage, y: &LengthPercentage, repeat: &style::values::computed::BackgroundRepeat) -> Fit {
+    use style::values::specified::background::BackgroundRepeatKeyword as K;
+    let one = |v: &OrAuto<style::values::computed::NonNegativeLengthPercentage>| match v {
+        OrAuto::LengthPercentage(v) => long(&v.0),
+        OrAuto::Auto => Length::Auto,
+    };
+    match size {
+        BackgroundSize::Cover => Fit::Cover,
+        BackgroundSize::Contain => Fit::Contain,
+        BackgroundSize::ExplicitSize { width, height } => Fit::Tile { size: [one(width), one(height)], place: [long(x), long(y)], repeat: repeat.0 != K::NoRepeat || repeat.1 != K::NoRepeat },
+    }
+}
+
+pub(crate) struct Draw<'a, 'b> {
+    pub(crate) b: &'a Boxes<'b>,
+    pub(crate) looks: &'a Looks,
+    out: Vec<Item>,
+    // The boxes that are in each one, in the order they're written.
+    within: Vec<Vec<usize>>,
+    spots: Vec<[f32; 2]>,
+    pub(crate) clips: Vec<Rect>,
+    moves: Vec<Move>,
+    // How the box that's being drawn is moved.
+    pub(crate) now: Move,
+}
+
+// Everything to draw, from the back to the front.
+pub fn all(b: &Boxes, looks: &Looks, size: [f32; 2]) -> Vec<Item> {
+    let n = b.all.len();
+    let mut within = vec![vec![]; n];
+    let mut of_node = std::collections::HashMap::new();
+    for (i, x) in b.all.iter().enumerate() {
+        if let Some(at) = x.node {
+            of_node.insert(at, i);
+        }
+        let own = x.kids.iter().map(|k| usize::from(*k));
+        let lines = match &x.what {
+            Inside::Lines(l) => l.pieces.iter().filter_map(|p| if let Piece::Box { at, .. } = p { Some(*at) } else { None }).collect(),
+            Inside::Table(t) => t.captions.iter().copied().chain(t.cells.iter().map(|c| c.at)).collect(),
+            _ => vec![],
+        };
+        within[i].extend(own.chain(lines));
+    }
+    let spots: Vec<[f32; 2]> = (0..n).map(|i| b.place(i)).collect();
+    let mut d = Draw { b, looks, out: vec![], within, spots, clips: vec![EVERYWHERE; n], moves: vec![STILL; n], now: STILL };
+    for i in (0..n).rev() {
+        // What a box is in comes after it in the list.
+        let out = b.all[i].up.map_or(STILL, |u| d.moves[u]);
+        d.moves[i] = d.moved(i).map_or(out, |m| then(out, m));
+    }
+    for i in 0..n {
+        d.clips[i] = d.clip(i);
+    }
+    let Some(root) = n.checked_sub(1) else { return vec![] };
+    // The page's own colour comes from its body when the page has none, and fills everything.
+    let body = looks.page.nodes.iter().position(|n| matches!(&n.kind, Kind::Element(e) if e.is("body"))).and_then(|at| of_node.get(&(at as At))).copied();
+    let fill = |i: usize| rgba(b.all[i].look.resolve_color(&b.all[i].look.get_background().background_color));
+    let back = if fill(root) & 0xff == 0 { body.unwrap_or(root) } else { root };
+    let tall = (0..n).map(|i| d.spots[i][1] + b.all[i].layout.size.height).fold(size[1], f32::max);
+    d.push([0.0, 0.0, size[0], tall], EVERYWHERE, 1.0, What::Box { round: [0.0; 4], fill: if fill(back) & 0xff == 0 { 0xffff_ffff } else { fill(back) } });
+    d.stack(root, 1.0, true);
+    d.out
+}
+
+impl Draw<'_, '_> {
+    // How it's moved, turned or made bigger by itself. Only what stays flat.
+    fn moved(&self, i: usize) -> Option<Move> {
+        use style::values::generics::transform::{Rotate, Scale, Translate};
+        let x = &self.b.all[i];
+        x.node?;
+        let s = x.look.get_box();
+        if s.transform.0.is_empty() && matches!(s.translate, Translate::None) && matches!(s.scale, Scale::None) && matches!(s.rotate, Rotate::None) {
+            return None;
+        }
+        let r = self.rect(i);
+        let size = euclid::Rect::new(euclid::Point2D::new(Px::new(0.0), Px::new(0.0)), euclid::Size2D::new(Px::new(r[2]), Px::new(r[3])));
+        let mut m = STILL;
+        if let Translate::Translate(a, b, _) = &s.translate {
+            m = then(m, [1.0, 0.0, 0.0, 1.0, a.resolve(Px::new(r[2])).px(), b.resolve(Px::new(r[3])).px()]);
+        }
+        if let Rotate::Rotate(a) = &s.rotate {
+            let (sin, cos) = a.radians().sin_cos();
+            m = then(m, [cos, sin, -sin, cos, 0.0, 0.0]);
+        }
+        if let Scale::Scale(a, b, _) = &s.scale {
+            m = then(m, [*a, 0.0, 0.0, *b, 0.0, 0.0]);
+        }
+        if let Ok((t, _)) = s.transform.to_transform_3d_matrix(Some(&size)) {
+            m = then(m, [t.m11, t.m12, t.m21, t.m22, t.m41, t.m42]);
+        }
+        let o = &s.transform_origin;
+        let at = [r[0] + o.horizontal.resolve(Px::new(r[2])).px(), r[1] + o.vertical.resolve(Px::new(r[3])).px()];
+        Some(then([1.0, 0.0, 0.0, 1.0, at[0], at[1]], then(m, [1.0, 0.0, 0.0, 1.0, -at[0], -at[1]])))
+    }
+
+    pub(crate) fn push(&mut self, mut at: Rect, clip: Rect, fade: f32, mut what: What) {
+        let m = self.now;
+        let mut turn = None;
+        if m != STILL {
+            // The list keeps a turn by itself, and everything else as another place and size.
+            let (x, y) = (m[0].hypot(m[1]), m[2].hypot(m[3]));
+            if x < 0.001 || y < 0.001 {
+                return;
+            }
+            let mid = go(m, [at[0] + at[2] / 2.0, at[1] + at[3] / 2.0]);
+            let size = [at[2] * x, at[3] * y];
+            at = [mid[0] - size[0] / 2.0, mid[1] - size[1] / 2.0, size[0], size[1]];
+            let t = [m[0] / x, m[1] / x, m[2] / y, m[3] / y];
+            turn = Some(t).filter(|t| (t[0] - 1.0).abs() > 0.001 || (t[3] - 1.0).abs() > 0.001);
+            if let What::Text(t) = &mut what {
+                t.size *= y;
+            }
+            if let What::Box { round, .. } | What::Picture { round, .. } | What::Border { round, .. } | What::Gradient { round, .. } = &mut what {
+                round.iter_mut().for_each(|r| *r *= x.min(y));
+            }
+            if let What::Border { wide, .. } = &mut what {
+                wide.iter_mut().for_each(|w| *w *= x.min(y));
+            }
+        }
+        if cross(at, clip)[2] > 0.0 && cross(at, clip)[3] > 0.0 {
+            self.out.push(Item { at, clip, fade, fixed: false, sticky: None, turn, inner: None, what });
+        }
+    }
+
+    pub(crate) fn rect(&self, i: usize) -> Rect {
+        let (s, p) = (self.b.all[i].layout.size, self.spots[i]);
+        [p[0], p[1], s.width, s.height]
+    }
+
+    // What the boxes around it leave to be seen.
+    fn clip(&self, i: usize) -> Rect {
+        let mut clip = EVERYWHERE;
+        let mut up = self.b.all[i].up;
+        while let Some(u) = up {
+            let (x, r) = (&self.b.all[u], self.rect(u));
+            let [t, rt, bt, l] = edges(&x.look);
+            let inner = around(self.moves[u], [r[0] + l, r[1] + t, r[2] - l - rt, r[3] - t - bt]);
+            let b = x.look.get_box();
+            let seen = style::values::computed::Overflow::Visible;
+            // What the page itself cuts off can be scrolled to.
+            if x.up.is_some() && x.node.is_some() && !self.looks.page.element(x.node.unwrap()).is_some_and(|e| e.is("body")) {
+                if b.overflow_x != seen {
+                    let c = cross(clip, [inner[0], -1e6, inner[2], 2e6]);
+                    clip = [c[0], clip[1], c[2], clip[3]];
+                }
+                if b.overflow_y != seen {
+                    let c = cross(clip, [-1e6, inner[1], 2e6, inner[3]]);
+                    clip = [clip[0], c[1], clip[2], c[3]];
+                }
+            }
+            up = x.up;
+        }
+        clip
+    }
+
+    // None when it isn't placed on its own, and its order when it makes a layer.
+    fn layer(&self, i: usize) -> Option<(i32, bool)> {
+        let s = &self.b.all[i].look;
+        if self.b.all[i].node.is_none() && matches!(self.b.all[i].what, Inside::Lines(_)) && self.b.all[i].style.position == taffy::style::Position::Static {
+            return None;
+        }
+        let b = s.get_box();
+        let z = match s.get_position().z_index {
+            GenericZIndex::Integer(z) => Some(z),
+            GenericZIndex::Auto => None,
+        };
+        let placed = b.position != style::values::computed::PositionProperty::Static;
+        let item = self.b.all[i].up.is_some_and(|u| matches!(self.b.all[u].look.get_box().display.inside(), DisplayInside::Flex | DisplayInside::Grid));
+        let see_through = s.get_effects().opacity < 1.0 || self.moved(i).is_some();
+        if placed || (item && z.is_some()) {
+            return Some((z.unwrap_or(0), z.is_some() || see_through));
+        }
+        see_through.then_some((0, true))
+    }
+
+    // One layer, with everything in it. One that isn't `whole` has no order of its own, so the layers in it are drawn with those around it.
+    fn stack(&mut self, i: usize, fade: f32, whole: bool) {
+        let fade = fade * self.b.all[i].look.get_effects().opacity;
+        let (mut layers, mut flow) = (vec![], vec![]);
+        self.sort(i, &mut layers, &mut flow);
+        if !whole {
+            layers.clear();
+        }
+        layers.sort_by_key(|(z, ..)| *z);
+        self.back(i, fade);
+        for (_, k, whole) in layers.iter().filter(|(z, ..)| *z < 0).copied().collect::<Vec<_>>() {
+            self.stack(k, fade, whole);
+        }
+        // Blocks' own looks first, then what floats, then the words.
+        for (k, floats) in &flow {
+            if !floats && !self.in_line(*k) {
+                self.back(*k, fade);
+            }
+        }
+        for (k, floats) in &flow {
+            if *floats {
+                self.stack(*k, fade, false);
+            }
+        }
+        self.front(i, fade);
+        for (k, floats) in &flow {
+            if !floats {
+                if self.in_line(*k) {
+                    self.back(*k, fade);
+                }
+                self.front(*k, fade);
+            }
+        }
+        for (_, k, whole) in layers.into_iter().filter(|(z, ..)| *z >= 0) {
+            self.stack(k, fade, whole);
+        }
+    }
+
+    fn in_line(&self, k: usize) -> bool {
+        self.b.all[k].up.is_some_and(|u| matches!(self.b.all[u].what, Inside::Lines(_)))
+    }
+
+    fn sort(&self, i: usize, layers: &mut Vec<(i32, usize, bool)>, flow: &mut Vec<(usize, bool)>) {
+        // What floats draws its own.
+        let mut aside = vec![];
+        for k in &self.within[i] {
+            if let Some((z, whole)) = self.layer(*k) {
+                layers.push((z, *k, whole));
+                if !whole {
+                    self.sort(*k, layers, &mut vec![]);
+                }
+                continue;
+            }
+            let floats = self.b.all[*k].style.float != taffy::style::Float::None;
+            flow.push((*k, floats));
+            self.sort(*k, layers, if floats { &mut aside } else { flow });
+        }
+    }
+
+    pub(crate) fn round(&self, s: &ComputedValues, r: Rect) -> [f32; 4] {
+        let b = s.get_border();
+        let all = [&b.border_top_left_radius, &b.border_top_right_radius, &b.border_bottom_right_radius, &b.border_bottom_left_radius];
+        let most = r[2].min(r[3]) / 2.0;
+        all.map(|c| c.0.width.0.resolve(Px::new(r[2])).px().min(most).max(0.0))
+    }
+
+    // Its shadow, colour, picture and border.
+    fn back(&mut self, i: usize, fade: f32) {
+        self.now = self.moves[i];
+        let x = &self.b.all[i];
+        if x.node.is_none() && matches!(x.what, Inside::Lines(_)) && x.style.position == taffy::style::Position::Static {
+            return;
+        }
+        let (look, r, clip) = (x.look.clone(), self.rect(i), self.clips[i]);
+        self.look(&look, r, clip, fade);
+        // Rows and parts of a table lie between it and its cells.
+        if matches!(self.b.all[i].what, Inside::Table(_)) {
+            let rows: Vec<(At, Rect)> = self.b.all[i].laid.iter().flat_map(|l| l.spans.clone()).collect();
+            for (n, s) in rows {
+                if let Some(l) = self.looks.look(n) {
+                    self.look(&l, [s[0] + r[0], s[1] + r[1], s[2], s[3]], clip, fade);
+                }
+            }
+        }
+    }
+
+    fn look(&mut self, s: &ComputedValues, r: Rect, clip: Rect, fade: f32) {
+        if s.get_inherited_box().visibility != Visible {
+            return;
+        }
+        let round = self.round(s, r);
+        for w in s.get_effects().box_shadow.0.iter().rev().filter(|w| !w.inset) {
+            let color = rgba(s.resolve_color(&w.base.color));
+            let (x, y, blur, spread) = (w.base.horizontal.px(), w.base.vertical.px(), w.base.blur.px(), w.spread.px());
+            if color & 0xff > 0 {
+                let grow = blur + spread.max(0.0) + x.abs().max(y.abs());
+                let near = cross(clip, [r[0] - grow, r[1] - grow, r[2] + 2.0 * grow, r[3] + 2.0 * grow]);
+                self.push(r, near, fade, What::Shadow { round, color, x, y, blur, spread });
+            }
+        }
+        let b = s.get_background();
+        let fill = rgba(s.resolve_color(&b.background_color));
+        if let Some(Image::Url(u)) = s.get_svg().mask_image.0.first() {
+            // shortcut: a stencil cuts its colour only, and not a picture or what's in the box.
+            if let Some(u) = u.url().filter(|_| fill & 0xff > 0) {
+                let m = s.get_svg();
+                let fit = fit_of(&m.mask_size.0[0], &m.mask_position_x.0[0], &m.mask_position_y.0[0], &m.mask_repeat.0[0]);
+                self.push(r, clip, fade, What::Stencil { picture: u.as_str().into(), color: fill, fit });
+            }
+            return;
+        }
+        if fill & 0xff > 0 {
+            self.push(r, clip, fade, What::Box { round, fill });
+        }
+        for (n, image) in b.background_image.0.iter().enumerate().rev() {
+            if let Some(what) = self.image(s, image, n, round, r) {
+                self.push(r, clip, fade, what);
+            }
+        }
+        let wide = edges(s);
+        if wide.iter().any(|w| *w > 0.0) {
+            let l = s.get_border();
+            let color = [&l.border_top_color, &l.border_right_color, &l.border_bottom_color, &l.border_left_color].map(|c| rgba(s.resolve_color(c)));
+            if color.iter().zip(wide).any(|(c, w)| c & 0xff > 0 && w > 0.0) {
+                self.push(r, clip, fade, What::Border { round, wide, color });
+            }
+        }
+    }
+
+    fn image(&self, s: &ComputedValues, image: &Image, n: usize, round: [f32; 4], r: Rect) -> Option<What> {
+        let b = s.get_background();
+        match image {
+            Image::Url(u) => {
+                let (size, x, y, repeat) = (&b.background_size.0, &b.background_position_x.0, &b.background_position_y.0, &b.background_repeat.0);
+                let fit = fit_of(&size[n % size.len()], &x[n % x.len()], &y[n % y.len()], &repeat[n % repeat.len()]);
+                Some(What::Picture { round, picture: u.url()?.as_str().to_string(), fit })
+            }
+            Image::Gradient(g) => {
+                let (items, angle) = match &**g {
+                    GenericGradient::Linear { items, direction, .. } => {
+                        use style::values::computed::image::LineDirection as D;
+                        use style::values::specified::position::{HorizontalPositionKeyword as H, VerticalPositionKeyword as V};
+                        let slope = |h: &H, v: &V| {
+                            let up = (r[2] / r[3].max(1.0)).atan().to_degrees();
+                            match (h, v) {
+                                (H::Right, V::Top) => 90.0 - up,
+                                (H::Right, V::Bottom) => 90.0 + up,
+                                (H::Left, V::Bottom) => 270.0 - up,
+                                (H::Left, V::Top) => 270.0 + up,
+                            }
+                        };
+                        let angle = match direction {
+                            D::Angle(a) => a.degrees(),
+                            D::Horizontal(H::Left) => 270.0,
+                            D::Horizontal(H::Right) => 90.0,
+                            D::Vertical(V::Top) => 0.0,
+                            D::Vertical(V::Bottom) => 180.0,
+                            D::Corner(h, v) => slope(h, v),
+                        };
+                        (items, angle)
+                    }
+                    // shortcut: a round gradient is drawn as one from the top, until the list can say more.
+                    GenericGradient::Radial { items, .. } => (items, 180.0),
+                    _ => return None,
+                };
+                // shortcut: only the first and the last colour, as that's all the list can say.
+                let mut stops = items.iter().filter_map(|i| match i {
+                    GradientItem::SimpleColorStop(c) => Some((rgba(s.resolve_color(c)), None)),
+                    GradientItem::ComplexColorStop { color, position } => Some((rgba(s.resolve_color(color)), position.to_percentage().map(|p| p.0))),
+                    _ => None,
+                });
+                let from = stops.next()?;
+                let to = stops.next_back().unwrap_or(from);
+                Some(What::Gradient { round, angle, from: (from.0, from.1.unwrap_or(0.0)), to: (to.0, to.1.unwrap_or(1.0)) })
+            }
+            _ => None,
+        }
+    }
+
+    // Its words, or the picture that it is.
+    fn front(&mut self, i: usize, fade: f32) {
+        self.now = self.moves[i];
+        let x = &self.b.all[i];
+        let (r, mut clip) = (self.rect(i), self.clips[i]);
+        let look = x.look.clone();
+        if let Inside::Thing(_) = x.what {
+            return;
+        }
+        let Some(laid) = &x.laid else { return };
+        if matches!(x.what, Inside::Table(_)) {
+            return;
+        }
+        let b = look.get_box();
+        if b.overflow_x != style::values::computed::Overflow::Visible && x.node.is_some() {
+            clip = cross(clip, around(self.now, r));
+        }
+        let ends = look.get_text().text_overflow.second == style::values::specified::text::TextOverflowSide::Ellipsis || look.get_text().text_overflow.first == style::values::specified::text::TextOverflowSide::Ellipsis;
+        let most = look.get_box().line_clamp.max_lines.lines.as_ref().map(|n| n.0).filter(|_| b.display.inside() == DisplayInside::WebkitBox);
+        let (spans, words) = (laid.spans.clone(), laid.words.clone());
+        for (n, s) in spans.iter().rev() {
+            if let Some(l) = self.looks.look(*n) {
+                self.look(&l, [s[0] + r[0], s[1] + r[1], s[2], s[3]], clip, fade);
+            }
+        }
+        let bottom = r[1] + r[3];
+        for w in words {
+            let at = [w.at[0] + r[0], w.at[1] + r[1], w.at[2], w.at[3]];
+            if most.is_some() && at[1] + at[3] / 2.0 > bottom {
+                continue;
+            }
+            self.words(&w, at, clip, fade, ends && x.node.is_some());
+        }
+    }
+
+    pub(crate) fn words(&mut self, w: &Words, at: Rect, clip: Rect, fade: f32, ends: bool) {
+        let s = &w.look;
+        if w.text.trim().is_empty() || s.get_inherited_box().visibility != Visible {
+            return;
+        }
+        let at_now = around(self.now, at);
+        let over = at_now[0] + at_now[2] - clip[0] - clip[2];
+        let cut = ends && over > 1.0 && at_now[0] < clip[0] + clip[2];
+        let f = s.get_font();
+        let color = rgba(s.resolve_color(&s.get_inherited_text()._webkit_text_fill_color));
+        // A line under words goes for everything inside what it was said about.
+        let under = self.under(w).map(|c| if c & 0xff == 0 { color } else { c });
+        if color & 0xff == 0 {
+            return;
+        }
+        let text = Text {
+            text: w.text.trim_end().into(),
+            family: style_traits::ToCss::to_css_string(&f.font_family),
+            size: f.font_size.computed_size().px(),
+            weight: f.font_weight.value() as u16,
+            italic: f.font_style != style::values::computed::font::FontStyle::NORMAL,
+            color,
+            under,
+            cut,
+            loose: false,
+        };
+        self.push(at, clip, fade, What::Text(text));
+    }
+
+    fn under(&self, w: &Words) -> Option<u32> {
+        let own = |s: &ComputedValues| s.get_text().text_decoration_line.contains(TextDecorationLine::UNDERLINE).then(|| rgba(s.resolve_color(&s.get_text().text_decoration_color)));
+        let mut at = w.node.and_then(|n| self.looks.page.shown_in(n).or(self.looks.page.nodes[n as usize].parent));
+        while let Some(n) = at {
+            let s = self.looks.look(n)?;
+            if let Some(c) = own(&s) {
+                return Some(c);
+            }
+            // It doesn't go into a box of its own in the line.
+            if s.get_box().display.outside() != style::values::specified::box_::DisplayOutside::Inline || s.get_box().display.inside() != DisplayInside::Flow {
+                return None;
+            }
+            at = self.looks.page.shown_in(n);
+        }
+        None
+    }
+}
+
+#[cfg(test)]
+pub(crate) mod tests {
+    use gryt_core::page_tree::Branch;
+
+    use super::*;
+    use crate::boxes::tests::{el, laid, words};
+
+    pub(crate) fn drawn(css: &str, kids: Vec<Branch>) -> Vec<Item> {
+        laid(css, kids, |b, looks| all(b, looks, [200.0, 100.0]))
+    }
+
+    // The colours of the boxes, from the back to the front.
+    fn fills(all: &[Item]) -> Vec<u32> {
+        all.iter().filter_map(|i| if let What::Box { fill, .. } = i.what { Some(fill) } else { None }).collect()
+    }
+
+    fn box_of(id: i64, class: &str, kids: Vec<Branch>) -> Branch {
+        el(id as _, "div", class, kids)
+    }
+
+    #[test]
+    fn the_body_gives_the_whole_page_its_colour() {
+        let all = drawn("body{background:#123456}", vec![]);
+        assert_eq!((all[0].at, fills(&all)[0]), ([0.0, 0.0, 200.0, 100.0], 0x1234_56ff));
+        assert_eq!(fills(&drawn("", vec![])), [0xffff_ffff]);
+    }
+
+    #[test]
+    fn layers_are_drawn_in_their_order() {
+        let css = "div{height:10px} .a{background:#00000a;position:relative;z-index:2} .b{background:#00000b;position:relative} .c{background:#00000c} .d{background:#00000d;position:relative;z-index:-1}";
+        let all = drawn(css, vec![box_of(2, "a", vec![]), box_of(3, "b", vec![]), box_of(4, "c", vec![]), box_of(5, "d", vec![])]);
+        assert_eq!(fills(&all)[1..], [0xdff, 0xcff, 0xbff, 0xaff]);
+    }
+
+    #[test]
+    fn a_layer_keeps_what_is_in_it() {
+        let css = "div{height:10px} .a{position:relative;z-index:1} .in{background:#00000a;position:relative;z-index:9} .b{background:#00000b;position:relative;z-index:2}";
+        let all = drawn(css, vec![box_of(2, "a", vec![box_of(3, "in", vec![])]), box_of(4, "b", vec![])]);
+        assert_eq!(fills(&all)[1..], [0xaff, 0xbff]);
+    }
+
+    #[test]
+    fn what_sticks_out_is_cut_off_unless_it_is_placed_further_out() {
+        let css = ".o{overflow:hidden;width:50px;height:20px} .i{background:#00000a;width:90px;height:90px}";
+        let all = drawn(css, vec![box_of(2, "o", vec![box_of(3, "i", vec![])])]);
+        let seen = cross(all[1].at, all[1].clip);
+        assert_eq!(seen, [0.0, 0.0, 50.0, 20.0]);
+    }
+
+    #[test]
+    fn a_turn_is_kept_and_a_size_is_a_bigger_box() {
+        let css = "div{width:20px;height:10px;background:#00000a} .s{transform:scale(2)} .t{transform:rotate(90deg)} .m{translate:5px 50%}";
+        let all = drawn(css, vec![box_of(2, "s", vec![]), box_of(3, "t", vec![]), box_of(4, "m", vec![])]);
+        assert_eq!((all[1].at, all[1].turn), ([-10.0, -5.0, 40.0, 20.0], None));
+        let t = all[2].turn.unwrap();
+        assert!(all[2].at == [0.0, 10.0, 20.0, 10.0] && (t[1] - 1.0).abs() < 1e-5 && t[0].abs() < 1e-5, "{:?}", all[2]);
+        assert_eq!((all[3].at, all[3].turn), ([5.0, 25.0, 20.0, 10.0], None));
+    }
+
+    #[test]
+    fn words_say_how_they_look_and_end_in_dots_when_they_dont_fit() {
+        let css = "a{color:#ff0000;text-decoration:underline;font-weight:700} .e{width:20px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}";
+        let all = drawn(css, vec![el(2, "p", "", vec![el(3, "a", "", vec![words(4, "owl")])]), box_of(5, "e", vec![words(6, "feathers")])]);
+        let said: Vec<&Text> = all.iter().filter_map(|i| if let What::Text(t) = &i.what { Some(t) } else { None }).collect();
+        assert_eq!((said[0].text.as_str(), said[0].color, said[0].under, said[0].weight, said[0].cut), ("owl", 0xff00_00ff, Some(0xff00_00ff), 700, false));
+        assert_eq!((said[1].text.as_str(), said[1].cut, all.last().unwrap().at[2]), ("feathers", true, 40.0));
+    }
+
+    #[test]
+    fn a_box_has_its_shadow_colour_gradient_and_border_in_that_order() {
+        let css = "div{width:20px;height:10px;border-radius:50%;box-shadow:1px 2px 3px #000;border:1px solid #f00;background:linear-gradient(to right,#000,#fff) #0f0}";
+        let all = drawn(css, vec![box_of(2, "", vec![])]);
+        let [What::Shadow { x, y, blur, .. }, What::Box { round, fill }, What::Gradient { angle, .. }, What::Border { wide, .. }] = &all[1..].iter().map(|i| i.what.clone()).collect::<Vec<_>>()[..] else { panic!("{all:?}") };
+        assert_eq!(([*x, *y, *blur], *fill, *angle, *wide), ([1.0, 2.0, 3.0], 0x00ff_00ff, 90.0, [1.0; 4]));
+        assert_eq!(*round, [6.0; 4]);
+    }
+
+    #[test]
+    fn nothing_is_drawn_for_what_is_hidden_or_see_through() {
+        let css = "div{height:10px;background:#00000a} .h{visibility:hidden} .o{opacity:.5}";
+        let all = drawn(css, vec![box_of(2, "h", vec![]), box_of(3, "o", vec![])]);
+        assert_eq!((all.len(), all[1].fade), (2, 0.5));
+    }
+}
