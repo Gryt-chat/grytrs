@@ -493,6 +493,10 @@ impl Mls {
         self.predecessors.len()
     }
 
+    pub fn needs_a_predecessor(&self, group_info: &[u8]) -> bool {
+        crate::group_info_repair::needs_repair(group_info) && crate::group_info_repair::has_leaf_of(group_info, &self.predecessors)
+    }
+
     pub fn predecessors_in(&self, group: &MlsGroup) -> Vec<String> {
         let keys: Vec<[u8; 32]> = self.predecessors.iter().map(|k| k.verifying_key().to_bytes()).collect();
         self.members(group).unwrap_or_default().into_iter().filter(|(_, c)| keys.contains(&c.leaf_signature_key)).map(|(_, c)| c.device_id).collect()

@@ -1,0 +1,45 @@
+name: ts-mls interop
+
+on:
+  pull_request:
+    paths:
+      - 'crates/gryt-core/src/mls*.rs'
+      - 'crates/gryt-core/src/group_info_repair.rs'
+      - 'crates/gryt-core/examples/tsmls_interop.rs'
+      - 'scripts/tsmls-interop/**'
+      - 'Cargo.lock'
+      - '.github/workflows/tsmls-interop.yml'
+
+concurrency:
+  group: tsmls-interop-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  interop:
+    name: ts-mls ${{ matrix.crypto }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        # 0.17.2 carries ts-mls 1.6.4-gryt.1 (the last React Native release), 0.18.1 carries gryt.2.
+        crypto: ['0.17.2', '0.18.1']
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: rustup toolchain install stable --profile minimal && rustup default stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: tsmls-interop
+          save-if: false
+      - name: Install @gryt/crypto ${{ matrix.crypto }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/crypto" && cd "$RUNNER_TEMP/crypto"
+          echo '{"private":true}' > package.json
+          yarn add --ignore-scripts --no-lockfile "@gryt/crypto@${{ matrix.crypto }}"
+      - run: scripts/tsmls-interop/run.sh "$RUNNER_TEMP/crypto/node_modules" "$RUNNER_TEMP/work"

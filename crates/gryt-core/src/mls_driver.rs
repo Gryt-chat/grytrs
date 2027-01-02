@@ -36,6 +36,7 @@ const HELD_BYTES: usize = 2 * 1024 * 1024;
 const SENT_KEPT: usize = 256;
 const WELCOME_WAIT: Duration = Duration::from_secs(10);
 const ASK_AGAIN: Duration = Duration::from_secs(60);
+const JOIN_AGAIN: Duration = Duration::from_secs(5);
 const NOT_ADDED_GRACE: Duration = Duration::from_secs(3);
 const RESEND_AFTER: Duration = Duration::from_secs(2);
 const SEND_GIVE_UP: Duration = Duration::from_secs(5 * 60);
@@ -270,7 +271,10 @@ pub struct Driver {
     seen: HashSet<String>,
     reconciled: HashSet<String>,
     asked: HashMap<String, std::time::Instant>,
-    joined_for_ask: HashMap<String, std::time::Instant>,
+    failed_join_for_ask: HashMap<String, std::time::Instant>,
+    retired: HashSet<String>,
+    desynced: HashSet<String>,
+    checked: HashSet<String>,
     joins: HashMap<String, HashMap<String, Join>>,
     logs_kept: HashSet<String>,
 }
@@ -345,7 +349,10 @@ impl Driver {
             seen: HashSet::new(),
             reconciled: HashSet::new(),
             asked: HashMap::new(),
-            joined_for_ask: HashMap::new(),
+            failed_join_for_ask: HashMap::new(),
+            retired: HashSet::new(),
+            desynced: HashSet::new(),
+            checked: HashSet::new(),
             joins: HashMap::new(),
             logs_kept: HashSet::new(),
         };
@@ -365,6 +372,56 @@ impl Driver {
 
     pub fn predecessor_count(&self) -> usize {
         self.mls.predecessor_count()
+    }
+
+    // False only once the old devices are off the server and out of every group, no group is out of sync, and no GroupInfo outside a group needs the key.
+    pub async fn predecessors_needed(&mut self, conversations: &[String], old_devices: &[String]) -> bool {
+        if self.mls.predecessor_count() == 0 {
+            return false;
+        }
+        if conversations.is_empty() || old_devices.is_empty() || !self.desynced.is_empty() {
+            return true;
+        }
+        // Out of sync is only known in memory, so each group is caught up once per session before it counts as in sync.
+        for c in self.records.groups.keys().filter(|c| !self.checked.contains(*c)).cloned().collect::<Vec<_>>() {
+            let Some(mut group) = self.load(&c) else { return true };
+            if !matches!(self.catch_up(&c, &mut group).await, Ok(true)) {
+                return true;
+            }
+            self.checked.insert(c);
+        }
+        let mut left = Vec::new();
+        for c in self.records.groups.keys().cloned().collect::<Vec<_>>() {
+            if let Some(group) = self.load(&c) {
+                left.extend(self.mls.predecessors_in(&group));
+            }
+        }
+        for id in &left {
+            self.retire(id).await;
+        }
+        if !left.is_empty() {
+            return true;
+        }
+        let Ok(listed) = self.call("mls:devices", json!({}), vec![]).await else { return true };
+        if listed.body["devices"].as_array().into_iter().flatten().any(|d| d["serverUserId"] == self.me.as_str() && d["deviceId"].as_str().is_some_and(|id| old_devices.iter().any(|o| o == id))) {
+            return true;
+        }
+        for c in conversations {
+            if self.group_record(c).is_some() {
+                continue;
+            }
+            match self.call("mls:groupinfo:get", json!({ "conversationId": c, "deviceId": self.device_id() }), vec![]).await {
+                Ok(got) if bytes_of(&got.body["groupInfo"], &got.binary).is_some_and(|info| self.mls.needs_a_predecessor(info)) => return true,
+                Ok(_) => {}
+                Err(r) if r.error == "not_supported" || r.error == "no_group" => {}
+                Err(_) => return true,
+            }
+        }
+        false
+    }
+
+    pub fn retired(&self) -> impl Iterator<Item = &String> {
+        self.retired.iter()
     }
 
     pub fn sign_key(&self) -> [u8; 32] {
@@ -565,11 +622,13 @@ impl Driver {
                 let ours = rec.pending_commit.as_deref() == Some(hex(&e.data).as_str());
                 if ours {
                     if self.mls.merge(group).is_err() {
+                        self.desynced.insert(conversation_id.into());
                         self.events.on_group_lost(conversation_id, "out_of_sync");
                         return false;
                     }
                 } else if e.epoch < current {
                 } else if e.epoch > current {
+                    self.desynced.insert(conversation_id.into());
                     self.events.on_group_lost(conversation_id, "out_of_sync");
                     return false;
                 } else {
@@ -582,6 +641,7 @@ impl Driver {
                         }
                         Ok(_) => {}
                         Err(_) => {
+                            self.desynced.insert(conversation_id.into());
                             self.events.on_group_lost(conversation_id, "out_of_sync");
                             return false;
                         }
@@ -719,6 +779,7 @@ impl Driver {
             let r = Self::call_in(d, "mls:log:fetch", payload, vec![]).await?;
             let done = Self::on(d, conversation_id, |d| {
                 if r.body["group"]["groupId"].as_str().is_some_and(|g| g != rec.group_id) {
+                    d.desynced.insert(conversation_id.into());
                     d.events.on_group_lost(conversation_id, "out_of_sync");
                     return Some(false);
                 }
@@ -769,6 +830,7 @@ impl Driver {
         }
         let epoch = group.epoch().as_u64();
         self.records.groups.insert(conversation_id.clone(), GroupRecord { group_id: w.group_id.clone(), cursor: 0, joined_epoch: epoch, pending_commit: None });
+        self.desynced.remove(&conversation_id);
         if !kp.last_resort {
             self.records.key_packages.retain(|k| k.reference != kp.reference);
         }
@@ -1272,6 +1334,7 @@ impl Driver {
         let group_id = hex(group.group_id().as_slice());
         // Saved before the server hears of it, so a crash can't leave a group nobody holds.
         self.records.groups.insert(conversation_id.into(), GroupRecord { group_id: group_id.clone(), cursor: 0, joined_epoch: 0, pending_commit: None });
+        self.desynced.remove(conversation_id);
         self.persist();
         match self.call("mls:group:create", json!({ "conversationId": conversation_id, "groupId": group_id }), vec![]).await {
             Ok(_) => {
@@ -1316,6 +1379,7 @@ impl Driver {
         let group_id = hex(group.group_id().as_slice());
         let rec = GroupRecord { group_id: group_id.clone(), cursor: r.body["seq"].as_u64().unwrap_or(0), joined_epoch: group.epoch().as_u64(), pending_commit: None };
         self.records.groups.insert(conversation_id.into(), rec);
+        self.desynced.remove(conversation_id);
         self.persist();
         self.note_people(conversation_id, &group);
         self.reconciled.remove(conversation_id);
@@ -1323,7 +1387,7 @@ impl Driver {
         self.events.on_joined(conversation_id, &group_id);
         self.publish_group_info(conversation_id, &group).await;
         for old in self.mls.predecessors_in(&group) {
-            let _ = self.remove_own_device(&old).await;
+            self.retire(&old).await;
         }
         true
     }
@@ -1335,6 +1399,23 @@ impl Driver {
 
     pub fn release_log(&mut self, conversation_id: &str) {
         self.logs_kept.remove(conversation_id);
+    }
+
+    async fn retire(&mut self, old: &str) {
+        if self.retired.contains(old) {
+            return;
+        }
+        match self.call("mls:device:remove", json!({ "deviceId": old }), vec![]).await {
+            Ok(_) => {
+                self.retired.insert(old.into());
+                let me = self.me.clone();
+                let _ = self.handle_devices_changed(&me).await;
+            }
+            Err(r) if r.error == "device_removed" || r.error == "unknown_device" => {
+                self.retired.insert(old.into());
+            }
+            Err(_) => {}
+        }
     }
 
     pub async fn join_if_outside(&mut self, conversation_id: &str) -> bool {
@@ -1358,6 +1439,7 @@ impl Driver {
         let Ok(mut group) = self.mls.create_group(None) else { return false };
         let group_id = hex(group.group_id().as_slice());
         self.records.groups.insert(conversation_id.into(), GroupRecord { group_id: group_id.clone(), cursor: 0, joined_epoch: 0, pending_commit: None });
+        self.desynced.remove(conversation_id);
         self.persist();
         let payload = json!({ "conversationId": conversation_id, "deviceId": mine, "oldGroupId": old_group_id, "groupId": group_id });
         if self.call("mls:group:replace", payload, vec![]).await.is_err() {
@@ -1613,13 +1695,14 @@ impl Driver {
         }
         // A device that hasn't sent since an update isn't in yet, and may be the only one left able to get in.
         if self.load(conversation_id).is_none() {
-            if self.joined_for_ask.get(conversation_id).is_some_and(|t| t.elapsed() < ASK_AGAIN) {
+            if self.failed_join_for_ask.get(conversation_id).is_some_and(|t| t.elapsed() < JOIN_AGAIN) {
                 return Ok(());
             }
-            self.joined_for_ask.insert(conversation_id.into(), std::time::Instant::now());
             if !self.join_if_outside(conversation_id).await {
+                self.failed_join_for_ask.insert(conversation_id.into(), std::time::Instant::now());
                 return Ok(());
             }
+            self.failed_join_for_ask.remove(conversation_id);
         }
         let Some(mut group) = self.load(conversation_id) else { return Ok(()) };
         if !self.catch_up(conversation_id, &mut group).await? {
@@ -2142,15 +2225,28 @@ mod lost_groups {
 
     // Serves whatever GroupInfo is in `info` and takes every commit.
     fn serving(seed: &str, predecessor: bool) -> (Driver, Arc<Mutex<Vec<String>>>, Arc<Mutex<Vec<u8>>>) {
+        let (d, asked, info, _) = serving_listed(seed, predecessor);
+        (d, asked, info)
+    }
+
+    fn serving_listed(seed: &str, predecessor: bool) -> (Driver, Arc<Mutex<Vec<String>>>, Arc<Mutex<Vec<u8>>>, Arc<Mutex<Value>>) {
         let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel::<Request>();
-        let (asked, info) = (Arc::new(Mutex::new(Vec::new())), Arc::new(Mutex::new(gryt1("groupInfo"))));
-        let (log, served) = (asked.clone(), info.clone());
+        let (asked, info, devices) = (Arc::new(Mutex::new(Vec::new())), Arc::new(Mutex::new(gryt1("groupInfo"))), Arc::new(Mutex::new(json!([]))));
+        let (log, served, listing) = (asked.clone(), info.clone(), devices.clone());
         tokio::spawn(async move {
             while let Some(r) = rx.recv().await {
                 log.lock().unwrap().push(r.name.clone());
                 let (data, binary) = match r.name.as_str() {
-                    "mls:groupinfo:get" => (json!({ "ok": true, "groupInfo": placeholder(0) }), vec![served.lock().unwrap().clone()]),
+                    "mls:groupinfo:get" => match r.payload["conversationId"].as_str() {
+                        Some("group") => (json!({ "ok": false, "error": "not_supported", "message": "No." }), vec![]),
+                        Some("plain") => (json!({ "ok": false, "error": "no_group", "message": "No." }), vec![]),
+                        Some("offline") => (json!({ "ok": false, "error": "offline", "message": "No." }), vec![]),
+                        Some("noinfo") => (json!({ "ok": false, "error": "no_group_info", "message": "No." }), vec![]),
+                        _ => (json!({ "ok": true, "groupInfo": placeholder(0) }), vec![served.lock().unwrap().clone()]),
+                    },
                     "mls:commit" => (json!({ "ok": true, "seq": 2 }), vec![]),
+                    "mls:devices" => (json!({ "ok": true, "devices": listing.lock().unwrap().clone() }), vec![]),
+                    "mls:log:fetch" if served.lock().unwrap().is_empty() => (json!({ "ok": false, "error": "offline", "message": "No." }), vec![]),
                     _ => (json!({ "ok": true }), vec![]),
                 };
                 let _ = r.reply.send(crate::transport::Reply { data: vec![data], binary });
@@ -2160,7 +2256,7 @@ mod lost_groups {
         if predecessor {
             d.set_predecessors(&[gryt1("phoneSignKey").try_into().unwrap()]);
         }
-        (d, asked, info)
+        (d, asked, info, devices)
     }
 
     #[tokio::test]
@@ -2170,6 +2266,89 @@ mod lost_groups {
         let asked = asked.lock().unwrap();
         assert!(asked.contains(&"mls:groupinfo:put".to_string()));
         assert!(asked.contains(&"mls:device:remove".to_string()));
+    }
+
+    async fn old_and_friend() -> (Vec<String>, String) {
+        let (mut probe, _, _) = serving("phoneSeed", true);
+        assert!(probe.join_if_outside("c").await);
+        let group = probe.load("c").unwrap();
+        let old = probe.mls.predecessors_in(&group);
+        let f: Value = serde_json::from_str(include_str!("../tests/tsmls_groupinfo_gryt1_fixture.json")).unwrap();
+        let friend = f["devices"].as_array().unwrap().iter().filter_map(Value::as_str).find(|d| !old.iter().any(|o| o == d)).unwrap().to_string();
+        (old, friend)
+    }
+
+    fn this_and(d: &Driver, friend: &str) -> Value {
+        json!([{ "serverUserId": "me", "deviceId": d.device_id() }, { "serverUserId": "someone", "deviceId": friend }])
+    }
+
+    #[tokio::test]
+    async fn the_old_key_is_needed_until_the_phone_is_in_every_group_it_opens() {
+        let (old, friend) = old_and_friend().await;
+        let (mut d, _, _, devices) = serving_listed("phoneSeed", true);
+        *devices.lock().unwrap() = this_and(&d, &friend);
+        assert!(d.predecessors_needed(&["c".into()], &old).await);
+        assert!(d.join_if_outside("c").await);
+        assert!(d.predecessors_needed(&[], &old).await, "an empty list is a list that hasn't come yet");
+        assert!(d.predecessors_needed(&["c".into()], &[]).await, "no old device known yet");
+        assert!(!d.predecessors_needed(&["c".into()], &old).await);
+        assert!(d.predecessors_needed(&["c".into(), "noinfo".into()], &old).await, "the old device may still publish one");
+        d.desynced.insert("c".into());
+        assert!(d.predecessors_needed(&["c".into()], &old).await, "its GroupInfo on the server may still hold the old leaf");
+        let (mut friend, _, _) = serving("friendSeed", false);
+        assert!(!friend.predecessors_needed(&["c".into()], &old).await);
+    }
+
+    #[tokio::test]
+    async fn the_old_key_stays_while_the_server_still_lists_the_old_device() {
+        let (old, friend) = old_and_friend().await;
+        let (mut d, _, _, devices) = serving_listed("phoneSeed", true);
+        *devices.lock().unwrap() = this_and(&d, &friend);
+        assert!(d.join_if_outside("c").await);
+        let mut listed = this_and(&d, &friend);
+        listed.as_array_mut().unwrap().push(json!({ "serverUserId": "me", "deviceId": old[0] }));
+        *devices.lock().unwrap() = listed;
+        assert!(d.predecessors_needed(&["c".into()], &old).await);
+        *devices.lock().unwrap() = this_and(&d, &friend);
+        assert!(!d.predecessors_needed(&["c".into()], &old).await);
+    }
+
+    #[tokio::test]
+    async fn the_old_key_goes_once_a_real_join_has_taken_the_old_leaf_out() {
+        let (old, friend) = old_and_friend().await;
+        let (mut d, _, info, devices) = serving_listed("phoneSeed", true);
+        *devices.lock().unwrap() = this_and(&d, &friend);
+        assert!(d.join_if_outside("c").await);
+        let group = d.load("c").unwrap();
+        assert!(d.mls.predecessors_in(&group).is_empty(), "reconcile took the old leaf out");
+        let retired: Vec<String> = d.retired().cloned().collect();
+        assert_eq!(retired, old);
+        let saved = std::mem::take(&mut *info.lock().unwrap());
+        assert!(d.predecessors_needed(&["c".into()], &retired).await, "a group not caught up this session may be out of sync");
+        *info.lock().unwrap() = saved;
+        assert!(!d.predecessors_needed(&["c".into(), "group".into(), "plain".into()], &retired).await);
+        assert!(d.predecessors_needed(&["c".into(), "offline".into()], &retired).await);
+
+        let (mut stuck, _, _) = serving("phoneSeed", true);
+        assert!(stuck.join_if_outside("c").await);
+        assert!(stuck.predecessors_needed(&["c".into()], &old).await, "the old leaf is still in the group");
+    }
+    #[tokio::test]
+    async fn the_old_device_is_retired_once() {
+        let (mut d, asked, _) = serving("phoneSeed", true);
+        d.retire("old").await;
+        d.retire("old").await;
+        assert_eq!(asked.lock().unwrap().iter().filter(|n| *n == "mls:device:remove").count(), 1);
+    }
+
+    #[tokio::test]
+    async fn a_failed_join_for_an_ask_is_tried_again_after_a_few_seconds() {
+        let (mut d, asked, _) = serving("friendSeed", false);
+        d.handle_add_request("c", "someone", "their-device").await.unwrap();
+        let earlier = std::time::Instant::now().checked_sub(JOIN_AGAIN + Duration::from_millis(1)).unwrap();
+        d.failed_join_for_ask.insert("c".into(), earlier);
+        d.handle_add_request("c", "someone", "their-device").await.unwrap();
+        assert_eq!(asked.lock().unwrap().iter().filter(|n| *n == "mls:groupinfo:get").count(), 2);
     }
 
     #[tokio::test]
