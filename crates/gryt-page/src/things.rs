@@ -2,7 +2,7 @@ use gryt_core::page_list::{Field, Fit, Rect, SELECTED, Text, What, cross};
 use gryt_core::page_tree::Space;
 use style::computed_values::object_fit::T as O;
 use style::computed_values::visibility::T::Visible;
-use style::properties::ComputedValues;
+use style::properties::{ComputedValues, LonghandId, PropertyDeclarationId};
 use style::values::computed::Appearance;
 use style::values::computed::svg::SVGPaint;
 use style::values::generics::color::GenericColorOrAuto as ColorOrAuto;
@@ -11,6 +11,21 @@ use style::values::generics::svg::SVGPaintKind;
 use crate::draw::{Draw, around, rgba, said};
 use crate::page::{At, Element, Kind};
 use crate::sizes::edges;
+
+// How lines and shapes in a drawing are, and what they are when nobody says anything.
+const LINES: [(&str, LonghandId, &str); 8] = [
+    ("stroke-width", LonghandId::StrokeWidth, "1px"),
+    ("stroke-linecap", LonghandId::StrokeLinecap, "butt"),
+    ("stroke-linejoin", LonghandId::StrokeLinejoin, "miter"),
+    ("stroke-dasharray", LonghandId::StrokeDasharray, "none"),
+    ("stroke-dashoffset", LonghandId::StrokeDashoffset, "0px"),
+    ("stroke-opacity", LonghandId::StrokeOpacity, "1"),
+    ("fill-opacity", LonghandId::FillOpacity, "1"),
+    ("fill-rule", LonghandId::FillRule, "nonzero"),
+];
+
+// How many parts from elsewhere a drawing can have, as they can point to each other.
+const MOST_PARTS: usize = 50;
 
 // What isn't a box with words: pictures, drawings and the fields of a form.
 impl Draw<'_, '_> {
@@ -129,6 +144,24 @@ impl Draw<'_, '_> {
 
     // A drawing in the page, written out with the looks its styles give it.
     fn drawing(&self, root: At) -> String {
+        let ink = self.looks.look(root).map_or(0xff, |s| rgba(s.get_inherited_text().color));
+        // What it points to elsewhere in the page comes along, in the colour it's used in.
+        let mut wanted = vec![];
+        let mut out = self.written(root, None, ink, &mut wanted);
+        let mut parts = String::new();
+        let mut n = 0;
+        while let Some((at, name, ink)) = wanted.get(n).cloned() {
+            parts += &self.written(at, Some(&name), ink, &mut wanted);
+            n += 1;
+        }
+        if n > 0 && let Some(end) = out.rfind("</") {
+            out.insert_str(end, &format!("<defs>{parts}</defs>"));
+        }
+        out
+    }
+
+    // `part` is the name for something that another drawing points to.
+    fn written(&self, root: At, part: Option<&str>, ink: u32, wanted: &mut Vec<(At, String, u32)>) -> String {
         let page = &self.looks.page;
         let mut out = String::new();
         let mut left = vec![(root, false)];
@@ -154,7 +187,9 @@ impl Draw<'_, '_> {
                 continue;
             }
             out += &format!("<{}", &*e.name);
-            if at == root {
+            if let Some(name) = part.filter(|_| at == root) {
+                out += &format!(" id=\"{name}\"");
+            } else if at == root {
                 out += " xmlns=\"http://www.w3.org/2000/svg\" xmlns:xlink=\"http://www.w3.org/1999/xlink\"";
             }
             // A drawing's parts are turned around a place in the whole of it.
@@ -162,10 +197,25 @@ impl Draw<'_, '_> {
             if let Some(m) = turned {
                 out += &format!(" transform=\"matrix({} {} {} {} {} {})\"", m[0], m[1], m[2], m[3], m[4], m[5]);
             }
-            for (n, v) in e.attrs.iter().filter(|(n, _)| plain(n)).filter(|(n, _)| !["class", "style", "xmlns", "fill", "stroke", "opacity", "display"].contains(&&***n) && !(&***n == "transform" && turned.is_some()) && !(at == root && ["width", "height"].contains(&&***n))) {
+            // A part has its colours from the drawing it's used in.
+            let look = self.looks.look(at).filter(|_| part.is_none() || at != root);
+            let here = look.as_ref().map_or(ink, |s| rgba(s.get_inherited_text().color));
+            let target = (&*e.name == "use").then(|| e.attr("href").or(e.attr("xlink:href"))).flatten().and_then(|h| h.strip_prefix('#'));
+            let found = target.filter(|_| wanted.len() < MOST_PARTS).and_then(|id| (0..page.nodes.len() as At).find(|n| page.element(*n).is_some_and(|e| e.attr("id") == Some(id))));
+            if let Some(found) = found {
+                let name = format!("gryt-{}", wanted.len());
+                out += &format!(" href=\"#{name}\"");
+                wanted.push((found, name, here));
+            }
+            for (n, v) in e.attrs.iter().filter(|(n, _)| plain(n)).filter(|(n, _)| !(found.is_some() && ["href", "xlink:href"].contains(&&***n)) && !(part.is_some() && at == root && &***n == "id")).filter(|(n, _)| !["class", "style", "xmlns", "fill", "stroke", "opacity", "display"].contains(&&***n) && !LINES.iter().any(|l| look.is_some() && l.0 == &***n) && !(&***n == "transform" && turned.is_some()) && !(at == root && ["width", "height"].contains(&&***n))) {
                 out += &format!(" {}=\"{}\"", &***n, safe(v));
             }
-            if let Some(s) = self.looks.look(at) {
+            if look.is_none() {
+                // Nobody has worked out how it looks, as it isn't shown where it's written.
+                let own = ["fill", "stroke", "stroke-width", "opacity", "display", "style"].iter().filter_map(|n| Some((n, e.attr(n)?)));
+                own.for_each(|(n, v)| out += &format!(" {n}=\"{}\"", safe(&v.replace("currentColor", &format!("#{:08x}", ink)).replace("currentcolor", &format!("#{:08x}", ink)))));
+            }
+            if let Some(s) = look {
                 let svg = s.get_inherited_svg();
                 let paint = |p: &SVGPaint| match &p.kind {
                     SVGPaintKind::None => Some("none".to_string()),
@@ -175,6 +225,12 @@ impl Draw<'_, '_> {
                 for (name, p) in [("fill", &svg.fill), ("stroke", &svg.stroke)] {
                     let v = paint(p).or_else(|| e.attr(name).map(safe)).unwrap_or_default();
                     out += &format!(" {name}=\"{v}\"");
+                }
+                for (name, id, usual) in LINES {
+                    let v = s.computed_value_to_string(PropertyDeclarationId::Longhand(id));
+                    if v != usual {
+                        out += &format!(" {name}=\"{}\"", safe(&v));
+                    }
                 }
                 if s.get_box().display.is_none() && at != root && !["defs", "clipPath", "mask", "linearGradient", "radialGradient", "symbol", "stop"].contains(&&**e.name) {
                     out += " display=\"none\"";
@@ -233,6 +289,28 @@ mod tests {
         let all = drawn(".p{transform:scale(.5);transform-origin:center}", vec![with(50, Space::Svg, "svg", &[("viewBox", "0 0 24 24"), ("width", "24")], vec![part])]);
         let What::Picture { picture, .. } = &all[1].what else { panic!("{all:?}") };
         assert!(picture.matches("opacity=").count() == 1 && picture.contains(" transform=\"matrix(0.5 0 0 0.5 6 6)\"") && !picture.contains("scale"), "{picture}");
+    }
+
+    #[test]
+    fn a_drawing_has_the_lines_its_styles_say() {
+        let path = |id, attrs: &[(&str, &str)]| with(id, Space::Svg, "path", attrs, vec![]);
+        let all = drawn(".thin{stroke-width:0} .in{stroke-linecap:round}", vec![with(50, Space::Svg, "svg", &[("viewBox", "0 0 8 8"), ("class", "in")], vec![path(51, &[("class", "thin"), ("stroke-width", "3")]), path(52, &[("stroke-width", "2"), ("fill-rule", "evenodd")])])]);
+        let What::Picture { picture, .. } = &all[1].what else { panic!("{all:?}") };
+        let parts: Vec<&str> = picture.split("<path").skip(1).collect();
+        assert!(parts[0].contains("stroke-width=\"0px\"") && parts[0].contains("stroke-linecap=\"round\"") && parts[0].matches("stroke-width").count() == 1, "{picture}");
+        assert!(parts[1].contains("stroke-width=\"2px\"") && parts[1].matches("fill-rule=\"evenodd\"").count() == 1, "{picture}");
+    }
+
+    #[test]
+    fn an_icon_from_a_collection_elsewhere_in_the_page_comes_along() {
+        let path = with(61, Space::Svg, "path", &[("d", "M0 0h8v8z"), ("fill", "currentColor")], vec![]);
+        let again = with(62, Space::Svg, "use", &[("href", "#owl")], vec![]);
+        let all = with(60, Space::Svg, "svg", &[("class", "none")], vec![with(63, Space::Svg, "symbol", &[("id", "owl"), ("viewBox", "0 0 8 8")], vec![path, again])]);
+        let icon = with(50, Space::Svg, "svg", &[("viewBox", "0 0 8 8"), ("class", "i")], vec![with(51, Space::Svg, "use", &[("xlink:href", "#owl")], vec![])]);
+        let all = drawn(".none{display:none} .i{color:#f00}", vec![all, icon]);
+        let What::Picture { picture, .. } = &all[1].what else { panic!("{all:?}") };
+        assert!(picture.contains("<use href=\"#gryt-0\"") && picture.contains("<defs><symbol id=\"gryt-0\" viewBox=\"0 0 8 8\">") && picture.contains("d=\"M0 0h8v8z\" fill=\"#ff0000ff\""), "{picture}");
+        assert!(picture.ends_with("</defs></svg>") && picture.matches("<symbol").count() == 50, "one that points to itself ends too");
     }
 
     #[test]

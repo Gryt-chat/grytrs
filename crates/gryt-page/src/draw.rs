@@ -248,7 +248,7 @@ impl<'a, 'b> Draw<'a, 'b> {
         use style::values::generics::basic_shape::{GenericBasicShape as Shape, GenericClipPath as Path};
         use style::values::generics::{GenericClipRectOrAuto as Clip, length::GenericLengthPercentageOrAuto as Or};
         let x = &self.b.all[i];
-        x.node?;
+        x.is_own().then_some(())?;
         let (r, s) = (self.rect(i), &x.look);
         let old = match &s.get_effects().clip {
             Clip::Rect(c) if x.style.position.is_out_of_flow() => {
@@ -279,13 +279,13 @@ impl<'a, 'b> Draw<'a, 'b> {
 
     pub(crate) fn is_fixed(&self, i: usize) -> bool {
         let x = &self.b.all[i];
-        x.node.is_some() && x.look.get_box().position == style::values::computed::PositionProperty::Fixed
+        x.is_own() && x.look.get_box().position == style::values::computed::PositionProperty::Fixed
     }
 
     // How it's moved, turned or made bigger by itself. Only what stays flat.
     fn moved(&self, i: usize) -> Option<Move> {
         let x = &self.b.all[i];
-        x.node?;
+        x.is_own().then_some(())?;
         moved(&x.look, self.rect(i))
     }
 
@@ -709,6 +709,12 @@ pub(crate) mod tests {
         let all = drawn(css, vec![box_of(2, "o", vec![box_of(3, "i", vec![])])]);
         let seen = cross(all[1].at, all[1].clip);
         assert_eq!(seen, [0.0, 0.0, 50.0, 20.0]);
+    }
+
+    #[test]
+    fn a_slanted_box_is_slanted() {
+        let all = drawn("div{position:relative;width:60px;height:20px} div::before{content:'';position:absolute;top:0;left:0;width:60px;height:20px;background:#d00;transform:skew(-45deg,0)}", vec![el(2, "div", "", vec![])]);
+        assert!(all[1].turn.is_some());
     }
 
     #[test]
