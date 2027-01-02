@@ -93,7 +93,7 @@ mod tests {
     use super::*;
 
     fn touch(of: i64, at: Rect, fixed: bool) -> Touch {
-        Touch { at, fixed, kind: Point::Press, of, inner: None }
+        Touch { at, fixed, kind: Point::Press, of, inner: None, sticky: None }
     }
 
     fn map() -> Map {

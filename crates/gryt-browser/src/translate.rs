@@ -367,9 +367,9 @@ impl<'a> Doc<'a> {
             return None;
         }
         let border = |k: &str| px(self.look(l, &format!("border-{k}-width")));
-        let bars = [at[3] - h - border("top") - border("bottom") > 2.0, at[2] - w - border("left") - border("right") > 2.0];
+        let gutter = [at[3] - h - border("top") - border("bottom"), at[2] - w - border("left") - border("right")].map(|g| if g > 2.0 { g } else { 0.0 });
         let id = self.doc["nodes"]["backendNodeId"][n].as_i64()?;
-        Some((view, Scroller { id, at: view, fixed: a.fixed, by: [x, y], most, bars, inside: a.inner }))
+        Some((view, Scroller { id, at: view, fixed: a.fixed, by: [x, y], most, bars: gutter.map(|g| g > 0.0), gutter, inside: a.inner, sticky: None }))
     }
 
     fn around(&self, node: Option<usize>, top: Around, known: &mut HashMap<usize, Around>) -> Around {
@@ -411,7 +411,7 @@ impl<'a> Doc<'a> {
                 let loose = at[1] > self.scroll + px(top_at) + 0.5;
                 let mut all = self.sticky.borrow_mut();
                 a.sticky = Some(all.len() as u16);
-                all.push(Sticky { at: at[1], top: px(top_at), first: if loose { at[1] } else { home[1].min(at[1]) }, last: (home[1] + home[3] - at[3]).max(at[1]) });
+                all.push(Sticky { at: at[1], top: px(top_at), first: if loose { at[1] } else { home[1].min(at[1]) }, last: (home[1] + home[3] - at[3]).max(at[1]), inner: None });
             }
             let hidden = self.look(l, "clip-path").contains("inset(50%") || self.look(l, "clip").contains("rect(0px, 0px") || self.look(l, "clip") == "rect(1px, 1px, 1px, 1px)";
             let cut = !["visible", ""].contains(&self.look(l, "overflow-x")) || !["visible", ""].contains(&self.look(l, "overflow-y"));
@@ -785,11 +785,11 @@ fn document(snapshot: &Value, others: &Frames, which: usize, shift: (f32, f32), 
             let at = seen.map(f32::round);
             // Most things in a link say they're a link too.
             if aside.touch.last().is_none_or(|t| t.kind != kind || t.fixed != fixed || t.inner != inner || cross(t.at, at) != at) {
-                aside.touch.push(Touch { at, fixed, kind, of: here.host, inner });
+                aside.touch.push(Touch { at, fixed, kind, of: here.host, inner, sticky: None });
             }
         }
         if aside.cards.contains(&node) && seen[2] > 0.0 && seen[3] > 0.0 {
-            aside.zones.push(Touch { at: seen.map(f32::round), fixed, kind: Point::Nothing, of: node, inner });
+            aside.zones.push(Touch { at: seen.map(f32::round), fixed, kind: Point::Nothing, of: node, inner, sticky: None });
         }
         let turned = own.turn.iter().zip(STRAIGHT).any(|(t, s)| (t - s).abs() > 0.01);
         let at = if turned {
@@ -962,7 +962,7 @@ fn document(snapshot: &Value, others: &Frames, which: usize, shift: (f32, f32), 
                     let n = |k: &str| told[k].as_u64().unwrap_or(0) as u32;
                     let top = if name == "INPUT" { content[1] + (content[3] - line) / 2.0 } else { content[1] };
                     let words = Text { text: written.into(), family: family(look("font-family"), look("font-stretch"), look("font-variation-settings")), size, weight: look("font-weight").parse().unwrap_or(400), italic: look("font-style") == "italic", color: ink, under: None, cut: false, loose: true };
-                    aside.field = Some(Field { room: cross(outer.clip, content), at: [content[0], top, content[2], line], fixed, words, chosen: [n("from"), n("to")], ink: told["ink"].as_str().and_then(self::color).unwrap_or(ink), secret: told["secret"] == true, inner });
+                    aside.field = Some(Field { room: cross(outer.clip, content), at: [content[0], top, content[2], line], fixed, words, chosen: [n("from"), n("to")], ink: told["ink"].as_str().and_then(self::color).unwrap_or(ink), secret: told["secret"] == true, inner, sticky: None });
                 }
                 let first = if name == "INPUT" { content[1] + (content[3] - line) / 2.0 } else { content[1] };
                 for (i, row) in words.lines().enumerate().filter(|(_, r)| !r.trim().is_empty()) {
@@ -1213,7 +1213,7 @@ mod tests {
         assert_eq!(top.items, down.items);
         let all: Vec<_> = down.items.iter().map(|i| (i.at[1], i.inner)).collect();
         assert_eq!(all, [(10.0, None), (60.0, Some(0)), (910.0, Some(0))]);
-        let seen = |p: &Page, n: usize| { let i = &p.items[n]; p.laid(i.at, cross(i.at, i.clip), i.inner, |b| b.by) };
+        let seen = |p: &Page, n: usize| { let i = &p.items[n]; p.laid(i.at, cross(i.at, i.clip), [i.inner, i.sticky], p.scroll[1], |b| b.by) };
         assert_eq!(seen(&top, 1), ([10.0, 60.0, 50.0, 20.0], [10.0, 60.0, 50.0, 20.0]));
         assert_eq!((seen(&down, 1).1[3], seen(&down, 2).0[1]), (0.0, 610.0), "scrolled out, and further down");
     }

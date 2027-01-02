@@ -543,7 +543,7 @@ impl Reader {
             self.here.people.lock().unwrap().meet(&mut page, asked);
             let (places, view) = (page.places.clone(), page.view);
             let boxes = Page { boxes: page.boxes.clone(), ..Default::default() };
-            let real = |i: &Item| boxes.laid(i.at, i.clip, i.inner, |s| s.by).0;
+            let real = |i: &Item| boxes.laid(i.at, i.clip, [i.inner, i.sticky], boxes.scroll[1], |s| s.by).0;
             let seen = |i: &Item| { let at = real(i); i.fixed || places.iter().any(|(_, [x, y])| at[0] < x + view[0] && at[0] + at[2] > *x && at[1] < y + view[1] && at[1] + at[3] > *y) };
             let mut left = MAX_CANVASES;
             let mut there: HashSet<String> = HashSet::new();

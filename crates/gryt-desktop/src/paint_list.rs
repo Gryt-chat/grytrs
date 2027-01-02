@@ -138,17 +138,16 @@ pub fn paint(page: &Page, shown: &Shown, source: &dyn Source, window: &mut Windo
             }
             let on_its_way = shown.gliding.get(&n).filter(|_| !caret).map(|p| Item { at: p.at, clip: p.clip, fade: p.fade, ..item.clone() });
             let item = on_its_way.as_ref().unwrap_or(item);
-            let inside = item.inner.map(|_| { let (at, clip) = page.laid(item.at, item.clip, item.inner, &gone); Item { at, clip, ..item.clone() } });
+            let held = [item.inner, item.sticky];
+            let moves = item.inner.or(item.sticky);
+            let inside = moves.map(|_| { let (at, clip) = page.laid(item.at, item.clip, held, scroll[1], &gone); Item { at, clip, ..item.clone() } });
             // Where it is in Chromium's own window, for what's cut out of its picture.
-            let there = item.inner.map_or(item.at, |_| page.laid(item.at, item.clip, item.inner, |s| s.by).0);
+            let there = moves.map_or(item.at, |_| page.laid(item.at, item.clip, held, page.scroll[1], |s| s.by).0);
             let item = inside.as_ref().unwrap_or(item);
             if item.inner.is_some() && (item.clip[2] <= 0.0 || item.clip[3] <= 0.0) {
                 continue;
             }
-            let [aside, mut up] = if item.fixed { [0.0; 2] } else { scroll };
-            if let Some(s) = item.sticky.and_then(|i| page.sticky.get(usize::from(i))) {
-                up -= s.shift(scroll[1]);
-            }
+            let [aside, up] = if item.fixed { [0.0; 2] } else { scroll };
             let top = item.at[1].max(item.clip[1]) - up;
             let bottom = (item.at[1] + item.at[3]).min(item.clip[1] + item.clip[3]) - up;
             // A shadow reaches outside its box.
@@ -179,7 +178,7 @@ pub fn paint(page: &Page, shown: &Shown, source: &dyn Source, window: &mut Windo
     window.with_content_mask(Some(gpui::ContentMask { bounds }), |window| {
         let gone = crate::drawn_page::gone(page);
         for s in &page.boxes {
-            let ([x, y, w, h], [_, _, sw, sh]) = page.laid(s.at, s.at, s.inside, &gone);
+            let ([x, y, w, h], [_, _, sw, sh]) = page.laid(s.at, s.at, [s.inside, s.sticky], scroll[1], &gone);
             if sw <= 0.0 || sh <= 0.0 {
                 continue;
             }
@@ -200,7 +199,7 @@ pub fn paint(page: &Page, shown: &Shown, source: &dyn Source, window: &mut Windo
     if let Some((f, typed)) = &shown.typed {
         let [aside, up] = if f.fixed { [0.0; 2] } else { scroll };
         let place = |[x, y, w, h]: Rect| Bounds::new(bounds.origin + point(px((x - aside) * zoom), px((y - up) * zoom)), size(px(w * zoom), px(h * zoom)));
-        let (at, room) = page.laid(f.at, f.room, f.inner, crate::drawn_page::gone(page));
+        let (at, room) = page.laid(f.at, f.room, [f.inner, f.sticky], scroll[1], crate::drawn_page::gone(page));
         let clip = place(room).intersect(&bounds);
         window.with_content_mask(Some(gpui::ContentMask { bounds: clip }), |window| write(f, typed, zoom, place(at), window, cx));
     }
