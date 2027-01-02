@@ -136,7 +136,14 @@ impl Draw<'_, '_> {
             _ => Fit::Stretch,
         };
         if e.what == Space::Svg {
-            return Some(What::Picture { round, picture: format!("svg:{}", self.drawing(at)), fit: Fit::Stretch });
+            // It keeps its shape in a box of another one, unless it says that it doesn't.
+            let fit = match e.attr("preserveAspectRatio").unwrap_or_default() {
+                _ if e.attr("viewBox").is_none() => Fit::Stretch,
+                a if a.trim().starts_with("none") => Fit::Stretch,
+                a if a.contains("slice") => Fit::Cover,
+                _ => Fit::Contain,
+            };
+            return Some(What::Picture { round, picture: format!("svg:{}", self.drawing(at)), fit });
         }
         let src = e.attr("src").filter(|s| !s.is_empty())?;
         (e.is("img") || e.is("input")).then(|| What::Picture { round, picture: src.into(), fit })
@@ -207,7 +214,7 @@ impl Draw<'_, '_> {
                 out += &format!(" href=\"#{name}\"");
                 wanted.push((found, name, here));
             }
-            for (n, v) in e.attrs.iter().filter(|(n, _)| plain(n)).filter(|(n, _)| !(found.is_some() && ["href", "xlink:href"].contains(&&***n)) && !(part.is_some() && at == root && &***n == "id")).filter(|(n, _)| !["class", "style", "xmlns", "fill", "stroke", "opacity", "display"].contains(&&***n) && !LINES.iter().any(|l| look.is_some() && l.0 == &***n) && !(&***n == "transform" && turned.is_some()) && !(at == root && ["width", "height"].contains(&&***n))) {
+            for (n, v) in e.attrs.iter().filter(|(n, _)| plain(n) && !n.starts_with("xmlns")).filter(|(n, _)| !(found.is_some() && ["href", "xlink:href"].contains(&&***n)) && !(part.is_some() && at == root && &***n == "id")).filter(|(n, _)| !["class", "style", "fill", "stroke", "opacity", "display"].contains(&&***n) && !LINES.iter().any(|l| look.is_some() && l.0 == &***n) && !(&***n == "transform" && turned.is_some()) && !(at == root && ["width", "height"].contains(&&***n))) {
                 out += &format!(" {}=\"{}\"", &***n, safe(v));
             }
             if look.is_none() {
@@ -259,9 +266,10 @@ mod tests {
     fn a_drawing_is_written_out_with_the_looks_its_styles_give_it() {
         let circle = with(3, Space::Svg, "circle", &[("class", "c"), ("r", "4"), ("a\"b", "x"), ("id", "\"<&")], vec![]);
         let odd = with(4, Space::Svg, "x<y", &[], vec![]);
-        let svg = with(50, Space::Svg, "svg", &[("viewBox", "0 0 8 8")], vec![circle, odd]);
+        let svg = with(50, Space::Svg, "svg", &[("xmlns:xlink", "x"), ("viewBox", "0 0 8 8")], vec![circle, odd]);
         let all = drawn(".c{fill:#f00;stroke:none}", vec![svg]);
-        let [What::Picture { picture, fit: Fit::Stretch, .. }] = &all.iter().skip(1).map(|i| i.what.clone()).collect::<Vec<_>>()[..] else { panic!("{all:?}") };
+        let [What::Picture { picture, fit: Fit::Contain, .. }] = &all.iter().skip(1).map(|i| i.what.clone()).collect::<Vec<_>>()[..] else { panic!("{all:?}") };
+        assert_eq!(picture.matches("xmlns:xlink").count(), 1, "twice is an error, and then there's no picture");
         assert!(picture.starts_with("svg:<svg xmlns=") && picture.contains(" viewBox=\"0 0 8 8\""), "{picture}");
         assert!(picture.contains("<circle r=\"4\" id=\"&quot;&lt;&amp;\" fill=\"#ff0000ff\" stroke=\"none\"></circle></svg>"), "{picture}");
     }

@@ -298,7 +298,12 @@ impl<'a> Boxes<'a> {
                     } else {
                         let root = flow.now.spans[0].style.clone();
                         self.finish(flow, &root);
-                        flow.out.extend(self.make(kid));
+                        let Some(k) = self.make(kid) else { continue };
+                        // A button doesn't take all the room there is, as other boxes do.
+                        if thing && e.is("button") && self.all[k].style.size.width.is_auto() {
+                            self.all[k].style.size.width = Dimension::fit_content();
+                        }
+                        flow.out.push(k);
                     }
                 }
                 _ => {}
@@ -661,6 +666,8 @@ impl<'a> Boxes<'a> {
         let mut lost: HashMap<usize, OofCandidates> = HashMap::new();
         // Otherwise it's as wide as its words, when they fit.
         let exact = inputs.known_dimensions.width.is_some() || (inputs.sizing_mode == SizingMode::InherentSize && style.size.width.maybe_resolve(around, calc).is_some());
+        // Words stand in all the room that a box takes, also when it has to be wider than they are.
+        let least = style.min_size.width.maybe_resolve(around, calc).map_or(0.0, |w| if style.box_sizing == BoxSizing::BorderBox { w - left - right } else { w });
         let mut out = compute_leaf_layout(inputs, &style, calc, |_, room| {
             let mut sized: HashMap<usize, Sized> = HashMap::new();
             let mut fill = |b: &mut Self, sized: &mut HashMap<usize, Sized>, space: AvailableSpace, mode: RunMode| {
@@ -687,6 +694,7 @@ impl<'a> Boxes<'a> {
                     lines.widths(self.letters, &self.looks.lines, &|k| sized[&k], false).min(w)
                 }
             };
+            let wide = if exact { wide } else { wide.max(least) };
             fill(self, &mut sized, AvailableSpace::Definite(wide), RunMode::PerformLayout);
             let ctx = floats.as_deref_mut();
             let mut slot = |y: f32, need: f32| -> (f32, f32, f32) {
@@ -1324,6 +1332,21 @@ pub(crate) mod tests {
         let sized = |id: Id, kids| { let mut i = el(id, "img", "", kids); if let Told::Element { attrs, .. } = &mut i.what { attrs.extend([("width".into(), "60".into()), ("height".into(), "100".into())]) } i };
         let at = places(css, vec![el(2, "div", "in", vec![sized(3, vec![])]), el(4, "div", "in", vec![el(5, "picture", "p", vec![el(6, "source", "", vec![]), sized(7, vec![])])]), el(8, "div", "in", vec![el(9, "picture", "", vec![sized(10, vec![])])])]);
         assert_eq!([3, 7, 10].map(|i| [at(i)[2], at(i)[3].round()]), [[30.0, 50.0]; 3]);
+    }
+
+    #[test]
+    fn words_stand_in_the_middle_of_a_box_that_is_wider_than_they_are() {
+        let css = "div{float:left;min-width:45px;padding:0 10px;text-align:center;font:10px/1 x} .b{box-sizing:border-box}";
+        let at = places(css, vec![el(2, "div", "", vec![el(3, "b", "", vec![words(4, "owl")])]), el(5, "div", "b", vec![el(6, "b", "", vec![words(7, "owl")])])]);
+        assert_eq!((at(2)[2], at(3)[0], at(5)[2], at(6)[0]), (65.0, 25.0, 45.0, 80.0));
+    }
+
+    #[test]
+    fn a_button_is_as_wide_as_what_is_in_it() {
+        let css = "button{display:block;padding:0;border:0;font:10px/1 x} .n{width:2px} .f{display:flex} .s{display:flex;flex-direction:column}";
+        let button = |id, class| el(id, "button", class, vec![words(id + 1, "owls owl")]);
+        let at = places(css, vec![el(2, "div", "", vec![button(3, "")]), el(5, "div", "n", vec![button(6, "f")]), el(8, "div", "s", vec![button(9, "")])]);
+        assert_eq!((at(3)[2], at(6)[2], at(9)[2]), (40.0, 20.0, 200.0));
     }
 
     #[test]
