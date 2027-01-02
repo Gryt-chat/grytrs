@@ -3438,12 +3438,15 @@ name = "gryt-page"
 version = "0.1.0"
 dependencies = [
  "app_units",
+ "cssparser",
  "euclid",
  "gryt-core",
  "selectors 0.44.0",
  "servo_arc 0.7.0",
  "stylo",
  "stylo_dom",
+ "stylo_static_prefs",
+ "stylo_traits",
  "url",
  "web_atoms",
 ]

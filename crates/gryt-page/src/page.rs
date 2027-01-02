@@ -81,6 +81,11 @@ impl Element {
         self.attrs.iter().find(|(n, _)| &**n == name).map(|(_, v)| v.as_str())
     }
 
+    // Whether its look has been worked out.
+    pub fn looked_at(&self) -> bool {
+        self.has_data.load(Ordering::Relaxed)
+    }
+
     pub fn is(&self, name: &str) -> bool {
         self.what == Space::Html && &*self.name == name
     }

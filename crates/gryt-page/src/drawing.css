@@ -1,0 +1,7 @@
+/* How SVG looks before anybody says anything, from the SVG standard. */
+@namespace url(http://www.w3.org/2000/svg);
+svg:not(:root), image, marker, pattern, symbol { overflow: hidden }
+:not(svg), :not(foreignObject) > svg { transform-origin: 0 0 }
+defs, clipPath, mask, marker, desc, title, metadata, linearGradient, radialGradient, pattern, filter, script, style, symbol { display: none }
+foreignObject { display: block; overflow: hidden }
+text { text-indent: 0; white-space: nowrap }

@@ -1,0 +1,90 @@
+/* How HTML looks before a site says anything, from the "Rendering" part of the HTML standard. */
+@namespace url(http://www.w3.org/1999/xhtml);
+address, article, aside, blockquote, body, center, dd, details, dialog, dir, div, dl, dt, fieldset, figcaption, figure, footer, form, h1, h2, h3, h4, h5, h6, header, hgroup, hr, html, legend, li, listing, main, menu, nav, ol, optgroup, option, p, plaintext, pre, search, section, summary, ul, xmp { display: block }
+area, base, basefont, datalist, head, link, meta, noembed, noframes, param, rp, script, style, template, title { display: none }
+
+dialog:not([open]) { display: none }
+slot { display: contents }
+[inert] { pointer-events: none }
+li, summary { display: list-item }
+body { margin: 8px }
+p, dl, blockquote, figure, listing, plaintext, pre, xmp { margin-block: 1em }
+blockquote, figure { margin-inline: 40px }
+dd { margin-inline-start: 40px }
+ul, ol, menu, dir { display: block; margin-block: 1em; padding-inline-start: 40px }
+ul, menu, dir { list-style-type: disc }
+ol { list-style-type: decimal }
+:is(ul, ol, menu, dir, dl) :is(ul, ol, menu, dir, dl) { margin-block: 0 }
+:is(ul, ol, menu, dir) :is(ul, menu, dir) { list-style-type: circle }
+:is(ul, ol, menu, dir) :is(ul, ol, menu, dir) :is(ul, menu, dir) { list-style-type: square }
+h1 { font-size: 2em; margin-block: 0.67em }
+h2 { font-size: 1.5em; margin-block: 0.83em }
+h3 { font-size: 1.17em; margin-block: 1em }
+h4 { margin-block: 1.33em }
+h5 { font-size: 0.83em; margin-block: 1.67em }
+h6 { font-size: 0.67em; margin-block: 2.33em }
+h1, h2, h3, h4, h5, h6, b, strong, th { font-weight: bold }
+b, strong { font-weight: bolder }
+i, em, cite, dfn, var, address { font-style: italic }
+u, ins { text-decoration: underline }
+s, strike, del { text-decoration: line-through }
+small { font-size: smaller }
+big { font-size: larger }
+sub { vertical-align: sub; font-size: smaller }
+sup { vertical-align: super; font-size: smaller }
+code, kbd, samp, tt, pre, listing, plaintext, xmp { font-family: monospace }
+pre, listing, plaintext, xmp { white-space: pre }
+nobr { white-space: nowrap }
+center { text-align: -webkit-center }
+mark { background: yellow; color: black }
+q::before { content: open-quote }
+q::after { content: close-quote }
+abbr[title] { text-decoration: dotted underline }
+ruby { display: ruby }
+rt { display: ruby-text; font-size: 50% }
+bdi, output, [dir] { unicode-bidi: isolate }
+bdo { unicode-bidi: isolate-override }
+:any-link { color: -webkit-link; text-decoration: underline; cursor: pointer }
+hr { color: gray; border: 1px inset; margin: 0.5em auto; overflow: hidden }
+table { display: table; border-collapse: separate; border-spacing: 2px; box-sizing: border-box; text-indent: initial }
+caption { display: table-caption; text-align: -webkit-center }
+colgroup { display: table-column-group }
+col { display: table-column }
+thead { display: table-header-group; vertical-align: middle }
+tbody { display: table-row-group; vertical-align: middle }
+tfoot { display: table-footer-group; vertical-align: middle }
+tr { display: table-row; vertical-align: inherit }
+td, th { display: table-cell; vertical-align: inherit; padding: 1px }
+th { text-align: -internal-th-center }
+table[border] > tbody > tr > :is(td, th), table[border] > :is(thead, tfoot) > tr > :is(td, th) { border: 1px inset }
+img, video, canvas, iframe, embed, object { overflow: clip }
+video { object-fit: contain }
+iframe { border: 2px inset }
+fieldset { margin-inline: 2px; border: 2px groove; padding: 0.35em 0.75em 0.625em; min-inline-size: min-content }
+legend { padding-inline: 2px }
+details:not([open]) > :not(summary:first-of-type) { display: none }
+details > summary:first-of-type { list-style: disclosure-closed inside }
+details[open] > summary:first-of-type { list-style-type: disclosure-open }
+input, textarea, select, button { font: 13.3333px Arial; letter-spacing: normal; word-spacing: normal; text-transform: none; text-indent: 0; text-shadow: none; text-align: start; margin: 0; display: inline-block; cursor: text; color: fieldtext }
+input, textarea, select { background-color: field; border: 2px inset light-dark(rgb(118, 118, 118), rgb(133, 133, 133)) }
+input { padding: 1px 2px; overflow: clip }
+textarea { font-family: monospace; padding: 2px; border: 1px solid light-dark(rgb(118, 118, 118), rgb(133, 133, 133)); white-space: pre-wrap; overflow-wrap: break-word; overflow: auto; resize: both }
+label { cursor: default }
+select { border: 1px solid light-dark(rgb(118, 118, 118), rgb(133, 133, 133)); cursor: default; box-sizing: border-box; white-space: pre; align-items: center }
+button, input:is([type=button i], [type=submit i], [type=reset i]) { text-align: center; background-color: buttonface; color: buttontext; border: 2px outset light-dark(black, white); padding: 1px 6px; box-sizing: border-box; cursor: default; align-items: normal }
+input:is([type=button i], [type=submit i], [type=reset i]) { white-space: pre; align-items: normal; overflow: visible }
+input:is([type=checkbox i], [type=radio i]) { margin: 3px 3px 3px 4px; padding: 0; border: initial; background-color: initial; cursor: default; box-sizing: border-box; overflow: visible }
+input[type=radio i] { margin: 3px 3px 0 5px; border-radius: 50% }
+input[type=range i] { margin: 2px; padding: 0; border: initial; background-color: initial; color: light-dark(rgb(16, 16, 16), white); cursor: default; overflow: visible }
+input[type=hidden i] { display: none !important; border: initial; padding: initial; background-color: initial; cursor: auto }
+input[type=search i] { box-sizing: border-box }
+input[type=image i] { padding: 0; border: initial; background-color: initial; cursor: pointer }
+:is(input, textarea, select, button, optgroup, option):disabled { cursor: default; color: light-dark(rgba(16, 16, 16, 0.3), rgba(255, 255, 255, 0.3)) }
+progress, meter { display: inline-block; box-sizing: border-box; vertical-align: -0.2em }
+optgroup { font-weight: bolder }
+option { white-space: nowrap }
+[popover]:not(:popover-open):not(dialog[open]) { display: none }
+[popover], dialog { position: fixed; inset: 0; width: fit-content; height: fit-content; margin: auto; border: solid; padding: 0.25em; overflow: auto; color: canvastext; background-color: canvas }
+dialog { position: absolute; inset-block: auto; inset-inline: 0; padding: 1em; overflow: visible }
+::placeholder { color: light-dark(rgb(117, 117, 117), rgb(133, 133, 133)); opacity: 1 }
+input, textarea, select, button, progress, meter { appearance: auto }
