@@ -4213,7 +4213,7 @@ impl Client {
                 }
             }
             log_console::voices_on(r.route);
-            if r.route >= 0 && self.real_voice && !self.routed {
+            if r.route >= 0 && self.real_voice && !self.routed && takes_route(&self.call_server().0.lock().expect("ui state")) {
                 self.routed = true;
                 println!("routed   address {} answered, mic {:.1} dBFS", r.route, r.mic_db);
             }
@@ -14255,6 +14255,16 @@ fn mark_reconnecting(st: &mut Shared) {
     st.voice_state = gryt_core::voice_lifecycle::Connection::Reconnecting;
 }
 
+static STARTED_EPOCH: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+fn note_start(st: &Shared) {
+    STARTED_EPOCH.store(st.voice_epoch, std::sync::atomic::Ordering::Relaxed);
+}
+
+fn takes_route(st: &Shared) -> bool {
+    STARTED_EPOCH.load(std::sync::atomic::Ordering::Relaxed) == st.voice_epoch
+}
+
 fn settle_answered(st: &mut Shared, epoch: u64) {
     if st.voice_epoch == epoch && gryt_core::voice_lifecycle::peer_connected_settles(st.voice_state) {
         st.voice_state = gryt_core::voice_lifecycle::Connection::Connected;
@@ -14299,8 +14309,11 @@ fn spawn_voice_joiner(mut grants: tokio::sync::mpsc::UnboundedReceiver<Granted>,
                             udp.session,
                             udp.addrs.join(", ")
                         );
-                        shared.lock().expect("ui state").status =
-                            format!("voice on {}", udp.addrs.join(", "));
+                        {
+                            let mut st = shared.lock().expect("ui state");
+                            st.status = format!("voice on {}", udp.addrs.join(", "));
+                            note_start(&st);
+                        }
                         voice::command(line);
                         let stream = format!("gryt-voice:{}", udp.session);
                         announce_seat(&server, &shared, &stream, joined);
@@ -16628,7 +16641,7 @@ mod call_clock_tests {
 
 #[cfg(test)]
 mod voice_epoch_tests {
-    use super::{mark_reconnecting, settle_answered, Shared};
+    use super::{mark_reconnecting, note_start, settle_answered, takes_route, Shared};
     use gryt_core::voice_lifecycle::Connection;
 
     #[test]
@@ -16642,6 +16655,17 @@ mod voice_epoch_tests {
         let current = st.voice_epoch;
         settle_answered(&mut st, current);
         assert_eq!(st.voice_state, Connection::Connected);
+    }
+
+    #[test]
+    fn an_engine_route_queued_before_the_retry_is_not_taken() {
+        let mut st = Shared::default();
+        note_start(&st);
+        assert!(takes_route(&st));
+        mark_reconnecting(&mut st);
+        assert!(!takes_route(&st));
+        note_start(&st);
+        assert!(takes_route(&st));
     }
 }
 
