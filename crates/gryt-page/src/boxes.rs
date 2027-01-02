@@ -667,6 +667,15 @@ impl<'a> Boxes<'a> {
                         break;
                     }
                     s = next;
+                    // Taffy 0.15 doesn't say how far down it is to where nothing floats any more.
+                    if s.segment_id.is_none() {
+                        let (mut from, mut to) = (y + top, y + top + 1e6);
+                        while to - from > 0.005 && (from + to) / 2.0 > from {
+                            let mid = (from + to) / 2.0;
+                            if c.has_active_floats(mid) { from = mid } else { to = mid }
+                        }
+                        s.y = to;
+                    }
                 }
                 let x = (s.x - left).max(0.0);
                 (x, s.y - top, (s.x + s.width - left).min(wide) - x)
@@ -1367,6 +1376,13 @@ pub(crate) mod tests {
         let many = "owl ".repeat(14);
         let at = places(css, vec![el(40, "div", "w", vec![el(2, "div", "o", vec![el(3, "div", "f", vec![el(4, "div", "a", vec![words(5, "owl")]), el(6, "div", "b", vec![words(7, &many)]), el(8, "div", "a", vec![words(9, "owl")])])])])]);
         assert_eq!((at(2)[2], at(6)[2].round(), at(8)[0].round(), at(8)[1]), (180.0, 108.0, 144.0, 0.0));
+    }
+
+    #[test]
+    fn what_doesnt_fit_beside_a_float_goes_under_it() {
+        let css = ".f{float:left;width:100%;height:20px} .b{display:inline-block;width:100%;height:10px}";
+        let at = places(css, vec![el(2, "div", "", vec![el(3, "div", "f", vec![]), el(4, "div", "f", vec![]), el(5, "div", "", vec![el(6, "a", "b", vec![])])])]);
+        assert_eq!(at(6)[1].round(), 40.0);
     }
 
     #[test]

@@ -389,8 +389,8 @@ impl One {
             // One that can't be had is told too, or the apps would wait for it.
             let bytes = d.any(&url).await.filter(|b| b.len() <= MAX_PICTURE).unwrap_or_default();
             let called = gryt_core::page_list::font_name(&name);
-            let weight = gryt_core::page_list::file_name(&name).map_or(0, |f| f.1);
-            let bytes = tokio::task::spawn_blocking(move || if is_font(&bytes) { crate::fonts::plain(&bytes, (weight, 0), &called).unwrap_or_default() } else { bytes }).await.unwrap_or_default();
+            let cut = gryt_core::page_list::file_name(&name).map_or((0, 0), |f| f.1);
+            let bytes = tokio::task::spawn_blocking(move || if is_font(&bytes) { crate::fonts::plain(&bytes, cut, &called).unwrap_or_default() } else { bytes }).await.unwrap_or_default();
             give(&format!("/{name}?room={}", self.room), &bytes).await?;
         }
         Ok(())

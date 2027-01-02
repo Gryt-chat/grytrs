@@ -138,10 +138,16 @@ pub fn font_name(file: &str) -> String {
     format!("Gryt page {}{}", file.get(..16).unwrap_or(file), file.get(64..).unwrap_or_default())
 }
 
-// A file's own name, and the weight that's made from it when it's a font with many: "<name>-700". None for anything else.
-pub fn file_name(asked: &str) -> Option<(&str, u16)> {
-    let (name, weight) = asked.split_once('-').map_or(Some((asked, 0)), |(n, w)| Some((n, w.parse().ok().filter(|w| (1..=1000).contains(w))?)))?;
-    (name.len() == 64 && name.bytes().all(|b| b.is_ascii_hexdigit())).then_some((name, weight))
+// A file's own name, and the weight and width that are made from it when it's a font with many: "<name>-700w90". 0 is as it comes, and it's None for anything else.
+pub fn file_name(asked: &str) -> Option<(&str, (u16, u16))> {
+    let (name, cut) = asked.split_once('-').map_or((asked, None), |(n, c)| (n, Some(c)));
+    let number = |n: &str| n.parse().ok().filter(|n| (1..=1000).contains(n));
+    let cut = match cut.map(|c| c.split_once('w').map_or((c, None), |(a, b)| (a, Some(b)))) {
+        None => (0, 0),
+        Some((weight, None)) => (number(weight)?, 0),
+        Some((weight, Some(width))) => (if weight.is_empty() { 0 } else { number(weight)? }, number(width)?),
+    };
+    (name.len() == 64 && name.bytes().all(|b| b.is_ascii_hexdigit())).then_some((name, cut))
 }
 
 // A film as the site's own player got it, in parts the apps fetch, unpack and play themselves.
@@ -590,7 +596,9 @@ mod tests {
     fn a_font_can_be_asked_for_at_one_weight() {
         let name = "ab".repeat(32);
         let (bold, odd) = (format!("{name}-700"), format!("{name}-7000"));
-        assert_eq!((file_name(&name), file_name(&bold), file_name(&odd), file_name("../x")), (Some((&*name, 0)), Some((&*name, 700)), None, None));
+        assert_eq!((file_name(&name), file_name(&bold), file_name(&odd), file_name("../x")), (Some((&*name, (0, 0))), Some((&*name, (700, 0))), None, None));
+        let all = ["-700w90", "-w90", "-700w", "-", "-w"].map(|c| file_name(&format!("{name}{c}")).map(|f| f.1));
+        assert_eq!(all, [Some((700, 90)), Some((0, 90)), None, None, None]);
         assert_ne!(font_name(&name), font_name(&bold));
     }
 

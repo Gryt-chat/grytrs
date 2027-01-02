@@ -289,9 +289,14 @@ fn plain(name: &str) -> Option<&str> {
     name.strip_prefix("gryt:").map(|n| n.split('#').next().unwrap_or(n))
 }
 
-// A file with many weights in it is asked for at the one that's used.
-fn one_weight(file: &str, (from, to): (f32, f32), asked: f32) -> String {
-    if from < to { format!("{file}-{}", asked.clamp(from, to).round()) } else { file.into() }
+// A file with many weights or widths in it is asked for at the ones that are used.
+fn one_cut(file: &str, (from, to): (f32, f32), weight: f32, wide: f32) -> String {
+    let weight = if from < to { weight.clamp(from, to).round().to_string() } else { String::new() };
+    match wide {
+        100.0 if weight.is_empty() => file.into(),
+        100.0 => format!("{file}-{weight}"),
+        _ => format!("{file}-{weight}w{wide}"),
+    }
 }
 
 // One page that's followed, on a thread of its own.
@@ -629,7 +634,7 @@ impl Letters for Fonts {
         // The first family that the page brought or that this computer has.
         let own = w.names.iter().take_while(|n| crate::paint_list::installed(n, &self.here).is_none()).map(|n| faces_for(&self.faces, n, &w)).find(|f| !f.is_empty()).unwrap_or_default();
         let ordinary = |f: &Face| f.letters.is_empty() || f.letters.iter().any(|(a, b)| (*a..=*b).contains(&0x61));
-        let mut files: Vec<(bool, String)> = own.iter().filter_map(|f| Some((!ordinary(f), one_weight(plain(f.files.first()?)?, f.weight, w.weight)))).collect();
+        let mut files: Vec<(bool, String)> = own.iter().filter_map(|f| Some((!ordinary(f), one_cut(plain(f.files.first()?)?, f.weight, w.weight, w.wide)))).collect();
         files.sort_by_key(|f| f.0);
         let files: Vec<String> = files.into_iter().map(|f| f.1).collect();
         // shortcut: only the file with ordinary letters, until it's known which letters the page has.
@@ -697,7 +702,7 @@ mod tests {
 
     #[test]
     fn a_file_is_known_by_its_name_only() {
-        assert_eq!((one_weight("abc", (100.0, 900.0), 700.0), one_weight("abc", (400.0, 400.0), 700.0)), ("abc-700".into(), "abc".into()));
+        assert_eq!([one_cut("abc", (100.0, 900.0), 700.0, 100.0), one_cut("abc", (400.0, 400.0), 700.0, 100.0), one_cut("abc", (1.0, 950.0), 740.0, 90.0)], ["abc-700", "abc", "abc-740w90"]);
         assert_eq!((plain("gryt:abc#icon"), plain("gryt:abc"), plain("data:x")), (Some("abc"), Some("abc"), None));
     }
 

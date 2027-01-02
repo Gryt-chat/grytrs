@@ -110,7 +110,7 @@ pub(crate) fn said(s: &ComputedValues, color: u32) -> Text {
     let f = s.get_font();
     Text {
         text: String::new(),
-        family: style_traits::ToCss::to_css_string(&f.font_family),
+        family: crate::letters::families(f),
         size: f.font_size.computed_size().px(),
         weight: f.font_weight.value() as u16,
         italic: f.font_style != style::values::computed::font::FontStyle::NORMAL,
