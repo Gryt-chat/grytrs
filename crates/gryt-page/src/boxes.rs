@@ -47,9 +47,9 @@ pub struct Bx {
 
 pub struct Boxes<'a> {
     pub all: Vec<Bx>,
-    looks: &'a Looks,
-    letters: &'a mut dyn Letters,
-    natural: &'a HashMap<Id, [f32; 2]>,
+    pub(crate) looks: &'a Looks,
+    pub(crate) letters: &'a mut dyn Letters,
+    pub(crate) natural: &'a HashMap<Id, [f32; 2]>,
 }
 
 // SAFETY: as in `sizes::calc`. Every box keeps its look for as long as it's there.
@@ -97,10 +97,14 @@ impl<'a> Boxes<'a> {
         let mut style = sizes::of(&look);
         let thing = (e.what == Space::Html && THINGS.contains(&&**e.name)) || (e.what == Space::Svg && &*e.name == "svg");
         if thing {
-            let size = self.natural.get(&self.looks.page.nodes[at as usize].id).copied().unwrap_or([0.0, 0.0]);
+            let (size, ratio) = self.own_size(at, &look);
             style.item_is_replaced = true;
-            if style.aspect_ratio.is_none() && size[0] > 0.0 && size[1] > 0.0 && ["img", "video", "canvas", "svg"].contains(&&**e.name) {
-                style.aspect_ratio = Some(size[0] / size[1]);
+            if style.aspect_ratio.is_none() {
+                style.aspect_ratio = ratio;
+            }
+            // A drawing that only says its shape is as wide as there's room for.
+            if e.what == Space::Svg && ratio.is_some() && style.size.width.is_auto() && style.size.height.is_auto() {
+                style.size.width = percent(1.0);
             }
             return Some(self.push(Some(at), look, style, What::Thing(size), vec![]));
         }
@@ -462,17 +466,12 @@ impl<'a> Boxes<'a> {
         let Some(at) = self.all[i].node else { return };
         let page = &self.looks.page;
         let Some(e) = page.element(at).filter(|e| e.what == Space::Html && matches!(self.all[i].what, What::Thing(_))) else { return };
-        let kind = e.attr("type").unwrap_or("text").to_ascii_lowercase();
+        let kind = Self::kind_of(e);
         let (text, look) = match &**e.name {
-            "input" if ["submit", "reset", "button"].contains(&&*kind) => (e.attr("value").unwrap_or(if kind == "submit" { "Submit" } else if kind == "reset" { "Reset" } else { "" }).to_string(), Some(self.all[i].look.clone())),
+            "input" if ["submit", "reset", "button"].contains(&&*kind) => (self.said(at, e), Some(self.all[i].look.clone())),
             "input" if ["checkbox", "radio", "range", "color", "image", "file", "hidden"].contains(&&*kind) => return,
             "input" | "textarea" => (e.attr("placeholder").unwrap_or_default().to_string(), self.looks.placeholder(at)),
-            "select" => {
-                let all: Vec<At> = page.all_in(at).filter(|k| page.element(*k).is_some_and(|e| e.is("option"))).collect();
-                let one = all.iter().find(|k| page.element(**k).is_some_and(|e| e.attr("selected").is_some())).or(all.first());
-                let words = one.map(|k| page.all_in(*k).filter_map(|t| if let Kind::Text(t) = &page.nodes[t as usize].kind { Some(t.trim()) } else { None }).collect::<String>());
-                (words.unwrap_or_default(), Some(self.all[i].look.clone()))
-            }
+            "select" => (self.said(at, e), Some(self.all[i].look.clone())),
             _ => return,
         };
         let Some(look) = look.filter(|_| !text.trim().is_empty()) else { return };
@@ -1006,7 +1005,7 @@ pub(crate) mod tests {
     }
 
     // Where the elements end up.
-    fn places(css: &str, kids: Vec<Branch>) -> impl Fn(Id) -> [f32; 4] + use<> {
+    pub(crate) fn places(css: &str, kids: Vec<Branch>) -> impl Fn(Id) -> [f32; 4] + use<> {
         let all = laid(css, kids, |b, looks| {
             let mut all: HashMap<Id, [f32; 4]> = HashMap::new();
             for (i, x) in b.all.iter().enumerate() {

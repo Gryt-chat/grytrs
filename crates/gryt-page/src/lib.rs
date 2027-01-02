@@ -1,6 +1,7 @@
 pub mod boxes;
 pub mod dom;
 pub mod draw;
+mod fields;
 mod hints;
 pub mod letters;
 pub mod lines;

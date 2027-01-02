@@ -18,11 +18,11 @@ pub struct Span {
     pub node: Option<At>,
     pub style: Arc<ComputedValues>,
     pub inside: Option<usize>,
-    font: usize,
+    pub(crate) font: usize,
     m: Metrics,
     // Above and below the line its letters stand on, with the room that line-height gives.
-    up: f32,
-    down: f32,
+    pub(crate) up: f32,
+    pub(crate) down: f32,
 }
 
 pub enum Piece {
