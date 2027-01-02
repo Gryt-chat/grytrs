@@ -560,8 +560,13 @@ impl<'a> Boxes<'a> {
         let down = l.padding.top + l.border.top + if many { 0.0 } else { (tall - laid.tall) / 2.0 };
         let button = e.is("input") && ["submit", "reset", "button"].contains(&&*kind);
         let gone: Vec<f32> = e.attr(" gone").unwrap_or_default().split(' ').filter_map(|n| n.parse().ok()).collect();
-        let (left, up) = (gone.first().copied().unwrap_or(0.0), gone.get(1).copied().unwrap_or(0.0));
+        let (left, mut up) = (gone.first().copied().unwrap_or(0.0), gone.get(1).copied().unwrap_or(0.0));
         let marked = e.attr(" caret").filter(|_| !button).map(|c| { let mut n = c.split(' ').map(|n| n.parse::<usize>().unwrap_or(0)); let from = n.next().unwrap_or(0); [n.next().unwrap_or(from), from] });
+        // What's typed before the page has it is kept in sight, as the browser will do.
+        if let Some(ends) = marked.filter(|_| many && e.attr(" typed").is_some()) {
+            let at = self.caret(&text, ends[0], &laid.words, [0.0, 0.0], &look);
+            up = up.min(at[1]).max(at[1] + at[3] - tall).max(0.0);
+        }
         let (from_left, from_top) = (l.padding.left + l.border.left - left, down - up);
         let words: Vec<_> = laid.words.into_iter().map(|mut w| {
             let over = if button { ((wide - w.at[2]) / 2.0).max(0.0) } else { 0.0 };

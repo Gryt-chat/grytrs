@@ -5,6 +5,7 @@ use gryt_core::page_list::{Field, Page, What};
 
 // After this long without an answer the page is right, whatever was typed.
 const LOST: Duration = Duration::from_secs(10);
+const LATE: Duration = Duration::from_millis(1500);
 
 // What's written in a field on a shared page, before the server has shown it.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -95,11 +96,19 @@ fn press(secret: bool, now: &Typed, key: &str, text: &str, mods: Mods) -> Typed 
     Typed { text: letters.into_iter().collect(), chosen: [at; 2] }
 }
 
+// What only the site or the lay of the lines can tell in a field with many.
+fn is_theirs(field: &Field, key: &str) -> bool {
+    field.many && ["enter", "tab", "escape", "up", "down", "home", "end", "pageup", "pagedown"].contains(&key)
+}
+
 // What the field says once everything that waits has been done to it.
 fn catch_up(field: &Field, page: &Typed, waiting: &mut [(u32, Did, Option<Typed>)]) -> Typed {
     let mut now = page.clone();
     for (_, did, after) in waiting {
         let Did::Key { key, text, mods } = did else { break };
+        if is_theirs(field, key) {
+            break;
+        }
         now = press(field.secret, &now, key, text, *mods);
         *after = Some(now.clone());
     }
@@ -138,7 +147,12 @@ pub fn shown(page: &Page, me: u32, now: Instant) -> Option<(Field, Typed)> {
         return None;
     }
     let (done, given) = page.heard.iter().find(|(who, ..)| *who == me).map_or((0, 0), |(_, done, given)| (*done, *given));
-    let gone = a.waiting.iter().take_while(|(seq, ..)| *seq <= done).count();
+    let mut gone = a.waiting.iter().take_while(|(seq, ..)| *seq <= done).count();
+    // The words of one with many lines come by another way, and can be later than that they were heard.
+    if let Some(f) = page.field.as_ref().filter(|f| f.many && now.duration_since(a.last) < LATE) {
+        let theirs = |(_, did, _): &(u32, Did, Option<Typed>)| matches!(did, Did::Key { key, .. } if is_theirs(f, key));
+        gone = a.waiting[..gone].iter().rposition(|w| theirs(w) || w.2.as_ref().is_some_and(|t| t.text == f.words.text)).map_or(0, |n| n + 1);
+    }
     if let Some((_, _, after)) = a.waiting.drain(..gone).next_back() {
         a.before = after;
     }
@@ -151,7 +165,7 @@ pub fn shown(page: &Page, me: u32, now: Instant) -> Option<(Field, Typed)> {
         return None;
     }
     // It can be missing for a moment, when it moves while the page is read.
-    let same = |f: &Field| page.items.iter().any(|i| i.at[..2] == f.at[..2] && matches!(&i.what, What::Text(t) if t.loose));
+    let same = |f: &Field| page.items.iter().any(|i| i.at[1] == f.at[1] && matches!(&i.what, What::Text(t) if t.loose));
     a.field = page.field.clone().or_else(|| a.field.take().filter(same));
     let field = a.field.clone()?;
     let says = of(&field);
@@ -188,7 +202,7 @@ mod tests {
     }
 
     fn field(text: &str, chosen: [u32; 2]) -> Field {
-        Field { room: [0.0; 4], at: [5.0, 6.0, 90.0, 20.0], fixed: false, words: Text { text: text.into(), loose: true, ..Default::default() }, chosen, ink: 0xff, secret: false, inner: None, sticky: None }
+        Field { room: [0.0; 4], at: [5.0, 6.0, 90.0, 20.0], fixed: false, words: Text { text: text.into(), loose: true, ..Default::default() }, chosen, ink: 0xff, secret: false, many: false, inner: None, sticky: None }
     }
 
     fn page(text: &str, at: u32, done: u32, given: u32) -> Page {
@@ -251,6 +265,25 @@ mod tests {
         key(1, &page("12", 2, 5, 5), 7, "3", "3", Mods::default(), t);
         assert_eq!(shown(&page("12", 2, 5, 7), ME, t).map(|(_, t)| t.text), Some("13".into()));
         assert_eq!(shown(&page("kr 1", 4, 6, 6), ME, t).map(|(_, t)| t.text), Some("kr 13".into()), "written again by the site, and the rest goes on top");
+    }
+
+    #[test]
+    fn many_lines_wait_for_their_words_and_not_for_what_was_heard() {
+        let _one = alone();
+        let t = Instant::now();
+        let lines = |text: &str, at: u32, done: u32| Page { field: Some(Field { many: true, ..field(text, [at; 2]) }), ..page("", 0, done, done) };
+        let text = |p: &Page, at: Instant| shown(p, ME, at).map(|(_, t)| t.text);
+        key(1, &lines("", 0, 0), 1, "a", "a", Mods::default(), t);
+        key(1, &lines("", 0, 0), 2, "b", "b", Mods::default(), t);
+        assert_eq!(text(&lines("", 0, 0), t), Some("ab".into()));
+        assert_eq!(text(&lines("", 0, 2), t), Some("ab".into()), "heard, and its words are on their way");
+        assert_eq!(text(&lines("a", 1, 2), t), Some("ab".into()));
+        assert_eq!(text(&lines("ab", 2, 2), t), None);
+        key(1, &lines("ab", 2, 2), 3, "enter", "", Mods::default(), t);
+        key(1, &lines("ab", 2, 2), 4, "c", "c", Mods::default(), t);
+        assert_eq!(text(&lines("ab", 2, 2), t), Some("ab".into()), "only the site knows what that does");
+        assert_eq!(text(&lines("", 0, 3), t), Some("c".into()), "it was sent");
+        assert_eq!(text(&lines("no", 2, 4), t + LATE), None, "the site has the last word");
     }
 
     #[test]

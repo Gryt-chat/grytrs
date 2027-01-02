@@ -98,6 +98,9 @@ pub struct Field {
     pub chosen: [u32; 2],
     pub ink: u32,
     pub secret: bool,
+    // It has many lines, and the layout shows what's typed in it.
+    #[serde(default)]
+    pub many: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub inner: Option<u16>,
     #[serde(default, skip_serializing_if = "Option::is_none")]

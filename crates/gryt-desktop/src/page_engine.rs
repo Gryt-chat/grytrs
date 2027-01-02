@@ -6,7 +6,7 @@ use std::time::{Duration, Instant};
 use gpui::{TextRun, TextSystem, WindowTextSystem, px};
 use gryt_core::http::get_with;
 use gryt_core::page_list::{self, Field, Item, Page, Rect, Scroller, Sticky, What, cross, font_name};
-use gryt_core::page_tree::{Change, Id, Tree};
+use gryt_core::page_tree::{Change, Id, Tree, What as Told};
 use gryt_core::tab_book::TREE;
 use gryt_page::boxes::Boxes;
 use gryt_page::letters::{Font, Letters, Metrics, faces_for, wanted};
@@ -16,6 +16,7 @@ use tokio::task::JoinSet;
 
 use crate::drawn_page::Site;
 use crate::page_map::{Map, Now, Pair};
+use crate::typed::Typed;
 
 // Pages are laid out in the app itself, and not by the server.
 pub static ON: AtomicBool = AtomicBool::new(false);
@@ -52,6 +53,8 @@ struct Live {
     doc: i64,
     pointed: Vec<(Id, bool)>,
     made: Option<Arc<Made>>,
+    // What's typed in a field with many lines, before the page has it.
+    typed: Option<Typed>,
 }
 
 #[derive(Default)]
@@ -119,7 +122,7 @@ pub fn dress(page: Arc<Page>, tab: (u32, u32), site: &Site, text: &Arc<TextSyste
             l.made.clone()
         }
         None => {
-            *live = Some(Live { tab, site: site.clone(), window, seen: Instant::now(), doc: page.doc, pointed: vec![], made: None });
+            *live = Some(Live { tab, site: site.clone(), window, seen: Instant::now(), doc: page.doc, pointed: vec![], made: None, typed: None });
             let text = text.clone();
             let doc = page.doc;
             std::thread::spawn(move || {
@@ -164,8 +167,8 @@ pub fn dress(page: Arc<Page>, tab: (u32, u32), site: &Site, text: &Arc<TextSyste
         sticky: made.sticky.clone(),
         // What the server has heard is told with its own words, so those two stay together.
         field: made.field.clone().map(|f| match &page.field {
-            Some(s) => Field { words: page_list::Text { text: s.words.text.clone(), ..f.words }, chosen: s.chosen, ..f },
-            None => f,
+            Some(s) if !f.many => Field { words: page_list::Text { text: s.words.text.clone(), ..f.words }, chosen: s.chosen, ..f },
+            _ => f,
         }),
         reacts: None,
         ..(*page).clone()
@@ -188,6 +191,13 @@ pub fn point_at(mut all: Vec<(Id, bool)>) {
     all.dedup();
     if let Some(l) = LIVE.lock().unwrap().as_mut().filter(|l| l.pointed != all) {
         l.pointed = all;
+        NEWS.notify_one();
+    }
+}
+
+pub fn write(typed: Option<Typed>) {
+    if let Some(l) = LIVE.lock().unwrap().as_mut().filter(|l| l.typed != typed) {
+        l.typed = typed;
         NEWS.notify_one();
     }
 }
@@ -320,11 +330,12 @@ struct Work {
     // When the page's own animations began, and when they're due for their next step.
     began: Instant,
     next: Option<Instant>,
+    typed: Option<Typed>,
 }
 
 impl Work {
     fn new(tab: (u32, u32), text: Arc<TextSystem>) -> Work {
-        Work { tab, tree: Tree::default(), looks: None, touched: Touched::default(), fonts: Fonts::new(text), sizes: HashMap::new(), asked: HashSet::new(), tries: HashMap::new(), retry: None, coming: JoinSet::new(), made_for: Window::default(), marked: HashSet::new(), began: Instant::now(), next: None }
+        Work { tab, tree: Tree::default(), looks: None, touched: Touched::default(), fonts: Fonts::new(text), sizes: HashMap::new(), asked: HashSet::new(), tries: HashMap::new(), retry: None, coming: JoinSet::new(), made_for: Window::default(), marked: HashSet::new(), began: Instant::now(), next: None, typed: None }
     }
 
     async fn follow(mut self) {
@@ -364,11 +375,22 @@ impl Work {
             }
             let pointed = with_live(self.tab, |l| l.pointed.clone()).unwrap_or_default();
             new |= self.point(&pointed);
+            let typed = with_live(self.tab, |l| l.typed.clone()).flatten();
+            new |= typed != self.typed;
+            self.typed = typed;
             new |= self.retry.take_if(|t| *t <= Instant::now()).is_some();
             let (start, steps_on) = (Instant::now(), !new);
             new |= self.next.is_some_and(|t| t <= start);
             if new && self.tree.root.is_some() {
+                let own = self.write();
                 let mut made = self.make(window, &site);
+                if let Some((id, text, chosen)) = own {
+                    self.say(id, [Some(text.clone()), Some(format!("{} {}", chosen[0], chosen[1])), None]);
+                    // What the page itself says tells when it has caught up.
+                    if let Some(f) = made.field.as_mut().filter(|f| f.many) {
+                        (f.words.text, f.chosen) = (text, chosen);
+                    }
+                }
                 // shortcut: everything is laid out again for each step, until only what moves can be.
                 let pace = (start.elapsed() * 4).clamp(STEP, MOST);
                 let old = with_live(self.tab, |l| l.made.clone()).flatten();
@@ -462,6 +484,29 @@ impl Work {
             let got = get_with(&url, MAX_FILE, Some(&token)).await.ok().filter(|r| r.status == 200);
             (name, font, got.map(|r| r.body.to_vec()).unwrap_or_default())
         });
+    }
+
+    // Puts what's typed in the field that has the cursor. Gives back which one that is, and what the page has there.
+    fn write(&mut self) -> Option<(Id, String, [u32; 2])> {
+        let typed = self.typed.clone()?;
+        let (id, was) = self.tree.tagged(&["textarea"]).find_map(|id| {
+            let Told::Element { attrs, .. } = &self.tree.get(id)?.what else { return None };
+            let attr = |n: &str| attrs.iter().find(|(k, _)| k == n).map(|(_, v)| v.clone());
+            Some((id, [attr(" value").unwrap_or_default(), attr(" caret")?]))
+        })?;
+        self.say(id, [Some(typed.text), Some(format!("{} {}", typed.chosen[0], typed.chosen[1])), Some(String::new())]);
+        let [text, caret] = was;
+        let mut ends = caret.split(' ').filter_map(|n| n.parse().ok());
+        let from = ends.next().unwrap_or(0);
+        Some((id, text, [from, ends.next().unwrap_or(from)]))
+    }
+
+    fn say(&mut self, id: Id, values: [Option<String>; 3]) {
+        for (name, value) in [" value", " caret", " typed"].into_iter().zip(values) {
+            let change = Change::Attr { id, name: name.into(), value };
+            self.touched.note(&self.tree, &change);
+            let _ = self.tree.apply(change);
+        }
     }
 
     fn make(&mut self, window: Window, site: &Site) -> Made {
