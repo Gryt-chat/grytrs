@@ -565,7 +565,7 @@ mod tests {
 
     #[test]
     fn steps_are_followed_and_a_broken_one_starts_over() {
-        let item = |x: f32| Item { at: [x, 0.0, 1.0, 1.0], clip: [0.0, 0.0, 9.0, 9.0], fade: 1.0, fixed: false, sticky: None, turn: None, inner: None, what: What::Video(None) };
+        let item = |x: f32| Item { at: [x, 0.0, 1.0, 1.0], clip: [0.0, 0.0, 9.0, 9.0], fade: 1.0, fixed: false, sticky: None, turn: None, inner: None, thing: None, what: What::Video(None) };
         let whole = packed(vec![Step::New(vec![item(1.0), item(2.0)])]);
         let next = packed(vec![Step::Keep(1, 1), Step::New(vec![item(3.0)])]);
         let all = [&7u64.to_be_bytes()[..], &whole, &next].concat();
@@ -607,7 +607,7 @@ mod tests {
 
     #[test]
     fn whoever_is_on_a_button_makes_it_look_like_it() {
-        let item = |fade: f32| Item { at: [0.0, 0.0, 9.0, 9.0], clip: [0.0; 4], fade, fixed: false, sticky: None, turn: None, inner: None, what: What::Video(None) };
+        let item = |fade: f32| Item { at: [0.0, 0.0, 9.0, 9.0], clip: [0.0; 4], fade, fixed: false, sticky: None, turn: None, inner: None, thing: None, what: What::Video(None) };
         let change = Change { rest: item(0.1), over: item(0.2), down: item(0.3), ms: [0; 2], near: Some((6, item(0.5))) };
         let page = Page { items: vec![item(0.1)], ..Default::default() };
         let look = |page: &Page, spots: &[(i64, bool)]| dressed(page, &HashMap::from([(0, (5, 0, change.clone()))]), spots, &mut Fades::default(), Instant::now()).remove(&0).map(|i| i.fade);

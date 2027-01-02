@@ -34,6 +34,9 @@ pub struct Page {
     #[serde(default)]
     pub boxes: Vec<Scroller>,
     pub sticky: Vec<Sticky>,
+    // Where the films, canvases and pages inside the page are.
+    #[serde(default)]
+    pub things: Vec<Touch>,
     pub films: Vec<Film>,
     #[serde(default)]
     pub fonts: Vec<Face>,
@@ -314,7 +317,7 @@ impl Page {
     }
 
     pub fn head(&self) -> Page {
-        Page { items: vec![], places: self.places.clone(), scrollers: self.scrollers.clone(), boxes: self.boxes.clone(), sticky: self.sticky.clone(), films: self.films.clone(), fonts: self.fonts.clone(), touch: self.touch.clone(), reacts: self.reacts.clone(), zones: self.zones.clone(), field: self.field.clone(), heard: self.heard.clone(), url: self.url.clone(), over: self.over.clone(), ..*self }
+        Page { items: vec![], places: self.places.clone(), scrollers: self.scrollers.clone(), boxes: self.boxes.clone(), sticky: self.sticky.clone(), things: self.things.clone(), films: self.films.clone(), fonts: self.fonts.clone(), touch: self.touch.clone(), reacts: self.reacts.clone(), zones: self.zones.clone(), field: self.field.clone(), heard: self.heard.clone(), url: self.url.clone(), over: self.over.clone(), ..*self }
     }
 
     pub fn next(&self, u: Update) -> Option<Page> {
@@ -346,6 +349,9 @@ pub struct Item {
     // The box it scrolls with. Its place and clip are then counted as if nothing in there had scrolled.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub inner: Option<u16>,
+    // The film, canvas or page inside the page that it's part of.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub thing: Option<i64>,
     pub what: What,
 }
 
@@ -485,12 +491,12 @@ mod tests {
     use super::*;
 
     fn item(n: u32) -> Item {
-        Item { at: [n as f32, 0.0, 1.0, 1.0], clip: [0.0, 0.0, 9.0, 9.0], fade: 1.0, fixed: false, sticky: None, turn: None, inner: None, what: What::Box { round: [0.0; 4], fill: n } }
+        Item { at: [n as f32, 0.0, 1.0, 1.0], clip: [0.0, 0.0, 9.0, 9.0], fade: 1.0, fixed: false, sticky: None, turn: None, inner: None, thing: None, what: What::Box { round: [0.0; 4], fill: n } }
     }
 
     #[test]
     fn the_video_is_only_needed_for_what_cannot_be_drawn_and_is_near() {
-        let page = |y: f32, what: What| Page { view: [100.0, 100.0], items: vec![Item { at: [0.0, y, 50.0, 50.0], clip: [0.0; 4], fade: 1.0, fixed: false, sticky: None, turn: None, inner: None, what }], ..Default::default() };
+        let page = |y: f32, what: What| Page { view: [100.0, 100.0], items: vec![Item { at: [0.0, y, 50.0, 50.0], clip: [0.0; 4], fade: 1.0, fixed: false, sticky: None, turn: None, inner: None, thing: None, what }], ..Default::default() };
         let canvas = |picture: Option<&str>, busy: bool| What::Canvas { id: "c".into(), picture: picture.map(String::from), busy };
         let needs = |p: Page| p.needs_video([0.0, 0.0]);
         assert_eq!([needs(page(0.0, canvas(Some("p"), false))), needs(page(0.0, canvas(Some("p"), true))), needs(page(0.0, canvas(None, false))), needs(page(0.0, What::Box { round: [0.0; 4], fill: 1 }))], [false, true, true, false]);
