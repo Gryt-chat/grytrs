@@ -377,7 +377,7 @@ pub fn push_leave(storage: Option<Arc<crate::HostStorage>>, events: &crate::Even
     let done = json!({ "type": "push_left" });
     let Some(store) = storage.filter(|s| !load_push(&**s).caps.is_empty()) else { return Some(done) };
     let (events, relay_url) = (events.clone(), command["relay"].as_str().unwrap_or(PUSH_RELAY).to_string());
-    crate::account::run("push-leave", async move {
+    crate::account::run("push-leave", move || async move {
         let mut state = load_push(&*store);
         gryt_core::push_client::leave(&mut state, &relay_url).await;
         let _ = gryt_session::storage::save_push(&*store, &state);
