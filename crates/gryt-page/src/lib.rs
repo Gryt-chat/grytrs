@@ -1,4 +1,5 @@
 pub mod boxes;
+mod columns;
 pub mod dom;
 pub mod draw;
 mod fields;

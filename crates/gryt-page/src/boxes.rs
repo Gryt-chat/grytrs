@@ -774,6 +774,7 @@ impl<'a> Boxes<'a> {
                     (Display::None, _) => compute_hidden_layout(tree, id),
                     (Display::Flex, _) => compute_flexbox_layout(tree, id, inputs),
                     (Display::Grid, _) => compute_grid_layout(tree, id, inputs),
+                    (Display::Block | Display::FlowRoot, false) if crate::columns::has(&tree.all[me].look) => tree.columns(me, inputs),
                     (Display::Block, false) => compute_block_layout(tree, id, inputs, floats),
                     (_, false) => compute_block_layout(tree, id, inputs, None),
                     (_, true) => compute_leaf_layout(inputs, &tree.all[me].style, calc, |_, _| Size::ZERO),
