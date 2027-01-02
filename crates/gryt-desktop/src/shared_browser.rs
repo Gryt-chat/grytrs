@@ -886,6 +886,7 @@ pub fn surface(page: Page, people: HashMap<u32, Person>, site: (String, String),
         act(host, track, (0, 0), &Action::Place { x: x as u32, y: y as u32 });
     }
     while let Some((id, [x, y])) = page_drawn.as_ref().and_then(|_| crate::drawn_page::box_news(Instant::now())) {
+        let [x, y] = crate::page_engine::box_there(id, [x, y]);
         act(host, track, (0, 0), &Action::Box { id, x: x as u32, y: y as u32 });
     }
     if let Some(area) = page_drawn.as_ref().and_then(|_| *AREA.lock().unwrap()) {

@@ -7,6 +7,7 @@ pub mod letters;
 pub mod lines;
 pub mod looks;
 pub mod page;
+mod scrolls;
 pub mod sizes;
 mod switches;
 pub mod table;

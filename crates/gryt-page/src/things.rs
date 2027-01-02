@@ -64,7 +64,7 @@ impl Draw<'_, '_> {
         let at = [inner[0], top, inner[2], tall];
         let mut chosen = caret.split(' ').filter_map(|n| n.parse().ok());
         let (from, secret) = (chosen.next().unwrap_or(0), e.attr("type").is_some_and(|t| t.eq_ignore_ascii_case("password")));
-        self.writing = Some(Field { room, at: around(self.now, at), fixed: self.stays, words: text.clone(), chosen: [from, chosen.next().unwrap_or(from)], ink, secret, inner: None, sticky: None });
+        self.writing = Some(Field { room, at: around(self.now, at), fixed: self.stays, words: text.clone(), chosen: [from, chosen.next().unwrap_or(from)], ink, secret, inner: self.with[0], sticky: self.with[1] });
         if !text.text.is_empty() {
             self.push(at, room, fade, What::Text(text));
         }
@@ -210,7 +210,7 @@ mod tests {
     fn field_of(attrs: &[(&str, &str)], tag: &str, kids: Vec<Branch>) -> (Vec<gryt_core::page_list::Item>, Option<gryt_core::page_list::Field>) {
         let css = "input,textarea,select{font:10px/1 x;border:0;padding:0;margin:0;color:#00f;width:60px} input:focus{background:#ff0} input::placeholder{color:#0f0}";
         let all: Vec<_> = attrs.iter().copied().chain([("placeholder", "Say")]).collect();
-        crate::boxes::tests::laid(css, vec![el(2, "div", "", vec![with(50, Space::Html, tag, &all, kids)])], |b, l| crate::draw::page(b, l, [200.0, 100.0]))
+        crate::boxes::tests::laid(css, vec![el(2, "div", "", vec![with(50, Space::Html, tag, &all, kids)])], |b, l| { let d = crate::draw::page(b, l, [200.0, 100.0]); (d.items, d.field) })
     }
 
     fn said(all: &[gryt_core::page_list::Item]) -> Vec<(String, u32)> {
