@@ -29,7 +29,8 @@ impl Boxes<'_> {
             return e.attr("value").unwrap_or(plain).into();
         }
         let all: Vec<At> = page.all_in(at).filter(|k| page.element(*k).is_some_and(|e| e.is("option"))).collect();
-        let one = all.iter().find(|k| page.element(**k).is_some_and(|e| e.attr("selected").is_some())).or(all.first());
+        let chosen = e.attr(" chosen").and_then(|n| n.parse::<usize>().ok()).and_then(|n| all.get(n));
+        let one = chosen.or_else(|| all.iter().find(|k| page.element(**k).is_some_and(|e| e.attr("selected").is_some()))).or(all.first());
         one.map_or_else(String::new, |k| self.words_in(*k))
     }
 

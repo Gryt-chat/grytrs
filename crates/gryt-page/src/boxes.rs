@@ -470,11 +470,16 @@ impl<'a> Boxes<'a> {
         let (text, look) = match &**e.name {
             "input" if ["submit", "reset", "button"].contains(&&*kind) => (self.said(at, e), Some(self.all[i].look.clone())),
             "input" if ["checkbox", "radio", "range", "color", "image", "file", "hidden"].contains(&&*kind) => return,
-            "input" | "textarea" => (e.attr("placeholder").unwrap_or_default().to_string(), self.looks.placeholder(at)),
+            "input" | "textarea" => match e.attr(" value").filter(|v| !v.is_empty()) {
+                // Spaces count in a field, also two after each other.
+                Some(v) => (if e.is("input") { v.replace(' ', "\u{a0}") } else { v.to_string() }, Some(self.all[i].look.clone())),
+                None => (e.attr("placeholder").unwrap_or_default().to_string(), self.looks.placeholder(at)),
+            },
             "select" => (self.said(at, e), Some(self.all[i].look.clone())),
             _ => return,
         };
-        let Some(look) = look.filter(|_| !text.trim().is_empty()) else { return };
+        // A cursor can stand where there are no words.
+        let Some(look) = look.filter(|_| !text.trim().is_empty() || e.attr(" caret").is_some()) else { return };
         let mut lines = Inline { spans: vec![span(None, look.clone(), None, self.letters)], ..Default::default() };
         lines.add_text(&text, 0, Some(at));
         let l = self.all[i].layout;
@@ -484,13 +489,35 @@ impl<'a> Boxes<'a> {
         let tall = l.size.height - l.padding.top - l.padding.bottom - l.border.top - l.border.bottom;
         let down = l.padding.top + l.border.top + if many { 0.0 } else { (tall - laid.tall) / 2.0 };
         let button = e.is("input") && ["submit", "reset", "button"].contains(&&*kind);
-        let words = laid.words.into_iter().map(|mut w| {
+        let gone: Vec<f32> = e.attr(" gone").unwrap_or_default().split(' ').filter_map(|n| n.parse().ok()).collect();
+        let (left, up) = (gone.first().copied().unwrap_or(0.0), gone.get(1).copied().unwrap_or(0.0));
+        let marked = e.attr(" caret").filter(|_| !button).map(|c| { let mut n = c.split(' ').map(|n| n.parse::<usize>().unwrap_or(0)); let from = n.next().unwrap_or(0); [n.next().unwrap_or(from), from] });
+        let (from_left, from_top) = (l.padding.left + l.border.left - left, down - up);
+        let words: Vec<_> = laid.words.into_iter().map(|mut w| {
             let over = if button { ((wide - w.at[2]) / 2.0).max(0.0) } else { 0.0 };
-            w.at[0] = l.padding.left + l.border.left + over;
-            w.at[1] += down;
+            w.at[0] = from_left + over;
+            w.at[1] += from_top;
             w
-        });
-        self.all[i].laid = Some(Laid { words: words.collect(), ..Default::default() });
+        }).collect();
+        let caret = marked.map(|ends| ends.map(|n| self.caret(&text, n, &words, [from_left, from_top], &look)));
+        self.all[i].laid = Some(Laid { words, caret, ..Default::default() });
+    }
+
+    // Before letter number `n`, in words that are laid out in lines.
+    fn caret(&mut self, text: &str, n: usize, words: &[crate::lines::Words], start: [f32; 2], look: &Arc<ComputedValues>) -> [f32; 4] {
+        let s = span(None, look.clone(), None, self.letters);
+        let tall = s.up + s.down;
+        let upto = text.char_indices().nth(n).map_or(text.len(), |(i, _)| i);
+        let (mut seen, mut at) = (0, [start[0], start[1], 1.5, tall]);
+        for w in words {
+            let Some(from) = text[seen..].find(&*w.text).map(|i| seen + i).filter(|f| *f <= upto) else { break };
+            seen = from + w.text.len();
+            let part = &w.text[..upto.min(seen) - from];
+            at = [w.at[0] + self.letters.shape(s.font, part).iter().map(|(_, w)| w).sum::<f32>(), w.at[1], 1.5, w.at[3]];
+        }
+        // Each new line that has no words yet.
+        let empty = text[seen.min(upto)..upto].matches('\n').count();
+        if empty > 0 { [start[0], at[1] + tall * empty as f32, 1.5, at[3]] } else { at }
     }
 
     // The insides of the boxes that a style can ask the size of.

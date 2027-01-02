@@ -1,5 +1,6 @@
 /* How HTML looks before a site says anything, from the "Rendering" part of the HTML standard. */
 @namespace url(http://www.w3.org/1999/xhtml);
+html { color-scheme: light }
 address, article, aside, blockquote, body, center, dd, details, dialog, dir, div, dl, dt, fieldset, figcaption, figure, footer, form, h1, h2, h3, h4, h5, h6, header, hgroup, hr, html, legend, li, listing, main, menu, nav, ol, optgroup, option, p, plaintext, pre, search, section, summary, ul, xmp { display: block }
 area, base, basefont, datalist, head, link, meta, noembed, noframes, param, rp, script, style, template, title { display: none }
 
@@ -65,13 +66,13 @@ legend { padding-inline: 2px }
 details:not([open]) > :not(summary:first-of-type) { display: none }
 details > summary:first-of-type { list-style: disclosure-closed inside }
 details[open] > summary:first-of-type { list-style-type: disclosure-open }
-input, textarea, select, button { font: 13.3333px Arial; letter-spacing: normal; word-spacing: normal; text-transform: none; text-indent: 0; text-shadow: none; text-align: start; margin: 0; display: inline-block; cursor: text; color: fieldtext }
-input, textarea, select { background-color: field; border: 2px inset light-dark(rgb(118, 118, 118), rgb(133, 133, 133)) }
+input, textarea, select, button { font: 13.3333px Arial; letter-spacing: normal; word-spacing: normal; text-transform: none; text-indent: 0; text-shadow: none; text-align: start; margin: 0; display: inline-block; cursor: text; color: light-dark(black, white) }
+input, textarea, select { background-color: light-dark(white, rgb(59, 59, 59)); border: 2px inset light-dark(rgb(118, 118, 118), rgb(133, 133, 133)) }
 input { padding: 1px 2px; overflow: clip }
 textarea { font-family: monospace; padding: 2px; border: 1px solid light-dark(rgb(118, 118, 118), rgb(133, 133, 133)); white-space: pre-wrap; overflow-wrap: break-word; overflow: auto; resize: both }
 label { cursor: default }
 select { border: 1px solid light-dark(rgb(118, 118, 118), rgb(133, 133, 133)); cursor: default; box-sizing: border-box; white-space: pre; align-items: center }
-button, input:is([type=button i], [type=submit i], [type=reset i]) { text-align: center; background-color: buttonface; color: buttontext; border: 2px outset light-dark(black, white); padding: 1px 6px; box-sizing: border-box; cursor: default; align-items: normal }
+button, input:is([type=button i], [type=submit i], [type=reset i]) { text-align: center; background-color: light-dark(rgb(239, 239, 239), rgb(107, 107, 107)); color: light-dark(black, white); border: 2px outset light-dark(black, white); padding: 1px 6px; box-sizing: border-box; cursor: default; align-items: normal }
 input:is([type=button i], [type=submit i], [type=reset i]) { white-space: pre; align-items: normal; overflow: visible }
 input:is([type=checkbox i], [type=radio i]) { margin: 3px 3px 3px 4px; padding: 0; border: initial; background-color: initial; cursor: default; box-sizing: border-box; overflow: visible }
 input[type=radio i] { margin: 3px 3px 0 5px; border-radius: 50% }
@@ -84,7 +85,7 @@ progress, meter { display: inline-block; box-sizing: border-box; vertical-align:
 optgroup { font-weight: bolder }
 option { white-space: nowrap }
 [popover]:not(:popover-open):not(dialog[open]) { display: none }
-[popover], dialog { position: fixed; inset: 0; width: fit-content; height: fit-content; margin: auto; border: solid; padding: 0.25em; overflow: auto; color: canvastext; background-color: canvas }
+[popover], dialog { position: fixed; inset: 0; width: fit-content; height: fit-content; margin: auto; border: solid; padding: 0.25em; overflow: auto; color: light-dark(black, white); background-color: light-dark(white, rgb(18, 18, 18)) }
 dialog { position: absolute; inset-block: auto; inset-inline: 0; padding: 1em; overflow: visible }
 ::placeholder { color: light-dark(rgb(117, 117, 117), rgb(133, 133, 133)); opacity: 1 }
 input, textarea, select, button, progress, meter { appearance: auto }

@@ -284,13 +284,20 @@ fn state<'a>(tag: &str, space: Space, get: &impl Fn(&str) -> Option<&'a str>) ->
     if ["button", "input", "select", "textarea", "optgroup", "option", "fieldset"].contains(&tag) {
         s |= if has("disabled") { ElementState::DISABLED } else { ElementState::ENABLED };
     }
-    if (tag == "input" && has("checked")) || (tag == "option" && has("selected")) {
-        s |= ElementState::CHECKED;
+    // What a field says now comes under names with a space first, and what the site wrote counts until then.
+    match get(" checked") {
+        Some("mixed") => s |= ElementState::INDETERMINATE,
+        Some("1") => s |= ElementState::CHECKED,
+        None if (tag == "input" && has("checked")) || (tag == "option" && has("selected")) => s |= ElementState::CHECKED,
+        _ => {}
+    }
+    if has(" caret") {
+        s |= ElementState::FOCUS | ElementState::FOCUSRING;
     }
     if ["input", "select", "textarea"].contains(&tag) {
         s |= if has("required") { ElementState::REQUIRED } else { ElementState::OPTIONAL_ };
     }
-    if ["input", "textarea"].contains(&tag) && has("placeholder") {
+    if ["input", "textarea"].contains(&tag) && has("placeholder") && get(" value").unwrap_or_default().is_empty() {
         s |= ElementState::PLACEHOLDER_SHOWN;
     }
     if ["details", "dialog"].contains(&tag) && has("open") {
