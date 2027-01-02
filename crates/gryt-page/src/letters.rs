@@ -1,4 +1,8 @@
-use style::properties::style_structs::Font;
+pub use style::properties::style_structs::Font;
+use style::values::computed::font::{FontStyle, SingleFontFamily};
+use style_traits::ToCss;
+
+use crate::looks::Face;
 
 // How tall a font's letters are, in pixels.
 #[derive(Clone, Copy, Debug, Default)]
@@ -17,6 +21,42 @@ pub trait Letters {
     fn metrics(&self, font: usize) -> Metrics;
     // Where each group of letters starts, and how wide it is.
     fn shape(&mut self, font: usize, text: &str) -> Vec<(usize, f32)>;
+}
+
+// What a style asks for, in plain words.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Wanted {
+    // The list of families as it's written, and each one's name.
+    pub css: String,
+    pub names: Vec<String>,
+    pub size: f32,
+    pub weight: f32,
+    pub slanted: bool,
+}
+
+pub fn wanted(font: &Font) -> Wanted {
+    let names = font.font_family.families.iter().map(|f| match f {
+        SingleFontFamily::FamilyName(n) => n.name.to_string(),
+        SingleFontFamily::Generic(g) => g.to_css_string(),
+    });
+    Wanted { css: font.font_family.to_css_string(), names: names.collect(), size: font.font_size.computed_size().px(), weight: font.font_weight.value(), slanted: font.font_style != FontStyle::NORMAL }
+}
+
+// The page's own fonts for this name: the right slant first, and then the weight itself or the nearest on the side that CSS prefers.
+pub fn faces_for<'a>(all: &'a [Face], name: &str, w: &Wanted) -> Vec<&'a Face> {
+    let mine: Vec<&Face> = all.iter().filter(|f| f.family.eq_ignore_ascii_case(name)).collect();
+    let far = |f: &Face| {
+        let ((a, b), v) = (f.weight, w.weight);
+        let by = match () {
+            () if (a..=b).contains(&v) => 0.0,
+            () if v < a => a - v + if v < 400.0 { 1000.0 } else { 0.0 },
+            () => v - b + if v > 500.0 { 1000.0 } else { 0.0 },
+        };
+        by + if f.slanted == w.slanted { 0.0 } else { 10_000.0 }
+    };
+    let Some(best) = mine.iter().map(|f| far(f)).min_by(f32::total_cmp) else { return vec![] };
+    // The last one that's written wins.
+    mine.into_iter().rev().filter(|f| far(f) == best).collect()
 }
 
 // Letters that are all half as wide as they're tall, so a test can count.
@@ -44,5 +84,20 @@ impl Letters for Square {
 
     fn shape(&mut self, font: usize, text: &str) -> Vec<(usize, f32)> {
         text.char_indices().map(|(i, _)| (i, self.0[font] / 2.0)).collect()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_nearest_weight_is_taken_from_the_side_that_css_prefers() {
+        let face = |from: f32, to: f32, slanted| Face { family: "Owl".into(), weight: (from, to), slanted, files: vec![], letters: vec![] };
+        let all = [face(300.0, 300.0, false), face(400.0, 400.0, false), face(700.0, 900.0, false), face(400.0, 400.0, true)];
+        let of = |weight, slanted| faces_for(&all, "owl", &Wanted { css: String::new(), names: vec![], size: 10.0, weight, slanted }).iter().map(|f| (f.weight.0, f.slanted)).collect::<Vec<_>>();
+        assert_eq!([of(800.0, false), of(600.0, false), of(350.0, false), of(700.0, true)], [vec![(700.0, false)], vec![(700.0, false)], vec![(300.0, false)], vec![(400.0, true)]]);
+        assert!(faces_for(&all, "other", &wanted(&crate::looks::tests::look_of("")
+            .get_font().clone())).is_empty());
     }
 }

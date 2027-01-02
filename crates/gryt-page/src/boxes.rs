@@ -1089,4 +1089,14 @@ pub(crate) mod tests {
         let at = places(css, vec![el(2, "div", "n", vec![words(7, "an "), el(3, "i", "", vec![words(8, "owl")]), words(9, " with feathers")])]);
         assert_eq!(at(2)[3], 10.0);
     }
+
+    #[test]
+    fn a_table_says_if_its_cells_have_lines_around_them() {
+        let wide = |border: &str| {
+            let cell = el(5, "td", "", vec![words(9, "owl")]);
+            let table = with(2, Space::Html, "table", &[("border", border), ("cellspacing", "0"), ("cellpadding", "0")], vec![el(3, "tbody", "", vec![el(4, "tr", "", vec![cell])])]);
+            places("", vec![table])(5)[2]
+        };
+        assert_eq!((wide("0"), wide("1")), (15.0, 17.0));
+    }
 }

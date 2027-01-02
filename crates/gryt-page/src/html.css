@@ -46,7 +46,7 @@ bdi, output, [dir] { unicode-bidi: isolate }
 bdo { unicode-bidi: isolate-override }
 :any-link { color: -webkit-link; text-decoration: underline; cursor: pointer }
 hr { color: gray; border: 1px inset; margin: 0.5em auto; overflow: hidden }
-table { display: table; border-collapse: separate; border-spacing: 2px; box-sizing: border-box; text-indent: initial }
+table { --gryt-cellpadding: 1px; display: table; border-collapse: separate; border-spacing: 2px; box-sizing: border-box; text-indent: initial }
 caption { display: table-caption; text-align: -webkit-center }
 colgroup { display: table-column-group }
 col { display: table-column }
@@ -54,9 +54,9 @@ thead { display: table-header-group; vertical-align: middle }
 tbody { display: table-row-group; vertical-align: middle }
 tfoot { display: table-footer-group; vertical-align: middle }
 tr { display: table-row; vertical-align: inherit }
-td, th { display: table-cell; vertical-align: inherit; padding: 1px }
+td, th { display: table-cell; vertical-align: inherit; padding: var(--gryt-cellpadding, 1px) }
 th { text-align: -internal-th-center }
-table[border] > tbody > tr > :is(td, th), table[border] > :is(thead, tfoot) > tr > :is(td, th) { border: 1px inset }
+table[border]:not([border="0"]) > :is(tbody, thead, tfoot) > tr > :is(td, th) { border: 1px inset }
 img, video, canvas, iframe, embed, object { overflow: clip }
 video { object-fit: contain }
 iframe { border: 2px inset }

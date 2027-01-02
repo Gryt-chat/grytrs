@@ -62,6 +62,12 @@ pub fn of(tag: &str, space: Space, attrs: &[(String, String)]) -> String {
                     set("border-spacing", &l);
                 }
             }
+            // Its cells read it in html.css.
+            ("cellpadding", "table") => {
+                if let Some(l) = length(v) {
+                    set("--gryt-cellpadding", &l);
+                }
+            }
             ("border", "table") => set("border", &format!("{} outset", length(v).unwrap_or("1px".into()))),
             ("border", "img") => set("border", &format!("{} solid", length(v).unwrap_or("0px".into()))),
             ("type", "ol") => {
