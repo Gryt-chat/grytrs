@@ -50,10 +50,17 @@ fn logo() -> Arc<gpui::Image> {
 
 fn area_icon(area: &str) -> &'static str {
     match area {
+        "browser" => icons::GLOBE_FILL,
         "voice" => icons::MICROPHONE_FILL,
+        "screen" => icons::MONITOR_ARROW_UP_FILL,
         "chat" => icons::CHAT_TEARDROP_TEXT_FILL,
+        "dms" => icons::LOCK_FILL,
+        "people" => icons::USERS_THREE_FILL,
         "notifications" => icons::BELL_SIMPLE_FILL,
         "servers" => icons::HARD_DRIVES_FILL,
+        "looks" => icons::PALETTE_FILL,
+        "bots" => icons::ROBOT_FILL,
+        "account" => icons::DEVICES_FILL,
         "settings" => icons::GEAR_FILL,
         "phone" => icons::DEVICE_MOBILE_FILL,
         "self-hosting" => icons::HOUSE_LINE_FILL,
