@@ -142,9 +142,16 @@ pub async fn publish_own(wire: &Wire, seed: &[u8], scope: &str, me: &str, import
     let mut tries = vec![seed_key];
     tries.extend(imported.filter(|i| i.public_jwk().thumbprint() != seed_print));
     let last = tries.len() - 1;
+    let mut seed_sent = false;
     for (i, identity) in tries.into_iter().enumerate() {
         *own_ids = before.clone();
-        let Ok(member) = id_to_sign(own_ids, scope, &identity.public_jwk().thumbprint(), me) else { continue };
+        let print = identity.public_jwk().thumbprint();
+        // With the seed's key unsent the server never said it holds another binding, so an imported key only renews one it signed for this member.
+        if i > 0 && !seed_sent && before.get(&format!("{scope} {print}")).is_none_or(|m| m != me) {
+            continue;
+        }
+        let Ok(member) = id_to_sign(own_ids, scope, &print, me) else { continue };
+        seed_sent = true;
         match publish(wire, &identity, seed, scope, &member, device_name, now).await {
             Err(e) if e.error == "other_identity" => continue,
             // Unanswered with another key still to try, so which one the server holds is still open.
@@ -267,8 +274,20 @@ mod publish_own_tests {
         let (wire, _) = server(Some(held.clone()), false);
         let mut ids = OwnIds::new();
         ids.insert(format!("{SCOPE} {}", print(&own)), "someone-else".into());
+        ids.insert(format!("{SCOPE} {held}"), "u1".into());
         let p = publish_own(&wire, &seed, SCOPE, "u1", Some(imported), &mut ids, "phone", 0).await.unwrap();
         assert_eq!((took(&p), p.result.is_ok()), (held, true));
+    }
+
+    #[tokio::test]
+    async fn a_seed_key_used_for_another_account_here_doesnt_let_an_imported_key_make_a_new_binding() {
+        let ((seed, own), (_, imported)) = (key(1), key(2));
+        let (wire, mut signed) = server(None, false);
+        let mut ids = OwnIds::new();
+        ids.insert(format!("{SCOPE} {}", print(&own)), "other-account".into());
+        let refused = publish_own(&wire, &seed, SCOPE, "u1", Some(imported), &mut ids, "phone", 0).await.err();
+        assert_eq!(refused.as_deref(), Some(tr(ID_CHANGED)));
+        assert!(signed.try_recv().is_err(), "nothing was signed for this account");
     }
 
     fn key(n: u8) -> ([u8; 32], Identity) {
