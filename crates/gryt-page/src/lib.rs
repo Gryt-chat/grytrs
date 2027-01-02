@@ -6,6 +6,7 @@ mod hints;
 pub mod letters;
 pub mod lines;
 pub mod looks;
+mod markers;
 pub mod page;
 mod scrolls;
 pub mod sizes;
