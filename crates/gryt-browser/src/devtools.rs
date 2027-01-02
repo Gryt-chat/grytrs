@@ -16,7 +16,8 @@ fn page_in(answer: &str) -> Option<String> {
 fn ask(port: u16, path: &str, end: &[u8]) -> std::io::Result<String> {
     let mut s = TcpStream::connect(("127.0.0.1", port))?;
     s.set_read_timeout(Some(Duration::from_secs(2)))?;
-    write!(s, "GET {path} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nConnection: close\r\n\r\n")?;
+    // In one piece: `write!` sends each part by itself, and whoever answers the first one may hang up.
+    s.write_all(format!("GET {path} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nConnection: close\r\n\r\n").as_bytes())?;
     let (mut out, mut buf) = (Vec::new(), [0; 4096]);
     while let Ok(n) = s.read(&mut buf) {
         out.extend_from_slice(&buf[..n]);
@@ -52,7 +53,9 @@ mod tests {
         let port = l.local_addr().unwrap().port();
         let t = std::thread::spawn(move || {
             let (mut s, _) = l.accept().unwrap();
-            let _ = s.read(&mut [0; 512]);
+            let mut buf = [0; 512];
+            let n = s.read(&mut buf).unwrap();
+            assert!(buf[..n].ends_with(b"\r\n\r\n"), "the whole question comes at once");
             s.write_all(b"HTTP/1.1 200 OK\r\n\r\n{\"webSocketDebuggerUrl\":\"ws://c\"}").unwrap();
         });
         assert_eq!(super::browser_socket(port).as_deref(), Some("ws://c"));
