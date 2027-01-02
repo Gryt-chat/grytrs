@@ -91,20 +91,23 @@ pub async fn recover(wire: Wire, people: Arc<PinnedPeople>, groups: Vec<OldGroup
     let work = async {
         for g in groups {
             let members = people.members.lock().unwrap().get(&g.conversation_id).cloned().unwrap_or_default();
-            let others: Vec<&String> = members.iter().filter(|m| **m != people.me).collect();
-            let [peer] = others[..] else { continue };
+            if members.iter().filter(|m| **m != people.me).count() != 1 {
+                continue;
+            }
             tokio::time::sleep(BETWEEN_PAGES).await;
             let entries = match fetch(&wire, &g).await {
                 Fetched::Offline => return,
                 Fetched::Gone => Vec::new(),
                 Fetched::Entries(e) => e,
             };
-            let who = Who { scope: &people.scope, me: &people.me, my_person_key: people.own_person_key, peer };
-            for o in read_pending(&g, &who, &entries) {
-                let created_at = o.created_at;
-                found(Found::Message(Decrypted { conversation_id: g.conversation_id.clone(), seq: o.seq, epoch: o.epoch, sender_server_user_id: o.sender_id, sender_device_id: o.sender_device_id, plaintext: o.plaintext, created_at }));
+            let who = Who { scope: &people.scope, my_person_key: people.own_person_key, pins: &*people };
+            let read = read_pending(&g, &who, &entries);
+            for o in read.opened {
+                found(Found::Message(Decrypted { conversation_id: g.conversation_id.clone(), seq: o.seq, epoch: o.epoch, sender_server_user_id: o.sender_id, sender_device_id: o.sender_device_id, plaintext: o.plaintext, created_at: o.created_at }));
             }
-            found(Found::Settled(g.conversation_id.clone()));
+            if read.unattributed == 0 {
+                found(Found::Settled(g.conversation_id.clone()));
+            }
         }
     };
     let _ = tokio::time::timeout(WITHIN, work).await;
@@ -116,7 +119,7 @@ mod tests {
     use super::*;
     use crate::old_messages::OldMessages;
     use crate::storage::tests::Memory;
-    use gryt_core::peer_pins::Pins;
+    use gryt_core::peer_pins::{PeerPin, Pins};
     use gryt_core::server_pins::Pins as ServerPins;
     use gryt_core::dm_archive::{read, Content, Read};
     use serde_json::Value;
@@ -153,12 +156,21 @@ mod tests {
         store
     }
 
+    fn pinned(scope: &str, member: &str, groups: &[OldGroup], mine: &[u8; 32]) -> Pins {
+        let key = groups[0].certificates(scope).into_iter().map(|c| c.person_public_key).find(|k| k != mine).unwrap();
+        let pin = PeerPin { thumbprint: "t".into(), dm_public_key: "k".into(), person_public_key: Some(gryt_core::identity::b64url(&key)), first_seen_at: 1, last_seen_at: 1, compared_at: None, dm_proven_at: None, person_proven_at: None };
+        Pins::from([(format!("{scope} {member}"), pin)])
+    }
+
     fn people(f: &Value) -> Arc<PinnedPeople> {
+        let own_person_key = gryt_core::person_key::derive(&unhex(f["mySeed"].as_str().unwrap()), SCOPE).unwrap().public_key;
+        let key: [u8; 32] = unhex(f["archiveKey"].as_str().unwrap()).try_into().unwrap();
+        let groups: Vec<OldGroup> = f["groups"].as_array().unwrap().iter().filter_map(|r| gryt_core::old_mls::open_mls_group(&key, &serde_json::from_value(r.clone()).unwrap())).collect();
         Arc::new(PinnedPeople {
-            pins: Arc::new(std::sync::Mutex::new(Pins::new())),
+            pins: Arc::new(std::sync::Mutex::new(pinned(SCOPE, "u2", &groups, &own_person_key))),
             scope: SCOPE.into(),
             me: "u1".into(),
-            own_person_key: gryt_core::person_key::derive(&unhex(f["mySeed"].as_str().unwrap()), SCOPE).unwrap().public_key,
+            own_person_key,
             require_proof: false,
             members: Mutex::new(HashMap::from([("dm_a".into(), vec!["u1".into(), "u2".into()]), ("dm_b".into(), vec!["u2".into(), "u1".into()])])),
             seen: Default::default(),
@@ -236,6 +248,23 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_friend_nobody_is_pinned_to_keeps_the_group_for_next_time() {
+        let f = fixture();
+        let store = imported(&f);
+        let (wire, _) = server(&f, &store, Serve::Log);
+        let people = people(&f);
+        people.pins.lock().unwrap().clear();
+        let got = Arc::new(Mutex::new((Vec::new(), Vec::new())));
+        let into = got.clone();
+        recover(wire, people, stashed(&store, &SEED, SCOPE), move |found| match found {
+            Found::Message(m) => into.lock().unwrap().0.push(m.seq),
+            Found::Settled(c) => into.lock().unwrap().1.push(c),
+        })
+        .await;
+        assert_eq!(*got.lock().unwrap(), (vec![4], vec![]), "only your own desktop's message, and neither group settles");
+    }
+
+    #[tokio::test]
     async fn a_conversation_without_exactly_one_other_member_is_left_for_later() {
         let f = fixture();
         let store = imported(&f);
@@ -310,11 +339,12 @@ mod tests {
                 let _ = r.reply.send(gryt_core::transport::Reply { data: vec![body], binary });
             }
         });
+        let own_person_key = gryt_core::person_key::derive(&unhex(f["identity_seed"].as_str().unwrap()), scope).unwrap().public_key;
         let people = Arc::new(PinnedPeople {
-            pins: Arc::new(std::sync::Mutex::new(Pins::new())),
+            pins: Arc::new(std::sync::Mutex::new(pinned(scope, peer, &groups, &own_person_key))),
             scope: scope.into(),
             me: me.into(),
-            own_person_key: gryt_core::person_key::derive(&unhex(f["identity_seed"].as_str().unwrap()), scope).unwrap().public_key,
+            own_person_key,
             require_proof: false,
             members: Mutex::new(HashMap::from([(conversation.to_string(), vec![me.to_string(), peer.to_string()])])),
             seen: Default::default(),
