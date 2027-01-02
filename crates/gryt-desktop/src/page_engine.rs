@@ -46,6 +46,7 @@ struct Live {
     site: Site,
     window: Window,
     seen: Instant,
+    pointed: Vec<(Id, bool)>,
     made: Option<Arc<Made>>,
 }
 
@@ -54,6 +55,7 @@ struct Made {
     view: [f32; 2],
     tall: f32,
     items: Vec<Item>,
+    lasts: Vec<u16>,
     fonts: Vec<page_list::Face>,
     field: Option<Field>,
     // Where each element is, and if it stays there when the page scrolls.
@@ -63,12 +65,14 @@ struct Made {
 }
 
 static LIVE: Mutex<Option<Live>> = Mutex::new(None);
+// Something the thread below should look at right away.
+static NEWS: tokio::sync::Notify = tokio::sync::Notify::const_new();
 // The last one that was put together, as the app knows a page by its place in memory.
 static DRESSED: Mutex<Option<(Arc<Page>, Arc<Made>, Arc<Page>)>> = Mutex::new(None);
 // From this layout to Chromium's, for the page that's shown. None when it's shown as the server laid it out.
 static MAP: Mutex<Option<(Arc<Page>, Arc<Map>)>> = Mutex::new(None);
 // Where Chromium has what moves by itself, by its place in the list. It's cut out of a picture of Chromium's own window.
-static THERE: Mutex<Option<(Arc<Page>, HashMap<usize, Rect>)>> = Mutex::new(None);
+static THERE: Mutex<Option<(Arc<Page>, HashMap<usize, Rect>, Arc<Vec<u16>>)>> = Mutex::new(None);
 // Files that came for their size, so they aren't fetched again to be drawn.
 static FILES: Mutex<Option<HashMap<String, Arc<Vec<u8>>>>> = Mutex::new(None);
 static FONTS: Mutex<Option<HashSet<String>>> = Mutex::new(None);
@@ -91,12 +95,15 @@ pub fn dress(page: Arc<Page>, tab: (u32, u32), site: &Site, text: &Arc<TextSyste
     let mut live = LIVE.lock().unwrap();
     let made = match live.as_mut().filter(|l| l.tab == tab && l.site.0 == site.0) {
         Some(l) => {
+            if l.window != window {
+                NEWS.notify_one();
+            }
             (l.seen, l.window) = (Instant::now(), window);
             l.site.1.clone_from(&site.1);
             l.made.clone()
         }
         None => {
-            *live = Some(Live { tab, site: site.clone(), window, seen: Instant::now(), made: None });
+            *live = Some(Live { tab, site: site.clone(), window, seen: Instant::now(), pointed: vec![], made: None });
             let text = text.clone();
             std::thread::spawn(move || crate::updater::block_on(Work::new(tab, text).follow()));
             None
@@ -114,7 +121,7 @@ pub fn dress(page: Arc<Page>, tab: (u32, u32), site: &Site, text: &Arc<TextSyste
     let map = Map::new(&page.things, page.touch.as_deref().unwrap_or_default(), &made.spots, [made.tall, page.height]);
     let here = |[x, y]: [f32; 2]| [x, map.down(y, true)];
     let moved = |t: &Option<Vec<_>>| t.as_deref().map(|t| map.moved(t));
-    let (items, there) = filled(&made.items, &page);
+    let (items, there, lasts) = filled(&made.items, &made.lasts, &page);
     let done = Arc::new(Page {
         touch: moved(&page.touch),
         zones: moved(&page.zones),
@@ -134,7 +141,7 @@ pub fn dress(page: Arc<Page>, tab: (u32, u32), site: &Site, text: &Arc<TextSyste
         reacts: None,
         ..(*page).clone()
     });
-    *THERE.lock().unwrap() = Some((done.clone(), there));
+    *THERE.lock().unwrap() = Some((done.clone(), there, Arc::new(lasts)));
     *MAP.lock().unwrap() = Some((page.clone(), Arc::new(map)));
     *last = Some((page, made, done.clone()));
     done
@@ -146,16 +153,33 @@ pub fn shown() -> Option<Arc<Page>> {
     on.then(|| DRESSED.lock().unwrap().as_ref().map(|d| d.2.clone())).flatten()
 }
 
+// What's under somebody's cursor, and if the button is down there.
+pub fn point_at(mut all: Vec<(Id, bool)>) {
+    all.sort_unstable();
+    all.dedup();
+    if let Some(l) = LIVE.lock().unwrap().as_mut().filter(|l| l.pointed != all) {
+        l.pointed = all;
+        NEWS.notify_one();
+    }
+}
+
+// How long each thing on this page takes to another look. None when it's shown as the server laid it out.
+pub fn lasts(page: &Page) -> Option<Arc<Vec<u16>>> {
+    THERE.lock().unwrap().as_ref().filter(|t| std::ptr::eq(&*t.0, page)).map(|t| t.2.clone())
+}
+
 pub fn there(page: &Page, n: usize) -> Option<Rect> {
-    THERE.lock().unwrap().as_ref().filter(|(p, _)| std::ptr::eq(&**p, page))?.1.get(&n).copied()
+    THERE.lock().unwrap().as_ref().filter(|t| std::ptr::eq(&*t.0, page))?.1.get(&n).copied()
 }
 
 // Puts what Chromium has for each film, canvas and page inside the page where our own layout left room for it.
-fn filled(items: &[Item], page: &Page) -> (Vec<Item>, HashMap<usize, Rect>) {
-    let (mut out, mut there) = (vec![], HashMap::new());
-    for hole in items {
+fn filled(items: &[Item], lasts: &[u16], page: &Page) -> (Vec<Item>, HashMap<usize, Rect>, Vec<u16>) {
+    let (mut out, mut there, mut long) = (vec![], HashMap::new(), vec![]);
+    for (hole, ms) in items.iter().zip(lasts) {
+        long.resize(out.len(), 0);
         let Some(of) = hole.thing else {
             out.push(hole.clone());
+            long.push(*ms);
             continue;
         };
         let Some(t) = page.things.iter().find(|t| t.of == of) else { continue };
@@ -171,7 +195,8 @@ fn filled(items: &[Item], page: &Page) -> (Vec<Item>, HashMap<usize, Rect>) {
             out.push(if whole { Item { what: i.what.clone(), ..hole.clone() } } else { Item { at: moved(i.at), clip: cross(moved(i.clip), hole.clip), fixed: hole.fixed, inner: hole.inner, sticky: hole.sticky, ..i.clone() } });
         }
     }
-    (out, there)
+    long.resize(out.len(), 0);
+    (out, there, long)
 }
 
 // The same part of the way in another layout of the same box.
@@ -248,11 +273,13 @@ struct Work {
     asked: HashSet<String>,
     coming: JoinSet<(String, bool, Vec<u8>)>,
     made_for: Window,
+    // What's told to be under a cursor in the tree.
+    marked: HashSet<(Id, &'static str)>,
 }
 
 impl Work {
     fn new(tab: (u32, u32), text: Arc<TextSystem>) -> Work {
-        Work { tab, tree: Tree::default(), looks: None, touched: Touched::default(), fonts: Fonts::new(text), sizes: HashMap::new(), asked: HashSet::new(), coming: JoinSet::new(), made_for: Window::default() }
+        Work { tab, tree: Tree::default(), looks: None, touched: Touched::default(), fonts: Fonts::new(text), sizes: HashMap::new(), asked: HashSet::new(), coming: JoinSet::new(), made_for: Window::default(), marked: HashSet::new() }
     }
 
     async fn follow(mut self) {
@@ -287,8 +314,11 @@ impl Work {
                         new |= self.took(file);
                     }
                 }
+                () = NEWS.notified() => {}
                 () = tokio::time::sleep(Duration::from_millis(200)) => {}
             }
+            let pointed = with_live(self.tab, |l| l.pointed.clone()).unwrap_or_default();
+            new |= self.point(&pointed);
             if new && self.tree.root.is_some() {
                 let made = self.make(window, &site);
                 with_live(self.tab, |l| l.made = Some(Arc::new(made)));
@@ -299,6 +329,37 @@ impl Work {
         if live.as_ref().is_some_and(|l| l.tab == (host, tab) && l.seen.elapsed() >= UNSEEN) {
             *live = None;
         }
+    }
+
+    // Every element with a cursor on it, and what it's in. True when that changed.
+    fn point(&mut self, pointed: &[(Id, bool)]) -> bool {
+        let mut now: HashSet<(Id, &'static str)> = HashSet::new();
+        for (of, down) in pointed {
+            let mut up = Some(*of);
+            while let Some((id, n)) = up.and_then(|id| Some((id, self.tree.get(id)?))) {
+                // Nearly no style looks at the outermost ones, and all would be worked out again for it.
+                if matches!(&n.what, gryt_core::page_tree::What::Element { tag, .. } if !["html", "body"].contains(&tag.as_str())) {
+                    now.insert((id, " hover"));
+                    now.extend(down.then_some((id, " active")));
+                }
+                up = n.parent;
+            }
+        }
+        let was: HashSet<(Id, &'static str)> = self.tree_marked();
+        let all: Vec<_> = was.symmetric_difference(&now).copied().collect();
+        for (id, name) in &all {
+            let change = Change::Attr { id: *id, name: (*name).into(), value: now.contains(&(*id, name)).then(String::new) };
+            self.touched.note(&self.tree, &change);
+            let _ = self.tree.apply(change);
+        }
+        self.marked = now;
+        !all.is_empty()
+    }
+
+    // Those that were marked last, and still are: the page can have been sent again since.
+    fn tree_marked(&self) -> HashSet<(Id, &'static str)> {
+        let has = |id: Id, name: &str| matches!(self.tree.get(id).map(|n| &n.what), Some(gryt_core::page_tree::What::Element { attrs, .. }) if attrs.iter().any(|(n, _)| n == name));
+        self.marked.iter().filter(|(id, name)| has(*id, name)).copied().collect()
     }
 
     fn took(&mut self, file: Result<(String, bool, Vec<u8>), tokio::task::JoinError>) -> bool {
@@ -356,7 +417,7 @@ impl Work {
         }
         // A style can ask how big a box is, and the box can grow because of it.
         let mut left = 3;
-        let (gryt_page::draw::Drawn { mut items, field, boxes, sticky }, spots) = loop {
+        let (gryt_page::draw::Drawn { mut items, lasts, field, boxes, sticky }, spots) = loop {
             let mut b = Boxes::new(&looks, &mut self.fonts, &natural);
             b.give_bars(&window.bars);
             b.lay_out(room);
@@ -380,7 +441,7 @@ impl Work {
             }
         }
         let tall = items.first().map_or(view[1], |i| i.at[3]);
-        Made { view, tall, items, field, boxes, sticky, spots, fonts: self.fonts.used.values().cloned().collect() }
+        Made { view, tall, items, lasts, field, boxes, sticky, spots, fonts: self.fonts.used.values().cloned().collect() }
     }
 }
 
@@ -594,7 +655,8 @@ mod tests {
             ..Default::default()
         };
         let hole = |n: i64, at: Rect| Item { clip: at, ..item(at, Some(n), canvas()) };
-        let (all, there) = filled(&[item([0.0; 4], None, fill(4)), hole(2, [10.0, 220.0, 50.0, 40.0]), hole(1, [0.0, 120.0, 60.0, 48.0]), hole(9, [1.0; 4])], &page);
+        let (all, there, lasts) = filled(&[item([0.0; 4], None, fill(4)), hole(2, [10.0, 220.0, 50.0, 40.0]), hole(1, [0.0, 120.0, 60.0, 48.0]), hole(9, [1.0; 4])], &[200, 0, 0, 0], &page);
+        assert_eq!(lasts, [200, 0, 0]);
         let seen: Vec<_> = all.iter().map(|i| (i.at, i.clip, &i.what)).collect();
         assert_eq!(seen[1..], [([15.0, 230.0, 9.0, 90.0], [10.0, 220.0, 50.0, 40.0], &fill(2)), ([0.0, 120.0, 60.0, 48.0], [0.0, 120.0, 60.0, 48.0], &What::Video(None))]);
         assert_eq!(there, HashMap::from([(2, [0.0, 100.0, 50.0, 40.0])]), "where it's cut out of Chromium's own picture");

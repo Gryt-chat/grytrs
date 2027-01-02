@@ -278,6 +278,12 @@ fn state<'a>(tag: &str, space: Space, get: &impl Fn(&str) -> Option<&'a str>) ->
     if ["a", "area"].contains(&tag) && (has("href") || has("xlink:href")) {
         s |= ElementState::UNVISITED;
     }
+    // Somebody's cursor is on it.
+    for (name, on) in [(" hover", ElementState::HOVER), (" active", ElementState::ACTIVE)] {
+        if has(name) {
+            s |= on;
+        }
+    }
     if space != Space::Html {
         return s;
     }
