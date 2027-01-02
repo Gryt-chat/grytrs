@@ -112,7 +112,7 @@ struct DmScreen: View {
                     ConnectionNotice(connection: connection)
                     if let notice {
                         VStack(spacing: 8) {
-                            Text(notice).font(Theme.font(13)).foregroundStyle(Theme.danger).multilineTextAlignment(.center)
+                            Text(notice).font(Theme.font(13)).foregroundStyle(Theme.dangerText).multilineTextAlignment(.center)
                             ForEach(problem?.actions ?? [], id: \.action) { a in
                                 GrytButton(title: a.label, tone: .neutral, size: .small) { act(a.action) }
                             }
