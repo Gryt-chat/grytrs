@@ -1,0 +1,14 @@
+[package]
+name = "gryt-page"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+# Draws a shared page in the app. The site's own code never comes here, and neither does GPUI.
+[dependencies]
+gryt-core = { path = "../gryt-core" }
+# Firefox's CSS engine. It comes from our fork, see [patch.crates-io] in the workspace.
+stylo = { version = "0.27", default-features = false, features = ["servo"] }
+stylo_dom = "0.27"
+servo_arc = "0.7"
+url = "2.5"

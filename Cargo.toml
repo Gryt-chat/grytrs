@@ -1,5 +1,5 @@
 [workspace]
-members = ["crates/gryt-core", "crates/gryt-desktop", "crates/gryt-helper", "crates/gryt-session", "crates/gryt-voice-engine", "crates/gryt-ffi", "crates/gryt-push", "crates/gryt-server", "crates/gryt-sfu", "crates/gryt-reports", "crates/gryt-image-worker", "crates/gryt-cli", "crates/gryt-bot", "crates/gryt-mcp", "crates/gryt-plugin", "crates/gryt-addon", "crates/gryt-browser", "crates/gryt-quicbench", "crates/gryt-launcher", "crates/gryt-xz", "crates/gryt-handover-e2e"]
+members = ["crates/gryt-core", "crates/gryt-desktop", "crates/gryt-helper", "crates/gryt-session", "crates/gryt-voice-engine", "crates/gryt-ffi", "crates/gryt-push", "crates/gryt-server", "crates/gryt-sfu", "crates/gryt-reports", "crates/gryt-image-worker", "crates/gryt-cli", "crates/gryt-bot", "crates/gryt-mcp", "crates/gryt-plugin", "crates/gryt-addon", "crates/gryt-browser", "crates/gryt-quicbench", "crates/gryt-launcher", "crates/gryt-xz", "crates/gryt-handover-e2e", "crates/gryt-page"]
 resolver = "3"
 # The release workflow checks the voice repository out here to build its helper.
 exclude = ["voice-src"]
@@ -66,3 +66,17 @@ gryt-xz = { opt-level = 3 }
 tract-core = { opt-level = 3 }
 tract-linalg = { opt-level = 3 }
 matrixmultiply = { opt-level = 3 }
+
+# Our fork of Stylo is a release with one commit on top. All of it has to come from there, or there would be two of each.
+[patch.crates-io]
+stylo = { git = "https://github.com/Gryt-chat/stylo", rev = "dd8c288c773d5abf0cb1a5f343df458fda2c129f" }
+stylo_traits = { git = "https://github.com/Gryt-chat/stylo", rev = "dd8c288c773d5abf0cb1a5f343df458fda2c129f" }
+stylo_atoms = { git = "https://github.com/Gryt-chat/stylo", rev = "dd8c288c773d5abf0cb1a5f343df458fda2c129f" }
+stylo_dom = { git = "https://github.com/Gryt-chat/stylo", rev = "dd8c288c773d5abf0cb1a5f343df458fda2c129f" }
+stylo_static_prefs = { git = "https://github.com/Gryt-chat/stylo", rev = "dd8c288c773d5abf0cb1a5f343df458fda2c129f" }
+stylo_derive = { git = "https://github.com/Gryt-chat/stylo", rev = "dd8c288c773d5abf0cb1a5f343df458fda2c129f" }
+stylo_malloc_size_of = { git = "https://github.com/Gryt-chat/stylo", rev = "dd8c288c773d5abf0cb1a5f343df458fda2c129f" }
+selectors = { git = "https://github.com/Gryt-chat/stylo", rev = "dd8c288c773d5abf0cb1a5f343df458fda2c129f" }
+servo_arc = { git = "https://github.com/Gryt-chat/stylo", rev = "dd8c288c773d5abf0cb1a5f343df458fda2c129f" }
+to_shmem = { git = "https://github.com/Gryt-chat/stylo", rev = "dd8c288c773d5abf0cb1a5f343df458fda2c129f" }
+to_shmem_derive = { git = "https://github.com/Gryt-chat/stylo", rev = "dd8c288c773d5abf0cb1a5f343df458fda2c129f" }
