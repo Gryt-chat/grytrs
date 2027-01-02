@@ -274,6 +274,7 @@ pub struct Driver {
     failed_join_for_ask: HashMap<String, std::time::Instant>,
     retired: HashSet<String>,
     desynced: HashSet<String>,
+    checked: HashSet<String>,
     joins: HashMap<String, HashMap<String, Join>>,
     logs_kept: HashSet<String>,
 }
@@ -351,6 +352,7 @@ impl Driver {
             failed_join_for_ask: HashMap::new(),
             retired: HashSet::new(),
             desynced: HashSet::new(),
+            checked: HashSet::new(),
             joins: HashMap::new(),
             logs_kept: HashSet::new(),
         };
@@ -379,6 +381,14 @@ impl Driver {
         }
         if conversations.is_empty() || old_devices.is_empty() || !self.desynced.is_empty() {
             return true;
+        }
+        // Out of sync is only known in memory, so each group is caught up once per session before it counts as in sync.
+        for c in self.records.groups.keys().filter(|c| !self.checked.contains(*c)).cloned().collect::<Vec<_>>() {
+            let Some(mut group) = self.load(&c) else { return true };
+            if !matches!(self.catch_up(&c, &mut group).await, Ok(true)) {
+                return true;
+            }
+            self.checked.insert(c);
         }
         let mut left = Vec::new();
         for c in self.records.groups.keys().cloned().collect::<Vec<_>>() {
@@ -2236,6 +2246,7 @@ mod lost_groups {
                     },
                     "mls:commit" => (json!({ "ok": true, "seq": 2 }), vec![]),
                     "mls:devices" => (json!({ "ok": true, "devices": listing.lock().unwrap().clone() }), vec![]),
+                    "mls:log:fetch" if served.lock().unwrap().is_empty() => (json!({ "ok": false, "error": "offline", "message": "No." }), vec![]),
                     _ => (json!({ "ok": true }), vec![]),
                 };
                 let _ = r.reply.send(crate::transport::Reply { data: vec![data], binary });
@@ -2305,13 +2316,16 @@ mod lost_groups {
     #[tokio::test]
     async fn the_old_key_goes_once_a_real_join_has_taken_the_old_leaf_out() {
         let (old, friend) = old_and_friend().await;
-        let (mut d, _, _, devices) = serving_listed("phoneSeed", true);
+        let (mut d, _, info, devices) = serving_listed("phoneSeed", true);
         *devices.lock().unwrap() = this_and(&d, &friend);
         assert!(d.join_if_outside("c").await);
         let group = d.load("c").unwrap();
         assert!(d.mls.predecessors_in(&group).is_empty(), "reconcile took the old leaf out");
         let retired: Vec<String> = d.retired().cloned().collect();
         assert_eq!(retired, old);
+        let saved = std::mem::take(&mut *info.lock().unwrap());
+        assert!(d.predecessors_needed(&["c".into()], &retired).await, "a group not caught up this session may be out of sync");
+        *info.lock().unwrap() = saved;
         assert!(!d.predecessors_needed(&["c".into(), "group".into(), "plain".into()], &retired).await);
         assert!(d.predecessors_needed(&["c".into(), "offline".into()], &retired).await);
 

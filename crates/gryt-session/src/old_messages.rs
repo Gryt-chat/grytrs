@@ -54,6 +54,7 @@ impl OldMessages {
         for (host, leaf) in &self.devices {
             let scope = identity_scope_for(host, pins.origin_key_id(host).as_deref());
             store.put(&key(&scope, "predecessor"), &gryt_core::mls_store::seal_as(PREDECESSOR, seed, &scope, leaf))?;
+            store.delete(&key(&scope, "old_devices_gone"))?;
         }
         let mut unfiled = 0;
         for (host, groups) in &self.groups {
@@ -159,7 +160,9 @@ mod tests {
         let store = store();
         let mut old = OldMessages::default();
         old.add_devices(&hex(&old_key), &[json!(["a.example", hex(&iv), hex(&ct)]), json!(["b.example", hex(&iv), hex(&ct)])]);
+        crate::old_pending::keep_gone_devices(&store, "srv:k1", &["from an earlier import".into()]).unwrap();
         old.keep(&store, &SEED).unwrap();
+        assert!(crate::old_pending::gone_devices(&store, "srv:k1").is_empty(), "a new key starts with no device known to be gone");
         assert_eq!(crate::mls_dm::predecessors(&store, &SEED, "srv:k1"), vec![[5; 32]]);
         assert!(store.get(&key("srv:k1", "predecessor")).unwrap().unwrap() != [5; 32]);
         assert!(store.get(&key("b.example", "predecessor")).unwrap().is_none());
