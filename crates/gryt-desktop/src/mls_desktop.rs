@@ -1818,7 +1818,7 @@ mod tests {
     fn every_kind_of_send_held_offline_is_kept_over_a_restart_and_sent_whole() {
         let (seed, scope, lobby) = (std::array::from_fn(|i| i as u8 + 99), "srv:desk-kinds", Arc::new(Mutex::new(Lobby::default())));
         let sends = [
-            (super::Content::Message { id: "m3".into(), text: "look".into(), reply_to: None, attachments: Some(a_file("f1")) }, vec!["f1".to_string()]),
+            (super::Content::Message { id: "m3".into(), text: "look".into(), reply_to: None, attachments: Some(a_file("outbox-f1")) }, vec!["outbox-f1".to_string()]),
             (super::Content::Edit { id: "m3".into(), text: "look again".into(), attachments: Some(a_file("f2")) }, vec!["f2".to_string()]),
             (super::Content::Reaction { id: "m3".into(), emoji: "👍".into(), add: true }, vec![]),
             (super::Content::Delete { id: "m0".into() }, vec![]),
