@@ -158,14 +158,19 @@ impl Draw<'_, '_> {
         Some(then([1.0, 0.0, 0.0, 1.0, at[0], at[1]], then(m, [1.0, 0.0, 0.0, 1.0, -at[0], -at[1]])))
     }
 
-    pub(crate) fn push(&mut self, mut at: Rect, clip: Rect, fade: f32, mut what: What) {
+    pub(crate) fn push(&mut self, at: Rect, clip: Rect, fade: f32, what: What) {
+        self.out.extend(self.placed(at, clip, fade, what).filter(|i| cross(i.at, clip)[2] > 0.0 && cross(i.at, clip)[3] > 0.0));
+    }
+
+    // Moved and turned as the box it's in.
+    fn placed(&self, mut at: Rect, clip: Rect, fade: f32, mut what: What) -> Option<Item> {
         let m = self.now;
         let mut turn = None;
         if m != STILL {
             // The list keeps a turn by itself, and everything else as another place and size.
             let (x, y) = (m[0].hypot(m[1]), m[2].hypot(m[3]));
             if x < 0.001 || y < 0.001 {
-                return;
+                return None;
             }
             let mid = go(m, [at[0] + at[2] / 2.0, at[1] + at[3] / 2.0]);
             let size = [at[2] * x, at[3] * y];
@@ -182,9 +187,7 @@ impl Draw<'_, '_> {
                 wide.iter_mut().for_each(|w| *w *= x.min(y));
             }
         }
-        if cross(at, clip)[2] > 0.0 && cross(at, clip)[3] > 0.0 {
-            self.out.push(Item { at, clip, fade, fixed: false, sticky: None, turn, inner: None, what });
-        }
+        Some(Item { at, clip, fade, fixed: false, sticky: None, turn, inner: None, what })
     }
 
     pub(crate) fn rect(&self, i: usize) -> Rect {
@@ -335,7 +338,18 @@ impl Draw<'_, '_> {
             if color & 0xff > 0 {
                 let grow = blur + spread.max(0.0) + x.abs().max(y.abs());
                 let near = cross(clip, [r[0] - grow, r[1] - grow, r[2] + 2.0 * grow, r[3] + 2.0 * grow]);
-                self.push(r, near, fade, What::Shadow { round, color, x, y, blur, spread });
+                let what = What::Shadow { round, color, x, y, blur, spread };
+                // It's never seen through the box itself.
+                if rgba(s.resolve_color(&s.get_background().background_color)) & 0xff == 0xff {
+                    self.push(r, near, fade, what);
+                    continue;
+                }
+                let own = around(self.now, r);
+                let (right, bottom) = (own[0] + own[2], own[1] + own[3]);
+                let sides = [[-1e6, -1e6, 2e6, 1e6 + own[1]], [-1e6, bottom, 2e6, 1e6], [-1e6, own[1], 1e6 + own[0], own[3]], [right, own[1], 1e6, own[3]]];
+                for side in sides.map(|o| cross(near, o)).into_iter().filter(|c| c[2] > 0.0 && c[3] > 0.0) {
+                    self.out.extend(self.placed(r, side, fade, what.clone()));
+                }
             }
         }
         let b = s.get_background();
@@ -468,7 +482,7 @@ impl Draw<'_, '_> {
             return;
         }
         let text = Text {
-            text: w.text.trim_end().into(),
+            text: w.text.clone(),
             family: style_traits::ToCss::to_css_string(&f.font_family),
             size: f.font_size.computed_size().px(),
             weight: f.font_weight.value() as u16,
@@ -574,6 +588,14 @@ pub(crate) mod tests {
         let [What::Shadow { x, y, blur, .. }, What::Box { round, fill }, What::Gradient { angle, .. }, What::Border { wide, .. }] = &all[1..].iter().map(|i| i.what.clone()).collect::<Vec<_>>()[..] else { panic!("{all:?}") };
         assert_eq!(([*x, *y, *blur], *fill, *angle, *wide), ([1.0, 2.0, 3.0], 0x00ff_00ff, 90.0, [1.0; 4]));
         assert_eq!(*round, [6.0; 4]);
+    }
+
+    #[test]
+    fn a_shadow_isnt_seen_through_its_own_box() {
+        let all = drawn("div{width:20px;height:10px;box-shadow:0 1px #000}", vec![box_of(2, "", vec![])]);
+        let seen: Vec<Rect> = all[1..].iter().map(|i| i.clip).collect();
+        assert!(!seen.is_empty() && seen.iter().map(|c| cross(*c, [0.0, 0.0, 20.0, 10.0])).all(|c| c[2] <= 0.0 || c[3] <= 0.0), "{seen:?}");
+        assert!(seen.iter().any(|c| cross(*c, [0.0, 10.0, 20.0, 1.0])[3] == 1.0));
     }
 
     #[test]

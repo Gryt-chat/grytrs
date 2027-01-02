@@ -408,7 +408,10 @@ impl Inline {
                 }
                 if let Some(n) = text {
                     let w = word.get_or_insert((n, i.span, at, at, i.at, i.at));
-                    (w.3, w.5) = (at + wide, i.end);
+                    // Spaces that hang out at the end aren't drawn.
+                    if k < end {
+                        (w.3, w.5) = (at + wide, i.end);
+                    }
                 }
                 match i.kind {
                     Kind::Open => open.push((i.span, at + side(&self.spans[i.span].style, true, around).0)),
@@ -585,7 +588,7 @@ mod tests {
     #[test]
     fn a_line_breaks_between_words_and_drops_the_space() {
         let l = text("").say("  two \n  small   owls ").lay(50.0);
-        assert_eq!(said(&l), [("two small ", 0.0, 0.0), ("owls ", 0.0, 10.0)]);
+        assert_eq!(said(&l), [("two small", 0.0, 0.0), ("owls", 0.0, 10.0)]);
         assert_eq!((l.wide, l.tall, l.first, l.last), (45.0, 20.0, Some(7.5), Some(17.5)));
         assert_eq!(text("white-space:nowrap").say("two small owls").lay(50.0).words.len(), 1);
         assert_eq!(said(&text("white-space:pre").say("a\n  b").lay(50.0)), [("a", 0.0, 0.0), ("  b", 0.0, 10.0)]);
