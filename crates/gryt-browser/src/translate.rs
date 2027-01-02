@@ -738,6 +738,16 @@ fn document(snapshot: &Value, others: &Frames, which: usize, shift: (f32, f32), 
         let (fixed, stuck) = (own.fixed, own.sticky.filter(|_| deep == 0));
         if let Some(rows) = lines.get(&l) {
             let whole: Vec<u16> = d.text(&layout["text"][l]).encode_utf16().collect();
+            // A link that goes over many lines can be pressed on each, and not on what's between them.
+            if let Some(t) = aside.touch.last().filter(|t| rows.len() > 1 && host != 0 && t.of == host).cloned() {
+                let each: Vec<Rect> = rows.iter().map(|r| cross(d.rect(&numbers(&boxes["bounds"][*r])), outer.clip).map(f32::round)).filter(|r| r[2] > 0.0 && r[3] > 0.0).collect();
+                let edge = |f: fn(f32, f32) -> f32, of: fn(&Rect) -> f32| each.iter().map(of).reduce(f).unwrap_or(0.0);
+                let all = [edge(f32::min, |r| r[0]), edge(f32::min, |r| r[1]), edge(f32::max, |r| r[0] + r[2]), edge(f32::max, |r| r[1] + r[3])];
+                if all.iter().zip([t.at[0], t.at[1], t.at[0] + t.at[2], t.at[1] + t.at[3]]).all(|(a, b)| (a - b).abs() < 4.0) {
+                    aside.touch.pop();
+                    aside.touch.extend(each.into_iter().map(|at| Touch { at, ..t.clone() }));
+                }
+            }
             for row in rows {
                 let at = d.rect(&numbers(&boxes["bounds"][*row]));
                 let from = starts.get(*row).copied().unwrap_or(0.0).max(0.0) as usize;
@@ -1113,6 +1123,21 @@ mod tests {
         assert_eq!((p.items[0].at, &p.items[0].what), ([10.0, 10.0, 50.0, 20.0], &What::Box { round: [0.0; 4], fill: 0xff0000ff }));
         let What::Text(t) = &p.items[1].what else { panic!("{:?}", p.items[1]) };
         assert_eq!((t.text.as_str(), t.size, t.cut, p.items[1].clip), ("Hello owls", 16.0, true, [10.0, 10.0, 50.0, 20.0]));
+    }
+
+    #[test]
+    fn a_link_over_two_lines_is_pressed_on_each() {
+        let strings = ["", "HTML", "A", "#text", "two lines", "pointer", "rgb(0, 0, 0)", "16px", "1", "none"];
+        let style = |set: &[(&str, usize)]| STYLES.map(|s| set.iter().find(|(k, _)| *k == s).map_or(if s == "box-shadow" { 9 } else if s == "opacity" { 8 } else { 0 }, |(_, v)| *v)).to_vec();
+        let link = style(&[("cursor", 5), ("color", 6), ("font-size", 7)]);
+        let snapshot = json!({ "strings": strings, "documents": [{
+            "contentWidth": 200, "contentHeight": 100,
+            "nodes": { "parentIndex": [-1, 0, 1], "nodeName": [1, 2, 3], "nodeType": [1, 1, 3], "backendNodeId": [1, 2, 3] },
+            "layout": { "nodeIndex": [0, 1, 2], "bounds": [[0, 0, 200, 100], [0, 10, 200, 40], [0, 10, 200, 40]], "text": [-1, -1, 4], "paintOrders": [1, 2, 3], "styles": [style(&[]), link.clone(), link] },
+            "textBoxes": { "layoutIndex": [2, 2], "bounds": [[150, 10, 50, 18], [0, 32, 40, 18]], "start": [0, 4], "length": [4, 5] }
+        }] });
+        let touch = page(&snapshot, &Frames::new()).touch.unwrap();
+        assert_eq!(touch.iter().map(|t| (t.of, t.at)).collect::<Vec<_>>(), [(2, [150.0, 10.0, 50.0, 18.0]), (2, [0.0, 32.0, 40.0, 18.0])]);
     }
 
     #[test]
