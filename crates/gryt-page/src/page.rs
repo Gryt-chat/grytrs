@@ -1,10 +1,13 @@
 use std::collections::HashMap;
+use std::sync::atomic::{AtomicBool, AtomicI32, AtomicPtr, AtomicUsize, Ordering};
 
 use servo_arc::Arc;
+use style::author_styles::AuthorStyles;
 use style::context::QuirksMode;
+use style::data::ElementDataWrapper;
 use style::properties::declaration_block::{PropertyDeclarationBlock, parse_style_attribute};
 use style::shared_lock::{Locked, SharedRwLock};
-use style::stylesheets::{CssRuleType, UrlExtraData};
+use style::stylesheets::{CssRuleType, DocumentStyleSheet, UrlExtraData};
 use style::values::AtomIdent;
 use style::{Atom, LocalName, Namespace};
 use stylo_dom::ElementState;
@@ -20,12 +23,16 @@ pub type At = u32;
 
 pub struct Node {
     pub id: Id,
+    pub at: At,
+    pub(crate) page: AtomicPtr<Page>,
     pub parent: Option<At>,
     pub prev: Option<At>,
     pub next: Option<At>,
     pub first: Option<At>,
     pub last: Option<At>,
     pub kind: Kind,
+    // What selectors asked about this node and its children, so a change there is known to matter.
+    flags: AtomicUsize,
 }
 
 pub enum Kind {
@@ -40,6 +47,7 @@ pub struct Shadow {
     pub host: At,
     // The sheets that code gave it.
     pub given: Vec<String>,
+    pub styles: AuthorStyles<DocumentStyleSheet>,
 }
 
 pub struct Element {
@@ -58,7 +66,15 @@ pub struct Element {
     pub slot: Option<At>,
     pub slotted: Vec<At>,
     pub sheets: Vec<String>,
+    pub(crate) data: ElementDataWrapper,
+    pub(crate) has_data: AtomicBool,
+    pub(crate) dirty: AtomicBool,
+    // How much room there is in it, for the styles that ask. In 64ths of a pixel, and below zero when it isn't known.
+    pub(crate) room: [AtomicI32; 2],
 }
+
+// SAFETY: `data` is the only part that isn't Sync, and Stylo hands each element to one thread at a time.
+unsafe impl Sync for Element {}
 
 impl Element {
     pub fn attr(&self, name: &str) -> Option<&str> {
@@ -94,7 +110,7 @@ impl Page {
             let Some(kind) = page.kind(&n.what, &n.sheets, parent.filter(|_| inside)) else { continue };
             let at = page.nodes.len() as At;
             page.at.insert(id, at);
-            page.nodes.push(Node { id, parent: parent.filter(|_| !inside), prev: None, next: None, first: None, last: None, kind });
+            page.nodes.push(Node { id, at, page: AtomicPtr::new(std::ptr::null_mut()), parent: parent.filter(|_| !inside), prev: None, next: None, first: None, last: None, kind, flags: AtomicUsize::new(0) });
             if let Some(p) = parent {
                 if inside {
                     if let Kind::Element(e) = &mut page.nodes[p as usize].kind {
@@ -119,7 +135,7 @@ impl Page {
         Some(match what {
             What::Page { .. } if host.is_some() => return None,
             What::Page { .. } => Kind::Page(sheets.to_vec()),
-            What::Shadow => Kind::Shadow(Shadow { host: host?, given: sheets.to_vec() }),
+            What::Shadow => Kind::Shadow(Shadow { host: host?, given: sheets.to_vec(), styles: AuthorStyles::new() }),
             What::Text(t) => Kind::Text(t.clone()),
             What::Hidden => Kind::Hidden,
             What::Element { tag, space, attrs } => {
@@ -145,6 +161,10 @@ impl Page {
                     slot: None,
                     slotted: vec![],
                     sheets: sheets.to_vec(),
+                    data: ElementDataWrapper::default(),
+                    has_data: AtomicBool::new(false),
+                    dirty: AtomicBool::new(true),
+                    room: [AtomicI32::new(-1), AtomicI32::new(-1)],
                 }))
             }
         })
@@ -231,6 +251,14 @@ impl Page {
             Some(e) if !e.slotted.is_empty() => e.slotted.clone(),
             _ => self.kids(at).collect(),
         }
+    }
+
+    pub fn flags(&self, at: At) -> usize {
+        self.nodes[at as usize].flags.load(Ordering::Relaxed)
+    }
+
+    pub fn add_flags(&self, at: At, flags: usize) {
+        self.nodes[at as usize].flags.fetch_or(flags, Ordering::Relaxed);
     }
 }
 

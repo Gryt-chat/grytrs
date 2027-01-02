@@ -11,4 +11,8 @@ gryt-core = { path = "../gryt-core" }
 stylo = { version = "0.27", default-features = false, features = ["servo"] }
 stylo_dom = "0.27"
 servo_arc = "0.7"
+selectors = "0.44"
+web_atoms = "0.3"
+euclid = "0.22"
+app_units = "0.7"
 url = "2.5"
