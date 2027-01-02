@@ -400,6 +400,7 @@ use tokio::sync::mpsc::{unbounded_channel, UnboundedSender};
 static SHOWN_HOST: Mutex<String> = Mutex::new(String::new());
 // Messages covers the open channel, so new messages there stay unread.
 static SHOWN_DMS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+static SHOWN_COVERED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 // Frames before the last view is restored show server 0 to nobody, so they read nothing.
 static VIEW_RESTORED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
@@ -1227,6 +1228,66 @@ impl Shared {
         }
         self.hidden_for_chat = false;
         self.reopen_call();
+        true
+    }
+
+    // The narrowest call and the narrowest chat don't fit side by side, so one takes the middle and buttons switch them.
+    pub fn too_narrow_for_both(&self) -> bool {
+        use gryt_core::voice_grip::{widest, Stop, PRESET_1};
+        widest(self.room_beside(Stop::At(PRESET_1))).is_none()
+    }
+
+    pub fn call_has_chat(&self) -> bool {
+        !self.call_without_chat()
+    }
+
+    pub fn shows_switch_to_chat(&self) -> bool {
+        self.too_narrow_for_both() && !self.voice_fullscreen && !self.voice_sheet && !self.tiny() && self.call_has_chat()
+    }
+
+    // A server call hidden in a window too narrow for both; the Messages panel goes back to it too.
+    pub fn shows_switch_to_call(&self) -> bool {
+        let server_call = self.in_voice.as_deref().is_some_and(|id| self.channels.iter().any(|c| c.id == id && c.kind == "voice"));
+        let away = self.voice_stop == gryt_core::voice_grip::Stop::Hidden || self.panel == Panel::Messages;
+        server_call && away && self.too_narrow_for_both() && !self.tiny()
+    }
+
+    // The chat a full call hides, which is what Show chat brings back; its messages stay unread until then.
+    pub fn chat_under_call(&self) -> Option<&str> {
+        if self.call_without_chat() || self.voice_stop == gryt_core::voice_grip::Stop::Hidden || !self.voice_full() {
+            return None;
+        }
+        let dm = self.dm_open.as_deref().filter(|id| self.panel == Panel::Messages && self.in_voice.as_deref() == Some(*id));
+        dm.or_else(|| self.server_call().and(self.open.as_deref()))
+    }
+
+    pub fn chat_badge(&self) -> Option<ChatBadge> {
+        let id = self.chat_under_call()?;
+        let (unread, mentions) = if self.panel == Panel::Messages { (self.unread.get(id).copied().unwrap_or(0), 0) } else { row_activity(self, false, id, 0) };
+        if mentions > 0 {
+            Some(ChatBadge::Mentions(mentions))
+        } else {
+            (unread > 0).then_some(ChatBadge::Dot)
+        }
+    }
+
+    pub fn step_grip(&mut self, by: i64) {
+        use gryt_core::voice_grip as grip;
+        if let Some(next) = grip::step(self.voice_stop, by, self.grip_room()) {
+            self.keep_call_width();
+            self.voice_stop = next;
+            self.hidden_for_chat |= next == grip::Stop::Hidden && self.too_narrow_for_both();
+        }
+    }
+
+    pub fn drop_grip_if_too_narrow(&mut self) -> bool {
+        if (self.grip_from.is_none() && self.grip_target.is_none()) || !self.too_narrow_for_both() {
+            return false;
+        }
+        self.grip_from = None;
+        if let Some(target) = self.grip_target.take() {
+            self.voice_stop = target;
+        }
         true
     }
 
@@ -5353,6 +5414,23 @@ impl Client {
         }
     }
 
+    // Shown again after a full call covered it, the DM reads as it does when opened.
+    fn reread_dm_under_call(&self, view: &Shared) {
+        let Some(id) = view.dm_open.clone() else { return };
+        let mut st = self.shared.lock().expect("ui state");
+        st.unread.remove(&id);
+        dm_menu::set_unread(&st.host, &id, false);
+        if let Some(mls) = st.mls.clone() {
+            let _ = mls.send(mls_desktop::Job::Opened { conversation_id: id });
+        }
+    }
+
+    pub fn show_chat(&self) {
+        let mut st = self.shared.lock().expect("ui state");
+        st.hide_call();
+        st.hidden_for_chat = true;
+    }
+
     pub fn toggle_call(&self) {
         let mut st = self.shared.lock().expect("ui state");
         if st.voice_stop == gryt_core::voice_grip::Stop::Hidden {
@@ -5398,13 +5476,7 @@ impl Client {
     }
 
     pub fn grip_step(&self, by: i64) {
-        use gryt_core::voice_grip as grip;
-        let mut st = self.shared.lock().expect("ui state");
-        let room = st.grip_room();
-        if let Some(next) = grip::step(st.voice_stop, by, room) {
-            st.keep_call_width();
-            st.voice_stop = next;
-        }
+        self.shared.lock().expect("ui state").step_grip(by);
     }
 
     fn tick_voice_retry(&mut self) {
@@ -10557,6 +10629,12 @@ impl Client {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum ChatBadge {
+    Dot,
+    Mentions(usize),
+}
+
 // What the row's own badge counts, so the pill never points at a row without one.
 fn row_activity(view: &Shared, selected: bool, id: &str, threads: usize) -> (usize, usize) {
     let silent = notify_prefs::muted(view, id);
@@ -13013,11 +13091,16 @@ impl Render for Client {
         media_player::shown_in(&if view.panel == Panel::Messages { format!("dm {:?}", view.dm_open) } else { format!("{} {:?}", view.host, view.open) });
         crash::ask(self, window, cx);
         let in_dms = view.panel == Panel::Messages;
-        if *SHOWN_HOST.lock().expect("shown host") != view.host || SHOWN_DMS.load(std::sync::atomic::Ordering::Relaxed) != in_dms {
+        let covered = view.chat_under_call().is_some();
+        let was_covered = SHOWN_COVERED.swap(covered, std::sync::atomic::Ordering::Relaxed);
+        if was_covered && !covered && in_dms {
+            self.reread_dm_under_call(&view);
+        }
+        if *SHOWN_HOST.lock().expect("shown host") != view.host || SHOWN_DMS.load(std::sync::atomic::Ordering::Relaxed) != in_dms || was_covered != covered {
             *SHOWN_HOST.lock().expect("shown host") = view.host.clone();
             SHOWN_DMS.store(in_dms, std::sync::atomic::Ordering::Relaxed);
             for s in self.servers.iter().filter(|_| VIEW_RESTORED.load(std::sync::atomic::Ordering::Relaxed)) {
-                for read in s.shared.lock().expect("ui state").state.set_hidden(s.host != view.host || in_dms) {
+                for read in s.shared.lock().expect("ui state").state.set_hidden(s.host != view.host || in_dms || covered) {
                     let _ = s.commands.send(read);
                 }
             }
@@ -13256,7 +13339,7 @@ impl Render for Client {
                 }
                 _ => {}
             }
-            if st.restore_hidden_for_chat() {
+            if st.restore_hidden_for_chat() | st.drop_grip_if_too_narrow() {
                 window.request_animation_frame();
             }
             let instead = st.instead_of_silence();
@@ -13351,7 +13434,7 @@ impl Render for Client {
             }
         }
         // The grip is deferred, so it would paint over any open menu or dialog.
-        let grip = (voice_panel.is_some() && !ui::stack_open()).then(|| voice_grip::handle(&view, cx));
+        let grip = (voice_panel.is_some() && !ui::stack_open() && !view.too_narrow_for_both()).then(|| voice_grip::handle(&view, cx));
         let (panel, panel_open) = panels::held(self, &view, cx);
         // In a phone-sized window the chat is a page over the list.
         let in_messages = view.panel == Panel::Messages;
@@ -13601,6 +13684,7 @@ impl Render for Client {
                             &self.thread_composer,
                             cx,
                         ));
+                    let chat_opacity = (1.0 - covered) * (1.0 - 0.5 * drawer_cover);
                     let chat_layer = div()
                         .absolute()
                         .top_0()
@@ -13608,7 +13692,7 @@ impl Render for Client {
                         .right(px(16.0))
                         .left(px(chat_left))
                         .flex()
-                        .opacity((1.0 - covered) * (1.0 - 0.5 * drawer_cover))
+                        .opacity(chat_opacity)
                         .child(ui::scaled(1.0 - 0.06 * covered, mini_motion::wrap(view.tiny(), chat_slot, window)))
                     .into_any_element();
                     let behind = voice_panel.is_some() && voice_drawn < voice_min;
@@ -13624,23 +13708,19 @@ impl Render for Client {
                             .into_any_element()
                     });
                     let grip = grip.filter(|_| !view.tiny());
-                    let gap_w = voice_view::GUTTER_WIDTH.min(voice_drawn);
-                    let gap = |on: bool, on_call: bool| {
-                        (on && voice_panel.is_some() && !ui::over_picture())
-                            .then(|| {
-                                let (left, w) = voice_grip::gap_strip(voice_drawn, gap_w, t::radius_lg().max(t::radius_surface()), on_call);
-                                div().absolute().top_0().bottom_0().left(px(left)).w(px(w)).bg(rgb(t::BG))
-                            })
-                    };
-                    let (gap_over_call, gap_over_chat) = (gap(behind, true), gap(covered > 0.0, false));
+                    let strip = voice_panel
+                        .as_ref()
+                        .filter(|_| !ui::over_picture())
+                        .and_then(|_| voice_grip::gap_strip(voice_grip::Column { voice_drawn, voice_min, chat_left, covered, chat_opacity }))
+                        .map(voice_grip::gap_strip_element);
                     // Paint order is the stacking order: whichever is being covered goes first, and the gap strip sits on it.
                     let column = div().relative().flex().flex_1().min_w(px(0.0))
                         // The voice panel's gutter is the row's gap, so the column takes that gap back and the chat stops short of it.
                         .mr(px(-16.0));
                     if behind {
-                        column.children(voice_panel).children(gap_over_call).children(grip).child(chat_layer).into_any_element()
+                        column.children(voice_panel).children(strip).children(grip).child(chat_layer).into_any_element()
                     } else {
-                        column.child(chat_layer).children(gap_over_chat).children(voice_panel).children(grip).into_any_element()
+                        column.child(chat_layer).children(strip).children(voice_panel).children(grip).into_any_element()
                     }
                 }])
                 .chain((!view.tiny()).then(|| {

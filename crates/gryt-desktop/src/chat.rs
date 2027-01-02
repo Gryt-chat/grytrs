@@ -4131,39 +4131,60 @@ fn dm_header_parts(view: &Shared, cx: &mut Context<Client>) -> Option<(AnyElemen
     Some((face, subtitle))
 }
 
+fn in_call_pill(view: &Shared, id: &str, on: fn(&mut Client), cx: &mut Context<Client>) -> AnyElement {
+    let since = view.state.session_starts.get(id).copied().or(view.call_since);
+    let seconds = gryt_core::call_clock::elapsed(since, crate::now_ms());
+    div()
+        .id("in-call-pill")
+        .role(gpui::Role::Button)
+        .aria_label(tr("Show call"))
+        .flex()
+        .flex_none()
+        .h(px(32.0))
+        .items_center()
+        .gap(px(6.0))
+        .px_3()
+        .rounded_full()
+        .cursor_pointer()
+        .bg(rgb(t::SUCCESS_3))
+        .border_1()
+        .border_color(rgb(t::SUCCESS_6))
+        .text_size(px(13.0))
+        .font_family(t::font_body_semibold())
+        .font_weight(gpui::FontWeight::SEMIBOLD)
+        .text_color(rgb(t::SUCCESS_11))
+        .child(icons::icon(icons::PHONE_FILL, 14.0, t::SUCCESS_11))
+        .child(trf!("In the call \u{b7} {time}", time = gryt_core::call_clock::session_clock(seconds)))
+        .on_release(cx.listener(move |this, _, _, cx| {
+            on(this);
+            cx.notify();
+        }))
+        .into_any_element()
+}
+
+// In a window too narrow for both, a hidden server call comes back from here.
+pub fn server_call_pill(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
+    let id = view.in_voice.as_deref().filter(|_| view.shows_switch_to_call())?;
+    let on: fn(&mut Client) = if view.panel == Panel::Messages { Client::back_to_call } else { |c| c.show_call() };
+    Some(in_call_pill(view, id, on, cx))
+}
+
+fn show_own_call(c: &mut Client) {
+    let tiny = c.shared.lock().expect("ui state").tiny();
+    if tiny { c.open_voice_sheet() } else { c.show_call() }
+}
+
 // `start_calls` gates ringing only; answering is `join_voice`.
 fn call_action(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
+    if open_dm_title(view).is_none() {
+        return server_call_pill(view, cx);
+    }
     let id = view.dm_open.clone().filter(|_| open_dm_title(view).is_some())?;
     if view.in_voice.as_deref() == Some(id.as_str()) {
-        let since = view.state.session_starts.get(&id).copied().or(view.call_since);
-        let seconds = gryt_core::call_clock::elapsed(since, crate::now_ms());
-        return Some(
-            div()
-                .id("in-call-pill")
-                .role(gpui::Role::Button)
-                .flex()
-                .flex_none()
-                .h(px(32.0))
-                .items_center()
-                .gap(px(6.0))
-                .px_3()
-                .rounded_full()
-                .cursor_pointer()
-                .bg(rgb(t::SUCCESS_3))
-                .border_1()
-                .border_color(rgb(t::SUCCESS_6))
-                .text_size(px(13.0))
-                .font_family(t::font_body_semibold())
-                .font_weight(gpui::FontWeight::SEMIBOLD)
-                .text_color(rgb(t::SUCCESS_11))
-                .child(icons::icon(icons::PHONE_FILL, 14.0, t::SUCCESS_11))
-                .child(trf!("In the call \u{b7} {time}", time = gryt_core::call_clock::session_clock(seconds)))
-                .on_release(cx.listener(|this, _, _, cx| {
-                    this.show_call();
-                    cx.notify();
-                }))
-                .into_any_element(),
-        );
+        return Some(in_call_pill(view, &id, show_own_call, cx));
+    }
+    if let Some(pill) = server_call_pill(view, cx) {
+        return Some(pill);
     }
     if !(view.can("send_direct_messages") && view.can("start_calls")) {
         return None;
