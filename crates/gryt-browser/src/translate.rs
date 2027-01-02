@@ -486,6 +486,7 @@ pub fn page_of(snapshot: &Value, frames: &Frames, ghosts: Ghosts, cards: &HashSe
     let mut aside = Aside { ghosts, cards: cards.clone(), ..Default::default() };
     document(snapshot, frames, 0, (0.0, 0.0), Around { clip: all, fade: 1.0, fixed: false, icon: false, cut: false, sticky: None, turn: STRAIGHT, curve: None, behind: 0xffffffff, inner: None, reach: None, held: false }, 0, &mut out.items, &mut aside);
     out.sticky = aside.sticky;
+    out.things = aside.things;
     out.boxes = aside.boxes;
     // What the apps scroll themselves, the server doesn't.
     let local: Vec<i64> = out.boxes.iter().map(|b| b.id).collect();
@@ -503,12 +504,12 @@ pub fn page_of(snapshot: &Value, frames: &Frames, ghosts: Ghosts, cards: &HashSe
         still(&mut i.at, i.inner);
         still(&mut i.clip, i.inner);
     }
-    aside.touch.iter_mut().chain(&mut aside.zones).for_each(|t| still(&mut t.at, t.inner));
+    out.things.iter_mut().chain(&mut aside.touch).chain(&mut aside.zones).for_each(|t| still(&mut t.at, t.inner));
     if let Some(f) = &mut aside.field {
         still(&mut f.at, f.inner);
         still(&mut f.room, f.inner);
     }
-    for t in aside.touch.iter_mut().chain(&mut aside.zones).filter(|t| t.fixed) {
+    for t in out.things.iter_mut().chain(&mut aside.touch).chain(&mut aside.zones).filter(|t| t.fixed) {
         (t.at[0], t.at[1]) = (t.at[0] - scroll[0], t.at[1] - scroll[1]);
     }
     out.touch = Some(aside.touch);
@@ -537,7 +538,7 @@ pub fn page_of(snapshot: &Value, frames: &Frames, ghosts: Ghosts, cards: &HashSe
 // What's selected, and where the text cursor stands.
 fn marks(v: &Value, shift: (f32, f32), clip: Rect) -> Vec<Item> {
     let n = |v: &Value| v.as_f64().unwrap_or(0.0) as f32;
-    let item = |at: Rect, fill: u32| Item { at: [at[0] + shift.0, at[1] + shift.1, at[2], at[3]], clip, fade: 1.0, fixed: false, sticky: None, turn: None, inner: None, what: What::Box { round: [0.0; 4], fill } };
+    let item = |at: Rect, fill: u32| Item { at: [at[0] + shift.0, at[1] + shift.1, at[2], at[3]], clip, fade: 1.0, fixed: false, sticky: None, turn: None, inner: None, thing: None, what: What::Box { round: [0.0; 4], fill } };
     let mut out: Vec<Item> = v["rows"].as_array().into_iter().flatten().map(|r| item([0, 1, 2, 3].map(|i| n(&r[i])), SELECTED)).collect();
     if let Some(c) = v["caret"].as_array() {
         out.push(item([n(&c[0]), n(&c[1]), 1.5, n(&c[2])], color(c[3].as_str().unwrap_or_default()).unwrap_or(0xff)));
@@ -631,6 +632,7 @@ const REACH: f32 = 1500.0;
 struct Aside {
     boxes: Vec<Scroller>,
     sticky: Vec<Sticky>,
+    things: Vec<Touch>,
     touch: Vec<Touch>,
     // What the page's own styles change when it's pointed at, and where those are.
     cards: HashSet<i64>,
@@ -758,9 +760,9 @@ fn document(snapshot: &Value, others: &Frames, which: usize, shift: (f32, f32), 
                 let under = look("text-decoration-line").contains("underline").then(|| color(look("text-decoration-color")).unwrap_or(ink));
                 let cut = outer.cut && at[0] + at[2] > outer.clip[0] + outer.clip[2] + 0.5;
                 let words = Text { text, family: family(look("font-family"), look("font-stretch"), look("font-variation-settings")), size: px(look("font-size")), weight: look("font-weight").parse().unwrap_or(400), italic: look("font-style") == "italic", color: ink, under, cut, loose: false };
-                let line = |y: f32, what| Item { at: [at[0], y, at[2], (words.size / 14.0).max(1.0)], clip: outer.clip, fade: own.fade, fixed, sticky: stuck, turn: None, inner, what };
+                let line = |y: f32, what| Item { at: [at[0], y, at[2], (words.size / 14.0).max(1.0)], clip: outer.clip, fade: own.fade, fixed, sticky: stuck, turn: None, inner, thing: None, what };
                 let struck = look("text-decoration-line").contains("line-through").then(|| line(at[1] + at[3] * 0.55, What::Box { round: [0.0; 4], fill: color(look("text-decoration-color")).unwrap_or(ink) }));
-                out.push(Item { at, clip: outer.clip, fade: own.fade, fixed, sticky: stuck, turn: None, inner, what: What::Text(words) });
+                out.push(Item { at, clip: outer.clip, fade: own.fade, fixed, sticky: stuck, turn: None, inner, thing: None, what: What::Text(words) });
                 out.extend(struck);
             }
             continue;
@@ -800,7 +802,7 @@ fn document(snapshot: &Value, others: &Frames, which: usize, shift: (f32, f32), 
             at
         };
         let (all, out) = (if inner.is_some() { outer.clip } else { top.clip }, std::cell::RefCell::new(&mut *out));
-        let within = |clip: Rect, at: Rect, what: What| out.borrow_mut().push(Item { at, clip: cross(outer.clip, clip), fade: own.fade, fixed, sticky: stuck, turn: turned.then_some(own.turn), inner, what });
+        let within = |clip: Rect, at: Rect, what: What| out.borrow_mut().push(Item { at, clip: cross(outer.clip, clip), fade: own.fade, fixed, sticky: stuck, turn: turned.then_some(own.turn), inner, thing: None, what });
         let put = |at: Rect, what: What| within(all, at, what);
         // Chromium draws these itself, and tells only the old look they'd have without that.
         let plain = ["INPUT", "BUTTON", "TEXTAREA"].contains(&d.name(n)) && look("appearance") != "none" && ["inset", "outset"].contains(&look("border-top-style"));
@@ -900,6 +902,7 @@ fn document(snapshot: &Value, others: &Frames, which: usize, shift: (f32, f32), 
             put([at[0] - by, at[1] - by, at[2] + 2.0 * by, at[3] + 2.0 * by], What::Border { round: round.map(|r| if r > 0.0 { r + by } else { 0.0 }), wide: [line; 4], color: [c; 4] });
         }
         let content = [at[0] + pad[3] + wide[3], at[1] + pad[0] + wide[0], at[2] - pad[1] - pad[3] - wide[1] - wide[3], at[3] - pad[0] - pad[2] - wide[0] - wide[2]];
+        let first = out.borrow().len();
         match d.name(n) {
             "IMG" => {
                 if let Some(u) = sources.get(&n).map(|v| d.text(v)).filter(|u| !u.is_empty()) {
@@ -1006,6 +1009,10 @@ fn document(snapshot: &Value, others: &Frames, which: usize, shift: (f32, f32), 
                 }
             }
             _ => {}
+        }
+        if let Some(of) = ids.get(n).map(|i| *i as i64).filter(|_| deep == 0 && ["VIDEO", "CANVAS", "IFRAME"].contains(&d.name(n))) {
+            out.borrow_mut()[first..].iter_mut().for_each(|i| i.thing = Some(of));
+            aside.things.push(Touch { at: content, fixed, kind: Point::Nothing, of, inner, sticky: None });
         }
     }
     aside.done(here, out, &d);
@@ -1187,7 +1194,10 @@ mod tests {
         let outer = one(&["HTML", "IFRAME"], json!([[0, 0, 100, 100], [20, 30, 40, 40]]), json!(null));
         let frames = Frames::from([(11, Frame { shot: inner, session: "S1".into(), frames: Frames::new() })]);
         assert!(page(&outer, &Frames::new()).items.is_empty());
-        let got = page(&outer, &frames).items;
+        let marked = page(&outer, &frames);
+        assert_eq!((marked.things[0].of, marked.things[0].at), (11, [20.0, 30.0, 40.0, 40.0]));
+        assert!(marked.items.iter().all(|i| i.thing == Some(11)));
+        let got = marked.items;
         assert_eq!((got.len(), got[0].at, got[0].clip), (2, [25.0, 35.0, 500.0, 10.0], [20.0, 30.0, 40.0, 40.0]), "{got:?}");
         assert_eq!((got[1].at, got[1].clip), ([27.0, 38.0, 1.5, 12.0], got[0].clip), "the text cursor in it");
         assert_eq!((owner("in:S1:in:S2:icon:5:"), owner("https://a.example/in:x")), ((Some("S2"), "icon:5:"), (None, "https://a.example/in:x")));

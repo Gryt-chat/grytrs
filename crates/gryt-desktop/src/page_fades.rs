@@ -100,7 +100,7 @@ mod tests {
     use super::*;
 
     fn item(fill: u32, x: f32) -> Item {
-        Item { at: [x, 0.0, 10.0, 10.0], clip: [0.0, 0.0, 99.0, 99.0], fade: 1.0, fixed: false, sticky: None, turn: None, inner: None, what: What::Box { round: [0.0; 4], fill } }
+        Item { at: [x, 0.0, 10.0, 10.0], clip: [0.0, 0.0, 99.0, 99.0], fade: 1.0, fixed: false, sticky: None, turn: None, inner: None, thing: None, what: What::Box { round: [0.0; 4], fill } }
     }
 
     #[test]

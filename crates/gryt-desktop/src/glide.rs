@@ -88,7 +88,7 @@ mod tests {
     use super::*;
 
     fn item(x: f32, fill: u32) -> Item {
-        Item { at: [x, 0.0, 10.0, 10.0], clip: [0.0, 0.0, 500.0, 500.0], fade: 1.0, fixed: false, sticky: None, turn: None, inner: None, what: What::Box { round: [0.0; 4], fill } }
+        Item { at: [x, 0.0, 10.0, 10.0], clip: [0.0, 0.0, 500.0, 500.0], fade: 1.0, fixed: false, sticky: None, turn: None, inner: None, thing: None, what: What::Box { round: [0.0; 4], fill } }
     }
 
     fn page(items: Vec<Item>) -> Arc<Page> {

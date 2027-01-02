@@ -348,7 +348,7 @@ mod tests {
             loaded("Reith", "400", "normal", "U+0-10FFFF", "r4", None),
             loaded("Reith", "bold", "normal", "U+0-10FFFF", "r7", None),
         ];
-        let text = |family: &str, weight: u16, italic: bool| Item { at: [0.0; 4], clip: [0.0; 4], fade: 1.0, fixed: false, sticky: None, turn: None, inner: None, what: What::Text(Text { text: "x".into(), family: family.into(), size: 16.0, weight, italic, color: 0, under: None, cut: false, loose: false }) };
+        let text = |family: &str, weight: u16, italic: bool| Item { at: [0.0; 4], clip: [0.0; 4], fade: 1.0, fixed: false, sticky: None, turn: None, inner: None, thing: None, what: What::Text(Text { text: "x".into(), family: family.into(), size: 16.0, weight, italic, color: 0, under: None, cut: false, loose: false }) };
         let files = |family: &str, weight: u16, italic: bool| wanted(&[text(family, weight, italic)], &all).pop().map(|f| f.files).unwrap_or_default();
         assert_eq!(files("\"Inter\", sans-serif", 650, false), ["font:650:latin", "font:650:cyrillic"]);
         assert_eq!((files("inter", 400, true), files("Reith", 600, false), files("Reith", 500, false), files("Reith", 300, false)), (vec!["font:400:slanted".to_string()], vec!["font:0:r7".to_string()], vec!["font:0:r4".to_string()], vec!["font:0:r4".to_string()]));

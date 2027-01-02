@@ -258,7 +258,7 @@ impl<'a, 'b> Draw<'a, 'b> {
                 wide.iter_mut().for_each(|w| *w *= x.min(y));
             }
         }
-        Some(Item { at, clip, fade, fixed: self.stays, sticky: self.with[1], turn, inner: self.with[0], what })
+        Some(Item { at, clip, fade, fixed: self.stays, sticky: self.with[1], turn, inner: self.with[0], thing: None, what })
     }
 
     pub(crate) fn rect(&self, i: usize) -> Rect {
