@@ -353,7 +353,8 @@ impl One {
                     changed.map_err(|e| e.to_string())?;
                     let now = Instant::now();
                     for name in wishes.borrow_and_update().files.iter() {
-                        let Some(url) = talk.feed.address(&format!("gryt:{name}")) else { continue };
+                        let Some((plain, _)) = gryt_core::page_list::file_name(name) else { continue };
+                        let Some(url) = talk.feed.address(&format!("gryt:{plain}")) else { continue };
                         if given.get(name).is_none_or(|t| now.duration_since(*t) > GIVEN) {
                             given.insert(name.clone(), now);
                             let _ = files.send((name.clone(), url.to_string()));
@@ -376,7 +377,8 @@ impl One {
             // One that can't be had is told too, or the apps would wait for it.
             let bytes = d.any(&url).await.filter(|b| b.len() <= MAX_PICTURE).unwrap_or_default();
             let called = gryt_core::page_list::font_name(&name);
-            let bytes = tokio::task::spawn_blocking(move || if is_font(&bytes) { crate::fonts::plain(&bytes, (0, 0), &called).unwrap_or_default() } else { bytes }).await.unwrap_or_default();
+            let weight = gryt_core::page_list::file_name(&name).map_or(0, |f| f.1);
+            let bytes = tokio::task::spawn_blocking(move || if is_font(&bytes) { crate::fonts::plain(&bytes, (weight, 0), &called).unwrap_or_default() } else { bytes }).await.unwrap_or_default();
             give(&format!("/{name}?room={}", self.room), &bytes).await?;
         }
         Ok(())

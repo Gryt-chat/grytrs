@@ -133,9 +133,15 @@ pub struct Face {
     pub files: Vec<String>,
 }
 
-// What a font calls itself once it's made from this file.
+// What a font calls itself once it's made from this file, with its weight when it's one of many in there.
 pub fn font_name(file: &str) -> String {
-    format!("Gryt page {}", file.get(..16).unwrap_or(file))
+    format!("Gryt page {}{}", file.get(..16).unwrap_or(file), file.get(64..).unwrap_or_default())
+}
+
+// A file's own name, and the weight that's made from it when it's a font with many: "<name>-700". None for anything else.
+pub fn file_name(asked: &str) -> Option<(&str, u16)> {
+    let (name, weight) = asked.split_once('-').map_or(Some((asked, 0)), |(n, w)| Some((n, w.parse().ok().filter(|w| (1..=1000).contains(w))?)))?;
+    (name.len() == 64 && name.bytes().all(|b| b.is_ascii_hexdigit())).then_some((name, weight))
 }
 
 // A film as the site's own player got it, in parts the apps fetch, unpack and play themselves.
@@ -578,6 +584,14 @@ mod tests {
         for new in [vec![item(1), item(1), item(3)], vec![item(3), item(1), item(2)], vec![]] {
             assert_eq!(follow(&old, &changes(&old, &new)), Some(new));
         }
+    }
+
+    #[test]
+    fn a_font_can_be_asked_for_at_one_weight() {
+        let name = "ab".repeat(32);
+        let (bold, odd) = (format!("{name}-700"), format!("{name}-7000"));
+        assert_eq!((file_name(&name), file_name(&bold), file_name(&odd), file_name("../x")), (Some((&*name, 0)), Some((&*name, 700)), None, None));
+        assert_ne!(font_name(&name), font_name(&bold));
     }
 
     #[test]
