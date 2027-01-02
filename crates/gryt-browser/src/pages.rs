@@ -19,7 +19,7 @@ use crate::fonts::{self, Loaded};
 use crate::hover::Sitting;
 use crate::translate::{self, Frame, Frames};
 
-type Socket = tokio_tungstenite::WebSocketStream<tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>>;
+pub(crate) type Socket = tokio_tungstenite::WebSocketStream<tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>>;
 
 const QUICKEST: Duration = Duration::from_millis(16);
 const SLOWEST: Duration = Duration::from_millis(200);
@@ -27,7 +27,7 @@ const AGAIN: Duration = Duration::from_millis(300);
 const SAY_AGAIN: Duration = Duration::from_secs(30);
 const ANSWER: Duration = Duration::from_secs(10);
 const MAX_ANSWER: usize = 256 << 20;
-const MAX_PICTURE: usize = 16 << 20;
+pub(crate) const MAX_PICTURE: usize = 16 << 20;
 const MAX_FONT: usize = 8 << 20;
 const MAX_FONTS: usize = 200;
 // Pages from other sites inside one page: a cookie box, a player, and then mostly ads.
@@ -150,10 +150,14 @@ struct Kid {
     ready: bool,
 }
 
+pub(crate) async fn connect(socket: &str) -> Result<Socket, String> {
+    let limits = WebSocketConfig::default().max_message_size(Some(MAX_ANSWER)).max_frame_size(Some(MAX_ANSWER));
+    tokio_tungstenite::connect_async_with_config(socket, Some(limits), false).await.map(|(ws, _)| ws).map_err(|e| e.to_string())
+}
+
 impl Devtools {
-    async fn open(socket: &str, target: &str) -> Result<Devtools, String> {
-        let limits = WebSocketConfig::default().max_message_size(Some(MAX_ANSWER)).max_frame_size(Some(MAX_ANSWER));
-        let (ws, _) = tokio_tungstenite::connect_async_with_config(socket, Some(limits), false).await.map_err(|e| e.to_string())?;
+    pub(crate) async fn open(socket: &str, target: &str) -> Result<Devtools, String> {
+        let ws = connect(socket).await?;
         let mut d = Devtools { ws, id: 0, session: String::new(), fonts: vec![], kids: vec![], sheets: HashMap::new() };
         let made = d.ask("Target.attachToTarget", json!({ "targetId": target, "flatten": true })).await?;
         d.session = made["sessionId"].as_str().ok_or("no session")?.into();
@@ -336,6 +340,15 @@ impl Devtools {
         tokio::task::spawn_blocking(move || cut_out(&bytes, view, at)).await.ok()?
     }
 
+    // A file of the page's, from what Chromium has or else from the site.
+    pub(crate) async fn any(&mut self, url: &str) -> Option<Vec<u8>> {
+        let frame = self.ask("Page.getFrameTree", json!({})).await.ok()?["frameTree"]["frame"]["id"].as_str()?.to_string();
+        match self.picture(&frame, url).await {
+            Some(b) if !b.is_empty() => Some(b),
+            _ => self.file(&frame, url).await,
+        }
+    }
+
     async fn picture(&mut self, frame: &str, name: &str) -> Option<Vec<u8>> {
         let (whose, name) = translate::owner(name);
         let kid = whose.and_then(|s| self.kids.iter().find(|k| k.session == s)).map(|k| (k.session.clone(), k.frame.clone()));
@@ -414,13 +427,13 @@ pub(crate) fn name_of(tab: &str, name: &str) -> String {
     sha2::Sha256::digest(format!("{own} {name}")).iter().map(|b| format!("{b:02x}")).collect()
 }
 
-fn pack(update: &Update) -> Vec<u8> {
+pub(crate) fn packed(update: &impl serde::Serialize) -> Vec<u8> {
     let mut z = flate2::write::GzEncoder::new(vec![], flate2::Compression::fast());
     let _ = z.write_all(&serde_json::to_vec(update).unwrap_or_default());
     z.finish().unwrap_or_default()
 }
 
-async fn give(path: &str, body: &[u8]) -> Result<bool, String> {
+pub(crate) async fn give(path: &str, body: &[u8]) -> Result<bool, String> {
     let (server, token) = SITE.lock().unwrap().clone().ok_or("not signed in yet")?;
     let r = send("POST", &format!("http://{server}/api/browser/page{path}"), 64 * 1024, Some(&token), Some(&Body { content_type: "application/octet-stream", bytes: body })).await.map_err(|e| e.to_string())?;
     let v: Value = serde_json::from_slice(&r.body).unwrap_or_default();
@@ -448,9 +461,12 @@ async fn tell(mut book: watch::Receiver<Book>, room: String) {
 impl Source {
     pub async fn run(mut self) {
         tokio::spawn(tell(self.book.clone(), self.room.clone()));
+        let (open, tabs) = watch::channel(BTreeMap::new());
+        tokio::spawn(crate::page_send::Sender { socket: self.socket.clone(), room: self.room.clone() }.run(tabs));
         let mut reading: BTreeMap<u32, (String, tokio::task::JoinHandle<()>)> = BTreeMap::new();
         loop {
             let wanted = self.tabs.borrow_and_update().clone();
+            let _ = open.send(wanted.iter().map(|(tab, (target, _))| (*tab, target.clone())).collect());
             reading.retain(|tab, (target, job)| {
                 let keep = wanted.get(tab).is_some_and(|(t, _)| t == target);
                 if !keep {
@@ -634,7 +650,7 @@ impl Reader {
                     head.zones = None;
                 }
                 let update = Update { head, steps: if whole { vec![Step::New(page.items.clone())] } else { changes(old, &page.items) } };
-                let took = give(&format!("?room={}&tab={}&whole={}", self.room, self.tab, u8::from(whole)), &pack(&update)).await?;
+                let took = give(&format!("?room={}&tab={}&whole={}", self.room, self.tab, u8::from(whole)), &packed(&update)).await?;
                 steps = if !took { WHOLE_EVERY } else if whole { 0 } else { steps + 1 };
                 (last, wait) = (Some(page), QUICKEST);
             } else {
