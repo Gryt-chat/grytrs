@@ -4826,6 +4826,15 @@ impl Client {
     }
 
     #[cfg(any(windows, target_os = "macos", target_os = "linux"))]
+    pub fn has_no_video(&mut self) -> bool {
+        let none = SFU_NO_VIDEO.load(std::sync::atomic::Ordering::Relaxed);
+        if none {
+            let text = tr("Camera and screen sharing don't work on this server. Whoever runs it has to upgrade it.");
+            toasts::push(&mut self.shared.lock().expect("ui state"), toasts::line("no-video", text, toasts::Tone::Bad, now_ms()));
+        }
+        none
+    }
+
     pub fn set_camera(&mut self, on: bool) {
         let commands = self.call_server().1;
         self.shared.lock().expect("ui state").device_menu = None;
@@ -14190,6 +14199,7 @@ fn parse() -> Result<Args, String> {
 static SFU_LEAVE: std::sync::OnceLock<tokio::sync::mpsc::UnboundedSender<()>> = std::sync::OnceLock::new();
 static SFU_DROPPED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 static SFU_NO_UDP: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+static SFU_NO_VIDEO: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 fn away_toast(id: &str, text: &str, until: i64) -> toasts::Toast {
     let mut toast = toasts::line(id, text, toasts::Tone::Plain, now_ms());
     (toast.until, toast.close) = (until, true);
@@ -14409,6 +14419,7 @@ fn spawn_voice_joiner(mut grants: tokio::sync::mpsc::UnboundedReceiver<Granted>,
                         });
                         let open = SEND_OPEN.load(std::sync::atomic::Ordering::Relaxed);
                         voice::command(format!("sending {}", u8::from(open)));
+                        SFU_NO_VIDEO.store(link.video.is_none(), std::sync::atomic::Ordering::Relaxed);
                         let video = link.video.clone().map(|offer| tokio::spawn(video_receive::run(offer)));
                         let mut held = Box::pin(link.keep_alive_answering(
                             |senders| {
@@ -14449,6 +14460,7 @@ fn spawn_voice_joiner(mut grants: tokio::sync::mpsc::UnboundedReceiver<Granted>,
                         };
                         // Dropped here: a socket held open while waiting for the next call keeps us in the room until the SFU times out.
                         drop(held);
+                        SFU_NO_VIDEO.store(false, std::sync::atomic::Ordering::Relaxed);
                         for task in [video, silent].into_iter().flatten() {
                             task.abort();
                         }

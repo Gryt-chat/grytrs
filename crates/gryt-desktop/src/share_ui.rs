@@ -491,11 +491,11 @@ pub fn button(allowed: bool, cx: &mut Context<Client>) -> Option<AnyElement> {
     if !allowed && !live {
         return None;
     }
-    let click = cx.listener(move |_, _, _, cx| {
+    let click = cx.listener(move |this, _, _, cx| {
         if live {
             let mut open = MENU.lock().unwrap();
             *open = !*open;
-        } else {
+        } else if !this.has_no_video() {
             open_picker(false);
         }
         cx.notify();
@@ -626,7 +626,7 @@ pub fn rail_button(allowed: bool, cx: &mut Context<Client>) -> Option<AnyElement
         .on_release(cx.listener(move |this, _, _, cx| {
             if live {
                 stop(this);
-            } else {
+            } else if !this.has_no_video() {
                 this.back_to_call();
                 open_picker(false);
             }

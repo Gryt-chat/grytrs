@@ -1,3 +1,4 @@
+use crate::lang::tr;
 use crate::trf;
 use serde::Deserialize;
 
@@ -184,8 +185,23 @@ pub fn notice_for_server(
     })
 }
 
+const UNSUPPORTED: &str = "unsupported-server";
+
+// Version and engine arrive together, so a version without an engine is the TS server.
+pub fn unsupported_server(version: Option<&str>, engine: Option<&str>, dismissed: &[String]) -> Option<ServerNotice> {
+    let old = version.is_some_and(is_version) && engine != Some("rust");
+    (old && !dismissed.iter().any(|id| id == UNSUPPORTED)).then(|| ServerNotice {
+        fixed_in: String::new(),
+        url: "https://docs.gryt.chat/docs/host/move-to-rust".into(),
+        title: String::new(),
+        ids: vec![UNSUPPORTED.into()],
+    })
+}
+
 pub fn notice_text(fixed_in: &str, hosted_here: bool) -> String {
-    if hosted_here {
+    if fixed_in.is_empty() {
+        tr("This server's version is no longer supported. Upgrade it to keep voice and video working.").into()
+    } else if hosted_here {
         trf!(
             "This server has a known security issue. Update Gryt and it\u{2019}ll run {version} or later.", version = fixed_in
         )
@@ -313,6 +329,15 @@ mod tests {
         let mut voice = notice("v", "9.0.0");
         voice.surface = "voice".into();
         assert!(notice_for_server(&[voice], Some("1.0.0"), None, &[]).is_none());
+    }
+
+    #[test]
+    fn only_a_server_that_isnt_rust_is_unsupported() {
+        let shown = |version, engine, dismissed: &[String]| unsupported_server(version, engine, dismissed).is_some();
+        assert!(shown(Some("1.16.0"), None, &[]));
+        assert!(!shown(Some("1.1.31"), Some("rust"), &[]));
+        assert!(!shown(None, None, &[]), "its details haven't come yet");
+        assert!(!shown(Some("1.16.0"), None, &["unsupported-server".into()]));
     }
 
     #[test]
