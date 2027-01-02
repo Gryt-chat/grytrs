@@ -94,6 +94,11 @@ impl Tree {
         self.nodes.len()
     }
 
+    // Every element with one of these tags, in no order.
+    pub fn tagged<'a>(&'a self, tags: &'a [&str]) -> impl Iterator<Item = Id> + 'a {
+        self.nodes.iter().filter(move |(_, n)| matches!(&n.what, What::Element { tag, space: Space::Html, .. } if tags.contains(&tag.as_str()))).map(|(id, _)| *id)
+    }
+
     pub fn is_empty(&self) -> bool {
         self.nodes.is_empty()
     }

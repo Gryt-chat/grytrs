@@ -451,6 +451,15 @@ impl Feed {
         self.keep(vec![Change::Attr { id, name: "style".into(), value }])
     }
 
+    // What a field says now, under a name of ours. Nothing when that's as it was.
+    pub fn says(&mut self, id: Id, name: &str, value: Option<String>) -> Result<Told, Lost> {
+        let Some(What::Element { attrs, .. }) = self.tree.get(id).map(|n| &n.what) else { return Ok(Told::default()) };
+        if attrs.iter().find(|(n, _)| n == name).map(|(_, v)| v) == value.as_ref() {
+            return Ok(Told::default());
+        }
+        self.keep(vec![Change::Attr { id, name: name.into(), value }])
+    }
+
     // The answer to Ask::Chosen. None when there's none to get.
     pub fn chosen(&mut self, id: Id, url: Option<&str>) -> Result<Told, Lost> {
         self.read.waiting.remove(&id);
