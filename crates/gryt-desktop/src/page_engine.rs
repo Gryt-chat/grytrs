@@ -5,7 +5,7 @@ use std::time::{Duration, Instant};
 
 use gpui::{TextRun, TextSystem, WindowTextSystem, px};
 use gryt_core::http::get_with;
-use gryt_core::page_list::{self, Item, Page, What, font_name};
+use gryt_core::page_list::{self, Field, Item, Page, What, font_name};
 use gryt_core::page_tree::{Change, Id, Tree};
 use gryt_core::tab_book::TREE;
 use gryt_page::boxes::Boxes;
@@ -51,6 +51,7 @@ struct Made {
     tall: f32,
     items: Vec<Item>,
     fonts: Vec<page_list::Face>,
+    field: Option<Field>,
     // Where each element is, and if it stays there when the page scrolls.
     spots: Vec<(Id, page_list::Rect, bool)>,
 }
@@ -114,10 +115,14 @@ pub fn dress(page: Arc<Page>, tab: (u32, u32), site: &Site, text: &Arc<TextSyste
         height: made.tall,
         items: made.items.clone(),
         fonts: made.fonts.clone(),
-        // shortcut: what scrolls by itself, sticks or is written in comes when the layout knows of it.
+        // shortcut: what scrolls by itself or sticks comes when the layout knows of it.
         boxes: vec![],
         sticky: vec![],
-        field: None,
+        // What the server has heard is told with its own words, so those two stay together.
+        field: made.field.clone().map(|f| match &page.field {
+            Some(s) => Field { words: page_list::Text { text: s.words.text.clone(), ..f.words }, chosen: s.chosen, ..f },
+            None => f,
+        }),
         reacts: None,
         ..(*page).clone()
     });
@@ -282,12 +287,12 @@ impl Work {
         }
         // A style can ask how big a box is, and the box can grow because of it.
         let mut left = 3;
-        let (mut items, spots) = loop {
+        let ((mut items, field), spots) = loop {
             let mut b = Boxes::new(&looks, &mut self.fonts, &natural);
             b.lay_out(room);
             let rooms = b.rooms();
             if left == 0 || !looks.is_news(&rooms) {
-                break (gryt_page::draw::all(&b, &looks, room), gryt_page::draw::spots(&b, &looks));
+                break (gryt_page::draw::page(&b, &looks, room), gryt_page::draw::spots(&b, &looks));
             }
             drop(b);
             looks.give_room(&rooms);
@@ -305,7 +310,7 @@ impl Work {
             }
         }
         let tall = items.first().map_or(view[1], |i| i.at[3]);
-        Made { view, tall, items, spots, fonts: self.fonts.used.values().cloned().collect() }
+        Made { view, tall, items, field, spots, fonts: self.fonts.used.values().cloned().collect() }
     }
 }
 

@@ -1,13 +1,14 @@
-use gryt_core::page_list::{Fit, Rect, What, cross};
+use gryt_core::page_list::{Field, Fit, Rect, SELECTED, Text, What, cross};
 use gryt_core::page_tree::Space;
 use style::computed_values::object_fit::T as O;
 use style::computed_values::visibility::T::Visible;
 use style::properties::ComputedValues;
 use style::values::computed::Appearance;
 use style::values::computed::svg::SVGPaint;
+use style::values::generics::color::GenericColorOrAuto as ColorOrAuto;
 use style::values::generics::svg::SVGPaintKind;
 
-use crate::draw::{Draw, around, rgba};
+use crate::draw::{Draw, around, rgba, said};
 use crate::page::{At, Element, Kind};
 use crate::sizes::edges;
 
@@ -22,14 +23,50 @@ impl Draw<'_, '_> {
         let inner = [r[0] + lt + pad.left, r[1] + t + pad.top, r[2] - lt - rt - pad.left - pad.right, r[3] - t - bt - pad.top - pad.bottom];
         if e.what == Space::Html && ["input", "textarea", "select"].contains(&&**e.name) {
             let words: Vec<_> = x.laid.iter().flat_map(|l| l.words.clone()).collect();
+            let caret = x.laid.as_ref().and_then(|l| l.caret);
             self.field(e, &look, r, clip, fade);
+            let clip = cross(clip, around(self.now, inner));
+            let ink = match &look.get_inherited_ui().caret_color.0 {
+                ColorOrAuto::Color(c) => rgba(look.resolve_color(c)),
+                ColorOrAuto::Auto => rgba(look.get_inherited_text().color),
+            };
+            if let Some([to, from]) = caret.map(|c| c.map(|c| [c[0] + r[0], c[1] + r[1], c[2], c[3]])) {
+                // shortcut: only marked words on one line, until each line says where it starts and ends.
+                if from != to && from[1] == to[1] {
+                    self.push([from[0].min(to[0]), to[1], (to[0] - from[0]).abs(), to[3]], clip, fade, What::Box { round: [0.0; 4], fill: SELECTED });
+                }
+                self.cursor = self.placed(to, clip, fade, What::Box { round: [0.0; 4], fill: ink });
+            }
+            if let Some(written) = e.attr(" caret").filter(|_| !e.is("textarea")) {
+                let first = words.iter().find(|_| e.attr(" value").is_some_and(|v| !v.is_empty())).map(|w| [w.at[1] + r[1], w.at[3]]);
+                self.write(e, written, &look, [inner, clip], first, ink, fade);
+                // What it says when it's empty is there until something is.
+                if first.is_some() {
+                    return;
+                }
+            }
             for w in words {
-                self.words(&w, [w.at[0] + r[0], w.at[1] + r[1], w.at[2], w.at[3]], cross(clip, around(self.now, inner)), fade, false);
+                self.words(&w, [w.at[0] + r[0], w.at[1] + r[1], w.at[2], w.at[3]], clip, fade, false);
             }
         }
         let round = self.round(&look, r);
         if let Some(what) = self.picture(at, e, &look, round).filter(|_| inner[2] > 0.0 && inner[3] > 0.0) {
             self.push(inner, clip, fade, what);
+        }
+    }
+
+    // A line that somebody writes in. The app draws it with what its own person typed, also before the server has heard it.
+    fn write(&mut self, e: &Element, caret: &str, look: &ComputedValues, [inner, room]: [Rect; 2], line: Option<[f32; 2]>, ink: u32, fade: f32) {
+        let color = rgba(look.resolve_color(&look.get_inherited_text()._webkit_text_fill_color));
+        let text = Text { text: e.attr(" value").unwrap_or_default().into(), loose: true, ..said(look, color) };
+        let tall = text.size * 1.2;
+        let [top, tall] = line.unwrap_or([inner[1] + (inner[3] - tall) / 2.0, tall]);
+        let at = [inner[0], top, inner[2], tall];
+        let mut chosen = caret.split(' ').filter_map(|n| n.parse().ok());
+        let (from, secret) = (chosen.next().unwrap_or(0), e.attr("type").is_some_and(|t| t.eq_ignore_ascii_case("password")));
+        self.writing = Some(Field { room, at: around(self.now, at), fixed: self.stays, words: text.clone(), chosen: [from, chosen.next().unwrap_or(from)], ink, secret, inner: None });
+        if !text.text.is_empty() {
+            self.push(at, room, fade, What::Text(text));
         }
     }
 
@@ -130,7 +167,7 @@ impl Draw<'_, '_> {
 
 #[cfg(test)]
 mod tests {
-    use gryt_core::page_list::{Fit, What};
+    use gryt_core::page_list::{Fit, SELECTED, What};
     use gryt_core::page_tree::{Branch, Space, What as Told};
 
     use crate::boxes::tests::{el, with, words};
@@ -168,5 +205,57 @@ mod tests {
     fn a_film_isnt_drawn_yet() {
         let odd = Branch { id: 50, what: Told::Element { tag: "video".into(), space: Space::Html, attrs: vec![] }, inside: None, sheets: vec![], kids: vec![] };
         assert_eq!(drawn("", vec![odd]).len(), 1);
+    }
+
+    fn field_of(attrs: &[(&str, &str)], tag: &str, kids: Vec<Branch>) -> (Vec<gryt_core::page_list::Item>, Option<gryt_core::page_list::Field>) {
+        let css = "input,textarea,select{font:10px/1 x;border:0;padding:0;margin:0;color:#00f;width:60px} input:focus{background:#ff0} input::placeholder{color:#0f0}";
+        let all: Vec<_> = attrs.iter().copied().chain([("placeholder", "Say")]).collect();
+        crate::boxes::tests::laid(css, vec![el(2, "div", "", vec![with(50, Space::Html, tag, &all, kids)])], |b, l| crate::draw::page(b, l, [200.0, 100.0]))
+    }
+
+    fn said(all: &[gryt_core::page_list::Item]) -> Vec<(String, u32)> {
+        all.iter().filter_map(|i| if let What::Text(t) = &i.what { Some((t.text.clone(), t.color)) } else { None }).collect()
+    }
+
+    #[test]
+    fn a_field_shows_what_is_written_instead_of_its_hint() {
+        assert_eq!(said(&field_of(&[], "input", vec![]).0), [("Say".into(), 0x00ff_00ff)]);
+        assert_eq!(said(&field_of(&[(" value", "two  owls")], "input", vec![]).0), [("two\u{a0}\u{a0}owls".into(), 0x0000_ffff)]);
+        let (all, field) = field_of(&[(" value", "owl"), (" caret", "1 3")], "input", vec![]);
+        let f = field.unwrap();
+        assert_eq!((f.words.text.as_str(), f.chosen, f.ink, f.at[0], f.room[2]), ("owl", [1, 3], 0x0000_ffff, 0.0, 60.0));
+        assert!(all.iter().any(|i| i.at == f.at && matches!(&i.what, What::Text(t) if t.loose)), "the app draws this one itself");
+        assert!(all.iter().any(|i| matches!(i.what, What::Box { fill: 0xffff_00ff, .. })), "its style when it's written in");
+        let last = all.last().unwrap();
+        assert_eq!((last.at[0], last.at[2], matches!(last.what, What::Box { fill: 0x0000_ffff, .. })), (15.0, 1.5, true), "the cursor comes last");
+        assert!(all.iter().any(|i| matches!(i.what, What::Box { fill: SELECTED, .. }) && i.at[0] == 5.0 && i.at[2] == 10.0), "and two letters are marked");
+        let (all, field) = field_of(&[(" caret", "0 0")], "input", vec![]);
+        assert_eq!((said(&all).len(), field.unwrap().words.text.as_str()), (1, ""));
+    }
+
+    #[test]
+    fn a_list_shows_the_one_that_was_chosen() {
+        let option = |id, t: &str| with(id, Space::Html, "option", &[], vec![words(id + 1, t)]);
+        let all = field_of(&[(" chosen", "1")], "select", vec![option(60, "owl"), option(70, "crow")]).0;
+        assert_eq!(said(&all), [("crow".into(), 0x0000_ffff)]);
+    }
+
+    #[test]
+    fn the_cursor_stands_on_its_line_in_a_field_of_many() {
+        let at = |value: &str, n: usize| {
+            let (all, field) = field_of(&[(" value", value), (" caret", &format!("{n} {n}"))], "textarea", vec![]);
+            assert!(field.is_none());
+            all.iter().find(|i| i.at[2] == 1.5).map(|i| [i.at[0], i.at[1] - all.iter().find(|i| matches!(i.what, What::Text(_))).map_or(0.0, |i| i.at[1])])
+        };
+        assert_eq!([at("owl\ncrow", 2), at("owl\ncrow", 6), at("owl\n", 4), at("", 0)], [Some([10.0, 0.0]), Some([10.0, 10.0]), Some([0.0, 10.0]), Some([0.0, 0.0])]);
+    }
+
+    #[test]
+    fn a_ticked_box_is_told_by_what_it_says_now() {
+        let ticked = |attrs: &[(&str, &str)]| {
+            let all: Vec<_> = attrs.iter().copied().chain([("type", "checkbox")]).collect();
+            drawn("", vec![el(2, "div", "", vec![with(50, Space::Html, "input", &all, vec![])])]).iter().any(|i| matches!(i.what, What::Picture { .. }))
+        };
+        assert_eq!([ticked(&[("checked", "")]), ticked(&[("checked", ""), (" checked", "0")]), ticked(&[(" checked", "1")]), ticked(&[])], [true, false, true, false]);
     }
 }

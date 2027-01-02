@@ -680,4 +680,15 @@ pub(crate) mod tests {
         touched.note(&t, &Change::Attr { id: 20, name: "class".into(), value: Some("other".into()) });
         assert!(!touched.is_seen_by(&looks_for("a:has(.on){}")) && touched.is_seen_by(&looks_for("a:has(.other){}")) && touched.is_seen_by(&looks_for("a:has(.\\31 x){}")));
     }
+
+    #[test]
+    fn a_page_is_light_until_it_says_it_can_be_dark() {
+        let back = |css: &str| {
+            let style = Branch { sheets: vec!["s".into()], ..el(9, "style", &[], vec![]) };
+            let l = looks(vec![style, el(3, "input", &[], vec![])], &[("s", css)], Screen { dark: true, ..SCREEN });
+            let s = l.look(l.page.at[&3]).unwrap();
+            crate::draw::rgba(s.resolve_color(&s.get_background().background_color))
+        };
+        assert_eq!((back(""), back(":root{color-scheme:light dark}")), (0xffff_ffff, 0x3b3b_3bff));
+    }
 }

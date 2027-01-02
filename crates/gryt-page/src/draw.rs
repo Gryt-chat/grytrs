@@ -10,7 +10,7 @@ use style::values::specified::box_::DisplayInside;
 use style::values::specified::text::TextDecorationLine;
 
 use gryt_core::page_tree::Id;
-use gryt_core::page_list::{Fit, Item, Length, Rect, Text, What, cross};
+use gryt_core::page_list::{Field, Fit, Item, Length, Rect, Text, What, cross};
 
 use crate::boxes::{Boxes, What as Inside};
 use crate::lines::{Piece, Words};
@@ -77,6 +77,22 @@ fn fit_of(size: &style::values::computed::BackgroundSize, x: &LengthPercentage, 
     }
 }
 
+// How words of this look are written.
+pub(crate) fn said(s: &ComputedValues, color: u32) -> Text {
+    let f = s.get_font();
+    Text {
+        text: String::new(),
+        family: style_traits::ToCss::to_css_string(&f.font_family),
+        size: f.font_size.computed_size().px(),
+        weight: f.font_weight.value() as u16,
+        italic: f.font_style != style::values::computed::font::FontStyle::NORMAL,
+        color,
+        under: None,
+        cut: false,
+        loose: false,
+    }
+}
+
 pub(crate) struct Draw<'a, 'b> {
     pub(crate) b: &'a Boxes<'b>,
     pub(crate) looks: &'a Looks,
@@ -90,7 +106,11 @@ pub(crate) struct Draw<'a, 'b> {
     pub(crate) now: Move,
     // Those that stay where they are in the window, and if this one does.
     fixed: Vec<bool>,
-    stays: bool,
+    pub(crate) stays: bool,
+    // The field that's written in.
+    pub(crate) writing: Option<Field>,
+    // Its cursor, which goes on top of everything.
+    pub(crate) cursor: Option<Item>,
 }
 
 // Where each element is, a place for each line of one that goes over many, and if it stays there when the page scrolls.
@@ -108,10 +128,15 @@ pub fn spots(b: &Boxes, looks: &Looks) -> Vec<(Id, Rect, bool)> {
 
 // Everything to draw, from the back to the front.
 pub fn all(b: &Boxes, looks: &Looks, size: [f32; 2]) -> Vec<Item> {
+    page(b, looks, size).0
+}
+
+// The same, and the field that's written in, when it has one line.
+pub fn page(b: &Boxes, looks: &Looks, size: [f32; 2]) -> (Vec<Item>, Option<Field>) {
     let n = b.all.len();
     let of_node: std::collections::HashMap<At, usize> = b.all.iter().enumerate().filter_map(|(i, x)| Some((x.node?, i))).collect();
     let mut d = Draw::new(b, looks);
-    let Some(root) = n.checked_sub(1) else { return vec![] };
+    let Some(root) = n.checked_sub(1) else { return (vec![], None) };
     // The page's own colour comes from its body when the page has none, and fills everything.
     let body = looks.page.nodes.iter().position(|n| matches!(&n.kind, Kind::Element(e) if e.is("body"))).and_then(|at| of_node.get(&(at as At))).copied();
     let fill = |i: usize| rgba(b.all[i].look.resolve_color(&b.all[i].look.get_background().background_color));
@@ -119,7 +144,8 @@ pub fn all(b: &Boxes, looks: &Looks, size: [f32; 2]) -> Vec<Item> {
     let tall = (0..n).map(|i| d.spots[i][1] + b.all[i].layout.size.height).fold(size[1], f32::max);
     d.push([0.0, 0.0, size[0], tall], EVERYWHERE, 1.0, What::Box { round: [0.0; 4], fill: if fill(back) & 0xff == 0 { 0xffff_ffff } else { fill(back) } });
     d.stack(root, 1.0, true);
-    d.out
+    d.out.extend(d.cursor);
+    (d.out, d.writing)
 }
 
 impl<'a, 'b> Draw<'a, 'b> {
@@ -136,7 +162,7 @@ impl<'a, 'b> Draw<'a, 'b> {
             within[i].extend(own.chain(lines));
         }
         let spots = (0..n).map(|i| b.place(i)).collect();
-        let mut d = Draw { b, looks, out: vec![], within, spots, clips: vec![EVERYWHERE; n], moves: vec![STILL; n], now: STILL, fixed: vec![false; n], stays: false };
+        let mut d = Draw { b, looks, out: vec![], within, spots, clips: vec![EVERYWHERE; n], moves: vec![STILL; n], now: STILL, fixed: vec![false; n], stays: false, writing: None, cursor: None };
         for i in (0..n).rev() {
             // What a box is in comes after it in the list.
             let up = b.all[i].up;
@@ -190,7 +216,7 @@ impl<'a, 'b> Draw<'a, 'b> {
     }
 
     // Moved and turned as the box it's in.
-    fn placed(&self, mut at: Rect, clip: Rect, fade: f32, mut what: What) -> Option<Item> {
+    pub(crate) fn placed(&self, mut at: Rect, clip: Rect, fade: f32, mut what: What) -> Option<Item> {
         let m = self.now;
         let mut turn = None;
         if m != STILL {
@@ -502,24 +528,13 @@ impl<'a, 'b> Draw<'a, 'b> {
         let at_now = around(self.now, at);
         let over = at_now[0] + at_now[2] - clip[0] - clip[2];
         let cut = ends && over > 1.0 && at_now[0] < clip[0] + clip[2];
-        let f = s.get_font();
         let color = rgba(s.resolve_color(&s.get_inherited_text()._webkit_text_fill_color));
         // A line under words goes for everything inside what it was said about.
         let under = self.under(w).map(|c| if c & 0xff == 0 { color } else { c });
         if color & 0xff == 0 {
             return;
         }
-        let text = Text {
-            text: w.text.clone(),
-            family: style_traits::ToCss::to_css_string(&f.font_family),
-            size: f.font_size.computed_size().px(),
-            weight: f.font_weight.value() as u16,
-            italic: f.font_style != style::values::computed::font::FontStyle::NORMAL,
-            color,
-            under,
-            cut,
-            loose: false,
-        };
+        let text = Text { text: w.text.clone(), under, cut, ..said(s, color) };
         self.push(at, clip, fade, What::Text(text));
     }
 

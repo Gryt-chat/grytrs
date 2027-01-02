@@ -140,6 +140,8 @@ pub struct Laid {
     pub tall: f32,
     pub first: Option<f32>,
     pub last: Option<f32>,
+    // Where the text cursor stands in a field, and the other end of what's marked.
+    pub caret: Option<[[f32; 4]; 2]>,
     // Left, top, width and height, from where the lines start.
     pub words: Vec<Words>,
     pub spans: Vec<(At, [f32; 4])>,
