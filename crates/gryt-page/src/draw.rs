@@ -424,7 +424,7 @@ impl Draw<'_, '_> {
         let (r, mut clip) = (self.rect(i), self.clips[i]);
         let look = x.look.clone();
         if let Inside::Thing(_) = x.what {
-            return;
+            return self.thing(i, fade);
         }
         let Some(laid) = &x.laid else { return };
         if matches!(x.what, Inside::Table(_)) {
