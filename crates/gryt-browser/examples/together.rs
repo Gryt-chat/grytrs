@@ -9,7 +9,9 @@ use gryt_core::browser_icons::Icons;
 use gryt_core::channel_browser::{Access, ChannelBrowser, TRACK, sound_track};
 use gryt_core::page_list::{Page, Update, What};
 use gryt_core::identity::Identity;
+use gryt_core::page_tree::{Change, Tree, What as Kind};
 use gryt_core::session::{Command, Event, Session};
+use gryt_core::tab_book::TREE;
 use gryt_core::shared_input::{self as si, Action, Button, Head, Inbox, Outbox};
 use gryt_core::video_link::{Incoming, VideoLink};
 use gryt_core::video_wire::{AUDIO_TRACK, Header, keyframe_request};
@@ -304,6 +306,22 @@ fn page_of(p: &Person, server: &str, tab: u64) -> Option<Page> {
     Some(page)
 }
 
+// The same page as a tree, as our own page engine gets it.
+fn tree_of(p: &Person, server: &str, tab: u64) -> Option<Tree> {
+    let (status, body) = fetch(p, server, &format!("?tab={}", tab as u32 | TREE));
+    let mut rest = body.get(8..).filter(|_| status == 200)?;
+    let mut tree = Tree::default();
+    while rest.len() > 4 {
+        let n = u32::from_be_bytes(rest[..4].try_into().ok()?) as usize;
+        let changes: Vec<Change> = serde_json::from_reader(flate2::read::GzDecoder::new(&rest[4..4 + n])).ok()?;
+        for c in changes {
+            tree.apply(c).ok()?;
+        }
+        rest = &rest[4 + n..];
+    }
+    Some(tree)
+}
+
 fn a_tab_of_her_own(server: &str, mia: &Person, leo: &Person) {
     println!("a tab of her own");
     let tab = mia.see(|s| s.page["tabs"][0][0].as_u64().unwrap_or(0));
@@ -326,6 +344,18 @@ fn a_tab_of_her_own(server: &str, mia: &Person, leo: &Person) {
     let pictures = gryt_core::fmp4::samples(&head, &get(&film.parts[0].name)).map_or(0, |s| s.len());
     check(head.size == (64, 32) && pictures == 10, "the film arrives as the site sent it");
     check(fetch(leo, server, &format!("?tab={tab}")).0 == 200, "Leo may look too");
+    let from = Instant::now();
+    // It's only sent once somebody asks, and goes on as the page changes.
+    let tree = loop {
+        let tree = tree_of(mia, server, tab).unwrap_or_default();
+        let tags: Vec<String> = (0..500).filter_map(|i| if let Some(Kind::Element { tag, .. }) = tree.get(i).map(|n| &n.what) { Some(tag.clone()) } else { None }).collect();
+        if ["body", "div", "video"].iter().all(|t| tags.iter().any(|k| k == t)) {
+            break tags;
+        }
+        check(from.elapsed() < Duration::from_secs(20), &format!("the page comes as a tree too: {tags:?}"));
+        std::thread::sleep(Duration::from_millis(300));
+    };
+    println!("    as a tree the page has {} elements", tree.len());
     mia.act(Action::Look(0));
     leo.wait("that she is back with the others", 5, |s| s.page["looks"].as_array().is_some_and(Vec::is_empty));
 }

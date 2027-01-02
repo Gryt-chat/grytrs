@@ -1,0 +1,359 @@
+use std::collections::{BTreeMap, HashMap};
+use std::time::{Duration, Instant};
+
+use futures_util::{SinkExt, StreamExt};
+use gryt_core::http::get_with;
+use gryt_core::page_tree::{Change, Id, Lost};
+use gryt_core::tab_book::TREE;
+use serde::Deserialize;
+use serde_json::{Value, json};
+use tokio::sync::{mpsc, watch};
+use tokio::task::JoinHandle;
+use tokio_tungstenite::tungstenite::Message;
+
+use crate::page_feed::{self, Ask, CHOSEN, Feed, RULES, Told};
+use crate::pages::{Devtools, MAX_PICTURE, Socket, connect, give, packed};
+
+// What happens within this goes out together.
+const TOGETHER: Duration = Duration::from_millis(16);
+// The server takes 400 after a whole one.
+const WHOLE_EVERY: u32 = 390;
+const AGAIN: Duration = Duration::from_secs(1);
+// One that's asked for again after this isn't on the server any more.
+const GIVEN: Duration = Duration::from_secs(10);
+const MAX_WISHES: usize = 1 << 20;
+
+// What the apps want that's only sent when it's asked for.
+#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
+struct Wishes {
+    n: u64,
+    trees: Vec<u32>,
+    files: Vec<String>,
+}
+
+// What an answer from Chromium is for.
+#[derive(Debug, PartialEq)]
+enum For {
+    Whole,
+    Attrs(Id),
+    Css(String),
+    // First the node is found, and then something is run on it.
+    Find(Box<For>),
+    Rules(String, i32),
+    Chosen(Id),
+}
+
+// Everything that's asked of Chromium about one page, and what came of it.
+#[derive(Default)]
+struct Talk {
+    feed: Feed,
+    ready: bool,
+    id: u64,
+    asked: HashMap<u64, For>,
+    // To send to Chromium, in this order.
+    say: Vec<Value>,
+}
+
+impl Talk {
+    fn ask(&mut self, (method, params): (&str, Value), what: Option<For>) {
+        self.id += 1;
+        self.say.push(json!({ "id": self.id, "method": method, "params": params }));
+        what.map(|w| self.asked.insert(self.id, w));
+    }
+
+    fn start(&mut self) {
+        // The styles come after the page, or Chromium says nothing about them.
+        for ask in [("Page.enable", json!({})), page_feed::listen(), ("CSS.enable", json!({}))] {
+            self.ask(ask, None);
+        }
+        self.ask(page_feed::read(), Some(For::Whole));
+    }
+
+    fn told(&mut self, told: Result<Told, Lost>) -> Vec<Change> {
+        let Ok(told) = told else {
+            (self.ready, self.asked) = (false, HashMap::new());
+            self.ask(page_feed::read(), Some(For::Whole));
+            return vec![];
+        };
+        for a in told.ask {
+            let node = |n: Id| ("DOM.resolveNode", json!({ "nodeId": n }));
+            match a {
+                Ask::Kids(n) => self.ask(page_feed::kids(n), None),
+                Ask::Attrs(n) => self.ask(("DOM.getAttributes", json!({ "nodeId": n })), Some(For::Attrs(n))),
+                Ask::Css(s) => self.ask(("CSS.getStyleSheetText", json!({ "styleSheetId": s })), Some(For::Css(s))),
+                Ask::Rules { sheet, node: n, at } => self.ask(node(n), Some(For::Find(Box::new(For::Rules(sheet, at))))),
+                Ask::Chosen(n) => self.ask(node(n), Some(For::Find(Box::new(For::Chosen(n))))),
+            }
+        }
+        told.changes
+    }
+
+    fn hear(&mut self, v: &Value) -> Vec<Change> {
+        if let Some(method) = v["method"].as_str() {
+            // Before the page is read, only what's about its styles counts.
+            let early = method.starts_with("CSS.") || method.starts_with("Page.frameNav");
+            if !self.ready && !early {
+                return vec![];
+            }
+            let told = self.feed.hear(method, &v["params"]);
+            return self.told(told);
+        }
+        let Some(what) = v["id"].as_u64().and_then(|id| self.asked.remove(&id)) else { return vec![] };
+        let got = &v["result"];
+        let told = match what {
+            For::Whole => {
+                let whole = self.feed.whole(got);
+                self.ready = whole.is_some();
+                whole.ok_or(Lost(0))
+            }
+            For::Attrs(n) if self.ready => self.feed.style(n, got),
+            For::Attrs(_) => return vec![],
+            For::Css(s) => self.feed.sheet(&s, got["text"].as_str()),
+            For::Find(then) => match (got["object"]["objectId"].as_str(), *then) {
+                (Some(o), then) => {
+                    let (run, with) = if let For::Rules(_, at) = then { (RULES, vec![json!({ "value": at })]) } else { (CHOSEN, vec![]) };
+                    self.ask(("Runtime.callFunctionOn", json!({ "objectId": o, "functionDeclaration": run, "arguments": with, "returnByValue": true, "awaitPromise": true })), Some(then));
+                    return vec![];
+                }
+                (None, For::Rules(s, _)) => self.feed.sheet(&s, None),
+                _ => return vec![],
+            },
+            For::Rules(s, _) => self.feed.sheet(&s, got["result"]["value"].as_str()),
+            For::Chosen(n) => self.feed.chosen(n, got["result"]["value"].as_str()),
+        };
+        self.told(told)
+    }
+}
+
+pub(crate) struct Sender {
+    pub socket: String,
+    pub room: String,
+}
+
+impl Sender {
+    // Asks the server what the apps want, and sends that for as long as they do.
+    pub async fn run(self, mut tabs: watch::Receiver<BTreeMap<u32, String>>) {
+        let (wish, wishes) = watch::channel(Wishes::default());
+        let mut sending: BTreeMap<u32, (String, JoinHandle<()>)> = BTreeMap::new();
+        loop {
+            let known = wish.borrow().n;
+            tokio::select! {
+                new = self.wishes(known) => match new {
+                    Some(new) => drop(wish.send(new)),
+                    None => tokio::time::sleep(AGAIN).await,
+                },
+                open = tabs.changed() => if open.is_err() { return },
+            }
+            let (now, open) = (wish.borrow().clone(), tabs.borrow_and_update().clone());
+            sending.retain(|tab, (target, job)| {
+                let keep = now.trees.contains(tab) && open.get(tab) == Some(target) && !job.is_finished();
+                if !keep {
+                    job.abort();
+                }
+                keep
+            });
+            for tab in now.trees {
+                let Some(target) = open.get(&tab) else { continue };
+                sending.entry(tab).or_insert_with(|| {
+                    let one = One { socket: self.socket.clone(), room: self.room.clone(), tab, target: target.clone() };
+                    (target.clone(), tokio::spawn(one.run(wishes.clone())))
+                });
+            }
+        }
+    }
+
+    async fn wishes(&self, known: u64) -> Option<Wishes> {
+        let (server, token) = crate::drive::SITE.lock().unwrap().clone()?;
+        let url = format!("http://{server}/api/browser/page?room={}&asked={known}", self.room);
+        let r = get_with(&url, MAX_WISHES, Some(&token)).await.ok().filter(|r| r.status == 200)?;
+        serde_json::from_slice(&r.body).ok()
+    }
+}
+
+// One tab's page.
+struct One {
+    socket: String,
+    room: String,
+    tab: u32,
+    target: String,
+}
+
+impl One {
+    async fn run(self, wishes: watch::Receiver<Wishes>) {
+        loop {
+            if let Err(e) = self.send(wishes.clone()).await {
+                eprintln!("browser  the tree couldn't be sent: {e}");
+            }
+            tokio::time::sleep(AGAIN).await;
+        }
+    }
+
+    async fn send(&self, mut wishes: watch::Receiver<Wishes>) -> Result<(), String> {
+        let (mut ws, session) = attach(&self.socket, &self.target).await?;
+        let (files, wanted) = mpsc::unbounded_channel();
+        // It ends when this does, as nobody is left to ask for files.
+        let fetching = self.files(wanted);
+        tokio::pin!(fetching);
+        let mut talk = Talk { id: 1, ..Default::default() };
+        let (mut news, mut steps, mut out): (Vec<Change>, u32, _) = (vec![], WHOLE_EVERY, None::<tokio::time::Instant>);
+        let mut given: HashMap<String, Instant> = HashMap::new();
+        talk.start();
+        loop {
+            for mut v in std::mem::take(&mut talk.say) {
+                v["sessionId"] = session.as_str().into();
+                ws.feed(Message::Text(v.to_string().into())).await.map_err(|e| e.to_string())?;
+            }
+            ws.flush().await.map_err(|e| e.to_string())?;
+            let due = async { match out { Some(t) => tokio::time::sleep_until(t).await, None => std::future::pending().await } };
+            tokio::select! {
+                m = ws.next() => {
+                    let Some(Ok(m)) = m else { return Err("the browser closed".into()) };
+                    let Message::Text(t) = m else { continue };
+                    let Ok(v) = serde_json::from_str::<Value>(&t) else { continue };
+                    if v["method"] == "Target.detachedFromTarget" {
+                        return Err("the tab is gone".into());
+                    }
+                    if v["sessionId"] != session.as_str() {
+                        continue;
+                    }
+                    news.extend(talk.hear(&v));
+                    if !news.is_empty() && out.is_none() {
+                        out = Some(tokio::time::Instant::now() + TOGETHER);
+                    }
+                }
+                () = due => {
+                    out = None;
+                    if let Some(at) = news.iter().rposition(|c| matches!(c, Change::Whole(_))) {
+                        news.drain(..at);
+                        steps = WHOLE_EVERY;
+                    }
+                    let whole = steps >= WHOLE_EVERY;
+                    let all = if whole { talk.feed.tree.told() } else { std::mem::take(&mut news) };
+                    news.clear();
+                    let took = give(&format!("?room={}&tab={}&whole={}", self.room, self.tab | TREE, u8::from(whole)), &packed(&all)).await?;
+                    steps = if !took { WHOLE_EVERY } else if whole { 0 } else { steps + 1 };
+                    if !took {
+                        // It started over, and has to hear everything.
+                        out = Some(tokio::time::Instant::now() + AGAIN);
+                    }
+                }
+                changed = wishes.changed() => {
+                    changed.map_err(|e| e.to_string())?;
+                    let now = Instant::now();
+                    for name in wishes.borrow_and_update().files.iter() {
+                        let Some(url) = talk.feed.address(&format!("gryt:{name}")) else { continue };
+                        if given.get(name).is_none_or(|t| now.duration_since(*t) > GIVEN) {
+                            given.insert(name.clone(), now);
+                            let _ = files.send((name.clone(), url.to_string()));
+                        }
+                    }
+                }
+                done = &mut fetching => return done,
+            }
+        }
+    }
+
+    // On a line of its own, as a big file would hold up the page.
+    async fn files(&self, mut wanted: mpsc::UnboundedReceiver<(String, String)>) -> Result<(), String> {
+        let mut line = None;
+        while let Some((name, url)) = wanted.recv().await {
+            let d = match &mut line {
+                Some(d) => d,
+                None => line.insert(Devtools::open(&self.socket, &self.target).await?),
+            };
+            // One that can't be had is told too, or the apps would wait for it.
+            let bytes = d.any(&url).await.filter(|b| b.len() <= MAX_PICTURE).unwrap_or_default();
+            let called = gryt_core::page_list::font_name(&name);
+            let bytes = tokio::task::spawn_blocking(move || if is_font(&bytes) { crate::fonts::plain(&bytes, (0, 0), &called).unwrap_or_default() } else { bytes }).await.unwrap_or_default();
+            give(&format!("/{name}?room={}", self.room), &bytes).await?;
+        }
+        Ok(())
+    }
+}
+
+fn is_font(b: &[u8]) -> bool {
+    b.get(..4).is_some_and(|b| [&b"wOF2"[..], b"wOFF", b"OTTO", b"true", b"\0\x01\0\0"].contains(&b))
+}
+
+async fn attach(socket: &str, target: &str) -> Result<(Socket, String), String> {
+    let mut ws = connect(socket).await?;
+    let ask = json!({ "id": 1, "method": "Target.attachToTarget", "params": { "targetId": target, "flatten": true } });
+    ws.send(Message::Text(ask.to_string().into())).await.map_err(|e| e.to_string())?;
+    let heard = async {
+        while let Some(Ok(m)) = ws.next().await {
+            let Message::Text(t) = m else { continue };
+            let v: Value = serde_json::from_str(&t).unwrap_or_default();
+            if v["id"] == 1 {
+                return v["result"]["sessionId"].as_str().map(String::from);
+            }
+        }
+        None
+    };
+    let session = tokio::time::timeout(Duration::from_secs(10), heard).await.ok().flatten().ok_or("no session")?;
+    Ok((ws, session))
+}
+
+#[cfg(test)]
+mod tests {
+    use gryt_core::page_tree::{Tree, What};
+
+    use super::*;
+
+    fn said(t: &mut Talk) -> Vec<(u64, String)> {
+        std::mem::take(&mut t.say).iter().map(|v| (v["id"].as_u64().unwrap(), v["method"].as_str().unwrap().to_string())).collect()
+    }
+
+    fn page(text: &str) -> Value {
+        json!({ "root": { "nodeId": 1, "nodeType": 9, "nodeName": "#document", "documentURL": "https://a.test/", "childNodeCount": 1, "children": [
+            { "nodeId": 2, "nodeType": 1, "nodeName": "P", "localName": "p", "attributes": [], "childNodeCount": 1, "children": [{ "nodeId": 3, "nodeType": 3, "nodeName": "#text", "nodeValue": text }] }] } })
+    }
+
+    fn words(t: &Tree) -> Vec<String> {
+        (1..9).filter_map(|i| t.get(i)).filter_map(|n| if let What::Text(t) = &n.what { Some(t.clone()) } else { None }).collect()
+    }
+
+    #[test]
+    fn a_page_is_read_and_then_followed() {
+        let (mut t, mut theirs) = (Talk::default(), Tree::default());
+        t.start();
+        let asked = said(&mut t);
+        assert_eq!(asked.iter().map(|a| a.1.as_str()).collect::<Vec<_>>(), ["Page.enable", "DOM.enable", "CSS.enable", "DOM.getDocument"]);
+        let change = json!({ "method": "DOM.characterDataModified", "params": { "nodeId": 3, "characterData": "two" } });
+        assert!(t.hear(&change).is_empty(), "the page isn't here yet");
+        for v in [json!({ "id": asked[3].0, "result": page("one") }), change] {
+            t.hear(&v).into_iter().for_each(|c| theirs.apply(c).unwrap());
+        }
+        assert_eq!(words(&theirs), ["two"]);
+    }
+
+    #[test]
+    fn a_page_that_got_lost_is_read_again() {
+        let mut t = Talk::default();
+        t.start();
+        let first = said(&mut t)[3].0;
+        t.hear(&json!({ "id": first, "result": page("one") }));
+        said(&mut t);
+        t.hear(&json!({ "method": "DOM.documentUpdated", "params": {} }));
+        let again = said(&mut t);
+        assert_eq!(again.last().unwrap().1, "DOM.getDocument");
+        let news = t.hear(&json!({ "id": again.last().unwrap().0, "result": page("new") }));
+        assert!(matches!(news[0], Change::Whole(_)));
+        assert_eq!(words(&t.feed.tree), ["new"]);
+    }
+
+    #[test]
+    fn a_sheet_that_code_wrote_is_read_from_the_page_itself() {
+        let mut t = Talk::default();
+        t.told(Ok(Told { changes: vec![], ask: vec![Ask::Rules { sheet: "s".into(), node: 2, at: -1 }] }));
+        let find = said(&mut t);
+        assert_eq!(find[0].1, "DOM.resolveNode");
+        t.hear(&json!({ "id": find[0].0, "result": { "object": { "objectId": "o" } } }));
+        assert_eq!(t.say[0]["params"]["arguments"], json!([{ "value": -1 }]));
+        assert_eq!(said(&mut t)[0].1, "Runtime.callFunctionOn");
+    }
+
+    #[test]
+    fn a_font_is_told_from_a_picture() {
+        assert!(is_font(b"wOF2....") && is_font(b"\0\x01\0\0..") && !is_font(b"\x89PNG....") && !is_font(b"wO"));
+    }
+}
