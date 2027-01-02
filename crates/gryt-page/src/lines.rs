@@ -13,7 +13,7 @@ use style::properties::ComputedValues;
 use style::values::computed::{LineHeight, Length, OverflowWrap, WordBreak};
 use style::values::generics::box_::{BaselineShiftKeyword, GenericBaselineShift};
 use style::values::specified::box_::AlignmentBaseline;
-use style::values::specified::text::TextTransform;
+use style::values::specified::text::{TextTransform, TextWrapStyle};
 
 use crate::letters::{Letters, Metrics};
 use crate::page::At;
@@ -136,12 +136,15 @@ pub struct Words {
     pub look: Arc<ComputedValues>,
 }
 
+const DOTS: &str = "\u{2026}";
+
 #[derive(Debug, Default)]
 pub struct Laid {
     pub wide: f32,
     pub tall: f32,
     pub first: Option<f32>,
     pub last: Option<f32>,
+    pub lines: usize,
     // Where the text cursor stands in a field, and the other end of what's marked.
     pub caret: Option<[[f32; 4]; 2]>,
     // Left, top, width and height, from where the lines start.
@@ -343,7 +346,11 @@ impl Inline {
     }
 
     fn hyphen(&self, letters: &mut dyn Letters, i: &Item) -> f32 {
-        letters.shape(self.spans[i.span].font, "-").iter().map(|g| g.1).sum()
+        self.wide_of(letters, i, "-")
+    }
+
+    fn wide_of(&self, letters: &mut dyn Letters, i: &Item, text: &str) -> f32 {
+        letters.shape(self.spans[i.span].font, text).iter().map(|g| g.1).sum()
     }
 
     // Which box it is, for one that stands among the words.
@@ -376,6 +383,23 @@ impl Inline {
 
     // `room` says from where and how wide a line can be that starts this far down.
     pub fn lay(&self, letters: &mut dyn Letters, memory: &Memory, sized: &dyn Fn(usize) -> Sized, room: &mut dyn FnMut(f32, f32) -> (f32, f32, f32), around: f32) -> Laid {
+        let out = self.lay_under(f32::INFINITY, letters, memory, sized, room, around);
+        // Chromium evens out six lines at most.
+        if self.spans[0].style.get_inherited_text().text_wrap_style != TextWrapStyle::Balance || !(2..=6).contains(&out.lines) {
+            return out;
+        }
+        // The narrowest that still gives as many lines.
+        let (mut low, mut high) = (0.0, out.wide);
+        while high - low > 1.0 {
+            let half = (low + high) / 2.0;
+            let fits = self.lay_under(half, letters, memory, sized, room, around).lines <= out.lines;
+            if fits { high = half } else { low = half }
+        }
+        Laid { wide: out.wide, ..self.lay_under(high, letters, memory, sized, room, around) }
+    }
+
+    // No line goes on past `cap`, and the words still stand in all the room there is.
+    fn lay_under(&self, cap: f32, letters: &mut dyn Letters, memory: &Memory, sized: &dyn Fn(usize) -> Sized, room: &mut dyn FnMut(f32, f32) -> (f32, f32, f32), around: f32) -> Laid {
         let known = self.measure(letters, memory, around);
         let items = &known.items;
         let width = |i: &Item| self.box_at(i).map_or(i.wide, |b| sized(b).wide);
@@ -386,10 +410,12 @@ impl Inline {
         let indent = t.text_indent.length.resolve(Length::new(around)).px();
         let (mut from, mut y, mut first) = (0, 0.0f32, true);
         let mut ends_at: Vec<f32> = vec![];
+        let most = self.most.max(most_lines(&root.style));
         let mut going: Vec<usize> = vec![];
         while from < items.len() {
             let (x, top, wide) = room(y, width(&items[from]));
             y = top;
+            let until = wide.min(cap);
             // How far this line goes.
             let (mut to, mut used, mut hang, mut cut, mut forced) = (from, if first { indent } else { 0.0 }, 0.0f32, None, None);
             let mut ended = false;
@@ -400,7 +426,7 @@ impl Inline {
                     ended = true;
                     break;
                 }
-                if to > from && i.cut && (!self.is_soft(&items[to - 1]) || used + self.hyphen(letters, &items[to - 1]) <= wide + 0.01) {
+                if to > from && i.cut && (!self.is_soft(&items[to - 1]) || used + self.hyphen(letters, &items[to - 1]) <= until + 0.01) {
                     cut = Some(to);
                 }
                 if to > from && i.force {
@@ -409,7 +435,7 @@ impl Inline {
                 if i.kind == Kind::Space {
                     hang += i.wide;
                 // A space at the end of a line hangs out, also when something ends right after it.
-                } else if used + width(i) + if matches!(i.kind, Kind::Open | Kind::Close) { 0.0 } else { hang } > wide + 0.01 && (cut.is_some() || forced.is_some()) {
+                } else if used + width(i) + if matches!(i.kind, Kind::Open | Kind::Close) { 0.0 } else { hang } > until + 0.01 && (cut.is_some() || forced.is_some()) {
                     to = cut.or(forced).unwrap_or(to);
                     break;
                 } else if matches!(i.kind, Kind::Open | Kind::Close) {
@@ -422,10 +448,21 @@ impl Inline {
             }
             let last = to >= items.len();
             let mut line = &items[from..to];
+            // The last line that shows ends with dots when there's more, and lets go of the letters they need.
+            let mut dots = 0.0;
+            if !last && most > 0 && ends_at.len() + 1 == most as usize
+                && let Some(i) = line.iter().rev().find(|i| i.kind == Kind::Letter)
+            {
+                dots = self.wide_of(letters, i, DOTS);
+                let mut sum = if first { indent } else { 0.0 };
+                let fits = line.iter().take_while(|i| { sum += width(i); sum + dots <= wide + 0.01 }).count();
+                let end = line[..fits].iter().rposition(|i| i.kind != Kind::Space && i.kind != Kind::NewLine).map_or(0, |n| n + 1);
+                line = &line[..end.max(1)];
+            }
             // The spaces at the end hang out, and take no room.
             let used: f32 = {
                 let n = line.iter().rposition(|i| matches!(i.kind, Kind::Letter | Kind::Box)).map_or(0, |n| n + 1);
-                line.iter().enumerate().filter(|(k, i)| *k < n || i.kind != Kind::Space).map(|(_, i)| width(i)).sum::<f32>() + if first { indent } else { 0.0 }
+                line.iter().enumerate().filter(|(k, i)| *k < n || i.kind != Kind::Space).map(|(_, i)| width(i)).sum::<f32>() + dots + if first { indent } else { 0.0 }
             };
             let empty = !ended && line.iter().all(|i| matches!(i.kind, Kind::Space) || (matches!(i.kind, Kind::Open | Kind::Close) && i.wide == 0.0));
             if empty {
@@ -442,7 +479,7 @@ impl Inline {
                 _ => 0.0,
             };
             let gaps = line.iter().rposition(|i| matches!(i.kind, Kind::Letter | Kind::Box)).map_or(0, |n| line[..n].iter().filter(|i| i.kind == Kind::Space).count());
-            let stretch = if t.text_align == A::Justify && !last && !ended && gaps > 0 { free / gaps as f32 } else { 0.0 };
+            let stretch = if t.text_align == A::Justify && !last && !ended && dots == 0.0 && gaps > 0 { free / gaps as f32 } else { 0.0 };
             if empty {
                 break;
             }
@@ -537,6 +574,10 @@ impl Inline {
                     w.text = format!("{}-", w.text.trim_end_matches('\u{ad}')).into();
                     w.at[2] += self.hyphen(letters, i);
                 }
+                if let (true, Some(w)) = (dots > 0.0, out.words.last_mut()) {
+                    w.text = format!("{}{DOTS}", w.text).into();
+                    w.at[2] += dots;
+                }
             }
             going = open.iter().map(|(s, _)| *s).collect();
             open.into_iter().rev().for_each(|(s, a)| close(s, a, at, &mut out));
@@ -548,7 +589,7 @@ impl Inline {
             (from, first) = (to, false);
         }
         // The lines after the last one that's wanted are still there, and take no room.
-        let most = self.most.max(most_lines(&root.style));
+        out.lines = ends_at.len();
         out.tall = if most > 0 { ends_at.get(most as usize - 1).copied().unwrap_or(y) } else { y };
         self.trim(&mut out);
         out
@@ -728,6 +769,23 @@ mod tests {
         assert_eq!(said(&text("").say("lær\u{ad}produkter").lay(50.0)), [("lær-", 0.0, 0.0), ("produkter", 0.0, 10.0)]);
         assert_eq!(said(&text("").say("a owl\u{ad}let").lay(25.0)), [("a", 0.0, 0.0), ("owl-", 0.0, 10.0), ("let", 0.0, 20.0)], "the hyphen has to fit too");
         assert_eq!(text("").say("owl\u{ad}").lay(50.0).words[0].at[2], 15.0);
+    }
+
+    #[test]
+    fn balanced_lines_are_about_as_long() {
+        let css = "text-wrap:balance";
+        assert_eq!(said(&text("").say("one two six ten a").lay(75.0)), [("one two six ten", 0.0, 0.0), ("a", 0.0, 10.0)]);
+        assert_eq!(said(&text(css).say("one two six ten a").lay(75.0)), [("one two", 0.0, 0.0), ("six ten a", 0.0, 10.0)]);
+        assert_eq!(said(&text(&format!("{css};text-align:center")).say("owls owl").lay(30.0)), [("owls", 5.0, 0.0), ("owl", 7.5, 10.0)]);
+        assert_eq!(said(&text(css).say("one line").lay(75.0)), [("one line", 0.0, 0.0)]);
+    }
+
+    #[test]
+    fn the_last_line_that_shows_ends_with_dots() {
+        let css = "display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2";
+        let l = text(css).say("one two six ten owl").lay(35.0);
+        assert_eq!((said(&l)[1].0, l.words[1].at[2], l.tall), ("six te\u{2026}", 35.0, 20.0));
+        assert_eq!(said(&text(css).say("one two six").lay(35.0))[1].0, "six", "nothing is hidden");
     }
 
     #[test]
