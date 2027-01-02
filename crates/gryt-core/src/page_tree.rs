@@ -131,6 +131,24 @@ impl Tree {
         }
     }
 
+    // Everything there is, for somebody who wasn't here from the start. One level at a time, as a site decides how deep its page is.
+    pub fn told(&self) -> Vec<Change> {
+        let Some(root) = self.root else { return vec![] };
+        let alone = |id: &Id| self.nodes.get(id).map(|n| Branch { id: *id, what: n.what.clone(), inside: None, sheets: n.sheets.clone(), kids: vec![] });
+        let sheets = self.sheets.iter().map(|(id, css)| Change::Sheet { id: id.clone(), css: css.clone() });
+        let mut out: Vec<Change> = sheets.chain(alone(&root).map(Change::Whole)).collect();
+        let mut left = vec![root];
+        while let Some(id) = left.pop() {
+            let Some(n) = self.nodes.get(&id) else { continue };
+            if !n.kids.is_empty() {
+                out.push(Change::Kids { parent: id, kids: n.kids.iter().filter_map(alone).collect() });
+            }
+            out.extend(n.inside.map(|i| Change::Inside { host: id, root: alone(&i) }));
+            left.extend(n.inside.iter().chain(&n.kids));
+        }
+        out
+    }
+
     pub fn apply(&mut self, change: Change) -> Result<(), Lost> {
         match change {
             Change::Whole(branch) => {
@@ -267,6 +285,11 @@ mod tests {
         t.apply(Change::Inside { host: 5, root: Some(root(20)) }).unwrap();
         t.apply(Change::Inside { host: 5, root: Some(root(30)) }).unwrap();
         assert_eq!((t.get(5).unwrap().inside, t.get(21).is_none(), t.get(31).is_some()), (Some(30), true, true));
+        t.apply(Change::Sheet { id: "s".into(), css: "a{}".into() }).unwrap();
+        t.apply(Change::Uses { id: 30, sheets: vec!["s".into()] }).unwrap();
+        let mut late = Tree::default();
+        t.told().into_iter().for_each(|c| late.apply(c).unwrap());
+        assert_eq!(late, t, "somebody who comes later gets all of it");
         t.apply(Change::Out(5)).unwrap();
         assert!(t.get(31).is_none(), "a shadow goes with the one it's in");
     }
@@ -302,6 +325,9 @@ mod tests {
         let mut t = Tree::default();
         t.apply(Change::Whole(el(1, "div", vec![]))).unwrap();
         (2..200_000).for_each(|id| t.apply(Change::In { parent: id - 1, after: None, branch: el(id, "div", vec![]) }).unwrap());
+        let mut late = Tree::default();
+        t.told().into_iter().for_each(|c| late.apply(c).unwrap());
+        assert!(late == t);
         t.apply(Change::Out(2)).unwrap();
         assert_eq!(t.len(), 1);
     }
