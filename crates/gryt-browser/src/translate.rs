@@ -1,7 +1,7 @@
 use std::collections::{HashMap, HashSet};
 use std::hash::{Hash, Hasher};
 
-use gryt_core::page_list::{Field, Fit, Item, Length, Page, Point, Rect, SELECTED, Scroller, Sticky, Text, Touch, Turn, What, cross};
+use gryt_core::page_list::{Field, Fit, Item, Length, Page, Point, Rect, SELECTED, Scroller, Sticky, Stop, Text, Touch, Turn, What, cross, strips};
 use serde_json::{Value, json};
 
 // What Chromium is asked to tell about each box. `look` finds them by place, so the order is part of the format.
@@ -138,7 +138,6 @@ fn fit(size: &str, place: &str, repeat: bool) -> Fit {
     }
 }
 
-type Stop = (u32, f32);
 
 // Angles that aren't along a side keep their first and last colour only.
 fn gradient(s: &str, [_, _, w, h]: Rect) -> Option<(f32, Vec<Stop>)> {
@@ -175,24 +174,6 @@ fn along(s: &str, of: f32) -> f32 {
         (_, Some((a, b))) => one(a) + one(b),
         _ => one(s),
     }
-}
-
-// One piece for each pair of colours, as the apps draw two at a time. Each is the whole box, seen through its own strip.
-fn pieces([x, y, w, h]: Rect, angle: f32, stops: &[Stop]) -> Vec<(Rect, Stop, Stop)> {
-    let (first, last) = (stops[0], stops[stops.len() - 1]);
-    if stops.len() == 2 || angle % 90.0 != 0.0 {
-        return vec![([x, y, w, h], first, last)];
-    }
-    let mut ends = vec![(first.0, 0.0)];
-    ends.extend(stops.iter().map(|s| (s.0, s.1.clamp(0.0, 1.0))));
-    ends.push((last.0, 1.0));
-    let part = |a: f32, b: f32| match angle as i32 {
-        0 => [x, y + h * (1.0 - b), w, h * (b - a)],
-        90 => [x + w * a, y, w * (b - a), h],
-        180 => [x, y + h * a, w, h * (b - a)],
-        _ => [x + w * (1.0 - b), y, w * (b - a), h],
-    };
-    ends.windows(2).filter(|p| p[1].1 > p[0].1).map(|p| (part(p[0].1, p[1].1), p[0], p[1])).collect()
 }
 
 // Changes when a drawing in the page does, like play turning into pause. What's in an element comes right after it.
@@ -880,7 +861,7 @@ fn document(snapshot: &Value, others: &Frames, which: usize, shift: (f32, f32), 
                     _ => at,
                 };
                 let Some((angle, stops)) = gradient(one, to) else { continue };
-                pieces(to, angle, &stops).into_iter().for_each(|(part, a, b)| within(cross(at, part), to, What::Gradient { round, angle, from: a, to: b }));
+                strips(to, angle, &stops).into_iter().for_each(|(part, a, b)| within(cross(at, part), to, What::Gradient { round, angle, from: a, to: b }));
             }
         }
         let color_of = sides.map(|k| color(look(&format!("border-{k}-color"))));
@@ -1074,7 +1055,7 @@ mod tests {
         let at = [0.0, 0.0, 10.0, 100.0];
         assert_eq!(gradient("linear-gradient(to right, rgb(9, 0, 0) 10%, rgba(0, 0, 0, 0))", at), Some((90.0, vec![(0x090000ff, 0.1), (0x09000000, 1.0)])));
         let (angle, stops) = gradient("linear-gradient(rgb(9, 0, 0) 0px, rgb(9, 0, 0) calc(100% - 50px), rgba(0, 0, 0, 0) 100%)", at).unwrap();
-        assert_eq!(pieces(at, angle, &stops), [([0.0, 0.0, 10.0, 50.0], (0x090000ff, 0.0), (0x090000ff, 0.5)), ([0.0, 50.0, 10.0, 50.0], (0x090000ff, 0.5), (0x09000000, 1.0))]);
+        assert_eq!(strips(at, angle, &stops), [([0.0, 0.0, 10.0, 50.0], (0x090000ff, 0.0), (0x090000ff, 0.5)), ([0.0, 50.0, 10.0, 50.0], (0x090000ff, 0.5), (0x09000000, 1.0))]);
         assert_eq!(family("A, B", "100%", "\"wght\" 5, \"wdth\" 25"), "A, B, wdth 25");
         assert_eq!((family("A", "75%", "normal"), family("A", "100%", "normal")), ("A, wdth 75".to_string(), "A".to_string()));
     }
