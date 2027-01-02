@@ -70,6 +70,75 @@ fn inner(s: &str) -> &str {
     s[1..].strip_suffix(&s[..1]).unwrap_or(&s[1..])
 }
 
+// Styles with what they import written in, as the apps have nowhere to get it. `find` has the styles by the name of their address.
+pub fn joined(css: &str, mut find: impl FnMut(&str) -> Option<String>) -> String {
+    let (mut out, mut i) = (String::new(), 0);
+    loop {
+        let rest = &css[i..];
+        let mut now = rest.trim_start();
+        while let Some(more) = now.strip_prefix("/**/") {
+            now = more.trim_start();
+        }
+        let skip = rest.len() - now.len();
+        let end = ends(now);
+        if let Some(import) = now[..end].strip_prefix("@import") {
+            let mut parts = import.splitn(3, '"').skip(1);
+            let (name, how) = (parts.next().unwrap_or_default(), parts.next().unwrap_or_default());
+            out += &find(name).map_or(String::new(), |css| only(how.trim_start_matches([')', ' ']).trim(), css));
+        } else if now[..end].starts_with("@layer") && now[end..].starts_with(';') {
+            out += &format!("{};", &now[..end]);
+        } else if !now.starts_with("@charset") {
+            return if i == 0 { css.into() } else { out + now };
+        }
+        i = (i + skip + end + 1).min(css.len());
+    }
+}
+
+// Where a rule ends, or what's in it begins.
+fn ends(css: &str) -> usize {
+    let (mut i, mut deep) = (0, 0u32);
+    while let Some(c) = css[i..].chars().next() {
+        match c {
+            '"' | '\'' => {
+                i += string(&css[i..]);
+                continue;
+            }
+            '(' => deep += 1,
+            ')' => deep = deep.saturating_sub(1),
+            ';' | '{' if deep == 0 => break,
+            _ => {}
+        }
+        i += c.len_utf8();
+    }
+    i
+}
+
+// What an import says after its address: a layer, what the browser has to know, and which windows it's for.
+fn only(how: &str, css: String) -> String {
+    let inside = |s: &str| {
+        let mut deep = 0;
+        s.char_indices().find_map(|(i, c)| { deep += i32::from(c == '(') - i32::from(c == ')'); (deep == 0).then_some(i + 1) }).unwrap_or(s.len())
+    };
+    let (mut how, mut css) = (how, css);
+    let mut layer = None;
+    if let Some(rest) = how.strip_prefix("layer") {
+        let n = if rest.starts_with('(') { inside(rest) } else { 0 };
+        (layer, how) = (Some(rest[..n].trim_matches(['(', ')'])), rest[n..].trim());
+    }
+    let mut knows = None;
+    if let Some(rest) = how.strip_prefix("supports") {
+        let n = inside(rest);
+        (knows, how) = (Some(&rest[..n]), rest[n..].trim());
+    }
+    if let Some(name) = layer {
+        css = format!("@layer {name}{{{css}}}");
+    }
+    if let Some(what) = knows {
+        css = format!("@supports {what}{{{css}}}");
+    }
+    if how.is_empty() { css } else { format!("@media {how}{{{css}}}") }
+}
+
 // The same styles with a name for each address in them, and without the comments.
 pub fn hide(css: &str, base: Option<&Url>, names: &mut Names) -> String {
     let (mut out, mut i) = (String::with_capacity(css.len()), 0);
@@ -149,6 +218,21 @@ mod tests {
         all.sort_by_key(|(name, _)| out.find(name.as_str()));
         all.iter().enumerate().for_each(|(i, (name, _))| out = out.replace(name.as_str(), &format!("N{i}")));
         (out, all.into_iter().map(|(_, a)| a).collect())
+    }
+
+    #[test]
+    fn what_a_sheet_imports_is_written_into_it() {
+        let have = |n: &str| (n != "gone").then(|| format!("{n}{{}}"));
+        assert_eq!(joined("a{b:c}", have), "a{b:c}");
+        assert_eq!(joined("/**/@charset \"x\";@import url(\"one\");\n@import \"two\" print and (width > 3px);@import \"gone\";/**/*{}", have), "one{}@media print and (width > 3px){two{}}*{}");
+        assert_eq!(joined("@layer a,b;@import url(\"x\") layer(a) supports((a:b) or (c:d)) screen;@layer c{p{}}", have), "@layer a,b;@media screen{@supports ((a:b) or (c:d)){@layer a{x{}}}}@layer c{p{}}");
+        assert_eq!(joined("@import url(\"x;y\")", have), "x;y{}");
+        let mut names = Names::default();
+        let base = Url::parse("https://a.test/css/all.css").unwrap();
+        let css = hide("@import url(https://f.test/one.css?a=1;2);@import 'two.css';", Some(&base), &mut names);
+        let mut asked = vec![];
+        joined(&css, |n| { asked.push(names[n].to_string()); None });
+        assert_eq!(asked, ["https://f.test/one.css?a=1;2", "https://a.test/css/two.css"]);
     }
 
     #[test]

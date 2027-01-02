@@ -139,6 +139,8 @@ pub struct Devtools {
     kids: Vec<Kid>,
     // The page's stylesheets, and what each changes when it's pointed at. None until it's been read.
     sheets: HashMap<String, Option<BTreeSet<String>>>,
+    // An empty page nobody sees, for files that the page's own rules only let itself have: its session and its frame.
+    beside: Option<(String, String)>,
 }
 
 struct Kid {
@@ -158,7 +160,7 @@ pub(crate) async fn connect(socket: &str) -> Result<Socket, String> {
 impl Devtools {
     pub(crate) async fn open(socket: &str, target: &str) -> Result<Devtools, String> {
         let ws = connect(socket).await?;
-        let mut d = Devtools { ws, id: 0, session: String::new(), fonts: vec![], kids: vec![], sheets: HashMap::new() };
+        let mut d = Devtools { ws, id: 0, session: String::new(), fonts: vec![], kids: vec![], sheets: HashMap::new(), beside: None };
         let made = d.ask("Target.attachToTarget", json!({ "targetId": target, "flatten": true })).await?;
         d.session = made["sessionId"].as_str().ok_or("no session")?.into();
         for method in ["Page.enable", "DOM.enable", "DOMSnapshot.enable", "CSS.enable", "Performance.enable"] {
@@ -300,18 +302,38 @@ impl Devtools {
         if let Some(data) = url.strip_prefix("data:") {
             return written_out(data);
         }
-        let got = self.ask("Network.loadNetworkResource", json!({ "frameId": frame, "url": url, "options": { "disableCache": false, "includeCredentials": false } })).await.ok()?;
+        if let Some(b) = self.load(&self.session.clone(), frame, url).await {
+            return Some(b);
+        }
+        if self.beside.is_none() {
+            self.beside = self.open_beside().await;
+        }
+        let (session, frame) = self.beside.clone()?;
+        self.load(&session, &frame, url).await
+    }
+
+    // Chromium closes it when this connection ends, and never counts it as a tab.
+    async fn open_beside(&mut self) -> Option<(String, String)> {
+        let own = self.ask("Target.getTargetInfo", json!({})).await.ok()?["targetInfo"]["browserContextId"].clone();
+        let made = self.ask_in("", "Target.createTarget", json!({ "url": "about:blank", "hidden": true, "browserContextId": own })).await.ok()?;
+        let session = self.ask_in("", "Target.attachToTarget", json!({ "targetId": made["targetId"], "flatten": true })).await.ok()?["sessionId"].as_str()?.to_string();
+        let frame = self.ask_in(&session, "Page.getFrameTree", json!({})).await.ok()?["frameTree"]["frame"]["id"].as_str()?.to_string();
+        Some((session, frame))
+    }
+
+    async fn load(&mut self, session: &str, frame: &str, url: &str) -> Option<Vec<u8>> {
+        let got = self.ask_in(session, "Network.loadNetworkResource", json!({ "frameId": frame, "url": url, "options": { "disableCache": false, "includeCredentials": false } })).await.ok()?;
         let handle = got["resource"]["stream"].as_str()?.to_string();
         let mut out = vec![];
         while out.len() < MAX_FONT {
-            let part = self.ask("IO.read", json!({ "handle": handle, "size": 1 << 20 })).await.ok()?;
+            let part = self.ask_in(session, "IO.read", json!({ "handle": handle, "size": 1 << 20 })).await.ok()?;
             let text = part["data"].as_str().unwrap_or_default();
             if part["base64Encoded"] == true { out.extend(base64::engine::general_purpose::STANDARD.decode(text).ok()?) } else { out.extend_from_slice(text.as_bytes()) }
             if part["eof"] == true {
                 break;
             }
         }
-        let _ = self.ask("IO.close", json!({ "handle": handle })).await;
+        let _ = self.ask_in(session, "IO.close", json!({ "handle": handle })).await;
         Some(out).filter(|b| b.len() < MAX_FONT)
     }
 

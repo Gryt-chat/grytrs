@@ -783,6 +783,33 @@ impl<'a> Boxes<'a> {
         }
     }
 
+    // How wide a box is with everything that floats in it side by side. Taffy only counts the widest of them.
+    fn beside(&mut self, me: usize) -> f32 {
+        use taffy::style::{Clear, Float as Side};
+        let kids: Vec<usize> = self.all[me].kids.iter().map(|k| usize::from(*k)).filter(|k| !self.all[*k].style.position.is_out_of_flow()).collect();
+        if !kids.iter().any(|k| self.all[*k].style.float != Side::None) {
+            return 0.0;
+        }
+        let (mut most, mut now) = (0.0f32, 0.0);
+        for k in kids {
+            let (side, clear) = (self.all[k].style.float, self.all[k].style.clear);
+            if clear != Clear::None {
+                now = 0.0;
+            }
+            let wide = self.atom(k, AvailableSpace::MaxContent, None, RunMode::ComputeSize).0.wide;
+            most = most.max(now + wide);
+            now = if side == Side::None { 0.0 } else { now + wide };
+        }
+        let s = &self.all[me].style;
+        let edge = |v: taffy::style::LengthPercentage| Dimension::from(v).into_option().unwrap_or(0.0);
+        let own = match s.size.width.into_option() {
+            Some(_) => return 0.0,
+            None => [s.padding.left, s.padding.right, s.border.left, s.border.right].map(edge).iter().sum::<f32>(),
+        };
+        let limit = Dimension::from(s.max_size.width).into_option().unwrap_or(f32::INFINITY);
+        (most + own).min(limit)
+    }
+
     // As wide as what's in it, but no wider than there's room for, when that can be.
     fn hugged(&mut self, k: usize, input: LayoutInput, room: Option<f32>) -> f32 {
         let mut wide = |space| self.compute_child_layout(NodeId::from(k), LayoutInput { run_mode: RunMode::ComputeSize, axis: taffy::tree::RequestedAxis::Horizontal, available_space: Size { width: space, height: AvailableSpace::MaxContent }, ..input }).size.width;
@@ -855,6 +882,10 @@ impl<'a> Boxes<'a> {
                     (_, true) => compute_leaf_layout(inputs, &tree.all[me].style, calc, |_, _| Size::ZERO),
                 },
             };
+            if inputs.run_mode == RunMode::ComputeSize && inputs.known_dimensions.width.is_none() && inputs.available_space.width == AvailableSpace::MaxContent && matches!(tree.all[me].style.display, Display::Block | Display::FlowRoot) {
+                let most = tree.beside(me);
+                out.size.width = out.size.width.max(most);
+            }
             if out.oof_positioning_area.is_none() {
                 // Lines and tables are ours, so Taffy doesn't know where something placed in them is counted from.
                 let b = tree.all[me].style.border;
@@ -1383,6 +1414,13 @@ pub(crate) mod tests {
         let css = ".f{float:left;width:100%;height:20px} .b{display:inline-block;width:100%;height:10px}";
         let at = places(css, vec![el(2, "div", "", vec![el(3, "div", "f", vec![]), el(4, "div", "f", vec![]), el(5, "div", "", vec![el(6, "a", "b", vec![])])])]);
         assert_eq!(at(6)[1].round(), 40.0);
+    }
+
+    #[test]
+    fn what_floats_side_by_side_counts_together() {
+        let css = ".o{float:left;padding:0 5px} .f{float:left} .c{clear:left}";
+        let at = places(css, vec![el(2, "div", "o", vec![el(3, "div", "f", vec![words(4, "owl")]), el(5, "div", "f", vec![words(6, "owls")]), el(7, "div", "f c", vec![words(8, "an owl")])])]);
+        assert_eq!((at(2)[2], at(5)[0], at(5)[1]), (45.0, 20.0, 0.0));
     }
 
     #[test]

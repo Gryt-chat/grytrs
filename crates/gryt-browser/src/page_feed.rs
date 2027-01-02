@@ -5,11 +5,13 @@ use serde_json::{Value, json};
 use url::Url;
 
 use crate::page_attrs::{asked_for, clean, drawn_by, picture};
-use crate::page_names::{Names, address, hide};
+use crate::page_names::{Names, address, hide, joined};
 
 const ELEMENT: u64 = 1;
 const TEXT: u64 = 3;
 const PAGE: u64 = 9;
+// A sheet that is bigger than this isn't written into another.
+const MAX_IMPORT: usize = 2 << 20;
 const FRAGMENT: u64 = 11;
 
 // What these hold is for the site's own code, for a browser without any, or for search engines.
@@ -92,6 +94,10 @@ struct Css {
     again: bool,
     // How many times its words couldn't be had.
     failed: u8,
+    // How many times it was read again for what it imports.
+    joined: u8,
+    // Something it imports came while it was being read.
+    more: bool,
 }
 
 #[derive(Default)]
@@ -112,6 +118,9 @@ struct Reader {
     choosing: HashSet<Id>,
     waiting: HashSet<Id>,
     names: Names,
+    // What's in each sheet that came from an address, by the name of that, and which sheets import it.
+    words: HashMap<String, String>,
+    importers: HashMap<String, HashSet<String>>,
 }
 
 impl Reader {
@@ -427,7 +436,7 @@ impl Feed {
                 if let Some(id) = owner.and_then(|o| read.owners.get(&o)).filter(|id| what(**id).is_some()) {
                     changes.push(Change::Uses { id: *id, sheets: vec![name.clone()] });
                 }
-                read.sheets.insert(name.clone(), Css { url: text(&h["sourceURL"]), inline: h["isInline"] == true, owner, asked: true, again: false, failed: 0 });
+                read.sheets.insert(name.clone(), Css { url: text(&h["sourceURL"]), inline: h["isInline"] == true, owner, asked: true, again: false, failed: 0, joined: 0, more: false });
                 read.ask.push(Ask::Css(name));
             }
             // The window is another size, and then another picture can fit better.
@@ -447,6 +456,8 @@ impl Feed {
                 read.sheets.clear();
                 read.asked.clear();
                 read.names.clear();
+                read.words.clear();
+                read.importers.clear();
                 changes.extend(tree.sheets.keys().cloned().map(Change::SheetOut));
             }
             _ => {}
@@ -491,9 +502,14 @@ impl Feed {
     // The answer to Ask::Css and Ask::Rules. None when it couldn't be read, and then it stays as it was.
     pub fn sheet(&mut self, name: &str, new: Option<&str>) -> Result<Told, Lost> {
         let Some(css) = self.read.sheets.get_mut(name) else { return Ok(Told::default()) };
+        let (inline, url) = (css.inline, css.url.clone());
         css.asked = false;
         css.failed += u8::from(new.is_none());
         let again = std::mem::take(&mut css.again);
+        if std::mem::take(&mut css.more) && !again {
+            css.asked = true;
+            self.read.ask.push(Ask::Css(name.into()));
+        }
         let (owner, own) = (css.owner.filter(|_| css.inline), Url::parse(&css.url).ok());
         let owner = owner.and_then(|o| self.read.owners.get(&o));
         let place = owner.copied().or_else(|| self.tree.adopted(name).map(|(id, _)| id));
@@ -502,7 +518,28 @@ impl Feed {
             self.read.stale(name, &self.tree);
         }
         let id = name.to_string();
-        let new = new.map(|css| hide(css, base.as_ref(), &mut self.read.names));
+        let read = &mut self.read;
+        let new = new.map(|css| {
+            let css = hide(css, base.as_ref(), &mut read.names);
+            joined(&css, |from| {
+                read.importers.entry(from.into()).or_default().insert(name.into());
+                read.words.get(from).cloned()
+            })
+        });
+        if let Some(css) = new.as_ref().filter(|css| !inline && !url.is_empty() && css.len() < MAX_IMPORT) {
+            let called = address(&url, None, &mut read.names);
+            if read.words.insert(called.clone(), css.clone()).as_ref() != Some(css) {
+                // Each only a few times, as two sheets can import each other.
+                for by in read.importers.get(&called).into_iter().flatten().filter(|by| *by != name) {
+                    if let Some(css) = read.sheets.get_mut(by).filter(|c| !c.asked && c.joined < 20) {
+                        (css.asked, css.joined) = (true, css.joined + 1);
+                        read.ask.push(Ask::Css(by.clone()));
+                    } else if let Some(css) = read.sheets.get_mut(by).filter(|c| c.joined < 20) {
+                        (css.more, css.joined) = (true, css.joined + 1);
+                    }
+                }
+            }
+        }
         let new = new.as_deref();
         let change = match (new, self.tree.sheets.get(name)) {
             (None, _) => None,
@@ -649,6 +686,24 @@ mod tests {
         f.sheet("b", Some("")).unwrap();
         f.hear("DOM.adoptedStyleSheetsModified", &json!({ "nodeId": 1, "adoptedStyleSheets": ["x", "b"] })).unwrap();
         assert_eq!(changed(&mut f, "b"), [rules("b", 1, 1)]);
+    }
+
+    #[test]
+    fn what_a_sheet_imports_comes_with_it() {
+        let mut f = styled();
+        let from = |name: &str, url: &str| json!({ "header": { "styleSheetId": name, "origin": "regular", "sourceURL": url, "ownerNode": null } });
+        f.hear("CSS.styleSheetAdded", &from("main", "https://gryt.chat/css/main.css")).unwrap();
+        f.hear("CSS.styleSheetAdded", &from("fonts", "https://f.test/css?family=Owl")).unwrap();
+        let css = "@import url(https://f.test/css?family=Owl);p{top:2px}";
+        f.sheet("main", Some(css)).unwrap();
+        assert_eq!(f.tree.sheets["main"], "p{top:2px}", "it isn't here yet");
+        assert_eq!(f.sheet("fonts", Some("b{top:3px}")).unwrap().ask, [Ask::Css("main".into())]);
+        f.sheet("main", Some(css)).unwrap();
+        assert_eq!(f.tree.sheets["main"], "b{top:3px}p{top:2px}");
+        assert!(f.sheet("fonts", Some("b{top:3px}")).unwrap().ask.is_empty(), "nothing new");
+        assert_eq!(f.sheet("fonts", Some("b{top:4px}")).unwrap().ask, [Ask::Css("main".into())]);
+        assert!(f.sheet("fonts", Some("b{top:5px}")).unwrap().ask.is_empty(), "the answer is on its way");
+        assert_eq!(f.sheet("main", Some(css)).unwrap().ask, [Ask::Css("main".into())], "and then once more");
     }
 
     #[test]
