@@ -138,6 +138,16 @@ impl AudioUdp {
         (self.session > 0 && key && !self.addrs.is_empty()).then_some(self)
     }
 
+    // No UDP offered: the engine needs an address to try before it goes to /audio-ws, so it gets one that never answers.
+    fn only_ws(ticket: &str) -> Option<Self> {
+        use base64::Engine;
+        let mut key = [0u8; 32];
+        rand_core::RngCore::fill_bytes(&mut rand_core::OsRng, &mut key);
+        let session = rand_core::RngCore::next_u32(&mut rand_core::OsRng).max(1);
+        let key = base64::engine::general_purpose::STANDARD.encode(key);
+        (!ticket.is_empty()).then(|| Self { addrs: vec!["127.0.0.1:9".into()], session, key, ws: true, ws_url: None })
+    }
+
     pub fn start_line(&self, period_frames: u32) -> String {
         let mut line = format!("start {} {} {} {}", self.session, self.key, period_frames, self.addrs.join(" "));
         if let Some(url) = &self.ws_url {
@@ -189,7 +199,7 @@ impl std::fmt::Display for Error {
             Self::Refused(w) => write!(f, "SFU refused the join: {w}"),
             Self::NoUdpOffer => write!(
                 f,
-                "the SFU joined us but offers no UDP, so it has no AUDIO_UDP_PORT set"
+                "the SFU joined us but offers no voice transport: it's older than 1.0.76, or has no ICE_ADVERTISE_IP"
             ),
             Self::Closed => write!(f, "the SFU closed the connection"),
         }
@@ -261,7 +271,7 @@ async fn handshake(url: &str, grant: &crate::protocol::VoiceGrant) -> Result<(Au
                     let ws_url = v.ws.then(|| ws_url(url, "video-ws", &v.ticket));
                     (v.udp.is_some() || ws_url.is_some()).then_some(VideoOffer { udp: v.udp, ws_url })
                 });
-                let mut udp = transport.udp.and_then(AudioUdp::checked).ok_or(Error::NoUdpOffer)?;
+                let mut udp = transport.udp.and_then(AudioUdp::checked).or_else(|| AudioUdp::only_ws(&transport.ticket)).ok_or(Error::NoUdpOffer)?;
                 udp.ws_url = udp.ws.then(|| ws_url(url, "audio-ws", &transport.ticket));
                 return Ok((udp, SfuLink { stream, video, alone_seconds }));
             }
@@ -461,7 +471,12 @@ mod tests {
         let joined: RoomJoined = Envelope { event: "room_joined".into(), data: no_udp.into() }
             .payload()
             .unwrap();
-        assert!(joined.audio_transport.unwrap().udp.is_none());
+        let transport = joined.audio_transport.unwrap();
+        assert!(transport.udp.is_none());
+        let only = AudioUdp::only_ws(&transport.ticket).unwrap();
+        assert!(only.ws && only.clone().checked().is_some(), "the engine takes it");
+        assert_ne!(only.session, AudioUdp::only_ws("t").unwrap().session, "everybody has their own");
+        assert!(AudioUdp::only_ws("").is_none());
     }
 
     #[test]
