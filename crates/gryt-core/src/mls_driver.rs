@@ -413,16 +413,17 @@ impl Driver {
     }
 
     async fn once(d: &Shared<'_>, name: &str, payload: Value, attachments: Vec<Vec<u8>>) -> Result<Answer, Refusal> {
-        let wire = {
+        let (wire, other_device) = {
             let d = d.lock().expect("mls driver");
             if d.removed {
                 return Err(Refusal::new("device_removed", tr("This device was removed from encrypted messages on this server.")));
             }
-            d.wire.clone()
+            (d.wire.clone(), name == "mls:device:remove" && payload["deviceId"].as_str() != Some(d.device_id()))
         };
         let r = wire.call(name, payload, attachments).await;
         if let Err(e) = &r {
-            if e.error == "device_removed" {
+            // Removing another device names that one, so its device_removed says nothing about this one.
+            if e.error == "device_removed" && !other_device {
                 let mut d = d.lock().expect("mls driver");
                 if !d.removed {
                     d.removed = true;
@@ -1566,7 +1567,12 @@ impl Driver {
     }
 
     pub async fn remove_own_device(&mut self, device_id: &str) -> Result<(), DriverError> {
-        self.call("mls:device:remove", json!({ "deviceId": device_id }), vec![]).await?;
+        match self.call("mls:device:remove", json!({ "deviceId": device_id }), vec![]).await {
+            Err(e) if device_id != self.device_id() && (e.error == "device_removed" || e.error == "unknown_device") => {}
+            r => {
+                r?;
+            }
+        }
         let me = self.me.clone();
         self.handle_devices_changed(&me).await
     }
@@ -1814,6 +1820,27 @@ mod takes_turns {
     struct NoEvents;
     impl MlsEvents for NoEvents {
         fn on_message(&mut self, _: Decrypted) {}
+    }
+
+    #[tokio::test]
+    async fn removing_a_device_that_is_already_gone_leaves_this_one_alone() {
+        let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel::<Request>();
+        tokio::spawn(async move {
+            while let Some(r) = rx.recv().await {
+                let body = if r.name == "mls:device:remove" {
+                    json!({ "ok": false, "error": "device_removed", "message": "That device was removed." })
+                } else {
+                    json!({ "ok": true, "devices": [] })
+                };
+                let _ = r.reply.send(crate::transport::Reply { data: vec![body], binary: vec![] });
+            }
+        });
+        let mut d = Driver::open(None, std::array::from_fn(|i| i as u8 + 1), "srv:gone", "laptop", "me", Wire::new(tx), Arc::new(NoPins), Box::new(NoEvents), Box::new(|_| {})).unwrap();
+        assert!(d.remove_own_device("old-phone").await.is_ok());
+        assert!(!d.removed, "another device being gone already is not this one being removed");
+        let own = d.device_id().to_string();
+        assert!(d.remove_own_device(&own).await.is_err());
+        assert!(d.removed);
     }
 
     #[tokio::test]
