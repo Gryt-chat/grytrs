@@ -77,7 +77,7 @@ pub const ENGINE_DOWN: Msg = msg("Voice couldn't start, so you're not in the cal
 
 pub const ENGINE_DOWN_SHORT: Msg = msg("Voice couldn't start");
 
-pub const NO_UDP: Msg = msg("Voice on this server doesn't work with this app yet: its voice server has no UDP port. Whoever runs the server can turn one on.");
+pub const NO_UDP: Msg = msg("Voice on this server doesn't work with this app yet. Whoever runs the server has to update it and fill in its public address.");
 
 pub fn failure_message(
     error: Option<&str>,
@@ -89,7 +89,8 @@ pub fn failure_message(
     if state != Connection::Disconnected {
         return None;
     }
-    if error != "reconnect-failed" && channel_id.starts_with("dm_") {
+    // Who rang says why a call was refused. This is the server's doing, and nobody else says it.
+    if error != "reconnect-failed" && error != tr(NO_UDP) && channel_id.starts_with("dm_") {
         return None;
     }
     if error != "reconnect-failed" {
@@ -269,6 +270,7 @@ mod tests {
 
     #[test]
     fn a_refused_dm_call_is_said_once_by_whoever_rang() {
+        assert!(failure_message(Some(tr(NO_UDP)), Connection::Disconnected, "dm_abc", false).is_some());
         assert_eq!(
             failure_message(Some("busy"), Connection::Disconnected, "dm_abc", true),
             None

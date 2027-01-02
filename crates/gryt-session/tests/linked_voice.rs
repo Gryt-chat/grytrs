@@ -25,12 +25,33 @@ fn engine() -> (Box<dyn VoiceEngine>, Receiver<String>) {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn two_linked_engines_hear_each_others_tone_through_the_sfu() {
+    start_sfu(PUBLIC, CONTROL, AUDIO_TRANSPORT, Some(AUDIO_UDP)).await;
+    hear_each_other(PUBLIC, CONTROL, [440, 660], "r 0 ").await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn without_udp_they_hear_each_other_over_the_websocket() {
+    start_sfu(5950, 5951, 5953, None).await;
+    // The route after the only address, which is how the engine says it's on the WebSocket.
+    hear_each_other(5950, 5951, [550, 770], "r 1 ").await;
+}
+
+// The Go SFU as most hosts run it: ICE_ADVERTISE_IP and no AUDIO_UDP_PORT. GO_SFU=<public port>,<control port>
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "needs a Go SFU that's running"]
+async fn the_go_sfu_is_heard_without_udp() {
+    let at = std::env::var("GO_SFU").expect("GO_SFU");
+    let (public, control) = at.split_once(',').expect("two ports");
+    hear_each_other(public.parse().unwrap(), control.parse().unwrap(), [480, 720], "r 1 ").await;
+}
+
+async fn start_sfu(public: u16, control: u16, transport: u16, udp: Option<u16>) {
     let env = [
-        ("PORT", PUBLIC.to_string()),
-        ("SFU_CONTROL_PORT", CONTROL.to_string()),
+        ("PORT", public.to_string()),
+        ("SFU_CONTROL_PORT", control.to_string()),
         ("SFU_CONTROL_HOST", "127.0.0.1".into()),
-        ("AUDIO_UDP_PORT", AUDIO_UDP.to_string()),
-        ("AUDIO_TRANSPORT_PORT", AUDIO_TRANSPORT.to_string()),
+        ("AUDIO_UDP_PORT", udp.unwrap_or(0).to_string()),
+        ("AUDIO_TRANSPORT_PORT", transport.to_string()),
         ("ICE_ADVERTISE_IP", "127.0.0.1".into()),
         ("SFU_METRICS_PORT", "0".into()),
         ("DEBUG", "false".into()),
@@ -39,14 +60,16 @@ async fn two_linked_engines_hear_each_others_tone_through_the_sfu() {
     let cfg = gryt_sfu::config::Config::from(&env.into_iter().map(|(k, v)| (k.to_string(), v)).collect()).unwrap();
     tokio::spawn(gryt_sfu::http::run(cfg));
     tokio::time::sleep(Duration::from_millis(500)).await;
+}
 
-    let (mut server, _) = tokio_tungstenite::connect_async(format!("ws://127.0.0.1:{CONTROL}/server")).await.unwrap();
+async fn hear_each_other(public: u16, control: u16, tones: [u32; 2], route: &str) {
+    let (mut server, _) = tokio_tungstenite::connect_async(format!("ws://127.0.0.1:{control}/server")).await.unwrap();
     let register = serde_json::json!({ "server_id": "srv", "server_password": "sec", "room_id": "srv_voice" });
     server.send(Message::Text(Envelope::new("server_register", &register).unwrap().encode().unwrap().into())).await.unwrap();
     tokio::time::sleep(Duration::from_millis(200)).await;
 
     let mut calls = Vec::new();
-    for (user, hz) in [("a", 440), ("b", 660)] {
+    for (user, hz) in [("a", tones[0]), ("b", tones[1])] {
         let grant = VoiceGrant {
             room_id: "srv_voice".into(),
             join_token: ClientJoin {
@@ -56,7 +79,7 @@ async fn two_linked_engines_hear_each_others_tone_through_the_sfu() {
                 user_id: user.into(),
                 ..Default::default()
             },
-            sfu_url: format!("ws://127.0.0.1:{PUBLIC}"),
+            sfu_url: format!("ws://127.0.0.1:{public}"),
             sfu_urls: vec![],
         };
         let (udp, link) = sfu::join(&grant).await.unwrap();
@@ -68,17 +91,18 @@ async fn two_linked_engines_hear_each_others_tone_through_the_sfu() {
         calls.push((engine, lines));
     }
 
-    tokio::time::sleep(Duration::from_secs(4)).await;
-    let heard = |mic: &str| tone::heard(mic).unwrap_or(0.0);
-    let (a, b) = (heard("tone:440"), heard("tone:660"));
-    assert!((a - 660.0).abs() < 5.0, "a sends 440 and should hear 660, heard {a}");
-    assert!((b - 440.0).abs() < 5.0, "b sends 660 and should hear 440, heard {b}");
+    tokio::time::sleep(Duration::from_secs(6)).await;
+    let heard = |hz: u32| tone::heard(&format!("tone:{hz}")).unwrap_or(0.0);
+    for (own, other) in [(tones[0], tones[1]), (tones[1], tones[0])] {
+        let got = heard(own);
+        assert!((got - other as f32).abs() < 5.0, "the one that sends {own} should hear {other}, heard {got}");
+    }
 
     for (engine, lines) in &calls {
         let lines: Vec<String> = lines.try_iter().collect();
         assert_eq!(lines.first().map(String::as_str), Some("started 1"));
         let report = lines.iter().rev().find(|l| l.starts_with("r ")).expect("no report line");
-        assert!(report.starts_with("r 0 "), "route should be the first offered address: {report}");
+        assert!(report.starts_with(route), "the route should be {route}: {report}");
         engine.command("stop");
     }
 }
