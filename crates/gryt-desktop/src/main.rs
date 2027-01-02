@@ -16639,7 +16639,8 @@ mod voice_epoch_tests {
         mark_reconnecting(&mut st);
         settle_answered(&mut st, old);
         assert_eq!(st.voice_state, Connection::Reconnecting);
-        settle_answered(&mut st, st.voice_epoch);
+        let current = st.voice_epoch;
+        settle_answered(&mut st, current);
         assert_eq!(st.voice_state, Connection::Connected);
     }
 }
