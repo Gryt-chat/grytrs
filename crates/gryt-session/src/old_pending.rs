@@ -1,26 +1,29 @@
+use std::collections::BTreeMap;
+use std::sync::Arc;
 use std::time::Duration;
 
 use gryt_core::member_keys::PinnedPeople;
 use gryt_core::mls_driver::{Answer, Decrypted, LogEntry, MlsPins, Refusal, Wire};
 use gryt_core::mls_store::{open_as, seal_as};
 use gryt_core::old_mls::{decode_stash, encode_stash, read_pending, Entry, OldGroup, Who, Zeroizing};
-use serde_json::json;
+use serde_json::{json, Value};
 
 use crate::mls_dm::{key, now_ms};
 use crate::storage::Storage;
 
 pub const OLD_GROUPS: &str = "gryt-rs-mls-old-groups-v1";
+pub const OLD_LOG: &str = "gryt-rs-mls-old-log-v1";
 const KEEP_MS: i64 = 30 * 24 * 60 * 60 * 1000;
 const PAGE: u64 = 10;
-const MOST_PAGES: usize = 200;
-const BETWEEN_PAGES: Duration = Duration::from_millis(300);
+const SAVE_EVERY: usize = 10;
+const BETWEEN_PAGES: Duration = if cfg!(test) { Duration::ZERO } else { Duration::from_millis(300) };
 const RATE_LIMIT_TRIES: usize = 3;
 const RATE_LIMIT_MAX_WAIT: Duration = Duration::from_secs(5);
-const WITHIN: Duration = Duration::from_secs(60);
 
 pub enum Found {
     Message(Decrypted),
     Settled(String),
+    Released(String),
 }
 
 pub fn stash(store: &dyn Storage, seed: &[u8; 32], scope: &str, groups: &[OldGroup]) -> Result<(), String> {
@@ -35,6 +38,7 @@ pub fn stashed(store: &dyn Storage, seed: &[u8; 32], scope: &str) -> Vec<OldGrou
         Some((at, groups)) if now_ms() - at < KEEP_MS => groups,
         _ => {
             let _ = store.delete(&key(scope, "old_groups"));
+            let _ = store.delete(&key(scope, "old_log"));
             Vec::new()
         }
     }
@@ -43,10 +47,12 @@ pub fn stashed(store: &dyn Storage, seed: &[u8; 32], scope: &str) -> Vec<OldGrou
 pub fn settle(store: &dyn Storage, seed: &[u8; 32], scope: &str, conversation_id: &str) -> Result<(), String> {
     let Some(sealed) = store.get(&key(scope, "old_groups"))? else { return Ok(()) };
     let Some((at, groups)) = open_as(OLD_GROUPS, seed, scope, &sealed).ok().map(Zeroizing::new).and_then(|p| decode_stash(&p)) else {
+        let _ = store.delete(&key(scope, "old_log"));
         return store.delete(&key(scope, "old_groups"));
     };
     let left: Vec<OldGroup> = groups.into_iter().filter(|g| g.conversation_id != conversation_id).collect();
     if left.is_empty() {
+        let _ = store.delete(&key(scope, "old_log"));
         return store.delete(&key(scope, "old_groups"));
     }
     store.put(&key(scope, "old_groups"), &seal_as(OLD_GROUPS, seed, scope, &encode_stash(at, &left)))
@@ -63,13 +69,38 @@ pub fn keep_old_devices(store: &dyn Storage, scope: &str, devices: &[String]) ->
     store.put(&key(scope, "old_devices"), &serde_json::to_vec(devices).map_err(|e| e.to_string())?)
 }
 
+type Logs = BTreeMap<String, Vec<Entry>>;
+
+fn logs(store: &dyn Storage, seed: &[u8; 32], scope: &str) -> Logs {
+    let Some(sealed) = store.get(&key(scope, "old_log")).ok().flatten() else { return Logs::new() };
+    let Some(v) = open_as(OLD_LOG, seed, scope, &sealed).ok().and_then(|p| serde_json::from_slice::<BTreeMap<String, Vec<Value>>>(&p).ok()) else { return Logs::new() };
+    v.into_iter().map(|(c, list)| (c, list.iter().filter_map(entry_from).collect())).collect()
+}
+
+fn keep_log(store: &dyn Storage, seed: &[u8; 32], scope: &str, conversation_id: &str, entries: &[Entry]) {
+    let mut all = logs(store, seed, scope);
+    all.insert(conversation_id.into(), entries.to_vec());
+    let v: BTreeMap<&String, Vec<Value>> = all.iter().map(|(c, list)| (c, list.iter().map(entry_to).collect())).collect();
+    let Ok(plain) = serde_json::to_vec(&v) else { return };
+    let _ = store.put(&key(scope, "old_log"), &seal_as(OLD_LOG, seed, scope, &plain));
+}
+
+fn entry_to(e: &Entry) -> Value {
+    json!([e.seq, e.kind, e.epoch, e.sender_server_user_id, e.sender_device_id, gryt_core::identity::b64url(&e.data), e.created_at])
+}
+
+fn entry_from(v: &Value) -> Option<Entry> {
+    let (seq, kind, epoch, sender, device, data, at): (u64, String, u64, String, String, String, String) = serde_json::from_value(v.clone()).ok()?;
+    Some(Entry { seq, kind, epoch, sender_server_user_id: sender, sender_device_id: device, data: gryt_core::server_pins::base64url_decode(&data)?, created_at: at })
+}
+
 enum Fetched {
-    Entries(Vec<Entry>),
+    Whole,
     Gone,
     Later,
 }
 
-async fn call(wire: &Wire, payload: serde_json::Value) -> Result<Answer, Refusal> {
+async fn call(wire: &Wire, payload: Value) -> Result<Answer, Refusal> {
     let mut tries = 0;
     loop {
         match wire.call("mls:log:fetch", payload.clone(), vec![]).await {
@@ -83,35 +114,41 @@ async fn call(wire: &Wire, payload: serde_json::Value) -> Result<Answer, Refusal
     }
 }
 
-async fn fetch(wire: &Wire, g: &OldGroup) -> Fetched {
-    let mut entries = Vec::new();
-    let mut after = g.cursor;
-    for page in 0..MOST_PAGES {
+// Each page is kept as it comes, so a log too long for one connect carries on from there the next time.
+async fn fetch(wire: &Wire, g: &OldGroup, have: &mut Vec<Entry>, save: &(dyn Fn(&[Entry]) + Sync)) -> Fetched {
+    let mut after = have.last().map_or(g.cursor, |e| e.seq.max(g.cursor));
+    let mut page = 0;
+    let got = loop {
         if page > 0 {
             tokio::time::sleep(BETWEEN_PAGES).await;
         }
+        page += 1;
         let a = match call(wire, json!({ "conversationId": g.conversation_id, "after": after, "limit": PAGE })).await {
             Ok(a) => a,
             Err(r) if r.error == "not_found" || r.error == "not_supported" => return Fetched::Gone,
-            Err(_) => return Fetched::Later,
+            Err(_) => break Fetched::Later,
         };
         if a.body["group"]["groupId"].as_str().map(str::to_ascii_lowercase).as_deref() != Some(g.group_id.as_str()) {
             return Fetched::Gone;
         }
         for v in a.body["entries"].as_array().into_iter().flatten() {
-            let Some(e) = LogEntry::read(v, &a.binary).filter(|e| e.conversation_id == g.conversation_id && e.group_id.eq_ignore_ascii_case(&g.group_id)) else { continue };
-            entries.push(Entry { seq: e.seq, kind: e.kind, epoch: e.epoch, sender_server_user_id: e.sender_server_user_id, sender_device_id: e.sender_device_id, data: e.data, created_at: e.created_at });
+            let Some(e) = LogEntry::read(v, &a.binary).filter(|e| e.conversation_id == g.conversation_id && e.group_id.eq_ignore_ascii_case(&g.group_id) && e.seq > after) else { continue };
+            have.push(Entry { seq: e.seq, kind: e.kind, epoch: e.epoch, sender_server_user_id: e.sender_server_user_id, sender_device_id: e.sender_device_id, data: e.data, created_at: e.created_at });
         }
         let next = a.body["nextCursor"].as_u64().unwrap_or(after);
         if a.body["hasMore"] != true {
-            return Fetched::Entries(entries);
+            break Fetched::Whole;
         }
         if next <= after {
-            return Fetched::Later;
+            break Fetched::Later;
         }
         after = next;
-    }
-    Fetched::Later
+        if page % SAVE_EVERY == 0 {
+            save(have);
+        }
+    };
+    save(have);
+    got
 }
 
 fn peer_pinned(people: &PinnedPeople, peer: &str) -> bool {
@@ -119,44 +156,40 @@ fn peer_pinned(people: &PinnedPeople, peer: &str) -> bool {
     gryt_core::peer_pins::get(&pins, &people.scope, peer).is_some_and(|p| p.person_public_key.is_some())
 }
 
-// trap: mls:group:replace deletes the old group's log, so this has to finish before the driver starts.
-pub async fn recover(wire: &Wire, people: &PinnedPeople, groups: Vec<OldGroup>) -> (Vec<Found>, bool) {
-    recover_as(wire, people, people, groups).await
+// A group gives its messages only in the run that settles it; one it can't read now is released so the driver may rebuild it.
+pub async fn recover(wire: Wire, store: Arc<dyn Storage>, seed: [u8; 32], people: Arc<PinnedPeople>, groups: Vec<OldGroup>, found: impl Fn(Found) + Send) {
+    recover_as(&wire, &*store, &seed, &people, &*people, groups, found).await
 }
 
-async fn recover_as(wire: &Wire, people: &PinnedPeople, pins: &dyn MlsPins, groups: Vec<OldGroup>) -> (Vec<Found>, bool) {
-    let mut found = Vec::new();
-    let mut finished = true;
-    let work = async {
-        for g in groups {
-            let members = people.members.lock().unwrap().get(&g.conversation_id).cloned().unwrap_or_default();
-            let others: Vec<&String> = members.iter().filter(|m| **m != people.me).collect();
-            if others.len() != 1 || !peer_pinned(people, others[0]) {
-                finished = false;
-                continue;
-            }
-            let entries = match fetch(wire, &g).await {
-                Fetched::Later => {
-                    finished = false;
-                    return;
-                }
-                Fetched::Gone => Vec::new(),
-                Fetched::Entries(e) => e,
-            };
-            let who = Who { scope: &people.scope, my_person_key: people.own_person_key, pins };
-            let read = read_pending(&g, &who, &entries);
-            if read.unattributed > 0 {
-                finished = false;
-                continue;
-            }
-            for o in read.opened {
-                found.push(Found::Message(Decrypted { conversation_id: g.conversation_id.clone(), seq: o.seq, epoch: o.epoch, sender_server_user_id: o.sender_id, sender_device_id: o.sender_device_id, plaintext: o.plaintext, created_at: o.created_at }));
-            }
-            found.push(Found::Settled(g.conversation_id.clone()));
+async fn recover_as(wire: &Wire, store: &dyn Storage, seed: &[u8; 32], people: &PinnedPeople, pins: &dyn MlsPins, groups: Vec<OldGroup>, found: impl Fn(Found)) {
+    let scope = people.scope.clone();
+    let mut saved = logs(store, seed, &scope);
+    saved.retain(|c, _| groups.iter().any(|g| g.conversation_id == *c));
+    for g in groups {
+        let members = people.members.lock().unwrap().get(&g.conversation_id).cloned().unwrap_or_default();
+        let others: Vec<&String> = members.iter().filter(|m| **m != people.me).collect();
+        if others.len() != 1 || !peer_pinned(people, others[0]) {
+            found(Found::Released(g.conversation_id.clone()));
+            continue;
         }
-    };
-    let timed_out = tokio::time::timeout(WITHIN, work).await.is_err();
-    (found, finished && !timed_out)
+        let mut have = saved.remove(&g.conversation_id).unwrap_or_default();
+        let save = |entries: &[Entry]| keep_log(store, seed, &scope, &g.conversation_id, entries);
+        match fetch(wire, &g, &mut have, &save).await {
+            Fetched::Later => return,
+            Fetched::Gone => have.clear(),
+            Fetched::Whole => {}
+        }
+        let who = Who { scope: &scope, my_person_key: people.own_person_key, pins };
+        let read = read_pending(&g, &who, &have);
+        if read.unattributed > 0 {
+            found(Found::Released(g.conversation_id.clone()));
+            continue;
+        }
+        for o in read.opened {
+            found(Found::Message(Decrypted { conversation_id: g.conversation_id.clone(), seq: o.seq, epoch: o.epoch, sender_server_user_id: o.sender_id, sender_device_id: o.sender_device_id, plaintext: o.plaintext, created_at: o.created_at }));
+        }
+        found(Found::Settled(g.conversation_id.clone()));
+    }
 }
 
 
@@ -182,6 +215,7 @@ mod tests {
         OtherGroup,
         Refuse(&'static str),
         Stuck,
+        Cut(usize),
     }
 
     // dm_a and dm_b aren't ids derived from the pair, which PinnedPeople::person_of insists on.
@@ -203,16 +237,24 @@ mod tests {
         fn mark_seen_on_mls(&self, _: &str) {}
     }
 
-    async fn recover_any(wire: &Wire, people: &PinnedPeople, groups: Vec<OldGroup>) -> (Vec<Decrypted>, Vec<String>, bool) {
-        let (found, finished) = recover_as(wire, people, &AnyChat(people), groups).await;
-        let (mut messages, mut settled) = (Vec::new(), Vec::new());
-        for f in found {
+    type Got = (Vec<Decrypted>, Vec<String>, Vec<String>);
+
+    async fn recover_any(wire: &Wire, store: &Memory, people: &PinnedPeople, groups: Vec<OldGroup>) -> Got {
+        let got = Mutex::new((Vec::new(), Vec::new(), Vec::new()));
+        recover_as(wire, store, &SEED, people, &AnyChat(people), groups, |f| {
+            let mut g = got.lock().unwrap();
             match f {
-                Found::Message(m) => messages.push(m),
-                Found::Settled(c) => settled.push(c),
+                Found::Message(m) => g.0.push(m),
+                Found::Settled(c) => g.1.push(c),
+                Found::Released(c) => g.2.push(c),
             }
-        }
-        (messages, settled, finished)
+        })
+        .await;
+        got.into_inner().unwrap()
+    }
+
+    fn both() -> Vec<String> {
+        vec!["dm_a".into(), "dm_b".into()]
     }
 
     fn fixture() -> Value {
@@ -264,7 +306,11 @@ mod tests {
         let (tx, mut rx) = unbounded_channel::<gryt_core::transport::Request>();
         tokio::spawn(async move {
             while let Some(r) = rx.recv().await {
-                *counted.lock().unwrap() += 1;
+                let n = {
+                    let mut calls = counted.lock().unwrap();
+                    *calls += 1;
+                    *calls
+                };
                 let c = r.payload["conversationId"].as_str().unwrap().to_string();
                 let after = r.payload["after"].as_u64().unwrap();
                 let group_id = if serve == Serve::OtherGroup { "ff".to_string() } else { ids[&c].clone() };
@@ -284,6 +330,7 @@ mod tests {
                 let more = all.iter().any(|e| e["seq"].as_u64().unwrap() > next);
                 let body = match serve {
                     Serve::Refuse(error) => json!({ "ok": false, "error": error, "message": "no", "retryAfterMs": 1 }),
+                    Serve::Cut(most) if n > most => json!({ "ok": false, "error": "offline", "message": "no" }),
                     Serve::Stuck => json!({ "ok": true, "group": { "groupId": group_id }, "entries": entries, "nextCursor": after, "hasMore": true, "gap": false }),
                     _ => json!({ "ok": true, "group": { "groupId": group_id }, "entries": entries, "nextCursor": next, "hasMore": more, "gap": false }),
                 };
@@ -295,7 +342,7 @@ mod tests {
 
     async fn recovered(f: &Value, store: &Memory, serve: Serve) -> (Vec<Decrypted>, Vec<String>) {
         let (wire, _) = server(f, store, serve);
-        let (messages, settled, _) = recover_any(&wire, &people(f), stashed(store, &SEED, SCOPE)).await;
+        let (messages, settled, _) = recover_any(&wire, store, &people(f), stashed(store, &SEED, SCOPE)).await;
         (messages, settled)
     }
 
@@ -323,13 +370,34 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_log_too_long_for_one_connect_carries_on_next_time_and_the_short_one_after_it_is_read_too() {
+        let mut f = fixture();
+        let last = f["logs"]["dm_a"].as_array().unwrap().last().unwrap().clone();
+        let filler: Vec<Value> = (1..=2100u64).map(|i| {
+            let mut e = last.clone();
+            (e["seq"], e["kind"], e["data"]) = (json!(last["seq"].as_u64().unwrap() + i), json!("application"), json!("00"));
+            e
+        }).collect();
+        f["logs"]["dm_a"].as_array_mut().unwrap().extend(filler);
+        let store = imported(&f);
+        let (wire, _) = server(&f, &store, Serve::Cut(150));
+        let first = recover_any(&wire, &store, &people(&f), stashed(&store, &SEED, SCOPE)).await;
+        assert_eq!((first.0.len(), first.1.len()), (0, 0), "cut off in the middle of the long one");
+        let (wire, calls) = server(&f, &store, Serve::Log);
+        let (messages, settled, released) = recover_any(&wire, &store, &people(&f), stashed(&store, &SEED, SCOPE)).await;
+        assert_eq!((settled, released), (both(), vec![]));
+        assert_eq!(messages.len(), f["expected"].as_array().unwrap().len());
+        assert!(*calls.lock().unwrap() < 100, "the second pass carries on from the pages the first one kept");
+    }
+
+    #[tokio::test]
     async fn a_friend_nobody_is_pinned_to_keeps_the_group_for_next_time() {
         let f = fixture();
         let store = imported(&f);
         let (wire, calls) = server(&f, &store, Serve::Log);
         let people = people(&f);
         people.pins.lock().unwrap().clear();
-        assert_eq!(recover_any(&wire, &people, stashed(&store, &SEED, SCOPE)).await, (vec![], vec![], false));
+        assert_eq!(recover_any(&wire, &store, &people, stashed(&store, &SEED, SCOPE)).await, (vec![], vec![], both()));
         assert_eq!(*calls.lock().unwrap(), 0);
     }
 
@@ -342,7 +410,7 @@ mod tests {
         for pin in people.pins.lock().unwrap().values_mut() {
             pin.person_public_key = Some(gryt_core::identity::b64url(&[7; 32]));
         }
-        assert_eq!(recover_any(&wire, &people, stashed(&store, &SEED, SCOPE)).await, (vec![], vec![], false), "not even your own desktop's message");
+        assert_eq!(recover_any(&wire, &store, &people, stashed(&store, &SEED, SCOPE)).await, (vec![], vec![], both()), "not even your own desktop's message");
     }
 
     #[tokio::test]
@@ -353,7 +421,7 @@ mod tests {
         let people = people(&f);
         people.members.lock().unwrap().insert("dm_a".into(), vec!["u1".into(), "u2".into(), "u3".into()]);
         people.members.lock().unwrap().remove("dm_b");
-        assert_eq!(recover_any(&wire, &people, stashed(&store, &SEED, SCOPE)).await, (vec![], vec![], false));
+        assert_eq!(recover_any(&wire, &store, &people, stashed(&store, &SEED, SCOPE)).await, (vec![], vec![], both()));
         assert_eq!(*calls.lock().unwrap(), 0);
     }
 
@@ -427,8 +495,9 @@ mod tests {
             seen: Default::default(),
             save_seen: None,
         });
-        let (got, finished) = recover(&Wire::new(tx), &people, groups).await;
-        assert!(finished);
+        let got = Mutex::new(Vec::new());
+        recover_as(&Wire::new(tx), &store, &seed, &people, &*people, groups, |f| got.lock().unwrap().push(f)).await;
+        let got = got.into_inner().unwrap();
         let [Found::Message(m), Found::Settled(c)] = &got[..] else { panic!("one message, then settled") };
         assert_eq!((m.seq, m.sender_server_user_id.as_str(), c.as_str()), (303, peer, conversation));
         let Read::Content(Content::Message { text, .. }) = read(&m.plaintext) else { panic!("a message") };

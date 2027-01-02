@@ -55,13 +55,18 @@ impl OldMessages {
             let scope = identity_scope_for(host, pins.origin_key_id(host).as_deref());
             store.put(&key(&scope, "predecessor"), &gryt_core::mls_store::seal_as(PREDECESSOR, seed, &scope, leaf))?;
         }
+        let mut unfiled = 0;
         for (host, groups) in &self.groups {
             let scope = identity_scope_for(host, pins.origin_key_id(host).as_deref());
             if store.get(&key(&scope, "removed"))?.is_some() {
                 continue;
             }
-            let Ok(mine) = gryt_core::person_key::derive(seed, &scope).map(|k| k.public_key) else { continue };
+            let Ok(mine) = gryt_core::person_key::derive(seed, &scope).map(|k| k.public_key) else {
+                unfiled += groups.len();
+                continue;
+            };
             if crate::old_pending::stash(store, seed, &scope, groups).is_err() {
+                unfiled += groups.len();
                 continue;
             }
             let leaves: Vec<[u8; 32]> = self.devices.get(host).into_iter().copied().collect();
@@ -70,7 +75,6 @@ impl OldMessages {
             old.dedup();
             let _ = crate::old_pending::keep_old_devices(store, &scope, &old);
         }
-        let mut unfiled = 0;
         for (host, conversations) in self.found {
             // The old app filed messages under the address; here it's the server's key.
             let scope = identity_scope_for(&host, pins.origin_key_id(&host).as_deref());

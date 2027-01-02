@@ -272,6 +272,7 @@ pub struct Driver {
     asked: HashMap<String, std::time::Instant>,
     joined_for_ask: HashMap<String, std::time::Instant>,
     joins: HashMap<String, HashMap<String, Join>>,
+    logs_kept: HashSet<String>,
 }
 
 #[derive(Default)]
@@ -346,6 +347,7 @@ impl Driver {
             asked: HashMap::new(),
             joined_for_ask: HashMap::new(),
             joins: HashMap::new(),
+            logs_kept: HashSet::new(),
         };
         if sealed.is_none() {
             d.persist();
@@ -1326,6 +1328,15 @@ impl Driver {
         true
     }
 
+    // mls:group:replace deletes the log, which the old phone app's messages are still waiting in.
+    pub fn keep_logs(&mut self, conversations: impl IntoIterator<Item = String>) {
+        self.logs_kept.extend(conversations);
+    }
+
+    pub fn release_log(&mut self, conversation_id: &str) {
+        self.logs_kept.remove(conversation_id);
+    }
+
     pub async fn join_if_outside(&mut self, conversation_id: &str) -> bool {
         self.group_record(conversation_id).is_some() || (!self.left.contains(conversation_id) && self.join_by_itself(conversation_id).await)
     }
@@ -1391,7 +1402,7 @@ impl Driver {
         if self.unjoinable.contains(conversation_id) {
             return Err(DriverError::new("peer_unverified", "This device was added, and a member's key isn't pinned here to join with."));
         }
-        if self.join_by_itself(conversation_id).await || self.rebuild(conversation_id).await {
+        if self.join_by_itself(conversation_id).await || (!self.logs_kept.contains(conversation_id) && self.rebuild(conversation_id).await) {
             return Ok(());
         }
         let _ = self.ask_to_be_added(conversation_id, false).await;
@@ -2271,6 +2282,23 @@ mod lost_groups {
         });
         assert!(d.rebuild("c").await);
         assert!(d.group_record("c").is_some());
+        assert!(asked.lock().unwrap().contains(&"mls:group:replace".to_string()));
+    }
+
+    #[tokio::test]
+    async fn a_group_the_old_phone_apps_messages_wait_in_is_never_rebuilt() {
+        let (mut d, asked) = driver(|name| match name {
+            "mls:groupinfo:get" => json!({ "ok": false, "error": "no_group_info", "message": "None." }),
+            "mls:devices" => json!({ "ok": true, "devices": [] }),
+            "mls:log:fetch" => json!({ "ok": true, "group": { "groupId": "aa" }, "entries": [] }),
+            "mls:group:create" => json!({ "ok": false, "error": "group_exists", "message": "There." }),
+            _ => json!({ "ok": true }),
+        });
+        d.keep_logs(["c".to_string()]);
+        assert!(d.ensure_open("c").await.is_err());
+        assert!(!asked.lock().unwrap().contains(&"mls:group:replace".to_string()));
+        d.release_log("c");
+        assert!(d.ensure_open("c").await.is_ok());
         assert!(asked.lock().unwrap().contains(&"mls:group:replace".to_string()));
     }
 
