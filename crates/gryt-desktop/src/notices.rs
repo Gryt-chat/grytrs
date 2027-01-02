@@ -149,8 +149,9 @@ pub fn for_server(view: &Shared) -> Option<gryt_core::security_notices::ServerNo
         return None;
     }
     load();
-    let notices = feed().lock().expect("changelog").clone()?;
-    sn::notice_for_server(&notices, view.version.as_deref(), view.server_engine.as_deref(), &dismissed(&view.host))
+    let (version, engine, dismissed) = (view.version.as_deref(), view.server_engine.as_deref(), dismissed(&view.host));
+    let notices = feed().lock().expect("changelog").clone().unwrap_or_default();
+    sn::notice_for_server(&notices, version, engine, &dismissed).or_else(|| sn::unsupported_server(version, engine, &dismissed))
 }
 
 pub fn banner(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
@@ -164,6 +165,7 @@ pub fn banner(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
     let text = gryt_core::security_notices::notice_text(&notice.fixed_in, hosted_here);
     let url = notice.url.clone();
     let ids = notice.ids.clone();
+    let link = if notice.fixed_in.is_empty() { tr("How to upgrade") } else { tr("Details") };
 
     Some(
         div()
@@ -196,7 +198,7 @@ pub fn banner(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
                             .text_color(rgb(t::ACCENT_11))
                             .underline()
                             .cursor_pointer()
-                            .child(tr("Details"))
+                            .child(link)
                             .on_release(
                                 cx.listener(move |_, _, _, cx| cx.open_url(&url)),
                             ),

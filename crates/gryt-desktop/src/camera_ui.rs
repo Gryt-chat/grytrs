@@ -130,6 +130,9 @@ pub fn button(view: &Shared, allowed: bool, bar: impl Fn(&'static str, &'static 
 }
 
 fn press(this: &mut Client, on: bool) {
+    if !on && this.has_no_video() {
+        return;
+    }
     if on {
         this.set_camera(false);
     } else if stored_flag("cameraPreviewFirst", true) {

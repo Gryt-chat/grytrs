@@ -17627,6 +17627,11 @@ msgid "This server has a known security issue. Update it to {version} or later."
 msgstr ""
 
 #. Everywhere
+#: crates/gryt-core/src/security_notices.rs
+msgid "This server's version is no longer supported. Upgrade it to keep voice and video working."
+msgstr ""
+
+#. Everywhere
 #: crates/gryt-core/src/seed.rs
 msgid "Enter your identity words."
 msgstr ""
@@ -24830,6 +24835,11 @@ msgstr ""
 
 #. Desktop
 #: crates/gryt-desktop/src/main.rs
+msgid "Camera and screen sharing don't work on this server. Whoever runs it has to upgrade it."
+msgstr ""
+
+#. Desktop
+#: crates/gryt-desktop/src/main.rs
 msgid "Channel mention copied. Paste it into any message."
 msgstr ""
 
@@ -25488,6 +25498,11 @@ msgstr ""
 #. Desktop
 #: crates/gryt-desktop/src/not_encrypted.rs
 msgid "{name}’s key didn’t check out, which usually means their app is too old for this."
+msgstr ""
+
+#. Desktop
+#: crates/gryt-desktop/src/notices.rs
+msgid "How to upgrade"
 msgstr ""
 
 #. Desktop
