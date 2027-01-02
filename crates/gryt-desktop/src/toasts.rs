@@ -77,8 +77,10 @@ pub fn camera(e: impl Into<String>, now_ms: i64) -> Toast {
     toast
 }
 
+pub const VOICE_DOWN: &str = "voice-engine";
+
 pub fn voice_down(now_ms: i64, retried: bool) -> Toast {
-    let mut toast = line("voice-engine", tr(gryt_core::voice_lifecycle::ENGINE_DOWN), Tone::Bad, now_ms);
+    let mut toast = line(VOICE_DOWN, tr(gryt_core::voice_lifecycle::ENGINE_DOWN), Tone::Bad, now_ms);
     toast.until = now_ms + 12_000;
     toast.action = Some(if retried {
         (tr(gryt_core::user_settings::RESTART_NOW).into(), Action::Restart)

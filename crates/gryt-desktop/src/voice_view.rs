@@ -236,7 +236,7 @@ pub fn panel(
                             let server = if view.server.is_empty() { view.host.clone() } else { view.server.clone() };
                             d.when(!page_fills, |d| d.child(fullscreen_label(&name, &server, here.len(), shown)))
                         } else {
-                            d.child(header(&name, &view.http_base(), here.len(), (connected && !popout && !corner_fits(view, width)).then(|| crate::shared_browser::call_button(view, true, cx)).flatten()))
+                            d.child(header(&name, &view.http_base(), here.len(), (connected && !failed && !popout && !corner_fits(view, width)).then(|| crate::shared_browser::call_button(view, true, cx)).flatten()))
                         }
                     })
                     .children(failed.then(|| voice_down_bar(cx)))
@@ -1768,6 +1768,7 @@ fn bar(view: &Shared, corner: bool, shown: f32, cx: &mut Context<Client>) -> Any
     let (muted, deafened) = (view.muted, view.deafened);
     let mic = control_state(view.server_muted, muted);
     let headset = control_state(view.server_deafened, deafened);
+    let working = view.voice_state != gryt_core::voice_lifecycle::Connection::Failed;
     let in_a_call = view
         .in_voice
         .as_deref()
@@ -1853,15 +1854,15 @@ fn bar(view: &Shared, corner: bool, shown: f32, cx: &mut Context<Client>) -> Any
                 .children({
                     #[cfg(any(windows, target_os = "macos", target_os = "linux"))]
                     {
-                        crate::camera_ui::button(view, view.may_here("share_video"), |id, glyph, state, click| bar_button(id, glyph, state, false, true, click), cx)
+                        crate::camera_ui::button(view, working && view.may_here("share_video"), |id, glyph, state, click| bar_button(id, glyph, state, false, true, click), cx)
                     }
                     #[cfg(not(any(windows, target_os = "macos", target_os = "linux")))]
                     None::<AnyElement>
                 })
-                .children(crate::share_ui::button(view.may_here("share_screen"), cx))
+                .children(crate::share_ui::button(working && view.may_here("share_screen"), cx))
                 .children(crate::share_ui::audio_button(cx))
                 // A narrow call has no room for a sixth button, so there it sits in the header.
-                .children(fits.then(|| crate::shared_browser::call_button(view, false, cx)).flatten())
+                .children((fits && working).then(|| crate::shared_browser::call_button(view, false, cx)).flatten())
                 .child(bar_button(
                     "call-leave",
                     if in_a_call { icons::PHONE_DISCONNECT_FILL } else { icons::SIGN_OUT_FILL },
