@@ -128,7 +128,7 @@ pub fn paint(page: &Page, shown: &Shown, source: &dyn Source, window: &mut Windo
             // The text cursor comes last of all, and jumps where everything else glides.
             let caret = page.field.is_some() && n + 1 == page.items.len() && item.at[2] == CARET;
             let retyped = field.is_some_and(|(f, _)| match &item.what {
-                What::Text(t) => t.loose && item.at[..2] == f.at[..2],
+                What::Text(t) => t.loose && item.at[1] == f.at[1],
                 // The chosen letters too, as they're drawn with what's typed.
                 What::Box { fill, .. } => caret || *fill == SELECTED && item.at[1] >= f.at[1] - 2.0 && item.at[1] < f.at[1] + f.at[3],
                 _ => false,

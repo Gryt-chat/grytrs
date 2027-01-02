@@ -953,7 +953,7 @@ fn document(snapshot: &Value, others: &Frames, which: usize, shift: (f32, f32), 
                     let n = |k: &str| told[k].as_u64().unwrap_or(0) as u32;
                     let top = if name == "INPUT" { content[1] + (content[3] - line) / 2.0 } else { content[1] };
                     let words = Text { text: written.into(), family: family(look("font-family"), look("font-stretch"), look("font-variation-settings")), size, weight: look("font-weight").parse().unwrap_or(400), italic: look("font-style") == "italic", color: ink, under: None, cut: false, loose: true };
-                    aside.field = Some(Field { room: cross(outer.clip, content), at: [content[0], top, content[2], line], fixed, words, chosen: [n("from"), n("to")], ink: told["ink"].as_str().and_then(self::color).unwrap_or(ink), secret: told["secret"] == true, inner, sticky: None });
+                    aside.field = Some(Field { room: cross(outer.clip, content), at: [content[0], top, content[2], line], fixed, words, chosen: [n("from"), n("to")], ink: told["ink"].as_str().and_then(self::color).unwrap_or(ink), secret: told["secret"] == true, many: false, inner, sticky: None });
                 }
                 let first = if name == "INPUT" { content[1] + (content[3] - line) / 2.0 } else { content[1] };
                 for (i, row) in words.lines().enumerate().filter(|(_, r)| !r.trim().is_empty()) {

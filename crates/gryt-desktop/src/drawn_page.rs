@@ -553,7 +553,14 @@ pub fn view(page: Arc<Page>, site: Site, me: u32, stream: Option<u64>, area: imp
             looks.extend(turning);
             window.request_animation_frame();
         }
-        let shown = Shown { area, scroll, zoom, gliding, lit: crate::page_tools::lit(&page), looks, typed: crate::typed::shown(&page, me, Instant::now()) };
+        // The layout shows what's typed in one with many lines.
+        let typed = crate::typed::shown(&page, me, Instant::now());
+        let (laid, typed) = typed.map_or((None, None), |t| if t.0.many { (Some(t.1), None) } else { (None, Some(t)) });
+        if laid.is_some() {
+            window.request_animation_frame();
+        }
+        crate::page_engine::write(laid);
+        let shown = Shown { area, scroll, zoom, gliding, lit: crate::page_tools::lit(&page), looks, typed };
         if shown.typed.is_some() {
             window.request_animation_frame();
         }

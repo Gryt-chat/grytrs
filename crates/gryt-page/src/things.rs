@@ -37,6 +37,10 @@ impl Draw<'_, '_> {
                 }
                 self.cursor = self.placed(to, clip, fade, What::Box { round: [0.0; 4], fill: ink });
             }
+            // The app can't draw many lines itself, so it's told what's in there and lays it out again.
+            if let Some(written) = e.attr(" caret").filter(|_| e.is("textarea") && e.attr(" value").is_none_or(|v| v.len() < 20_000)) {
+                self.writing = Some(Field { many: true, ..self.being_written(e, written, &look, [inner, clip], inner, ink) });
+            }
             if let Some(written) = e.attr(" caret").filter(|_| !e.is("textarea")) {
                 let first = words.iter().find(|_| e.attr(" value").is_some_and(|v| !v.is_empty())).map(|w| [w.at[1] + r[1], w.at[3]]);
                 self.write(e, written, &look, [inner, clip], first, ink, fade);
@@ -64,17 +68,25 @@ impl Draw<'_, '_> {
 
     // A line that somebody writes in. The app draws it with what its own person typed, also before the server has heard it.
     fn write(&mut self, e: &Element, caret: &str, look: &ComputedValues, [inner, room]: [Rect; 2], line: Option<[f32; 2]>, ink: u32, fade: f32) {
-        let color = rgba(look.resolve_color(&look.get_inherited_text()._webkit_text_fill_color));
-        let text = Text { text: e.attr(" value").unwrap_or_default().into(), loose: true, ..said(look, color) };
-        let tall = text.size * 1.2;
+        let tall = look.get_font().font_size.computed_size().px() * 1.2;
         let [top, tall] = line.unwrap_or([inner[1] + (inner[3] - tall) / 2.0, tall]);
         let at = [inner[0], top, inner[2], tall];
+        let field = self.being_written(e, caret, look, [inner, room], at, ink);
+        let words = field.words.clone();
+        self.writing = Some(field);
+        if !words.text.is_empty() {
+            // A line that's too long is shown from where it has scrolled to.
+            let gone = e.attr(" gone").and_then(|g| g.split(' ').next()?.parse().ok()).unwrap_or(0.0);
+            self.push([at[0] - gone, at[1], at[2], at[3]], room, fade, What::Text(words));
+        }
+    }
+
+    fn being_written(&self, e: &Element, caret: &str, look: &ComputedValues, [_, room]: [Rect; 2], at: Rect, ink: u32) -> Field {
+        let color = rgba(look.resolve_color(&look.get_inherited_text()._webkit_text_fill_color));
+        let words = Text { text: e.attr(" value").unwrap_or_default().into(), loose: true, ..said(look, color) };
         let mut chosen = caret.split(' ').filter_map(|n| n.parse().ok());
         let (from, secret) = (chosen.next().unwrap_or(0), e.attr("type").is_some_and(|t| t.eq_ignore_ascii_case("password")));
-        self.writing = Some(Field { room, at: around(self.now, at), fixed: self.stays, words: text.clone(), chosen: [from, chosen.next().unwrap_or(from)], ink, secret, inner: self.with[0], sticky: self.with[1] });
-        if !text.text.is_empty() {
-            self.push(at, room, fade, What::Text(text));
-        }
+        Field { room, at: around(self.now, at), fixed: self.stays, words, chosen: [from, chosen.next().unwrap_or(from)], ink, secret, many: false, inner: self.with[0], sticky: self.with[1] }
     }
 
     // Boxes to tick, and the arrow that a list opens with, when the site leaves them to us.
@@ -267,7 +279,7 @@ mod tests {
     fn the_cursor_stands_on_its_line_in_a_field_of_many() {
         let at = |value: &str, n: usize| {
             let (all, field) = field_of(&[(" value", value), (" caret", &format!("{n} {n}"))], "textarea", vec![]);
-            assert!(field.is_none());
+            assert!(field.is_some_and(|f| f.many));
             all.iter().find(|i| i.at[2] == 1.5).map(|i| [i.at[0], i.at[1] - all.iter().find(|i| matches!(i.what, What::Text(_))).map_or(0.0, |i| i.at[1])])
         };
         assert_eq!([at("owl\ncrow", 2), at("owl\ncrow", 6), at("owl\n", 4), at("", 0)], [Some([10.0, 0.0]), Some([10.0, 10.0]), Some([0.0, 10.0]), Some([0.0, 0.0])]);
