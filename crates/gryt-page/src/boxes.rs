@@ -148,10 +148,11 @@ impl<'a> Boxes<'a> {
         lines.add_text(text, 0, None);
         let mut style = sizes::of(&look);
         // An empty table is how many sites get under what floats, and it does that as any other block.
-        if text.is_empty() && look.get_box().display.inside() == DisplayInside::Table {
+        let blank = text.trim().is_empty() && look.get_box().display.inside() == DisplayInside::Table;
+        if blank {
             (style.display, style.item_is_table) = (Display::Block, false);
         }
-        let what = if text.is_empty() { What::Box } else { What::Lines(Box::new(lines)) };
+        let what = if blank || text.is_empty() { What::Box } else { What::Lines(Box::new(lines)) };
         self.push(None, look, style, what, vec![])
     }
 
@@ -194,6 +195,11 @@ impl<'a> Boxes<'a> {
             return self.push(Some(at), look, style, what, vec![]);
         }
         self.finish(&mut flow, &look);
+        // shortcut: the limit goes for the words of an only child, until lines are counted over many.
+        let most = crate::lines::most_lines(&look);
+        if most > 0 && let [k] = flow.out[..] && let What::Lines(l) = &mut self.all[k].what {
+            l.most = most;
+        }
         self.push(Some(at), look, style, What::Box, flow.out)
     }
 
@@ -847,12 +853,41 @@ impl<'a> Boxes<'a> {
         out
     }
 
+    // A box that has a shape and was given its width is as tall as that makes it, or as what's in it. Taffy only does this for a width of its own.
+    fn shape(&mut self, me: usize, inputs: &mut LayoutInput) {
+        let s = &self.all[me].style;
+        let (Some(ratio), Some(wide), None) = (s.aspect_ratio, inputs.known_dimensions.width, inputs.known_dimensions.height) else { return };
+        if !s.size.height.is_auto() || matches!(self.all[me].what, What::Thing(_)) {
+            return;
+        }
+        let all = Size { width: inputs.parent_size.width, height: inputs.parent_size.width };
+        let edges = s.padding.resolve_or_zero(all, calc) + s.border.resolve_or_zero(all, calc);
+        let (across, down) = if s.box_sizing == BoxSizing::BorderBox { (0.0, 0.0) } else { (edges.left + edges.right, edges.top + edges.bottom) };
+        let tall = (wide - across).max(0.0) / ratio + down;
+        let free = s.min_size.height.is_auto() && s.overflow.y == Overflow::Visible;
+        let most = s.max_size.height.maybe_resolve(inputs.parent_size.height, calc).unwrap_or(f32::INFINITY);
+        let least = s.min_size.height.maybe_resolve(inputs.parent_size.height, calc).unwrap_or(0.0);
+        let own = if free {
+            self.all[me].style.aspect_ratio = None;
+            let own = self.compute_child_layout(NodeId::from(me), LayoutInput { run_mode: RunMode::ComputeSize, axis: taffy::tree::RequestedAxis::Both, ..*inputs }).size.height;
+            self.all[me].style.aspect_ratio = Some(ratio);
+            // That was without its shape, and mustn't be taken for how big it is.
+            self.cache_clear(NodeId::from(me));
+            own
+        } else {
+            0.0
+        };
+        inputs.known_dimensions.height = Some(tall.min(most).max(least).max(own));
+        inputs.known_dimensions_are_definite.height = true;
+    }
+
     fn compute(&mut self, id: NodeId, inputs: LayoutInput, floats: Option<&mut BlockContext<'_>>) -> LayoutOutput {
         if inputs.run_mode == RunMode::PerformHiddenLayout {
             return compute_hidden_layout(self, id);
         }
-        compute_cached_layout(self, id, inputs, |tree, id, inputs| {
+        compute_cached_layout(self, id, inputs, |tree, id, mut inputs| {
             let me = usize::from(id);
+            tree.shape(me, &mut inputs);
             let mut out = match std::mem::replace(&mut tree.all[me].what, What::Box) {
                 What::Lines(l) => {
                     // One that floats can't get into.
@@ -1386,6 +1421,8 @@ pub(crate) mod tests {
     fn an_empty_table_after_what_floats_gets_under_it() {
         let at = places(".c::after{content:'';display:table;clear:both} .f{float:left;width:100%}", vec![el(2, "div", "c", vec![el(3, "div", "f", vec![words(4, "owl")])])]);
         assert_eq!(at(2)[3], 10.0);
+        let at = places(".c::after{content:' ';display:table;clear:both} .f{float:left}", vec![el(2, "div", "c", vec![el(3, "div", "f", vec![words(4, "owl")])])]);
+        assert_eq!(at(2)[3], 10.0, "many sites have a space in it");
     }
 
     #[test]
@@ -1426,6 +1463,22 @@ pub(crate) mod tests {
         let css = ".o{float:left;padding:0 5px} .f{float:left} .c{clear:left}";
         let at = places(css, vec![el(2, "div", "o", vec![el(3, "div", "f", vec![words(4, "owl")]), el(5, "div", "f", vec![words(6, "owls")]), el(7, "div", "f c", vec![words(8, "an owl")])])]);
         assert_eq!((at(2)[2], at(5)[0], at(5)[1]), (45.0, 20.0, 0.0));
+    }
+
+    #[test]
+    fn a_card_with_a_shape_is_as_tall_as_its_width_makes_it() {
+        let css = "*{box-sizing:border-box} .r{display:flex;flex-wrap:wrap;gap:10px} .a{flex:1 1 90px;display:flex;aspect-ratio:2/1;position:relative} .b{flex:1 1 90px;aspect-ratio:10/1}";
+        let at = places(css, vec![el(2, "div", "r", vec![el(3, "button", "a", vec![]), el(4, "div", "a", vec![]), el(5, "div", "b", vec![words(6, &"owl ".repeat(70))])])]);
+        assert_eq!((at(3)[2], at(3)[3], at(4)[3]), (95.0, 47.5, 47.5));
+        assert!(at(5)[3] > 20.0, "never lower than what's in it: {:?}", at(5));
+    }
+
+    #[test]
+    fn only_so_many_lines_are_shown_also_of_a_box_inside() {
+        let css = ".c{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow:hidden;width:60px}";
+        let many = "owl ".repeat(40);
+        let at = places(css, vec![el(2, "div", "c", vec![words(3, &many)]), el(4, "div", "c", vec![el(5, "div", "", vec![words(6, &many)])])]);
+        assert_eq!((at(2)[3], at(4)[3]), (30.0, 30.0));
     }
 
     #[test]
