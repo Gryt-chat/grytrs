@@ -1787,6 +1787,29 @@ mod tests {
     }
 
     #[test]
+    fn commands_that_start_threads_fit_on_a_small_stack() {
+        std::thread::Builder::new()
+            .stack_size(256 * 1024)
+            .spawn(|| {
+                let s = gryt_session_new(c"{}".as_ptr(), std::ptr::null());
+                for command in [
+                    c"{\"type\":\"link_start\",\"relay\":\"http://127.0.0.1:9\"}",
+                    c"{\"type\":\"link_stop\"}",
+                    c"{\"type\":\"approve_start\",\"relay\":\"http://127.0.0.1:9\",\"code\":\"ABCD\"}",
+                    c"{\"type\":\"approve_stop\"}",
+                    c"{\"type\":\"account\"}",
+                    c"{\"type\":\"push_leave\"}",
+                ] {
+                    assert_eq!(gryt_session_send_json(s, command.as_ptr()), 0);
+                }
+                gryt_session_free(s);
+            })
+            .unwrap()
+            .join()
+            .unwrap();
+    }
+
+    #[test]
     fn a_ping_comes_back_as_a_pong_and_junk_is_refused() {
         assert!(gryt_session_new(c"[]".as_ptr(), std::ptr::null()).is_null());
         assert!(gryt_session_new(std::ptr::null(), std::ptr::null()).is_null());

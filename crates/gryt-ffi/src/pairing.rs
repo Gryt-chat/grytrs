@@ -15,7 +15,7 @@ use gryt_core::pairing_relay::{b64, unb64, Relay};
 use gryt_core::pairing_steps::{Linking, Step};
 use gryt_session::mls_dm::Input;
 use gryt_session::storage::{imported_keys, load_peer_pins, try_load_pins, put_imported_keys, save_peer_pin_changes, seed_or_create, Storage};
-use gryt_session::turn::{self, PerAccount};
+use gryt_session::turn::PerAccount;
 use serde_json::{json, Value};
 use tokio::sync::mpsc::UnboundedSender;
 use tokio::sync::{oneshot, watch};
@@ -294,18 +294,6 @@ fn text(command: &Value, key: &str) -> Option<String> {
     command.get(key).and_then(Value::as_str).filter(|s| !s.is_empty()).map(str::to_string)
 }
 
-fn spawn(name: &str, run: impl std::future::Future<Output = ()> + Send + 'static) {
-    let turn = turn::current();
-    std::thread::Builder::new()
-        .name(name.into())
-        .spawn(move || {
-            if let Ok(rt) = tokio::runtime::Builder::new_current_thread().enable_all().build() {
-                turn::during(turn, || rt.block_on(run));
-            }
-        })
-        .expect("pairing thread");
-}
-
 fn commit_json(envelope: &Envelope, tokens: Option<&Tokens>) -> Result<Value, String> {
     let tokens = tokens.map(|t| json!({ "id_token": t.id_token, "access_token": t.access_token, "refresh_token": t.refresh_token, "expires_in": t.expires_in }));
     Ok(json!({ "type": "link_commit", "envelope": b64(&pe::encode(envelope)?), "tokens": tokens, "servers": servers(&envelope.servers) }))
@@ -403,7 +391,7 @@ pub fn handle(runs: &Mutex<Runs>, events: &Events, storage: Option<Arc<dyn Stora
                 history: Some(history_needs(events.clone(), steps, schemes, kept_rx)),
                 matched: matched_rx,
             };
-            spawn("link-device", async move {
+            crate::account::run("link-device", move || async move {
                 pn::run(o).await;
             });
             None
@@ -474,7 +462,7 @@ pub fn handle(runs: &Mutex<Runs>, events: &Events, storage: Option<Arc<dyn Stora
                 add: adder(events.clone(), device, steps.clone()),
                 history: Some(history_source(events.clone(), steps)),
             };
-            spawn("approve-device", async move {
+            crate::account::run("approve-device", move || async move {
                 pa::run(o).await;
                 note_archived(None);
             });

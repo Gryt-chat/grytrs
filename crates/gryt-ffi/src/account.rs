@@ -20,7 +20,7 @@ static SHOWN: PerAccount<Mutex<gryt_core::approve_ticket::Shown>> = PerAccount::
 pub fn asked(store: Arc<HostStorage>, events: &Events, ask_id: String, ticket: String) {
     use gryt_core::approve_ticket as at;
     let events = events.clone();
-    run("approve-ask", async move {
+    run("approve-ask", move || async move {
         let Some(a) = account::load(&*store) else { return };
         let Ok(r) = gryt_core::http::get(&at::jwks_url(&a.at.identity_service), 64 * 1024).await else { return };
         if !(200..300).contains(&r.status) {
@@ -62,13 +62,14 @@ fn error(message: impl Into<String>) -> Option<Value> {
     Some(json!({ "type": "error", "message": message.into() }))
 }
 
-pub fn run(name: &str, job: impl std::future::Future<Output = ()> + Send + 'static) {
+// The job is made and boxed on the new thread: these futures run to hundreds of KB, and the caller may be a 512 KB iOS queue.
+pub fn run<F: std::future::Future<Output = ()> + 'static>(name: &str, job: impl FnOnce() -> F + Send + 'static) {
     let turn = turn::current();
     std::thread::Builder::new()
         .name(name.into())
         .spawn(move || {
             if let Ok(rt) = tokio::runtime::Builder::new_current_thread().enable_all().build() {
-                turn::during(turn, || rt.block_on(job));
+                turn::during(turn, || rt.block_on(Box::pin(job())));
             }
         })
         .expect("account thread");
@@ -81,7 +82,7 @@ pub fn handle(command: &Value, storage: Option<Arc<HostStorage>>, events: &Event
         Some("account") => {
             if account::has_old(&*store) {
                 let (store, events) = (store.clone(), events.clone());
-                run("old-sign-in", async move {
+                run("old-sign-in", move || async move {
                     let Ok(seed) = seed_or_create(&*store) else { return };
                     if account::fresh(&*store, &seed.bytes).await.is_some() {
                         push(&events, account::status(&*store));
@@ -104,7 +105,7 @@ pub fn handle(command: &Value, storage: Option<Arc<HostStorage>>, events: &Event
             let Some(query) = text("url").map(|u| u.split_once('?').map_or("", |(_, q)| q).to_string()) else { return error("account_callback needs the url") };
             let Some((pkce, at, adding)) = PENDING.get().lock().expect("pending sign-in").take() else { return error("No sign-in was waiting for this.") };
             let events = events.clone();
-            run("account-sign-in", async move {
+            run("account-sign-in", move || async move {
                 let signed_in = async {
                     let tokens = account::exchange(&at, &query, &pkce).await?;
                     let mail = gryt_core::oidc::claims(&tokens.id_token).and_then(|c| c["email"].as_str().map(str::to_string));
@@ -127,7 +128,7 @@ pub fn handle(command: &Value, storage: Option<Arc<HostStorage>>, events: &Event
         }
         Some("account_sign_out") => {
             let events = events.clone();
-            run("account-sign-out", async move {
+            run("account-sign-out", move || async move {
                 let _ = account::sign_out(&*store).await;
                 push(&events, account::status(&*store));
             });
@@ -180,7 +181,7 @@ fn usage_summary(host: &str, usage: &gryt_core::cloud::Usage) -> Value {
 }
 
 pub(super) fn cloud_usage(host: String, storage: Option<Arc<HostStorage>>, events: Events) {
-    run("cloud-usage", async move {
+    run("cloud-usage", move || async move {
         let summary = async {
             let store = storage.as_deref()?;
             let seed = store.seed().ok()??;
