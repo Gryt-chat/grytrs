@@ -31,6 +31,10 @@ fn status(s: &str) -> (Option<&'static str>, u32, u8) {
     }
 }
 
+fn status_word(s: &str) -> &'static str {
+    status(s).0.unwrap_or(if s == "online" { tr("Online") } else { tr("Offline") })
+}
+
 pub fn parse(body: &serde_json::Value) -> Vec<Person> {
     let s = |p: &serde_json::Value, k: &str| p.get(k).and_then(|v| v.as_str()).unwrap_or_default().to_string();
     body.get("people").and_then(|p| p.as_array()).into_iter().flatten().map(|p| Person { id: s(p, "discordUserId"), name: s(p, "name"), avatar_id: s(p, "avatarId"), status: s(p, "status") }).collect()
@@ -99,6 +103,7 @@ fn row(p: &Person, view: &Shared, compact: bool, cx: &mut Context<Client>) -> An
         .flex_none()
         .child(face(p, view, side).text_size(px(if compact { 10.0 } else { t::TEXT_XS })).when(offline, |d| d.opacity(0.4)))
         .child(badge(if compact { 11.0 } else { 14.0 }));
+    let tip = crate::rail_hover::Target::Face { key: key.clone(), name: p.name.clone(), status: Some(status_word(&p.status).to_string()) };
     let base = div()
         .id(gpui::SharedString::from(key.clone()))
         .role(gpui::Role::Button)
@@ -109,12 +114,23 @@ fn row(p: &Person, view: &Shared, compact: bool, cx: &mut Context<Client>) -> An
         .cursor_pointer()
         .when(open, |d| d.bg(rgb(t::NEUTRAL_4)))
         .hover(|d| d.bg(rgb(t::NEUTRAL_4)))
-        .on_release(cx.listener(move |this, _, _, cx| {
-            this.toggle_card(&key);
-            cx.notify();
+        .on_release(cx.listener({
+            let tip = tip.clone();
+            move |this, _, _, cx| {
+                crate::rail_hover::point(tip.clone(), false);
+                this.toggle_card(&key);
+                cx.notify();
+            }
         }));
     if compact {
-        return base.flex().justify_center().rounded_full().child(avatar).into_any_element();
+        return base
+            .child(crate::rail_hover::anchor(&tip))
+            .on_hover(move |over, _, _| crate::rail_hover::point(tip.clone(), *over))
+            .flex()
+            .justify_center()
+            .rounded_full()
+            .child(avatar)
+            .into_any_element();
     }
     base.flex()
         .items_center()
@@ -184,7 +200,7 @@ pub fn section(view: &Shared, compact: bool, after_groups: bool, cx: &mut Contex
 pub fn card(view: &Shared) -> Option<AnyElement> {
     let id = view.card.as_deref()?.strip_prefix(CARD_PREFIX)?;
     let p = of(&view.host).into_iter().find(|p| p.id == id)?;
-    let shown = status(&p.status).0.unwrap_or(if p.status == "online" { tr("Online") } else { tr("Offline") });
+    let shown = status_word(&p.status);
     Some(
         div()
             .id("discord-card")

@@ -14,6 +14,7 @@ const CARD_PROBE: &str = "rail-hover-card";
 pub enum Target {
     Tip(&'static str),
     Card(String),
+    Face { key: String, name: String, status: Option<String> },
 }
 
 impl Target {
@@ -21,14 +22,16 @@ impl Target {
         match self {
             Target::Tip(text) => format!("rail-tip:{text}"),
             Target::Card(host) => format!("rail-item:{host}"),
+            Target::Face { key, .. } => format!("rail-face:{key}"),
         }
     }
 
+    fn is_tip(&self) -> bool {
+        !matches!(self, Target::Card(_))
+    }
+
     fn delays(&self) -> (i64, i64) {
-        match self {
-            Target::Tip(_) => (rc::TIP_OPEN_MS, 0),
-            Target::Card(_) => (rc::CARD_OPEN_MS, rc::CARD_CLOSE_MS),
-        }
+        if self.is_tip() { (rc::TIP_OPEN_MS, 0) } else { (rc::CARD_OPEN_MS, rc::CARD_CLOSE_MS) }
     }
 }
 
@@ -47,18 +50,19 @@ pub fn point(target: Target, over: bool) {
     let now = crate::now_ms();
     let mut p = POINTED.lock().expect("rail hover");
     match p.as_mut() {
-        Some(q) if q.target == target => {
+        Some(q) if q.target.probe() == target.probe() => {
             if over && !q.over && !q.open {
                 q.entered = now;
             }
             q.over = over;
             q.left = now;
+            q.target = target;
         }
         _ if over => {
-            if p.as_ref().is_some_and(|q| q.open && matches!(q.target, Target::Tip(_))) {
+            if p.as_ref().is_some_and(|q| q.open && q.target.is_tip()) {
                 TIP_CLOSED.store(now, Relaxed);
             }
-            let instant = matches!(target, Target::Tip(_)) && now - TIP_CLOSED.load(Relaxed) < rc::TIP_GROUP_MS;
+            let instant = target.is_tip() && now - TIP_CLOSED.load(Relaxed) < rc::TIP_GROUP_MS;
             *p = Some(Pointed { target, entered: now, over: true, left: now, open: instant });
         }
         _ => {}
@@ -76,7 +80,7 @@ fn settle(q: &mut Pointed, now: i64) -> bool {
         q.open = true;
     }
     if !q.over && now - q.left >= close_ms {
-        if q.open && matches!(q.target, Target::Tip(_)) {
+        if q.open && q.target.is_tip() {
             TIP_CLOSED.store(q.left, Relaxed);
         }
         q.open = false;
@@ -100,7 +104,7 @@ pub fn anchor(target: &Target) -> AnyElement {
     probe::probe(target.probe())
 }
 
-fn tip(text: &'static str) -> gpui::Div {
+fn tip() -> gpui::Div {
     div()
         .px(px(10.0))
         .py(px(6.0))
@@ -111,7 +115,17 @@ fn tip(text: &'static str) -> gpui::Div {
         .text_color(rgb(t::TEXT))
         .font_family(t::font_body())
         .whitespace_nowrap()
-        .child(text)
+}
+
+fn top_beside(center_y: f32, height: f32, room: f32) -> f32 {
+    (center_y - height / 2.0).min(room - COLLISION - height).max(COLLISION)
+}
+
+fn beside(target: &Target, at: gpui::Bounds<gpui::Pixels>, top: f32) -> (gpui::Point<gpui::Pixels>, gpui::Anchor) {
+    match target {
+        Target::Face { .. } => (gpui::point(at.left() - px(SIDE_OFFSET), px(top)), gpui::Anchor::TopRight),
+        _ => (gpui::point(at.right() + px(SIDE_OFFSET), px(top)), gpui::Anchor::TopLeft),
+    }
 }
 
 fn tone(tone: rc::Tone) -> u32 {
@@ -162,14 +176,18 @@ fn card(server: &Server, hosts: &[String]) -> gpui::Div {
         .children(rc::duplicate_line(dups).map(|text| line(div()).text_color(rgb(t::WARNING_11)).child(text)))
 }
 
-pub fn overlay(servers: &[Server], hidden: bool, window: &Window) -> Option<AnyElement> {
+pub fn overlay(servers: &[Server], hidden: bool, card_open: bool, window: &Window) -> Option<AnyElement> {
     let (target, entered) = shown()?;
-    if hidden {
+    if hidden || (card_open && matches!(target, Target::Face { .. })) {
         return None;
     }
     let at = probe::bounds(&target.probe())?;
     let body = match &target {
-        Target::Tip(text) => tip(text),
+        Target::Tip(text) => tip().child(*text),
+        Target::Face { name, status, .. } => tip()
+            .max_w(px(320.0))
+            .child(div().overflow_hidden().text_ellipsis().child(name.clone()))
+            .children(status.clone().map(|s| div().overflow_hidden().text_ellipsis().text_color(rgb(t::MUTED)).child(s))),
         Target::Card(host) => {
             let hosts: Vec<String> = servers.iter().map(|s| s.host.clone()).collect();
             card(servers.iter().find(|s| &s.host == host)?, &hosts)
@@ -177,11 +195,11 @@ pub fn overlay(servers: &[Server], hidden: bool, window: &Window) -> Option<AnyE
     };
     let height = probe::bounds(CARD_PROBE).map_or(0.0, |b| f32::from(b.size.height));
     let room = f32::from(window.viewport_size().height);
-    let top = (f32::from(at.center().y) - height / 2.0).min(room - COLLISION - height).max(COLLISION);
+    let (position, corner) = beside(&target, at, top_beside(f32::from(at.center().y), height, room));
     let spring = gpui::Animation::new(t::once(std::time::Duration::from_millis(t::DUR_SPRING_MS))).with_easing(t::ease_spring);
     Some(
         gpui::deferred(
-            gpui::anchored().position(gpui::point(at.right() + px(SIDE_OFFSET), px(top))).child(
+            gpui::anchored().position(position).anchor(corner).snap_to_window_with_margin(px(COLLISION)).child(
                 div()
                     .relative()
                     .child(body)
@@ -216,5 +234,16 @@ mod tests {
         q.over = false;
         q.left = 700;
         assert!(!settle(&mut q, 700));
+    }
+
+    #[test]
+    fn a_face_tip_sits_left_of_the_avatar_and_inside_the_window() {
+        let face = Target::Face { key: "u1".into(), name: "Kari".into(), status: None };
+        let at = gpui::Bounds::new(gpui::point(px(900.0), px(100.0)), gpui::size(px(24.0), px(24.0)));
+        assert_eq!(beside(&face, at, 104.0), (gpui::point(px(892.0), px(104.0)), gpui::Anchor::TopRight));
+        assert_eq!(beside(&Target::Tip("Add new server"), at, 104.0).0, gpui::point(px(932.0), px(104.0)));
+        assert_eq!(top_beside(112.0, 40.0, 600.0), 92.0);
+        assert_eq!(top_beside(10.0, 40.0, 600.0), COLLISION);
+        assert_eq!(top_beside(590.0, 40.0, 600.0), 600.0 - COLLISION - 40.0);
     }
 }
