@@ -166,7 +166,11 @@ impl Page {
                     attrs: attrs.iter().map(|(n, v)| (LocalName::from(n.as_str()), v.clone())).collect(),
                     id: get("id").filter(|i| !i.is_empty()).map(Atom::from),
                     classes: get("class").unwrap_or_default().split_ascii_whitespace().map(AtomIdent::from).collect(),
-                    style: get("style").map(parse),
+                    style: match (get("style"), get(" moves").and_then(|m| m.lines().next())) {
+                        // What the site's code moves, after the style so that it wins.
+                        (style, Some(moves)) => Some(parse(&format!("{};{moves}", style.unwrap_or_default()))),
+                        (style, None) => style.map(parse),
+                    },
                     hints: Some(hints).filter(|h| !h.is_empty()).map(|h| parse(&h)),
                     state: state(tag, *space, &get),
                     shadow: None,

@@ -487,6 +487,13 @@ impl Feed {
         self.keep(vec![Change::Attr { id, name: name.into(), value }])
     }
 
+    // What the site's code moves on an element, in a style's own words.
+    pub fn moves(&mut self, id: Id, css: Option<String>) -> Result<Told, Lost> {
+        let base = self.read.base_of(&self.tree, id);
+        let css = css.map(|c| hide(&c, base.as_ref(), &mut self.read.names));
+        self.says(id, crate::page_moves::NAME, css)
+    }
+
     // The answer to Ask::Chosen. None when there's none to get.
     pub fn chosen(&mut self, id: Id, url: Option<&str>) -> Result<Told, Lost> {
         self.read.waiting.remove(&id);
