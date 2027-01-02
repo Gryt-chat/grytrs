@@ -331,6 +331,45 @@ pub fn left_drawer(view: &Shared, top: f32, width: f32, rail: Option<AnyElement>
         .into_any_element()
 }
 
+// Both drawers share one layer, so what's behind dims by the most open of them, never twice.
+pub fn scrim_shade(view: &Shared, now: i64) -> f32 {
+    if view.tiny() {
+        return 0.0;
+    }
+    view.left_fold.drawer(now).max(view.right_fold.drawer(now)).max(crate::dm_info::drawer_amount(view)).clamp(0.0, 1.0)
+}
+
+fn drawer_open(view: &Shared) -> bool {
+    [&view.left_fold, &view.right_fold, &view.dm_info_drawer].iter().any(|f| f.open() && !f.in_row())
+}
+
+// The modal backdrop under the drawers, fading with their spring; a press on it shuts them.
+pub fn scrim(view: &Shared, top: f32, cx: &mut Context<Client>) -> Option<AnyElement> {
+    let shade = scrim_shade(view, crate::now_ms());
+    (shade > 0.0).then(|| {
+        div()
+            .id("drawer-scrim")
+            .absolute()
+            .left_0()
+            .right_0()
+            .bottom_0()
+            .top(px(top))
+            .bg(gpui::Rgba { r: 0.0, g: 0.0, b: 0.0, a: t::backdrop_opacity() * shade })
+            .backdrop_blur(px(t::backdrop_blur() * shade))
+            .when(drawer_open(view), |d| {
+                d.occlude().on_mouse_down(
+                    gpui::MouseButton::Left,
+                    cx.listener(|this, _: &gpui::MouseDownEvent, _, cx| {
+                        if this.shared.lock().expect("ui state").shut_drawers(crate::now_ms()) {
+                            cx.notify();
+                        }
+                    }),
+                )
+            })
+            .into_any_element()
+    })
+}
+
 thread_local! {
     static WAITING: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
@@ -341,7 +380,67 @@ pub fn set_waiting(on: bool) {
 
 #[cfg(test)]
 mod tests {
-    use super::Fold;
+    use super::{scrim_shade, Fold};
+
+    const T: i64 = 10_000;
+
+    fn narrow() -> crate::Shared {
+        let mut st = crate::Shared { real_width: Some(900), ..Default::default() };
+        st.left_fold.set_room(false, 0);
+        st.right_fold.set_room(false, 0);
+        assert_eq!(scrim_shade(&st, T), 0.0, "settled shut before the test opens anything");
+        st
+    }
+
+    #[test]
+    fn an_open_drawer_dims_what_is_behind_it_along_its_spring() {
+        let mut st = narrow();
+        st.left_fold.show(T);
+        for t in (T..=T + 1000).step_by(25) {
+            assert_eq!(scrim_shade(&st, t), st.left_fold.drawer(t).clamp(0.0, 1.0), "at {t} ms");
+        }
+        let early = scrim_shade(&st, T + 25);
+        assert!(early > 0.0 && early < 1.0, "fades in rather than at once: {early}");
+        assert_eq!(scrim_shade(&st, T + 5000), 1.0);
+        st.left_fold.shut(T + 5000);
+        let leaving = scrim_shade(&st, T + 5025);
+        assert!(leaving > 0.0 && leaving < 1.0, "fades out with the drawer: {leaving}");
+        assert_eq!(scrim_shade(&st, T + 10_000), 0.0);
+    }
+
+    #[test]
+    fn two_open_drawers_dim_as_much_as_one() {
+        let mut st = narrow();
+        st.left_fold.show(T);
+        st.right_fold.show(T + 100);
+        for t in (T..=T + 1000).step_by(25) {
+            let one = st.left_fold.drawer(t).max(st.right_fold.drawer(t)).clamp(0.0, 1.0);
+            assert_eq!(scrim_shade(&st, t), one, "at {t} ms");
+        }
+        assert_eq!(scrim_shade(&st, T + 5000), 1.0);
+    }
+
+    #[test]
+    fn a_list_in_the_row_or_the_phone_layout_draws_no_scrim() {
+        let mut st = crate::Shared { real_width: Some(1800), ..Default::default() };
+        st.left_fold.show(0);
+        assert_eq!(scrim_shade(&st, 5000), 0.0, "in the row the list is no drawer");
+        let mut tiny = narrow();
+        tiny.real_width = Some(500);
+        tiny.left_fold.show(T);
+        assert_eq!(scrim_shade(&tiny, T + 5000), 0.0);
+    }
+
+    #[test]
+    fn a_press_on_the_scrim_shuts_both_drawers() {
+        let mut st = narrow();
+        assert!(!st.shut_drawers(T), "nothing to shut");
+        st.left_fold.show(T);
+        st.right_fold.show(T);
+        assert!(st.shut_drawers(T + 100));
+        assert!(!st.left_fold.open() && !st.right_fold.open());
+        assert_eq!(scrim_shade(&st, T + 10_000), 0.0);
+    }
 
     #[test]
     fn unpinning_hides_until_the_pointer_leaves_and_comes_back() {

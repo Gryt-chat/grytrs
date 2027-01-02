@@ -149,16 +149,6 @@ mod tests {
     }
 
     #[test]
-    fn behind_a_chat_under_an_open_drawer_the_strip_takes_the_chat_opacity() {
-        radii(20, 20, || {
-            let under_drawer = Column { voice_drawn: 300.0, voice_min: 464.0, chat_left: 300.0, covered: 0.0, chat_opacity: 0.5 };
-            assert_eq!(gap_strip(under_drawer).map(|s| s.opacity), Some(0.5));
-            let over_chat = Column { voice_drawn: 600.0, voice_min: 464.0, chat_left: 340.0, covered: 0.5, chat_opacity: 0.25 };
-            assert_eq!(gap_strip(over_chat).map(|s| s.opacity), Some(1.0), "over the chat it is the gap itself, so it stays solid");
-        });
-    }
-
-    #[test]
     fn behind_a_chat_that_has_faded_out_there_is_no_strip() {
         radii(20, 20, || {
             assert_eq!(strip(200.0, 400.0, 40.0, 1.0), None);

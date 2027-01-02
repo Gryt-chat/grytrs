@@ -1116,6 +1116,20 @@ impl Shared {
         self.tour.is_some() || ui::stack_open()
     }
 
+    pub fn shut_drawers(&mut self, now: i64) -> bool {
+        if self.holds_drawer() {
+            return false;
+        }
+        let mut shut = false;
+        for f in [&mut self.left_fold, &mut self.right_fold, &mut self.dm_info_drawer] {
+            if f.open() && !f.in_row() {
+                f.shut(now);
+                shut = true;
+            }
+        }
+        shut
+    }
+
     fn beside_chat(&self) -> bool {
         self.thread.is_some() || self.chain.is_some()
     }
@@ -13497,7 +13511,6 @@ impl Render for Client {
         let lights = if titlebar::flush() && cfg!(target_os = "macos") { 24.0 * (1.0 - row_share) } else { 0.0 };
         let bannered = theme_card::previewing() || service_banner::shown(&view).is_some() || keyring_banner.is_some();
         let top = if bannered { service_banner::HEIGHT } else { titlebar::inset() + lights };
-        let drawer_cover = if view.tiny() { 0.0 } else { view.left_fold.drawer(now_ms()).max(view.right_fold.drawer(now_ms())).max(dm_info::drawer_amount(&view)) };
         let app = div()
             .key_context("Gryt")
             .track_focus(&text_select::focus_handle(cx))
@@ -13684,7 +13697,7 @@ impl Render for Client {
                             &self.thread_composer,
                             cx,
                         ));
-                    let chat_opacity = (1.0 - covered) * (1.0 - 0.5 * drawer_cover);
+                    let chat_opacity = 1.0 - covered;
                     let chat_layer = div()
                         .absolute()
                         .top_0()
@@ -13731,6 +13744,7 @@ impl Render for Client {
                 .collect();
                 with_banners(&view, row, cx) }
             })
+            .children(side_fold::scrim(&view, top, cx))
             .children(drawers)
             .children(chat::picker_overlay(&view, &self.emoji_search, &self.emoji_scroll, cx))
             .children(self.any_card(&view, window.scale_factor(), cx).filter(|_| !view.tiny()).map(|card| {
