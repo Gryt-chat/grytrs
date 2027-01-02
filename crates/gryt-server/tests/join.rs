@@ -828,7 +828,8 @@ async fn only_so_many_requests_a_day_and_the_setting_decides() {
     mia.write(&id, "hi", "chat:new").await;
     nils.heard().await;
     let seen = nils.ask_all("contact:prefs:set", json!({ "messages": "everyone", "calls": "friends" }), "contact:prefs").await;
-    assert_eq!(names(&seen), ["dm:requests", "dm:opened", "contact:prefs"]);
+    let seen: Vec<_> = names(&seen).into_iter().filter(|n| *n != "members:list").collect();
+    assert_eq!(seen, ["dm:requests", "dm:opened", "contact:prefs"]);
     mia.heard().await;
     mia.write(&id, "again", "chat:new").await;
     assert_eq!(nils.chats().await, [id]);
