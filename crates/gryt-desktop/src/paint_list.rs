@@ -374,9 +374,22 @@ fn turn_picture(p: &Picture, [a, b, c, d]: Turn, (w, h): (f32, f32), fit: Fit) -
     Some(Picture { image, size: (wide, tall) })
 }
 
+// Each tile is rounded by itself, so only the ones in the corners are, and there only on the outside.
+fn rounded(at: Rect, to: Rect, round: Corners<Pixels>) -> Corners<Pixels> {
+    let (left, top) = (to[0] <= at[0] + 0.5, to[1] <= at[1] + 0.5);
+    let (right, bottom) = (to[0] + to[2] >= at[0] + at[2] - 0.5, to[1] + to[3] >= at[1] + at[3] - 0.5);
+    let only = |on: bool, r: Pixels| if on { r } else { px(0.0) };
+    Corners {
+        top_left: only(left && top, round.top_left),
+        top_right: only(right && top, round.top_right),
+        bottom_right: only(right && bottom, round.bottom_right),
+        bottom_left: only(left && bottom, round.bottom_left),
+    }
+}
+
 fn lay(p: &Picture, fit: Fit, at: Rect, round: Corners<Pixels>, place: &dyn Fn(Rect) -> Bounds<Pixels>, window: &mut Window) {
     let one = fit.lay(at, p.size);
-    let mut draw = |to: Rect| drop(window.paint_image(place(at), place(to), round, p.image.clone(), 0, false));
+    let mut draw = |to: Rect| drop(window.paint_image(place(at), place(to), rounded(at, to, round), p.image.clone(), 0, false));
     let [x, y, w, h] = one;
     if !matches!(fit, Fit::Tile { repeat: true, .. }) || w < 1.0 || h < 1.0 || (at[2] / w + 1.0) * (at[3] / h + 1.0) > MAX_TILES {
         return draw(one);
@@ -668,6 +681,13 @@ fn read(file: &[u8], color: Option<u32>, svg: gpui::SvgRenderer) -> Option<Pictu
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn tiles_are_only_round_where_the_box_is() {
+        let of = |x: f32, y: f32| { let c = rounded([10.0, 10.0, 80.0, 40.0], [x, y, 40.0, 40.0], Corners::all(px(8.0))); [c.top_left, c.top_right, c.bottom_right, c.bottom_left].map(f32::from) };
+        assert_eq!((of(10.0, 10.0), of(50.0, 10.0)), ([8.0, 0.0, 0.0, 8.0], [0.0, 8.0, 8.0, 0.0]));
+        assert_eq!(of(30.0, 20.0), [0.0; 4]);
+    }
 
     #[test]
     fn a_spinner_keeps_its_name_while_it_wobbles_and_two_alike_have_their_own() {
