@@ -235,7 +235,7 @@ pub fn of(s: &ComputedValues) -> Style {
             DisplayInside::Flex => Display::Flex,
             DisplayInside::Grid => Display::Grid,
             DisplayInside::FlowRoot => Display::FlowRoot,
-            _ if scrolls || float != Side::None || position.is_out_of_flow() || b.display.outside() == DisplayOutside::Inline => Display::FlowRoot,
+            _ if scrolls || crate::columns::has(s) || float != Side::None || position.is_out_of_flow() || b.display.outside() == DisplayOutside::Inline => Display::FlowRoot,
             _ => Display::Block,
         },
         item_is_table: b.display.inside() == DisplayInside::Table,
