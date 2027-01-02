@@ -554,14 +554,14 @@ impl Decoder {
     }
 
     pub fn decode(&mut self, data: &[u8]) -> Result<Vec<Nv12>> {
-        self.feed(data)?.iter().map(|s| Ok(self.crop(&bytes_of(s)?))).collect()
+        self.feed(data)?.iter().map(|s| self.crop(&bytes_of(s)?)).collect()
     }
 
     // The pictures it still holds. After this it takes no more.
     pub fn finish(&mut self) -> Result<Vec<Nv12>> {
         unsafe { self.mft.ProcessMessage(MFT_MESSAGE_COMMAND_DRAIN, 0)? };
         let mft = self.mft.clone();
-        drain(&mft, || self.pick_output())?.iter().map(|s| Ok(self.crop(&bytes_of(s)?))).collect()
+        drain(&mft, || self.pick_output())?.iter().map(|s| self.crop(&bytes_of(s)?)).collect()
     }
 
     pub fn pictures(&mut self, data: &[u8]) -> Result<Vec<Picture>> {
@@ -581,18 +581,10 @@ impl Decoder {
             .collect()
     }
 
-    fn crop(&self, raw: &[u8]) -> Nv12 {
-        let (stride, w, h) = (self.stride as usize, self.width as usize, self.height as usize);
-        let mut data = Vec::with_capacity(gryt_core::video_pixels::nv12_len(w, h));
-        for y in 0..h {
-            data.extend_from_slice(&raw[y * stride..y * stride + w]);
-        }
-        let uv = &raw[stride * self.rows as usize..];
-        let cw = w.div_ceil(2) * 2;
-        for y in 0..h.div_ceil(2) {
-            data.extend_from_slice(&uv[y * stride..y * stride + cw]);
-        }
-        Nv12 { width: self.width, height: self.height, data }
+    fn crop(&self, raw: &[u8]) -> Result<Nv12> {
+        let size = |a: u32, b: u32| (a as usize, b as usize);
+        let data = gryt_core::video_pixels::nv12_cut(raw, size(self.stride, self.rows), size(self.width, self.height)).ok_or_else(|| windows::core::Error::from(E_FAIL))?;
+        Ok(Nv12 { width: self.width, height: self.height, data })
     }
 }
 
