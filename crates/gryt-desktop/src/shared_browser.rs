@@ -547,9 +547,11 @@ pub fn verb(line: &str) -> serde_json::Value {
     let words: Vec<&str> = line.split_whitespace().collect();
     let host = room(|r| r.pages.keys().next().copied()).unwrap_or(0);
     let number = |i: usize| words.get(i).and_then(|w| w.parse::<f64>().ok()).unwrap_or(0.0);
-    let at = ((number(1) * 65535.0) as u16, (number(2) * 65535.0) as u16);
+    // Where it's seen here, as with a real mouse.
+    let at = crate::page_engine::spot_there(((number(1) * 65535.0) as u16, (number(2) * 65535.0) as u16));
     match words.first().copied() {
         Some("move") => moved(host, 1, at),
+        Some("scroll") => crate::drawn_page::jump(number(1) as f32),
         Some("click") => {
             moved(host, 1, at);
             act(host, 1, at, &Action::Down { button: Button::Left, clicks: 1, mods: 0 });
@@ -880,7 +882,7 @@ pub fn surface(page: Page, people: HashMap<u32, Person>, site: (String, String),
     *VIEW.lock().unwrap() = page_drawn.as_ref().map(|p| (p.view[0] as u32, p.view[1] as u32)).filter(|v| v.0 > 0 && v.1 > 0);
     let over = page_drawn.as_ref().map_or(shared.over.clone(), |p| p.over.clone());
     let over = (me() == over.0).then_some((over.1, over.2));
-    if let Some([x, y]) = page_drawn.as_ref().and_then(|_| crate::drawn_page::news(Instant::now())) {
+    if let Some([x, y]) = page_drawn.as_ref().and_then(|_| crate::drawn_page::news(Instant::now())).map(crate::page_engine::place_there) {
         act(host, track, (0, 0), &Action::Place { x: x as u32, y: y as u32 });
     }
     while let Some((id, [x, y])) = page_drawn.as_ref().and_then(|_| crate::drawn_page::box_news(Instant::now())) {
@@ -915,7 +917,7 @@ pub fn surface(page: Page, people: HashMap<u32, Person>, site: (String, String),
         window.focus(&on_click, cx);
         crate::browser_page_menu::pressed(e.position);
         if let (Some(button), Some(at)) = (button_of(e.button), on_page(e.position, picture_of(underlay), false)) {
-            let sent = told(host, track, at, &Action::Down { button, clicks: e.click_count.clamp(1, 3) as u8, mods: mods_of(&e.modifiers) });
+            let sent = told(host, track, crate::page_engine::spot_there(at), &Action::Down { button, clicks: e.click_count.clamp(1, 3) as u8, mods: mods_of(&e.modifiers) });
             if let Some((page, seq)) = pressing.as_ref().zip(sent) {
                 crate::typed::pressed(host, page, seq, Instant::now());
             }
@@ -924,7 +926,7 @@ pub fn surface(page: Page, people: HashMap<u32, Person>, site: (String, String),
     let lift = move |e: &gpui::MouseUpEvent, window: &mut gpui::Window, _: &mut gpui::App| {
         on_lift(on_page(e.position, picture_of(underlay), false), false, window);
         if let (Some(button), Some(at)) = (button_of(e.button), on_page(e.position, picture_of(underlay), true)) {
-            act(host, track, at, &Action::Up { button, clicks: e.click_count.clamp(1, 3) as u8, mods: mods_of(&e.modifiers) });
+            act(host, track, crate::page_engine::spot_there(at), &Action::Up { button, clicks: e.click_count.clamp(1, 3) as u8, mods: mods_of(&e.modifiers) });
         }
     };
     let mut d = div()
@@ -951,7 +953,7 @@ pub fn surface(page: Page, people: HashMap<u32, Person>, site: (String, String),
         .on_mouse_move(move |e, window, _| {
             on_move(on_page(e.position, picture_of(underlay), false), e.pressed_button.is_some(), window);
             if let Some(at) = on_page(e.position, picture_of(underlay), e.pressed_button.is_some()) {
-                moved(host, track, at);
+                moved(host, track, crate::page_engine::spot_there(at));
             }
         })
         .on_scroll(move |e, window, cx| {
@@ -967,7 +969,7 @@ pub fn surface(page: Page, people: HashMap<u32, Person>, site: (String, String),
                 }
             }
             let steps = |v: Pixels| (-f32::from(v)).clamp(-32_000.0, 32_000.0) as i16;
-            act(host, track, at, &Action::Wheel { dx: steps(delta.x), dy: steps(delta.y), mods: mods_of(&e.modifiers) });
+            act(host, track, crate::page_engine::spot_there(at), &Action::Wheel { dx: steps(delta.x), dy: steps(delta.y), mods: mods_of(&e.modifiers) });
         })
         .on_key_down(move |e, window, cx| {
             cx.stop_propagation();
@@ -1033,7 +1035,8 @@ impl Ground for OnPage {
     }
 
     // Someone further down the page points at what's there, not at what's in this window.
-    fn on_screen(&self, who: u32, (x, y): (f32, f32), size: (f32, f32)) -> (f32, f32) {
+    fn on_screen(&self, who: u32, at: (f32, f32), size: (f32, f32)) -> (f32, f32) {
+        let (x, y) = crate::page_engine::spot_here(who, at);
         let off = self.page.as_ref().map_or([0.0; 2], |p| {
             let (theirs, mine) = (p.place_of(who), crate::drawn_page::scrolled());
             [0, 1].map(|i| (theirs[i] - mine[i]) / p.view[i].max(1.0))
@@ -1042,11 +1045,11 @@ impl Ground for OnPage {
     }
 
     fn under(&self, who: u32, at: (f32, f32), _: gpui::Point<Pixels>) -> Point {
-        self.page.as_ref().map_or(Point::Nothing, |p| p.pointed(who, at, crate::drawn_page::gone(p)))
+        self.page.as_ref().map_or(Point::Nothing, |p| p.pointed(who, crate::page_engine::spot_here(who, at), crate::drawn_page::gone(p)))
     }
 
     fn rests(&self, who: u32, at: (f32, f32), down: bool) {
-        crate::drawn_page::they_point_at(who, (at, down));
+        crate::drawn_page::they_point_at(who, (crate::page_engine::spot_here(who, at), down));
     }
 
     fn way_to(&self, who: u32) -> Option<Box<dyn Fn()>> {

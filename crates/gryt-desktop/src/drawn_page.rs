@@ -157,6 +157,15 @@ pub fn scrolled() -> [f32; 2] {
     mine(|m| m.shown)
 }
 
+// For the debug commands.
+pub fn jump(down: f32) {
+    if let Some(p) = LIVE.lock().unwrap().as_ref().and_then(|l| l.page.clone()) {
+        let p = crate::page_engine::shown().unwrap_or(p);
+        put(&p, down);
+        crate::wake();
+    }
+}
+
 pub fn go(page: &Page, to: [f32; 2]) {
     mine(|m| m.to = clamped(page, to));
 }
