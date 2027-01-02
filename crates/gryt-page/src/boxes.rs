@@ -480,7 +480,7 @@ impl<'a> Boxes<'a> {
         let l = self.all[i].layout;
         let wide = l.size.width - l.padding.left - l.padding.right - l.border.left - l.border.right;
         let many = e.is("textarea");
-        let laid = lines.lay(self.letters, &|_| Sized::default(), &mut |y, _| (0.0, y, if many { wide } else { 1e6 }), wide);
+        let laid = lines.lay(self.letters, &self.looks.lines, &|_| Sized::default(), &mut |y, _| (0.0, y, if many { wide } else { 1e6 }), wide);
         let tall = l.size.height - l.padding.top - l.padding.bottom - l.border.top - l.border.bottom;
         let down = l.padding.top + l.border.top + if many { 0.0 } else { (tall - laid.tall) / 2.0 };
         let button = e.is("input") && ["submit", "reset", "button"].contains(&&*kind);
@@ -517,7 +517,7 @@ impl<'a> Boxes<'a> {
         }
     }
 
-    fn lines(&mut self, me: usize, mut lines: Box<Inline>, inputs: LayoutInput, mut floats: Option<&mut BlockContext<'_>>) -> (LayoutOutput, Box<Inline>) {
+    fn lines(&mut self, me: usize, lines: Box<Inline>, inputs: LayoutInput, mut floats: Option<&mut BlockContext<'_>>) -> (LayoutOutput, Box<Inline>) {
         let style = std::mem::replace(&mut self.all[me].style, Style::DEFAULT);
         let around = inputs.parent_size.width;
         let fix = |v: taffy::style::LengthPercentage| -> f32 { Dimension::from(v).maybe_resolve(around, calc).unwrap_or(0.0) };
@@ -543,16 +543,16 @@ impl<'a> Boxes<'a> {
             let wide = match room.width {
                 AvailableSpace::MinContent => {
                     fill(self, &mut sized, AvailableSpace::MinContent, RunMode::ComputeSize);
-                    lines.widths(self.letters, &|k| sized[&k], true)
+                    lines.widths(self.letters, &self.looks.lines, &|k| sized[&k], true)
                 }
                 AvailableSpace::MaxContent => {
                     fill(self, &mut sized, AvailableSpace::MaxContent, RunMode::ComputeSize);
-                    lines.widths(self.letters, &|k| sized[&k], false)
+                    lines.widths(self.letters, &self.looks.lines, &|k| sized[&k], false)
                 }
                 AvailableSpace::Definite(w) if exact => w,
                 AvailableSpace::Definite(w) => {
                     fill(self, &mut sized, AvailableSpace::MaxContent, RunMode::ComputeSize);
-                    lines.widths(self.letters, &|k| sized[&k], false).min(w)
+                    lines.widths(self.letters, &self.looks.lines, &|k| sized[&k], false).min(w)
                 }
             };
             fill(self, &mut sized, AvailableSpace::Definite(wide), RunMode::PerformLayout);
@@ -570,7 +570,7 @@ impl<'a> Boxes<'a> {
                 let x = (s.x - left).max(0.0);
                 (x, s.y - top, (s.x + s.width - left).min(wide) - x)
             };
-            let laid = lines.lay(self.letters, &|k| sized[&k], &mut slot, wide);
+            let laid = lines.lay(self.letters, &self.looks.lines, &|k| sized[&k], &mut slot, wide);
             let size = Size { width: wide.max(laid.wide), height: laid.tall };
             done = Some(laid);
             size

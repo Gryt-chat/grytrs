@@ -1,4 +1,10 @@
-use icu_segmenter::LineSegmenter;
+use std::cell::RefCell;
+use std::collections::HashMap;
+use std::hash::{DefaultHasher, Hash, Hasher};
+use std::rc::Rc;
+use std::sync::OnceLock;
+
+use icu_segmenter::{LineSegmenter, LineSegmenterBorrowed};
 use icu_segmenter::options::{LineBreakOptions, LineBreakWordOption};
 use servo_arc::Arc;
 use style::computed_values::text_wrap_mode::T as Wrap;
@@ -48,7 +54,7 @@ enum Kind {
     Space,
     Open,
     Close,
-    Box(usize),
+    Box,
     NewLine,
 }
 
@@ -57,13 +63,57 @@ struct Item {
     kind: Kind,
     wide: f32,
     span: usize,
-    node: Option<At>,
+    // Which piece it's from.
+    piece: usize,
     at: usize,
     end: usize,
     // A new line can start with it.
     cut: bool,
     // Or in the middle of a word, when nothing else helps.
     force: bool,
+}
+
+// Words that were measured, for when nothing but the page around them changed.
+#[derive(Default)]
+pub struct Memory {
+    now: RefCell<HashMap<u128, Rc<Known>>>,
+    // From the change before. What isn't used for two is forgotten.
+    before: HashMap<u128, Rc<Known>>,
+}
+
+struct Known {
+    items: Vec<Item>,
+    // Kept, so no other look can have the same address.
+    _looks: Vec<Arc<ComputedValues>>,
+}
+
+impl Memory {
+    pub fn next(self) -> Memory {
+        Memory { now: RefCell::default(), before: self.now.into_inner() }
+    }
+
+    fn get(&self, key: u128) -> Option<Rc<Known>> {
+        let mut now = self.now.borrow_mut();
+        if !now.contains_key(&key) {
+            now.insert(key, self.before.get(&key)?.clone());
+        }
+        now.get(&key).cloned()
+    }
+}
+
+// Where a line can end in some words, by what their style says about breaking inside one.
+fn segmenter(word: WordBreak) -> &'static LineSegmenterBorrowed<'static> {
+    static ALL: [OnceLock<LineSegmenterBorrowed<'static>>; 3] = [const { OnceLock::new() }; 3];
+    let (i, option) = match word {
+        WordBreak::BreakAll => (0, LineBreakWordOption::BreakAll),
+        WordBreak::KeepAll => (1, LineBreakWordOption::KeepAll),
+        _ => (2, LineBreakWordOption::Normal),
+    };
+    ALL[i].get_or_init(|| {
+        let mut options = LineBreakOptions::default();
+        options.word_option = Some(option);
+        LineSegmenter::new_auto(options)
+    })
 }
 
 // How big a box in a line is, and how far down its words stand.
@@ -186,7 +236,34 @@ impl Inline {
         self.text.trim_matches(' ').is_empty() && !self.pieces.iter().any(|p| matches!(p, Piece::Box { .. } | Piece::NewLine(_) | Piece::Open(_)))
     }
 
-    fn measure(&mut self, letters: &mut dyn Letters, sized: &dyn Fn(usize) -> Sized, around: f32) -> Vec<Item> {
+    fn measure(&self, letters: &mut dyn Letters, memory: &Memory, around: f32) -> Rc<Known> {
+        let key = [0u8, 1].map(|half| {
+            let mut h = DefaultHasher::new();
+            (half, &self.text).hash(&mut h);
+            for p in &self.pieces {
+                match p {
+                    Piece::Open(s) => (0, *s, 0, 0),
+                    Piece::Close(s) => (1, *s, 0, 0),
+                    Piece::Text { from, to, span, .. } => (2, *from, *to, *span),
+                    Piece::Box { span, .. } => (3, *span, 0, 0),
+                    Piece::NewLine(s) => (4, *s, 0, 0),
+                }.hash(&mut h);
+            }
+            self.spans.iter().for_each(|s| (std::ptr::from_ref(&*s.style) as usize, s.font, s.inside).hash(&mut h));
+            // Only the edges of what's in the lines can be a part of the room around.
+            (self.spans.len() > 1).then_some(around.to_bits()).hash(&mut h);
+            u128::from(h.finish())
+        });
+        let key = key[0] << 64 | key[1];
+        if let Some(known) = memory.get(key) {
+            return known;
+        }
+        let known = Rc::new(Known { items: self.measured(letters, around), _looks: self.spans.iter().map(|s| s.style.clone()).collect() });
+        memory.now.borrow_mut().insert(key, known.clone());
+        known
+    }
+
+    fn measured(&self, letters: &mut dyn Letters, around: f32) -> Vec<Item> {
         // Boxes count as a letter of their own when it's decided where lines can break.
         let mut whole = String::new();
         let mut starts: Vec<usize> = vec![];
@@ -199,26 +276,19 @@ impl Inline {
                 _ => {}
             }
         }
-        let word = match self.spans[0].style.get_inherited_text().word_break {
-            WordBreak::BreakAll => LineBreakWordOption::BreakAll,
-            WordBreak::KeepAll => LineBreakWordOption::KeepAll,
-            _ => LineBreakWordOption::Normal,
-        };
-        let mut options = LineBreakOptions::default();
-        options.word_option = Some(word);
-        let cuts: std::collections::HashSet<usize> = LineSegmenter::new_auto(options).segment_str(&whole).collect();
+        let cuts: std::collections::HashSet<usize> = segmenter(self.spans[0].style.get_inherited_text().word_break).segment_str(&whole).collect();
         let mut items: Vec<Item> = vec![];
         let may = |span: usize| self.spans[span].style.get_inherited_text().text_wrap_mode == Wrap::Wrap;
         // The spans it's in now, how many of them were around what came before too, and the last of those if that was a space.
         let (mut inside, mut shared, mut blank_in) = (vec![0], 1, None);
-        for (p, base) in self.pieces.iter().zip(starts) {
+        for (piece, (p, base)) in self.pieces.iter().zip(starts).enumerate() {
             // After a space it's the space that says if the line may end, and otherwise what's around both.
             let ends = may(blank_in.unwrap_or(inside[shared - 1]));
             match p {
                 Piece::Open(s) | Piece::Close(s) => {
                     let open = matches!(p, Piece::Open(_));
                     let (m, edge) = side(&self.spans[*s].style, open, around);
-                    items.push(Item { kind: if open { Kind::Open } else { Kind::Close }, wide: m + edge, span: *s, node: None, at: 0, end: 0, cut: false, force: false });
+                    items.push(Item { kind: if open { Kind::Open } else { Kind::Close }, wide: m + edge, span: *s, piece, at: 0, end: 0, cut: false, force: false });
                     if open {
                         inside.push(*s);
                     } else {
@@ -227,9 +297,10 @@ impl Inline {
                     }
                     continue;
                 }
-                Piece::Box { span, at } => items.push(Item { kind: Kind::Box(*at), wide: sized(*at).wide, span: *span, node: None, at: 0, end: 0, cut: ends, force: false }),
-                Piece::NewLine(s) => items.push(Item { kind: Kind::NewLine, wide: 0.0, span: *s, node: None, at: 0, end: 0, cut: false, force: false }),
-                Piece::Text { from, to, span, node } => {
+                // How wide it is depends on the lines it's in.
+                Piece::Box { span, .. } => items.push(Item { kind: Kind::Box, wide: 0.0, span: *span, piece, at: 0, end: 0, cut: ends, force: false }),
+                Piece::NewLine(s) => items.push(Item { kind: Kind::NewLine, wide: 0.0, span: *s, piece, at: 0, end: 0, cut: false, force: false }),
+                Piece::Text { from, to, span, .. } => {
                     let text = &self.text[*from..*to];
                     let s = &self.spans[*span];
                     let t = s.style.get_inherited_text();
@@ -244,7 +315,7 @@ impl Inline {
                         let (blank, tab) = (c == ' ', c == '\t');
                         let hangs = blank && t.white_space_collapse != Collapse::BreakSpaces;
                         let wide = if tab { letters.shape(s.font, " ").first().map_or(0.0, |(_, w)| *w) * 8.0 } else { w } + letter + if blank || c == '\u{a0}' { space } else { 0.0 };
-                        items.push(Item { kind: if hangs { Kind::Space } else { Kind::Letter }, wide, span: *span, node: *node, at: from + i, end, cut: if i == 0 { ends } else { wraps } && base + i > 0 && cuts.contains(&(base + i)), force });
+                        items.push(Item { kind: if hangs { Kind::Space } else { Kind::Letter }, wide, span: *span, piece, at: from + i, end, cut: if i == 0 { ends } else { wraps } && base + i > 0 && cuts.contains(&(base + i)), force });
                     }
                 }
             }
@@ -261,12 +332,18 @@ impl Inline {
         items
     }
 
+    // Which box it is, for one that stands among the words.
+    fn box_at(&self, i: &Item) -> Option<usize> {
+        if let (Kind::Box, Piece::Box { at, .. }) = (i.kind, &self.pieces[i.piece]) { Some(*at) } else { None }
+    }
+
     // The widest word, and everything on one line.
-    pub fn widths(&mut self, letters: &mut dyn Letters, sized: &dyn Fn(usize) -> Sized, small: bool) -> f32 {
-        let items = self.measure(letters, sized, 0.0);
+    pub fn widths(&self, letters: &mut dyn Letters, memory: &Memory, sized: &dyn Fn(usize) -> Sized, small: bool) -> f32 {
+        let known = self.measure(letters, memory, 0.0);
+        let wide = |i: &Item| self.box_at(i).map_or(i.wide, |b| sized(b).wide);
         let anywhere = self.spans.first().is_some_and(|s| s.style.get_inherited_text().overflow_wrap == OverflowWrap::Anywhere);
         let (mut best, mut now, mut hang) = (0.0f32, 0.0f32, 0.0f32);
-        for i in &items {
+        for i in &known.items {
             if i.kind == Kind::NewLine || (small && (i.cut || (anywhere && i.force))) {
                 best = best.max(now);
                 (now, hang) = (0.0, 0.0);
@@ -276,7 +353,7 @@ impl Inline {
             } else if matches!(i.kind, Kind::Open | Kind::Close) {
                 now += i.wide;
             } else {
-                now += hang + i.wide;
+                now += hang + wide(i);
                 hang = 0.0;
             }
         }
@@ -284,8 +361,11 @@ impl Inline {
     }
 
     // `room` says from where and how wide a line can be that starts this far down.
-    pub fn lay(&mut self, letters: &mut dyn Letters, sized: &dyn Fn(usize) -> Sized, room: &mut dyn FnMut(f32, f32) -> (f32, f32, f32), around: f32) -> Laid {
-        let items = self.measure(letters, sized, around);
+    pub fn lay(&self, letters: &mut dyn Letters, memory: &Memory, sized: &dyn Fn(usize) -> Sized, room: &mut dyn FnMut(f32, f32) -> (f32, f32, f32), around: f32) -> Laid {
+        let known = self.measure(letters, memory, around);
+        let items = &known.items;
+        let width = |i: &Item| self.box_at(i).map_or(i.wide, |b| sized(b).wide);
+        let shifts: Vec<f32> = (0..self.spans.len()).map(|s| self.shift(s)).collect();
         let mut out = Laid::default();
         let root = &self.spans[0];
         let t = root.style.get_inherited_text();
@@ -294,7 +374,7 @@ impl Inline {
         let mut ends_at: Vec<f32> = vec![];
         let mut going: Vec<usize> = vec![];
         while from < items.len() {
-            let (x, top, wide) = room(y, items[from].wide);
+            let (x, top, wide) = room(y, width(&items[from]));
             y = top;
             // How far this line goes.
             let (mut to, mut used, mut hang, mut cut, mut forced) = (from, if first { indent } else { 0.0 }, 0.0f32, None, None);
@@ -314,13 +394,13 @@ impl Inline {
                 }
                 if i.kind == Kind::Space {
                     hang += i.wide;
-                } else if used + hang + i.wide > wide + 0.01 && (cut.is_some() || forced.is_some()) {
+                } else if used + hang + width(i) > wide + 0.01 && (cut.is_some() || forced.is_some()) {
                     to = cut.or(forced).unwrap_or(to);
                     break;
                 } else if matches!(i.kind, Kind::Open | Kind::Close) {
                     used += i.wide;
                 } else {
-                    used += hang + i.wide;
+                    used += hang + width(i);
                     hang = 0.0;
                 }
                 to += 1;
@@ -329,8 +409,8 @@ impl Inline {
             let mut line = &items[from..to];
             // The spaces at the end hang out, and take no room.
             let used: f32 = {
-                let n = line.iter().rposition(|i| matches!(i.kind, Kind::Letter | Kind::Box(_))).map_or(0, |n| n + 1);
-                line.iter().enumerate().filter(|(k, i)| *k < n || i.kind != Kind::Space).map(|(_, i)| i.wide).sum::<f32>() + if first { indent } else { 0.0 }
+                let n = line.iter().rposition(|i| matches!(i.kind, Kind::Letter | Kind::Box)).map_or(0, |n| n + 1);
+                line.iter().enumerate().filter(|(k, i)| *k < n || i.kind != Kind::Space).map(|(_, i)| width(i)).sum::<f32>() + if first { indent } else { 0.0 }
             };
             let empty = !ended && line.iter().all(|i| matches!(i.kind, Kind::Space) || (matches!(i.kind, Kind::Open | Kind::Close) && i.wide == 0.0));
             if empty {
@@ -346,7 +426,7 @@ impl Inline {
                 A::Start | A::Justify if rtl => free,
                 _ => 0.0,
             };
-            let gaps = line.iter().rposition(|i| matches!(i.kind, Kind::Letter | Kind::Box(_))).map_or(0, |n| line[..n].iter().filter(|i| i.kind == Kind::Space).count());
+            let gaps = line.iter().rposition(|i| matches!(i.kind, Kind::Letter | Kind::Box)).map_or(0, |n| line[..n].iter().filter(|i| i.kind == Kind::Space).count());
             let stretch = if t.text_align == A::Justify && !last && !ended && gaps > 0 { free / gaps as f32 } else { 0.0 };
             if empty {
                 break;
@@ -354,10 +434,11 @@ impl Inline {
             // How tall it is: the block's own letters, and everything in it.
             let (mut up, mut down) = (root.up, root.down);
             let mut ends: Vec<(usize, bool)> = vec![];
-            let shift = |s: usize| self.shift(s);
+            let shift = |s: usize| shifts[s];
             for i in line {
                 match i.kind {
-                    Kind::Box(b) => {
+                    Kind::Box => {
+                        let Some(b) = self.box_at(i) else { continue };
                         let z = sized(b);
                         let v = self.stand(i.span, z);
                         match v {
@@ -394,15 +475,15 @@ impl Inline {
                     out.spans.push((n, [a, base + d - sp.m.up - over, b - a, sp.m.up + sp.m.down + over + under]));
                 }
             };
-            let end = line.iter().rposition(|i| matches!(i.kind, Kind::Letter | Kind::Box(_))).map_or(0, |n| n + 1);
-            let mut word: Option<(Option<At>, usize, f32, f32, usize, usize)> = None;
+            let end = line.iter().rposition(|i| matches!(i.kind, Kind::Letter | Kind::Box)).map_or(0, |n| n + 1);
+            let mut word: Option<(usize, usize, f32, f32, usize, usize)> = None;
             for (k, i) in line.iter().enumerate() {
                 let wide = match i.kind {
                     Kind::Space if k >= end => 0.0,
                     Kind::Space => i.wide + stretch,
-                    _ => i.wide,
+                    _ => width(i),
                 };
-                let text = matches!(i.kind, Kind::Letter | Kind::Space).then_some(i.node);
+                let text = matches!(i.kind, Kind::Letter | Kind::Space).then_some(i.piece);
                 if let Some(w) = word.take_if(|w| text != Some(w.0) || i.span != w.1) {
                     self.word(w, base, &mut out);
                 }
@@ -420,7 +501,8 @@ impl Inline {
                             close(s, a, at + wide - side(&self.spans[s].style, false, around).0, &mut out);
                         }
                     }
-                    Kind::Box(b) => {
+                    Kind::Box => {
+                        let Some(b) = self.box_at(i) else { continue };
                         let z = sized(b);
                         let top = match self.stand(i.span, z) {
                             Stand::At(d) => base + d - z.base,
@@ -482,7 +564,8 @@ impl Inline {
         }
     }
 
-    fn word(&self, (node, s, a, b, from, to): (Option<At>, usize, f32, f32, usize, usize), base: f32, out: &mut Laid) {
+    fn word(&self, (piece, s, a, b, from, to): (usize, usize, f32, f32, usize, usize), base: f32, out: &mut Laid) {
+        let node = if let Piece::Text { node, .. } = &self.pieces[piece] { *node } else { None };
         let sp = &self.spans[s];
         let at = [a, base + self.shift(s) - sp.m.up, b - a, sp.m.up + sp.m.down];
         out.words.push(Words { node, at, text: self.text[from..to].into(), look: sp.style.clone() });
@@ -576,7 +659,7 @@ mod tests {
         }
 
         fn lay(&mut self, wide: f32) -> Laid {
-            self.lines.lay(&mut self.letters, &|_| Sized::default(), &mut |y, _| (0.0, y, wide), wide)
+            self.lines.lay(&mut self.letters, &Memory::default(), &|_| Sized::default(), &mut |y, _| (0.0, y, wide), wide)
         }
     }
 
@@ -619,7 +702,7 @@ mod tests {
     #[test]
     fn it_knows_how_narrow_and_how_wide_it_can_be() {
         let mut t = text("").say("two small owls");
-        let mut widths = |small| t.lines.widths(&mut t.letters, &|_| Sized::default(), small);
+        let mut widths = |small| t.lines.widths(&mut t.letters, &Memory::default(), &|_| Sized::default(), small);
         assert_eq!((widths(true), widths(false)), (25.0, 70.0));
     }
 

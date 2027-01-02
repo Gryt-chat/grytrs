@@ -277,6 +277,9 @@ impl Work {
             }
         }
         self.fonts.start(looks.faces());
+        if std::mem::take(&mut self.fonts.changed) {
+            looks.forget_words();
+        }
         // A style can ask how big a box is, and the box can grow because of it.
         let mut left = 3;
         let (mut items, spots) = loop {
@@ -363,12 +366,14 @@ struct Fonts {
     // Fonts of the page's own that are used, and the files for them that aren't here.
     used: HashMap<String, page_list::Face>,
     missing: Vec<String>,
+    // Letters can be as wide as another font has them since last time.
+    changed: bool,
 }
 
 impl Fonts {
     fn new(text: Arc<TextSystem>) -> Fonts {
         let here = text.all_font_names().into_iter().collect();
-        Fonts { lines: WindowTextSystem::new(text.clone()), text, here, faces: vec![], known: HashMap::new(), made: vec![], words: HashMap::new(), used: HashMap::new(), missing: vec![] }
+        Fonts { lines: WindowTextSystem::new(text.clone()), text, here, faces: vec![], known: HashMap::new(), made: vec![], words: HashMap::new(), used: HashMap::new(), missing: vec![], changed: false }
     }
 
     fn start(&mut self, faces: Vec<Face>) {
@@ -382,6 +387,7 @@ impl Fonts {
     }
 
     fn forget(&mut self) {
+        self.changed = true;
         self.known.clear();
         self.made.clear();
         self.words.clear();

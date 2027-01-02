@@ -31,6 +31,7 @@ use style_traits::ParsingMode;
 use gryt_core::page_tree::{Branch, Change, Id, Tree, What};
 
 use crate::dom::{E, N};
+use crate::lines::Memory;
 use crate::page::{At, Kind, Page};
 
 // What the page is shown on.
@@ -230,6 +231,8 @@ pub struct Looks {
     sheets: HashMap<u64, (Arc<Stylesheet>, HashSet<String>)>,
     order: Vec<u64>,
     screen: Screen,
+    // The words that were measured for it.
+    pub(crate) lines: Memory,
 }
 
 fn device(page: &Page, screen: Screen) -> Device {
@@ -276,11 +279,18 @@ impl Looks {
         let mut old = std::mem::replace(&mut self.page, Page::with_lock(&Tree::default(), page.lock.clone()));
         self.page.quirks = old.quirks;
         let same_rules = (self.order.clone(), screen == self.screen && page.quirks == old.quirks);
+        let lines = std::mem::take(&mut self.lines).next();
         let mut looks = Looks::from(page, css, screen, Some(self));
+        looks.lines = lines;
         if !touched.all && same_rules == (looks.order.clone(), true) && !looks.sheets.values().any(|s| touched.is_seen_by(&s.1)) {
             looks.keep(&mut old, touched);
         }
         looks
+    }
+
+    // For when letters are as wide as another font has them.
+    pub fn forget_words(&mut self) {
+        self.lines = Memory::default();
     }
 
     fn keep(&mut self, old: &mut Page, touched: &Touched) {
@@ -375,7 +385,7 @@ impl Looks {
             }
         }
         drop(guard);
-        Looks { page, stylist, sheets, order: now, screen }
+        Looks { page, stylist, sheets, order: now, screen, lines: Memory::default() }
     }
 
     // Works out the look of everything that's shown and hasn't one yet.
