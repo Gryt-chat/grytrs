@@ -1333,6 +1333,76 @@ mod mode_tests {
     }
 
     #[tokio::test]
+    async fn a_device_removed_by_the_server_drops_the_key_wait() {
+        let store: Arc<dyn Storage> = Arc::new(Memory::default());
+        let seed: [u8; 32] = std::array::from_fn(|i| i as u8 + 105);
+        register(&store, seed, "srv:dropped").await;
+        let publishes = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let counted = publishes.clone();
+        let answer = move |name: &str, payload: &Value| match name {
+            "dm:key:publish" => {
+                counted.fetch_add(1, Ordering::SeqCst);
+                if payload["replace"] == true { slow_down(5_000) } else { json!({ "ok": false, "error": "other_identity", "message": "Another key." }) }
+            }
+            _ => refused("device_removed"),
+        };
+        let (mut events, _kept) = start_with(store, seed, "srv:dropped", answer);
+        while soon(&mut events).await != DmEvent::Removed {}
+        tokio::time::sleep(std::time::Duration::from_secs(6)).await;
+        assert!(!std::iter::from_fn(|| events.try_recv().ok()).any(|e| e == DmEvent::Removed), "nothing comes back after the wait");
+        assert_eq!(publishes.load(Ordering::SeqCst), 2);
+    }
+
+    #[tokio::test]
+    async fn a_timer_retry_taken_with_the_imported_key_compares_codes_with_it() {
+        let store: Arc<dyn Storage> = Arc::new(Memory::default());
+        let (seed, scope) = (std::array::from_fn::<u8, 32, _>(|i| i as u8 + 109), "srv:retook");
+        register(&store, seed, scope).await;
+        let imported = gryt_core::seed::local_identity(&std::array::from_fn::<u8, 32, _>(|i| i as u8 + 113), scope).unwrap();
+        let held = imported.public_jwk().thumbprint();
+        crate::storage::put_imported_keys(&*store, &seed, &[gryt_core::identity_backup::Key { scope: scope.into(), host: None, identity: imported }]).unwrap();
+        let publishes = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let (counted, expect, mut replaced) = (publishes.clone(), held.clone(), false);
+        let answer = move |name: &str, payload: &Value| match name {
+            "dm:key:publish" => {
+                counted.fetch_add(1, Ordering::SeqCst);
+                let by = gryt_core::dm_binding::verify(payload["binding"].as_str().unwrap_or_default(), scope, None).map(|v| v.identity_thumbprint).unwrap_or_default();
+                match (payload["replace"] == true, replaced && by == expect) {
+                    (true, _) => {
+                        replaced = true;
+                        slow_down(1_000)
+                    }
+                    (false, true) => json!({ "ok": true }),
+                    (false, false) => json!({ "ok": false, "error": "other_identity", "message": "Another key." }),
+                }
+            }
+            _ => json!({ "ok": true }),
+        };
+        let (mut events, kept) = start_with(store, seed, scope, answer);
+        assert_eq!(reaches(&publishes, 5).await, 5, "the timer tried the seed's key, then the imported one");
+        let them_seed: [u8; 32] = std::array::from_fn(|i| i as u8 + 117);
+        let them = gryt_core::seed::local_identity(&them_seed, scope).unwrap();
+        let them_dm = gryt_core::seed::dm_key_pair(&them_seed, scope).unwrap().public_key;
+        let mut member: gryt_core::protocol::Member = serde_json::from_value(json!({ "serverUserId": "them" })).unwrap();
+        member.dm_key_binding = Some(gryt_core::dm_binding::sign(&them, &them_dm, scope, 1));
+        for _ in 0..2 {
+            kept.0.send(Input::Session(Event::Members(vec![member.clone()]))).unwrap();
+        }
+        kept.0.send(Input::Codes { peer: "them".into() }).unwrap();
+        let code = loop {
+            if let DmEvent::Codes { code, .. } = soon(&mut events).await {
+                break code;
+            }
+        };
+        let own_dm = gryt_core::identity::b64url(&gryt_core::seed::dm_key_pair(&seed, scope).unwrap().public_key);
+        let (them_print, them_dm) = (them.public_jwk().thumbprint(), gryt_core::identity::b64url(&them_dm));
+        use gryt_core::comparison_code::{comparison_code, Side};
+        let mine = Side { thumbprint: &held, dm_public_key: &own_dm, person_public_key: None };
+        let theirs = Side { thumbprint: &them_print, dm_public_key: &them_dm, person_public_key: None };
+        assert_eq!(code, Some(comparison_code(&mine, &theirs)));
+    }
+
+    #[tokio::test]
     async fn a_start_during_a_wait_passes_on_its_mls_answer() {
         let mut tries = 0;
         let answer = move |name: &str, _: &Value| {
