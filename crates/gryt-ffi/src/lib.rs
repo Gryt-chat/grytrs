@@ -212,6 +212,7 @@ struct Link {
     mls: Option<UnboundedSender<gryt_session::mls_dm::Input>>,
     host: String,
     call: voice::Calls,
+    senders: voice::Senders,
     upload: picture::Upload,
     files: sealed::Files,
     emojis: custom_emoji::List,
@@ -373,7 +374,7 @@ impl GrytSession {
     }
 
     fn side(&self, l: &Link, st: &ServerState) -> Value {
-        sidebar::json(st, notify::hidden_rows(self.storage.as_deref().map(|s| s as &dyn Storage), &l.host, st).as_ref())
+        sidebar::json(st, notify::hidden_rows(self.storage.as_deref().map(|s| s as &dyn Storage), &l.host, st).as_ref(), &voice::carried(&l.senders))
     }
 
     fn handle(&self, command: Value) {
@@ -936,6 +937,16 @@ fn start(mut phone: Phone, secure: Option<bool>, storage: Option<Arc<HostStorage
     let shared_pins = phone.pins.clone();
     let call = phone.call.clone();
     let in_call = call.clone();
+    let senders = voice::senders(&call);
+    let carrying = senders.clone();
+    let redraw_side: Arc<dyn Fn() + Send + Sync> = {
+        let (st, events, host, storage, senders) = (state.clone(), phone.events.clone(), phone.host.clone(), storage.clone(), senders.clone());
+        Arc::new(move || {
+            let carried = voice::carried(&senders);
+            let st = st.lock().expect("state");
+            push(&events, sidebar::json(&st, notify::hidden_rows(storage.as_deref().map(|s| s as &dyn Storage), &host, &st).as_ref(), &carried));
+        })
+    };
     let upload = picture::Upload::default();
     let emojis = custom_emoji::List::default();
     let emoji_list = emojis.clone();
@@ -995,7 +1006,7 @@ fn start(mut phone: Phone, secure: Option<bool>, storage: Option<Arc<HostStorage
                 account::asked(store.clone(), &events, ask_id.clone(), ticket.clone());
             }
             match &event {
-                Event::VoiceGranted(g) => voice::granted(&in_call, &events, &st, &tx, g.clone()),
+                Event::VoiceGranted(g) => voice::granted(&in_call, &events, &st, &tx, g.clone(), redraw_side.clone()),
                 Event::VoiceDropped { .. } => {
                     voice::dropped(&in_call);
                     voice::sound(&events, "disconnect");
@@ -1039,7 +1050,7 @@ fn start(mut phone: Phone, secure: Option<bool>, storage: Option<Arc<HostStorage
             }
             let unsaved = unsaved.and_then(|why| readme::save_failed(&mut state, why));
             let pages = pages.then(|| readme::view(&state, &|id, thumb| s.file_access().url(&host, secure, id, thumb, now_ms()))).flatten();
-            let side = redraw.then(|| sidebar::json(&state, notify::hidden_rows(kept, &host, &state).as_ref()));
+            let side = redraw.then(|| sidebar::json(&state, notify::hidden_rows(kept, &host, &state).as_ref(), &voice::carried(&carrying)));
             // The channel list can land before the info that says what we hold, so its may lists are redone here.
             let held = (rights && !state.channels.is_empty()).then(|| channels::json(&state));
             let rights = rights.then(|| admin::rights(&state));
@@ -1058,7 +1069,7 @@ fn start(mut phone: Phone, secure: Option<bool>, storage: Option<Arc<HostStorage
             !at.refused
         }));
     }));
-    Link { commands, closing, nudge, state, mls: mls_inputs, host: phone_host, call, upload, files: opener, emojis, dm_reactions }
+    Link { commands, closing, nudge, state, mls: mls_inputs, host: phone_host, call, senders, upload, files: opener, emojis, dm_reactions }
 }
 
 // A panic on the connection thread ends the session with a crashed event, and the state stays usable for the app's commands.

@@ -2,7 +2,7 @@ use std::collections::{BTreeSet, HashSet};
 
 use gryt_core::session::Event;
 use gryt_core::sidebar::{flatten, folder_rollup, Item, Kind, Row};
-use gryt_core::voice_seats::seats;
+use gryt_core::voice_seats::{seats, still_connecting};
 use gryt_session::state::ServerState;
 use serde_json::{json, Value};
 
@@ -30,7 +30,7 @@ pub fn items(st: &ServerState) -> Vec<Item> {
     st.channels.iter().map(|c| Item { id: c.id.clone(), kind: Kind::Channel, position: None, channel_id: Some(c.id.clone()), spacer_height: None, label: None, parent_item_id: None }).collect()
 }
 
-pub fn json(st: &ServerState, hidden: Option<&BTreeSet<String>>) -> Value {
+pub fn json(st: &ServerState, hidden: Option<&BTreeSet<String>>, carried: &dyn Fn(&str) -> bool) -> Value {
     let count = |counts: &std::collections::HashMap<String, usize>, id: &str| counts.get(id).copied().unwrap_or(0);
     let (unread, mentions) = (|c: &str| count(&st.unread, c), |c: &str| count(&st.mentions, c));
     let from_channels = st.sidebar.is_empty();
@@ -53,7 +53,7 @@ pub fn json(st: &ServerState, hidden: Option<&BTreeSet<String>>) -> Value {
                     let channel = st.channels.iter().find(|c| c.id == id)?;
                     let voice: Vec<Value> = seats(&st.roster, id)
                         .into_iter()
-                        .map(|s| json!({ "user": s.user, "name": s.name, "muted": s.muted, "deafened": s.deafened, "afk": s.afk, "camera": s.camera, "shares": s.shares, "connecting": s.connecting }))
+                        .map(|s| json!({ "user": s.user, "name": s.name, "muted": s.muted, "deafened": s.deafened, "afk": s.afk, "camera": s.camera, "shares": s.shares, "connecting": still_connecting(&s, carried) }))
                         .collect();
                     row["channel"] = json!({ "id": id, "name": channel.name, "kind": channel.kind, "unread": unread(id), "mentions": mentions(id), "voice": voice });
                 }
@@ -103,7 +103,7 @@ mod tests {
         let store = crate::test_store::Memory::default();
         let mut st = with_channels(&[("a", "text"), ("b", "text")]);
         let shown = |st: &ServerState| {
-            let out = json(st, crate::notify::hidden_rows(Some(&store), "h", st).as_ref());
+            let out = json(st, crate::notify::hidden_rows(Some(&store), "h", st).as_ref(), &|_| false);
             (out["hide_muted"].clone(), out["rows"].as_array().unwrap().iter().map(|r| r["id"].as_str().unwrap().to_string()).collect::<Vec<_>>())
         };
         crate::notify::set(Some(&store), &json!({ "host": "h", "conversation_id": "b", "level": "none" }));
@@ -136,9 +136,9 @@ mod tests {
     fn a_row_moves_past_a_whole_folder_and_only_where_it_can() {
         let mut st = with_channels(&[("a", "text"), ("b", "text"), ("c", "text")]);
         st.sidebar = vec![item("a", Kind::Channel, None, 0), item("f", Kind::Folder, None, 1), item("b", Kind::Channel, Some("f"), 2), item("c", Kind::Channel, None, 3)];
-        assert_eq!(json(&st, None)["rows"][0]["down"], Value::Null);
+        assert_eq!(json(&st, None, &|_| false)["rows"][0]["down"], Value::Null);
         st.is_owner = true;
-        let moves: Vec<_> = json(&st, None)["rows"].as_array().unwrap().iter().map(|r| (r["up"] == true, r["down"] == true)).collect();
+        let moves: Vec<_> = json(&st, None, &|_| false)["rows"].as_array().unwrap().iter().map(|r| (r["up"] == true, r["down"] == true)).collect();
         assert_eq!(moves, [(false, true), (true, true), (false, false), (true, false)]);
         let moved = |id: &str, up: bool| edit(&st, &json!({"type":"sidebar_move", "id":id, "up":up})).map(|c| match c {
             gryt_core::session::Command::SidebarReorder(order) => order.iter().map(|e| e["itemId"].as_str().unwrap().to_string()).collect::<Vec<_>>().join(" "),
@@ -160,7 +160,7 @@ mod tests {
             ("c2".into(), json!({ "serverUserId": "a", "nickname": "Kari", "voiceChannelId": "lounge", "hasJoinedChannel": true })),
             ("c3".into(), json!({ "serverUserId": "b", "nickname": "Per" })),
         ];
-        let out = json(&st, None);
+        let out = json(&st, None, &|_| false);
         let rows = out["rows"].as_array().unwrap();
         assert_eq!(rows.iter().map(|r| r["id"].as_str().unwrap()).collect::<Vec<_>>(), ["general", "f", "lounge", "news"]);
         assert_eq!(rows[1]["folder"], json!({ "children": 2, "unread": 3, "mentions": 1, "holds_selected": false }));
@@ -174,8 +174,20 @@ mod tests {
     #[test]
     fn without_a_sidebar_the_channels_are_the_rows() {
         let st = with_channels(&[("general", "text"), ("lounge", "voice")]);
-        let out = json(&st, None);
+        let out = json(&st, None, &|_| false);
         assert_eq!(out["rows"].as_array().unwrap().iter().map(|r| r["channel"]["name"].as_str().unwrap()).collect::<Vec<_>>(), ["GENERAL", "LOUNGE"]);
+    }
+
+    #[test]
+    fn a_seat_stops_connecting_once_its_audio_arrives() {
+        let mut st = with_channels(&[("lounge", "voice")]);
+        st.roster = vec![
+            ("c1".into(), json!({ "serverUserId": "a", "nickname": "Kari", "voiceChannelId": "lounge", "hasJoinedChannel": true, "isConnectedToVoice": false })),
+            ("c2".into(), json!({ "serverUserId": "b", "nickname": "Per", "voiceChannelId": "lounge", "hasJoinedChannel": true, "isConnectedToVoice": false })),
+        ];
+        let connecting = |out: Value| out["rows"][0]["channel"]["voice"].as_array().unwrap().iter().map(|s| s["connecting"] == true).collect::<Vec<_>>();
+        assert_eq!(connecting(json(&st, None, &|_| false)), [true, true]);
+        assert_eq!(connecting(json(&st, None, &|u| u == "a")), [false, true]);
     }
 }
 
