@@ -166,6 +166,7 @@ struct Running {
     started: bool,
     server_has_mls: bool,
     waiting: Vec<(Flight, Outboxed, Content)>,
+    unjoined: Vec<(Flight, Outboxed, Content)>,
     resume: Vec<Outboxed>,
     // Some when the account's key here isn't this seed's; true if this device registered before that rule.
     other_identity: Option<bool>,
@@ -304,7 +305,7 @@ impl Running {
     }
 
     fn sync_outbox(&mut self, store: &dyn Storage, seed: &[u8; 32]) {
-        let held = self.waiting.iter().filter(|(_, _, c)| matches!(c, Content::Message { .. })).map(|(_, o, _)| o.clone());
+        let held = self.waiting.iter().chain(&self.unjoined).filter(|(_, _, c)| matches!(c, Content::Message { .. })).map(|(_, o, _)| o.clone());
         let outbox: Vec<Outboxed> = held.chain(self.resume.iter().cloned()).collect();
         if self.archive.outbox != outbox {
             self.archive.outbox = outbox;
@@ -325,6 +326,10 @@ impl Running {
                 out(DmEvent::Waiting { conversation_id: o.conversation_id.clone(), id: o.id.clone() });
                 self.waiting.push((flight, o, content));
             }
+            Err(e) if e.not_let_in() => {
+                out(DmEvent::Waiting { conversation_id: o.conversation_id.clone(), id: o.id.clone() });
+                self.unjoined.push((flight, o, content));
+            }
             Err(e) => out(DmEvent::Failed { conversation_id: o.conversation_id, id: o.id, error: e.code.into() }),
         }
     }
@@ -334,7 +339,7 @@ impl Running {
             return;
         }
         for (flight, o, content) in std::mem::take(&mut self.waiting) {
-            self.deliver(store, seed, flight, o, content, out).await;
+            self.send(store, seed, flight, o, content, out).await;
         }
         let members = self.people.members.lock().unwrap().clone();
         let (due, rest): (Vec<_>, Vec<_>) = std::mem::take(&mut self.resume).into_iter().partition(|o| members.contains_key(&o.conversation_id));
@@ -345,7 +350,56 @@ impl Running {
             if !sent {
                 let flight = Flight::for_content(&o.conversation_id, &peer, &message(&o), Some(sender_name), &[]);
                 let content = message(&o);
-                self.deliver(store, seed, flight, o, content, out).await;
+                self.send(store, seed, flight, o, content, out).await;
+            }
+        }
+        self.sync_outbox(store, seed);
+    }
+
+    fn holds(&self, conversation_id: &str) -> bool {
+        self.unjoined.iter().any(|(_, o, _)| o.conversation_id == conversation_id)
+    }
+
+    // Behind whatever of this conversation is still held, so it keeps its place and costs no welcome wait.
+    async fn send(&mut self, store: &dyn Storage, seed: &[u8; 32], flight: Flight, o: Outboxed, content: Content, out: &mut impl FnMut(DmEvent)) {
+        if self.holds(&o.conversation_id) {
+            out(DmEvent::Waiting { conversation_id: o.conversation_id.clone(), id: o.id.clone() });
+            self.unjoined.push((flight, o, content));
+        } else {
+            self.deliver(store, seed, flight, o, content, out).await;
+        }
+    }
+
+    // A delete of a message that never went takes it back here, so the friend sees neither.
+    fn take_back(&mut self, conversation_id: &str, content: &Content) -> bool {
+        let Content::Delete { id } = content else { return false };
+        let this = |o: &Outboxed| o.conversation_id == conversation_id && o.id == *id;
+        let unsent = self.waiting.iter().chain(&self.unjoined).any(|(_, o, c)| this(o) && matches!(c, Content::Message { .. })) || self.resume.iter().any(this);
+        if unsent {
+            self.waiting.retain(|(_, o, _)| !this(o));
+            self.unjoined.retain(|(_, o, _)| !this(o));
+            self.resume.retain(|o| !this(o));
+        }
+        unsent
+    }
+
+    fn drop_held(&mut self, gone: impl Fn(&str) -> bool) {
+        self.waiting.retain(|(_, o, _)| !gone(&o.conversation_id));
+        self.unjoined.retain(|(_, o, _)| !gone(&o.conversation_id));
+        self.resume.retain(|o| !gone(&o.conversation_id));
+    }
+
+    // Oldest first; once one is still not let in, the rest stay behind it without asking again.
+    async fn send_held(&mut self, store: &dyn Storage, seed: &[u8; 32], conversation_id: &str, out: &mut impl FnMut(DmEvent)) {
+        let (due, rest): (Vec<_>, Vec<_>) = std::mem::take(&mut self.unjoined).into_iter().partition(|(_, o, _)| o.conversation_id == conversation_id);
+        self.unjoined = rest;
+        let mut due = due.into_iter();
+        while let Some((mut flight, o, content)) = due.next() {
+            flight.renew();
+            self.deliver(store, seed, flight, o, content, out).await;
+            if self.holds(conversation_id) {
+                self.unjoined.extend(due);
+                break;
             }
         }
         self.sync_outbox(store, seed);
@@ -681,6 +735,8 @@ pub async fn run(host: String, seed: [u8; 32], device_name: String, wire: Wire, 
                 }
                 Some(Input::Forget { conversation_id }) => if let Some(r) = running.as_mut() {
                     r.archive.conversations.remove(&conversation_id);
+                    r.drop_held(|c| c == conversation_id);
+                    r.sync_outbox(&*store, &seed);
                     r.save(&*store, &seed);
                 },
                 Some(Input::Latest) => {
@@ -694,6 +750,11 @@ pub async fn run(host: String, seed: [u8; 32], device_name: String, wire: Wire, 
                 Some(Input::Send { conversation_id, content }) => {
                     let failed = |error: &str| DmEvent::Failed { conversation_id: conversation_id.clone(), id: content.id().into(), error: error.into() };
                     let Some(r) = running.as_mut() else { out(failed("not_ready")); continue };
+                    if r.take_back(&conversation_id, &content) {
+                        r.sync_outbox(&*store, &seed);
+                        out(DmEvent::Sent { id: content.id().into(), conversation_id, seq: 0, at: now_ms(), content });
+                        continue;
+                    }
                     let peer = r.people.members.lock().unwrap().get(&conversation_id).and_then(|ms| ms.iter().find(|m| **m != r.people.me).cloned());
                     let Some(peer) = peer else { out(failed("unknown_conversation")); continue };
                     if r.other_identity == Some(false) {
@@ -710,7 +771,10 @@ pub async fn run(host: String, seed: [u8; 32], device_name: String, wire: Wire, 
                         _ => Vec::new(),
                     };
                     let flight = Flight::for_content(&o.conversation_id, &peer, &content, Some(&device_name), &files);
-                    r.deliver(&*store, &seed, flight, o, content, &mut out).await;
+                    if r.holds(&o.conversation_id) {
+                        r.send_held(&*store, &seed, &o.conversation_id, &mut out).await;
+                    }
+                    r.send(&*store, &seed, flight, o, content, &mut out).await;
                     r.sync_outbox(&*store, &seed);
                 }
                 Some(Input::Import { conversation_id, content, attachment_ids, done }) => {
@@ -859,10 +923,14 @@ pub async fn run(host: String, seed: [u8; 32], device_name: String, wire: Wire, 
             },
             Some(inbound) = inbox.recv() => match inbound {
                 Inbound::Problem(e) => {
-                    if let (DmEvent::Joined { conversation_id }, Some(r)) = (&e, running.as_mut()) {
-                        r.joined(&*store, &wire, &inbox_tx, conversation_id);
+                    let joined = match &e { DmEvent::Joined { conversation_id } => Some(conversation_id.clone()), _ => None };
+                    if let (Some(c), Some(r)) = (&joined, running.as_mut()) {
+                        r.joined(&*store, &wire, &inbox_tx, c);
                     }
                     out(e);
+                    if let (Some(c), Some(r)) = (joined, running.as_mut()) {
+                        r.send_held(&*store, &seed, &c, &mut out).await;
+                    }
                 }
                 Inbound::Asked(conversation_id, heard) => if let Some(r) = running.as_mut() {
                     r.asks.sent(&conversation_id, heard, now_ms());
@@ -1032,7 +1100,7 @@ async fn open(host: &str, seed: &[u8; 32], device_name: &str, scope: &str, me: &
     driver.set_predecessors(&predecessors(&**store, seed, scope));
     let resume = archive.outbox.clone();
     let asks = store.get(&key(scope, "asks")).ok().flatten().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
-    Ok(Ok(Running { driver, people, held: Vec::new(), archive, archive_damaged, removed, started: false, server_has_mls: false, waiting: Vec::new(), resume, other_identity, keys_pending, publish_refused, pushed: Default::default(), host: host.into(), key_states: BTreeMap::new(), listed: Vec::new(), own_key, plaintext_ok: HashSet::new(), noting: None, asks, sharing: VecDeque::new() }))
+    Ok(Ok(Running { driver, people, held: Vec::new(), archive, archive_damaged, removed, started: false, server_has_mls: false, waiting: Vec::new(), unjoined: Vec::new(), resume, other_identity, keys_pending, publish_refused, pushed: Default::default(), host: host.into(), key_states: BTreeMap::new(), listed: Vec::new(), own_key, plaintext_ok: HashSet::new(), noting: None, asks, sharing: VecDeque::new() }))
 }
 
 async fn session_event(r: &mut Running, store: &dyn Storage, e: Event) -> Result<(), String> {
@@ -1872,6 +1940,93 @@ mod mode_tests {
         }
     }
 
+    const C1: &str = "dm_fd60a157a464884446eb4fbb84592e65";
+
+    #[derive(Default)]
+    struct Lobby {
+        device: String,
+        key_packages: Vec<Vec<u8>>,
+        welcome: Option<(Value, Vec<u8>)>,
+        sends: usize,
+    }
+
+    fn friend_seed() -> [u8; 32] {
+        std::array::from_fn(|i| i as u8 * 3 + 7)
+    }
+
+    fn lobby_wire(lobby: Arc<Mutex<Lobby>>) -> Wire {
+        let (tx, mut rx) = unbounded_channel::<gryt_core::transport::Request>();
+        tokio::spawn(async move {
+            while let Some(r) = rx.recv().await {
+                let mut l = lobby.lock().unwrap();
+                let (body, binary) = match r.name.as_str() {
+                    "mls:keypackages:publish" => {
+                        l.device = r.payload["deviceId"].as_str().unwrap_or_default().into();
+                        l.key_packages.extend(r.attachments);
+                        (json!({ "ok": true }), vec![])
+                    }
+                    "mls:sync" => {
+                        let full = !l.key_packages.is_empty();
+                        let counts = json!({ "unclaimed": if full { 2 } else { 0 }, "target": 2, "lastResort": full });
+                        let (welcomes, binary) = l.welcome.clone().map_or((vec![], vec![]), |(w, b)| (vec![w], vec![b]));
+                        (json!({ "ok": true, "registered": full, "keyPackages": counts, "welcomes": welcomes }), binary)
+                    }
+                    "mls:group:create" => (refused("group_exists"), vec![]),
+                    "mls:groupinfo:get" => (refused("no_group_info"), vec![]),
+                    "mls:devices" => (json!({ "ok": true, "devices": [] }), vec![]),
+                    "mls:log:fetch" => (json!({ "ok": true, "entries": [] }), vec![]),
+                    "mls:send" => {
+                        l.sends += 1;
+                        (json!({ "ok": true, "seq": 1 }), vec![])
+                    }
+                    _ => (json!({ "ok": true }), vec![]),
+                };
+                drop(l);
+                let _ = r.reply.send(gryt_core::transport::Reply { data: vec![body], binary });
+            }
+        });
+        Wire::new(tx)
+    }
+
+    fn friend_adds(lobby: &Mutex<Lobby>, scope: &str) -> (Value, Vec<u8>) {
+        let now = (now_ms() / 1000) as u64;
+        let friend = gryt_core::mls::Mls::new(gryt_core::mls::MlsDevice::create(&friend_seed(), scope, "friend", now).unwrap(), scope, |_| true);
+        let mut group = friend.create_group(None).unwrap();
+        let mut l = lobby.lock().unwrap();
+        let data = friend.add(&mut group, &l.key_packages[..1], now).unwrap().welcome.unwrap();
+        let group_id: String = group.group_id().as_slice().iter().map(|b| format!("{b:02x}")).collect();
+        let w = json!({ "welcomeId": "w1", "conversationId": C1, "groupId": group_id, "deviceId": l.device, "data": gryt_core::socketio::placeholder(0) });
+        l.welcome = Some((w.clone(), data.clone()));
+        (w, data)
+    }
+
+    fn start_in_lobby(store: Arc<dyn Storage>, seed: [u8; 32], scope: &str, lobby: Arc<Mutex<Lobby>>) -> (UnboundedReceiver<DmEvent>, Kept) {
+        let friend = gryt_core::identity::b64url(&gryt_core::person_key::derive(&friend_seed(), scope).unwrap().public_key);
+        let pin = json!({ format!("{scope} them"): { "thumbprint": "t", "dmPublicKey": "k", "personPublicKey": friend, "lastSeenAt": 0 } });
+        store.put(crate::storage::PEER_PINS_KEY, pin.to_string().as_bytes()).unwrap();
+        let (inputs, input_rx) = unbounded_channel();
+        let (commands, commands_rx) = unbounded_channel();
+        let (pushes_tx, pushes) = unbounded_channel();
+        let (events, event_rx) = unbounded_channel();
+        tokio::spawn(run("lobby.test".into(), seed, "phone".into(), lobby_wire(lobby), store, commands, input_rx, pushes, move |e| {
+            let _ = events.send(e);
+        }));
+        let c1 = serde_json::from_value(json!({ "conversation_id": C1, "members": [{ "server_user_id": "me", "nickname": "Me" }, { "server_user_id": "them", "nickname": "Them" }] })).unwrap();
+        inputs.send(Input::Ready { scope: scope.into(), me: "me".into(), mls: true }).unwrap();
+        inputs.send(Input::Session(Event::DirectMessages { conversations: vec![c1], allow_dms: None })).unwrap();
+        (event_rx, (inputs, commands_rx, pushes_tx))
+    }
+
+    async fn until(events: &mut UnboundedReceiver<DmEvent>, want: impl Fn(&DmEvent) -> bool) {
+        loop {
+            let e = tokio::time::timeout(std::time::Duration::from_secs(40), events.recv()).await.expect("in time").expect("open");
+            assert!(!matches!(e, DmEvent::Failed { .. }), "{e:?}");
+            if want(&e) {
+                return;
+            }
+        }
+    }
+
     #[tokio::test]
     async fn a_heard_ask_is_a_try_and_is_kept_for_the_next_start() {
         let store: Arc<dyn Storage> = Arc::new(Memory::default());
@@ -1893,6 +2048,92 @@ mod mode_tests {
         assert_eq!(tries, 1);
         inputs.send(friend_is("online")).unwrap();
         assert!(!asked_within(&mut calls, 500).await, "asked once, then it waits");
+    }
+
+    fn write(id: &str) -> Input {
+        Input::Send { conversation_id: C1.into(), content: Content::Message { id: id.into(), text: "hei".into(), reply_to: None, attachments: None } }
+    }
+
+    #[tokio::test]
+    async fn a_message_waiting_to_be_let_in_goes_once_the_welcome_comes() {
+        let (seed, lobby) = (std::array::from_fn(|i| i as u8 + 81), Arc::new(Mutex::new(Lobby::default())));
+        let (mut events, kept) = start_in_lobby(Arc::new(Memory::default()), seed, "srv:letin", lobby.clone());
+        until(&mut events, |e| matches!(e, DmEvent::Ready { .. })).await;
+        kept.0.send(write("m1")).unwrap();
+        until(&mut events, |e| matches!(e, DmEvent::Waiting { id, .. } if id == "m1")).await;
+        let (w, data) = friend_adds(&lobby, "srv:letin");
+        kept.2.send(Push { name: "mls:welcome".into(), data: vec![w], binary: vec![data] }).unwrap();
+        until(&mut events, |e| matches!(e, DmEvent::Sent { id, .. } if id == "m1")).await;
+    }
+
+    #[tokio::test]
+    async fn a_message_waiting_to_be_let_in_is_kept_over_a_restart_and_goes_once_let_in() {
+        let (seed, lobby) = (std::array::from_fn(|i| i as u8 + 85), Arc::new(Mutex::new(Lobby::default())));
+        let store: Arc<dyn Storage> = Arc::new(Memory::default());
+        let (mut events, kept) = start_in_lobby(store.clone(), seed, "srv:kept", lobby.clone());
+        until(&mut events, |e| matches!(e, DmEvent::Ready { .. })).await;
+        kept.0.send(write("m2")).unwrap();
+        until(&mut events, |e| matches!(e, DmEvent::Waiting { id, .. } if id == "m2")).await;
+        drop(kept);
+        let saved = Archive::open(&seed, "srv:kept", &store.get(&key("srv:kept", "archive")).unwrap().expect("saved")).unwrap();
+        assert_eq!(saved.outbox.iter().map(|o| o.id.as_str()).collect::<Vec<_>>(), ["m2"]);
+        friend_adds(&lobby, "srv:kept");
+        let (mut events, _kept) = start_in_lobby(store, seed, "srv:kept", lobby);
+        until(&mut events, |e| matches!(e, DmEvent::Sent { id, .. } if id == "m2")).await;
+    }
+
+    #[tokio::test]
+    async fn a_held_message_goes_before_a_later_one() {
+        let (seed, lobby) = (std::array::from_fn(|i| i as u8 + 121), Arc::new(Mutex::new(Lobby::default())));
+        let (mut events, kept) = start_in_lobby(Arc::new(Memory::default()), seed, "srv:order", lobby.clone());
+        until(&mut events, |e| matches!(e, DmEvent::Ready { .. })).await;
+        kept.0.send(write("m1")).unwrap();
+        until(&mut events, |e| matches!(e, DmEvent::Waiting { id, .. } if id == "m1")).await;
+        friend_adds(&lobby, "srv:order");
+        kept.0.send(write("m2")).unwrap();
+        let mut sent = Vec::new();
+        while sent.len() < 2 {
+            let e = tokio::time::timeout(std::time::Duration::from_secs(40), events.recv()).await.expect("in time").expect("open");
+            assert!(!matches!(e, DmEvent::Failed { .. }), "{e:?}");
+            if let DmEvent::Sent { id, .. } = e {
+                sent.push(id);
+            }
+        }
+        assert_eq!(sent, ["m1", "m2"], "order");
+    }
+
+    #[tokio::test]
+    async fn held_messages_after_a_restart_wait_for_one_welcome_between_them() {
+        let (seed, scope, lobby) = (std::array::from_fn(|i| i as u8 + 125), "srv:stall", Arc::new(Mutex::new(Lobby::default())));
+        let store: Arc<dyn Storage> = Arc::new(Memory::default());
+        let mut archive = Archive::default();
+        archive.outbox = ["m1", "m2", "m3"].map(|id| Outboxed { conversation_id: C1.into(), id: id.into(), text: "hei".into(), reply_to: None, at: 1 }).to_vec();
+        store.put(&key(scope, "archive"), &archive.seal(&seed, scope)).unwrap();
+        let started = std::time::Instant::now();
+        let (mut events, _kept) = start_in_lobby(store, seed, scope, lobby);
+        for id in ["m1", "m2", "m3"] {
+            until(&mut events, |e| matches!(e, DmEvent::Waiting { id: w, .. } if w == id)).await;
+        }
+        assert!(started.elapsed() < std::time::Duration::from_secs(18), "{:?}", started.elapsed());
+    }
+
+    #[tokio::test]
+    async fn deleting_a_held_message_takes_it_back_and_sends_nothing() {
+        let (seed, scope, lobby) = (std::array::from_fn(|i| i as u8 + 129), "srv:unsend", Arc::new(Mutex::new(Lobby::default())));
+        let store: Arc<dyn Storage> = Arc::new(Memory::default());
+        let (mut events, kept) = start_in_lobby(store.clone(), seed, scope, lobby.clone());
+        until(&mut events, |e| matches!(e, DmEvent::Ready { .. })).await;
+        kept.0.send(write("m1")).unwrap();
+        until(&mut events, |e| matches!(e, DmEvent::Waiting { id, .. } if id == "m1")).await;
+        kept.0.send(Input::Send { conversation_id: C1.into(), content: Content::Delete { id: "m1".into() } }).unwrap();
+        until(&mut events, |e| matches!(e, DmEvent::Sent { id, seq: 0, content: Content::Delete { .. }, .. } if id == "m1")).await;
+        let saved = Archive::open(&seed, scope, &store.get(&key(scope, "archive")).unwrap().expect("saved")).unwrap();
+        assert!(saved.outbox.is_empty());
+        let (w, data) = friend_adds(&lobby, scope);
+        kept.2.send(Push { name: "mls:welcome".into(), data: vec![w], binary: vec![data] }).unwrap();
+        until(&mut events, |e| matches!(e, DmEvent::Joined { .. })).await;
+        tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+        assert_eq!(lobby.lock().unwrap().sends, 0);
     }
 }
 

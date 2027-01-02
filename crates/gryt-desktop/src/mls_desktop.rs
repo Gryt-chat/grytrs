@@ -270,6 +270,8 @@ struct Store {
     held: Vec<(String, Content, i64)>,
     failed_sends: Vec<(String, Content, i64, String)>,
     resume: Vec<(String, Content, i64)>,
+    unjoined: Vec<(Flight, Content)>,
+    joined: Vec<String>,
     unsaved: Vec<(String, String, Option<String>, Content, i64)>,
     // Log entries that came as a push, so a catch-up after a reconnect counts without notifying.
     pushed: std::collections::HashSet<(String, u64)>,
@@ -287,6 +289,37 @@ impl Store {
         let at = self.held.iter().find(|(_, h, _)| h.id() == content.id()).map_or_else(now_ms, |h| h.2);
         self.failed_sends.push((conversation_id.into(), content, at, gryt_core::mls_notice::send_failure(code)));
         self.show(conversation_id);
+    }
+
+    fn let_in(&mut self) -> Vec<(Flight, Content)> {
+        let joined = std::mem::take(&mut self.joined);
+        let (due, rest) = std::mem::take(&mut self.unjoined).into_iter().partition(|(f, _)| joined.contains(&f.conversation_id));
+        self.unjoined = rest;
+        due
+    }
+
+    fn take_held(&mut self, conversation_id: &str) -> Vec<(Flight, Content)> {
+        let (due, rest) = std::mem::take(&mut self.unjoined).into_iter().partition(|(f, _)| f.conversation_id == conversation_id);
+        self.unjoined = rest;
+        due
+    }
+
+    fn holds(&self, conversation_id: &str) -> bool {
+        self.unjoined.iter().any(|(f, _)| f.conversation_id == conversation_id)
+    }
+
+    // A delete of a message that never went takes it back here, so the friend sees neither.
+    fn take_back(&mut self, waiting: &mut Vec<(Flight, Content)>, conversation_id: &str, content: &Content) -> bool {
+        let Content::Delete { id } = content else { return false };
+        let this = |c: &str, m: &Content| c == conversation_id && m.id() == id;
+        let message = |c: &str, m: &Content| this(c, m) && matches!(m, Content::Message { .. });
+        let unsent = waiting.iter().chain(&self.unjoined).any(|(f, m)| message(&f.conversation_id, m)) || self.resume.iter().any(|(c, m, _)| message(c, m));
+        if unsent {
+            waiting.retain(|(f, m)| !this(&f.conversation_id, m));
+            self.unjoined.retain(|(f, m)| !this(&f.conversation_id, m));
+            self.resume.retain(|(c, m, _)| !this(c, m));
+        }
+        unsent
     }
 
     fn take_failed(&mut self, conversation_id: &str, id: &str) -> Option<Content> {
@@ -492,6 +525,7 @@ impl MlsEvents for Events {
     }
 
     fn on_joined(&mut self, conversation_id: &str, _group_id: &str) {
+        self.0.lock().expect("archive").joined.push(conversation_id.into());
         self.problem(Some(conversation_id), |p| p.lost = None);
         let mls = self.0.lock().expect("archive").shared.lock().expect("ui state").mls.clone();
         if let Some(mls) = mls {
@@ -668,9 +702,33 @@ async fn resume(d: &mut Driver, me: &str, name: Option<&str>, s: &Arc<Mutex<Stor
     for (c, content) in due {
         let Some(peer) = conversations[&c].iter().find(|u| *u != me).cloned() else { continue };
         let f = Flight::for_content(&c, &peer, &content, name, &[]);
-        out.extend(deliver(d, me, s, shared, f, content).await);
+        out.extend(send(d, me, s, shared, f, content).await);
     }
     out
+}
+
+// Behind whatever of its conversation is still held, so it keeps its place and costs no welcome wait.
+async fn send(d: &mut Driver, me: &str, store: &Arc<Mutex<Store>>, shared: &Arc<Mutex<Shared>>, f: Flight, content: Content) -> Option<(Flight, Content)> {
+    let free = {
+        let mut s = store.lock().expect("archive");
+        if s.holds(&f.conversation_id) {
+            s.unjoined.push((f, content));
+            None
+        } else {
+            Some((f, content))
+        }
+    };
+    let (f, content) = free?;
+    deliver(d, me, store, shared, f, content).await
+}
+
+async fn send_held(d: &mut Driver, me: &str, store: &Arc<Mutex<Store>>, shared: &Arc<Mutex<Shared>>, due: Vec<(Flight, Content)>) -> Vec<(Flight, Content)> {
+    let mut offline = Vec::new();
+    for (mut f, content) in due {
+        f.renew();
+        offline.extend(send(d, me, store, shared, f, content).await);
+    }
+    offline
 }
 
 fn own_name<'a>(members: &'a [Member], me: &str) -> Option<&'a str> {
@@ -684,6 +742,7 @@ fn sync_held(store: &Option<Arc<Mutex<Store>>>, waiting: &[(Flight, Content)]) {
     let id_of = |c: &Content| if let Content::Message { id, .. } = c { Some(id.clone()) } else { None };
     let next: Vec<(String, Content, i64)> = waiting
         .iter()
+        .chain(&s.unjoined)
         .filter(|(_, c)| matches!(c, Content::Message { .. }))
         .map(|(f, c)| {
             let at = s.held.iter().find(|(_, h, _)| id_of(h) == id_of(c)).map_or(now, |h| h.2);
@@ -739,6 +798,11 @@ async fn deliver(d: &mut Driver, me: &str, store: &Arc<Mutex<Store>>, shared: &A
             send_toast(shared, Some((tr("Offline. Your message goes when the connection is back."), crate::toasts::Tone::Plain)));
             Some((f, content))
         }
+        Err(e) if e.not_let_in() => {
+            send_toast(shared, None);
+            store.lock().expect("archive").unjoined.push((f, content));
+            None
+        }
         Err(e) => {
             send_toast(shared, None);
             store.lock().expect("archive").fail(&f.conversation_id, content, e.code);
@@ -776,6 +840,13 @@ pub fn start(seed: [u8; 32], wire: Wire, shared: Arc<Mutex<Shared>>, session: Un
         let mut before_list: Option<(String, String)> = None;
         let mut keys_again: Option<KeyWait> = None;
         loop {
+            if let (Some(d), Some(p), Some(s)) = (driver.as_mut(), &people, &store) {
+                let due = s.lock().expect("archive").let_in();
+                if !due.is_empty() {
+                    waiting.extend(send_held(d, &p.me, s, &shared, due).await);
+                    sync_held(&store, &waiting);
+                }
+            }
             let host = shared.lock().expect("ui state").host.clone();
             let ask_at = crate::history_asks::next_due(&host).map(|at| std::time::Instant::now() + std::time::Duration::from_millis(at.saturating_sub(now_ms()).max(0) as u64));
             let next = match waiting.iter().map(|(f, _)| f.give_up).chain(driver.as_ref().and_then(Driver::next_due)).chain(keys_again.as_ref().map(|k| k.at)).chain(ask_at).min() {
@@ -855,7 +926,7 @@ pub fn start(seed: [u8; 32], wire: Wire, shared: Arc<Mutex<Shared>>, session: Un
                             .iter()
                             .map(|o| (o.conversation_id.clone(), Content::Message { id: o.id.clone(), text: o.text.clone(), reply_to: o.reply_to.clone(), attachments: None }, o.at))
                             .collect();
-                        let s = Arc::new(Mutex::new(Store { archive, held: resume.clone(), failed_sends: Vec::new(), resume, unsaved: Vec::new(), pushed: Default::default(), failed, seed, scope: scope.clone(), shared: shared.clone() }));
+                        let s = Arc::new(Mutex::new(Store { archive, held: resume.clone(), failed_sends: Vec::new(), resume, unjoined: Vec::new(), joined: Vec::new(), unsaved: Vec::new(), pushed: Default::default(), failed, seed, scope: scope.clone(), shared: shared.clone() }));
                         let p = Arc::new(PinnedPeople {
                             pins: PEER_PINS.clone(),
                             scope: scope.clone(),
@@ -948,7 +1019,7 @@ pub fn start(seed: [u8; 32], wire: Wire, shared: Arc<Mutex<Shared>>, session: Un
                         }
                         if let (Some(p), Some(s)) = (&people, &store) {
                             for (f, content) in std::mem::take(&mut waiting) {
-                                waiting.extend(deliver(d, &p.me, s, &shared, f, content).await);
+                                waiting.extend(send(d, &p.me, s, &shared, f, content).await);
                             }
                             waiting.extend(resume(d, &p.me, own_name(&members, &p.me), s, &shared, &conversations).await);
                             sync_held(&store, &waiting);
@@ -1210,9 +1281,14 @@ pub fn start(seed: [u8; 32], wire: Wire, shared: Arc<Mutex<Shared>>, session: Un
                     let _ = again.send(Job::Opened { conversation_id });
                 }
                 Job::Forget { conversation_id } => if let Some(s) = &store {
-                    let mut s = s.lock().expect("archive");
-                    s.archive.conversations.remove(&conversation_id);
-                    s.save();
+                    let mut st = s.lock().expect("archive");
+                    st.archive.conversations.remove(&conversation_id);
+                    st.unjoined.retain(|(f, _)| f.conversation_id != conversation_id);
+                    st.resume.retain(|(c, ..)| *c != conversation_id);
+                    st.save();
+                    drop(st);
+                    waiting.retain(|(f, _)| f.conversation_id != conversation_id);
+                    sync_held(&store, &waiting);
                 },
                 Job::Opened { conversation_id } => {
                     let (mls, host) = { let st = shared.lock().expect("ui state"); (st.mls_capable, st.host.clone()) };
@@ -1412,13 +1488,19 @@ pub fn start(seed: [u8; 32], wire: Wire, shared: Arc<Mutex<Shared>>, session: Un
                         send_toast(&shared, Some((tr("Not sent. Your local history won't open, so nothing is sent until it does."), crate::toasts::Tone::Bad)));
                         continue;
                     }
+                    if s.lock().expect("archive").take_back(&mut waiting, &conversation_id, &content) {
+                        sync_held(&store, &waiting);
+                        continue;
+                    }
                     let Some(peer) = conversations.get(&conversation_id).and_then(|m| m.iter().find(|u| **u != p.me).cloned()) else {
                         status(&shared, tr("Couldn't tell who this conversation is with.").into());
                         continue;
                     };
                     let_in::store().wrote(&shared.lock().expect("ui state").host.clone(), &conversation_id);
                     let f = Flight::for_content(&conversation_id, &peer, &content, own_name(&members, &p.me), &attachment_ids);
-                    waiting.extend(deliver(d, &p.me, s, &shared, f, content).await);
+                    let held = s.lock().expect("archive").take_held(&conversation_id);
+                    waiting.extend(send_held(d, &p.me, s, &shared, held).await);
+                    waiting.extend(send(d, &p.me, s, &shared, f, content).await);
                     sync_held(&store, &waiting);
                 }
             }
@@ -1429,6 +1511,9 @@ pub fn start(seed: [u8; 32], wire: Wire, shared: Arc<Mutex<Shared>>, session: Un
 
 #[cfg(test)]
 mod tests {
+    use serde_json::json;
+    use std::sync::{Arc, Mutex};
+
     #[test]
     fn files_of_one_scope_written_together_keep_their_own_bytes() {
         let dir = tempfile::tempdir().unwrap();
@@ -1488,7 +1573,7 @@ mod tests {
     fn a_removed_device_forgets_its_history_asks() {
         let shared = std::sync::Arc::new(std::sync::Mutex::new(crate::Shared::default()));
         shared.lock().unwrap().host = "wipe.test".into();
-        let mut s = super::Store { archive: Default::default(), held: vec![], failed_sends: vec![], resume: vec![], unsaved: vec![], pushed: Default::default(), failed: false, seed: [0; 32], scope: "w".into(), shared };
+        let mut s = super::Store { archive: Default::default(), held: vec![], failed_sends: vec![], resume: vec![], unjoined: vec![], joined: vec![], unsaved: vec![], pushed: Default::default(), failed: false, seed: [0; 32], scope: "w".into(), shared };
         crate::history_asks::want("wipe.test", "dm_1", "friend", 0);
         assert!(crate::history_asks::next_due("wipe.test").is_some());
         s.wipe();
@@ -1501,7 +1586,7 @@ mod tests {
         let mut st = shared.lock().unwrap();
         (st.host, st.me) = ("marks.test".into(), "me".into());
         drop(st);
-        let mut s = super::Store { archive: Default::default(), held: vec![], failed_sends: vec![], resume: vec![], unsaved: vec![], pushed: Default::default(), failed: false, seed: [0; 32], scope: "m".into(), shared: shared.clone() };
+        let mut s = super::Store { archive: Default::default(), held: vec![], failed_sends: vec![], resume: vec![], unjoined: vec![], joined: vec![], unsaved: vec![], pushed: Default::default(), failed: false, seed: [0; 32], scope: "m".into(), shared: shared.clone() };
         let line = |id: &str, at: i64, by: &str| gryt_core::dm_archive::Archived { message_id: id.into(), sent_at: at, sender_id: by.into(), sender_device_id: None, text: id.into(), reply_to: None, attachments: None, reactions: Default::default(), edited_at: None, shared_by: Some(by.into()), imported_from: None };
         s.archive.adopt("dm_1", line("friends", 1, "friend"));
         s.archive.adopt("dm_1", line("mine", 2, "me"));
@@ -1515,7 +1600,7 @@ mod tests {
     #[test]
     fn a_send_that_gave_up_says_why_and_gives_its_text_back() {
         let shared = std::sync::Arc::new(std::sync::Mutex::new(crate::Shared::default()));
-        let mut s = super::Store { archive: Default::default(), held: vec![], failed_sends: vec![], resume: vec![], unsaved: vec![], pushed: Default::default(), failed: false, seed: [0; 32], scope: "t".into(), shared: shared.clone() };
+        let mut s = super::Store { archive: Default::default(), held: vec![], failed_sends: vec![], resume: vec![], unjoined: vec![], joined: vec![], unsaved: vec![], pushed: Default::default(), failed: false, seed: [0; 32], scope: "t".into(), shared: shared.clone() };
         let c = super::message("hei".into(), None);
         let id = c.id().to_string();
         s.fail("dm_1", c.clone(), "offline");
@@ -1528,6 +1613,192 @@ mod tests {
         assert!(rows().is_empty());
         s.fail("dm_1", super::Content::Delete { id }, "offline");
         assert!(s.failed_sends.is_empty(), "only a message stays");
+    }
+
+    const C1: &str = "dm_fd60a157a464884446eb4fbb84592e65";
+
+    #[derive(Default)]
+    struct Lobby {
+        device: String,
+        key_packages: Vec<Vec<u8>>,
+        welcome: Option<(serde_json::Value, Vec<u8>)>,
+        sent: Vec<String>,
+    }
+
+    fn friend_seed() -> [u8; 32] {
+        std::array::from_fn(|i| i as u8 * 3 + 7)
+    }
+
+    fn lobby_wire(lobby: Arc<Mutex<Lobby>>) -> super::Wire {
+        let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel::<gryt_core::transport::Request>();
+        tokio::spawn(async move {
+            while let Some(r) = rx.recv().await {
+                let mut l = lobby.lock().unwrap();
+                let refused = |error: &str| json!({ "ok": false, "error": error, "message": "No." });
+                let (body, binary) = match r.name.as_str() {
+                    "mls:keypackages:publish" => {
+                        l.device = r.payload["deviceId"].as_str().unwrap_or_default().into();
+                        l.key_packages.extend(r.attachments);
+                        (json!({ "ok": true }), vec![])
+                    }
+                    "mls:sync" => {
+                        let full = !l.key_packages.is_empty();
+                        let counts = json!({ "unclaimed": if full { 2 } else { 0 }, "target": 2, "lastResort": full });
+                        let (welcomes, binary) = l.welcome.clone().map_or((vec![], vec![]), |(w, b)| (vec![w], vec![b]));
+                        (json!({ "ok": true, "registered": full, "keyPackages": counts, "welcomes": welcomes }), binary)
+                    }
+                    "mls:group:create" => (refused("group_exists"), vec![]),
+                    "mls:groupinfo:get" => (refused("no_group_info"), vec![]),
+                    "mls:devices" => (json!({ "ok": true, "devices": [] }), vec![]),
+                    "mls:log:fetch" => (json!({ "ok": true, "entries": [] }), vec![]),
+                    "mls:send" => {
+                        l.sent.push(r.payload["conversationId"].as_str().unwrap_or_default().into());
+                        (json!({ "ok": true, "seq": 1 }), vec![])
+                    }
+                    _ => (json!({ "ok": true }), vec![]),
+                };
+                drop(l);
+                let _ = r.reply.send(gryt_core::transport::Reply { data: vec![body], binary });
+            }
+        });
+        super::Wire::new(tx)
+    }
+
+    fn friend_adds(lobby: &Mutex<Lobby>, scope: &str) -> (serde_json::Value, Vec<u8>) {
+        let now = (super::now_ms() / 1000) as u64;
+        let friend = gryt_core::mls::Mls::new(gryt_core::mls::MlsDevice::create(&friend_seed(), scope, "friend", now).unwrap(), scope, |_| true);
+        let mut group = friend.create_group(None).unwrap();
+        let mut l = lobby.lock().unwrap();
+        let data = friend.add(&mut group, &l.key_packages[..1], now).unwrap().welcome.unwrap();
+        let group_id: String = group.group_id().as_slice().iter().map(|b| format!("{b:02x}")).collect();
+        let w = json!({ "welcomeId": "w1", "conversationId": C1, "groupId": group_id, "deviceId": l.device, "data": gryt_core::socketio::placeholder(0) });
+        l.welcome = Some((w.clone(), data.clone()));
+        (w, data)
+    }
+
+    fn open_lobby(seed: [u8; 32], scope: &str, lobby: Arc<Mutex<Lobby>>, shared: Arc<Mutex<crate::Shared>>) -> (super::UnboundedSender<super::Job>, super::UnboundedSender<super::Push>, tokio::sync::mpsc::UnboundedReceiver<super::Command>) {
+        let friend = gryt_core::identity::b64url(&gryt_core::person_key::derive(&friend_seed(), scope).unwrap().public_key);
+        let pin = json!({ "thumbprint": "t", "dmPublicKey": "k", "personPublicKey": friend, "lastSeenAt": 0 });
+        super::PEER_PINS.lock().unwrap().insert(format!("{scope} them"), serde_json::from_value(pin).unwrap());
+        let (session, commands) = tokio::sync::mpsc::unbounded_channel();
+        let (jobs, pushes) = super::start(seed, lobby_wire(lobby), shared, session);
+        let c1 = serde_json::from_value(json!({ "conversation_id": C1, "members": [{ "server_user_id": "me", "nickname": "Me" }, { "server_user_id": "them", "nickname": "Them" }] })).unwrap();
+        jobs.send(super::Job::Conversations(vec![c1], true)).unwrap();
+        jobs.send(super::Job::Ready { scope: scope.into(), me: "me".into() }).unwrap();
+        (jobs, pushes, commands)
+    }
+
+    async fn eventually(what: &str, mut check: impl FnMut() -> bool) {
+        let until = std::time::Instant::now() + std::time::Duration::from_secs(40);
+        while !check() {
+            assert!(std::time::Instant::now() < until, "{what}");
+            tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+        }
+    }
+
+    fn waiting(shared: &Mutex<crate::Shared>, id: &str) -> bool {
+        let st = shared.lock().unwrap();
+        let rows = st.dm_messages.get(C1).map(Vec::as_slice).unwrap_or_default();
+        assert!(!rows.iter().any(|m| m.message_id == id && m.failed), "failed");
+        rows.iter().any(|m| m.message_id == id && m.waiting)
+    }
+
+    fn runtime() -> tokio::runtime::Runtime {
+        tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap()
+    }
+
+    #[test]
+    fn a_message_waiting_to_be_let_in_goes_once_the_welcome_comes() {
+        let (seed, scope, lobby) = (std::array::from_fn(|i| i as u8 + 91), "srv:desk-letin", Arc::new(Mutex::new(Lobby::default())));
+        let shared = Arc::new(Mutex::new(crate::Shared::default()));
+        runtime().block_on(async {
+            let (jobs, pushes, _commands) = open_lobby(seed, scope, lobby.clone(), shared.clone());
+            let c = super::message("hei".into(), None);
+            let id = c.id().to_string();
+            jobs.send(super::Job::Send { conversation_id: C1.into(), content: c, attachment_ids: vec![] }).unwrap();
+            eventually("waiting", || waiting(&shared, &id)).await;
+            let (w, data) = friend_adds(&lobby, scope);
+            pushes.send(super::Push { name: "mls:welcome".into(), data: vec![w], binary: vec![data] }).unwrap();
+            eventually("sent", || lobby.lock().unwrap().sent == [C1]).await;
+        });
+    }
+
+    #[test]
+    fn a_message_waiting_to_be_let_in_is_kept_over_a_restart_and_goes_once_let_in() {
+        let (seed, scope, lobby) = (std::array::from_fn(|i| i as u8 + 95), "srv:desk-kept", Arc::new(Mutex::new(Lobby::default())));
+        let shared = Arc::new(Mutex::new(crate::Shared::default()));
+        let c = super::message("hei".into(), None);
+        let id = c.id().to_string();
+        runtime().block_on(async {
+            let (jobs, _pushes, _commands) = open_lobby(seed, scope, lobby.clone(), shared.clone());
+            jobs.send(super::Job::Send { conversation_id: C1.into(), content: c, attachment_ids: vec![] }).unwrap();
+            eventually("waiting", || waiting(&shared, &id)).await;
+        });
+        let outbox: Vec<String> = super::open_archive(&seed, scope).0.outbox.into_iter().map(|o| o.id).collect();
+        assert_eq!(outbox, [id]);
+        friend_adds(&lobby, scope);
+        runtime().block_on(async {
+            let _running = open_lobby(seed, scope, lobby.clone(), Arc::new(Mutex::new(crate::Shared::default())));
+            eventually("sent", || lobby.lock().unwrap().sent == [C1]).await;
+        });
+    }
+
+    #[test]
+    fn a_held_message_goes_before_a_later_one() {
+        let (seed, scope, lobby) = (std::array::from_fn(|i| i as u8 + 131), "srv:desk-order", Arc::new(Mutex::new(Lobby::default())));
+        let shared = Arc::new(Mutex::new(crate::Shared::default()));
+        let (first, second) = (super::message("one".into(), None), super::message("two".into(), None));
+        let ids = [first.id().to_string(), second.id().to_string()];
+        runtime().block_on(async {
+            let (jobs, _pushes, _commands) = open_lobby(seed, scope, lobby.clone(), shared.clone());
+            jobs.send(super::Job::Send { conversation_id: C1.into(), content: first, attachment_ids: vec![] }).unwrap();
+            eventually("waiting", || waiting(&shared, &ids[0])).await;
+            friend_adds(&lobby, scope);
+            jobs.send(super::Job::Send { conversation_id: C1.into(), content: second, attachment_ids: vec![] }).unwrap();
+            eventually("sent", || lobby.lock().unwrap().sent.len() == 2).await;
+        });
+        let sent: Vec<String> = super::open_archive(&seed, scope).0.messages(C1).iter().map(|m| m.message_id.clone()).collect();
+        assert_eq!(sent, ids);
+    }
+
+    #[test]
+    fn held_messages_after_a_restart_wait_for_one_welcome_between_them() {
+        let (seed, scope, lobby) = (std::array::from_fn(|i| i as u8 + 135), "srv:desk-stall", Arc::new(Mutex::new(Lobby::default())));
+        let shared = Arc::new(Mutex::new(crate::Shared::default()));
+        let ids = ["m1", "m2", "m3"];
+        let mut archive = super::Archive::default();
+        archive.outbox = ids.map(|id| super::dm_archive::Outboxed { conversation_id: C1.into(), id: id.into(), text: "hei".into(), reply_to: None, at: 1 }).to_vec();
+        let path = super::file(scope, "archive").unwrap();
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        super::write(&path, &archive.seal(&seed, scope));
+        let started = std::time::Instant::now();
+        runtime().block_on(async {
+            let (jobs, _pushes, _commands) = open_lobby(seed, scope, lobby.clone(), shared.clone());
+            jobs.send(super::Job::Send { conversation_id: C1.into(), content: super::Content::Delete { id: "m3".into() }, attachment_ids: vec![] }).unwrap();
+            eventually("the next job", || super::open_archive(&seed, scope).0.outbox.len() == 2).await;
+        });
+        assert!(started.elapsed() < std::time::Duration::from_secs(20), "{:?}", started.elapsed());
+        assert!(lobby.lock().unwrap().sent.is_empty());
+    }
+
+    #[test]
+    fn deleting_a_held_message_takes_it_back_and_sends_nothing() {
+        let (seed, scope, lobby) = (std::array::from_fn(|i| i as u8 + 139), "srv:desk-unsend", Arc::new(Mutex::new(Lobby::default())));
+        let shared = Arc::new(Mutex::new(crate::Shared::default()));
+        let c = super::message("oops".into(), None);
+        let id = c.id().to_string();
+        runtime().block_on(async {
+            let (jobs, pushes, _commands) = open_lobby(seed, scope, lobby.clone(), shared.clone());
+            jobs.send(super::Job::Send { conversation_id: C1.into(), content: c, attachment_ids: vec![] }).unwrap();
+            eventually("waiting", || waiting(&shared, &id)).await;
+            jobs.send(super::Job::Send { conversation_id: C1.into(), content: super::Content::Delete { id: id.clone() }, attachment_ids: vec![] }).unwrap();
+            eventually("taken back", || super::open_archive(&seed, scope).0.outbox.is_empty()).await;
+            let (w, data) = friend_adds(&lobby, scope);
+            pushes.send(super::Push { name: "mls:welcome".into(), data: vec![w], binary: vec![data] }).unwrap();
+            tokio::time::sleep(std::time::Duration::from_secs(2)).await;
+        });
+        assert!(lobby.lock().unwrap().sent.is_empty());
+        assert!(!waiting(&shared, &id));
     }
 }
 
