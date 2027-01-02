@@ -476,6 +476,30 @@ impl<'a> Boxes<'a> {
         }
     }
 
+    // Something taken out of a line stands where the line would have had it, so in the middle when the words do.
+    fn lean(&mut self) {
+        // shortcut: goes by what it is, as a style's first display isn't kept.
+        const IN_LINES: [&str; 16] = ["a", "b", "button", "canvas", "em", "i", "iframe", "img", "input", "label", "select", "small", "span", "strong", "svg", "video"];
+        let page = &self.looks.page;
+        let of_node: HashMap<At, usize> = self.all.iter().enumerate().filter_map(|(i, b)| Some((b.node?, i))).collect();
+        let mut all = vec![];
+        for (i, b) in self.all.iter().enumerate().filter(|(_, b)| b.style.position.is_out_of_flow() && b.style.inset.left.is_auto() && b.style.inset.right.is_auto()) {
+            let Some(at) = b.node.filter(|n| page.element(*n).is_some_and(|e| IN_LINES.contains(&&**e.name))) else { continue };
+            let Some(home) = page.shown_in(at).and_then(|p| of_node.get(&p)).map(|u| &self.all[*u]) else { continue };
+            if !matches!(home.style.display, Display::Block | Display::FlowRoot) {
+                continue;
+            }
+            use style::values::specified::text::TextAlignKeyword as T;
+            let part = match home.look.get_inherited_text().text_align {
+                T::Center | T::MozCenter => 0.5,
+                T::Right | T::End | T::MozRight => 1.0,
+                _ => continue,
+            };
+            all.push((i, home.layout.content_box_width() * part));
+        }
+        all.into_iter().for_each(|(i, x)| self.all[i].shift[0] += x);
+    }
+
     // Boxes that the site's own code has scrolled, once everything is laid out.
     pub fn slide(&mut self, all: &HashMap<Id, [f32; 2]>) {
         if all.is_empty() {
@@ -500,6 +524,7 @@ impl<'a> Boxes<'a> {
         compute_root_layout(self, NodeId::from(root), Size { width: AvailableSpace::Definite(size[0]), height: AvailableSpace::Definite(size[1]) });
         (0..=root).for_each(|i| self.fill_field(i));
         (0..=root).for_each(|i| self.mark(i));
+        self.lean();
     }
 
     // The words a field shows when nothing is written in it, the ones on a button, and the one that's chosen.
@@ -592,6 +617,9 @@ impl<'a> Boxes<'a> {
         let (left, top) = (fix(style.padding.left) + fix(style.border.left), fix(style.padding.top) + fix(style.border.top));
         let right = fix(style.padding.right) + fix(style.border.right);
         let whole = inputs.run_mode == RunMode::PerformLayout;
+        // How tall it is inside, when that's known, for what's as tall as a part of it.
+        let said = inputs.known_dimensions.height.or_else(|| style.size.height.maybe_resolve(inputs.parent_size.height, calc).map(|h| if style.box_sizing == BoxSizing::BorderBox { h } else { h + top + fix(style.padding.bottom) + fix(style.border.bottom) }));
+        let tall = said.map(|h| (h - top - fix(style.padding.bottom) - fix(style.border.bottom)).max(0.0));
         let boxes: Vec<usize> = lines.pieces.iter().filter_map(|p| if let Piece::Box { at, .. } = p { Some(*at) } else { None }).collect();
         let mut done: Option<Laid> = None;
         let mut lost: HashMap<usize, OofCandidates> = HashMap::new();
@@ -601,7 +629,7 @@ impl<'a> Boxes<'a> {
             let mut sized: HashMap<usize, Sized> = HashMap::new();
             let mut fill = |b: &mut Self, sized: &mut HashMap<usize, Sized>, space: AvailableSpace, mode: RunMode| {
                 for k in &boxes {
-                    let (size, oof) = b.atom(*k, space, mode);
+                    let (size, oof) = b.atom(*k, space, tall, mode);
                     sized.insert(*k, size);
                     if mode == RunMode::PerformLayout {
                         lost.insert(*k, oof);
@@ -691,7 +719,7 @@ impl<'a> Boxes<'a> {
         [m.top, m.right, m.bottom, m.left].map(|v| v.resolve_to_option(around.unwrap_or(0.0), calc).unwrap_or(0.0))
     }
 
-    fn atom(&mut self, k: usize, space: AvailableSpace, mode: RunMode) -> (Sized, OofCandidates) {
+    fn atom(&mut self, k: usize, space: AvailableSpace, tall: Option<f32>, mode: RunMode) -> (Sized, OofCandidates) {
         let around = space.into_option();
         let m = self.margins(k, around);
         let input = LayoutInput {
@@ -700,7 +728,7 @@ impl<'a> Boxes<'a> {
             axis: taffy::tree::RequestedAxis::Both,
             known_dimensions: Size::NONE,
             known_dimensions_are_definite: Size { width: false, height: false },
-            parent_size: Size { width: around, height: None },
+            parent_size: Size { width: around, height: tall },
             available_space: Size { width: space.map_definite_value(|w| (w - m[1] - m[3]).max(0.0)), height: AvailableSpace::MaxContent },
             vertical_margins_are_collapsible: Line::FALSE,
         };
@@ -736,6 +764,22 @@ impl<'a> Boxes<'a> {
         }
     }
 
+    // A row is as wide as all that's in it, also when its items say they start from nothing and grow. Taffy goes by what they start from.
+    fn row(&mut self, me: usize, inputs: LayoutInput) -> LayoutOutput {
+        let id = NodeId::from(me);
+        let across = matches!(self.all[me].style.flex_direction, FlexDirection::Row | FlexDirection::RowReverse);
+        let by_itself = inputs.known_dimensions.width.is_none();
+        if !across || !by_itself {
+            return compute_flexbox_layout(self, id, inputs);
+        }
+        let grows = |b: &Bx| b.style.flex_grow > 0.0 && b.style.size.width.is_auto() && !b.style.flex_basis.is_auto();
+        let kids: Vec<usize> = self.all[me].kids.iter().map(|k| usize::from(*k)).filter(|k| grows(&self.all[*k])).collect();
+        let was: Vec<Dimension> = kids.iter().map(|k| std::mem::replace(&mut self.all[*k].style.flex_basis, Dimension::auto())).collect();
+        let out = compute_flexbox_layout(self, id, inputs);
+        kids.iter().zip(was).for_each(|(k, b)| self.all[*k].style.flex_basis = b);
+        out
+    }
+
     fn compute(&mut self, id: NodeId, inputs: LayoutInput, floats: Option<&mut BlockContext<'_>>) -> LayoutOutput {
         if inputs.run_mode == RunMode::PerformHiddenLayout {
             return compute_hidden_layout(self, id);
@@ -768,7 +812,7 @@ impl<'a> Boxes<'a> {
                 }
                 What::Box => match (tree.all[me].style.display, tree.all[me].kids.is_empty()) {
                     (Display::None, _) => compute_hidden_layout(tree, id),
-                    (Display::Flex, _) => compute_flexbox_layout(tree, id, inputs),
+                    (Display::Flex, _) => tree.row(me, inputs),
                     (Display::Grid, _) => compute_grid_layout(tree, id, inputs),
                     (Display::Block | Display::FlowRoot, false) if crate::columns::has(&tree.all[me].look) => tree.columns(me, inputs),
                     (Display::Block, false) => compute_block_layout(tree, id, inputs, floats),
@@ -1197,5 +1241,32 @@ pub(crate) mod tests {
             (of(2), of(3), of(4), row.words[0].at[0])
         });
         assert_eq!(at, (0.0, -30.0, 10.0, 50.0));
+    }
+
+    #[test]
+    fn a_row_is_as_wide_as_what_is_in_it_when_that_starts_from_nothing() {
+        let css = ".o{display:inline-block} .r{display:flex} .r div{flex:1 1 0px}";
+        let at = places(css, vec![el(2, "div", "o", vec![el(3, "div", "r", vec![el(4, "div", "", vec![words(5, "owls")]), el(6, "div", "", vec![words(7, "owls")])])])]);
+        assert_eq!((at(2)[2], at(6)[0]), (40.0, 20.0));
+    }
+
+    #[test]
+    fn a_helper_as_tall_as_its_box_puts_things_in_the_middle() {
+        let css = ".o{height:80px} .h{display:inline-block;height:100%;vertical-align:middle} .d{display:inline-block;height:20px;width:10px;vertical-align:middle}";
+        let at = places(css, vec![el(2, "div", "o", vec![el(3, "span", "h", vec![]), el(4, "div", "d", vec![])])]);
+        assert_eq!((at(3)[3], at(4)[1]), (80.0, 30.0));
+    }
+
+    #[test]
+    fn a_film_out_of_the_line_stands_where_the_line_had_it() {
+        let css = ".c{position:relative;text-align:center;width:100px;height:50px} span{position:absolute;width:20px;height:10px}";
+        let at = places(css, vec![el(2, "div", "c", vec![el(3, "span", "", vec![])]), el(4, "div", "c", vec![el(5, "div", "", vec![])])]);
+        assert_eq!((at(3)[0], at(5)[0]), (50.0, 0.0));
+    }
+
+    #[test]
+    fn a_space_after_a_link_with_a_box_in_it_stays() {
+        let at = places("i{display:inline-block;width:10px;height:5px}", vec![el(2, "p", "", vec![words(3, "a "), el(4, "a", "", vec![el(5, "i", "", vec![])]), words(6, " owl"), el(7, "b", "", vec![words(8, "!")])])]);
+        assert_eq!(at(7)[0], 10.0 + 10.0 + 5.0 + 15.0);
     }
 }

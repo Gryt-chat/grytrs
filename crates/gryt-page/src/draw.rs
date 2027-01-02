@@ -85,6 +85,14 @@ fn fit_of(size: &style::values::computed::BackgroundSize, x: &LengthPercentage, 
     }
 }
 
+// One that fills a corner of the round box it's in gets that corner too.
+fn rounded(own: [f32; 4], at: Rect, (by, round): (Rect, [f32; 4])) -> [f32; 4] {
+    let near = |a: f32, b: f32| (a - b).abs() < 1.5;
+    let [left, top, right, bottom] = [near(at[0], by[0]), near(at[1], by[1]), near(at[0] + at[2], by[0] + by[2]), near(at[1] + at[3], by[1] + by[3])];
+    let there = [left && top, right && top, right && bottom, left && bottom];
+    [0, 1, 2, 3].map(|i| if there[i] { own[i].max(round[i]).min(at[2].min(at[3]) / 2.0) } else { own[i] })
+}
+
 // shortcut: the longest of them counts for everything about it, until the list can say one for each.
 fn lasts(s: &ComputedValues) -> u16 {
     s.get_ui().transition_duration.0.iter().map(|t| (t.seconds() * 1000.0).clamp(0.0, 10_000.0) as u16).max().unwrap_or(0)
@@ -126,6 +134,9 @@ pub(crate) struct Draw<'a, 'b> {
     spots: Vec<[f32; 2]>,
     pub(crate) clips: Vec<Rect>,
     pub(crate) moves: Vec<Move>,
+    // The round box around each that cuts off its corners, and that of the one that's being drawn.
+    curves: Vec<Option<(Rect, [f32; 4])>>,
+    curve: Option<(Rect, [f32; 4])>,
     // How the box that's being drawn is moved.
     pub(crate) now: Move,
     // Those that stay where they are in the window, and if this one does.
@@ -210,7 +221,7 @@ impl<'a, 'b> Draw<'a, 'b> {
             within[i].extend(own.chain(lines));
         }
         let spots = (0..n).map(|i| b.place(i)).collect();
-        let mut d = Draw { b, looks, out: vec![], lasts: vec![], carried: vec![0; n], carries: 0, within, spots, clips: vec![EVERYWHERE; n], moves: vec![STILL; n], now: STILL, fixed: vec![false; n], stays: false, writing: None, cursor: None, sliced: None, scrolls: Scrolls::new(n), with: [None; 2] };
+        let mut d = Draw { b, looks, out: vec![], lasts: vec![], carried: vec![0; n], carries: 0, within, spots, clips: vec![EVERYWHERE; n], curves: vec![None; n], curve: None, moves: vec![STILL; n], now: STILL, fixed: vec![false; n], stays: false, writing: None, cursor: None, sliced: None, scrolls: Scrolls::new(n), with: [None; 2] };
         for i in (0..n).rev() {
             // What a box is in comes after it in the list.
             let up = b.all[i].up;
@@ -218,9 +229,52 @@ impl<'a, 'b> Draw<'a, 'b> {
             d.moves[i] = d.moved(i).map_or(out, |m| then(out, m));
             d.fixed[i] = d.is_fixed(i) || up.is_some_and(|u| d.fixed[u]);
             d.hold(i, size);
+            d.curves[i] = up.filter(|_| !d.is_fixed(i)).and_then(|u| d.curved(u).or(d.curves[u]));
             d.carried[i] = up.map_or(0, |u| d.carried[u]).max(carries(&b.all[i].look));
         }
         d
+    }
+
+    // Its own corners, when it cuts off what's in it.
+    fn curved(&self, i: usize) -> Option<(Rect, [f32; 4])> {
+        let x = &self.b.all[i];
+        x.node.filter(|_| x.look.get_box().overflow_x != style::values::computed::Overflow::Visible)?;
+        let (r, round) = (self.rect(i), self.round(&x.look, self.rect(i)));
+        round.iter().any(|r| *r > 0.0).then(|| (around(self.moves[i], r), round))
+    }
+
+    // What a style of its own leaves to be seen of it, like "clip" and "clip-path: inset()".
+    fn cut_to(&self, i: usize) -> Option<Rect> {
+        use style::values::generics::basic_shape::{GenericBasicShape as Shape, GenericClipPath as Path};
+        use style::values::generics::{GenericClipRectOrAuto as Clip, length::GenericLengthPercentageOrAuto as Or};
+        let x = &self.b.all[i];
+        x.node?;
+        let (r, s) = (self.rect(i), &x.look);
+        let old = match &s.get_effects().clip {
+            Clip::Rect(c) if x.style.position.is_out_of_flow() => {
+                let side = |v: &style::values::computed::LengthOrAuto, or: f32| if let Or::LengthPercentage(l) = v { l.px() } else { or };
+                let (left, top) = (side(&c.left, 0.0), side(&c.top, 0.0));
+                Some([r[0] + left, r[1] + top, (side(&c.right, r[2]) - left).max(0.0), (side(&c.bottom, r[3]) - top).max(0.0)])
+            }
+            _ => None,
+        };
+        // shortcut: other shapes aren't cut.
+        let new = match &s.get_svg().clip_path {
+            Path::Shape(shape, _) => match &**shape {
+                Shape::Rect(c) => {
+                    let (w, h) = (|v: &LengthPercentage| v.resolve(Px::new(r[2])).px(), |v: &LengthPercentage| v.resolve(Px::new(r[3])).px());
+                    let (left, top) = (w(&c.rect.3), h(&c.rect.0));
+                    Some([r[0] + left, r[1] + top, (r[2] - left - w(&c.rect.1)).max(0.0), (r[3] - top - h(&c.rect.2)).max(0.0)])
+                }
+                _ => None,
+            },
+            _ => None,
+        };
+        let both = match (old, new) {
+            (Some(a), Some(b)) => Some(cross(a, b)),
+            (a, b) => a.or(b),
+        };
+        both.map(|c| around(self.moves[i], c))
     }
 
     pub(crate) fn is_fixed(&self, i: usize) -> bool {
@@ -258,7 +312,10 @@ impl<'a, 'b> Draw<'a, 'b> {
         Some(then([1.0, 0.0, 0.0, 1.0, at[0], at[1]], then(m, [1.0, 0.0, 0.0, 1.0, -at[0], -at[1]])))
     }
 
-    pub(crate) fn push(&mut self, at: Rect, clip: Rect, fade: f32, what: What) {
+    pub(crate) fn push(&mut self, at: Rect, clip: Rect, fade: f32, mut what: What) {
+        if let (Some(by), What::Box { round, .. } | What::Picture { round, .. } | What::Gradient { round, .. } | What::Border { round, .. }) = (self.curve, &mut what) {
+            *round = rounded(*round, around(self.now, at), by);
+        }
         self.out.extend(self.placed(at, clip, fade, what).filter(|i| cross(i.at, clip)[2] > 0.0 && cross(i.at, clip)[3] > 0.0));
     }
 
@@ -297,10 +354,13 @@ impl<'a, 'b> Draw<'a, 'b> {
 
     // What the boxes around it leave to be seen.
     pub(crate) fn clip(&self, i: usize) -> Rect {
-        let mut clip = EVERYWHERE;
+        let mut clip = self.cut_to(i).unwrap_or(EVERYWHERE);
         let (mut at, mut up) = (i, self.b.all[i].up);
         // Nothing around it cuts off one that stays in the window.
         while let Some(u) = up.filter(|_| !self.is_fixed(at)) {
+            if let Some(c) = self.cut_to(u) {
+                clip = cross(clip, c);
+            }
             if let Some(s) = self.scrolls.own[u] {
                 return cross(clip, self.scrolls.rooms[usize::from(s)]);
             }
@@ -413,7 +473,7 @@ impl<'a, 'b> Draw<'a, 'b> {
 
     // Its shadow, colour, picture and border.
     fn back(&mut self, i: usize, fade: f32) {
-        (self.now, self.stays, self.with, self.carries) = (self.moves[i], self.fixed[i], self.scrolls.held[i], self.carried[i]);
+        (self.now, self.stays, self.with, self.carries, self.curve) = (self.moves[i], self.fixed[i], self.scrolls.held[i], self.carried[i], self.curves[i]);
         let x = &self.b.all[i];
         if x.node.is_none() && matches!(x.what, Inside::Lines(_)) && x.style.position == taffy::style::Position::Static {
             return;
@@ -518,7 +578,7 @@ impl<'a, 'b> Draw<'a, 'b> {
 
     // Its words, or the picture that it is.
     fn front(&mut self, i: usize, fade: f32) {
-        (self.now, self.stays, self.with, self.carries) = (self.moves[i], self.fixed[i], self.scrolls.held[i], self.carried[i]);
+        (self.now, self.stays, self.with, self.carries, self.curve) = (self.moves[i], self.fixed[i], self.scrolls.held[i], self.carried[i], self.curves[i]);
         let x = &self.b.all[i];
         let (r, mut clip) = (self.rect(i), self.clips[i]);
         let look = x.look.clone();
@@ -733,5 +793,20 @@ pub(crate) mod tests {
         let all = drawn("div{width:100px;height:20px;background:url(data:x) right 5px center/10px no-repeat}", vec![box_of(2, "", vec![])]);
         let What::Picture { fit, .. } = &all[1].what else { panic!("{all:?}") };
         assert_eq!(fit.lay([0.0, 0.0, 100.0, 20.0], (10.0, 10.0)), [85.0, 5.0, 10.0, 10.0]);
+    }
+
+    #[test]
+    fn a_round_box_gives_its_corners_to_what_fills_it() {
+        let css = ".r{overflow:hidden;border-radius:50%;width:20px;height:20px} .i{height:20px;background:#00000a} .s{height:10px;background:#00000b}";
+        let all = drawn(css, vec![box_of(2, "r", vec![box_of(3, "i", vec![])]), box_of(4, "r", vec![box_of(5, "s", vec![]), box_of(6, "", vec![])])]);
+        let round = |f: u32| all.iter().find_map(|i| if let What::Box { round, fill } = i.what { (fill == f).then_some(round) } else { None }).unwrap();
+        assert_eq!((round(0xaff), round(0xbff)), ([10.0; 4], [5.0, 5.0, 0.0, 0.0]));
+    }
+
+    #[test]
+    fn what_a_style_cuts_away_is_not_seen() {
+        let css = "div{width:50px;height:20px;background:#00000a} .a{position:absolute;clip:rect(1px,1px,1px,1px)} .b{clip-path:inset(5px 10px 0 20%)}";
+        let all = drawn(css, vec![box_of(2, "a", vec![words(3, "owl")]), box_of(4, "b", vec![])]);
+        assert_eq!(all[1..].iter().map(|i| cross(i.at, i.clip)).collect::<Vec<_>>(), [[10.0, 5.0, 30.0, 15.0]]);
     }
 }
