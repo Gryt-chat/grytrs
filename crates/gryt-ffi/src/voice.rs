@@ -14,7 +14,21 @@ use tokio::sync::mpsc::UnboundedSender;
 
 use crate::{push, Events};
 
-type Senders = Arc<Mutex<HashMap<u64, String>>>;
+pub(crate) type Senders = Arc<Mutex<HashMap<u64, String>>>;
+
+pub(crate) fn senders(call: &Calls) -> Senders {
+    call.lock().expect("call").senders.clone()
+}
+
+pub(crate) fn carried(senders: &Senders) -> impl Fn(&str) -> bool {
+    let users: std::collections::HashSet<String> = senders.lock().expect("senders").values().cloned().collect();
+    move |u| users.contains(u)
+}
+
+fn same_users(a: &HashMap<u64, String>, b: &HashMap<u64, String>) -> bool {
+    let users = |m: &HashMap<u64, String>| m.values().cloned().collect::<std::collections::BTreeSet<_>>();
+    users(a) == users(b)
+}
 
 // The phone app's call sounds; the apps play them when Play sounds is on.
 pub(crate) fn sound(events: &Events, name: &str) {
@@ -187,7 +201,7 @@ pub(crate) fn join(call: &Calls, store: Option<&dyn Storage>, events: &Events, s
     None
 }
 
-pub(crate) fn granted(call: &Calls, events: &Events, state: &Mutex<ServerState>, commands: &UnboundedSender<Command>, grant: VoiceGrant) {
+pub(crate) fn granted(call: &Calls, events: &Events, state: &Mutex<ServerState>, commands: &UnboundedSender<Command>, grant: VoiceGrant, redraw: Arc<dyn Fn() + Send + Sync>) {
     let mut c = call.lock().expect("call");
     let channel_max = c.wanted.as_ref().and_then(|id| state.lock().expect("state").channels.iter().find(|ch| &ch.id == id).and_then(|ch| ch.max_bitrate));
     c.generation = c.generation.wrapping_add(1);
@@ -224,7 +238,11 @@ pub(crate) fn granted(call: &Calls, events: &Events, state: &Mutex<ServerState>,
                     };
                     let alive = link.keep_alive_with_video(|s| {
                         named.command(&gains(&s, &loud.lock().expect("call").volumes));
+                        let moved = !same_users(&senders.lock().expect("senders"), &s);
                         *senders.lock().expect("senders") = s;
+                        if moved {
+                            redraw();
+                        }
                     }, |s| crate::video::set_senders(&seen, s));
                     tokio::select! { _ = alive => {}, _ = receive => {} }
                     calls.lock().expect("call").stream = None;
