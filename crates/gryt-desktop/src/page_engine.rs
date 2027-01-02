@@ -15,6 +15,7 @@ use gryt_page::page::{self, Kind};
 use tokio::task::JoinSet;
 
 use crate::drawn_page::Site;
+use crate::page_map::Map;
 
 // Pages are laid out in the app itself, and not by the server.
 pub static ON: AtomicBool = AtomicBool::new(false);
@@ -50,11 +51,15 @@ struct Made {
     tall: f32,
     items: Vec<Item>,
     fonts: Vec<page_list::Face>,
+    // Where each element is, and if it stays there when the page scrolls.
+    spots: Vec<(Id, page_list::Rect, bool)>,
 }
 
 static LIVE: Mutex<Option<Live>> = Mutex::new(None);
 // The last one that was put together, as the app knows a page by its place in memory.
 static DRESSED: Mutex<Option<(Arc<Page>, Arc<Made>, Arc<Page>)>> = Mutex::new(None);
+// From this layout to Chromium's, for the page that's shown. None when it's shown as the server laid it out.
+static MAP: Mutex<Option<(Arc<Page>, Arc<Map>)>> = Mutex::new(None);
 // Files that came for their size, so they aren't fetched again to be drawn.
 static FILES: Mutex<Option<HashMap<String, Arc<Vec<u8>>>>> = Mutex::new(None);
 static FONTS: Mutex<Option<HashSet<String>>> = Mutex::new(None);
@@ -70,6 +75,7 @@ pub fn has_font(name: &str) -> bool {
 // The page with everything on it where our own layout puts it. Unchanged until that's done.
 pub fn dress(page: Arc<Page>, tab: (u32, u32), site: &Site, text: &Arc<TextSystem>) -> Arc<Page> {
     if !ON.load(Ordering::Relaxed) || page.view[0] < 1.0 {
+        *MAP.lock().unwrap() = None;
         return page;
     }
     let window = Window { view: page.view, wide: page.view[0] - page.bar, dark: page.dark };
@@ -88,12 +94,22 @@ pub fn dress(page: Arc<Page>, tab: (u32, u32), site: &Site, text: &Arc<TextSyste
         }
     };
     drop(live);
-    let Some(made) = made else { return page };
+    let Some(made) = made else {
+        *MAP.lock().unwrap() = None;
+        return page;
+    };
     let mut last = DRESSED.lock().unwrap();
     if let Some((_, _, done)) = last.as_ref().filter(|(p, m, _)| Arc::ptr_eq(p, &page) && Arc::ptr_eq(m, &made)) {
         return done.clone();
     }
+    let map = Map::new(page.touch.as_deref().unwrap_or_default(), &made.spots, [made.tall, page.height]);
+    let here = |[x, y]: [f32; 2]| [x, map.down(y, true)];
+    let moved = |t: &Option<Vec<_>>| t.as_deref().map(|t| map.moved(t));
     let done = Arc::new(Page {
+        touch: moved(&page.touch),
+        zones: moved(&page.zones),
+        places: page.places.iter().map(|(who, at)| (*who, here(*at))).collect(),
+        scroll: here(page.scroll),
         width: made.view[0].max(page.view[0]),
         height: made.tall,
         items: made.items.clone(),
@@ -105,8 +121,35 @@ pub fn dress(page: Arc<Page>, tab: (u32, u32), site: &Site, text: &Arc<TextSyste
         reacts: None,
         ..(*page).clone()
     });
+    *MAP.lock().unwrap() = Some((page.clone(), Arc::new(map)));
     *last = Some((page, made, done.clone()));
     done
+}
+
+// The page as it's shown, when our own layout is used.
+pub fn shown() -> Option<Arc<Page>> {
+    MAP.lock().unwrap().is_some().then(|| DRESSED.lock().unwrap().as_ref().map(|d| d.2.clone())).flatten()
+}
+
+// Where the server is told that this person has scrolled to, or clicked as a part of the window.
+pub fn place_there([x, y]: [f32; 2]) -> [f32; 2] {
+    MAP.lock().unwrap().as_ref().map_or([x, y], |(_, m)| [x, m.down(y, false)])
+}
+
+pub fn spot_there(at: (u16, u16)) -> (u16, u16) {
+    let Some((page, map)) = MAP.lock().unwrap().clone() else { return at };
+    let (v, on) = (page.view, crate::drawn_page::scrolled());
+    let to = map.across([f32::from(at.0) / 65535.0 * v[0], f32::from(at.1) / 65535.0 * v[1]], on, [on[0], map.down(on[1], false)], false);
+    let part = |i: usize| ((to[i] / v[i]).clamp(0.0, 1.0) * 65535.0).round() as u16;
+    (part(0), part(1))
+}
+
+// Where somebody else's cursor is in this layout, as a part of their window.
+pub fn spot_here(who: u32, at: (f32, f32)) -> (f32, f32) {
+    let Some((page, map)) = MAP.lock().unwrap().clone() else { return at };
+    let (v, on) = (page.view, page.place_of(who));
+    let to = map.across([at.0 * v[0], at.1 * v[1]], on, [on[0], map.down(on[1], true)], true);
+    (to[0] / v[0], to[1] / v[1])
 }
 
 fn with_live<T>(tab: (u32, u32), f: impl FnOnce(&mut Live) -> T) -> Option<T> {
@@ -239,6 +282,7 @@ impl Work {
         let mut b = Boxes::new(&looks, &mut self.fonts, &natural);
         b.lay_out(room);
         let mut items = gryt_page::draw::all(&b, &looks, room);
+        let spots = gryt_page::draw::spots(&b, &looks);
         drop(b);
         for name in std::mem::take(&mut self.fonts.missing) {
             self.ask(&name, true, site);
@@ -251,7 +295,7 @@ impl Work {
             }
         }
         let tall = items.first().map_or(view[1], |i| i.at[3]);
-        Made { view, tall, items, fonts: self.fonts.used.values().cloned().collect() }
+        Made { view, tall, items, spots, fonts: self.fonts.used.values().cloned().collect() }
     }
 }
 

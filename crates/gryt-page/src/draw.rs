@@ -9,6 +9,7 @@ use style::values::generics::position::GenericZIndex;
 use style::values::specified::box_::DisplayInside;
 use style::values::specified::text::TextDecorationLine;
 
+use gryt_core::page_tree::Id;
 use gryt_core::page_list::{Fit, Item, Length, Rect, Text, What, cross};
 
 use crate::boxes::{Boxes, What as Inside};
@@ -87,35 +88,29 @@ pub(crate) struct Draw<'a, 'b> {
     moves: Vec<Move>,
     // How the box that's being drawn is moved.
     pub(crate) now: Move,
+    // Those that stay where they are in the window, and if this one does.
+    fixed: Vec<bool>,
+    stays: bool,
+}
+
+// Where each element is, a place for each line of one that goes over many, and if it stays there when the page scrolls.
+pub fn spots(b: &Boxes, looks: &Looks) -> Vec<(Id, Rect, bool)> {
+    let d = Draw::new(b, looks);
+    let id = |at: At| looks.page.nodes[at as usize].id;
+    let mut all = vec![];
+    for (i, x) in b.all.iter().enumerate() {
+        let (r, m) = (d.rect(i), d.moves[i]);
+        all.extend(x.node.map(|at| (id(at), around(m, r), d.fixed[i])));
+        all.extend(x.laid.iter().flat_map(|l| &l.spans).map(|(at, s)| (id(*at), around(m, [s[0] + r[0], s[1] + r[1], s[2], s[3]]), d.fixed[i])));
+    }
+    all
 }
 
 // Everything to draw, from the back to the front.
 pub fn all(b: &Boxes, looks: &Looks, size: [f32; 2]) -> Vec<Item> {
     let n = b.all.len();
-    let mut within = vec![vec![]; n];
-    let mut of_node = std::collections::HashMap::new();
-    for (i, x) in b.all.iter().enumerate() {
-        if let Some(at) = x.node {
-            of_node.insert(at, i);
-        }
-        let own = x.kids.iter().map(|k| usize::from(*k));
-        let lines = match &x.what {
-            Inside::Lines(l) => l.pieces.iter().filter_map(|p| if let Piece::Box { at, .. } = p { Some(*at) } else { None }).collect(),
-            Inside::Table(t) => t.captions.iter().copied().chain(t.cells.iter().map(|c| c.at)).collect(),
-            _ => vec![],
-        };
-        within[i].extend(own.chain(lines));
-    }
-    let spots: Vec<[f32; 2]> = (0..n).map(|i| b.place(i)).collect();
-    let mut d = Draw { b, looks, out: vec![], within, spots, clips: vec![EVERYWHERE; n], moves: vec![STILL; n], now: STILL };
-    for i in (0..n).rev() {
-        // What a box is in comes after it in the list.
-        let out = b.all[i].up.map_or(STILL, |u| d.moves[u]);
-        d.moves[i] = d.moved(i).map_or(out, |m| then(out, m));
-    }
-    for i in 0..n {
-        d.clips[i] = d.clip(i);
-    }
+    let of_node: std::collections::HashMap<At, usize> = b.all.iter().enumerate().filter_map(|(i, x)| Some((x.node?, i))).collect();
+    let mut d = Draw::new(b, looks);
     let Some(root) = n.checked_sub(1) else { return vec![] };
     // The page's own colour comes from its body when the page has none, and fills everything.
     let body = looks.page.nodes.iter().position(|n| matches!(&n.kind, Kind::Element(e) if e.is("body"))).and_then(|at| of_node.get(&(at as At))).copied();
@@ -127,7 +122,39 @@ pub fn all(b: &Boxes, looks: &Looks, size: [f32; 2]) -> Vec<Item> {
     d.out
 }
 
-impl Draw<'_, '_> {
+impl<'a, 'b> Draw<'a, 'b> {
+    fn new(b: &'a Boxes<'b>, looks: &'a Looks) -> Draw<'a, 'b> {
+        let n = b.all.len();
+        let mut within = vec![vec![]; n];
+        for (i, x) in b.all.iter().enumerate() {
+            let own = x.kids.iter().map(|k| usize::from(*k));
+            let lines = match &x.what {
+                Inside::Lines(l) => l.pieces.iter().filter_map(|p| if let Piece::Box { at, .. } = p { Some(*at) } else { None }).collect(),
+                Inside::Table(t) => t.captions.iter().copied().chain(t.cells.iter().map(|c| c.at)).collect(),
+                _ => vec![],
+            };
+            within[i].extend(own.chain(lines));
+        }
+        let spots = (0..n).map(|i| b.place(i)).collect();
+        let mut d = Draw { b, looks, out: vec![], within, spots, clips: vec![EVERYWHERE; n], moves: vec![STILL; n], now: STILL, fixed: vec![false; n], stays: false };
+        for i in (0..n).rev() {
+            // What a box is in comes after it in the list.
+            let up = b.all[i].up;
+            let out = up.map_or(STILL, |u| d.moves[u]);
+            d.moves[i] = d.moved(i).map_or(out, |m| then(out, m));
+            d.fixed[i] = d.is_fixed(i) || up.is_some_and(|u| d.fixed[u]);
+        }
+        for i in 0..n {
+            d.clips[i] = d.clip(i);
+        }
+        d
+    }
+
+    fn is_fixed(&self, i: usize) -> bool {
+        let x = &self.b.all[i];
+        x.node.is_some() && x.look.get_box().position == style::values::computed::PositionProperty::Fixed
+    }
+
     // How it's moved, turned or made bigger by itself. Only what stays flat.
     fn moved(&self, i: usize) -> Option<Move> {
         use style::values::generics::transform::{Rotate, Scale, Translate};
@@ -187,7 +214,7 @@ impl Draw<'_, '_> {
                 wide.iter_mut().for_each(|w| *w *= x.min(y));
             }
         }
-        Some(Item { at, clip, fade, fixed: false, sticky: None, turn, inner: None, what })
+        Some(Item { at, clip, fade, fixed: self.stays, sticky: None, turn, inner: None, what })
     }
 
     pub(crate) fn rect(&self, i: usize) -> Rect {
@@ -198,8 +225,9 @@ impl Draw<'_, '_> {
     // What the boxes around it leave to be seen.
     fn clip(&self, i: usize) -> Rect {
         let mut clip = EVERYWHERE;
-        let mut up = self.b.all[i].up;
-        while let Some(u) = up {
+        let (mut at, mut up) = (i, self.b.all[i].up);
+        // Nothing around it cuts off one that stays in the window.
+        while let Some(u) = up.filter(|_| !self.is_fixed(at)) {
             let (x, r) = (&self.b.all[u], self.rect(u));
             let [t, rt, bt, l] = edges(&x.look);
             let inner = around(self.moves[u], [r[0] + l, r[1] + t, r[2] - l - rt, r[3] - t - bt]);
@@ -216,7 +244,7 @@ impl Draw<'_, '_> {
                     clip = [clip[0], c[1], clip[2], c[3]];
                 }
             }
-            up = x.up;
+            (at, up) = (u, x.up);
         }
         clip
     }
@@ -309,7 +337,7 @@ impl Draw<'_, '_> {
 
     // Its shadow, colour, picture and border.
     fn back(&mut self, i: usize, fade: f32) {
-        self.now = self.moves[i];
+        (self.now, self.stays) = (self.moves[i], self.fixed[i]);
         let x = &self.b.all[i];
         if x.node.is_none() && matches!(x.what, Inside::Lines(_)) && x.style.position == taffy::style::Position::Static {
             return;
@@ -433,7 +461,7 @@ impl Draw<'_, '_> {
 
     // Its words, or the picture that it is.
     fn front(&mut self, i: usize, fade: f32) {
-        self.now = self.moves[i];
+        (self.now, self.stays) = (self.moves[i], self.fixed[i]);
         let x = &self.b.all[i];
         let (r, mut clip) = (self.rect(i), self.clips[i]);
         let look = x.look.clone();
@@ -603,5 +631,16 @@ pub(crate) mod tests {
         let css = "div{height:10px;background:#00000a} .h{visibility:hidden} .o{opacity:.5}";
         let all = drawn(css, vec![box_of(2, "h", vec![]), box_of(3, "o", vec![])]);
         assert_eq!((all.len(), all[1].fade), (2, 0.5));
+    }
+
+    #[test]
+    fn one_that_stays_in_the_window_says_so_and_isnt_cut_off() {
+        let css = ".o{overflow:hidden;width:10px;height:10px} .f{position:fixed;top:5px;left:5px;width:50px;height:20px;background:#00000a} .i{background:#00000b;height:5px}";
+        let kids = || vec![box_of(2, "o", vec![box_of(3, "f", vec![box_of(4, "i", vec![])])])];
+        let all = drawn(css, kids());
+        assert_eq!(all[1..].iter().map(|i| (i.at, i.fixed, cross(i.at, i.clip) == i.at)).collect::<Vec<_>>(), [([5.0, 5.0, 50.0, 20.0], true, true), ([5.0, 5.0, 50.0, 5.0], true, true)]);
+        let spots = laid(css, kids(), |b, l| spots(b, l));
+        let of = |id| spots.iter().filter(|s| s.0 == id).map(|s| (s.1, s.2)).collect::<Vec<_>>();
+        assert_eq!((of(2), of(4)), (vec![([0.0, 0.0, 10.0, 10.0], false)], vec![([5.0, 5.0, 50.0, 5.0], true)]));
     }
 }

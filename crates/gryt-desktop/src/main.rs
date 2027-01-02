@@ -34,6 +34,7 @@ mod glide;
 mod paint_list;
 mod page_engine;
 mod page_fades;
+mod page_map;
 mod page_tools;
 mod tab_book;
 mod film;
