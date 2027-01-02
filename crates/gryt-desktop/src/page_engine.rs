@@ -431,6 +431,12 @@ impl Work {
             None => Looks::new(page::Page::new(&self.tree), &self.tree.sheets, screen),
         };
         looks.work_out();
+        self.fonts.start(looks.faces());
+        // Once, for a page with units like `ch`, and again when one of its fonts gets here.
+        if looks.measure(&mut self.fonts) {
+            looks = looks.again(&self.tree, &self.tree.sheets, screen, &Touched::all());
+            looks.work_out();
+        }
         let mut natural = window.things.clone();
         for n in &looks.page.nodes {
             let Kind::Element(e) = &n.kind else { continue };
@@ -441,7 +447,6 @@ impl Work {
                 None => {}
             }
         }
-        self.fonts.start(looks.faces());
         if std::mem::take(&mut self.fonts.changed) {
             looks.forget_words();
         }
