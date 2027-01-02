@@ -5,7 +5,7 @@ use std::time::{Duration, Instant};
 
 use gpui::{TextRun, TextSystem, WindowTextSystem, px};
 use gryt_core::http::get_with;
-use gryt_core::page_list::{self, Field, Item, Page, Scroller, Sticky, What, font_name};
+use gryt_core::page_list::{self, Field, Item, Page, Rect, Scroller, Sticky, What, cross, font_name};
 use gryt_core::page_tree::{Change, Id, Tree};
 use gryt_core::tab_book::TREE;
 use gryt_page::boxes::Boxes;
@@ -36,6 +36,8 @@ struct Window {
     dark: bool,
     // The room that the scrollbars of boxes in the page take. Only Chromium knows, as a site can make them as wide as it likes.
     bars: HashMap<Id, [f32; 2]>,
+    // How big films and canvases are, which gives those without a size their shape.
+    things: HashMap<Id, [f32; 2]>,
 }
 
 // What the thread below is asked for, and what it has.
@@ -65,6 +67,8 @@ static LIVE: Mutex<Option<Live>> = Mutex::new(None);
 static DRESSED: Mutex<Option<(Arc<Page>, Arc<Made>, Arc<Page>)>> = Mutex::new(None);
 // From this layout to Chromium's, for the page that's shown. None when it's shown as the server laid it out.
 static MAP: Mutex<Option<(Arc<Page>, Arc<Map>)>> = Mutex::new(None);
+// Where Chromium has what moves by itself, by its place in the list. It's cut out of a picture of Chromium's own window.
+static THERE: Mutex<Option<(Arc<Page>, HashMap<usize, Rect>)>> = Mutex::new(None);
 // Files that came for their size, so they aren't fetched again to be drawn.
 static FILES: Mutex<Option<HashMap<String, Arc<Vec<u8>>>>> = Mutex::new(None);
 static FONTS: Mutex<Option<HashSet<String>>> = Mutex::new(None);
@@ -83,7 +87,7 @@ pub fn dress(page: Arc<Page>, tab: (u32, u32), site: &Site, text: &Arc<TextSyste
         *MAP.lock().unwrap() = None;
         return page;
     }
-    let window = Window { view: page.view, wide: page.view[0] - page.bar, dark: page.dark, bars: page.boxes.iter().filter(|b| b.gutter != [0.0; 2]).map(|b| (b.id, b.gutter)).collect() };
+    let window = Window { view: page.view, wide: page.view[0] - page.bar, dark: page.dark, bars: page.boxes.iter().filter(|b| b.gutter != [0.0; 2]).map(|b| (b.id, b.gutter)).collect(), things: page.things.iter().filter(|t| t.at[2] > 0.0 && t.at[3] > 0.0).map(|t| (t.of, [t.at[2], t.at[3]])).collect() };
     let mut live = LIVE.lock().unwrap();
     let made = match live.as_mut().filter(|l| l.tab == tab && l.site.0 == site.0) {
         Some(l) => {
@@ -107,9 +111,10 @@ pub fn dress(page: Arc<Page>, tab: (u32, u32), site: &Site, text: &Arc<TextSyste
     if let Some((_, _, done)) = last.as_ref().filter(|(p, m, _)| Arc::ptr_eq(p, &page) && Arc::ptr_eq(m, &made)) {
         return done.clone();
     }
-    let map = Map::new(page.touch.as_deref().unwrap_or_default(), &made.spots, [made.tall, page.height]);
+    let map = Map::new(&page.things, page.touch.as_deref().unwrap_or_default(), &made.spots, [made.tall, page.height]);
     let here = |[x, y]: [f32; 2]| [x, map.down(y, true)];
     let moved = |t: &Option<Vec<_>>| t.as_deref().map(|t| map.moved(t));
+    let (items, there) = filled(&made.items, &page);
     let done = Arc::new(Page {
         touch: moved(&page.touch),
         zones: moved(&page.zones),
@@ -117,7 +122,7 @@ pub fn dress(page: Arc<Page>, tab: (u32, u32), site: &Site, text: &Arc<TextSyste
         scroll: here(page.scroll),
         width: made.view[0].max(page.view[0]),
         height: made.tall,
-        items: made.items.clone(),
+        items,
         fonts: made.fonts.clone(),
         boxes: made.boxes.iter().map(|b| page.boxes.iter().find(|t| t.id == b.id).map_or(*b, |t| Scroller { by: as_far(t.by, t.most, b.most), ..*b })).collect(),
         sticky: made.sticky.clone(),
@@ -129,6 +134,7 @@ pub fn dress(page: Arc<Page>, tab: (u32, u32), site: &Site, text: &Arc<TextSyste
         reacts: None,
         ..(*page).clone()
     });
+    *THERE.lock().unwrap() = Some((done.clone(), there));
     *MAP.lock().unwrap() = Some((page.clone(), Arc::new(map)));
     *last = Some((page, made, done.clone()));
     done
@@ -138,6 +144,34 @@ pub fn dress(page: Arc<Page>, tab: (u32, u32), site: &Site, text: &Arc<TextSyste
 pub fn shown() -> Option<Arc<Page>> {
     let on = MAP.lock().unwrap().is_some();
     on.then(|| DRESSED.lock().unwrap().as_ref().map(|d| d.2.clone())).flatten()
+}
+
+pub fn there(page: &Page, n: usize) -> Option<Rect> {
+    THERE.lock().unwrap().as_ref().filter(|(p, _)| std::ptr::eq(&**p, page))?.1.get(&n).copied()
+}
+
+// Puts what Chromium has for each film, canvas and page inside the page where our own layout left room for it.
+fn filled(items: &[Item], page: &Page) -> (Vec<Item>, HashMap<usize, Rect>) {
+    let (mut out, mut there) = (vec![], HashMap::new());
+    for hole in items {
+        let Some(of) = hole.thing else {
+            out.push(hole.clone());
+            continue;
+        };
+        let Some(t) = page.things.iter().find(|t| t.of == of) else { continue };
+        let by = [hole.at[0] - t.at[0], hole.at[1] - t.at[1]];
+        let moved = |r: Rect| [r[0] + by[0], r[1] + by[1], r[2], r[3]];
+        for i in page.items.iter().filter(|i| i.thing == Some(of)) {
+            let moves = matches!(i.what, What::Video(_) | What::Canvas { .. });
+            if moves {
+                there.insert(out.len(), page.laid(i.at, i.clip, [i.inner, i.sticky], page.scroll[1], |s| s.by).0);
+            }
+            // The thing itself is as big as its hole. What's in a page inside the page keeps its own size.
+            let whole = moves && i.at == t.at;
+            out.push(if whole { Item { what: i.what.clone(), ..hole.clone() } } else { Item { at: moved(i.at), clip: cross(moved(i.clip), hole.clip), fixed: hole.fixed, inner: hole.inner, sticky: hole.sticky, ..i.clone() } });
+        }
+    }
+    (out, there)
 }
 
 // The same part of the way in another layout of the same box.
@@ -306,7 +340,7 @@ impl Work {
             None => Looks::new(page::Page::new(&self.tree), &self.tree.sheets, screen),
         };
         looks.work_out();
-        let mut natural: HashMap<Id, [f32; 2]> = HashMap::new();
+        let mut natural = window.things.clone();
         for n in &looks.page.nodes {
             let Kind::Element(e) = &n.kind else { continue };
             let Some(name) = e.attr("src").filter(|_| e.is("img")).and_then(plain) else { continue };
@@ -545,5 +579,24 @@ mod tests {
         assert_eq!(read(&mut tree, &mut Touched::default(), &all), Some(7));
         assert_eq!((tree.root, tree.sheets.len(), tree.sheets.contains_key("two")), (Some(2), 1, true));
         assert_eq!(read(&mut tree, &mut Touched::default(), &all[..20]), None, "cut off on the way");
+    }
+
+    #[test]
+    fn what_moves_by_itself_goes_where_our_layout_left_room() {
+        use gryt_core::page_list::{Point, Touch};
+        let item = |at: Rect, thing: Option<i64>, what: What| Item { at, clip: [0.0, 0.0, 900.0, 900.0], fade: 1.0, fixed: false, sticky: None, turn: None, inner: None, thing, what };
+        let canvas = || What::Canvas { id: String::new(), picture: None, busy: false };
+        let fill = |fill: u32| What::Box { round: [0.0; 4], fill };
+        let thing = |of: i64, at: Rect| Touch { at, fixed: false, kind: Point::Nothing, of, inner: None, sticky: None };
+        let page = Page {
+            things: vec![thing(1, [0.0, 100.0, 50.0, 40.0]), thing(2, [0.0, 200.0, 50.0, 40.0])],
+            items: vec![item([0.0, 100.0, 50.0, 40.0], Some(1), What::Video(None)), item([5.0, 210.0, 9.0, 90.0], Some(2), fill(2)), item([0.0; 4], None, fill(3))],
+            ..Default::default()
+        };
+        let hole = |n: i64, at: Rect| Item { clip: at, ..item(at, Some(n), canvas()) };
+        let (all, there) = filled(&[item([0.0; 4], None, fill(4)), hole(2, [10.0, 220.0, 50.0, 40.0]), hole(1, [0.0, 120.0, 60.0, 48.0]), hole(9, [1.0; 4])], &page);
+        let seen: Vec<_> = all.iter().map(|i| (i.at, i.clip, &i.what)).collect();
+        assert_eq!(seen[1..], [([15.0, 230.0, 9.0, 90.0], [10.0, 220.0, 50.0, 40.0], &fill(2)), ([0.0, 120.0, 60.0, 48.0], [0.0, 120.0, 60.0, 48.0], &What::Video(None))]);
+        assert_eq!(there, HashMap::from([(2, [0.0, 100.0, 50.0, 40.0])]), "where it's cut out of Chromium's own picture");
     }
 }

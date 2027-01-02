@@ -97,7 +97,7 @@ pub(crate) fn said(s: &ComputedValues, color: u32) -> Text {
 pub(crate) struct Draw<'a, 'b> {
     pub(crate) b: &'a Boxes<'b>,
     pub(crate) looks: &'a Looks,
-    out: Vec<Item>,
+    pub(crate) out: Vec<Item>,
     // The boxes that are in each one, in the order they're written.
     within: Vec<Vec<usize>>,
     spots: Vec<[f32; 2]>,

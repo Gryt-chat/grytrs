@@ -49,6 +49,13 @@ impl Draw<'_, '_> {
                 self.words(&w, [w.at[0] + r[0], w.at[1] + r[1], w.at[2], w.at[3]], clip, fade, false);
             }
         }
+        // The app puts there what the browser has for it, which moves without the page changing.
+        if e.what == Space::Html && ["video", "canvas", "iframe"].contains(&&**e.name) {
+            let of = self.looks.page.nodes[at as usize].id;
+            let hole = self.placed(inner, clip, fade, What::Canvas { id: String::new(), picture: None, busy: false });
+            self.out.extend(hole.filter(|i| i.at[2] > 0.0 && i.at[3] > 0.0).map(|i| gryt_core::page_list::Item { thing: Some(of), ..i }));
+            return;
+        }
         let round = self.round(&look, r);
         if let Some(what) = self.picture(at, e, &look, round).filter(|_| inner[2] > 0.0 && inner[3] > 0.0) {
             self.push(inner, clip, fade, what);
@@ -202,9 +209,10 @@ mod tests {
     }
 
     #[test]
-    fn a_film_isnt_drawn_yet() {
+    fn a_film_leaves_a_hole_with_its_number() {
         let odd = Branch { id: 50, what: Told::Element { tag: "video".into(), space: Space::Html, attrs: vec![] }, inside: None, sheets: vec![], kids: vec![] };
-        assert_eq!(drawn("", vec![odd]).len(), 1);
+        let all = drawn("", vec![odd]);
+        assert_eq!((all[1].thing, all[1].at, all[0].thing), (Some(50), [0.0, 0.0, 40.0, 20.0], None));
     }
 
     fn field_of(attrs: &[(&str, &str)], tag: &str, kids: Vec<Branch>) -> (Vec<gryt_core::page_list::Item>, Option<gryt_core::page_list::Field>) {

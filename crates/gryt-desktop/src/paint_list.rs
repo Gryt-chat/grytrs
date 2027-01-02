@@ -143,6 +143,7 @@ pub fn paint(page: &Page, shown: &Shown, source: &dyn Source, window: &mut Windo
             let inside = moves.map(|_| { let (at, clip) = page.laid(item.at, item.clip, held, scroll[1], &gone); Item { at, clip, ..item.clone() } });
             // Where it is in Chromium's own window, for what's cut out of its picture.
             let there = moves.map_or(item.at, |_| page.laid(item.at, item.clip, held, page.scroll[1], |s| s.by).0);
+            let there = crate::page_engine::there(page, n).unwrap_or(there);
             let item = inside.as_ref().unwrap_or(item);
             if item.inner.is_some() && (item.clip[2] <= 0.0 || item.clip[3] <= 0.0) {
                 continue;
