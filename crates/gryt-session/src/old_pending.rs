@@ -26,6 +26,7 @@ pub enum Found {
     Message(Decrypted),
     Settled(String),
     Released(String),
+    Kept(Vec<String>),
 }
 
 pub fn stash(store: &dyn Storage, seed: &[u8; 32], scope: &str, groups: &[OldGroup]) -> Result<(), String> {
@@ -210,17 +211,16 @@ fn peer_pinned(people: &PinnedPeople, peer: &str) -> bool {
     gryt_core::peer_pins::get(&pins, &people.scope, peer).is_some_and(|p| p.person_public_key.is_some())
 }
 
-// Runs until every stashed group is settled or released, waiting longer between passes that leave some held.
+// Runs until the stash is empty, waiting longer between passes; each pass first says which groups are still stashed.
 pub async fn recover(wire: Wire, store: Arc<dyn Storage>, seed: [u8; 32], people: Arc<PinnedPeople>, found: impl Fn(Found) + Send + Sync) {
     let mut wait = AGAIN_FIRST;
     loop {
         let groups = stashed(&*store, &seed, &people.scope);
+        found(Found::Kept(groups.iter().map(|g| g.conversation_id.clone()).collect()));
         if groups.is_empty() {
             return;
         }
-        if let Pass::Done = recover_as(&wire, &*store, &seed, &people, &*people, groups, &found).await {
-            return;
-        }
+        let _ = recover_as(&wire, &*store, &seed, &people, &*people, groups, &found).await;
         tokio::time::sleep(wait).await;
         wait = (wait * 2).min(AGAIN_MOST);
     }
@@ -246,7 +246,8 @@ async fn recover_as(wire: &Wire, store: &dyn Storage, seed: &[u8; 32], people: &
         let mut have = saved_log(store, seed, &scope, &g.conversation_id);
         let save = |entries: &[Entry]| append_log(store, seed, &scope, &g.conversation_id, entries);
         if let Fetched::Later = fetch(wire, &g, &mut have, &save).await {
-            return Pass::Again;
+            again = true;
+            continue;
         }
         if !peer.is_some_and(|p| peer_pinned(people, &p)) {
             again = true;
@@ -290,6 +291,7 @@ mod tests {
         Refuse(&'static str),
         Stuck,
         Cut(usize),
+        Broken(&'static str),
     }
 
     // dm_a and dm_b aren't ids derived from the pair, which PinnedPeople::person_of insists on.
@@ -321,6 +323,7 @@ mod tests {
                 Found::Message(m) => g.0.push(m),
                 Found::Settled(c) => g.1.push(c),
                 Found::Released(c) => g.2.push(c),
+                Found::Kept(_) => {}
             }
         })
         .await;
@@ -405,6 +408,7 @@ mod tests {
                 let body = match serve {
                     Serve::Refuse(error) => json!({ "ok": false, "error": error, "message": "no", "retryAfterMs": 1 }),
                     Serve::Cut(most) if n > most => json!({ "ok": false, "error": "offline", "message": "no" }),
+                    Serve::Broken(which) if which == c => json!({ "ok": false, "error": "offline", "message": "no" }),
                     Serve::Stuck => json!({ "ok": true, "group": { "groupId": group_id }, "entries": entries, "nextCursor": after, "hasMore": true, "gap": false }),
                     _ => json!({ "ok": true, "group": { "groupId": group_id }, "entries": entries, "nextCursor": next, "hasMore": more, "gap": false }),
                 };
@@ -500,8 +504,17 @@ mod tests {
         people.members.lock().unwrap().insert("dm_b".into(), vec!["u2".into(), "u1".into()]);
         let (wire, _) = server(&f, &store, Serve::Refuse("offline"));
         let (messages, settled, _) = recover_any(&wire, &store, &people, stashed(&store, &SEED, SCOPE)).await;
-        assert_eq!(settled, Vec::<String>::new(), "offline stops the pass before dm_b");
+        assert_eq!(settled, Vec::<String>::new(), "offline holds dm_b");
         assert!(messages.is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_group_whose_log_will_not_come_holds_only_itself() {
+        let f = fixture();
+        let store = imported(&f);
+        let (messages, settled) = recovered(&f, &store, Serve::Broken("dm_a")).await;
+        assert_eq!(settled, ["dm_b"]);
+        assert!(!messages.is_empty() && messages.iter().all(|m| m.conversation_id == "dm_b"));
     }
 
     #[tokio::test]
@@ -517,7 +530,7 @@ mod tests {
         let (messages, settled, _) = recover_any(&wire, &store, &people(&f), stashed(&store, &SEED, SCOPE)).await;
         let want: Vec<u64> = f["expected"].as_array().unwrap().iter().filter(|e| e["conversationId"] == "dm_a" && e["seq"].as_u64().unwrap() <= first_page).map(|e| e["seq"].as_u64().unwrap()).collect();
         assert!(!want.is_empty());
-        assert_eq!(messages.iter().map(|m| m.seq).collect::<Vec<_>>(), want);
+        assert_eq!(messages.iter().filter(|m| m.conversation_id == "dm_a").map(|m| m.seq).collect::<Vec<_>>(), want);
         assert_eq!(settled, both());
     }
 

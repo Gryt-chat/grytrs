@@ -1330,7 +1330,7 @@ impl Driver {
 
     // mls:group:replace deletes the log, which the old phone app's messages are still waiting in.
     pub fn keep_logs(&mut self, conversations: impl IntoIterator<Item = String>) {
-        self.logs_kept.extend(conversations);
+        self.logs_kept = conversations.into_iter().collect();
     }
 
     pub fn release_log(&mut self, conversation_id: &str) {
