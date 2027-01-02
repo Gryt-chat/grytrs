@@ -30,7 +30,7 @@ pub struct Mls {
     pub pushes: UnboundedSender<Push>,
 }
 
-pub fn spawn(rt: &tokio::runtime::Runtime, seed: [u8; 32], nickname: String, store: Arc<dyn Storage>, host: String, state: Arc<Mutex<ServerState>>, commands: UnboundedSender<Command>, events: Events, files: crate::sealed::Files) -> Mls {
+pub fn spawn(rt: &tokio::runtime::Runtime, seed: [u8; 32], nickname: String, store: Arc<dyn Storage>, host: String, state: Arc<Mutex<ServerState>>, commands: UnboundedSender<Command>, events: Events, files: crate::sealed::Files, upload: crate::picture::Upload) -> Mls {
     let (requests_tx, requests) = unbounded_channel();
     let (inputs, inputs_rx) = unbounded_channel();
     let (pushes, pushes_rx) = unbounded_channel();
@@ -41,7 +41,8 @@ pub fn spawn(rt: &tokio::runtime::Runtime, seed: [u8; 32], nickname: String, sto
     let mut limit = false;
     let mut new_keys = HashSet::new();
     crate::inbox::keep_keys(prefs.as_ref(), &host, &files);
-    rt.spawn(mls_dm::run(host.clone(), seed, nickname, Wire::new(requests_tx), store, commands, inputs_rx, pushes_rx, move |e| {
+    let uploads: Arc<dyn gryt_core::refile::Uploads> = Arc::new(crate::attach::Refiler { files: files.clone(), upload });
+    rt.spawn(mls_dm::run(host.clone(), seed, nickname, Wire::new(requests_tx), store, commands, inputs_rx, pushes_rx, Some(uploads), move |e| {
         match &e {
             DmEvent::Message { conversation_id, content: Content::Message { attachments, .. }, .. } => crate::sealed::keep(&files, conversation_id, crate::sealed::dm_keys(attachments.as_ref())),
             DmEvent::Message { conversation_id, sender, at, content: Content::ImportBundle { id, attachments }, .. } => crate::discord::open_bundle(&files, &bundles, conversation_id, sender, id, attachments, *at),
@@ -222,7 +223,7 @@ pub fn react(inputs: &UnboundedSender<Input>, reactions: &Reactions, me: &str, c
     let all = reactions.lock().expect("reactions");
     let Some(messages) = all.get(conversation_id) else { return false };
     let add = !messages.get(id).is_some_and(|list| list.iter().any(|r| r.src == src && r.users.iter().any(|u| u == me)));
-    let _ = inputs.send(Input::Send { conversation_id: conversation_id.into(), content: Content::Reaction { id: id.into(), emoji: src.into(), add } });
+    let _ = inputs.send(Input::Send { conversation_id: conversation_id.into(), content: Content::Reaction { id: id.into(), emoji: src.into(), add }, local: Default::default() });
     true
 }
 
@@ -291,7 +292,8 @@ pub fn send(inputs: &UnboundedSender<Input>, command: &Value) -> Option<Value> {
     wire["v"] = json!(dm_archive::VERSION);
     match dm_archive::read(wire.to_string().as_bytes()) {
         Read::Content(content) => {
-            let _ = inputs.send(Input::Send { conversation_id, content });
+            let local = command.get("local").and_then(Value::as_object).map(|l| l.iter().filter_map(|(id, p)| Some((id.clone(), p.as_str()?.to_string()))).collect()).unwrap_or_default();
+            let _ = inputs.send(Input::Send { conversation_id, content, local });
             None
         }
         _ => refuse("dm_send takes content in the DM wire format"),

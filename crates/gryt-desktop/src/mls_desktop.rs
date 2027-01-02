@@ -1,6 +1,6 @@
 use gryt_core::lang::tr;
 use gryt_core::trf;
-use std::collections::{HashMap, VecDeque};
+use std::collections::{BTreeMap, HashMap, VecDeque};
 use std::sync::{Arc, LazyLock, Mutex};
 
 use gryt_core::dm::Conversation;
@@ -9,6 +9,7 @@ use gryt_core::member_keys::{self, PinnedPeople};
 use gryt_core::mls_driver::{Decrypted, Driver, Flight, LogEntry, MlsEvents, SealingMode, WelcomeDelivery, Wire};
 use gryt_core::peer_pins::Pins;
 use gryt_core::protocol::{Member, Message};
+use gryt_core::refile::{Later, Uploads};
 use gryt_core::sealed_attachment::SealedAttachmentKey;
 use gryt_core::session::{Command, Event, Session};
 use gryt_core::transport::Push;
@@ -29,7 +30,7 @@ pub enum Job {
     Push(Push),
     Members(Vec<Member>),
     Conversations(Vec<Conversation>, bool),
-    Send { conversation_id: String, content: Content, attachment_ids: Vec<String> },
+    Send { conversation_id: String, content: Content, attachment_ids: Vec<String>, local: BTreeMap<String, String> },
     Import { conversation_id: String, content: Content, attachment_ids: Vec<String>, done: std::sync::mpsc::Sender<Result<(), String>> },
     Ids { conversation_id: String, done: std::sync::mpsc::Sender<std::collections::HashSet<String>> },
     Opened { conversation_id: String },
@@ -265,7 +266,7 @@ pub(crate) fn new_id() -> String {
     format!("{}-{}-{}-{}-{}", &h[..8], &h[8..12], &h[12..16], &h[16..20], &h[20..])
 }
 
-type Held = (String, Content, i64, Vec<String>);
+type Held = (String, Content, i64, Vec<String>, BTreeMap<String, String>);
 
 struct Store {
     archive: Archive,
@@ -317,9 +318,10 @@ impl Store {
         let message = |c: &str, m: &Content| this(c, m) && matches!(m, Content::Message { .. });
         let unsent = waiting.iter().chain(&self.unjoined).any(|(f, m)| message(&f.conversation_id, m)) || self.resume.iter().any(|(c, m, ..)| message(c, m));
         if unsent {
-            waiting.retain(|(f, m)| !this(&f.conversation_id, m));
-            self.unjoined.retain(|(f, m)| !this(&f.conversation_id, m));
-            self.resume.retain(|(c, m, ..)| !this(c, m));
+            let gone = |c: &str, m: &Content, local: &BTreeMap<String, String>| this(c, m) && { forget_recordings(local, m); true };
+            waiting.retain(|(f, m)| !gone(&f.conversation_id, m, f.local()));
+            self.unjoined.retain(|(f, m)| !gone(&f.conversation_id, m, f.local()));
+            self.resume.retain(|(c, m, _, _, local)| !gone(c, m, local));
         }
         unsent
     }
@@ -389,7 +391,7 @@ impl Store {
                 }))
                 .ok()
             })
-            .chain(self.held.iter().filter(|(c, ..)| c == conversation_id).filter_map(|(_, content, at, _)| {
+            .chain(self.held.iter().filter(|(c, ..)| c == conversation_id).filter_map(|(_, content, at, ..)| {
                 let Content::Message { id, text, reply_to, .. } = content else { return None };
                 serde_json::from_value(json!({
                     "conversationId": conversation_id, "messageId": id, "senderServerUserId": st.me, "senderNickname": name(&st.me),
@@ -693,17 +695,20 @@ async fn share_history(d: &mut Driver, store: &Arc<Mutex<Store>>, conversation_i
     sent
 }
 
-async fn resume(d: &mut Driver, me: &str, name: Option<&str>, s: &Arc<Mutex<Store>>, shared: &Arc<Mutex<Shared>>, conversations: &HashMap<String, Vec<String>>) -> Vec<(Flight, Content)> {
-    let due: Vec<(String, Content, Vec<String>)> = {
+async fn resume(d: &mut Driver, me: &str, name: Option<&str>, s: &Arc<Mutex<Store>>, shared: &Arc<Mutex<Shared>>, conversations: &HashMap<String, Vec<String>>, uploads: &dyn Uploads) -> Vec<(Flight, Content)> {
+    let due: Vec<(String, Content, Vec<String>, BTreeMap<String, String>)> = {
         let mut st = s.lock().expect("archive");
         let (due, rest): (Vec<_>, Vec<_>) = std::mem::take(&mut st.resume).into_iter().partition(|(c, ..)| conversations.contains_key(c));
         st.resume = rest;
-        due.into_iter().filter(|(c, content, ..)| !matches!(content, Content::Message { id, .. } if st.archive.messages(c).iter().any(|m| &m.message_id == id))).map(|(c, content, _, files)| (c, content, files)).collect()
+        due.into_iter().filter(|(c, content, ..)| !matches!(content, Content::Message { id, .. } if st.archive.messages(c).iter().any(|m| &m.message_id == id))).map(|(c, content, _, files, local)| (c, content, files, local)).collect()
     };
     let mut out = Vec::new();
-    for (c, content, files) in due {
+    for (c, mut content, files, local) in due {
         let Some(peer) = conversations[&c].iter().find(|u| *u != me).cloned() else { continue };
-        let f = Flight::for_content(&c, &peer, &content, name, &files);
+        let mut f = Flight::for_content(&c, &peer, &content, name, &files).with_local(local);
+        if !s.lock().expect("archive").holds(&c) {
+            f.refile(uploads, &mut content).await;
+        }
         out.extend(send(d, me, s, shared, f, content).await);
     }
     out
@@ -724,10 +729,13 @@ async fn send(d: &mut Driver, me: &str, store: &Arc<Mutex<Store>>, shared: &Arc<
     deliver(d, me, store, shared, f, content).await
 }
 
-async fn send_held(d: &mut Driver, me: &str, store: &Arc<Mutex<Store>>, shared: &Arc<Mutex<Shared>>, due: Vec<(Flight, Content)>) -> Vec<(Flight, Content)> {
+async fn send_held(d: &mut Driver, me: &str, store: &Arc<Mutex<Store>>, shared: &Arc<Mutex<Shared>>, due: Vec<(Flight, Content)>, uploads: &dyn Uploads) -> Vec<(Flight, Content)> {
     let mut offline = Vec::new();
-    for (mut f, content) in due {
+    for (mut f, mut content) in due {
         f.renew();
+        if !store.lock().expect("archive").holds(&f.conversation_id) {
+            f.refile(uploads, &mut content).await;
+        }
         offline.extend(send(d, me, store, shared, f, content).await);
     }
     offline
@@ -747,13 +755,13 @@ fn sync_held(store: &Option<Arc<Mutex<Store>>>, waiting: &[(Flight, Content)]) {
         .chain(&s.unjoined)
         .map(|(f, c)| {
             let at = s.held.iter().find(|(_, h, ..)| same(h, c)).map_or(now, |h| h.2);
-            (f.conversation_id.clone(), c.clone(), at, f.attachment_ids().to_vec())
+            (f.conversation_id.clone(), c.clone(), at, f.attachment_ids().to_vec(), f.local().clone())
         })
         .collect();
     let next: Vec<Held> = next.into_iter().chain(s.resume.iter().cloned()).collect();
     let mut touched: Vec<String> = s.held.iter().chain(next.iter()).map(|(c, ..)| c.clone()).collect();
     touched.dedup();
-    let outbox: Vec<dm_archive::Outboxed> = next.iter().map(|(c, content, at, files)| dm_archive::Outboxed::new(c, content, files, *at)).collect();
+    let outbox: Vec<dm_archive::Outboxed> = next.iter().map(|(c, content, at, files, local)| dm_archive::Outboxed { local: local.clone(), ..dm_archive::Outboxed::new(c, content, files, *at) }).collect();
     if s.archive.outbox != outbox {
         s.archive.outbox = outbox;
         s.save();
@@ -774,9 +782,37 @@ fn note_archived(s: &Store, conversation_id: &str, id: &str, seq: u64, epoch: i6
     crate::pairing_run::note(gryt_core::pairing_history::Noted { host, conversation_id: conversation_id.into(), seq, epoch, record });
 }
 
+// A voice message is recorded for this send only, so its file goes once the send is done either way.
+fn forget_recordings(local: &BTreeMap<String, String>, content: &Content) {
+    let (Content::Message { attachments: Some(files), .. } | Content::Edit { attachments: Some(files), .. }) = content else { return };
+    for (id, path) in local {
+        if files.get(id).is_some_and(|k| k.get("voice").is_some_and(|v| !v.is_null())) {
+            let _ = std::fs::remove_file(path);
+        }
+    }
+}
+
+struct Served(Arc<Mutex<Shared>>);
+
+impl Uploads for Served {
+    fn gone<'a>(&'a self, id: &'a str) -> Later<'a, bool> {
+        let url = self.0.lock().expect("ui state").server_file_url(id, false);
+        Box::pin(async move { if let Some(url) = url { gryt_core::refile::gone_at(&url).await } else { false } })
+    }
+
+    fn upload(&self, sealed: Vec<u8>) -> Later<'_, Result<String, String>> {
+        let (base, token) = {
+            let st = self.0.lock().expect("ui state");
+            (st.http_base(), st.token.clone())
+        };
+        Box::pin(async move { crate::attach_upload::upload_sealed_bytes(&base, &token, &sealed).await })
+    }
+}
+
 async fn deliver(d: &mut Driver, me: &str, store: &Arc<Mutex<Store>>, shared: &Arc<Mutex<Shared>>, mut f: Flight, content: Content) -> Option<(Flight, Content)> {
     match d.fly(&mut f).await {
         Ok(seq) => {
+            forget_recordings(f.local(), &content);
             let mut s = store.lock().expect("archive");
             let device = d.device_id().to_string();
             let id = content.id().to_string();
@@ -798,6 +834,7 @@ async fn deliver(d: &mut Driver, me: &str, store: &Arc<Mutex<Store>>, shared: &A
         }
         Err(e) => {
             send_toast(shared, None);
+            forget_recordings(f.local(), &content);
             store.lock().expect("archive").fail(&f.conversation_id, content, e.code);
             None
         }
@@ -805,6 +842,11 @@ async fn deliver(d: &mut Driver, me: &str, store: &Arc<Mutex<Store>>, shared: &A
 }
 
 pub fn start(seed: [u8; 32], wire: Wire, shared: Arc<Mutex<Shared>>, session: UnboundedSender<Command>) -> (UnboundedSender<Job>, UnboundedSender<Push>) {
+    let uploads = Arc::new(Served(shared.clone()));
+    start_with(seed, wire, shared, session, uploads)
+}
+
+fn start_with(seed: [u8; 32], wire: Wire, shared: Arc<Mutex<Shared>>, session: UnboundedSender<Command>, uploads: Arc<dyn Uploads>) -> (UnboundedSender<Job>, UnboundedSender<Push>) {
     let (jobs, mut rx) = unbounded_channel::<Job>();
     let (pushes, mut pushed) = unbounded_channel::<Push>();
     let forward = jobs.clone();
@@ -836,7 +878,7 @@ pub fn start(seed: [u8; 32], wire: Wire, shared: Arc<Mutex<Shared>>, session: Un
             if let (Some(d), Some(p), Some(s)) = (driver.as_mut(), &people, &store) {
                 let due = s.lock().expect("archive").let_in();
                 if !due.is_empty() {
-                    waiting.extend(send_held(d, &p.me, s, &shared, due).await);
+                    waiting.extend(send_held(d, &p.me, s, &shared, due, &*uploads).await);
                     sync_held(&store, &waiting);
                 }
             }
@@ -870,6 +912,7 @@ pub fn start(seed: [u8; 32], wire: Wire, shared: Arc<Mutex<Shared>>, session: Un
                         }
                         if let Some(s) = &store {
                             for (f, content) in gone {
+                                forget_recordings(f.local(), &content);
                                 s.lock().expect("archive").fail(&f.conversation_id, content, "offline");
                             }
                         }
@@ -914,7 +957,7 @@ pub fn start(seed: [u8; 32], wire: Wire, shared: Arc<Mutex<Shared>>, session: Un
                         let sealed = file(&scope, "state").and_then(|p| std::fs::read(p).ok());
                         let (archive, failed) = open_archive(&seed, &scope);
                         shared.lock().expect("ui state").dm_archive_failed = failed;
-                        let resume: Vec<Held> = archive.outbox.iter().map(|o| (o.conversation_id.clone(), o.content(), o.at, o.files.clone())).collect();
+                        let resume: Vec<Held> = archive.outbox.iter().map(|o| (o.conversation_id.clone(), o.content(), o.at, o.files.clone(), o.local.clone())).collect();
                         let s = Arc::new(Mutex::new(Store { archive, held: resume.clone(), failed_sends: Vec::new(), resume, unjoined: Vec::new(), joined: Vec::new(), unsaved: Vec::new(), pushed: Default::default(), failed, seed, scope: scope.clone(), shared: shared.clone() }));
                         let p = Arc::new(PinnedPeople {
                             pins: PEER_PINS.clone(),
@@ -1010,7 +1053,7 @@ pub fn start(seed: [u8; 32], wire: Wire, shared: Arc<Mutex<Shared>>, session: Un
                             for (f, content) in std::mem::take(&mut waiting) {
                                 waiting.extend(send(d, &p.me, s, &shared, f, content).await);
                             }
-                            waiting.extend(resume(d, &p.me, own_name(&members, &p.me), s, &shared, &conversations).await);
+                            waiting.extend(resume(d, &p.me, own_name(&members, &p.me), s, &shared, &conversations, &*uploads).await);
                             sync_held(&store, &waiting);
                         }
                         if let Some(conversation_id) = open_dm(&shared) {
@@ -1058,7 +1101,7 @@ pub fn start(seed: [u8; 32], wire: Wire, shared: Arc<Mutex<Shared>>, session: Un
                         let _ = again.send(Job::Ready { scope, me });
                     }
                     if let (Some(d), Some(p), Some(s)) = (driver.as_mut(), &people, &store) {
-                        waiting.extend(resume(d, &p.me, own_name(&members, &p.me), s, &shared, &conversations).await);
+                        waiting.extend(resume(d, &p.me, own_name(&members, &p.me), s, &shared, &conversations, &*uploads).await);
                         sync_held(&store, &waiting);
                     }
                     let (ready, waiting): (Vec<_>, Vec<_>) = held.drain(..).partition(|w| w.conversation_id.as_ref().is_some_and(|c| conversations.contains_key(c)));
@@ -1272,11 +1315,12 @@ pub fn start(seed: [u8; 32], wire: Wire, shared: Arc<Mutex<Shared>>, session: Un
                 Job::Forget { conversation_id } => if let Some(s) = &store {
                     let mut st = s.lock().expect("archive");
                     st.archive.conversations.remove(&conversation_id);
-                    st.unjoined.retain(|(f, _)| f.conversation_id != conversation_id);
-                    st.resume.retain(|(c, ..)| *c != conversation_id);
+                    let gone = |c: &str, m: &Content, local: &BTreeMap<String, String>| c == conversation_id && { forget_recordings(local, m); true };
+                    st.unjoined.retain(|(f, m)| !gone(&f.conversation_id, m, f.local()));
+                    st.resume.retain(|(c, m, _, _, local)| !gone(c, m, local));
                     st.save();
                     drop(st);
-                    waiting.retain(|(f, _)| f.conversation_id != conversation_id);
+                    waiting.retain(|(f, m)| !gone(&f.conversation_id, m, f.local()));
                     sync_held(&store, &waiting);
                 },
                 Job::Opened { conversation_id } => {
@@ -1468,12 +1512,14 @@ pub fn start(seed: [u8; 32], wire: Wire, shared: Arc<Mutex<Shared>>, session: Un
                         s.lock().expect("archive").take_failed(&conversation_id, &id);
                     }
                 }
-                Job::Send { conversation_id, content, attachment_ids } => {
+                Job::Send { conversation_id, content, attachment_ids, local } => {
                     let (Some(d), Some(p), Some(s)) = (driver.as_mut(), &people, &store) else {
+                        forget_recordings(&local, &content);
                         status(&shared, tr("Encrypted messages aren't ready on this server yet.").into());
                         continue;
                     };
                     if s.lock().expect("archive").failed {
+                        forget_recordings(&local, &content);
                         send_toast(&shared, Some((tr("Not sent. Your local history won't open, so nothing is sent until it does."), crate::toasts::Tone::Bad)));
                         continue;
                     }
@@ -1482,13 +1528,14 @@ pub fn start(seed: [u8; 32], wire: Wire, shared: Arc<Mutex<Shared>>, session: Un
                         continue;
                     }
                     let Some(peer) = conversations.get(&conversation_id).and_then(|m| m.iter().find(|u| **u != p.me).cloned()) else {
+                        forget_recordings(&local, &content);
                         status(&shared, tr("Couldn't tell who this conversation is with.").into());
                         continue;
                     };
                     let_in::store().wrote(&shared.lock().expect("ui state").host.clone(), &conversation_id);
-                    let f = Flight::for_content(&conversation_id, &peer, &content, own_name(&members, &p.me), &attachment_ids);
+                    let f = Flight::for_content(&conversation_id, &peer, &content, own_name(&members, &p.me), &attachment_ids).with_local(local);
                     let held = s.lock().expect("archive").take_held(&conversation_id);
-                    waiting.extend(send_held(d, &p.me, s, &shared, held).await);
+                    waiting.extend(send_held(d, &p.me, s, &shared, held, &*uploads).await);
                     waiting.extend(send(d, &p.me, s, &shared, f, content).await);
                     sync_held(&store, &waiting);
                 }
@@ -1685,11 +1732,16 @@ mod tests {
     }
 
     fn open_lobby(seed: [u8; 32], scope: &str, lobby: Arc<Mutex<Lobby>>, shared: Arc<Mutex<crate::Shared>>) -> (super::UnboundedSender<super::Job>, super::UnboundedSender<super::Push>, tokio::sync::mpsc::UnboundedReceiver<super::Command>) {
+        let uploads = Arc::new(super::Served(shared.clone()));
+        open_lobby_with(seed, scope, lobby, shared, uploads)
+    }
+
+    fn open_lobby_with(seed: [u8; 32], scope: &str, lobby: Arc<Mutex<Lobby>>, shared: Arc<Mutex<crate::Shared>>, uploads: Arc<dyn super::Uploads>) -> (super::UnboundedSender<super::Job>, super::UnboundedSender<super::Push>, tokio::sync::mpsc::UnboundedReceiver<super::Command>) {
         let friend = gryt_core::identity::b64url(&gryt_core::person_key::derive(&friend_seed(), scope).unwrap().public_key);
         let pin = json!({ "thumbprint": "t", "dmPublicKey": "k", "personPublicKey": friend, "lastSeenAt": 0 });
         super::PEER_PINS.lock().unwrap().insert(format!("{scope} them"), serde_json::from_value(pin).unwrap());
         let (session, commands) = tokio::sync::mpsc::unbounded_channel();
-        let (jobs, pushes) = super::start(seed, lobby_wire(lobby), shared, session);
+        let (jobs, pushes) = super::start_with(seed, lobby_wire(lobby), shared, session, uploads);
         let c1 = serde_json::from_value(json!({ "conversation_id": C1, "members": [{ "server_user_id": "me", "nickname": "Me" }, { "server_user_id": "them", "nickname": "Them" }] })).unwrap();
         jobs.send(super::Job::Conversations(vec![c1], true)).unwrap();
         jobs.send(super::Job::Ready { scope: scope.into(), me: "me".into() }).unwrap();
@@ -1723,7 +1775,7 @@ mod tests {
             let (jobs, pushes, _commands) = open_lobby(seed, scope, lobby.clone(), shared.clone());
             let c = super::message("hei".into(), None);
             let id = c.id().to_string();
-            jobs.send(super::Job::Send { conversation_id: C1.into(), content: c, attachment_ids: vec![] }).unwrap();
+            jobs.send(super::Job::Send { conversation_id: C1.into(), content: c, attachment_ids: vec![], local: super::BTreeMap::new() }).unwrap();
             eventually("waiting", || waiting(&shared, &id)).await;
             let (w, data) = friend_adds(&lobby, scope);
             pushes.send(super::Push { name: "mls:welcome".into(), data: vec![w], binary: vec![data] }).unwrap();
@@ -1739,7 +1791,7 @@ mod tests {
         let id = c.id().to_string();
         runtime().block_on(async {
             let (jobs, _pushes, _commands) = open_lobby(seed, scope, lobby.clone(), shared.clone());
-            jobs.send(super::Job::Send { conversation_id: C1.into(), content: c, attachment_ids: vec![] }).unwrap();
+            jobs.send(super::Job::Send { conversation_id: C1.into(), content: c, attachment_ids: vec![], local: super::BTreeMap::new() }).unwrap();
             eventually("waiting", || waiting(&shared, &id)).await;
         });
         let outbox: Vec<String> = super::open_archive(&seed, scope).0.outbox.into_iter().map(|o| o.id).collect();
@@ -1759,10 +1811,10 @@ mod tests {
         let ids = [first.id().to_string(), second.id().to_string()];
         runtime().block_on(async {
             let (jobs, _pushes, _commands) = open_lobby(seed, scope, lobby.clone(), shared.clone());
-            jobs.send(super::Job::Send { conversation_id: C1.into(), content: first, attachment_ids: vec![] }).unwrap();
+            jobs.send(super::Job::Send { conversation_id: C1.into(), content: first, attachment_ids: vec![], local: super::BTreeMap::new() }).unwrap();
             eventually("waiting", || waiting(&shared, &ids[0])).await;
             friend_adds(&lobby, scope);
-            jobs.send(super::Job::Send { conversation_id: C1.into(), content: second, attachment_ids: vec![] }).unwrap();
+            jobs.send(super::Job::Send { conversation_id: C1.into(), content: second, attachment_ids: vec![], local: super::BTreeMap::new() }).unwrap();
             eventually("sent", || lobby.lock().unwrap().sent.len() == 2).await;
         });
         let sent: Vec<String> = super::open_archive(&seed, scope).0.messages(C1).iter().map(|m| m.message_id.clone()).collect();
@@ -1782,7 +1834,7 @@ mod tests {
         let started = std::time::Instant::now();
         runtime().block_on(async {
             let (jobs, _pushes, _commands) = open_lobby(seed, scope, lobby.clone(), shared.clone());
-            jobs.send(super::Job::Send { conversation_id: C1.into(), content: super::Content::Delete { id: "m3".into() }, attachment_ids: vec![] }).unwrap();
+            jobs.send(super::Job::Send { conversation_id: C1.into(), content: super::Content::Delete { id: "m3".into() }, attachment_ids: vec![], local: super::BTreeMap::new() }).unwrap();
             eventually("the next job", || super::open_archive(&seed, scope).0.outbox.len() == 2).await;
         });
         assert!(started.elapsed() < std::time::Duration::from_secs(20), "{:?}", started.elapsed());
@@ -1797,9 +1849,9 @@ mod tests {
         let id = c.id().to_string();
         runtime().block_on(async {
             let (jobs, pushes, _commands) = open_lobby(seed, scope, lobby.clone(), shared.clone());
-            jobs.send(super::Job::Send { conversation_id: C1.into(), content: c, attachment_ids: vec![] }).unwrap();
+            jobs.send(super::Job::Send { conversation_id: C1.into(), content: c, attachment_ids: vec![], local: super::BTreeMap::new() }).unwrap();
             eventually("waiting", || waiting(&shared, &id)).await;
-            jobs.send(super::Job::Send { conversation_id: C1.into(), content: super::Content::Delete { id: id.clone() }, attachment_ids: vec![] }).unwrap();
+            jobs.send(super::Job::Send { conversation_id: C1.into(), content: super::Content::Delete { id: id.clone() }, attachment_ids: vec![], local: super::BTreeMap::new() }).unwrap();
             eventually("taken back", || super::open_archive(&seed, scope).0.outbox.is_empty()).await;
             let (w, data) = friend_adds(&lobby, scope);
             pushes.send(super::Push { name: "mls:welcome".into(), data: vec![w], binary: vec![data] }).unwrap();
@@ -1831,7 +1883,7 @@ mod tests {
             eventually("joined", || lobby.lock().unwrap().acked).await;
             lobby.lock().unwrap().offline = true;
             for (content, attachment_ids) in sends.clone() {
-                jobs.send(super::Job::Send { conversation_id: C1.into(), content, attachment_ids }).unwrap();
+                jobs.send(super::Job::Send { conversation_id: C1.into(), content, attachment_ids, local: super::BTreeMap::new() }).unwrap();
             }
             eventually("held", || super::open_archive(&seed, scope).0.outbox.len() == 4).await;
         });
@@ -1843,6 +1895,55 @@ mod tests {
             eventually("sent", || lobby.lock().unwrap().heard.len() == 4).await;
         });
         assert_eq!(lobby.lock().unwrap().heard, sends);
+    }
+
+    #[derive(Default)]
+    struct Swept(Mutex<Vec<Vec<u8>>>);
+
+    impl super::Uploads for Swept {
+        fn gone<'a>(&'a self, id: &'a str) -> super::Later<'a, bool> {
+            Box::pin(async move { id == "f1" })
+        }
+        fn upload(&self, sealed: Vec<u8>) -> super::Later<'_, Result<String, String>> {
+            self.0.lock().unwrap().push(sealed);
+            Box::pin(async { Ok("f2".to_string()) })
+        }
+    }
+
+    #[test]
+    fn a_held_voice_message_the_server_swept_is_uploaded_again_after_a_restart_and_its_file_goes_once_sent() {
+        let (seed, scope, lobby) = (std::array::from_fn(|i| i as u8 + 103), "srv:desk-swept", Arc::new(Mutex::new(Lobby::default())));
+        let path = std::env::temp_dir().join(format!("gryt-desk-swept-{}.m4a", std::process::id()));
+        std::fs::write(&path, b"a voice message").unwrap();
+        let mut files = a_file("f1");
+        files["f1"]["voice"] = json!({ "seconds": 2, "wave": "0v" });
+        let content = super::Content::Message { id: "m5".into(), text: String::new(), reply_to: None, attachments: Some(files) };
+        let local = super::BTreeMap::from([("f1".to_string(), path.to_string_lossy().into_owned())]);
+        runtime().block_on(async {
+            let (jobs, pushes, _commands) = open_lobby(seed, scope, lobby.clone(), Arc::new(Mutex::new(crate::Shared::default())));
+            eventually("registered", || !lobby.lock().unwrap().key_packages.is_empty()).await;
+            let (w, data) = friend_adds(&lobby, scope);
+            pushes.send(super::Push { name: "mls:welcome".into(), data: vec![w], binary: vec![data] }).unwrap();
+            eventually("joined", || lobby.lock().unwrap().acked).await;
+            lobby.lock().unwrap().offline = true;
+            jobs.send(super::Job::Send { conversation_id: C1.into(), content, attachment_ids: vec!["f1".into()], local: local.clone() }).unwrap();
+            eventually("held", || super::open_archive(&seed, scope).0.outbox.len() == 1).await;
+        });
+        assert_eq!(super::open_archive(&seed, scope).0.outbox[0].local, local);
+        assert!(path.exists(), "kept while the send waits");
+        lobby.lock().unwrap().offline = false;
+        let server = Arc::new(Swept::default());
+        runtime().block_on(async {
+            let _running = open_lobby_with(seed, scope, lobby.clone(), Arc::new(Mutex::new(crate::Shared::default())), server.clone());
+            eventually("sent", || lobby.lock().unwrap().heard.len() == 1).await;
+            eventually("recording dropped", || !path.exists()).await;
+        });
+        let (content, ids) = lobby.lock().unwrap().heard[0].clone();
+        let super::Content::Message { attachments: Some(files), .. } = content else { panic!("{content:?}") };
+        assert_eq!((files.keys().map(String::as_str).collect::<Vec<_>>(), ids), (vec!["f2"], vec!["f2".to_string()]));
+        let key: super::SealedAttachmentKey = serde_json::from_value(files["f2"].clone()).unwrap();
+        assert_eq!(key.voice, Some(gryt_core::voice_note::VoiceNote::new(2.0, &[0.0, 1.0])));
+        assert_eq!(gryt_core::sealed_attachment::open(&server.0.lock().unwrap()[0], C1, &key).unwrap(), b"a voice message");
     }
 }
 

@@ -101,7 +101,8 @@ pub fn send_sealed(shared: &Arc<Mutex<Shared>>, (base, token): (String, String),
             // keys is sorted by upload id; readers show files in map order, so follow ids.
             *attachments = Some(ids.iter().filter_map(|id| Some((id.clone(), keys.get(id)?.clone()))).collect());
         }
-        if mls.send(crate::mls_desktop::Job::Send { conversation_id: conversation_id.clone(), content, attachment_ids: ids }).is_err() {
+        let local = ids.iter().zip(&files).map(|(id, f)| (id.clone(), f.path.to_string_lossy().into_owned())).collect();
+        if mls.send(crate::mls_desktop::Job::Send { conversation_id: conversation_id.clone(), content, attachment_ids: ids, local }).is_err() {
             restore(&shared, Draft { dm: true, conversation_id, thread_id: None, text, reply_to, files, edit: None }, tr("Disconnected before sending files.").into());
         }
     });
@@ -128,7 +129,8 @@ pub fn edit_sealed(shared: &Arc<Mutex<Shared>>, (base, token): (String, String),
             attachments.insert(id, key);
         }
         let content = gryt_core::dm_archive::Content::Edit { id: message_id.clone(), text: text.clone(), attachments: Some(attachments) };
-        if mls.send(crate::mls_desktop::Job::Send { conversation_id: conversation_id.clone(), content, attachment_ids: ids }).is_err() {
+        let local = ids.iter().zip(&fresh).map(|(id, f)| (id.clone(), f.path.to_string_lossy().into_owned())).collect();
+        if mls.send(crate::mls_desktop::Job::Send { conversation_id: conversation_id.clone(), content, attachment_ids: ids, local }).is_err() {
             fail(tr("Disconnected before saving the edit.").into());
         }
     });
@@ -141,16 +143,23 @@ pub fn upload_sealed(base: &str, token: &str, conversation_id: &str, files: &[St
     for f in files {
         let (id, key) = std::fs::read(&f.path).map_err(|_| trf!("{file} couldn't be read.", file = f.name)).and_then(|bytes| {
             let (ciphertext, mut key) = gryt_core::sealed_attachment::seal(&bytes, conversation_id, Some(&f.name), Some(f.mime), dimensions(f));
-            let id = rt.block_on(upload(base, token, "sealed.bin", "application/octet-stream", &ciphertext, &[("sealed", "1")]))?;
+            let id = rt.block_on(upload_sealed_bytes(base, token, &ciphertext))?;
             key.voice = f.voice.clone();
             Ok((id, key))
         }).inspect_err(|why| eprintln!("attach   a sealed file was refused: {why}"))?;
         keys.insert(id.clone(), serde_json::to_value(key).expect("a key serializes"));
         ids.push(id);
     }
-    // A recording is only on disk until it's sent.
-    files.iter().filter(|f| f.voice.is_some()).for_each(|f| drop(std::fs::remove_file(&f.path)));
     Ok((ids, keys))
+}
+
+// A recording is only on disk until it's sent.
+pub fn forget_recordings(files: &[Staged]) {
+    files.iter().filter(|f| f.voice.is_some()).for_each(|f| drop(std::fs::remove_file(&f.path)));
+}
+
+pub async fn upload_sealed_bytes(base: &str, token: &str, sealed: &[u8]) -> Result<String, String> {
+    upload(base, token, "sealed.bin", "application/octet-stream", sealed, &[("sealed", "1")]).await
 }
 
 fn dimensions(f: &Staged) -> Option<(u32, u32)> {
@@ -275,4 +284,35 @@ async fn post_file(url: &str, base: &str, token: &str, name: &str, mime: &str, b
     }
     let answer: serde_json::Value = serde_json::from_slice(&r.body).unwrap_or_default();
     answer.get("fileId").and_then(serde_json::Value::as_str).map(str::to_string).ok_or_else(|| trf!("Upload failed ({status})", status = r.status))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::io::{Read, Write};
+
+    #[test]
+    fn a_voice_message_stays_on_disk_after_its_upload_until_the_send_is_done() {
+        let path = std::env::temp_dir().join(format!("gryt-voice-kept-{}.m4a", std::process::id()));
+        std::fs::write(&path, b"a voice message").unwrap();
+        let server = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let base = format!("http://{}", server.local_addr().unwrap());
+        let answered = std::thread::spawn(move || {
+            let (mut s, _) = server.accept().unwrap();
+            let (mut got, mut buf) = (Vec::new(), [0u8; 4096]);
+            while !String::from_utf8_lossy(&got).trim_end().ends_with("--") {
+                let n = s.read(&mut buf).unwrap();
+                got.extend_from_slice(&buf[..n]);
+            }
+            s.write_all(b"HTTP/1.1 200 OK\r\ncontent-length: 15\r\nconnection: close\r\n\r\n{\"fileId\":\"f1\"}").unwrap();
+        });
+        let voice = Some(gryt_core::voice_note::VoiceNote::new(2.0, &[0.0, 1.0]));
+        let staged = Staged { path: path.clone(), name: "voice-message.m4a".into(), size: 15, mime: "audio/mp4", kept: None, url: None, voice };
+        let (ids, _) = upload_sealed(&base, "t", "c1", std::slice::from_ref(&staged)).unwrap();
+        answered.join().unwrap();
+        assert_eq!(ids, ["f1"]);
+        assert!(path.exists());
+        forget_recordings(&[staged]);
+        assert!(!path.exists());
+    }
 }

@@ -213,6 +213,7 @@ pub mod qr;
 pub mod recent_reactions;
 pub mod reconnect_grace;
 pub mod reencrypt;
+pub mod refile;
 pub mod reply_chain;
 pub mod terms;
 pub mod text_edit;

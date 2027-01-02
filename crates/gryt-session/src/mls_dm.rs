@@ -11,6 +11,7 @@ use gryt_core::history_chunks::Record;
 use gryt_core::peer_pins::{codes_match, codes_match_text, Decision, Pins};
 use gryt_core::mls_driver::{Decrypted, Driver, Flight, GroupPosition, LogEntry, MlsEvents, OwnDevice, OwnDeviceAdd, SealingMode, WelcomeDelivery, Wire};
 use gryt_core::pairing_history::{self, Noted};
+use gryt_core::refile::Uploads;
 use gryt_core::push_client::{self, Registration, Relay};
 use gryt_core::seed::{hkdf_sha256, SEED_BYTES};
 use gryt_core::session::{Command, Event};
@@ -38,7 +39,7 @@ pub enum GroupFiles {
 pub enum Input {
     Ready { scope: String, me: String, mls: bool },
     Session(Event),
-    Send { conversation_id: String, content: Content },
+    Send { conversation_id: String, content: Content, local: BTreeMap<String, String> },
     Import { conversation_id: String, content: Content, attachment_ids: Vec<String>, done: std::sync::mpsc::Sender<Result<(), String>> },
     Imported { conversation_id: String, sender: String, id: String, entries: Vec<dm_archive::ImportEntry>, at: i64 },
     Ids { conversation_id: String, done: std::sync::mpsc::Sender<HashSet<String>> },
@@ -330,7 +331,7 @@ impl Running {
         }
     }
 
-    async fn flush(&mut self, store: &dyn Storage, seed: &[u8; 32], sender_name: &str, out: &mut impl FnMut(DmEvent)) {
+    async fn flush(&mut self, store: &dyn Storage, seed: &[u8; 32], sender_name: &str, uploads: Option<&dyn Uploads>, out: &mut impl FnMut(DmEvent)) {
         if !self.started {
             return;
         }
@@ -341,11 +342,12 @@ impl Running {
         let (due, rest): (Vec<_>, Vec<_>) = std::mem::take(&mut self.resume).into_iter().partition(|o| members.contains_key(&o.conversation_id));
         self.resume = rest;
         for o in due {
-            let content = o.content();
+            let mut content = o.content();
             let sent = matches!(content, Content::Message { .. }) && self.archive.messages(&o.conversation_id).iter().any(|m| m.message_id == o.id);
             let Some(peer) = members[&o.conversation_id].iter().find(|m| **m != self.people.me).cloned() else { continue };
             if !sent {
-                let flight = Flight::for_content(&o.conversation_id, &peer, &content, Some(sender_name), &o.files);
+                let mut flight = Flight::for_content(&o.conversation_id, &peer, &content, Some(sender_name), &o.files).with_local(o.local.clone());
+                let o = if self.holds(&o.conversation_id) { o } else { refiled(uploads, &mut flight, &mut content, o).await };
                 self.send(store, seed, flight, o, content, out).await;
             }
         }
@@ -386,12 +388,13 @@ impl Running {
     }
 
     // Oldest first; once one is still not let in, the rest stay behind it without asking again.
-    async fn send_held(&mut self, store: &dyn Storage, seed: &[u8; 32], conversation_id: &str, out: &mut impl FnMut(DmEvent)) {
+    async fn send_held(&mut self, store: &dyn Storage, seed: &[u8; 32], conversation_id: &str, uploads: Option<&dyn Uploads>, out: &mut impl FnMut(DmEvent)) {
         let (due, rest): (Vec<_>, Vec<_>) = std::mem::take(&mut self.unjoined).into_iter().partition(|(_, o, _)| o.conversation_id == conversation_id);
         self.unjoined = rest;
         let mut due = due.into_iter();
-        while let Some((mut flight, o, content)) = due.next() {
+        while let Some((mut flight, o, mut content)) = due.next() {
             flight.renew();
+            let o = refiled(uploads, &mut flight, &mut content, o).await;
             self.deliver(store, seed, flight, o, content, out).await;
             if self.holds(conversation_id) {
                 self.unjoined.extend(due);
@@ -494,6 +497,13 @@ impl Running {
     }
 }
 
+async fn refiled(uploads: Option<&dyn Uploads>, flight: &mut Flight, content: &mut Content, o: Outboxed) -> Outboxed {
+    match uploads {
+        Some(u) if flight.refile(u, content).await => Outboxed { local: flight.local().clone(), ..Outboxed::new(&o.conversation_id, content, flight.attachment_ids(), o.at) },
+        _ => o,
+    }
+}
+
 const LIST_WAIT: std::time::Duration = std::time::Duration::from_secs(3);
 const PUBLISH_AGAIN_MS: u64 = 30_000;
 const PUBLISH_AGAIN_MIN_MS: u64 = 1_000;
@@ -531,7 +541,7 @@ async fn next(later: &mut VecDeque<Input>, inputs: &mut UnboundedReceiver<Input>
 }
 
 #[allow(clippy::too_many_arguments)]
-pub async fn run(host: String, seed: [u8; 32], device_name: String, wire: Wire, store: Arc<dyn Storage>, commands: UnboundedSender<Command>, mut inputs: UnboundedReceiver<Input>, mut pushes: UnboundedReceiver<Push>, mut out: impl FnMut(DmEvent)) {
+pub async fn run(host: String, seed: [u8; 32], device_name: String, wire: Wire, store: Arc<dyn Storage>, commands: UnboundedSender<Command>, mut inputs: UnboundedReceiver<Input>, mut pushes: UnboundedReceiver<Push>, uploads: Option<Arc<dyn Uploads>>, mut out: impl FnMut(DmEvent)) {
     let (inbox_tx, mut inbox) = unbounded_channel();
     let mut running: Option<Running> = None;
     let mut later: VecDeque<Input> = VecDeque::new();
@@ -637,7 +647,7 @@ pub async fn run(host: String, seed: [u8; 32], device_name: String, wire: Wire, 
                             r.started = true;
                             out(DmEvent::DeviceLimit(false));
                             out(DmEvent::Ready { device_id: r.driver.device_id().into() });
-                            r.flush(&*store, &seed, &device_name, &mut out).await;
+                            r.flush(&*store, &seed, &device_name, uploads.as_deref(), &mut out).await;
                         }
                         Err(e) => {
                             out(DmEvent::DeviceLimit(e.error == "too_many_devices"));
@@ -661,7 +671,7 @@ pub async fn run(host: String, seed: [u8; 32], device_name: String, wire: Wire, 
                     }
                     out(DmEvent::Keys(r.key_states.clone()));
                     if listed {
-                        r.flush(&*store, &seed, &device_name, &mut out).await;
+                        r.flush(&*store, &seed, &device_name, uploads.as_deref(), &mut out).await;
                     }
                 } else if matches!(e, Event::Members(_)) {
                     members = Some(e);
@@ -743,7 +753,7 @@ pub async fn run(host: String, seed: [u8; 32], device_name: String, wire: Wire, 
                     let messages = running.as_ref().map(|r| r.archive.find(&query, FOUND_MAX)).unwrap_or_default();
                     out(DmEvent::Found { query, messages });
                 }
-                Some(Input::Send { conversation_id, content }) => {
+                Some(Input::Send { conversation_id, content, local }) => {
                     let failed = |error: &str| DmEvent::Failed { conversation_id: conversation_id.clone(), id: content.id().into(), error: error.into() };
                     let Some(r) = running.as_mut() else { out(failed("not_ready")); continue };
                     if r.take_back(&conversation_id, &content) {
@@ -761,10 +771,10 @@ pub async fn run(host: String, seed: [u8; 32], device_name: String, wire: Wire, 
                         Content::Message { attachments: Some(a), .. } => a.keys().cloned().collect(),
                         _ => Vec::new(),
                     };
-                    let o = Outboxed::new(&conversation_id, &content, &files, now_ms());
-                    let flight = Flight::for_content(&o.conversation_id, &peer, &content, Some(&device_name), &files);
+                    let o = Outboxed { local: local.clone(), ..Outboxed::new(&conversation_id, &content, &files, now_ms()) };
+                    let flight = Flight::for_content(&o.conversation_id, &peer, &content, Some(&device_name), &files).with_local(local);
                     if r.holds(&o.conversation_id) {
-                        r.send_held(&*store, &seed, &o.conversation_id, &mut out).await;
+                        r.send_held(&*store, &seed, &o.conversation_id, uploads.as_deref(), &mut out).await;
                     }
                     r.send(&*store, &seed, flight, o, content, &mut out).await;
                     r.sync_outbox(&*store, &seed);
@@ -921,7 +931,7 @@ pub async fn run(host: String, seed: [u8; 32], device_name: String, wire: Wire, 
                     }
                     out(e);
                     if let (Some(c), Some(r)) = (joined, running.as_mut()) {
-                        r.send_held(&*store, &seed, &c, &mut out).await;
+                        r.send_held(&*store, &seed, &c, uploads.as_deref(), &mut out).await;
                     }
                 }
                 Inbound::Asked(conversation_id, heard) => if let Some(r) = running.as_mut() {
@@ -1220,7 +1230,7 @@ mod mode_tests {
         let (_pushes_tx, pushes) = unbounded_channel();
         let (events, mut event_rx) = unbounded_channel();
         let seed: [u8; 32] = std::array::from_fn(|i| i as u8 + 9);
-        tokio::spawn(run("mode.test".into(), seed, "phone".into(), Wire::new(tx), Arc::new(Memory::default()), commands, input_rx, pushes, move |e| {
+        tokio::spawn(run("mode.test".into(), seed, "phone".into(), Wire::new(tx), Arc::new(Memory::default()), commands, input_rx, pushes, None, move |e| {
             let _ = events.send(e);
         }));
         if ready {
@@ -1267,7 +1277,7 @@ mod mode_tests {
         let (commands, commands_rx) = unbounded_channel();
         let (pushes_tx, pushes) = unbounded_channel();
         let (events, event_rx) = unbounded_channel();
-        tokio::spawn(run("keys.test".into(), seed, "phone".into(), Wire::new(tx), store, commands, input_rx, pushes, move |e| {
+        tokio::spawn(run("keys.test".into(), seed, "phone".into(), Wire::new(tx), store, commands, input_rx, pushes, None, move |e| {
             let _ = events.send(e);
         }));
         inputs.send(Input::Ready { scope: scope.into(), me: "me".into(), mls: true }).unwrap();
@@ -1745,7 +1755,7 @@ mod mode_tests {
         let (pushes_tx, pushes) = unbounded_channel();
         let (events, mut event_rx) = unbounded_channel();
         let seed: [u8; 32] = std::array::from_fn(|i| i as u8 + 21);
-        tokio::spawn(run("added.test".into(), seed, "phone".into(), Wire::new(tx), Arc::new(Memory::default()), commands, input_rx, pushes, move |e| {
+        tokio::spawn(run("added.test".into(), seed, "phone".into(), Wire::new(tx), Arc::new(Memory::default()), commands, input_rx, pushes, None, move |e| {
             let _ = events.send(e);
         }));
         inputs.send(Input::Ready { scope: "srv:added".into(), me: "me".into(), mls: true }).unwrap();
@@ -1895,7 +1905,7 @@ mod mode_tests {
         let (commands, _) = unbounded_channel();
         let (_pushes, pushes) = unbounded_channel();
         let (events, event_rx) = unbounded_channel();
-        tokio::spawn(run("ask.test".into(), std::array::from_fn(|i| i as u8 + 90), "phone".into(), Wire::new(tx), store, commands, input_rx, pushes, move |e| {
+        tokio::spawn(run("ask.test".into(), std::array::from_fn(|i| i as u8 + 90), "phone".into(), Wire::new(tx), store, commands, input_rx, pushes, None, move |e| {
             let _ = events.send(e);
         }));
         inputs.send(Input::Ready { scope: "srv:ask".into(), me: "me".into(), mls: true }).unwrap();
@@ -1923,7 +1933,7 @@ mod mode_tests {
         assert!(!asked_within(&mut calls, 500).await, "not while they're away");
         inputs.send(friend_is("online")).unwrap();
         assert!(asked_within(&mut calls, 5_000).await);
-        inputs.send(Input::Send { conversation_id: "dm_c".into(), content: Content::Message { id: "m1".into(), text: "hi".into(), reply_to: None, attachments: None } }).unwrap();
+        inputs.send(Input::Send { conversation_id: "dm_c".into(), content: Content::Message { id: "m1".into(), text: "hi".into(), reply_to: None, attachments: None }, local: Default::default() }).unwrap();
         loop {
             match soon(&mut events).await {
                 DmEvent::Sent { id, .. } | DmEvent::Waiting { id, .. } | DmEvent::Failed { id, .. } if id == "m1" => break,
@@ -2011,7 +2021,7 @@ mod mode_tests {
         (w, data)
     }
 
-    fn start_in_lobby(store: Arc<dyn Storage>, seed: [u8; 32], scope: &str, lobby: Arc<Mutex<Lobby>>) -> (UnboundedReceiver<DmEvent>, Kept) {
+    fn start_in_lobby(store: Arc<dyn Storage>, seed: [u8; 32], scope: &str, lobby: Arc<Mutex<Lobby>>, uploads: Option<Arc<dyn Uploads>>) -> (UnboundedReceiver<DmEvent>, Kept) {
         let friend = gryt_core::identity::b64url(&gryt_core::person_key::derive(&friend_seed(), scope).unwrap().public_key);
         let pin = json!({ format!("{scope} them"): { "thumbprint": "t", "dmPublicKey": "k", "personPublicKey": friend, "lastSeenAt": 0 } });
         store.put(crate::storage::PEER_PINS_KEY, pin.to_string().as_bytes()).unwrap();
@@ -2019,7 +2029,7 @@ mod mode_tests {
         let (commands, commands_rx) = unbounded_channel();
         let (pushes_tx, pushes) = unbounded_channel();
         let (events, event_rx) = unbounded_channel();
-        tokio::spawn(run("lobby.test".into(), seed, "phone".into(), lobby_wire(lobby), store, commands, input_rx, pushes, move |e| {
+        tokio::spawn(run("lobby.test".into(), seed, "phone".into(), lobby_wire(lobby), store, commands, input_rx, pushes, uploads, move |e| {
             let _ = events.send(e);
         }));
         let c1 = serde_json::from_value(json!({ "conversation_id": C1, "members": [{ "server_user_id": "me", "nickname": "Me" }, { "server_user_id": "them", "nickname": "Them" }] })).unwrap();
@@ -2062,13 +2072,13 @@ mod mode_tests {
     }
 
     fn write(id: &str) -> Input {
-        Input::Send { conversation_id: C1.into(), content: Content::Message { id: id.into(), text: "hei".into(), reply_to: None, attachments: None } }
+        Input::Send { conversation_id: C1.into(), content: Content::Message { id: id.into(), text: "hei".into(), reply_to: None, attachments: None }, local: BTreeMap::new() }
     }
 
     #[tokio::test]
     async fn a_message_waiting_to_be_let_in_goes_once_the_welcome_comes() {
         let (seed, lobby) = (std::array::from_fn(|i| i as u8 + 81), Arc::new(Mutex::new(Lobby::default())));
-        let (mut events, kept) = start_in_lobby(Arc::new(Memory::default()), seed, "srv:letin", lobby.clone());
+        let (mut events, kept) = start_in_lobby(Arc::new(Memory::default()), seed, "srv:letin", lobby.clone(), None);
         until(&mut events, |e| matches!(e, DmEvent::Ready { .. })).await;
         kept.0.send(write("m1")).unwrap();
         until(&mut events, |e| matches!(e, DmEvent::Waiting { id, .. } if id == "m1")).await;
@@ -2081,7 +2091,7 @@ mod mode_tests {
     async fn a_message_waiting_to_be_let_in_is_kept_over_a_restart_and_goes_once_let_in() {
         let (seed, lobby) = (std::array::from_fn(|i| i as u8 + 85), Arc::new(Mutex::new(Lobby::default())));
         let store: Arc<dyn Storage> = Arc::new(Memory::default());
-        let (mut events, kept) = start_in_lobby(store.clone(), seed, "srv:kept", lobby.clone());
+        let (mut events, kept) = start_in_lobby(store.clone(), seed, "srv:kept", lobby.clone(), None);
         until(&mut events, |e| matches!(e, DmEvent::Ready { .. })).await;
         kept.0.send(write("m2")).unwrap();
         until(&mut events, |e| matches!(e, DmEvent::Waiting { id, .. } if id == "m2")).await;
@@ -2089,14 +2099,14 @@ mod mode_tests {
         let saved = Archive::open(&seed, "srv:kept", &store.get(&key("srv:kept", "archive")).unwrap().expect("saved")).unwrap();
         assert_eq!(saved.outbox.iter().map(|o| o.id.as_str()).collect::<Vec<_>>(), ["m2"]);
         friend_adds(&lobby, "srv:kept");
-        let (mut events, _kept) = start_in_lobby(store, seed, "srv:kept", lobby);
+        let (mut events, _kept) = start_in_lobby(store, seed, "srv:kept", lobby, None);
         until(&mut events, |e| matches!(e, DmEvent::Sent { id, .. } if id == "m2")).await;
     }
 
     #[tokio::test]
     async fn a_held_message_goes_before_a_later_one() {
         let (seed, lobby) = (std::array::from_fn(|i| i as u8 + 121), Arc::new(Mutex::new(Lobby::default())));
-        let (mut events, kept) = start_in_lobby(Arc::new(Memory::default()), seed, "srv:order", lobby.clone());
+        let (mut events, kept) = start_in_lobby(Arc::new(Memory::default()), seed, "srv:order", lobby.clone(), None);
         until(&mut events, |e| matches!(e, DmEvent::Ready { .. })).await;
         kept.0.send(write("m1")).unwrap();
         until(&mut events, |e| matches!(e, DmEvent::Waiting { id, .. } if id == "m1")).await;
@@ -2121,7 +2131,7 @@ mod mode_tests {
         archive.outbox = ["m1", "m2", "m3"].map(|id| Outboxed { conversation_id: C1.into(), id: id.into(), text: "hei".into(), at: 1, ..Default::default() }).to_vec();
         store.put(&key(scope, "archive"), &archive.seal(&seed, scope)).unwrap();
         let started = std::time::Instant::now();
-        let (mut events, _kept) = start_in_lobby(store, seed, scope, lobby);
+        let (mut events, _kept) = start_in_lobby(store, seed, scope, lobby, None);
         for id in ["m1", "m2", "m3"] {
             until(&mut events, |e| matches!(e, DmEvent::Waiting { id: w, .. } if w == id)).await;
         }
@@ -2132,11 +2142,11 @@ mod mode_tests {
     async fn deleting_a_held_message_takes_it_back_and_sends_nothing() {
         let (seed, scope, lobby) = (std::array::from_fn(|i| i as u8 + 129), "srv:unsend", Arc::new(Mutex::new(Lobby::default())));
         let store: Arc<dyn Storage> = Arc::new(Memory::default());
-        let (mut events, kept) = start_in_lobby(store.clone(), seed, scope, lobby.clone());
+        let (mut events, kept) = start_in_lobby(store.clone(), seed, scope, lobby.clone(), None);
         until(&mut events, |e| matches!(e, DmEvent::Ready { .. })).await;
         kept.0.send(write("m1")).unwrap();
         until(&mut events, |e| matches!(e, DmEvent::Waiting { id, .. } if id == "m1")).await;
-        kept.0.send(Input::Send { conversation_id: C1.into(), content: Content::Delete { id: "m1".into() } }).unwrap();
+        kept.0.send(Input::Send { conversation_id: C1.into(), content: Content::Delete { id: "m1".into() }, local: Default::default() }).unwrap();
         until(&mut events, |e| matches!(e, DmEvent::Sent { id, seq: 0, content: Content::Delete { .. }, .. } if id == "m1")).await;
         let saved = Archive::open(&seed, scope, &store.get(&key(scope, "archive")).unwrap().expect("saved")).unwrap();
         assert!(saved.outbox.is_empty());
@@ -2165,7 +2175,7 @@ mod mode_tests {
     async fn every_kind_of_send_held_offline_is_kept_over_a_restart_and_sent_whole() {
         let (seed, scope, lobby) = (std::array::from_fn(|i| i as u8 + 89), "srv:kinds", Arc::new(Mutex::new(Lobby::default())));
         let store: Arc<dyn Storage> = Arc::new(Memory::default());
-        let (mut events, kept) = start_in_lobby(store.clone(), seed, scope, lobby.clone());
+        let (mut events, kept) = start_in_lobby(store.clone(), seed, scope, lobby.clone(), None);
         until(&mut events, |e| matches!(e, DmEvent::Ready { .. })).await;
         let (w, data) = friend_adds(&lobby, scope);
         kept.2.send(Push { name: "mls:welcome".into(), data: vec![w], binary: vec![data] }).unwrap();
@@ -2173,14 +2183,14 @@ mod mode_tests {
         lobby.lock().unwrap().offline = true;
         let sends = every_kind(a_file("f1"));
         for content in sends.clone() {
-            kept.0.send(Input::Send { conversation_id: C1.into(), content }).unwrap();
+            kept.0.send(Input::Send { conversation_id: C1.into(), content, local: BTreeMap::new() }).unwrap();
             until(&mut events, |e| matches!(e, DmEvent::Waiting { .. })).await;
         }
         drop(kept);
         let saved = Archive::open(&seed, scope, &store.get(&key(scope, "archive")).unwrap().expect("saved")).unwrap();
         assert_eq!(saved.outbox.iter().map(|o| o.content()).collect::<Vec<_>>(), sends);
         lobby.lock().unwrap().offline = false;
-        let (_events, _kept) = start_in_lobby(store, seed, scope, lobby.clone());
+        let (_events, _kept) = start_in_lobby(store, seed, scope, lobby.clone(), None);
         let until = std::time::Instant::now() + std::time::Duration::from_secs(30);
         while lobby.lock().unwrap().heard.len() < 4 && std::time::Instant::now() < until {
             tokio::time::sleep(std::time::Duration::from_millis(100)).await;
@@ -2188,6 +2198,54 @@ mod mode_tests {
         let files = |n: usize| if n == 0 { vec!["f1".to_string()] } else { vec![] };
         let want: Vec<(Content, Vec<String>)> = sends.into_iter().enumerate().map(|(n, c)| (c, files(n))).collect();
         assert_eq!(lobby.lock().unwrap().heard, want);
+    }
+
+    #[derive(Default)]
+    struct Swept(Mutex<Vec<Vec<u8>>>);
+
+    impl Uploads for Swept {
+        fn gone<'a>(&'a self, id: &'a str) -> gryt_core::refile::Later<'a, bool> {
+            Box::pin(async move { id == "f1" })
+        }
+        fn upload(&self, sealed: Vec<u8>) -> gryt_core::refile::Later<'_, Result<String, String>> {
+            self.0.lock().unwrap().push(sealed);
+            Box::pin(async { Ok("f2".to_string()) })
+        }
+    }
+
+    #[tokio::test]
+    async fn a_held_file_the_server_swept_is_uploaded_again_from_this_device_after_a_restart() {
+        let (seed, scope, lobby) = (std::array::from_fn(|i| i as u8 + 93), "srv:swept", Arc::new(Mutex::new(Lobby::default())));
+        let path = std::env::temp_dir().join(format!("gryt-swept-{}.png", std::process::id()));
+        std::fs::write(&path, b"a picture").unwrap();
+        let store: Arc<dyn Storage> = Arc::new(Memory::default());
+        let (mut events, kept) = start_in_lobby(store.clone(), seed, scope, lobby.clone(), None);
+        until(&mut events, |e| matches!(e, DmEvent::Ready { .. })).await;
+        let (w, data) = friend_adds(&lobby, scope);
+        kept.2.send(Push { name: "mls:welcome".into(), data: vec![w], binary: vec![data] }).unwrap();
+        until(&mut events, |e| matches!(e, DmEvent::Joined { .. })).await;
+        lobby.lock().unwrap().offline = true;
+        let local = BTreeMap::from([("f1".to_string(), path.to_string_lossy().into_owned())]);
+        let content = Content::Message { id: "m4".into(), text: "look".into(), reply_to: None, attachments: Some(a_file("f1")) };
+        kept.0.send(Input::Send { conversation_id: C1.into(), content, local: local.clone() }).unwrap();
+        until(&mut events, |e| matches!(e, DmEvent::Waiting { .. })).await;
+        drop(kept);
+        let saved = Archive::open(&seed, scope, &store.get(&key(scope, "archive")).unwrap().expect("saved")).unwrap();
+        assert_eq!(saved.outbox[0].local, local);
+        lobby.lock().unwrap().offline = false;
+        let server = Arc::new(Swept::default());
+        let (_events, _kept) = start_in_lobby(store, seed, scope, lobby.clone(), Some(server.clone() as Arc<dyn Uploads>));
+        let until = std::time::Instant::now() + std::time::Duration::from_secs(30);
+        while lobby.lock().unwrap().heard.is_empty() && std::time::Instant::now() < until {
+            tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+        }
+        let (content, ids) = lobby.lock().unwrap().heard[0].clone();
+        let Content::Message { attachments: Some(files), .. } = content else { panic!("{content:?}") };
+        assert_eq!((files.keys().map(String::as_str).collect::<Vec<_>>(), ids), (vec!["f2"], vec!["f2".to_string()]));
+        let key: gryt_core::sealed_attachment::SealedAttachmentKey = serde_json::from_value(files["f2"].clone()).unwrap();
+        assert_eq!(key.mime.as_deref(), Some("image/png"));
+        assert_eq!(gryt_core::sealed_attachment::open(&server.0.lock().unwrap()[0], C1, &key).unwrap(), b"a picture");
+        std::fs::remove_file(&path).unwrap();
     }
 }
 
