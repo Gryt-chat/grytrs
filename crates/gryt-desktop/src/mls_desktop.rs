@@ -1467,6 +1467,17 @@ mod tests {
     }
 
     #[test]
+    fn a_removed_device_forgets_its_history_asks() {
+        let shared = std::sync::Arc::new(std::sync::Mutex::new(crate::Shared::default()));
+        shared.lock().unwrap().host = "wipe.test".into();
+        let mut s = super::Store { archive: Default::default(), held: vec![], failed_sends: vec![], resume: vec![], unsaved: vec![], pushed: Default::default(), failed: false, seed: [0; 32], scope: "w".into(), shared };
+        crate::history_asks::want("wipe.test", "dm_1", "friend", 0);
+        assert!(crate::history_asks::next_due("wipe.test").is_some());
+        s.wipe();
+        assert_eq!(crate::history_asks::next_due("wipe.test"), None);
+    }
+
+    #[test]
     fn a_send_that_gave_up_says_why_and_gives_its_text_back() {
         let shared = std::sync::Arc::new(std::sync::Mutex::new(crate::Shared::default()));
         let mut s = super::Store { archive: Default::default(), held: vec![], failed_sends: vec![], resume: vec![], unsaved: vec![], pushed: Default::default(), failed: false, seed: [0; 32], scope: "t".into(), shared: shared.clone() };
