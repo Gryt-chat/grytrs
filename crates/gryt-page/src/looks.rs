@@ -1,4 +1,6 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
+use std::hash::{DefaultHasher, Hash, Hasher};
+use std::sync::atomic::Ordering;
 
 use euclid::{Scale, Size2D};
 use servo_arc::Arc;
@@ -25,6 +27,8 @@ use style::values::computed::{CSSPixelLength, Length};
 use style::values::specified::font::QueryFontMetricsFlags;
 use style::Atom;
 use style_traits::ParsingMode;
+
+use gryt_core::page_tree::{Branch, Change, Id, Tree, What};
 
 use crate::dom::{E, N};
 use crate::page::{At, Kind, Page};
@@ -95,9 +99,137 @@ pub struct Face {
     pub letters: Vec<(u32, u32)>,
 }
 
+// What changed on a page, as far as it can change how something looks.
+#[derive(Debug, Default)]
+pub struct Touched {
+    // Everything can be another way now.
+    all: bool,
+    // Elements came or went.
+    structure: bool,
+    // Classes, tags and attributes that came or went.
+    names: HashSet<String>,
+    // What's in these can.
+    under: HashSet<Id>,
+}
+
+impl Touched {
+    // Everything there is, for a page that's new.
+    pub fn all() -> Touched {
+        Touched { all: true, ..Default::default() }
+    }
+
+    // Before the change is made, as it can be about something that's gone after it.
+    pub fn note(&mut self, tree: &Tree, change: &Change) {
+        // Those beside it can look different too, and what it's in when that's empty or not.
+        let (near, levels) = match change {
+            Change::Text { id, text } => {
+                let was = tree.get(*id).map(|n| &n.what);
+                if !text.is_empty() && !matches!(was, Some(What::Text(t)) if t.is_empty()) {
+                    return;
+                }
+                self.structure = true;
+                (Some(*id), 2)
+            }
+            Change::Attr { id, name, value } => {
+                self.names.insert(name.clone());
+                if ["class", "id"].contains(&name.as_str()) {
+                    let was = tree.get(*id).and_then(|n| if let What::Element { attrs, .. } = &n.what { attrs.iter().find(|(n, _)| n == name).map(|(_, v)| v.as_str()) } else { None });
+                    let each = |v: Option<&str>| v.unwrap_or_default().split_whitespace().map(String::from).collect::<HashSet<_>>();
+                    self.names.extend(each(was).symmetric_difference(&each(value.as_deref())).cloned());
+                }
+                (Some(*id), 1)
+            }
+            Change::In { parent, branch, .. } => {
+                self.came(branch);
+                (Some(*parent), 1)
+            }
+            Change::Kids { parent, kids } => {
+                kids.iter().for_each(|k| self.came(k));
+                tree.get(*parent).iter().flat_map(|n| &n.kids).for_each(|k| self.went(tree, *k));
+                (Some(*parent), 1)
+            }
+            Change::Out(id) => {
+                self.went(tree, *id);
+                (Some(*id), 2)
+            }
+            _ => (None, 0),
+        };
+        let up = |id: Id| tree.get(id).and_then(|n| n.parent);
+        match (0..levels).try_fold(near, |id, _| id.map(up)).flatten() {
+            Some(id) if tree.get(id).is_some_and(|n| matches!(n.what, What::Element { .. })) => drop(self.under.insert(id)),
+            _ => self.all = true,
+        }
+    }
+
+    fn named(&mut self, what: &What) {
+        self.structure = true;
+        if let What::Element { tag, attrs, .. } = what {
+            self.names.insert(tag.clone());
+            for (n, v) in attrs {
+                self.names.insert(n.clone());
+                if ["class", "id"].contains(&n.as_str()) {
+                    self.names.extend(v.split_whitespace().map(String::from));
+                }
+            }
+        }
+    }
+
+    fn came(&mut self, b: &Branch) {
+        self.named(&b.what);
+        b.inside.iter().for_each(|i| self.came(i));
+        b.kids.iter().for_each(|k| self.came(k));
+    }
+
+    fn went(&mut self, tree: &Tree, id: Id) {
+        let Some(n) = tree.get(id) else { return };
+        self.named(&n.what);
+        n.inside.iter().chain(&n.kids).for_each(|k| self.went(tree, *k));
+    }
+
+    // True when a rule that looks inside elements can find something else now.
+    fn is_seen_by(&self, looked_for: &HashSet<String>) -> bool {
+        const PLACES: [&str; 11] = ["*", "empty", "not", "first-child", "last-child", "only-child", "nth-child", "nth-last-child", "first-of-type", "last-of-type", "only-of-type"];
+        if looked_for.contains("\\") && (self.structure || !self.names.is_empty()) {
+            return true;
+        }
+        self.names.iter().any(|n| looked_for.contains(&n.to_ascii_lowercase())) || self.structure && PLACES.iter().any(|p| looked_for.contains(*p))
+    }
+}
+
+// Every name in what the rules of a sheet look for with :has(), in small letters.
+fn looks_for(css: &str) -> HashSet<String> {
+    let mut all = HashSet::new();
+    for (i, _) in css.match_indices(":has(") {
+        let (mut deep, mut word) = (1, String::new());
+        for c in css[i + 5..].chars() {
+            match c {
+                '(' => deep += 1,
+                ')' => deep -= 1,
+                // One that's written another way could be anything.
+                '\\' => drop(all.insert("\\".into())),
+                '*' => drop(all.insert("*".into())),
+                _ => {}
+            }
+            if c.is_alphanumeric() || "-_".contains(c) || !c.is_ascii() {
+                word.push(c.to_ascii_lowercase());
+            } else if !word.is_empty() {
+                all.insert(std::mem::take(&mut word));
+            }
+            if deep == 0 {
+                break;
+            }
+        }
+    }
+    all
+}
+
 pub struct Looks {
     pub page: Page,
     stylist: Stylist,
+    // What's been read of the sheets, with what they look for inside elements, and which of them the page itself has.
+    sheets: HashMap<u64, (Arc<Stylesheet>, HashSet<String>)>,
+    order: Vec<u64>,
+    screen: Screen,
 }
 
 fn device(page: &Page, screen: Screen) -> Device {
@@ -129,39 +261,121 @@ impl Looks {
     pub fn new(page: Page, css: &HashMap<String, String>, screen: Screen) -> Looks {
         static ON: std::sync::Once = std::sync::Once::new();
         ON.call_once(crate::switches::all);
-        let mut stylist = Stylist::new(device(&page, screen), page.quirks);
-        let guard = page.lock.read();
-        for own in [include_str!("html.css"), include_str!("drawing.css")] {
-            stylist.append_stylesheet(DocumentStyleSheet(read(&page, own, "", Origin::UserAgent)), &guard);
+        Looks::from(page, css, screen, None)
+    }
+
+    // The same page after something changed. Sheets that are as they were aren't read again, and looks that can't have changed are kept.
+    pub fn again(mut self, tree: &Tree, css: &HashMap<String, String>, screen: Screen, touched: &Touched) -> Looks {
+        let page = Page::with_lock(tree, self.page.lock.clone());
+        for (id, at) in &page.at {
+            let old = self.page.at.get(id).and_then(|at| self.page.element(*at));
+            if let Some((old, new)) = old.zip(page.element(*at)) {
+                (0..2).for_each(|i| new.room[i].store(old.room[i].load(Ordering::Relaxed), Ordering::Relaxed));
+            }
         }
-        drop(guard);
-        let mut looks = Looks { stylist, page };
-        let mut shadows: Vec<(At, Vec<DocumentStyleSheet>)> = vec![];
+        let mut old = std::mem::replace(&mut self.page, Page::with_lock(&Tree::default(), page.lock.clone()));
+        self.page.quirks = old.quirks;
+        let same_rules = (self.order.clone(), screen == self.screen && page.quirks == old.quirks);
+        let mut looks = Looks::from(page, css, screen, Some(self));
+        if !touched.all && same_rules == (looks.order.clone(), true) && !looks.sheets.values().any(|s| touched.is_seen_by(&s.1)) {
+            looks.keep(&mut old, touched);
+        }
+        looks
+    }
+
+    fn keep(&mut self, old: &mut Page, touched: &Touched) {
+        let page = &mut self.page;
+        let mut stale = vec![false; page.nodes.len()];
+        let mut left: Vec<At> = touched.under.iter().filter_map(|id| page.at.get(id).copied()).collect();
+        while let Some(at) = left.pop() {
+            if !std::mem::replace(&mut stale[at as usize], true) {
+                left.extend(page.kids(at));
+                left.extend(page.element(at).and_then(|e| e.shadow));
+            }
+        }
+        for at in 0..page.nodes.len() {
+            let Some(was) = old.at.get(&page.nodes[at].id).copied().filter(|_| !stale[at]) else { continue };
+            let (Kind::Element(e), Kind::Element(o)) = (&mut page.nodes[at].kind, &mut old.nodes[was as usize].kind) else { continue };
+            if o.looked_at() {
+                e.data = std::mem::take(&mut o.data);
+                e.data.borrow_mut().clear_restyle_flags_and_damage();
+                (e.has_data, e.dirty) = (true.into(), false.into());
+            }
+        }
+        // The way down to those without a look is gone through again.
+        for at in 0..page.nodes.len() as At {
+            if page.element(at).is_none_or(|e| e.looked_at()) {
+                continue;
+            }
+            let mut up = Some(at);
+            while let Some(n) = up {
+                up = match &page.nodes[n as usize].kind {
+                    Kind::Shadow(s) => Some(s.host),
+                    _ => page.nodes[n as usize].parent,
+                };
+                if let Some(e) = up.and_then(|u| page.element(u)).filter(|e| e.looked_at()) && e.dirty.swap(true, Ordering::Relaxed) {
+                    break;
+                }
+            }
+        }
+    }
+
+    fn from(mut page: Page, css: &HashMap<String, String>, screen: Screen, old: Option<Looks>) -> Looks {
+        let quirks = page.quirks;
+        // What was read for a page in quirks mode means something else in another.
+        let old = old.filter(|o| o.page.quirks == quirks);
+        let mut read_already = HashMap::new();
+        let (order, stylist) = old.map_or((None, None), |o| {
+            read_already = o.sheets;
+            ((o.screen == screen).then_some(o.order), Some(o.stylist))
+        });
+        let mut sheets: HashMap<u64, (Arc<Stylesheet>, HashSet<String>)> = HashMap::new();
+        let mut sheet = |page: &Page, css: &str, media: &str, origin: Origin| {
+            let key = { let mut h = DefaultHasher::new(); (css, media, origin as u8).hash(&mut h); h.finish() };
+            let s = sheets.entry(key).or_insert_with(|| read_already.remove(&key).unwrap_or_else(|| (read(page, css, media, origin), looks_for(css))));
+            (key, DocumentStyleSheet(s.0.clone()))
+        };
         // Each page and shadow has its sheets in the order they're written, and then those it was given by code.
-        let roots: Vec<At> = (0..looks.page.nodes.len() as At).filter(|n| matches!(looks.page.nodes[*n as usize].kind, Kind::Page(_) | Kind::Shadow(_))).collect();
+        let roots: Vec<At> = (0..page.nodes.len() as At).filter(|n| matches!(page.nodes[*n as usize].kind, Kind::Page(_) | Kind::Shadow(_))).collect();
+        let mut main: Vec<(u64, DocumentStyleSheet)> = [include_str!("html.css"), include_str!("drawing.css")].map(|own| sheet(&page, own, "", Origin::UserAgent)).into();
+        let mut shadows: Vec<(At, Vec<DocumentStyleSheet>)> = vec![];
         for root in roots {
             let mut mine = vec![];
-            for at in looks.page.all_in(root) {
-                let Some(e) = looks.page.element(at) else { continue };
+            for at in page.all_in(root) {
+                let Some(e) = page.element(at) else { continue };
                 let media = e.attr("media").unwrap_or_default();
-                mine.extend(e.sheets.iter().filter_map(|s| css.get(s)).map(|c| read(&looks.page, c, media, Origin::Author)));
+                mine.extend(e.sheets.iter().filter_map(|s| css.get(s)).map(|c| sheet(&page, c, media, Origin::Author)));
             }
-            mine.extend(looks.page.given(root).iter().filter_map(|s| css.get(s)).map(|c| read(&looks.page, c, "", Origin::Author)));
-            shadows.push((root, mine.into_iter().map(DocumentStyleSheet).collect()));
+            mine.extend(page.given(root).iter().filter_map(|s| css.get(s)).map(|c| sheet(&page, c, "", Origin::Author)));
+            if let Kind::Shadow(_) = page.nodes[root as usize].kind {
+                shadows.push((root, mine.into_iter().map(|s| s.1).collect()));
+            } else {
+                main.extend(mine);
+            }
         }
-        let lock = looks.page.lock.clone();
+        let lock = page.lock.clone();
         let guard = lock.read();
+        let now: Vec<u64> = main.iter().map(|s| s.0).collect();
+        let mut stylist = match stylist.filter(|_| order.as_ref() == Some(&now)) {
+            Some(s) => {
+                // SAFETY: this is the only thread that knows this tree. The page before is gone, so what its looks were made of can go.
+                unsafe { s.rule_tree().root().maybe_gc() };
+                s
+            }
+            None => {
+                let mut s = Stylist::new(device(&page, screen), quirks);
+                main.into_iter().for_each(|(_, sheet)| s.append_stylesheet(sheet, &guard));
+                s
+            }
+        };
         for (root, sheets) in shadows {
-            match &mut looks.page.nodes[root as usize].kind {
-                Kind::Shadow(s) => {
-                    sheets.into_iter().for_each(|sheet| s.styles.stylesheets.append_stylesheet(sheet, &guard));
-                    s.styles.flush(&mut looks.stylist, &guard);
-                }
-                _ => sheets.into_iter().for_each(|sheet| looks.stylist.append_stylesheet(sheet, &guard)),
+            if let Kind::Shadow(s) = &mut page.nodes[root as usize].kind {
+                sheets.into_iter().for_each(|sheet| s.styles.stylesheets.append_stylesheet(sheet, &guard));
+                s.styles.flush(&mut stylist, &guard);
             }
         }
         drop(guard);
-        looks
+        Looks { page, stylist, sheets, order: now, screen }
     }
 
     // Works out the look of everything that's shown and hasn't one yet.
@@ -215,8 +429,17 @@ impl Looks {
         .collect()
     }
 
+    // True when these boxes aren't as big as their styles were told.
+    pub fn is_news(&self, rooms: &[(At, [f32; 2])]) -> bool {
+        let size = |v: f32| (v * 64.0).round() as i32;
+        rooms.iter().any(|(at, room)| self.page.element(*at).is_some_and(|e| (0..2).any(|i| e.room[i].load(Ordering::Relaxed) != size(room[i]))))
+    }
+
     // Takes what the layout found out about the boxes that styles ask about. True when that can change a look.
     pub fn give_room(&mut self, rooms: &[(At, [f32; 2])]) -> bool {
+        if !self.is_news(rooms) {
+            return false;
+        }
         let mut new = false;
         for (at, room) in rooms {
             let Some(e) = self.page.element(*at) else { continue };
@@ -340,5 +563,111 @@ pub(crate) mod tests {
     fn the_sites_own_fonts_are_listed() {
         let l = looks(vec![sheet(3, "a", &[])], &[("a", "@font-face{font-family:Owl;font-weight:400 700;src:url(\"gryt:f1\")format(\"woff2\");unicode-range:U+41-5A}")], SCREEN);
         assert_eq!(l.faces(), [Face { family: "Owl".into(), weight: (400.0, 700.0), slanted: false, files: vec!["gryt:f1".into()], letters: vec![(0x41, 0x5a)] }]);
+    }
+
+    #[test]
+    fn a_change_gives_the_same_looks_as_starting_over() {
+        let css = HashMap::from([("s".to_string(), ".a{color:#f00} .b{color:#00f} .a+p{margin-top:7px}".to_string()), ("t".to_string(), "p{color:#0f0}".to_string())]);
+        let style = Branch { sheets: vec!["s".into()], ..el(9, "style", &[], vec![]) };
+        let mut t = Tree::default();
+        t.apply(Change::Whole(Branch { id: 1, what: What::Page { quirks: false }, inside: None, sheets: vec![], kids: vec![el(2, "html", &[], vec![style, el(3, "p", &[("class", "a")], vec![]), el(4, "p", &[], vec![])])] })).unwrap();
+        let mut l = Looks::new(Page::new(&t), &css, SCREEN);
+        l.work_out();
+        let color = |l: &Looks, id: Id| crate::draw::rgba(l.look(l.page.at[&id]).unwrap().get_inherited_text().color);
+        assert_eq!((color(&l, 3), color(&l, 4)), (0xff00_00ff, 0x0000_00ff));
+        let told = l.stylist.num_selectors();
+        for (change, want) in [(Change::Attr { id: 3, name: "class".into(), value: Some("b".into()) }, 0x0000_ffff), (Change::Uses { id: 9, sheets: vec!["t".into()] }, 0x00ff_00ff)] {
+            t.apply(change).unwrap();
+            l = l.again(&t, &css, SCREEN, &Touched::all());
+            l.work_out();
+            assert_eq!(color(&l, 3), want);
+        }
+        assert!(told > l.stylist.num_selectors(), "another sheet is another stylist");
+        assert_eq!(l.sheets.len(), 3, "what nobody uses is forgotten");
+    }
+
+    // A list in a menu, with rules that look at what's beside, around, before and in an element.
+    fn menu() -> (Tree, HashMap<String, String>) {
+        let css = ".on{color:#f00} .on+li{color:#00f} .open li{margin-left:3px} ul:empty{height:9px} li:first-child{padding-top:1px} li b{color:inherit} #x{width:1px}";
+        let style = Branch { sheets: vec!["s".into()], ..el(90, "style", &[], vec![]) };
+        let item = |id: Id| el(id, "li", &[], vec![el(id + 1, "b", &[], vec![Branch { id: id + 2, what: What::Text("owl".into()), inside: None, sheets: vec![], kids: vec![] }])]);
+        let body = el(3, "body", &[], vec![el(4, "nav", &[], vec![el(5, "ul", &[], vec![item(10), item(20), item(30)])]), el(6, "p", &[], vec![])]);
+        let mut t = Tree::default();
+        t.apply(Change::Whole(Branch { id: 1, what: What::Page { quirks: false }, inside: None, sheets: vec![], kids: vec![el(2, "html", &[], vec![style, body])] })).unwrap();
+        (t, HashMap::from([("s".to_string(), css.to_string())]))
+    }
+
+    fn all_looks(l: &Looks) -> Vec<(Id, String)> {
+        let of = |s: &ComputedValues| format!("{:?} {:?} {:?} {:?}", s.get_inherited_text().color, s.get_margin().margin_left, s.get_padding().padding_top, s.get_position().height);
+        let mut all: Vec<_> = l.page.at.iter().filter_map(|(id, at)| Some((*id, of(&*l.look(*at)?)))).collect();
+        all.sort();
+        all
+    }
+
+    #[test]
+    fn keeping_looks_gives_the_same_as_starting_over() {
+        let (mut t, css) = menu();
+        let mut l = Looks::new(Page::new(&t), &css, SCREEN);
+        l.work_out();
+        let class = |id: Id, v: &str| Change::Attr { id, name: "class".into(), value: Some(v.into()) };
+        let changes = [class(10, "on"), class(4, "open"), class(10, ""), class(20, "on"), Change::Out(10), Change::In { parent: 5, after: None, branch: el(40, "li", &[("class", "on")], vec![]) }, Change::Text { id: 32, text: "two owls".into() }, Change::Kids { parent: 5, kids: vec![] }, Change::In { parent: 5, after: None, branch: el(50, "li", &[], vec![]) }, class(2, "on")];
+        for c in changes {
+            let mut touched = Touched::default();
+            touched.note(&t, &c);
+            let what = format!("{c:?}");
+            t.apply(c).unwrap();
+            l = l.again(&t, &css, SCREEN, &touched);
+            l.work_out();
+            let mut fresh = Looks::new(Page::new(&t), &css, SCREEN);
+            fresh.work_out();
+            assert_eq!(all_looks(&l), all_looks(&fresh), "{what}");
+        }
+    }
+
+    #[test]
+    fn a_change_of_words_keeps_every_look() {
+        let (mut t, css) = menu();
+        let mut l = Looks::new(Page::new(&t), &css, SCREEN);
+        l.work_out();
+        let was = l.look(l.page.at[&11]).unwrap();
+        let c = Change::Text { id: 12, text: "x".into() };
+        let mut touched = Touched::default();
+        touched.note(&t, &c);
+        t.apply(c).unwrap();
+        l = l.again(&t, &css, SCREEN, &touched);
+        l.work_out();
+        assert!(Arc::ptr_eq(&was, &l.look(l.page.at[&11]).unwrap()));
+    }
+
+    #[test]
+    fn rules_that_look_inside_are_followed_too() {
+        let (t, mut css) = menu();
+        css.insert("s".into(), "nav:has(.on){color:#f00} body:has(> p ~ hr){color:#00f} ul:has(li:nth-child(4)){margin-left:5px} ul:has([data-x]) li{padding-top:2px} .on{height:3px}".into());
+        let class = |id: Id, v: &str| Change::Attr { id, name: "class".into(), value: Some(v.into()) };
+        let changes = [class(20, "on"), class(20, "off"), Change::Attr { id: 11, name: "data-x".into(), value: Some("".into()) }, Change::In { parent: 3, after: Some(6), branch: el(60, "hr", &[], vec![]) }, Change::In { parent: 5, after: None, branch: el(50, "li", &[], vec![]) }, Change::Out(60), Change::Out(50), Change::Out(10)];
+        let mut tree = t;
+        let mut l = Looks::new(Page::new(&tree), &css, SCREEN);
+        l.work_out();
+        for c in changes {
+            let mut touched = Touched::default();
+            touched.note(&tree, &c);
+            let what = format!("{c:?}");
+            tree.apply(c).unwrap();
+            l = l.again(&tree, &css, SCREEN, &touched);
+            l.work_out();
+            let mut fresh = Looks::new(Page::new(&tree), &css, SCREEN);
+            fresh.work_out();
+            assert_eq!(all_looks(&l), all_looks(&fresh), "{what}");
+        }
+    }
+
+    #[test]
+    fn only_names_that_rules_look_for_count() {
+        let found = looks_for(".a:has(> .Menu-item:hover, [aria-open=true]) .b{x:y} p:has(:not(.c)){}");
+        assert!(["menu-item", "aria-open", "true", "c", "not"].iter().all(|w| found.contains(*w)) && !found.contains("b"), "{found:?}");
+        let (t, _) = menu();
+        let mut touched = Touched::default();
+        touched.note(&t, &Change::Attr { id: 20, name: "class".into(), value: Some("other".into()) });
+        assert!(!touched.is_seen_by(&looks_for("a:has(.on){}")) && touched.is_seen_by(&looks_for("a:has(.other){}")) && touched.is_seen_by(&looks_for("a:has(.\\31 x){}")));
     }
 }

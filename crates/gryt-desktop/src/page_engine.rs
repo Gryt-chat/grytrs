@@ -10,7 +10,7 @@ use gryt_core::page_tree::{Change, Id, Tree};
 use gryt_core::tab_book::TREE;
 use gryt_page::boxes::Boxes;
 use gryt_page::letters::{Font, Letters, Metrics, faces_for, wanted};
-use gryt_page::looks::{Face, Looks, Screen};
+use gryt_page::looks::{Face, Looks, Screen, Touched};
 use gryt_page::page::{self, Kind};
 use tokio::task::JoinSet;
 
@@ -165,6 +165,9 @@ fn plain(name: &str) -> Option<&str> {
 struct Work {
     tab: (u32, u32),
     tree: Tree,
+    // As it was last, so only what's new is read.
+    looks: Option<Looks>,
+    touched: Touched,
     fonts: Fonts,
     sizes: HashMap<String, [f32; 2]>,
     // Everything that was asked for, as one that can't be had isn't asked for again.
@@ -175,7 +178,7 @@ struct Work {
 
 impl Work {
     fn new(tab: (u32, u32), text: Arc<TextSystem>) -> Work {
-        Work { tab, tree: Tree::default(), fonts: Fonts::new(text), sizes: HashMap::new(), asked: HashSet::new(), coming: JoinSet::new(), made_for: Window::default() }
+        Work { tab, tree: Tree::default(), looks: None, touched: Touched::default(), fonts: Fonts::new(text), sizes: HashMap::new(), asked: HashSet::new(), coming: JoinSet::new(), made_for: Window::default() }
     }
 
     async fn follow(mut self) {
@@ -192,10 +195,10 @@ impl Work {
                 got = next => {
                     steps = None;
                     match got.ok().flatten() {
-                        Some((200, body)) => match read(&mut self.tree, &body) {
+                        Some((200, body)) => match read(&mut self.tree, &mut self.touched, &body) {
                             Some(last) => (after, new) = (last, true),
                             None => {
-                                (after, self.tree) = (0, Tree::default());
+                                (after, self.tree, self.touched) = (0, Tree::default(), Touched::all());
                                 tokio::time::sleep(Duration::from_secs(1)).await;
                             }
                         },
@@ -257,7 +260,11 @@ impl Work {
     fn make(&mut self, window: Window, site: &Site) -> Made {
         self.made_for = window;
         let (view, room) = (window.view, [window.wide, window.view[1]]);
-        let mut looks = Looks::new(page::Page::new(&self.tree), &self.tree.sheets, Screen { size: view, scale: 1.0, dark: window.dark });
+        let screen = Screen { size: view, scale: 1.0, dark: window.dark };
+        let mut looks = match self.looks.take() {
+            Some(l) => l.again(&self.tree, &self.tree.sheets, screen, &std::mem::take(&mut self.touched)),
+            None => Looks::new(page::Page::new(&self.tree), &self.tree.sheets, screen),
+        };
         looks.work_out();
         let mut natural: HashMap<Id, [f32; 2]> = HashMap::new();
         for n in &looks.page.nodes {
@@ -271,19 +278,19 @@ impl Work {
         }
         self.fonts.start(looks.faces());
         // A style can ask how big a box is, and the box can grow because of it.
-        for _ in 0..3 {
+        let mut left = 3;
+        let (mut items, spots) = loop {
             let mut b = Boxes::new(&looks, &mut self.fonts, &natural);
             b.lay_out(room);
             let rooms = b.rooms();
-            if !looks.give_room(&rooms) {
-                break;
+            if left == 0 || !looks.is_news(&rooms) {
+                break (gryt_page::draw::all(&b, &looks, room), gryt_page::draw::spots(&b, &looks));
             }
-        }
-        let mut b = Boxes::new(&looks, &mut self.fonts, &natural);
-        b.lay_out(room);
-        let mut items = gryt_page::draw::all(&b, &looks, room);
-        let spots = gryt_page::draw::spots(&b, &looks);
-        drop(b);
+            drop(b);
+            looks.give_room(&rooms);
+            left -= 1;
+        };
+        self.looks = Some(looks);
         for name in std::mem::take(&mut self.fonts.missing) {
             self.ask(&name, true, site);
         }
@@ -300,7 +307,7 @@ impl Work {
 }
 
 // The number of the last step, then each step with its length in front.
-fn read(tree: &mut Tree, mut b: &[u8]) -> Option<u64> {
+fn read(tree: &mut Tree, touched: &mut Touched, mut b: &[u8]) -> Option<u64> {
     let last = u64::from_be_bytes(b.split_off(..8)?.try_into().ok()?);
     while !b.is_empty() {
         let n = u32::from_be_bytes(b.split_off(..4)?.try_into().ok()?) as usize;
@@ -311,6 +318,7 @@ fn read(tree: &mut Tree, mut b: &[u8]) -> Option<u64> {
             *tree = Tree::default();
         }
         for c in changes {
+            touched.note(tree, &c);
             tree.apply(c).ok()?;
         }
     }
@@ -487,8 +495,8 @@ mod tests {
         let page = |id, sheet: &str| [Change::Sheet { id: sheet.into(), css: "a{}".into() }, Change::Whole(Branch { id, what: Told::Page { quirks: false }, inside: None, sheets: vec![], kids: vec![] })];
         let mut tree = Tree::default();
         let all = [7u64.to_be_bytes().to_vec(), step(&page(1, "one")), step(&page(2, "two"))].concat();
-        assert_eq!(read(&mut tree, &all), Some(7));
+        assert_eq!(read(&mut tree, &mut Touched::default(), &all), Some(7));
         assert_eq!((tree.root, tree.sheets.len(), tree.sheets.contains_key("two")), (Some(2), 1, true));
-        assert_eq!(read(&mut tree, &all[..20]), None, "cut off on the way");
+        assert_eq!(read(&mut tree, &mut Touched::default(), &all[..20]), None, "cut off on the way");
     }
 }
