@@ -71,6 +71,8 @@ pub struct Element {
     pub(crate) dirty: AtomicBool,
     // How much room there is in it, for the styles that ask. In 64ths of a pixel, and below zero when it isn't known.
     pub(crate) room: [AtomicI32; 2],
+    // An animation was started on it once.
+    pub(crate) moves: AtomicBool,
 }
 
 // SAFETY: `data` is the only part that isn't Sync, and Stylo hands each element to one thread at a time.
@@ -175,6 +177,7 @@ impl Page {
                     has_data: AtomicBool::new(false),
                     dirty: AtomicBool::new(true),
                     room: [AtomicI32::new(-1), AtomicI32::new(-1)],
+                    moves: false.into(),
                 }))
             }
         })

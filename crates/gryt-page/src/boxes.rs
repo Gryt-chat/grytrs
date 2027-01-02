@@ -1275,6 +1275,44 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn an_animation_goes_on_while_the_page_is_read_again_and_stops_where_it_says() {
+        let css = "@keyframes go{from{width:0}to{width:100px}} @keyframes to{to{width:100px}} .a{width:0;animation:to 1s linear forwards} .b{animation:go 1s linear;width:7px} @keyframes on{from{width:0}to{width:100px}} .c{animation:on 1s linear infinite alternate} .d{display:none} .d *{animation:go 1s infinite}";
+        let style = Branch { sheets: vec!["s".into()], ..el(1000, "style", "", vec![]) };
+        let kids = vec![el(2, "div", "a", vec![]), el(3, "div", "b", vec![]), el(5, "div", "d", vec![el(6, "div", "", vec![])])];
+        let mut t = Tree::default();
+        t.apply(Change::Whole(Branch { id: 1, what: Told::Page { quirks: false }, inside: None, sheets: vec![], kids: vec![el(1002, "html", "", vec![style, el(1001, "body", "", kids)])] })).unwrap();
+        let sheets: HashMap<String, String> = [("s".to_string(), css.to_string())].into();
+        let screen = Screen { size: [200.0, 100.0], scale: 1.0, dark: false };
+        let mut looks = Looks::new(Page::new(&t), &sheets, screen);
+        looks.work_out();
+        let mut at = |now: f64, more: Option<Change>| {
+            let mut touched = crate::looks::Touched::default();
+            if let Some(c) = more {
+                touched.note(&t, &c);
+                t.apply(c).unwrap();
+            }
+            let mut l = std::mem::replace(&mut looks, Looks::new(Page::new(&Tree::default()), &HashMap::new(), screen));
+            l.tick(now, &mut touched);
+            looks = l.again(&t, &sheets, screen, &touched);
+            looks.work_out();
+            let (mut letters, natural) = (Square::new(), HashMap::new());
+            let mut b = Boxes::new(&looks, &mut letters, &natural);
+            b.lay_out([200.0, 100.0]);
+            let wide = |id: Id| b.all.iter().position(|x| x.node == Some(looks.page.at[&id])).map(|i| b.all[i].layout.size.width.round());
+            let wides = [wide(2), wide(3)].map(Option::unwrap);
+            drop(b);
+            (wides, looks.is_moving(true), looks.is_moving(false))
+        };
+        assert_eq!(at(0.25, None), ([25.0, 25.0], true, true));
+        assert_eq!(at(0.5, Some(Change::Attr { id: 2, name: "title".into(), value: Some("x".into()) })), ([50.0, 50.0], true, true));
+        assert_eq!(at(1.5, None), ([100.0, 7.0], false, false), "one stays at the end, and the other goes back");
+        assert_eq!(at(1.6, Some(Change::Attr { id: 3, name: "title".into(), value: Some("x".into()) })), ([100.0, 7.0], false, false), "it doesn't start over");
+        let class = |id, c: &str| Some(Change::Attr { id, name: "class".into(), value: Some(c.into()) });
+        assert_eq!(at(2.0, class(3, "c")), ([100.0, 0.0], true, false), "this one never ends");
+        assert_eq!(at(3.25, None).0, [100.0, 75.0], "and is on its way back");
+    }
+
+    #[test]
     fn a_length_can_be_counted_in_letters() {
         let at = places(".o{width:4cap;height:2ch}", vec![el(2, "div", "o", vec![])]);
         assert_eq!(at(2)[2..], [25.0, 10.0]);

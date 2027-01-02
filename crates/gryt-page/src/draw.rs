@@ -284,32 +284,9 @@ impl<'a, 'b> Draw<'a, 'b> {
 
     // How it's moved, turned or made bigger by itself. Only what stays flat.
     fn moved(&self, i: usize) -> Option<Move> {
-        use style::values::generics::transform::{Rotate, Scale, Translate};
         let x = &self.b.all[i];
         x.node?;
-        let s = x.look.get_box();
-        if s.transform.0.is_empty() && matches!(s.translate, Translate::None) && matches!(s.scale, Scale::None) && matches!(s.rotate, Rotate::None) {
-            return None;
-        }
-        let r = self.rect(i);
-        let size = euclid::Rect::new(euclid::Point2D::new(Px::new(0.0), Px::new(0.0)), euclid::Size2D::new(Px::new(r[2]), Px::new(r[3])));
-        let mut m = STILL;
-        if let Translate::Translate(a, b, _) = &s.translate {
-            m = then(m, [1.0, 0.0, 0.0, 1.0, a.resolve(Px::new(r[2])).px(), b.resolve(Px::new(r[3])).px()]);
-        }
-        if let Rotate::Rotate(a) = &s.rotate {
-            let (sin, cos) = a.radians().sin_cos();
-            m = then(m, [cos, sin, -sin, cos, 0.0, 0.0]);
-        }
-        if let Scale::Scale(a, b, _) = &s.scale {
-            m = then(m, [*a, 0.0, 0.0, *b, 0.0, 0.0]);
-        }
-        if let Ok((t, _)) = s.transform.to_transform_3d_matrix(Some(&size)) {
-            m = then(m, [t.m11, t.m12, t.m21, t.m22, t.m41, t.m42]);
-        }
-        let o = &s.transform_origin;
-        let at = [r[0] + o.horizontal.resolve(Px::new(r[2])).px(), r[1] + o.vertical.resolve(Px::new(r[3])).px()];
-        Some(then([1.0, 0.0, 0.0, 1.0, at[0], at[1]], then(m, [1.0, 0.0, 0.0, 1.0, -at[0], -at[1]])))
+        moved(&x.look, self.rect(i))
     }
 
     pub(crate) fn push(&mut self, at: Rect, clip: Rect, fade: f32, mut what: What) {
@@ -656,6 +633,33 @@ impl<'a, 'b> Draw<'a, 'b> {
         }
         None
     }
+}
+
+// How a look moves a box that's here.
+pub(crate) fn moved(look: &ComputedValues, r: Rect) -> Option<Move> {
+    use style::values::generics::transform::{Rotate, Scale, Translate};
+    let s = look.get_box();
+    if s.transform.0.is_empty() && matches!(s.translate, Translate::None) && matches!(s.scale, Scale::None) && matches!(s.rotate, Rotate::None) {
+        return None;
+    }
+    let size = euclid::Rect::new(euclid::Point2D::new(Px::new(0.0), Px::new(0.0)), euclid::Size2D::new(Px::new(r[2]), Px::new(r[3])));
+    let mut m = STILL;
+    if let Translate::Translate(a, b, _) = &s.translate {
+        m = then(m, [1.0, 0.0, 0.0, 1.0, a.resolve(Px::new(r[2])).px(), b.resolve(Px::new(r[3])).px()]);
+    }
+    if let Rotate::Rotate(a) = &s.rotate {
+        let (sin, cos) = a.radians().sin_cos();
+        m = then(m, [cos, sin, -sin, cos, 0.0, 0.0]);
+    }
+    if let Scale::Scale(a, b, _) = &s.scale {
+        m = then(m, [*a, 0.0, 0.0, *b, 0.0, 0.0]);
+    }
+    if let Ok((t, _)) = s.transform.to_transform_3d_matrix(Some(&size)) {
+        m = then(m, [t.m11, t.m12, t.m21, t.m22, t.m41, t.m42]);
+    }
+    let o = &s.transform_origin;
+    let at = [r[0] + o.horizontal.resolve(Px::new(r[2])).px(), r[1] + o.vertical.resolve(Px::new(r[3])).px()];
+    Some(then([1.0, 0.0, 0.0, 1.0, at[0], at[1]], then(m, [1.0, 0.0, 0.0, 1.0, -at[0], -at[1]])))
 }
 
 #[cfg(test)]

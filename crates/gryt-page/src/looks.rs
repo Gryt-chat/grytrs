@@ -7,6 +7,7 @@ use euclid::{Scale, Size2D};
 use servo_arc::Arc;
 use style::context::{RegisteredSpeculativePainter, RegisteredSpeculativePainters, SharedStyleContext, StyleContext};
 use style::device::Device;
+use style::animation::{Animation, AnimationState, DocumentAnimationSet, KeyframesIterationState};
 use style::device::servo::{FontMetricsProvider, MediaData};
 use style::dom::{TElement, TNode};
 use style::driver::traverse_dom;
@@ -256,6 +257,9 @@ pub struct Looks {
     // The words that were measured for it.
     pub(crate) lines: Memory,
     asked: Asked,
+    // The page's own animations, and the time they go by, in seconds.
+    moving: DocumentAnimationSet,
+    pub now: f64,
 }
 
 fn device(page: &Page, screen: Screen, asked: Asked) -> Device {
@@ -297,14 +301,16 @@ impl Looks {
             let old = self.page.at.get(id).and_then(|at| self.page.element(*at));
             if let Some((old, new)) = old.zip(page.element(*at)) {
                 (0..2).for_each(|i| new.room[i].store(old.room[i].load(Ordering::Relaxed), Ordering::Relaxed));
+                new.moves.store(old.moves.load(Ordering::Relaxed), Ordering::Relaxed);
             }
         }
         let mut old = std::mem::replace(&mut self.page, Page::with_lock(&Tree::default(), page.lock.clone()));
         self.page.quirks = old.quirks;
         let same_rules = (self.order.clone(), screen == self.screen && page.quirks == old.quirks);
         let lines = std::mem::take(&mut self.lines).next();
+        let (moving, now) = (std::mem::take(&mut self.moving), self.now);
         let mut looks = Looks::from(page, css, screen, Some(self));
-        looks.lines = lines;
+        (looks.lines, looks.moving, looks.now) = (lines, moving, now);
         if !touched.all && same_rules == (looks.order.clone(), true) && !looks.sheets.values().any(|s| touched.is_seen_by(&s.1)) {
             looks.keep(&mut old, touched);
         }
@@ -426,7 +432,30 @@ impl Looks {
             }
         }
         drop(guard);
-        Looks { page, stylist, sheets, order: now, screen, lines: Memory::default(), asked }
+        Looks { page, stylist, sheets, order: now, screen, lines: Memory::default(), asked, moving: Default::default(), now: 0.0 }
+    }
+
+    // Goes on to this time. What moved since the last one has to be looked at again.
+    pub fn tick(&mut self, now: f64, touched: &mut Touched) {
+        for (key, set) in self.moving.sets.write().iter_mut() {
+            for a in set.animations.iter_mut().filter(|a| moves(a, self.now)) {
+                touched.under.insert(key.node.0 as Id);
+                if a.state == AnimationState::Pending && a.started_at <= now {
+                    a.state = AnimationState::Running;
+                }
+                // It's never told that it ended, or Stylo forgets it and starts it over.
+                (0..1000).any(|_| !a.iterate_if_necessary(now));
+            }
+        }
+        self.now = now;
+    }
+
+    // True when something will be somewhere else soon. `all` also counts what never ends.
+    pub fn is_moving(&mut self, all: bool) -> bool {
+        let shown = |id: Id| self.page.at.get(&id).and_then(|at| self.look(*at)).is_some_and(|l| !l.get_box().display.is_none());
+        let mut sets = self.moving.sets.write();
+        sets.retain(|key, _| shown(key.node.0 as Id));
+        sets.values().flat_map(|s| &s.animations).any(|a| moves(a, self.now) && (all || matches!(a.iteration_state, KeyframesIterationState::Finite(..))))
     }
 
     // Works out the look of everything that's shown and hasn't one yet.
@@ -441,10 +470,10 @@ impl Looks {
             visited_styles_enabled: false,
             options: Default::default(),
             guards,
-            current_time_for_animations: 0.0,
+            current_time_for_animations: self.now,
             traversal_flags: TraversalFlags::empty(),
             snapshot_map: &snapshots,
-            animations: Default::default(),
+            animations: self.moving.clone(),
             registered_speculative_painters: &NoPainters,
         };
         let token = Walk::pre_traverse(root, &context);
@@ -525,6 +554,10 @@ impl Looks {
         let data = e.looked_at().then(|| e.data.borrow())?;
         data.styles.get_primary().cloned()
     }
+}
+
+fn moves(a: &Animation, now: f64) -> bool {
+    matches!(a.state, AnimationState::Pending | AnimationState::Running) && !a.has_ended(now)
 }
 
 fn read(page: &Page, css: &str, media: &str, origin: Origin) -> Arc<Stylesheet> {

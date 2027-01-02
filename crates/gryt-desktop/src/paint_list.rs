@@ -254,7 +254,8 @@ fn thing(item: &Item, source: &dyn Source, zoom: f32, place: &dyn Fn(Rect) -> Bo
         What::Picture { round, picture, fit } => {
             // A drawing that's written in the page itself.
             let (name, make) = picture.strip_prefix("svg:").map_or((&**picture, None), |s| (s, Some(Make::Written)));
-            if let Some(p) = picture_of(name, None, make, source, window, cx) {
+            let now = picture_of(name, None, make, source, window, cx);
+            if let Some(p) = if make.is_some() { or_before(now, name, item.at) } else { now } {
                 lay(&p, *fit, item.at, corners(*round), place, window);
             }
         }
@@ -305,6 +306,7 @@ fn turned(item: &Item, turn: Turn, source: &dyn Source, zoom: f32, place: &dyn F
     let part = |[x, y, w, h]: Rect, c: u32| format!("<rect x=\"{x}\" y=\"{y}\" width=\"{w}\" height=\"{h}\" fill=\"{}\"/>", ink(c));
     let shape = match &item.what {
         What::Box { fill, round } => format!("<rect width=\"{w}\" height=\"{h}\" rx=\"{}\" fill=\"{}\"/>", round[0], ink(*fill)),
+        What::Border { wide, color, round } if round[0] > 0.0 && wide.iter().all(|s| *s == wide[0]) => ring([w, h], wide[0], round[0], &color.map(ink)),
         What::Border { wide: s, color, .. } => [([0.0, 0.0, w, s[0]], 0), ([w - s[1], 0.0, s[1], h], 1), ([0.0, h - s[2], w, s[2]], 2), ([0.0, 0.0, s[3], h], 3)].into_iter().filter(|(_, i)| s[*i] > 0.0).map(|(r, i)| part(r, color[i])).collect(),
         What::Picture { picture, fit, .. } => {
             let make = Make::Turned { turn, size: (w, h), fit: *fit };
@@ -327,6 +329,15 @@ fn turned(item: &Item, turn: Turn, source: &dyn Source, zoom: f32, place: &dyn F
     if let Some(p) = latest(&id, &svg, None, Some(Make::Written), source, window, cx) {
         lay(&p, Fit::Stretch, around(&p, zoom), Corners::default(), place, window);
     }
+}
+
+// A border with round corners, such as a spinner's. Each side has its own colour up to the middle of the corners.
+fn ring([w, h]: [f32; 2], wide: f32, round: f32, inks: &[String; 4]) -> String {
+    let m = w.min(h) / 2.0;
+    let line = format!("x=\"{0}\" y=\"{0}\" width=\"{1}\" height=\"{2}\" rx=\"{3}\"", wide / 2.0, (w - wide).max(0.0), (h - wide).max(0.0), (round.min(m) - wide / 2.0).max(0.0));
+    let (r, b) = (w - m, h - m);
+    let sides = [format!("0 0 {w} 0 {r} {m} {m} {m}"), format!("{w} 0 {w} {h} {r} {b} {r} {m}"), format!("0 {h} {w} {h} {r} {b} {m} {b}"), format!("0 0 0 {h} {m} {b} {m} {m}")];
+    sides.iter().zip(inks).enumerate().map(|(i, (side, ink))| format!("<clipPath id=\"s{i}\"><polygon points=\"{side}\"/></clipPath><rect {line} fill=\"none\" stroke-width=\"{wide}\" stroke=\"{}\" clip-path=\"url(#s{i})\"/>", ink.replace("fill-opacity", "stroke-opacity"))).collect()
 }
 
 // A picture that isn't used as it came.
@@ -567,6 +578,23 @@ fn picture_of(name: &str, color: Option<u32>, make: Option<Make>, source: &dyn S
     None
 }
 
+// A drawing that moves is a new one each time. The one that was here before stays until that's ready.
+fn or_before(now: Option<Picture>, name: &str, at: Rect) -> Option<Picture> {
+    let place = at.map(|v| v.round() as i32);
+    WRITTEN.with_borrow_mut(|w| {
+        if now.is_none() {
+            return w.get(&place).and_then(|k| kept(k).flatten());
+        }
+        if w.len() > MAX_WRITTEN {
+            w.clear();
+        }
+        w.insert(place, key_of(name, None, Some(Make::Written)));
+        now
+    })
+}
+
+const MAX_WRITTEN: usize = 500;
+
 // The one that's shown of each thing that keeps changing, and the one on its way with when it was asked for.
 #[derive(Default)]
 struct Frames {
@@ -576,6 +604,7 @@ struct Frames {
 
 thread_local! {
     static CANVASES: RefCell<HashMap<String, Frames>> = RefCell::new(HashMap::new());
+    static WRITTEN: RefCell<HashMap<[i32; 4], String>> = RefCell::new(HashMap::new());
 }
 
 const GIVE_UP: Duration = Duration::from_secs(2);

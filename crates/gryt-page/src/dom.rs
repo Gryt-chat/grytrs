@@ -9,6 +9,7 @@ use selectors::matching::{ElementSelectorFlags, MatchingContext};
 use selectors::sink::Push;
 use selectors::{Element as SelectorsElement, OpaqueElement};
 use servo_arc::{Arc, ArcBorrow};
+use style::animation::AnimationSetKey;
 use style::applicable_declarations::ApplicableDeclarationBlock;
 use style::context::{QuirksMode, SharedStyleContext};
 use style::data::{ElementDataMut, ElementDataRef};
@@ -173,7 +174,8 @@ impl<'a> TNode for N<'a> {
     }
 
     fn opaque(&self) -> OpaqueNode {
-        OpaqueNode(std::ptr::from_ref(self.0) as usize)
+        // By its number, as an animation goes on when the page around it is read again.
+        OpaqueNode(self.0.id as usize)
     }
 
     fn debug_id(self) -> usize {
@@ -296,6 +298,7 @@ impl<'a> TElement for E<'a> {
         self.e().style.as_ref().map(Arc::borrow_arc)
     }
 
+    // Stylo adds it after, as a step that starts from the page's own look mustn't start from where it is now.
     fn animation_rule(&self, _: &SharedStyleContext) -> Option<Arc<Locked<PropertyDeclarationBlock>>> {
         None
     }
@@ -390,19 +393,22 @@ impl<'a> TElement for E<'a> {
     }
 
     fn may_have_animations(&self) -> bool {
-        false
+        self.e().moves.load(Ordering::Relaxed)
     }
 
-    fn set_may_have_animations(&self) {}
-
-    fn has_animations(&self, _: &SharedStyleContext) -> bool {
-        false
+    fn set_may_have_animations(&self) {
+        self.e().moves.store(true, Ordering::Relaxed);
     }
 
-    fn has_css_animations(&self, _: &SharedStyleContext, _: Option<PseudoElement>) -> bool {
-        false
+    fn has_animations(&self, c: &SharedStyleContext) -> bool {
+        [None, Some(PseudoElement::Before), Some(PseudoElement::After)].into_iter().any(|p| self.has_css_animations(c, p))
     }
 
+    fn has_css_animations(&self, c: &SharedStyleContext, which: Option<PseudoElement>) -> bool {
+        self.may_have_animations() && c.animations.has_active_animations(&AnimationSetKey::new(self.n().opaque(), which))
+    }
+
+    // The app itself takes things to their new look.
     fn has_css_transitions(&self, _: &SharedStyleContext, _: Option<PseudoElement>) -> bool {
         false
     }
