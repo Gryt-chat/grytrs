@@ -9,7 +9,7 @@ use style::values::generics::counters::{GenericContent, GenericContentItem};
 use style::values::specified::box_::{ContainerType, DisplayInside, DisplayOutside};
 use taffy::prelude::*;
 use taffy::{MaybeResolve, ResolveOrZero};
-use taffy::style::Overflow;
+use taffy::style::{BoxGenerationMode, Contain, ContainingBlockClaims, CoreStyle, Direction, FlexboxItemStyle, Overflow};
 use taffy::tree::{Cache, OofCandidates, OofPositioningArea, Layout, LayoutInput, LayoutOutput, RunMode, SizingMode};
 use taffy::{BlockContext, CacheTree, LayoutBlockContainer, LayoutContainingBlock, LayoutFlexboxContainer, LayoutGridContainer, compute_block_layout, compute_cached_layout, compute_flexbox_layout, compute_grid_layout, compute_hidden_layout, compute_leaf_layout, compute_oof_layout, compute_root_layout};
 
@@ -827,7 +827,7 @@ impl LayoutFlexboxContainer for Boxes<'_> {
     where
         Self: 'b;
     type FlexboxItemStyle<'b>
-        = &'b Style
+        = Part<'b>
     where
         Self: 'b;
 
@@ -835,8 +835,110 @@ impl LayoutFlexboxContainer for Boxes<'_> {
         &self.all[usize::from(n)].style
     }
 
-    fn get_flexbox_child_style(&self, n: NodeId) -> &Style {
-        &self.all[usize::from(n)].style
+    fn get_flexbox_child_style(&self, n: NodeId) -> Part<'_> {
+        Part(&self.all[usize::from(n)].style)
+    }
+}
+
+// Taffy gives a part of a flex box that cuts off its content no width of its own, so it's told that nothing is cut off.
+pub struct Part<'a>(&'a Style);
+
+impl CoreStyle for Part<'_> {
+    type CustomIdent = <Style as CoreStyle>::CustomIdent;
+
+    fn overflow(&self) -> taffy::geometry::Point<Overflow> {
+        taffy::geometry::Point { x: Overflow::Visible, y: Overflow::Visible }
+    }
+
+    fn min_size(&self) -> Size<LengthPercentageAuto> {
+        let cuts = self.0.overflow.x.is_scroll_container() || self.0.overflow.y.is_scroll_container();
+        self.0.min_size().map(|v| if cuts && v.is_auto() { length(0.0) } else { v })
+    }
+
+    fn box_generation_mode(&self) -> BoxGenerationMode {
+        self.0.box_generation_mode()
+    }
+
+    fn is_block(&self) -> bool {
+        self.0.is_block()
+    }
+
+    fn is_compressible_replaced(&self) -> bool {
+        self.0.is_compressible_replaced()
+    }
+
+    fn is_replaced(&self) -> bool {
+        self.0.is_replaced()
+    }
+
+    fn box_sizing(&self) -> BoxSizing {
+        self.0.box_sizing()
+    }
+
+    fn direction(&self) -> Direction {
+        self.0.direction()
+    }
+
+    fn scrollbar_width(&self) -> f32 {
+        self.0.scrollbar_width()
+    }
+
+    fn position(&self) -> taffy::style::Position {
+        self.0.position()
+    }
+
+    fn inset(&self) -> Rect<LengthPercentageAuto> {
+        self.0.inset()
+    }
+
+    fn is_containing_block(&self) -> ContainingBlockClaims {
+        self.0.is_containing_block()
+    }
+
+    fn size(&self) -> Size<Dimension> {
+        self.0.size()
+    }
+
+    fn max_size(&self) -> Size<LengthPercentageAuto> {
+        self.0.max_size()
+    }
+
+    fn aspect_ratio(&self) -> Option<f32> {
+        self.0.aspect_ratio()
+    }
+
+    fn margin(&self) -> Rect<LengthPercentageAuto> {
+        self.0.margin()
+    }
+
+    fn padding(&self) -> Rect<LengthPercentage> {
+        self.0.padding()
+    }
+
+    fn border(&self) -> Rect<LengthPercentage> {
+        self.0.border()
+    }
+
+    fn contain(&self) -> Contain {
+        self.0.contain()
+    }
+}
+
+impl FlexboxItemStyle for Part<'_> {
+    fn flex_basis(&self) -> Dimension {
+        self.0.flex_basis()
+    }
+
+    fn flex_grow(&self) -> f32 {
+        self.0.flex_grow()
+    }
+
+    fn flex_shrink(&self) -> f32 {
+        self.0.flex_shrink()
+    }
+
+    fn align_self(&self) -> Option<AlignSelf> {
+        self.0.align_self()
     }
 }
 
@@ -904,7 +1006,7 @@ pub(crate) mod tests {
     }
 
     // Where the elements end up.
-    fn places(css: &str, kids: Vec<Branch>) -> impl Fn(Id) -> [f32; 4] {
+    fn places(css: &str, kids: Vec<Branch>) -> impl Fn(Id) -> [f32; 4] + use<> {
         let all = laid(css, kids, |b, looks| {
             let mut all: HashMap<Id, [f32; 4]> = HashMap::new();
             for (i, x) in b.all.iter().enumerate() {
@@ -964,5 +1066,28 @@ pub(crate) mod tests {
         let at = places(css, vec![el(2, "table", "", vec![el(3, "tr", "", vec![el(4, "td", "w", vec![]), el(5, "td", "w", vec![])])]), el(6, "tr", "", vec![el(7, "td", "w", vec![])])]);
         assert_eq!((at(2)[2], at(4)[2], at(5)[0]), (106.0, 52.0, 53.0));
         assert_eq!(at(7), [0.0, 4.0, 54.0, 4.0]);
+    }
+
+    #[test]
+    fn a_caption_goes_over_or_under_its_table() {
+        let css = |side: &str| format!("caption{{caption-side:{side}}} table{{border-spacing:0}} td{{padding:0;width:50px}}");
+        let of = |side: &str| places(&css(side), vec![el(2, "table", "", vec![el(3, "caption", "", vec![words(8, "owl")]), el(4, "tr", "", vec![el(5, "td", "", vec![words(9, "x")])])])]);
+        let (over, under) = (of("top"), of("bottom"));
+        assert_eq!((over(3)[1], over(5)[1], over(2)[3]), (0.0, 10.0, 20.0));
+        assert_eq!((under(3)[1], under(5)[1], under(2)[3]), (10.0, 0.0, 20.0));
+    }
+
+    #[test]
+    fn a_part_that_starts_from_nothing_still_gets_room_for_its_words() {
+        let css = ".a{display:flex} .i{min-width:0} .r{display:flex} .n{flex:1 1 0;min-width:0;overflow:hidden;white-space:nowrap;margin-right:5px} .l{flex-shrink:0}";
+        let at = places(css, vec![el(2, "div", "a", vec![el(3, "div", "i", vec![el(4, "div", "r", vec![el(5, "span", "n", vec![words(8, "v1.33.0")]), el(6, "span", "l", vec![words(9, "new")])])])])]);
+        assert_eq!((at(5)[2], at(6)[0], at(3)[2]), (35.0, 40.0, 55.0));
+    }
+
+    #[test]
+    fn a_line_that_stays_whole_isnt_broken_after_a_part_that_may_break() {
+        let css = ".n{width:50px;white-space:nowrap} i{white-space:break-spaces}";
+        let at = places(css, vec![el(2, "div", "n", vec![words(7, "an "), el(3, "i", "", vec![words(8, "owl")]), words(9, " with feathers")])]);
+        assert_eq!(at(2)[3], 10.0);
     }
 }

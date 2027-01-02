@@ -5,6 +5,8 @@ use taffy::prelude::*;
 use taffy::tree::{LayoutInput, LayoutOutput, RunMode, SizingMode};
 use taffy::compute_leaf_layout;
 
+use style::values::specified::table::CaptionSide;
+
 use crate::boxes::{Boxes, calc};
 use crate::lines::Laid;
 use crate::page::At;
@@ -202,13 +204,19 @@ impl Table {
             widths.iter().for_each(|w| xs.push(xs[xs.len() - 1] + w + self.gap[0]));
             let over = |c: &Cell| xs[c.col + c.cols] - xs[c.col] - self.gap[0];
             let mut y = 0.0;
-            for cap in &self.captions {
-                let size = b.compute_child_layout(NodeId::from(*cap), input(if whole { RunMode::PerformLayout } else { RunMode::ComputeSize }, Size { width: Some(wide + left + right), height: None }, Some(wide), AvailableSpace::Definite(wide)));
-                let m = b.margins(*cap, Some(wide));
+            let under = |b: &Boxes, c: usize| b.all[c].look.get_inherited_table().caption_side == CaptionSide::Bottom;
+            let caption = |b: &mut Boxes, cap: usize, y: f32| {
+                let size = b.compute_child_layout(NodeId::from(cap), input(if whole { RunMode::PerformLayout } else { RunMode::ComputeSize }, Size { width: Some(wide + left + right), height: None }, Some(wide), AvailableSpace::Definite(wide)));
+                let m = b.margins(cap, Some(wide));
                 if whole {
-                    b.put(*cap, [0.0, m[0]], size.size);
+                    b.put(cap, [0.0, y + m[0]], size.size);
                 }
-                y += size.size.height + m[0] + m[2];
+                size.size.height + m[0] + m[2]
+            };
+            for cap in &self.captions {
+                if !under(b, *cap) {
+                    y += caption(b, *cap, y);
+                }
             }
             let mut talls: Vec<f32> = self.rows.iter().map(|r| r.tall).collect();
             let mut own = vec![0.0; self.cells.len()];
@@ -257,7 +265,13 @@ impl Table {
                     }
                 }
             }
-            Size { width: wide, height: *ys.last().unwrap() }
+            let mut y = *ys.last().unwrap();
+            for cap in &self.captions {
+                if under(b, *cap) {
+                    y += caption(b, *cap, top + y);
+                }
+            }
+            Size { width: wide, height: y }
         });
         out.oof_candidates.append(&mut lost);
         out.size.width = out.size.width.max(least + left + right);
