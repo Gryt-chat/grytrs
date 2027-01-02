@@ -5,7 +5,7 @@ use std::time::{Duration, Instant};
 
 use gpui::{App, Bounds, Corners, Edges, Pixels, RenderImage, SharedString, Window, point, px, size};
 use gryt_core::http::get_with;
-use gryt_core::page_list::{Face, Field, Fit, Item, Page, Rect, SELECTED, Text, Turn, What, font_name};
+use gryt_core::page_list::{self, Face, Field, Fit, Item, Page, Rect, SELECTED, Text, Turn, What, font_name};
 
 use crate::theme::rgba;
 
@@ -252,7 +252,9 @@ fn thing(item: &Item, source: &dyn Source, zoom: f32, place: &dyn Fn(Rect) -> Bo
         }
         What::Text(text) => words(text, item, zoom, at, place(item.clip), lit, window, cx),
         What::Picture { round, picture, fit } => {
-            if let Some(p) = picture_of(picture, None, None, source, window, cx) {
+            // A drawing that's written in the page itself.
+            let (name, make) = picture.strip_prefix("svg:").map_or((&**picture, None), |s| (s, Some(Make::Written)));
+            if let Some(p) = picture_of(name, None, make, source, window, cx) {
                 lay(&p, *fit, item.at, corners(*round), place, window);
             }
         }
@@ -445,7 +447,12 @@ fn fetch_font(file: &str, source: &dyn Source, window: &Window, cx: &mut App) {
     if FILES.with_borrow(|f| f.contains_key(file) || f.len() >= MAX_FONTS) {
         return;
     }
-    FILES.with_borrow_mut(|f| f.insert(file.into(), false));
+    // Our own layout has it already, as it needs to know how wide the letters are.
+    let here = crate::page_engine::has_font(file);
+    FILES.with_borrow_mut(|f| f.insert(file.into(), here));
+    if here {
+        return;
+    }
     let ((url, token), file) = (source.file(file), file.to_string());
     let got = cx.background_executor().spawn(async move { crate::updater::block_on(get_with(&url, MAX_PICTURE, Some(&token))) });
     window.spawn(cx, async move |cx| {
@@ -470,6 +477,28 @@ fn own_font(text: &Text) -> Option<gpui::Font> {
 }
 
 // The first of the page's fonts this computer has.
+fn any(names: &[&str], here: &HashSet<String>) -> Option<String> {
+    names.iter().find(|n| here.contains(**n)).map(|n| n.to_string())
+}
+
+// What a family in a page is called on this computer. None when it isn't here.
+pub fn installed(name: &str, here: &HashSet<String>) -> Option<String> {
+    match name {
+        "system-ui" | "-apple-system" | "BlinkMacSystemFont" | "ui-sans-serif" => Some(".SystemUIFont".to_string()),
+        "sans-serif" => any(&["Helvetica", "Arial", "Liberation Sans", "DejaVu Sans"], here),
+        "serif" | "ui-serif" => any(&SERIF, here),
+        "monospace" | "ui-monospace" => any(&["Menlo", "Consolas", "Liberation Mono", "DejaVu Sans Mono"], here),
+        name => any(&[name], here),
+    }
+}
+
+const SERIF: [&str; 4] = ["Times", "Times New Roman", "Liberation Serif", "DejaVu Serif"];
+
+pub fn family_in(css: &str, here: &HashSet<String>) -> SharedString {
+    let found = css.split(',').map(|f| f.trim().trim_matches(['"', '\''])).find_map(|name| installed(name, here));
+    found.or_else(|| any(&SERIF, here)).unwrap_or(".SystemUIFont".into()).into()
+}
+
 fn family(css: &str, window: &Window) -> SharedString {
     FONTS.with_borrow_mut(|(here, known)| {
         if let Some(f) = known.get(css) {
@@ -478,16 +507,7 @@ fn family(css: &str, window: &Window) -> SharedString {
         if here.is_empty() {
             here.extend(window.text_system().all_font_names());
         }
-        let own = |name: &str| here.contains(name).then(|| name.to_string());
-        let any = |names: &[&str]| names.iter().find_map(|n| own(n));
-        let found = css.split(',').map(|f| f.trim().trim_matches(['"', '\''])).find_map(|name| match name {
-            "system-ui" | "-apple-system" | "BlinkMacSystemFont" | "ui-sans-serif" => Some(".SystemUIFont".to_string()),
-            "sans-serif" => any(&["Helvetica", "Arial", "Liberation Sans", "DejaVu Sans"]),
-            "serif" | "ui-serif" => any(&["Times", "Times New Roman", "Liberation Serif", "DejaVu Serif"]),
-            "monospace" | "ui-monospace" => any(&["Menlo", "Consolas", "Liberation Mono", "DejaVu Sans Mono"]),
-            name => own(name),
-        });
-        let found: SharedString = found.or_else(|| any(&["Times", "Times New Roman", "Liberation Serif", "DejaVu Serif"])).unwrap_or(".SystemUIFont".into()).into();
+        let found = family_in(css, here);
         known.insert(css.to_string(), found.clone());
         found
     })
@@ -522,11 +542,16 @@ fn picture_of(name: &str, color: Option<u32>, make: Option<Make>, source: &dyn S
     // It's turned from the one that's here, and not fetched again for every angle.
     let straight = if let Some(Make::Turned { .. }) = make { Some(picture_of(name, color, None, source, window, cx)?) } else { None };
     PICTURES.with_borrow_mut(|p| p.insert(key.clone(), Kept::new(None)));
-    let ((url, token), written) = (source.file(name), matches!(make, Some(Make::Written)).then(|| name.as_bytes().to_vec()));
+    let written = match make {
+        Some(Make::Written) => Some(name.as_bytes().to_vec()),
+        Some(Make::Turned { .. }) => None,
+        None => name.strip_prefix("data:").and_then(page_list::written_out).or_else(|| crate::page_engine::file(name)),
+    };
+    let (url, token) = source.file(name);
     let svg = cx.svg_renderer();
     let read = cx.background_executor().spawn(async move {
         if let Some(own) = written {
-            return read(&own, None, svg);
+            return read(&own, color, svg);
         }
         if let (Some(p), Some(Make::Turned { turn, size, fit })) = (straight, make) {
             return turn_picture(&p, turn, size, fit);

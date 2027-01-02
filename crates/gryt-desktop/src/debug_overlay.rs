@@ -42,7 +42,8 @@ pub fn advanced_page(c: &Client, cx: &mut Context<Client>) -> AnyElement {
             .child(crate::user_settings::toggle("show-mic-overlay", dbg::SHOW_MIC_OVERLAY, dbg::SHOW_MIC_OVERLAY_TEXT, SHOW_MIC.load(Ordering::Relaxed), |_, on| crate::prefs::set(&SHOW_MIC, on), cx))
             .child(crate::user_settings::toggle("show-video-overlay", dbg::SHOW_VIDEO_OVERLAY, dbg::SHOW_VIDEO_OVERLAY_TEXT, SHOW_VIDEO.load(Ordering::Relaxed), |_, on| crate::prefs::set(&SHOW_VIDEO, on), cx))
             .child(crate::user_settings::toggle("show-browser-overlay", dbg::SHOW_BROWSER_OVERLAY, gryt_core::lang::tr(dbg::SHOW_BROWSER_OVERLAY_TEXT), SHOW_BROWSER.load(Ordering::Relaxed), |_, on| crate::prefs::set(&SHOW_BROWSER, on), cx))
-            .child(crate::user_settings::toggle("draw-browser-pages", dbg::DRAW_BROWSER_PAGES, gryt_core::lang::tr(dbg::DRAW_BROWSER_PAGES_TEXT), crate::drawn_page::ON.load(Ordering::Relaxed), |_, on| crate::prefs::set(&crate::drawn_page::ON, on), cx));
+            .child(crate::user_settings::toggle("draw-browser-pages", dbg::DRAW_BROWSER_PAGES, gryt_core::lang::tr(dbg::DRAW_BROWSER_PAGES_TEXT), crate::drawn_page::ON.load(Ordering::Relaxed), |_, on| crate::prefs::set(&crate::drawn_page::ON, on), cx))
+            .child(crate::user_settings::toggle("page-engine", dbg::PAGE_ENGINE, gryt_core::lang::tr(dbg::PAGE_ENGINE_TEXT), crate::page_engine::ON.load(Ordering::Relaxed), |_, on| crate::prefs::set(&crate::page_engine::ON, on), cx));
     }
     page.into_any_element()
 }

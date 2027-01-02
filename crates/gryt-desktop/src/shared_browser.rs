@@ -875,7 +875,7 @@ pub fn surface(page: Page, people: HashMap<u32, Person>, site: (String, String),
     let (this, pasting, drawn_from) = (cx.weak_entity(), site.clone(), site.clone());
     let shared = page_of(host);
     take_seat(host, track, &shared);
-    let page_drawn = crate::drawn_page::live(host, shared.at, &site);
+    let page_drawn = crate::drawn_page::live(host, shared.at, &site).map(|p| crate::page_engine::dress(p, (host, shared.at), &site, cx.text_system()));
     video_for(page_drawn.as_deref(), shared.at == shared.streamed);
     *VIEW.lock().unwrap() = page_drawn.as_ref().map(|p| (p.view[0] as u32, p.view[1] as u32)).filter(|v| v.0 > 0 && v.1 > 0);
     let over = page_drawn.as_ref().map_or(shared.over.clone(), |p| p.over.clone());

@@ -827,6 +827,11 @@ fn handle(line: &str, shared: &Arc<Mutex<Shared>>, tx: &UnboundedSender<Request>
             crate::wake();
             json!({"ok": true}).to_string()
         }
+        "engine" => {
+            crate::prefs::set(&crate::page_engine::ON, on_off(Some(rest), true));
+            crate::wake();
+            json!({"ok": true}).to_string()
+        }
         "notice-dialog" => {
             let (title, message) = rest.trim().split_once('|').unwrap_or((rest.trim(), ""));
             crate::confirm_dialog::notice(title.to_string(), message.to_string());

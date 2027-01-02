@@ -3329,6 +3329,7 @@ dependencies = [
  "gpui_windows",
  "gryt-core",
  "gryt-helper",
+ "gryt-page",
  "gryt-session",
  "gryt-xz",
  "image",

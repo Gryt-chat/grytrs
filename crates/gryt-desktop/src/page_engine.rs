@@ -1,0 +1,450 @@
+use std::collections::{HashMap, HashSet};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
+use gpui::{TextRun, TextSystem, WindowTextSystem, px};
+use gryt_core::http::get_with;
+use gryt_core::page_list::{self, Item, Page, What, font_name};
+use gryt_core::page_tree::{Change, Id, Tree};
+use gryt_core::tab_book::TREE;
+use gryt_page::boxes::Boxes;
+use gryt_page::letters::{Font, Letters, Metrics, faces_for, wanted};
+use gryt_page::looks::{Face, Looks, Screen};
+use gryt_page::page::{self, Kind};
+use tokio::task::JoinSet;
+
+use crate::drawn_page::Site;
+
+// Pages are laid out in the app itself, and not by the server.
+pub static ON: AtomicBool = AtomicBool::new(false);
+
+const UNSEEN: Duration = Duration::from_secs(2);
+const MAX_STEPS: usize = 128 << 20;
+const MAX_FILE: usize = 16 << 20;
+const MAX_PICTURES: usize = 400;
+const AT_ONCE: usize = 8;
+const MAX_WORDS: usize = 50_000;
+
+// The window that the page is in, as the site knows it.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+struct Window {
+    view: [f32; 2],
+    // Without the scrollbar that Chromium has beside it.
+    wide: f32,
+    dark: bool,
+}
+
+// What the thread below is asked for, and what it has.
+struct Live {
+    tab: (u32, u32),
+    site: Site,
+    window: Window,
+    seen: Instant,
+    made: Option<Arc<Made>>,
+}
+
+#[derive(Default)]
+struct Made {
+    view: [f32; 2],
+    tall: f32,
+    items: Vec<Item>,
+    fonts: Vec<page_list::Face>,
+}
+
+static LIVE: Mutex<Option<Live>> = Mutex::new(None);
+// The last one that was put together, as the app knows a page by its place in memory.
+static DRESSED: Mutex<Option<(Arc<Page>, Arc<Made>, Arc<Page>)>> = Mutex::new(None);
+// Files that came for their size, so they aren't fetched again to be drawn.
+static FILES: Mutex<Option<HashMap<String, Arc<Vec<u8>>>>> = Mutex::new(None);
+static FONTS: Mutex<Option<HashSet<String>>> = Mutex::new(None);
+
+pub fn file(name: &str) -> Option<Vec<u8>> {
+    FILES.lock().unwrap().as_mut()?.remove(name).map(|f| f.to_vec())
+}
+
+pub fn has_font(name: &str) -> bool {
+    FONTS.lock().unwrap().as_ref().is_some_and(|f| f.contains(name))
+}
+
+// The page with everything on it where our own layout puts it. Unchanged until that's done.
+pub fn dress(page: Arc<Page>, tab: (u32, u32), site: &Site, text: &Arc<TextSystem>) -> Arc<Page> {
+    if !ON.load(Ordering::Relaxed) || page.view[0] < 1.0 {
+        return page;
+    }
+    let window = Window { view: page.view, wide: page.view[0] - page.bar, dark: page.dark };
+    let mut live = LIVE.lock().unwrap();
+    let made = match live.as_mut().filter(|l| l.tab == tab && l.site.0 == site.0) {
+        Some(l) => {
+            (l.seen, l.window) = (Instant::now(), window);
+            l.site.1.clone_from(&site.1);
+            l.made.clone()
+        }
+        None => {
+            *live = Some(Live { tab, site: site.clone(), window, seen: Instant::now(), made: None });
+            let text = text.clone();
+            std::thread::spawn(move || crate::updater::block_on(Work::new(tab, text).follow()));
+            None
+        }
+    };
+    drop(live);
+    let Some(made) = made else { return page };
+    let mut last = DRESSED.lock().unwrap();
+    if let Some((_, _, done)) = last.as_ref().filter(|(p, m, _)| Arc::ptr_eq(p, &page) && Arc::ptr_eq(m, &made)) {
+        return done.clone();
+    }
+    let done = Arc::new(Page {
+        width: made.view[0].max(page.view[0]),
+        height: made.tall,
+        items: made.items.clone(),
+        fonts: made.fonts.clone(),
+        // shortcut: what scrolls by itself, sticks or is written in comes when the layout knows of it.
+        boxes: vec![],
+        sticky: vec![],
+        field: None,
+        reacts: None,
+        ..(*page).clone()
+    });
+    *last = Some((page, made, done.clone()));
+    done
+}
+
+fn with_live<T>(tab: (u32, u32), f: impl FnOnce(&mut Live) -> T) -> Option<T> {
+    LIVE.lock().unwrap().as_mut().filter(|l| l.tab == tab && l.seen.elapsed() < UNSEEN).map(f)
+}
+
+// The file's own name, out of "gryt:<name>#part".
+fn plain(name: &str) -> Option<&str> {
+    name.strip_prefix("gryt:").map(|n| n.split('#').next().unwrap_or(n))
+}
+
+// One page that's followed, on a thread of its own.
+struct Work {
+    tab: (u32, u32),
+    tree: Tree,
+    fonts: Fonts,
+    sizes: HashMap<String, [f32; 2]>,
+    // Everything that was asked for, as one that can't be had isn't asked for again.
+    asked: HashSet<String>,
+    coming: JoinSet<(String, bool, Vec<u8>)>,
+    made_for: Window,
+}
+
+impl Work {
+    fn new(tab: (u32, u32), text: Arc<TextSystem>) -> Work {
+        Work { tab, tree: Tree::default(), fonts: Fonts::new(text), sizes: HashMap::new(), asked: HashSet::new(), coming: JoinSet::new(), made_for: Window::default() }
+    }
+
+    async fn follow(mut self) {
+        let (host, tab) = self.tab;
+        let mut after = 0;
+        let mut steps = None;
+        loop {
+            let Some((site, window)) = with_live(self.tab, |l| (l.site.clone(), l.window)) else { break };
+            let url = crate::shared_browser::page_url(&site.0, &format!("?tab={}&after={after}", tab | TREE));
+            let token = site.1.clone();
+            let next = steps.get_or_insert_with(|| tokio::spawn(async move { get_with(&url, MAX_STEPS, Some(&token)).await.ok().map(|r| (r.status, r.body.to_vec())) }));
+            let mut new = window != self.made_for;
+            tokio::select! {
+                got = next => {
+                    steps = None;
+                    match got.ok().flatten() {
+                        Some((200, body)) => match read(&mut self.tree, &body) {
+                            Some(last) => (after, new) = (last, true),
+                            None => {
+                                (after, self.tree) = (0, Tree::default());
+                                tokio::time::sleep(Duration::from_secs(1)).await;
+                            }
+                        },
+                        Some((204, _)) => {}
+                        _ => tokio::time::sleep(Duration::from_secs(1)).await,
+                    }
+                }
+                Some(file) = self.coming.join_next() => {
+                    new |= self.took(file);
+                    // All that are here already count as one.
+                    while let Some(file) = self.coming.try_join_next() {
+                        new |= self.took(file);
+                    }
+                }
+                () = tokio::time::sleep(Duration::from_millis(200)) => {}
+            }
+            if new && self.tree.root.is_some() {
+                let made = self.make(window, &site);
+                with_live(self.tab, |l| l.made = Some(Arc::new(made)));
+                crate::wake();
+            }
+        }
+        let mut live = LIVE.lock().unwrap();
+        if live.as_ref().is_some_and(|l| l.tab == (host, tab) && l.seen.elapsed() >= UNSEEN) {
+            *live = None;
+        }
+    }
+
+    fn took(&mut self, file: Result<(String, bool, Vec<u8>), tokio::task::JoinError>) -> bool {
+        let Ok((name, font, bytes)) = file else { return false };
+        if bytes.is_empty() {
+            return false;
+        }
+        if font {
+            return self.fonts.add(name, bytes);
+        }
+        let Some(size) = size_of(&bytes) else { return false };
+        self.sizes.insert(name.clone(), size);
+        let mut files = FILES.lock().unwrap();
+        let files = files.get_or_insert_default();
+        if files.len() > MAX_PICTURES {
+            files.clear();
+        }
+        files.insert(name, Arc::new(bytes));
+        true
+    }
+
+    fn ask(&mut self, name: &str, font: bool, site: &Site) {
+        if self.coming.len() >= AT_ONCE || !self.asked.insert(name.into()) {
+            return;
+        }
+        let (url, token, name) = (crate::shared_browser::page_url(&site.0, &format!("/{name}")), site.1.clone(), name.to_string());
+        self.coming.spawn(async move {
+            let got = get_with(&url, MAX_FILE, Some(&token)).await.ok().filter(|r| r.status == 200);
+            (name, font, got.map(|r| r.body.to_vec()).unwrap_or_default())
+        });
+    }
+
+    fn make(&mut self, window: Window, site: &Site) -> Made {
+        self.made_for = window;
+        let (view, room) = (window.view, [window.wide, window.view[1]]);
+        let mut looks = Looks::new(page::Page::new(&self.tree), &self.tree.sheets, Screen { size: view, scale: 1.0, dark: window.dark });
+        looks.work_out();
+        let mut natural: HashMap<Id, [f32; 2]> = HashMap::new();
+        for n in &looks.page.nodes {
+            let Kind::Element(e) = &n.kind else { continue };
+            let Some(name) = e.attr("src").filter(|_| e.is("img")).and_then(plain) else { continue };
+            match self.sizes.get(name) {
+                Some(s) => drop(natural.insert(n.id, *s)),
+                None if self.asked.len() < MAX_PICTURES => self.ask(name, false, site),
+                None => {}
+            }
+        }
+        self.fonts.start(looks.faces());
+        // A style can ask how big a box is, and the box can grow because of it.
+        for _ in 0..3 {
+            let mut b = Boxes::new(&looks, &mut self.fonts, &natural);
+            b.lay_out(room);
+            let rooms = b.rooms();
+            if !looks.give_room(&rooms) {
+                break;
+            }
+        }
+        let mut b = Boxes::new(&looks, &mut self.fonts, &natural);
+        b.lay_out(room);
+        let mut items = gryt_page::draw::all(&b, &looks, room);
+        drop(b);
+        for name in std::mem::take(&mut self.fonts.missing) {
+            self.ask(&name, true, site);
+        }
+        for i in &mut items {
+            if let What::Picture { picture, .. } | What::Stencil { picture, .. } = &mut i.what
+                && let Some(name) = plain(picture)
+            {
+                *picture = name.into();
+            }
+        }
+        let tall = items.first().map_or(view[1], |i| i.at[3]);
+        Made { view, tall, items, fonts: self.fonts.used.values().cloned().collect() }
+    }
+}
+
+// The number of the last step, then each step with its length in front.
+fn read(tree: &mut Tree, mut b: &[u8]) -> Option<u64> {
+    let last = u64::from_be_bytes(b.split_off(..8)?.try_into().ok()?);
+    while !b.is_empty() {
+        let n = u32::from_be_bytes(b.split_off(..4)?.try_into().ok()?) as usize;
+        let step = std::io::Read::take(flate2::read::GzDecoder::new(b.split_off(..n)?), MAX_STEPS as u64);
+        let changes: Vec<Change> = serde_json::from_reader(step).ok()?;
+        // A whole page comes with all its styles, so those of the one before go.
+        if changes.iter().any(|c| matches!(c, Change::Whole(_))) {
+            *tree = Tree::default();
+        }
+        for c in changes {
+            tree.apply(c).ok()?;
+        }
+    }
+    Some(last)
+}
+
+// How big a picture is, in the page's own pixels.
+fn size_of(bytes: &[u8]) -> Option<[f32; 2]> {
+    let head = String::from_utf8_lossy(&bytes[..bytes.len().min(2000)]).into_owned();
+    if let Some(at) = head.find("<svg") {
+        let tag = &head[at..head[at..].find('>').map_or(head.len(), |e| at + e)];
+        let attr = |n: &str| {
+            let rest = &tag[tag.find(&format!(" {n}="))? + n.len() + 2..];
+            let q = rest.chars().next().filter(|c| "\"'".contains(*c))?;
+            rest[1..].split(q).next()
+        };
+        let side = |n: &str| attr(n)?.trim_end_matches("px").trim().parse::<f32>().ok().filter(|v| *v > 0.0);
+        let view: Vec<f32> = attr("viewBox").unwrap_or_default().split([' ', ',']).filter_map(|v| v.parse().ok()).collect();
+        let shape = view.get(2..4).filter(|v| v[0] > 0.0 && v[1] > 0.0).map(|v| v[0] / v[1]);
+        return Some(match (side("width"), side("height"), shape) {
+            (Some(w), Some(h), _) => [w, h],
+            (Some(w), None, Some(r)) => [w, w / r],
+            (None, Some(h), Some(r)) => [h * r, h],
+            (None, None, Some(r)) => [300.0, 300.0 / r],
+            (w, h, None) => [w.unwrap_or(300.0), h.unwrap_or(150.0)],
+        });
+    }
+    let quick = image::ImageReader::new(std::io::Cursor::new(bytes)).with_guessed_format().ok().and_then(|r| r.into_dimensions().ok());
+    let (w, h) = quick.or_else(|| crate::images::decode(bytes).map(|i| (i.width(), i.height())))?;
+    (w > 0 && h > 0).then_some([w as f32, h as f32])
+}
+
+// Letters as the app itself draws them.
+struct Fonts {
+    text: Arc<TextSystem>,
+    lines: WindowTextSystem,
+    here: HashSet<String>,
+    faces: Vec<Face>,
+    known: HashMap<String, usize>,
+    made: Vec<(gpui::Font, f32, Metrics)>,
+    words: HashMap<(usize, String), Vec<(usize, f32)>>,
+    // Fonts of the page's own that are used, and the files for them that aren't here.
+    used: HashMap<String, page_list::Face>,
+    missing: Vec<String>,
+}
+
+impl Fonts {
+    fn new(text: Arc<TextSystem>) -> Fonts {
+        let here = text.all_font_names().into_iter().collect();
+        Fonts { lines: WindowTextSystem::new(text.clone()), text, here, faces: vec![], known: HashMap::new(), made: vec![], words: HashMap::new(), used: HashMap::new(), missing: vec![] }
+    }
+
+    fn start(&mut self, faces: Vec<Face>) {
+        // Its own memory of lines only goes when a window draws, and there's none.
+        self.lines = WindowTextSystem::new(self.text.clone());
+        self.missing.clear();
+        if self.faces != faces || self.words.len() > MAX_WORDS {
+            self.forget();
+            self.faces = faces;
+        }
+    }
+
+    fn forget(&mut self) {
+        self.known.clear();
+        self.made.clear();
+        self.words.clear();
+        self.used.clear();
+    }
+
+    fn add(&mut self, name: String, bytes: Vec<u8>) -> bool {
+        let took = has_font(&name) || self.text.add_fonts(vec![bytes.into()]).is_ok();
+        if took {
+            FONTS.lock().unwrap().get_or_insert_default().insert(name);
+            self.forget();
+        }
+        took
+    }
+}
+
+impl Letters for Fonts {
+    fn font(&mut self, font: &Font) -> usize {
+        let w = wanted(font);
+        let key = format!("{} {} {} {}", w.css, w.size, w.weight, w.slanted);
+        if let Some(i) = self.known.get(&key) {
+            return *i;
+        }
+        // The first family that the page brought or that this computer has.
+        let own = w.names.iter().take_while(|n| crate::paint_list::installed(n, &self.here).is_none()).map(|n| faces_for(&self.faces, n, &w)).find(|f| !f.is_empty()).unwrap_or_default();
+        let ordinary = |f: &Face| f.letters.is_empty() || f.letters.iter().any(|(a, b)| (*a..=*b).contains(&0x61));
+        let mut files: Vec<(bool, String)> = own.iter().filter_map(|f| Some((!ordinary(f), plain(f.files.first()?)?.to_string()))).collect();
+        files.sort_by_key(|f| f.0);
+        let files: Vec<String> = files.into_iter().map(|f| f.1).collect();
+        // shortcut: only the file with ordinary letters, until it's known which letters the page has.
+        let first = files.first().cloned();
+        let gpui = match &first {
+            Some(f) if has_font(f) => gpui::font(font_name(f)),
+            _ => gpui::Font {
+                weight: gpui::FontWeight(w.weight),
+                style: if w.slanted { gpui::FontStyle::Italic } else { gpui::FontStyle::Normal },
+                ..gpui::font(crate::paint_list::family_in(&w.css, &self.here))
+            },
+        };
+        if let Some(f) = first {
+            if !has_font(&f) {
+                self.missing.push(f.clone());
+            }
+            let face = page_list::Face { family: w.css.clone(), weight: w.weight as u16, italic: w.slanted, files: vec![f] };
+            self.used.insert(format!("{} {} {}", w.css, w.weight, w.slanted), face);
+        }
+        let (id, size) = (self.text.resolve_font(&gpui), px(w.size));
+        let (mut up, down) = (f32::from(self.text.ascent(id, size)).round(), f32::from(self.text.descent(id, size)).abs().round());
+        // Chromium makes these taller on a Mac, as other systems' versions of them are.
+        if cfg!(target_os = "macos") && ["Times", "Helvetica", "Courier"].contains(&&*gpui.family) {
+            up += ((up + down) * 0.15 + 0.5).floor();
+        }
+        let m = Metrics { up, down, gap: 0.0, x: self.text.x_height(id, size).into(), cap: self.text.cap_height(id, size).into() };
+        self.made.push((gpui, w.size, m));
+        self.known.insert(key, self.made.len() - 1);
+        self.made.len() - 1
+    }
+
+    fn metrics(&self, font: usize) -> Metrics {
+        self.made[font].2
+    }
+
+    fn shape(&mut self, font: usize, text: &str) -> Vec<(usize, f32)> {
+        let key = (font, text.to_string());
+        if let Some(w) = self.words.get(&key) {
+            return w.clone();
+        }
+        let (f, size, _) = &self.made[font];
+        let run = TextRun { len: text.len(), font: f.clone(), color: gpui::black(), background_color: None, underline: None, strikethrough: None, font_size: None, letter_spacing: None };
+        let line = self.lines.layout_line(text, px(*size), &[run], None);
+        let mut at: Vec<(usize, f32)> = line.runs.iter().flat_map(|r| &r.glyphs).map(|g| (g.index, f32::from(g.position.x))).collect();
+        at.sort_by(|a, b| a.0.cmp(&b.0).then(a.1.total_cmp(&b.1)));
+        at.dedup_by_key(|g| g.0);
+        let ends = at.iter().skip(1).map(|g| g.1).chain([f32::from(line.width)]).collect::<Vec<_>>();
+        let out: Vec<(usize, f32)> = at.iter().zip(ends).map(|((i, x), end)| (*i, (end - x).max(0.0))).collect();
+        self.words.insert(key, out.clone());
+        out
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_picture_says_how_big_it_is() {
+        let svg = |a: &str| size_of(format!("<?xml version=\"1.0\"?><svg xmlns=\"x\" {a}><path/></svg>").as_bytes());
+        assert_eq!(svg("width=\"20\" height='10px'"), Some([20.0, 10.0]));
+        assert_eq!(svg("viewBox=\"0 0 24 12\""), Some([300.0, 150.0]));
+        assert_eq!(svg("width=\"48\" viewBox=\"0 0 24 12\""), Some([48.0, 24.0]));
+        let mut png = vec![];
+        image::RgbaImage::new(7, 3).write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png).unwrap();
+        assert_eq!((size_of(&png), size_of(b"nothing")), (Some([7.0, 3.0]), None));
+    }
+
+    #[test]
+    fn a_file_is_known_by_its_name_only() {
+        assert_eq!((plain("gryt:abc#icon"), plain("gryt:abc"), plain("data:x")), (Some("abc"), Some("abc"), None));
+    }
+
+    fn step(changes: &[Change]) -> Vec<u8> {
+        let mut z = flate2::write::GzEncoder::new(vec![], flate2::Compression::fast());
+        std::io::Write::write_all(&mut z, &serde_json::to_vec(changes).unwrap()).unwrap();
+        let b = z.finish().unwrap();
+        [&(b.len() as u32).to_be_bytes()[..], &b].concat()
+    }
+
+    #[test]
+    fn a_new_page_leaves_the_old_ones_styles_behind() {
+        use gryt_core::page_tree::{Branch, What as Told};
+        let page = |id, sheet: &str| [Change::Sheet { id: sheet.into(), css: "a{}".into() }, Change::Whole(Branch { id, what: Told::Page { quirks: false }, inside: None, sheets: vec![], kids: vec![] })];
+        let mut tree = Tree::default();
+        let all = [7u64.to_be_bytes().to_vec(), step(&page(1, "one")), step(&page(2, "two"))].concat();
+        assert_eq!(read(&mut tree, &all), Some(7));
+        assert_eq!((tree.root, tree.sheets.len(), tree.sheets.contains_key("two")), (Some(2), 1, true));
+        assert_eq!(read(&mut tree, &all[..20]), None, "cut off on the way");
+    }
+}
