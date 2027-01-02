@@ -754,6 +754,15 @@ impl Session {
         self.access_token.as_deref()
     }
 
+    // None until the server has proved who it is, and false when it couldn't.
+    pub(crate) fn trusts_server(&self) -> Option<bool> {
+        match self.gate {
+            Gate::Open => Some(true),
+            Gate::AwaitingConnect | Gate::Holding(_) => None,
+            Gate::Shut => Some(false),
+        }
+    }
+
     pub fn silence_ms(&self) -> u64 {
         self.silence_ms
     }

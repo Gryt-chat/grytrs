@@ -62,6 +62,32 @@ pub struct MlsChannels<'a> {
     pub pushes: UnboundedSender<Push>,
 }
 
+const MAX_EARLY: usize = 256;
+const MAX_EARLY_BYTES: usize = 8 << 20;
+
+// What the server pushed before it had proved who it is.
+#[derive(Default)]
+struct Early {
+    held: Vec<Push>,
+    bytes: usize,
+}
+
+impl Early {
+    fn take_in(&mut self, push: Push) {
+        self.bytes += push.name.len() + push.data.iter().map(|v| v.to_string().len()).sum::<usize>() + push.binary.iter().map(Vec::len).sum::<usize>();
+        // More than that isn't kept. The log is read again once it's in.
+        if self.held.len() < MAX_EARLY && self.bytes <= MAX_EARLY_BYTES {
+            self.held.push(push);
+        }
+    }
+
+    // Those that can go on now, in the order they came.
+    fn let_out(&mut self, trusted: Option<bool>) -> Vec<Push> {
+        let all = if trusted.is_some() { std::mem::take(self).held } else { vec![] };
+        if trusted == Some(true) { all } else { vec![] }
+    }
+}
+
 fn offline() -> Reply {
     Reply { data: vec![json!({ "ok": false, "error": "offline", "message": tr("Not signed in to this server yet.") })], binary: vec![] }
 }
@@ -117,6 +143,7 @@ pub async fn run_with_mls(
     tokio::pin!(silence);
 
     let mut reassembler = socketio::Reassembler::default();
+    let mut early = Early::default();
     let mut acks: HashMap<u64, oneshot::Sender<Reply>> = HashMap::new();
     let mut next_id: u64 = 0;
     let mut binary_out: Vec<Vec<u8>> = Vec::new();
@@ -157,6 +184,12 @@ pub async fn run_with_mls(
             refresh.as_mut().reset(refresh_at(host, token_seen.as_deref()));
         }
 
+        for push in early.let_out(session.trusts_server()) {
+            if let Some(m) = &mls {
+                let _ = m.pushes.send(push);
+            }
+        }
+
         tokio::select! {
             incoming = read.next() => {
                 let msg = match incoming {
@@ -181,10 +214,10 @@ pub async fn run_with_mls(
                         }
                     }
                     Some(Ok(Some(socketio::Packet::BinaryEvent { name, data, binary }))) if mls.is_some() => {
-                        let _ = mls.as_ref().unwrap().pushes.send(Push { name, data, binary });
+                        early.take_in(Push { name, data, binary });
                     }
                     Some(Ok(Some(socketio::Packet::Event { name, data }))) if mls.is_some() && (name.starts_with("mls:") || name == "dm:history:asked") => {
-                        let _ = mls.as_ref().unwrap().pushes.send(Push { name, data, binary: vec![] });
+                        early.take_in(Push { name, data, binary: vec![] });
                     }
                     Some(Ok(Some(p))) => pending = session.on_packet(p),
                     Some(Ok(None)) | None => {}
@@ -252,6 +285,53 @@ mod tests {
         tokio::select! {
             _ = refuse_while_down(&mut rx) => unreachable!(),
             r = answer => assert_eq!(r.unwrap().data[0]["error"], "offline"),
+        }
+    }
+
+    #[test]
+    fn what_comes_early_waits_in_order_and_goes_when_the_server_is_refused() {
+        let push = |n: usize, bytes: usize| Push { name: n.to_string(), data: vec![], binary: vec![vec![0; bytes]] };
+        let mut e = Early::default();
+        (0..3).for_each(|n| e.take_in(push(n, 1)));
+        assert!(e.let_out(None).is_empty());
+        assert_eq!(e.let_out(Some(true)).iter().map(|p| p.name.as_str()).collect::<Vec<_>>(), ["0", "1", "2"]);
+        e.take_in(push(3, 1));
+        assert!(e.let_out(Some(false)).is_empty() && e.let_out(Some(true)).is_empty());
+        e.take_in(push(4, 9));
+        e.take_in(push(5, MAX_EARLY_BYTES));
+        assert_eq!(e.let_out(Some(true)).len(), 1, "too much at once isn't kept");
+    }
+
+    #[tokio::test]
+    async fn a_pushed_message_waits_until_the_server_is_let_in() {
+        use crate::identity::{Identity, SELF_ISSUER};
+        let tcp = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let host = tcp.local_addr().unwrap().to_string();
+        let (go, wait) = oneshot::channel::<()>();
+        let _server = tokio::spawn(async move {
+            let mut ws = tokio_tungstenite::accept_async(tcp.accept().await.unwrap().0).await.unwrap();
+            for frame in [r#"0{"sid":"a","upgrades":[],"pingInterval":9000,"pingTimeout":9000}"#, r#"40{"sid":"b"}"#, r#"42["mls:message",{"seq":1}]"#, r#"42["mls:message",{"seq":2}]"#] {
+                ws.send(Message::Text(frame.into())).await.unwrap();
+            }
+            wait.await.unwrap();
+            // An older server has no proof, and one that never had any is let in.
+            ws.send(Message::Text(r#"42["server:identity",{"error":"identity_unavailable"}]"#.into())).await.unwrap();
+            while ws.next().await.is_some() {}
+        });
+        let mut session = Session::new(Identity::from_secret(&[7u8; 32], SELF_ISSUER).unwrap(), "t", &host).with_pins(Default::default());
+        let (_tx, mut commands) = tokio::sync::mpsc::unbounded_channel();
+        let (_ask, mut requests) = tokio::sync::mpsc::unbounded_channel();
+        let (pushes, mut got) = tokio::sync::mpsc::unbounded_channel();
+        let running = run_with_mls(&host, false, &mut session, &mut commands, Some(MlsChannels { requests: &mut requests, pushes }), |_, _| true);
+        let check = async {
+            tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+            assert!(got.try_recv().is_err(), "nothing before that");
+            go.send(()).unwrap();
+            [got.recv().await.unwrap(), got.recv().await.unwrap()].map(|p| p.data[0]["seq"].as_u64())
+        };
+        tokio::select! {
+            r = running => panic!("{r:?}"),
+            seqs = tokio::time::timeout(std::time::Duration::from_secs(5), check) => assert_eq!(seqs.unwrap(), [Some(1), Some(2)]),
         }
     }
 
