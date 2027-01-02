@@ -444,7 +444,8 @@ impl Work {
     }
 
     fn ask(&mut self, name: &str, font: bool, site: &Site) {
-        if self.coming.len() >= AT_ONCE && !self.asked.contains(name) {
+        // A picture that never comes can wait for long, and fonts mustn't stand behind it.
+        if self.coming.len() >= if font { AT_ONCE * 4 } else { AT_ONCE } && !self.asked.contains(name) {
             self.retry.get_or_insert_with(|| Instant::now() + MOST);
             return;
         }
