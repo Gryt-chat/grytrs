@@ -33,7 +33,7 @@ fn roman(mut n: i32) -> String {
 }
 
 // shortcut: a picture as the dot is drawn as a dot, and any other way to count as plain numbers.
-fn written(kind: &str, n: i32) -> Option<String> {
+pub(crate) fn counted(kind: &str, n: i32) -> Option<String> {
     Some(match kind {
         "none" => return None,
         "disc" => "\u{2022}".into(),
@@ -41,14 +41,19 @@ fn written(kind: &str, n: i32) -> Option<String> {
         "square" => "\u{25aa}".into(),
         "disclosure-closed" => "\u{25b8}".into(),
         "disclosure-open" => "\u{25be}".into(),
-        "lower-alpha" | "lower-latin" if n > 0 => letters(n, b'a') + ".",
-        "upper-alpha" | "upper-latin" if n > 0 => letters(n, b'A') + ".",
-        "lower-roman" if (1..4000).contains(&n) => roman(n) + ".",
-        "upper-roman" if (1..4000).contains(&n) => roman(n).to_uppercase() + ".",
-        "decimal-leading-zero" => format!("{n:02}."),
+        "lower-alpha" | "lower-latin" if n > 0 => letters(n, b'a'),
+        "upper-alpha" | "upper-latin" if n > 0 => letters(n, b'A'),
+        "lower-roman" if (1..4000).contains(&n) => roman(n),
+        "upper-roman" if (1..4000).contains(&n) => roman(n).to_uppercase(),
+        "decimal-leading-zero" => format!("{n:02}"),
         k if k.starts_with(['"', '\'']) => k[1..].trim_end_matches(['"', '\'']).into(),
-        _ => format!("{n}."),
+        _ => n.to_string(),
     })
+}
+
+fn written(kind: &str, n: i32) -> Option<String> {
+    let t = counted(kind, n)?;
+    Some(if t.ends_with(|c: char| c.is_ascii_alphanumeric()) { t + "." } else { t })
 }
 
 impl Boxes<'_> {

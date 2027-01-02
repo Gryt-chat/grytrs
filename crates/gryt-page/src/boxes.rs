@@ -5,7 +5,6 @@ use servo_arc::Arc;
 use style::properties::ComputedValues;
 use style::selector_parser::PseudoElement;
 use style::values::computed::Float;
-use style::values::generics::counters::{GenericContent, GenericContentItem};
 use style::values::specified::box_::{ContainerType, DisplayInside, DisplayOutside};
 use taffy::prelude::*;
 use taffy::{MaybeResolve, ResolveOrZero};
@@ -54,6 +53,8 @@ pub struct Boxes<'a> {
     pub(crate) looks: &'a Looks,
     pub(crate) letters: &'a mut dyn Letters,
     pub(crate) natural: &'a HashMap<Id, [f32; 2]>,
+    // Made-up words that count something, known before anything is laid out.
+    numbers: crate::counters::Said,
 }
 
 // SAFETY: as in `sizes::calc`. Every box keeps its look for as long as it's there.
@@ -78,8 +79,9 @@ impl Flow {
 
 impl<'a> Boxes<'a> {
     pub fn new(looks: &'a Looks, letters: &'a mut dyn Letters, natural: &'a HashMap<Id, [f32; 2]>) -> Boxes<'a> {
-        let mut b = Boxes { all: vec![], looks, letters, natural };
+        let mut b = Boxes { all: vec![], looks, letters, natural, numbers: Default::default() };
         if let Some(root) = looks.page.kids(0).find(|k| looks.page.element(*k).is_some()) {
+            b.numbers = crate::counters::all(looks, root);
             b.make(root);
         }
         b
@@ -135,14 +137,8 @@ impl<'a> Boxes<'a> {
 
     fn pseudo(&self, at: At, which: PseudoElement) -> Option<(Arc<ComputedValues>, String)> {
         let look = self.looks.pseudo(at, which)?;
-        let GenericContent::Items(items) = &look.get_counters().content else { return None };
-        let text = items.items[..items.alt_start].iter().map(|i| match i {
-            GenericContentItem::String(s) => s.to_string(),
-            GenericContentItem::OpenQuote => "“".into(),
-            GenericContentItem::CloseQuote => "”".into(),
-            _ => String::new(),
-        });
-        let text = text.collect();
+        let said = self.numbers.get(&(at, which == PseudoElement::After)).cloned();
+        let text = said.or_else(|| crate::counters::text(&look, &|_| vec![]))?;
         (look.get_box().display.inside() != DisplayInside::None).then_some((look, text))
     }
 
