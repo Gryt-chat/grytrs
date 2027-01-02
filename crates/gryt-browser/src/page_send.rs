@@ -20,6 +20,21 @@ const PARTS: Duration = Duration::from_millis(1);
 // The server takes 400 after a whole one.
 const WHOLE_EVERY: u32 = 390;
 const AGAIN: Duration = Duration::from_secs(1);
+// How often the fields are asked what they say, and how many times less often when that hasn't changed for a while.
+const BEAT: Duration = Duration::from_millis(50);
+const LAZY: u32 = 8;
+const LIVELY: Duration = Duration::from_secs(3);
+const MAX_FIELDS: usize = 300;
+
+// What's in each field: if it's ticked, which one is chosen, or the words with where the cursor is and how far they've scrolled. Secret words leave the page as dots.
+const FIELDS: &str = r#"function(...all){const long=t=>[...t].length,say=e=>{try{if(e.tagName==='SELECT')return{chosen:String(e.selectedIndex)};const t=e.tagName==='INPUT'?e.type:'textarea';
+if(t==='checkbox'||t==='radio')return{checked:e.indeterminate&&t==='checkbox'?'mixed':e.checked?'1':'0'};if(['hidden','file','image','submit','reset','button'].includes(t))return{};
+const dots=t==='password'||getComputedStyle(e).webkitTextSecurity!=='none',v=dots?'•'.repeat(long(e.value)):e.value.slice(0,20000),out={value:v};
+if(e.getRootNode().activeElement===e){let a=null,b=null;try{a=e.selectionStart;b=e.selectionEnd}catch{}out.caret=a===null?'':long(e.value.slice(0,a))+' '+long(e.value.slice(0,b))}
+if(e.scrollLeft||e.scrollTop)out.gone=e.scrollLeft+' '+e.scrollTop;return out}catch{return{}}};return JSON.stringify(all.map(say))}"#;
+// Our own names for it. No site can have one with a space in it.
+pub const SAID: [&str; 5] = [" value", " checked", " chosen", " caret", " gone"];
+
 // One that's asked for again after this isn't on the server any more.
 const GIVEN: Duration = Duration::from_secs(10);
 const MAX_WISHES: usize = 1 << 20;
@@ -42,6 +57,9 @@ enum For {
     Find(Box<For>),
     Rules(String, i32),
     Chosen(Id),
+    // A field as Chromium's own code knows it, and then what they all say.
+    Field(Id),
+    Fields(Vec<Id>),
 }
 
 // Everything that's asked of Chromium about one page, and what came of it.
@@ -54,6 +72,8 @@ struct Talk {
     // The apps know elements by the same lasting numbers that the rest of the page is told by. Chromium's own are only for this connection.
     lasting: HashMap<Id, Id>,
     own: HashMap<Id, Id>,
+    fields: HashMap<Id, String>,
+    asking: bool,
     // To send to Chromium, in this order.
     say: Vec<Value>,
 }
@@ -97,7 +117,7 @@ impl Talk {
 
     fn told(&mut self, told: Result<Told, Lost>) -> Vec<Change> {
         let Ok(told) = told else {
-            (self.ready, self.asked) = (false, HashMap::new());
+            (self.ready, self.asking, self.asked) = (false, false, HashMap::new());
             self.ask(page_feed::read(), Some(For::Whole));
             return vec![];
         };
@@ -115,6 +135,44 @@ impl Talk {
         told.changes
     }
 
+    // Asks the fields what they say. One that's new has to be found first.
+    fn beat(&mut self) {
+        if !self.ready || self.asking {
+            return;
+        }
+        let all: Vec<Id> = self.feed.tree.tagged(&["input", "select", "textarea"]).take(MAX_FIELDS).collect();
+        self.fields.retain(|id, _| all.contains(id));
+        let new: Vec<Id> = all.iter().copied().filter(|id| !self.fields.contains_key(id)).collect();
+        for id in new {
+            self.fields.insert(id, String::new());
+            self.ask(("DOM.resolveNode", json!({ "backendNodeId": id, "objectGroup": "gryt fields" })), Some(For::Field(id)));
+        }
+        let found: Vec<(Id, String)> = self.fields.iter().filter(|(_, o)| !o.is_empty()).map(|(id, o)| (*id, o.clone())).collect();
+        let Some((_, first)) = found.first() else { return };
+        self.asking = true;
+        let with: Vec<Value> = found.iter().map(|(_, o)| json!({ "objectId": o })).collect();
+        let call = json!({ "objectId": first, "functionDeclaration": FIELDS, "arguments": with, "returnByValue": true });
+        self.ask(("Runtime.callFunctionOn", call), Some(For::Fields(found.into_iter().map(|f| f.0).collect())));
+    }
+
+    fn hear_fields(&mut self, ids: &[Id], got: &Value) -> Vec<Change> {
+        self.asking = false;
+        let Some(said) = got["result"]["value"].as_str().and_then(|s| serde_json::from_str::<Vec<Value>>(s).ok()) else {
+            // The page they were in is gone.
+            self.fields.clear();
+            return vec![];
+        };
+        let mut out = vec![];
+        for (id, said) in ids.iter().zip(&said) {
+            for name in SAID {
+                if let Ok(told) = self.feed.says(*id, name, said[name.trim()].as_str().map(String::from)) {
+                    out.extend(told.changes);
+                }
+            }
+        }
+        out
+    }
+
     fn hear(&mut self, mut v: Value) -> Vec<Change> {
         if let Some(method) = v["method"].as_str() {
             // Before the page is read, only what's about its styles counts.
@@ -129,7 +187,7 @@ impl Talk {
         }
         let Some(what) = v["id"].as_u64().and_then(|id| self.asked.remove(&id)) else { return vec![] };
         if what == For::Whole {
-            (self.lasting, self.own) = Default::default();
+            (self.lasting, self.own, self.fields) = Default::default();
             self.last(&mut v["result"]);
         }
         let got = &v["result"];
@@ -153,6 +211,12 @@ impl Talk {
             },
             For::Rules(s, _) => self.feed.sheet(&s, got["result"]["value"].as_str()),
             For::Chosen(n) => self.feed.chosen(n, got["result"]["value"].as_str()),
+            For::Field(n) => {
+                // One that can't be found isn't looked for again.
+                self.fields.insert(n, got["object"]["objectId"].as_str().unwrap_or_default().into());
+                return vec![];
+            }
+            For::Fields(ids) => return self.hear_fields(&ids, got),
         };
         self.told(told)
     }
@@ -232,6 +296,8 @@ impl One {
         let mut given: HashMap<String, Instant> = HashMap::new();
         let mut sent: Option<tokio::time::Instant> = None;
         talk.start();
+        let (mut beat, mut beats, mut said) = (tokio::time::interval(BEAT), 0u32, Instant::now());
+        beat.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
         loop {
             for mut v in std::mem::take(&mut talk.say) {
                 v["sessionId"] = session.as_str().into();
@@ -250,7 +316,11 @@ impl One {
                     if v["sessionId"] != session.as_str() {
                         continue;
                     }
-                    news.extend(talk.hear(v));
+                    let more = talk.hear(v);
+                    if more.iter().any(|c| matches!(c, Change::Attr { name, .. } if SAID.contains(&name.as_str()))) {
+                        said = Instant::now();
+                    }
+                    news.extend(more);
                     if !news.is_empty() && out.is_none() {
                         // Chromium tells one change in many parts, right after each other.
                         let soon = tokio::time::Instant::now() + PARTS;
@@ -271,6 +341,12 @@ impl One {
                     if !took {
                         // It started over, and has to hear everything.
                         out = Some(tokio::time::Instant::now() + AGAIN);
+                    }
+                }
+                _ = beat.tick() => {
+                    beats = beats.wrapping_add(1);
+                    if said.elapsed() < LIVELY || beats.is_multiple_of(LAZY) {
+                        talk.beat();
                     }
                 }
                 changed = wishes.changed() => {
@@ -408,5 +484,32 @@ mod tests {
         assert_eq!(t.say[0]["params"]["nodeId"], 4, "Chromium is asked by its own");
         t.hear(json!({ "method": "DOM.childNodeRemoved", "params": { "parentNodeId": 2, "nodeId": 3 } }));
         assert_eq!(t.feed.tree.get(102).unwrap().kids, [104]);
+    }
+
+    #[test]
+    fn fields_are_asked_together_and_only_news_is_told() {
+        let mut t = Talk::default();
+        t.start();
+        let first = said(&mut t)[3].0;
+        let el = |id: i64, tag: &str| json!({ "nodeId": id, "backendNodeId": id + 100, "nodeType": 1, "nodeName": tag.to_uppercase(), "localName": tag, "attributes": [], "childNodeCount": 0 });
+        t.hear(json!({ "id": first, "result": { "root": { "nodeId": 1, "backendNodeId": 101, "nodeType": 9, "nodeName": "#document", "childNodeCount": 2, "children": [el(2, "input"), el(3, "select"), el(4, "p")] } } }));
+        said(&mut t);
+        t.beat();
+        for v in std::mem::take(&mut t.say) {
+            assert_eq!(v["method"], "DOM.resolveNode");
+            let of = v["params"]["backendNodeId"].as_i64().unwrap();
+            t.hear(json!({ "id": v["id"], "result": { "object": { "objectId": format!("o{of}") } } }));
+        }
+        let mut answer = |t: &mut Talk, words: &str| {
+            t.beat();
+            let v = std::mem::take(&mut t.say).pop().unwrap();
+            let all: Vec<Value> = v["params"]["arguments"].as_array().unwrap().iter().map(|o| if o["objectId"] == "o102" { json!({ "value": words, "caret": "1 1" }) } else { json!({ "chosen": "2" }) }).collect();
+            t.hear(json!({ "id": v["id"], "result": { "result": { "value": json!(all).to_string() } } }))
+        };
+        let mut news: Vec<(Id, String)> = answer(&mut t, "a").into_iter().map(|c| if let Change::Attr { id, name, .. } = c { (id, name) } else { panic!() }).collect();
+        news.sort();
+        assert_eq!(news, [(102, " caret".into()), (102, " value".into()), (103, " chosen".into())]);
+        assert!(answer(&mut t, "a").is_empty());
+        assert_eq!(answer(&mut t, "ab"), [Change::Attr { id: 102, name: " value".into(), value: Some("ab".into()) }]);
     }
 }
