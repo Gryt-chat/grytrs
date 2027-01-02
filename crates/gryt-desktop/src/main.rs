@@ -12080,15 +12080,22 @@ fn face_strip(view: &Shared, cx: &mut Context<Client>) -> gpui::AnyElement {
         let id = m.id.clone();
         let picture = view.avatar_url(&m.id).and_then(|url| images::cache().get(&url));
         let shown = if view.card.as_deref() == Some(m.id.as_str()) { rgb(t::NEUTRAL_4) } else { rgba(t::NEUTRAL_4 << 8) };
+        let tip = rail_hover::Target::Face { key: m.id.clone(), name: m.name.clone(), status: face_status(m) };
         fade::fill(div().id(gpui::SharedString::from(format!("face-{}", m.id))), shown, rgb(t::NEUTRAL_4))
             .relative()
             .child(probe::probe(format!("member-row:{}", m.id)))
+            .child(rail_hover::anchor(&tip))
+            .on_hover({
+                let tip = tip.clone();
+                move |over, _, _| rail_hover::point(tip.clone(), *over)
+            })
             .flex()
             .justify_center()
             .rounded_full()
             .cursor_pointer()
             .child(ui::avatar_for(&m.name, m.worn.as_deref(), picture, 24.0).text_size(px(10.0)).when(m.presence == "offline", |d| d.opacity(0.4)))
             .on_release(cx.listener(move |this, _, _, cx| {
+                rail_hover::point(tip.clone(), false);
                 this.toggle_card(&id);
                 cx.notify();
             }))
@@ -12116,6 +12123,11 @@ fn face_strip(view: &Shared, cx: &mut Context<Client>) -> gpui::AnyElement {
         .child(div().flex().justify_center().pt(px(2.0)).pb(px(6.0)).child(icons::icon(icons::USERS_BOLD, 18.0, t::MUTED)))
         .child(div().id("member-faces").flex().flex_col().flex_1().min_h(px(0.0)).overflow_y_scroll().children(sections).children(discord_members::section(view, true, any_group, cx)))
         .into_any_element()
+}
+
+fn face_status(m: &Row) -> Option<String> {
+    let custom = m.activity.as_deref().map(str::trim).filter(|a| !a.is_empty() && m.presence != "offline");
+    custom.or_else(|| Some(t::presence_label(&m.presence)).filter(|l| !l.is_empty())).map(str::to_string)
 }
 
 fn activity_line(m: &Row, view: &Shared) -> Option<gpui::AnyElement> {
@@ -13500,7 +13512,7 @@ impl Render for Client {
             .text_color(rgb(t::TEXT))
             .children(theme_card::bar(cx).or_else(|| service_banner::strip(&view, cx)).or(keyring_banner))
             .when(!view.tiny(), |d| d.children(rail))
-            .when(!view.tiny(), |d| d.children(rail_hover::overlay(&self.servers, view.rail_menu.is_some() || cx.has_active_drag(), window)))
+            .when(!view.tiny(), |d| d.children(rail_hover::overlay(&self.servers, view.rail_menu.is_some() || cx.has_active_drag(), view.card.is_some(), window)))
             .children(match special {
                 Some(pane) => side_rail.map(|r| apple_sidebar(r, None, 1.0)).into_iter().chain([pane]).collect(),
                 None => { let row: Vec<gpui::AnyElement> = (!view.tiny()).then(|| {
