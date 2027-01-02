@@ -48,12 +48,16 @@ struct Live {
     site: Site,
     window: Window,
     seen: Instant,
+    // The page that's shown now.
+    doc: i64,
     pointed: Vec<(Id, bool)>,
     made: Option<Arc<Made>>,
 }
 
 #[derive(Default)]
 struct Made {
+    // Which page it is, as the server numbers them.
+    doc: i64,
     view: [f32; 2],
     tall: f32,
     items: Vec<Item>,
@@ -67,6 +71,8 @@ struct Made {
 }
 
 static LIVE: Mutex<Option<Live>> = Mutex::new(None);
+// A page that our own layout couldn't do, which is shown as the server laid it out.
+static GAVE_UP: Mutex<Option<((u32, u32), i64)>> = Mutex::new(None);
 // Something the thread below should look at right away.
 static NEWS: tokio::sync::Notify = tokio::sync::Notify::const_new();
 // The last one that was put together, as the app knows a page by its place in memory.
@@ -93,6 +99,10 @@ pub fn dress(page: Arc<Page>, tab: (u32, u32), site: &Site, text: &Arc<TextSyste
         *MAP.lock().unwrap() = None;
         return page;
     }
+    if *GAVE_UP.lock().unwrap() == Some((tab, page.doc)) {
+        *MAP.lock().unwrap() = None;
+        return page;
+    }
     let window = Window { view: page.view, wide: page.view[0] - page.bar, dark: page.dark, bars: page.boxes.iter().filter(|b| b.gutter != [0.0; 2]).map(|b| (b.id, b.gutter)).collect(), slid: page.slid.iter().copied().collect(), things: page.things.iter().filter(|t| t.at[2] > 0.0 && t.at[3] > 0.0).map(|t| (t.of, [t.at[2], t.at[3]])).collect() };
     let mut live = LIVE.lock().unwrap();
     let made = match live.as_mut().filter(|l| l.tab == tab && l.site.0 == site.0) {
@@ -100,19 +110,32 @@ pub fn dress(page: Arc<Page>, tab: (u32, u32), site: &Site, text: &Arc<TextSyste
             if l.window != window {
                 NEWS.notify_one();
             }
-            (l.seen, l.window) = (Instant::now(), window);
+            (l.seen, l.window, l.doc) = (Instant::now(), window, page.doc);
             l.site.1.clone_from(&site.1);
             l.made.clone()
         }
         None => {
-            *live = Some(Live { tab, site: site.clone(), window, seen: Instant::now(), pointed: vec![], made: None });
+            *live = Some(Live { tab, site: site.clone(), window, seen: Instant::now(), doc: page.doc, pointed: vec![], made: None });
             let text = text.clone();
-            std::thread::spawn(move || crate::updater::block_on(Work::new(tab, text).follow()));
+            let doc = page.doc;
+            std::thread::spawn(move || {
+                let work = std::panic::AssertUnwindSafe(|| crate::updater::block_on(Work::new(tab, text).follow()));
+                if std::panic::catch_unwind(work).is_err() {
+                    eprintln!("browser  our own layout gave up on a page");
+                    // The page can have changed since this began, and then the last one that worked isn't it.
+                    let mut live = LIVE.lock().unwrap();
+                    let shown = live.take().map_or(doc, |l| l.doc);
+                    *GAVE_UP.lock().unwrap() = Some((tab, shown));
+                    drop(live);
+                    crate::wake();
+                }
+            });
             None
         }
     };
     drop(live);
-    let Some(made) = made else {
+    // One of the page before would be a page that isn't there any more.
+    let Some(made) = made.filter(|m| m.doc == page.doc) else {
         *MAP.lock().unwrap() = None;
         return page;
     };
@@ -444,7 +467,7 @@ impl Work {
             }
         }
         let tall = items.first().map_or(view[1], |i| i.at[3]);
-        Made { view, tall, items, lasts, field, boxes, sticky, spots, fonts: self.fonts.used.values().cloned().collect() }
+        Made { doc: self.tree.root.unwrap_or_default(), view, tall, items, lasts, field, boxes, sticky, spots, fonts: self.fonts.used.values().cloned().collect() }
     }
 }
 
