@@ -10,9 +10,12 @@ gryt-core = { path = "../gryt-core" }
 # Firefox's CSS engine. It comes from our fork, see [patch.crates-io] in the workspace.
 stylo = { version = "0.27", default-features = false, features = ["servo"] }
 stylo_dom = "0.27"
+stylo_static_prefs = "0.27"
+stylo_traits = "0.27"
 servo_arc = "0.7"
 selectors = "0.44"
 web_atoms = "0.3"
 euclid = "0.22"
 app_units = "0.7"
+cssparser = "0.38"
 url = "2.5"
