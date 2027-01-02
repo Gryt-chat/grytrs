@@ -6,6 +6,8 @@ use serde::{Deserialize, Serialize};
 pub const PAGE: u32 = 0;
 // The same with the history in it, for whoever may see that. The server picks which one to give.
 pub const PAGE_WITH_PAST: u32 = u32::MAX;
+// The same number with this is the tab's page as a tree, for apps that work out how it looks themselves.
+pub const TREE: u32 = 1 << 30;
 
 // Every tab of a shared browser, the groups they're in, and who has which open.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]

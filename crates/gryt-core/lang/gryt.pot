@@ -29248,6 +29248,12 @@ msgstr ""
 #. Server
 #: crates/gryt-server/src/browser_page.rs
 msgctxt "server"
+msgid "Only the shared browser is told this."
+msgstr ""
+
+#. Server
+#: crates/gryt-server/src/browser_page.rs
+msgctxt "server"
 msgid "Only the shared browser sends pages."
 msgstr ""
 

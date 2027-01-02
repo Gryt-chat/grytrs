@@ -1,13 +1,13 @@
 use std::collections::{HashMap, VecDeque};
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use bytes::Bytes;
 use hyper::body::Incoming;
 use hyper::{Method, Request, StatusCode};
 use serde_json::json;
 
-use gryt_core::tab_book::{PAGE, PAGE_WITH_PAST};
+use gryt_core::tab_book::{PAGE, PAGE_WITH_PAST, TREE};
 
 use crate::http::{Res, State, full, json};
 use crate::upload_post::{error, unread};
@@ -18,12 +18,17 @@ const MAX_PICTURES: usize = 256 * 1024 * 1024;
 const MAX_STEPS: usize = 400;
 const WAIT: Duration = Duration::from_secs(20);
 const MAX_TABS: usize = 50;
+// An app asks again well before this, as long as it shows the page.
+const WANTED: Duration = Duration::from_secs(45);
+const MAX_ASKED: usize = 1000;
 
 // The shared browser's page on its way from the browser to the apps. It's never read here, and never written down.
 #[derive(Default)]
 pub(crate) struct Relay {
     inner: Mutex<Inner>,
     more: tokio::sync::Notify,
+    // For the browser, which waits for what the apps want.
+    wish: tokio::sync::Notify,
 }
 
 #[derive(Default)]
@@ -35,6 +40,10 @@ struct Inner {
     tabs: HashMap<u32, VecDeque<(u64, Bytes)>>,
     pictures: HashMap<String, Bytes>,
     order: VecDeque<String>,
+    // What the apps want that the browser only sends when it's asked: trees, and files that aren't here. The number grows with each new one.
+    wishes: u64,
+    trees: HashMap<u32, Instant>,
+    files: HashMap<String, Instant>,
 }
 
 impl Inner {
@@ -79,6 +88,7 @@ impl Inner {
         if self.room != room {
             return false;
         }
+        self.files.remove(id);
         if self.pictures.insert(id.into(), b).is_none() {
             self.order.push_back(id.into());
         }
@@ -88,6 +98,27 @@ impl Inner {
             self.pictures.remove(&old);
         }
         true
+    }
+
+    // True when the browser hasn't heard of it.
+    fn want(&mut self, tab: u32, file: &str, now: Instant) -> bool {
+        let fresh = |t: &Instant| now.duration_since(*t) < WANTED;
+        let new = if !file.is_empty() {
+            self.files.len() < MAX_ASKED && !self.files.insert(file.into(), now).is_some_and(|t| fresh(&t))
+        } else {
+            tab & TREE != 0 && ![PAGE, PAGE_WITH_PAST].contains(&tab) && !self.trees.insert(tab, now).is_some_and(|t| fresh(&t))
+        };
+        self.wishes += u64::from(new);
+        new
+    }
+
+    fn wanted(&mut self, room: &str, now: Instant) -> serde_json::Value {
+        if self.room != room {
+            return json!({ "n": self.wishes, "trees": [], "files": [] });
+        }
+        self.trees.retain(|_, t| now.duration_since(*t) < WANTED);
+        self.files.retain(|_, t| now.duration_since(*t) < WANTED);
+        json!({ "n": self.wishes, "trees": self.trees.keys().map(|t| t & !TREE).collect::<Vec<_>>(), "files": self.files.keys().collect::<Vec<_>>() })
     }
 }
 
@@ -107,8 +138,26 @@ impl Relay {
         let mut i = self.inner.lock().unwrap();
         let room = room.unwrap_or_default();
         if i.room != room {
-            *i = Inner { room, last: i.last + 1, ..Default::default() };
+            *i = Inner { room, last: i.last + 1, wishes: i.wishes + 1, ..Default::default() };
             self.more.notify_waiters();
+            self.wish.notify_waiters();
+        }
+    }
+
+    // What the apps want, once that's more than the browser knows of. Said again after a while, as some of it isn't wanted any more.
+    async fn wishes(&self, room: &str, known: u64) -> serde_json::Value {
+        let until = tokio::time::Instant::now() + WAIT;
+        loop {
+            let wish = self.wish.notified();
+            tokio::pin!(wish);
+            wish.as_mut().enable();
+            {
+                let mut i = self.inner.lock().unwrap();
+                if i.wishes != known || tokio::time::Instant::now() >= until {
+                    return i.wanted(room, Instant::now());
+                }
+            }
+            let _ = tokio::time::timeout_at(until, wish).await;
         }
     }
 }
@@ -155,6 +204,13 @@ pub(crate) async fn handle(state: &State, req: Request<Incoming>, host: &str, pi
         relay.more.notify_waiters();
         return json(StatusCode::OK, &json!({ "took": took }));
     }
+    if let Ok(known) = asked("asked").parse() {
+        if !crate::browser::hosts(state).contains(&who) {
+            return error(StatusCode::FORBIDDEN, "forbidden", "Only the shared browser is told this.");
+        }
+        let relay = state.browser_page.of(&who);
+        return json(StatusCode::OK, &relay.wishes(&asked("room"), known).await);
+    }
     let gone = || error(StatusCode::FORBIDDEN, "forbidden", "You're not in the shared browser.");
     let named = Some(asked("host")).filter(|h| !h.is_empty());
     let Some(its) = state.browser.seen_by(&who, named.as_deref()) else { return gone() };
@@ -173,9 +229,14 @@ pub(crate) async fn handle(state: &State, req: Request<Incoming>, host: &str, pi
         // Listening starts before looking, or a step in between would be missed.
         more.as_mut().enable();
         {
-            let i = relay.inner.lock().unwrap();
+            let mut i = relay.inner.lock().unwrap();
+            let here = if picture.is_empty() { i.after(tab, seen) } else { i.pictures.get(picture).cloned() };
+            // Whoever shows a tree goes on wanting it. A file is only wanted when it isn't here.
+            if (picture.is_empty() || here.is_none()) && i.want(tab, picture, Instant::now()) {
+                relay.wish.notify_waiters();
+            }
             // The page comes before its pictures, so those are waited for as well.
-            if let Some(b) = if picture.is_empty() { i.after(tab, seen) } else { i.pictures.get(picture).cloned() } {
+            if let Some(b) = here {
                 return plain(StatusCode::OK, b);
             }
         }
@@ -215,6 +276,34 @@ mod tests {
         assert_eq!((parts(i.after(2, 0)), i.after(1, 3)), (vec!["other tab".to_string()], None));
         i.step("public", 1, true, "new".into());
         assert_eq!(parts(i.after(1, 2)), ["new"]);
+    }
+
+    #[test]
+    fn the_browser_hears_once_what_the_apps_want() {
+        let (mut i, t) = (Inner { room: "public".into(), ..Default::default() }, Instant::now());
+        assert!(!i.want(7, "", t) && !i.want(PAGE_WITH_PAST, "", t), "pages come without being asked for");
+        assert!(i.want(7 | TREE, "", t) && !i.want(7 | TREE, "", t) && i.want(7, "abc", t) && !i.want(7, "abc", t));
+        assert_eq!(i.wanted("public", t), json!({ "n": 2, "trees": [7], "files": ["abc"] }));
+        assert_eq!(i.wanted("mia", t)["trees"], json!([]), "another room's wishes");
+        i.picture("public", "abc", "p".into());
+        assert_eq!(i.wanted("public", t)["files"], json!([]));
+        let later = t + WANTED;
+        assert_eq!(i.wanted("public", later)["trees"], json!([]), "nobody has asked for a while");
+        assert!(i.want(7 | TREE, "", later));
+    }
+
+    #[tokio::test]
+    async fn the_browser_waits_until_somebody_wants_something() {
+        let r = Arc::new(Relay::default());
+        r.settle(Some("public".into()));
+        let n = r.wishes("public", 0).await["n"].as_u64().unwrap();
+        let (o, waits) = (r.clone(), tokio::time::Duration::from_millis(50));
+        let job = tokio::spawn(async move { o.wishes("public", n).await });
+        tokio::time::sleep(waits).await;
+        assert!(!job.is_finished());
+        assert!(r.inner.lock().unwrap().want(3 | TREE, "", Instant::now()));
+        r.wish.notify_waiters();
+        assert_eq!(job.await.unwrap()["trees"], json!([3]));
     }
 
     #[test]
