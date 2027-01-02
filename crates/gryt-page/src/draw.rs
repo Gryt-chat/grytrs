@@ -64,16 +64,24 @@ fn long(v: &LengthPercentage) -> Length {
     }
 }
 
-fn fit_of(size: &style::values::computed::BackgroundSize, x: &LengthPercentage, y: &LengthPercentage, repeat: &style::values::computed::BackgroundRepeat) -> Fit {
+fn fit_of(size: &style::values::computed::BackgroundSize, x: &LengthPercentage, y: &LengthPercentage, repeat: &style::values::computed::BackgroundRepeat, room: [f32; 2]) -> Fit {
     use style::values::specified::background::BackgroundRepeatKeyword as K;
     let one = |v: &OrAuto<style::values::computed::NonNegativeLengthPercentage>| match v {
         OrAuto::LengthPercentage(v) => long(&v.0),
         OrAuto::Auto => Length::Auto,
     };
+    // Like "right, but 2 pixels in", which the list can't say. It can say where that is, when the size is known.
+    let place = |at: &LengthPercentage, size: Length, room: f32| match (long(at), size) {
+        (Length::Auto, Length::Px(own)) => Length::Px(at.resolve(Px::new(room - own)).px()),
+        (Length::Auto, Length::Part(part)) => Length::Px(at.resolve(Px::new(room * (1.0 - part))).px()),
+        // shortcut: as if the picture took no room, when only the picture knows its size.
+        (Length::Auto, Length::Auto) => Length::Px(at.resolve(Px::new(room)).px()),
+        (plain, _) => plain,
+    };
     match size {
         BackgroundSize::Cover => Fit::Cover,
         BackgroundSize::Contain => Fit::Contain,
-        BackgroundSize::ExplicitSize { width, height } => Fit::Tile { size: [one(width), one(height)], place: [long(x), long(y)], repeat: repeat.0 != K::NoRepeat || repeat.1 != K::NoRepeat },
+        BackgroundSize::ExplicitSize { width, height } => Fit::Tile { size: [one(width), one(height)], place: [place(x, one(width), room[0]), place(y, one(height), room[1])], repeat: repeat.0 != K::NoRepeat || repeat.1 != K::NoRepeat },
     }
 }
 
@@ -127,6 +135,8 @@ pub(crate) struct Draw<'a, 'b> {
     pub(crate) writing: Option<Field>,
     // Its cursor, which goes on top of everything.
     pub(crate) cursor: Option<Item>,
+    // For one that goes over many lines: how much of it came before this line, and how long it is in all.
+    sliced: Option<[f32; 2]>,
     pub(crate) scrolls: Scrolls,
     // What the box that's being drawn scrolls and sticks with.
     pub(crate) with: Held,
@@ -200,7 +210,7 @@ impl<'a, 'b> Draw<'a, 'b> {
             within[i].extend(own.chain(lines));
         }
         let spots = (0..n).map(|i| b.place(i)).collect();
-        let mut d = Draw { b, looks, out: vec![], lasts: vec![], carried: vec![0; n], carries: 0, within, spots, clips: vec![EVERYWHERE; n], moves: vec![STILL; n], now: STILL, fixed: vec![false; n], stays: false, writing: None, cursor: None, scrolls: Scrolls::new(n), with: [None; 2] };
+        let mut d = Draw { b, looks, out: vec![], lasts: vec![], carried: vec![0; n], carries: 0, within, spots, clips: vec![EVERYWHERE; n], moves: vec![STILL; n], now: STILL, fixed: vec![false; n], stays: false, writing: None, cursor: None, sliced: None, scrolls: Scrolls::new(n), with: [None; 2] };
         for i in (0..n).rev() {
             // What a box is in comes after it in the list.
             let up = b.all[i].up;
@@ -458,7 +468,7 @@ impl<'a, 'b> Draw<'a, 'b> {
             // shortcut: a stencil cuts its colour only, and not a picture or what's in the box.
             if let Some(u) = u.url().filter(|_| fill & 0xff > 0) {
                 let m = s.get_svg();
-                let fit = fit_of(&m.mask_size.0[0], &m.mask_position_x.0[0], &m.mask_position_y.0[0], &m.mask_repeat.0[0]);
+                let fit = fit_of(&m.mask_size.0[0], &m.mask_position_x.0[0], &m.mask_position_y.0[0], &m.mask_repeat.0[0], [r[2], r[3]]);
                 self.push(r, clip, fade, What::Stencil { picture: u.as_str().into(), color: fill, fit });
             }
             return;
@@ -468,18 +478,22 @@ impl<'a, 'b> Draw<'a, 'b> {
         if fill & 0xff > 0 || slow {
             self.push(r, clip, fade, What::Box { round, fill });
         }
+        // A picture lies on all of it as if it was one line, and each line shows its own part.
+        let (own, r) = (r, self.sliced.map_or(r, |[before, all]| [r[0] - before, r[1], all, r[3]]));
+        let clip = if self.sliced.is_some() { cross(clip, around(self.now, own)) } else { clip };
         for (n, image) in b.background_image.0.iter().enumerate().rev() {
             if let Image::Gradient(g) = image {
                 let (size, x, y, again) = (&b.background_size.0, &b.background_position_x.0, &b.background_position_y.0, &b.background_repeat.0);
-                let fit = fit_of(&size[n % size.len()], &x[n % x.len()], &y[n % y.len()], &again[n % again.len()]);
+                let fit = fit_of(&size[n % size.len()], &x[n % x.len()], &y[n % y.len()], &again[n % again.len()], [r[2], r[3]]);
                 for (part, what) in crate::gradients::gradient(s, g, fit, round, r) {
                     self.push(r, cross(clip, around(self.now, part)), fade, what);
                 }
             }
-            if let Some(what) = self.image(s, image, n, round) {
+            if let Some(what) = self.image(s, image, n, round, [r[2], r[3]]) {
                 self.push(r, clip, fade, what);
             }
         }
+        let r = own;
         let wide = edges(s);
         if wide.iter().any(|w| *w > 0.0) {
             let l = s.get_border();
@@ -490,12 +504,12 @@ impl<'a, 'b> Draw<'a, 'b> {
         }
     }
 
-    fn image(&self, s: &ComputedValues, image: &Image, n: usize, round: [f32; 4]) -> Option<What> {
+    fn image(&self, s: &ComputedValues, image: &Image, n: usize, round: [f32; 4], room: [f32; 2]) -> Option<What> {
         let b = s.get_background();
         match image {
             Image::Url(u) => {
                 let (size, x, y, repeat) = (&b.background_size.0, &b.background_position_x.0, &b.background_position_y.0, &b.background_repeat.0);
-                let fit = fit_of(&size[n % size.len()], &x[n % x.len()], &y[n % y.len()], &repeat[n % repeat.len()]);
+                let fit = fit_of(&size[n % size.len()], &x[n % x.len()], &y[n % y.len()], &repeat[n % repeat.len()], room);
                 Some(What::Picture { round, picture: u.url()?.as_str().to_string(), fit })
             }
             _ => None,
@@ -527,11 +541,15 @@ impl<'a, 'b> Draw<'a, 'b> {
         let ends = look.get_text().text_overflow.second == style::values::specified::text::TextOverflowSide::Ellipsis || look.get_text().text_overflow.first == style::values::specified::text::TextOverflowSide::Ellipsis;
         let most = look.get_box().line_clamp.max_lines.lines.as_ref().map(|n| n.0).filter(|_| b.display.inside() == DisplayInside::WebkitBox);
         let (spans, words) = (laid.spans.clone(), laid.words.clone());
-        for (n, s) in spans.iter().rev() {
+        for (i, (n, s)) in spans.iter().enumerate().rev() {
             if let Some(l) = self.looks.look(*n) {
+                let long = |all: &[(At, Rect)]| all.iter().filter(|(k, _)| k == n).map(|(_, s)| s[2]).sum::<f32>();
+                let (before, all) = (long(&spans[..i]), long(&spans));
+                self.sliced = (all > s[2]).then_some([before, all]);
                 self.look(&l, [s[0] + r[0], s[1] + r[1], s[2], s[3]], clip, fade);
             }
         }
+        self.sliced = None;
         let bottom = r[1] + r[3];
         for w in words {
             let at = [w.at[0] + r[0], w.at[1] + r[1], w.at[2], w.at[3]];
@@ -697,5 +715,23 @@ pub(crate) mod tests {
         let d = laid(css, kids, |b, l| page(b, l, [200.0, 100.0]));
         assert_eq!(fills(&d.items)[1..], [0xaff, 0, 0xbff, 0], "one that can get a colour is there before it has one");
         assert_eq!(d.lasts, [0, 200, 200, 0, 50, 50], "words go with the box that fades");
+    }
+
+    #[test]
+    fn a_picture_lies_once_on_a_link_that_goes_over_lines() {
+        let css = ".w{width:40px} a{background:url(data:x) right no-repeat}";
+        let all = drawn(css, vec![box_of(2, "w", vec![el(3, "a", "", vec![words(4, "owls and crows")])])]);
+        let on: Vec<(Rect, Rect)> = all.iter().filter(|i| matches!(i.what, What::Picture { .. })).map(|i| (i.at, cross(i.at, i.clip))).collect();
+        // Two lines, and the picture stands at the right end of both together.
+        assert_eq!(on.len(), 2, "{on:?}");
+        assert!(on.iter().all(|(at, _)| at[2] == on[0].1[2] + on[1].1[2]), "{on:?}");
+        assert!(on.iter().any(|(at, seen)| at[0] < 0.0 && seen[0] == 0.0 && at[0] + at[2] == seen[2]), "{on:?}");
+    }
+
+    #[test]
+    fn a_picture_can_stand_a_bit_in_from_the_right() {
+        let all = drawn("div{width:100px;height:20px;background:url(data:x) right 5px center/10px no-repeat}", vec![box_of(2, "", vec![])]);
+        let What::Picture { fit, .. } = &all[1].what else { panic!("{all:?}") };
+        assert_eq!(fit.lay([0.0, 0.0, 100.0, 20.0], (10.0, 10.0)), [85.0, 5.0, 10.0, 10.0]);
     }
 }

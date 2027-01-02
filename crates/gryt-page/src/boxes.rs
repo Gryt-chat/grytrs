@@ -39,6 +39,8 @@ pub struct Bx {
     // Where its first line stands, for a flex or a grid.
     first: Option<f32>,
     pub layout: Layout,
+    // How far it's moved from there, by a box that has scrolled or that has columns.
+    pub shift: [f32; 2],
     // The box its place is counted from.
     pub up: Option<usize>,
     pub look: Arc<ComputedValues>,
@@ -89,7 +91,7 @@ impl<'a> Boxes<'a> {
         if let What::Lines(l) = &what {
             l.pieces.iter().for_each(|p| if let Piece::Box { at, .. } = p { self.all[*at].up = Some(me) });
         }
-        self.all.push(Bx { node, look, style, what, laid: None, marker: None, first: None, layout: Layout::new(), up: None, kids: kids.into_iter().map(NodeId::from).collect(), cache: Cache::new() });
+        self.all.push(Bx { node, look, style, what, laid: None, marker: None, first: None, layout: Layout::new(), shift: [0.0; 2], up: None, kids: kids.into_iter().map(NodeId::from).collect(), cache: Cache::new() });
         me
     }
 
@@ -478,6 +480,25 @@ impl<'a> Boxes<'a> {
         }
     }
 
+    // Boxes that the site's own code has scrolled, once everything is laid out.
+    pub fn slide(&mut self, all: &HashMap<Id, [f32; 2]>) {
+        if all.is_empty() {
+            return;
+        }
+        for i in 0..self.all.len() {
+            let on = |u: usize| self.all[u].node.and_then(|n| all.get(&self.looks.page.nodes[n as usize].id)).copied();
+            let (up, own) = (self.all[i].up.and_then(on), on(i));
+            if let Some([x, y]) = up {
+                let s = &mut self.all[i].shift;
+                *s = [s[0] - x, s[1] - y];
+            }
+            // Words right in it, and not in a box of their own.
+            if let Some([x, y]) = own && let Some(l) = &mut self.all[i].laid {
+                l.words.iter_mut().map(|w| &mut w.at).chain(l.spans.iter_mut().map(|s| &mut s.1)).for_each(|r| (r[0], r[1]) = (r[0] - x, r[1] - y));
+            }
+        }
+    }
+
     pub fn lay_out(&mut self, size: [f32; 2]) {
         let Some(root) = self.all.len().checked_sub(1) else { return };
         compute_root_layout(self, NodeId::from(root), Size { width: AvailableSpace::Definite(size[0]), height: AvailableSpace::Definite(size[1]) });
@@ -560,7 +581,7 @@ impl<'a> Boxes<'a> {
         let mut at = [0.0, 0.0];
         loop {
             let b = &self.all[i];
-            at = [at[0] + b.layout.location.x, at[1] + b.layout.location.y];
+            at = [at[0] + b.layout.location.x + b.shift[0], at[1] + b.layout.location.y + b.shift[1]];
             match b.up {
                 Some(up) => i = up,
                 None => return at,
@@ -1162,5 +1183,22 @@ pub(crate) mod tests {
             places("", vec![table])(5)[2]
         };
         assert_eq!((wide("0"), wide("1")), (15.0, 17.0));
+    }
+
+    #[test]
+    fn a_row_that_the_site_has_scrolled_is_shown_where_it_stands() {
+        let css = ".r{overflow:hidden;width:50px;height:20px;white-space:nowrap} .i{display:inline-block;width:40px;height:20px}";
+        let kids = || vec![el(2, "div", "r", vec![el(3, "div", "i", vec![]), el(4, "div", "i", vec![]), words(5, "owl")])];
+        let (mut letters, slid) = (Square::new(), HashMap::from([(2, [30.0, 0.0])]));
+        let at = laid(css, kids(), |_, looks| {
+            let natural = HashMap::new();
+            let mut b = Boxes::new(looks, &mut letters, &natural);
+            b.lay_out([200.0, 100.0]);
+            b.slide(&slid);
+            let of = |id: Id| b.place(b.all.iter().position(|x| x.node.is_some_and(|n| looks.page.nodes[n as usize].id == id)).unwrap())[0];
+            let row = b.all.iter().find_map(|x| x.laid.as_ref().filter(|l| !l.words.is_empty())).unwrap();
+            (of(2), of(3), of(4), row.words[0].at[0])
+        });
+        assert_eq!(at, (0.0, -30.0, 10.0, 50.0));
     }
 }

@@ -289,6 +289,7 @@ struct Doc<'a> {
     sticky: std::cell::RefCell<Vec<Sticky>>,
     // The part of each that's seen now, what the apps are told, and how things are around it.
     boxes: std::cell::RefCell<Vec<(Rect, Scroller, Around)>>,
+    slid: std::cell::RefCell<Vec<(i64, [f32; 2])>>,
 }
 
 impl<'a> Doc<'a> {
@@ -408,6 +409,10 @@ impl<'a> Doc<'a> {
                 a.held = !["static", ""].contains(&position);
             } else if cut && !["HTML", "BODY"].contains(&name) {
                 a.clip = cross(a.clip, self.at(l));
+                let gone = numbers(&self.doc["layout"]["scrollRects"][l]);
+                if let (true, [x, y, ..], Some(id)) = (self.outer, &gone[..], self.doc["nodes"]["backendNodeId"][n].as_i64()) && (*x != 0.0 || *y != 0.0) {
+                    self.slid.borrow_mut().push((id, [*x as f32, *y as f32]));
+                }
                 let round = self.round(l, self.at(l));
                 if round.iter().any(|r| *r > 0.0) {
                     a.curve = Some((self.at(l), round));
@@ -468,6 +473,7 @@ pub fn page_of(snapshot: &Value, frames: &Frames, ghosts: Ghosts, cards: &HashSe
     document(snapshot, frames, 0, (0.0, 0.0), Around { clip: all, fade: 1.0, fixed: false, icon: false, cut: false, sticky: None, turn: STRAIGHT, curve: None, behind: 0xffffffff, inner: None, reach: None, held: false }, 0, &mut out.items, &mut aside);
     out.sticky = aside.sticky;
     out.things = aside.things;
+    out.slid = aside.slid;
     out.boxes = aside.boxes;
     // What the apps scroll themselves, the server doesn't.
     let local: Vec<i64> = out.boxes.iter().map(|b| b.id).collect();
@@ -614,6 +620,7 @@ struct Aside {
     boxes: Vec<Scroller>,
     sticky: Vec<Sticky>,
     things: Vec<Touch>,
+    slid: Vec<(i64, [f32; 2])>,
     touch: Vec<Touch>,
     // What the page's own styles change when it's pointed at, and where those are.
     cards: HashSet<i64>,
@@ -679,7 +686,7 @@ fn document(snapshot: &Value, others: &Frames, which: usize, shift: (f32, f32), 
         of_node.entry(*n).or_insert(l);
     }
     let nodes = &doc["nodes"];
-    let d = Doc { strings, doc, parent: numbers(&nodes["parentIndex"]), names: numbers(&nodes["nodeName"]), kinds: numbers(&nodes["nodeType"]), of_node, bounds: layout["bounds"].as_array().into_iter().flatten().map(numbers).collect(), shift, scroll: if deep == 0 { doc["scrollOffsetY"].as_f64().unwrap_or(0.0) as f32 } else { f32::MIN }, outer: deep == 0, sticky: Default::default(), boxes: Default::default() };
+    let d = Doc { strings, doc, parent: numbers(&nodes["parentIndex"]), names: numbers(&nodes["nodeName"]), kinds: numbers(&nodes["nodeType"]), of_node, bounds: layout["bounds"].as_array().into_iter().flatten().map(numbers).collect(), shift, scroll: if deep == 0 { doc["scrollOffsetY"].as_f64().unwrap_or(0.0) as f32 } else { f32::MIN }, outer: deep == 0, sticky: Default::default(), boxes: Default::default(), slid: Default::default() };
     let (sources, frames, ids) = (d.rare("currentSourceURL"), d.rare("contentDocumentIndex"), numbers(&nodes["backendNodeId"]));
     let written: HashMap<&str, _> = ["inputValue", "textValue"].map(|k| (k, d.rare(k))).into();
     let marked = |k: &str| -> HashSet<usize> { nodes[k]["index"].as_array().into_iter().flatten().filter_map(|n| Some(n.as_u64()? as usize)).collect() };
@@ -999,6 +1006,7 @@ fn document(snapshot: &Value, others: &Frames, which: usize, shift: (f32, f32), 
     aside.done(here, out, &d);
     if deep == 0 {
         aside.sticky = d.sticky.take();
+        aside.slid = d.slid.take();
         aside.boxes = d.boxes.take().into_iter().map(|b| b.1).collect();
     }
 }
