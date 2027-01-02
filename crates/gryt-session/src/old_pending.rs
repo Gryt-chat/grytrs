@@ -19,6 +19,8 @@ const SAVE_EVERY: usize = 10;
 const BETWEEN_PAGES: Duration = if cfg!(test) { Duration::ZERO } else { Duration::from_millis(300) };
 const RATE_LIMIT_TRIES: usize = 3;
 const RATE_LIMIT_MAX_WAIT: Duration = Duration::from_secs(5);
+const AGAIN_FIRST: Duration = Duration::from_secs(30);
+const AGAIN_MOST: Duration = Duration::from_secs(15 * 60);
 
 pub enum Found {
     Message(Decrypted),
@@ -38,7 +40,7 @@ pub fn stashed(store: &dyn Storage, seed: &[u8; 32], scope: &str) -> Vec<OldGrou
         Some((at, groups)) if now_ms() - at < KEEP_MS => groups,
         _ => {
             let _ = store.delete(&key(scope, "old_groups"));
-            let _ = store.delete(&key(scope, "old_log"));
+            drop_logs(store, scope);
             Vec::new()
         }
     }
@@ -47,12 +49,13 @@ pub fn stashed(store: &dyn Storage, seed: &[u8; 32], scope: &str) -> Vec<OldGrou
 pub fn settle(store: &dyn Storage, seed: &[u8; 32], scope: &str, conversation_id: &str) -> Result<(), String> {
     let Some(sealed) = store.get(&key(scope, "old_groups"))? else { return Ok(()) };
     let Some((at, groups)) = open_as(OLD_GROUPS, seed, scope, &sealed).ok().map(Zeroizing::new).and_then(|p| decode_stash(&p)) else {
-        let _ = store.delete(&key(scope, "old_log"));
+        drop_logs(store, scope);
         return store.delete(&key(scope, "old_groups"));
     };
+    drop_log(store, scope, conversation_id);
     let left: Vec<OldGroup> = groups.into_iter().filter(|g| g.conversation_id != conversation_id).collect();
     if left.is_empty() {
-        let _ = store.delete(&key(scope, "old_log"));
+        drop_logs(store, scope);
         return store.delete(&key(scope, "old_groups"));
     }
     store.put(&key(scope, "old_groups"), &seal_as(OLD_GROUPS, seed, scope, &encode_stash(at, &left)))
@@ -69,20 +72,64 @@ pub fn keep_old_devices(store: &dyn Storage, scope: &str, devices: &[String]) ->
     store.put(&key(scope, "old_devices"), &serde_json::to_vec(devices).map_err(|e| e.to_string())?)
 }
 
-type Logs = BTreeMap<String, Vec<Entry>>;
+type Index = BTreeMap<String, usize>;
 
-fn logs(store: &dyn Storage, seed: &[u8; 32], scope: &str) -> Logs {
-    let Some(sealed) = store.get(&key(scope, "old_log")).ok().flatten() else { return Logs::new() };
-    let Some(v) = open_as(OLD_LOG, seed, scope, &sealed).ok().and_then(|p| serde_json::from_slice::<BTreeMap<String, Vec<Value>>>(&p).ok()) else { return Logs::new() };
-    v.into_iter().map(|(c, list)| (c, list.iter().filter_map(entry_from).collect())).collect()
+fn index(store: &dyn Storage, scope: &str) -> Index {
+    store.get(&key(scope, "old_log")).ok().flatten().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default()
 }
 
-fn keep_log(store: &dyn Storage, seed: &[u8; 32], scope: &str, conversation_id: &str, entries: &[Entry]) {
-    let mut all = logs(store, seed, scope);
-    all.insert(conversation_id.into(), entries.to_vec());
-    let v: BTreeMap<&String, Vec<Value>> = all.iter().map(|(c, list)| (c, list.iter().map(entry_to).collect())).collect();
-    let Ok(plain) = serde_json::to_vec(&v) else { return };
-    let _ = store.put(&key(scope, "old_log"), &seal_as(OLD_LOG, seed, scope, &plain));
+fn keep_index(store: &dyn Storage, scope: &str, index: &Index) {
+    let _ = if index.is_empty() { store.delete(&key(scope, "old_log")) } else { serde_json::to_vec(index).map_err(|e| e.to_string()).and_then(|b| store.put(&key(scope, "old_log"), &b)) };
+}
+
+fn chunk_key(scope: &str, conversation_id: &str, chunk: usize) -> String {
+    let id: String = conversation_id.bytes().map(|b| format!("{b:02x}")).collect();
+    key(scope, &format!("old_log.{id}.{chunk}"))
+}
+
+fn saved_log(store: &dyn Storage, seed: &[u8; 32], scope: &str, conversation_id: &str) -> Vec<Entry> {
+    let mut all = index(store, scope);
+    let chunks = all.get(conversation_id).copied().unwrap_or(0);
+    let mut entries = Vec::new();
+    for i in 0..chunks {
+        let sealed = store.get(&chunk_key(scope, conversation_id, i)).ok().flatten();
+        let Some(list) = sealed.and_then(|s| open_as(OLD_LOG, seed, scope, &s).ok()).and_then(|p| serde_json::from_slice::<Vec<Value>>(&p).ok()) else {
+            all.insert(conversation_id.into(), i);
+            keep_index(store, scope, &all);
+            break;
+        };
+        entries.extend(list.iter().filter_map(entry_from));
+    }
+    entries
+}
+
+// Appended in pieces, so a long log costs one write per save rather than the whole log again.
+fn append_log(store: &dyn Storage, seed: &[u8; 32], scope: &str, conversation_id: &str, entries: &[Entry]) {
+    if entries.is_empty() {
+        return;
+    }
+    let mut all = index(store, scope);
+    let chunk = all.get(conversation_id).copied().unwrap_or(0);
+    let Ok(plain) = serde_json::to_vec(&entries.iter().map(entry_to).collect::<Vec<_>>()) else { return };
+    if store.put(&chunk_key(scope, conversation_id, chunk), &seal_as(OLD_LOG, seed, scope, &plain)).is_ok() {
+        all.insert(conversation_id.into(), chunk + 1);
+        keep_index(store, scope, &all);
+    }
+}
+
+fn drop_log(store: &dyn Storage, scope: &str, conversation_id: &str) {
+    let mut all = index(store, scope);
+    for i in 0..all.remove(conversation_id).unwrap_or(0) {
+        let _ = store.delete(&chunk_key(scope, conversation_id, i));
+    }
+    keep_index(store, scope, &all);
+}
+
+pub fn drop_logs(store: &dyn Storage, scope: &str) {
+    for c in index(store, scope).keys() {
+        drop_log(store, scope, c);
+    }
+    let _ = store.delete(&key(scope, "old_log"));
 }
 
 fn entry_to(e: &Entry) -> Value {
@@ -98,6 +145,11 @@ enum Fetched {
     Whole,
     Gone,
     Later,
+}
+
+pub enum Pass {
+    Done,
+    Again,
 }
 
 async fn call(wire: &Wire, payload: Value) -> Result<Answer, Refusal> {
@@ -117,6 +169,7 @@ async fn call(wire: &Wire, payload: Value) -> Result<Answer, Refusal> {
 // Each page is kept as it comes, so a log too long for one connect carries on from there the next time.
 async fn fetch(wire: &Wire, g: &OldGroup, have: &mut Vec<Entry>, save: &(dyn Fn(&[Entry]) + Sync)) -> Fetched {
     let mut after = have.last().map_or(g.cursor, |e| e.seq.max(g.cursor));
+    let mut kept = have.len();
     let mut page = 0;
     let got = loop {
         if page > 0 {
@@ -125,11 +178,11 @@ async fn fetch(wire: &Wire, g: &OldGroup, have: &mut Vec<Entry>, save: &(dyn Fn(
         page += 1;
         let a = match call(wire, json!({ "conversationId": g.conversation_id, "after": after, "limit": PAGE })).await {
             Ok(a) => a,
-            Err(r) if r.error == "not_found" || r.error == "not_supported" => return Fetched::Gone,
+            Err(r) if r.error == "not_found" || r.error == "not_supported" => break Fetched::Gone,
             Err(_) => break Fetched::Later,
         };
         if a.body["group"]["groupId"].as_str().map(str::to_ascii_lowercase).as_deref() != Some(g.group_id.as_str()) {
-            return Fetched::Gone;
+            break Fetched::Gone;
         }
         for v in a.body["entries"].as_array().into_iter().flatten() {
             let Some(e) = LogEntry::read(v, &a.binary).filter(|e| e.conversation_id == g.conversation_id && e.group_id.eq_ignore_ascii_case(&g.group_id) && e.seq > after) else { continue };
@@ -144,10 +197,11 @@ async fn fetch(wire: &Wire, g: &OldGroup, have: &mut Vec<Entry>, save: &(dyn Fn(
         }
         after = next;
         if page % SAVE_EVERY == 0 {
-            save(have);
+            save(&have[kept..]);
+            kept = have.len();
         }
     };
-    save(have);
+    save(&have[kept..]);
     got
 }
 
@@ -156,33 +210,52 @@ fn peer_pinned(people: &PinnedPeople, peer: &str) -> bool {
     gryt_core::peer_pins::get(&pins, &people.scope, peer).is_some_and(|p| p.person_public_key.is_some())
 }
 
-// A group gives its messages only in the run that settles it; one it can't read now is released so the driver may rebuild it.
-pub async fn recover(wire: Wire, store: Arc<dyn Storage>, seed: [u8; 32], people: Arc<PinnedPeople>, groups: Vec<OldGroup>, found: impl Fn(Found) + Send) {
-    recover_as(&wire, &*store, &seed, &people, &*people, groups, found).await
+// Runs until every stashed group is settled or released, waiting longer between passes that leave some held.
+pub async fn recover(wire: Wire, store: Arc<dyn Storage>, seed: [u8; 32], people: Arc<PinnedPeople>, found: impl Fn(Found) + Send + Sync) {
+    let mut wait = AGAIN_FIRST;
+    loop {
+        let groups = stashed(&*store, &seed, &people.scope);
+        if groups.is_empty() {
+            return;
+        }
+        if let Pass::Done = recover_as(&wire, &*store, &seed, &people, &*people, groups, &found).await {
+            return;
+        }
+        tokio::time::sleep(wait).await;
+        wait = (wait * 2).min(AGAIN_MOST);
+    }
 }
 
-async fn recover_as(wire: &Wire, store: &dyn Storage, seed: &[u8; 32], people: &PinnedPeople, pins: &dyn MlsPins, groups: Vec<OldGroup>, found: impl Fn(Found)) {
+// Only a conversation known to have someone other than exactly one friend is released for good; anything that may still change is held.
+async fn recover_as(wire: &Wire, store: &dyn Storage, seed: &[u8; 32], people: &PinnedPeople, pins: &dyn MlsPins, groups: Vec<OldGroup>, found: impl Fn(Found)) -> Pass {
     let scope = people.scope.clone();
-    let mut saved = logs(store, seed, &scope);
-    saved.retain(|c, _| groups.iter().any(|g| g.conversation_id == *c));
+    for c in index(store, &scope).into_keys().filter(|c| !groups.iter().any(|g| g.conversation_id == *c)) {
+        drop_log(store, &scope, &c);
+    }
+    let mut again = false;
     for g in groups {
-        let members = people.members.lock().unwrap().get(&g.conversation_id).cloned().unwrap_or_default();
-        let others: Vec<&String> = members.iter().filter(|m| **m != people.me).collect();
-        if others.len() != 1 || !peer_pinned(people, others[0]) {
-            found(Found::Released(g.conversation_id.clone()));
-            continue;
+        let members = people.members.lock().unwrap().get(&g.conversation_id).cloned();
+        let peer = match members.as_ref().map(|ms| ms.iter().filter(|m| **m != people.me).cloned().collect::<Vec<String>>()) {
+            Some(others) if others.len() != 1 => {
+                found(Found::Released(g.conversation_id.clone()));
+                continue;
+            }
+            Some(others) => others.into_iter().next(),
+            None => None,
+        };
+        let mut have = saved_log(store, seed, &scope, &g.conversation_id);
+        let save = |entries: &[Entry]| append_log(store, seed, &scope, &g.conversation_id, entries);
+        if let Fetched::Later = fetch(wire, &g, &mut have, &save).await {
+            return Pass::Again;
         }
-        let mut have = saved.remove(&g.conversation_id).unwrap_or_default();
-        let save = |entries: &[Entry]| keep_log(store, seed, &scope, &g.conversation_id, entries);
-        match fetch(wire, &g, &mut have, &save).await {
-            Fetched::Later => return,
-            Fetched::Gone => have.clear(),
-            Fetched::Whole => {}
+        if !peer.is_some_and(|p| peer_pinned(people, &p)) {
+            again = true;
+            continue;
         }
         let who = Who { scope: &scope, my_person_key: people.own_person_key, pins };
         let read = read_pending(&g, &who, &have);
         if read.unattributed > 0 {
-            found(Found::Released(g.conversation_id.clone()));
+            again = true;
             continue;
         }
         for o in read.opened {
@@ -190,6 +263,7 @@ async fn recover_as(wire: &Wire, store: &dyn Storage, seed: &[u8; 32], people: &
         }
         found(Found::Settled(g.conversation_id.clone()));
     }
+    if again { Pass::Again } else { Pass::Done }
 }
 
 
@@ -365,8 +439,8 @@ mod tests {
         assert_eq!(recovered(&f, &store, Serve::Refuse("rate_limited")).await, (vec![], vec![]));
         assert_eq!(recovered(&f, &store, Serve::Refuse("internal")).await, (vec![], vec![]));
         assert_eq!(recovered(&f, &store, Serve::Stuck).await, (vec![], vec![]), "a log that doesn't move isn't read as the whole log");
-        assert_eq!(recovered(&f, &store, Serve::Refuse("not_found")).await, (vec![], vec!["dm_a".into(), "dm_b".into()]));
-        assert_eq!(recovered(&f, &store, Serve::OtherGroup).await, (vec![], vec!["dm_a".into(), "dm_b".into()]));
+        assert_eq!(recovered(&f, &imported(&f), Serve::Refuse("not_found")).await, (vec![], both()));
+        assert_eq!(recovered(&f, &imported(&f), Serve::OtherGroup).await, (vec![], both()));
     }
 
     #[tokio::test]
@@ -397,8 +471,8 @@ mod tests {
         let (wire, calls) = server(&f, &store, Serve::Log);
         let people = people(&f);
         people.pins.lock().unwrap().clear();
-        assert_eq!(recover_any(&wire, &store, &people, stashed(&store, &SEED, SCOPE)).await, (vec![], vec![], both()));
-        assert_eq!(*calls.lock().unwrap(), 0);
+        assert_eq!(recover_any(&wire, &store, &people, stashed(&store, &SEED, SCOPE)).await, (vec![], vec![], vec![]), "held, since a pin may still come");
+        assert!(*calls.lock().unwrap() > 0, "its log is kept meanwhile");
     }
 
     #[tokio::test]
@@ -410,19 +484,41 @@ mod tests {
         for pin in people.pins.lock().unwrap().values_mut() {
             pin.person_public_key = Some(gryt_core::identity::b64url(&[7; 32]));
         }
-        assert_eq!(recover_any(&wire, &store, &people, stashed(&store, &SEED, SCOPE)).await, (vec![], vec![], both()), "not even your own desktop's message");
+        assert_eq!(recover_any(&wire, &store, &people, stashed(&store, &SEED, SCOPE)).await, (vec![], vec![], vec![]), "not even your own desktop's message");
     }
 
     #[tokio::test]
-    async fn a_conversation_without_exactly_one_other_member_is_left_for_later() {
+    async fn a_group_dm_is_released_and_one_whose_members_are_not_known_yet_is_held() {
         let f = fixture();
         let store = imported(&f);
         let (wire, calls) = server(&f, &store, Serve::Log);
         let people = people(&f);
         people.members.lock().unwrap().insert("dm_a".into(), vec!["u1".into(), "u2".into(), "u3".into()]);
         people.members.lock().unwrap().remove("dm_b");
-        assert_eq!(recover_any(&wire, &store, &people, stashed(&store, &SEED, SCOPE)).await, (vec![], vec![], both()));
-        assert_eq!(*calls.lock().unwrap(), 0);
+        assert_eq!(recover_any(&wire, &store, &people, stashed(&store, &SEED, SCOPE)).await, (vec![], vec![], vec!["dm_a".into()]));
+        assert!(*calls.lock().unwrap() > 0, "dm_b's log is kept meanwhile");
+        people.members.lock().unwrap().insert("dm_b".into(), vec!["u2".into(), "u1".into()]);
+        let (wire, _) = server(&f, &store, Serve::Refuse("offline"));
+        let (messages, settled, _) = recover_any(&wire, &store, &people, stashed(&store, &SEED, SCOPE)).await;
+        assert_eq!(settled, Vec::<String>::new(), "offline stops the pass before dm_b");
+        assert!(messages.is_empty());
+    }
+
+    #[tokio::test]
+    async fn pages_kept_before_the_group_went_are_still_read() {
+        let f = fixture();
+        let store = imported(&f);
+        let groups = stashed(&store, &SEED, SCOPE);
+        let cursor = groups.iter().find(|g| g.conversation_id == "dm_a").unwrap().cursor;
+        let (wire, _) = server(&f, &store, Serve::Stuck);
+        assert_eq!(recover_any(&wire, &store, &people(&f), groups).await, (vec![], vec![], vec![]));
+        let first_page = f["logs"]["dm_a"].as_array().unwrap().iter().map(|e| e["seq"].as_u64().unwrap()).filter(|s| *s > cursor).take(PAGE as usize).last().unwrap();
+        let (wire, _) = server(&f, &store, Serve::Refuse("not_found"));
+        let (messages, settled, _) = recover_any(&wire, &store, &people(&f), stashed(&store, &SEED, SCOPE)).await;
+        let want: Vec<u64> = f["expected"].as_array().unwrap().iter().filter(|e| e["conversationId"] == "dm_a" && e["seq"].as_u64().unwrap() <= first_page).map(|e| e["seq"].as_u64().unwrap()).collect();
+        assert!(!want.is_empty());
+        assert_eq!(messages.iter().map(|m| m.seq).collect::<Vec<_>>(), want);
+        assert_eq!(settled, both());
     }
 
     #[test]

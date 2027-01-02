@@ -209,6 +209,7 @@ pub(crate) fn predecessors(store: &dyn Storage, seed: &[u8; 32], scope: &str) ->
 
 pub fn forget(store: &dyn Storage, scope: &str) -> Result<(), String> {
     let mut first = Ok(());
+    crate::old_pending::drop_logs(store, scope);
     for kind in ["state", "archive", "seen", "removed", "asks", "predecessor", "old_groups", "old_log", "old_devices"] {
         if let Err(e) = store.delete(&key(scope, kind)) {
             first = first.and(Err(e));
@@ -449,6 +450,7 @@ impl Running {
         self.removed.store(true, Ordering::SeqCst);
         let scope = &self.people.scope;
         let _ = store.put(&key(scope, "removed"), now_ms().to_string().as_bytes());
+        crate::old_pending::drop_logs(store, scope);
         for kind in ["archive", "state", "asks", "predecessor", "old_groups", "old_log", "old_devices"] {
             let _ = store.delete(&key(scope, kind));
         }
@@ -606,6 +608,7 @@ pub async fn run(host: String, seed: [u8; 32], device_name: String, wire: Wire, 
                 None => return,
                 Some(Input::Ready { scope, me, mls }) => {
                     if store.get(&key(&scope, "removed")).ok().flatten().is_some() {
+                        crate::old_pending::drop_logs(&*store, &scope);
                         for kind in ["archive", "state", "asks", "predecessor", "old_groups", "old_log", "old_devices"] {
                             let _ = store.delete(&key(&scope, kind));
                         }
@@ -674,10 +677,13 @@ pub async fn run(host: String, seed: [u8; 32], device_name: String, wire: Wire, 
                         }
                     }
                     let groups = crate::old_pending::stashed(&*store, &seed, &scope);
-                    if !groups.is_empty() && r.old_task.as_ref().is_none_or(|t| t.is_finished()) {
+                    if let Some(t) = r.old_task.take() {
+                        t.abort();
+                    }
+                    if !groups.is_empty() {
                         r.driver.keep_logs(groups.iter().map(|g| g.conversation_id.clone()));
                         let (tx, at) = (inbox_tx.clone(), scope.clone());
-                        r.old_task = Some(tokio::spawn(crate::old_pending::recover(wire.clone(), store.clone(), seed, r.people.clone(), groups, move |found| {
+                        r.old_task = Some(tokio::spawn(crate::old_pending::recover(wire.clone(), store.clone(), seed, r.people.clone(), move |found| {
                             let _ = tx.send(match found {
                                 crate::old_pending::Found::Message(m) => Inbound::Message(m, Some(at.clone())),
                                 crate::old_pending::Found::Settled(c) => Inbound::OldSettled(at.clone(), c),
@@ -984,10 +990,11 @@ pub async fn run(host: String, seed: [u8; 32], device_name: String, wire: Wire, 
                 },
                 Inbound::OldSettled(scope, c) => if let Some(r) = running.as_mut().filter(|r| r.people.scope == scope) {
                     if !r.archive_damaged && !r.removed.load(Ordering::SeqCst) && store.put(&key(&scope, "archive"), &r.archive.seal(&seed, &scope)).is_ok() {
-                        let _ = crate::old_pending::settle(&*store, &seed, &scope, &c);
+                        if crate::old_pending::settle(&*store, &seed, &scope, &c).is_ok() {
+                            r.driver.release_log(&c);
+                        }
                         r.retire_old(&*store, &seed).await;
                     }
-                    r.driver.release_log(&c);
                 },
                 Inbound::OldReleased(scope, c) => if let Some(r) = running.as_mut().filter(|r| r.people.scope == scope) {
                     r.driver.release_log(&c);
