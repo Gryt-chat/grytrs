@@ -210,7 +210,9 @@ impl MlsPins for PinnedPeople {
         let pins = self.pins.lock().unwrap_or_else(|e| e.into_inner());
         let members = self.members.lock().unwrap_or_else(|e| e.into_inner());
         let require_proof = self.require_proof || peer_pins::person_key_proven_in(&pins, &self.scope, &presented);
-        let mut matching = members.get(conversation_id)?.iter().filter(|m| *m != &self.me && peer_pins::holds_person_key(peer_pins::get(&pins, &self.scope, m), &presented, require_proof));
+        // MLS carries 1:1 chats only, and both servers derive their id from the pair: a relisted member isn't the one the chat is with.
+        let theirs = |m: &&String| *m != &self.me && crate::contact_filter::direct_conversation_id(&self.me, m) == conversation_id;
+        let mut matching = members.get(conversation_id)?.iter().filter(theirs).filter(|m| peer_pins::holds_person_key(peer_pins::get(&pins, &self.scope, m), &presented, require_proof));
         let first = matching.next()?;
         matching.next().is_none().then(|| first.clone())
     }
@@ -398,8 +400,12 @@ mod tests {
         assert_eq!((s[&me.id].own_key_rewritten, s[&me.id].own_person_key_rewritten), (Some(true), Some(true)));
     }
 
+    fn chat(me: &Person, them: &Person) -> String {
+        crate::contact_filter::direct_conversation_id(&me.id, &them.id)
+    }
+
     #[test]
-    fn a_person_key_pinned_for_two_members_names_neither() {
+    fn a_person_key_pinned_for_two_members_names_only_the_one_the_chat_is_with() {
         let (me, bob, phantom) = (person(1), person(2), person(3));
         let mut pins = Pins::new();
         evaluate(&mut pins, SCOPE, None, None, &[row(&phantom, &phantom, &bob), row(&bob, &bob, &bob)], Some(&me.id), 5);
@@ -409,13 +415,13 @@ mod tests {
             me: me.id.clone(),
             own_person_key: person_key::derive(&me.seed, SCOPE).unwrap().public_key,
             require_proof: false,
-            members: Mutex::new(HashMap::from([("both".to_string(), vec![phantom.id.clone(), bob.id.clone()]), ("one".to_string(), vec![bob.id.clone()])])),
+            members: Mutex::new(HashMap::from([("both".to_string(), vec![phantom.id.clone(), bob.id.clone()]), (chat(&me, &bob), vec![phantom.id.clone(), bob.id.clone()])])),
             seen: Default::default(),
             save_seen: None,
         };
         let key = person_key::derive(&bob.seed, SCOPE).unwrap().public_key;
         assert_eq!(people.person_of("both", &key), None);
-        assert_eq!(people.person_of("one", &key), Some(bob.id.clone()));
+        assert_eq!(people.person_of(&chat(&me, &bob), &key), Some(bob.id.clone()));
     }
 
     fn proven_row(p: &Person, sub: &str) -> Member {
@@ -571,13 +577,13 @@ mod tests {
             me: me.id.clone(),
             own_person_key: person_key::derive(&me.seed, SCOPE).unwrap().public_key,
             require_proof: false,
-            members: Mutex::new(HashMap::from([("p".to_string(), vec![phantom.id.clone()]), ("b".to_string(), vec![bob.id.clone()])])),
+            members: Mutex::new(HashMap::from([(chat(&me, &phantom), vec![phantom.id.clone()]), (chat(&me, &bob), vec![bob.id.clone()])])),
             seen: Default::default(),
             save_seen: None,
         };
         let key = person_key::derive(&bob.seed, SCOPE).unwrap().public_key;
-        assert_eq!(people.person_of("p", &key), None);
-        assert_eq!(people.person_of("b", &key), Some(bob.id.clone()));
+        assert_eq!(people.person_of(&chat(&me, &phantom), &key), None);
+        assert_eq!(people.person_of(&chat(&me, &bob), &key), Some(bob.id.clone()));
     }
 
     #[test]
@@ -605,14 +611,38 @@ mod tests {
             me: me.id.clone(),
             own_person_key: person_key::derive(&me.seed, SCOPE).unwrap().public_key,
             require_proof,
-            members: Mutex::new(HashMap::from([("c".to_string(), vec![bob.id.clone(), carol.id.clone()])])),
+            members: Mutex::new(HashMap::from([(chat(&me, &bob), vec![me.id.clone(), bob.id.clone()]), (chat(&me, &carol), vec![me.id.clone(), carol.id.clone()])])),
             seen: Default::default(),
             save_seen: None,
         };
         let key = |p: &Person| person_key::derive(&p.seed, SCOPE).unwrap().public_key;
-        assert_eq!(people(false).person_of("c", &key(&bob)), Some(bob.id.clone()));
-        assert_eq!(people(true).person_of("c", &key(&bob)), None);
-        assert_eq!(people(true).person_of("c", &key(&carol)), Some(carol.id.clone()));
+        assert_eq!(people(false).person_of(&chat(&me, &bob), &key(&bob)), Some(bob.id.clone()));
+        assert_eq!(people(true).person_of(&chat(&me, &bob), &key(&bob)), None);
+        assert_eq!(people(true).person_of(&chat(&me, &carol), &key(&carol)), Some(carol.id.clone()));
+    }
+
+    // A server relists a chat as [me, mallory], so her devices would be let in and get what's sent next.
+    #[test]
+    fn a_chat_relisted_with_someone_else_trusts_neither() {
+        let (me, bob, mallory) = (person(1), person(2), person(4));
+        let mut pins = Pins::new();
+        evaluate(&mut pins, SCOPE, None, None, &[proven_row(&bob, &bob.id), proven_row(&mallory, &mallory.id)], Some(&me.id), 5);
+        let relisted = vec![me.id.clone(), mallory.id.clone()];
+        let people = PinnedPeople {
+            pins: Arc::new(Mutex::new(pins)),
+            scope: SCOPE.into(),
+            me: me.id.clone(),
+            own_person_key: person_key::derive(&me.seed, SCOPE).unwrap().public_key,
+            require_proof: false,
+            members: Mutex::new(HashMap::from([(chat(&me, &bob), relisted.clone()), (chat(&me, &mallory), relisted)])),
+            seen: Default::default(),
+            save_seen: None,
+        };
+        let key = |p: &Person| person_key::derive(&p.seed, SCOPE).unwrap().public_key;
+        assert_eq!(people.person_of(&chat(&me, &bob), &key(&mallory)), None);
+        assert_eq!(people.person_of(&chat(&me, &bob), &key(&bob)), None, "bob isn't listed any more");
+        assert_eq!(people.person_of(&chat(&me, &mallory), &key(&mallory)), Some(mallory.id.clone()));
+        assert_eq!(people.person_of(&chat(&me, &bob), &key(&me)), Some(me.id.clone()));
     }
 
     #[test]
