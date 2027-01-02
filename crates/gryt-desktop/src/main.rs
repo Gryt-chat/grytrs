@@ -861,6 +861,7 @@ pub struct Shared {
     pub claim_ask: Option<(String, Option<i64>)>,
     pub rejoin: bool,
     pub voice_deadline: Option<i64>,
+    pub voice_epoch: u64,
     pub engine: &'static str,
     pub game_prompts: Vec<(String, Option<String>)>,
     pub pairing: pairing::State,
@@ -4212,7 +4213,7 @@ impl Client {
                 }
             }
             log_console::voices_on(r.route);
-            if r.route >= 0 && self.real_voice && !self.routed {
+            if r.route >= 0 && self.real_voice && !self.routed && takes_route(&self.call_server().0.lock().expect("ui state")) {
                 self.routed = true;
                 println!("routed   address {} answered, mic {:.1} dBFS", r.route, r.mic_db);
             }
@@ -5507,7 +5508,7 @@ impl Client {
             };
             st.voice_retries = attempt;
             st.voice_retry_at = Some(now_ms() + delay_ms);
-            st.voice_state = Connection::Reconnecting;
+            mark_reconnecting(&mut st);
             drop(st);
             if timed_out {
                 close_sfu();
@@ -14249,6 +14250,27 @@ fn settle_call_clocks(servers: &[Server], call: &Arc<Mutex<Shared>>, running: bo
     }
 }
 
+fn mark_reconnecting(st: &mut Shared) {
+    st.voice_epoch += 1;
+    st.voice_state = gryt_core::voice_lifecycle::Connection::Reconnecting;
+}
+
+static STARTED_EPOCH: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+fn note_start(st: &Shared) {
+    STARTED_EPOCH.store(st.voice_epoch, std::sync::atomic::Ordering::Relaxed);
+}
+
+fn takes_route(st: &Shared) -> bool {
+    STARTED_EPOCH.load(std::sync::atomic::Ordering::Relaxed) == st.voice_epoch
+}
+
+fn settle_answered(st: &mut Shared, epoch: u64) {
+    if st.voice_epoch == epoch && gryt_core::voice_lifecycle::peer_connected_settles(st.voice_state) {
+        st.voice_state = gryt_core::voice_lifecycle::Connection::Connected;
+    }
+}
+
 fn spawn_voice_joiner(mut grants: tokio::sync::mpsc::UnboundedReceiver<Granted>, real_voice: bool) {
     let (leave_tx, mut leaves) = tokio::sync::mpsc::unbounded_channel();
     let _ = SFU_LEAVE.set(leave_tx);
@@ -14287,19 +14309,18 @@ fn spawn_voice_joiner(mut grants: tokio::sync::mpsc::UnboundedReceiver<Granted>,
                             udp.session,
                             udp.addrs.join(", ")
                         );
-                        shared.lock().expect("ui state").status =
-                            format!("voice on {}", udp.addrs.join(", "));
+                        {
+                            let mut st = shared.lock().expect("ui state");
+                            st.status = format!("voice on {}", udp.addrs.join(", "));
+                            note_start(&st);
+                        }
                         voice::command(line);
                         let stream = format!("gryt-voice:{}", udp.session);
                         announce_seat(&server, &shared, &stream, joined);
                         let silent = (!real_voice).then(|| {
                             let (udp, shared) = (udp.clone(), shared.clone());
-                            let answered = move || {
-                                let mut st = shared.lock().expect("ui state");
-                                if gryt_core::voice_lifecycle::peer_connected_settles(st.voice_state) {
-                                    st.voice_state = gryt_core::voice_lifecycle::Connection::Connected;
-                                }
-                            };
+                            let epoch = shared.lock().expect("ui state").voice_epoch;
+                            let answered = move || settle_answered(&mut shared.lock().expect("ui state"), epoch);
                             tokio::spawn(async move {
                                 if let Err(e) = gryt_core::silent_call::hold(udp, answered).await {
                                     eprintln!("voice    audio address: {e}");
@@ -16615,6 +16636,36 @@ mod call_clock_tests {
         assert_eq!((since(0), since(1), since(2)), (None, None, Some(7)));
         settle_call_clocks(&servers, &servers[0].shared, true, 10);
         assert_eq!(since(0), Some(10));
+    }
+}
+
+#[cfg(test)]
+mod voice_epoch_tests {
+    use super::{mark_reconnecting, note_start, settle_answered, takes_route, Shared};
+    use gryt_core::voice_lifecycle::Connection;
+
+    #[test]
+    fn a_ping_from_the_call_being_torn_down_does_not_mark_it_connected() {
+        let mut st = Shared::default();
+        st.voice_state = Connection::Connecting;
+        let old = st.voice_epoch;
+        mark_reconnecting(&mut st);
+        settle_answered(&mut st, old);
+        assert_eq!(st.voice_state, Connection::Reconnecting);
+        let current = st.voice_epoch;
+        settle_answered(&mut st, current);
+        assert_eq!(st.voice_state, Connection::Connected);
+    }
+
+    #[test]
+    fn an_engine_route_queued_before_the_retry_is_not_taken() {
+        let mut st = Shared::default();
+        note_start(&st);
+        assert!(takes_route(&st));
+        mark_reconnecting(&mut st);
+        assert!(!takes_route(&st));
+        note_start(&st);
+        assert!(takes_route(&st));
     }
 }
 
