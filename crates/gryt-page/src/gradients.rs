@@ -1,15 +1,19 @@
 use gryt_core::page_list::{Fit, Length as Long, Rect, Stop, What, strips};
 use style::properties::ComputedValues;
 use style::values::computed::image::{Gradient, LineDirection as D};
-use style::values::computed::{Color, Length, LengthPercentage};
+use style::values::computed::{AngleOrPercentage, Color, Length, LengthPercentage};
 use style::values::generics::image::{Circle, Ellipse, EndingShape, GenericGradient, GradientFlags, GradientItem, ShapeExtent};
 use style::values::specified::position::{HorizontalPositionKeyword as H, VerticalPositionKeyword as V};
 
 use crate::draw::rgba;
 
-// Where each colour is, as a part of `long` pixels. Those that don't say share the room between those that do.
-fn stops(s: &ComputedValues, items: &[GradientItem<Color, LengthPercentage>], long: f32) -> Vec<Stop> {
-    let part = |p: &LengthPercentage| p.resolve(Length::new(long)).px() / long.max(1.0);
+// A place along a line of `long` pixels, as a part of it.
+fn along(long: f32) -> impl Fn(&LengthPercentage) -> f32 {
+    move |p| p.resolve(Length::new(long)).px() / long.max(1.0)
+}
+
+// Where each colour is, from 0 to 1. Those that don't say share the room between those that do.
+fn stops<T>(s: &ComputedValues, items: &[GradientItem<Color, T>], part: impl Fn(&T) -> f32) -> Vec<Stop> {
     let (mut all, mut halves): (Vec<(u32, Option<f32>)>, _) = (vec![], vec![]);
     for i in items {
         match i {
@@ -50,8 +54,50 @@ fn stops(s: &ComputedValues, items: &[GradientItem<Color, LengthPercentage>], lo
 // The way from one colour to the next, when it says where it's halfway. A few stops are as good as the curve.
 fn bent((a, from): Stop, (b, to): Stop, half: f32) -> Vec<Stop> {
     let half = ((half - from) / (to - from).max(f32::EPSILON)).clamp(0.01, 0.99);
-    let mix = |t: f32| [24, 16, 8, 0].iter().fold(0, |c, s| { let (x, y) = ((a >> s & 0xff) as f32, (b >> s & 0xff) as f32); c << 8 | (x + (y - x) * t).round() as u32 });
-    (1..8).map(|n| n as f32 / 8.0).map(|p| (mix(p.powf(0.5f32.ln() / half.ln())), from + (to - from) * p)).collect()
+    (1..8).map(|n| n as f32 / 8.0).map(|p| (mix(a, b, p.powf(0.5f32.ln() / half.ln())), from + (to - from) * p)).collect()
+}
+
+fn mix(a: u32, b: u32, t: f32) -> u32 {
+    [24, 16, 8, 0].iter().fold(0, |c, s| { let (x, y) = ((a >> s & 0xff) as f32, (b >> s & 0xff) as f32); c << 8 | (x + (y - x) * t).round() as u32 })
+}
+
+// The colour this far along. A see-through one has the colour of the other.
+fn seen(stops: &[Stop], t: f32) -> u32 {
+    let n = stops.partition_point(|s| s.1 <= t);
+    let (Some(&(a, from)), Some(&(b, to))) = (n.checked_sub(1).and_then(|n| stops.get(n)), stops.get(n)) else { return stops[n.min(stops.len() - 1)].0 };
+    let (a, b) = (if a & 0xff == 0 { b & !0xff } else { a }, if b & 0xff == 0 { a & !0xff } else { b });
+    mix(a, b, (t - from) / (to - from).max(f32::EPSILON))
+}
+
+// Colours that go around a point, in slices of a few degrees, as SVG has nothing for it.
+fn around([w, h]: [f32; 2], [x, y]: [f32; 2], start: f32, again: bool, stops: &[Stop]) -> String {
+    let (first, last) = (stops[0].1, stops[stops.len() - 1].1);
+    let long = (last - first).max(0.004);
+    let color = |t: f32| seen(stops, if again { first + (t - first).rem_euclid(long) } else { t });
+    let rounds = if again { (-first / long).floor() as i32 - 1..=((1.0 - first) / long).ceil() as i32 } else { 0..=0 };
+    let mut cuts: Vec<f32> = rounds.flat_map(|n| stops.iter().map(move |s| s.1 + n as f32 * long)).chain((0..=120).map(|n| n as f32 / 120.0)).filter(|t| (0.0..=1.0).contains(t)).collect();
+    cuts.sort_by(f32::total_cmp);
+    cuts.dedup_by(|a, b| *a - *b < 1e-5);
+    let solid = stops.iter().all(|s| s.0 & 0xff == 0xff);
+    let far = x.abs().max((w - x).abs()) + y.abs().max((h - y).abs());
+    let at = |t: f32| { let (sin, cos) = (start + t * 360.0).to_radians().sin_cos(); format!("{:.2} {:.2}", x + sin * far * 1.1, y - cos * far * 1.1) };
+    // The thin ends of solid slices let a bit through where they meet.
+    let mut out = if solid { format!("<rect width=\"{w}\" height=\"{h}\" fill=\"#{:06x}\"/>", color(0.5) >> 8) } else { String::new() };
+    let mut slices: Vec<(f32, f32, u32)> = vec![];
+    for c in cuts.windows(2) {
+        let now = color((c[0] + c[1]) / 2.0);
+        match slices.last_mut().filter(|s| s.2 == now && c[1] - s.0 < 0.13) {
+            Some(s) => s.1 = c[1],
+            None => slices.push((c[0], c[1], now)),
+        }
+    }
+    for (from, to, now) in slices {
+        // Solid slices go in under the next one, or there's a line between them.
+        let end = if solid { to + 0.001 } else { to };
+        out += &format!("<path d=\"M{x:.2} {y:.2}L{}L{}z\" fill=\"#{:06x}\" fill-opacity=\"{}\"/>", at(from), at(end), now >> 8, (now & 0xff) as f32 / 255.0);
+    }
+    let edges = if solid { "" } else { " shape-rendering=\"crispEdges\"" };
+    format!("svg:<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"{w}\" height=\"{h}\" viewBox=\"0 0 {w} {h}\" preserveAspectRatio=\"none\"><g{edges}>{out}</g></svg>")
 }
 
 fn sides(direction: &D, [w, h]: [f32; 2]) -> f32 {
@@ -111,7 +157,7 @@ pub(crate) fn gradient(s: &ComputedValues, g: &Gradient, fit: Fit, round: [f32; 
             let angle = sides(direction, [w, h]);
             let (sin, cos) = angle.to_radians().sin_cos();
             let long = (w * sin).abs() + (h * cos).abs();
-            let stops = stops(s, items, long);
+            let stops = stops(s, items, along(long));
             let again = flags.contains(GradientFlags::REPEATING);
             if stops.is_empty() {
                 return vec![];
@@ -148,7 +194,7 @@ pub(crate) fn gradient(s: &ComputedValues, g: &Gradient, fit: Fit, round: [f32; 
                     _ => far.map(|v| v * std::f32::consts::SQRT_2),
                 },
             }.map(|v| v.max(0.01));
-            let stops = stops(s, items, rx);
+            let stops = stops(s, items, along(rx));
             let again = flags.contains(GradientFlags::REPEATING);
             let end = if again { stops.last().map_or(1.0, |l| l.1).max(1e-4) } else { 1.0 };
             let stops: Vec<Stop> = stops.iter().map(|(c, t)| (*c, t / end)).collect();
@@ -157,8 +203,17 @@ pub(crate) fn gradient(s: &ComputedValues, g: &Gradient, fit: Fit, round: [f32; 
             }
             drawn(picture([w, h], "radialGradient", &format!("cx=\"0\" cy=\"0\" r=\"1\" gradientTransform=\"translate({x} {y}) scale({} {})\"", rx * end, ry * end), again, &stops))
         }
-        // shortcut: one that goes around a point isn't drawn, until the app can draw it.
-        GenericGradient::Conic { .. } => vec![],
+        GenericGradient::Conic { angle, position, items, flags, .. } => {
+            let stops = stops(s, items, |p| match p {
+                AngleOrPercentage::Percentage(p) => p.0,
+                AngleOrPercentage::Angle(a) => a.degrees() / 360.0,
+            });
+            if stops.is_empty() {
+                return vec![];
+            }
+            let at = [position.horizontal.resolve(Length::new(w)).px(), position.vertical.resolve(Length::new(h)).px()];
+            drawn(around([w, h], at, angle.degrees(), flags.contains(GradientFlags::REPEATING), &stops))
+        }
     }
 }
 
@@ -199,6 +254,19 @@ mod tests {
         let again = written("repeating-linear-gradient(90deg,#f00 0 2px,#00f 2px 4px)");
         assert!(again.contains("x1=\"0\"") && again.contains("x2=\"4\"") && again.contains("repeat") && again.contains("offset=\"0.5\""), "{again}");
         assert!(written("linear-gradient(45deg,#f00,#0f0,#00f)").contains("linearGradient"));
+    }
+
+    #[test]
+    fn colours_go_around_a_point() {
+        let written = |css: &str| if let [(_, What::Picture { picture, .. })] = &of(css)[..] { picture.clone() } else { panic!("{css}") };
+        let pie = written("conic-gradient(from 90deg at 5px 5px,#f00 25%,#00f 0)");
+        let fills: Vec<&str> = pie.split("fill=\"").skip(1).map(|f| &f[..7]).collect();
+        assert_eq!((fills.len(), fills.iter().filter(|f| **f == "#ff0000").count()), (9, 2), "{pie}");
+        assert!(pie.contains("M5.00 5.00L27.00 5.00L") && !pie.contains("crisp"), "{}", &pie[..400]);
+        let wheel = [(0xff00_00ff, 0.0), (0x0000_0000, 0.5)];
+        assert_eq!((seen(&wheel, 0.25), seen(&wheel, 0.9)), (0xff00_0080, 0));
+        let rays = written("repeating-conic-gradient(#f00 0 10deg,#0000 0 20deg)");
+        assert!(rays.contains("crisp") && rays.matches("<path").count() == 36 && rays.matches("fill-opacity=\"0\"").count() == 18, "{rays}");
     }
 
     #[test]
