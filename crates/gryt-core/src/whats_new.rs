@@ -221,11 +221,18 @@ pub fn ordered(changes: &[Change]) -> Vec<Change> {
     order.into_iter().flat_map(|k| changes.iter().filter(move |c| c.kind == k).cloned()).collect()
 }
 
-pub const AREAS: [(&str, Msg); 7] = [
+pub const AREAS: [(&str, Msg); 14] = [
+    ("browser", msg("Browser")),
     ("voice", msg("Voice & video")),
+    ("screen", msg("Screen sharing")),
     ("chat", msg("Chat")),
+    ("dms", msg("Direct messages")),
+    ("people", msg("Friends & profiles")),
     ("notifications", msg("Notifications")),
     ("servers", msg("Servers & invites")),
+    ("looks", msg("Themes & looks")),
+    ("bots", msg("Bots & plugins")),
+    ("account", msg("Account & devices")),
     ("settings", msg("Settings & app")),
     ("phone", msg("Phone")),
     ("self-hosting", msg("Self-hosting")),
@@ -364,9 +371,9 @@ mod dialog_tests {
 
     #[test]
     fn areas_follow_the_site_order_with_other_last() {
-        let list = [c("new", None, "x"), c("new", Some("mystery"), "y"), c("new", Some("chat"), "z"), c("new", Some("voice"), "w")];
+        let list = [c("new", None, "x"), c("new", Some("mystery"), "y"), c("new", Some("chat"), "z"), c("new", Some("voice"), "w"), c("new", Some("browser"), "v")];
         let labels: Vec<String> = grouped(&list).into_iter().map(|g| g.label).collect();
-        assert_eq!(labels, ["Voice & video", "Chat", "mystery", "Other"]);
+        assert_eq!(labels, ["Browser", "Voice & video", "Chat", "mystery", "Other"]);
     }
 
     #[test]

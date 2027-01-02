@@ -5378,8 +5378,9 @@ msgstr ""
 msgid "Gryt is sharing your screen"
 msgstr ""
 
-#. Android
+#. Android, Everywhere
 #: android/app/src/main/kotlin/chat/gryt/app/ScreenService.kt
+#: crates/gryt-core/src/whats_new.rs
 msgid "Screen sharing"
 msgstr ""
 
@@ -18640,6 +18641,7 @@ msgstr ""
 
 #. Everywhere
 #: crates/gryt-core/src/server_settings.rs
+#: crates/gryt-core/src/whats_new.rs
 msgid "Browser"
 msgstr ""
 
@@ -19863,6 +19865,7 @@ msgstr ""
 
 #. Everywhere, Desktop
 #: crates/gryt-core/src/storage.rs
+#: crates/gryt-core/src/whats_new.rs
 #: crates/gryt-desktop/src/dms_later.rs
 #: crates/gryt-desktop/src/main.rs
 msgid "Direct messages"
@@ -21863,6 +21866,16 @@ msgstr ""
 
 #. Everywhere
 #: crates/gryt-core/src/whats_new.rs
+msgid "Account & devices"
+msgstr ""
+
+#. Everywhere
+#: crates/gryt-core/src/whats_new.rs
+msgid "Bots & plugins"
+msgstr ""
+
+#. Everywhere
+#: crates/gryt-core/src/whats_new.rs
 msgid "Changed"
 msgstr ""
 
@@ -21874,6 +21887,11 @@ msgstr ""
 #. Everywhere
 #: crates/gryt-core/src/whats_new.rs
 msgid "Fixed"
+msgstr ""
+
+#. Everywhere
+#: crates/gryt-core/src/whats_new.rs
+msgid "Friends & profiles"
 msgstr ""
 
 #. Everywhere
@@ -21986,6 +22004,11 @@ msgid "The {count} newest release"
 msgid_plural "The {count} newest releases"
 msgstr[0] ""
 msgstr[1] ""
+
+#. Everywhere
+#: crates/gryt-core/src/whats_new.rs
+msgid "Themes & looks"
+msgstr ""
 
 #. Everywhere
 #: crates/gryt-core/src/whats_new.rs
