@@ -8,7 +8,7 @@ use style::values::computed::Float;
 use style::values::generics::counters::{GenericContent, GenericContentItem};
 use style::values::specified::box_::{ContainerType, DisplayInside, DisplayOutside};
 use taffy::prelude::*;
-use taffy::MaybeResolve;
+use taffy::{MaybeResolve, ResolveOrZero};
 use taffy::style::Overflow;
 use taffy::tree::{Cache, OofCandidates, OofPositioningArea, Layout, LayoutInput, LayoutOutput, RunMode, SizingMode};
 use taffy::{BlockContext, CacheTree, LayoutBlockContainer, LayoutContainingBlock, LayoutFlexboxContainer, LayoutGridContainer, compute_block_layout, compute_cached_layout, compute_flexbox_layout, compute_grid_layout, compute_hidden_layout, compute_leaf_layout, compute_oof_layout, compute_root_layout};
@@ -638,6 +638,10 @@ impl<'a> Boxes<'a> {
         let mut out = self.compute_child_layout(NodeId::from(k), input);
         if mode == RunMode::PerformLayout {
             self.all[k].layout.size = out.size;
+            // Taffy only tells these to boxes that it places itself.
+            let (s, all) = (&self.all[k].style, Size { width: around, height: around });
+            let (padding, border) = (s.padding.resolve_or_zero(all, calc), s.border.resolve_or_zero(all, calc));
+            (self.all[k].layout.padding, self.all[k].layout.border) = (padding, border);
         }
         let visible = self.all[k].style.overflow.y == Overflow::Visible;
         let b = &self.all[k];
@@ -862,7 +866,7 @@ fn is_table_part(l: &ComputedValues) -> bool {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use gryt_core::page_tree::{Branch, Change, Tree, What as Told};
 
     use super::*;
@@ -870,16 +874,21 @@ mod tests {
     use crate::looks::Screen;
     use crate::page::Page;
 
-    fn el(id: Id, tag: &str, class: &str, kids: Vec<Branch>) -> Branch {
-        Branch { id, what: Told::Element { tag: tag.into(), space: Space::Html, attrs: vec![("class".into(), class.into())] }, inside: None, sheets: vec![], kids }
+    pub(crate) fn with(id: Id, space: Space, tag: &str, attrs: &[(&str, &str)], kids: Vec<Branch>) -> Branch {
+        let attrs = attrs.iter().map(|(n, v)| ((*n).into(), (*v).into())).collect();
+        Branch { id, what: Told::Element { tag: tag.into(), space, attrs }, inside: None, sheets: vec![], kids }
     }
 
-    fn words(id: Id, t: &str) -> Branch {
+    pub(crate) fn el(id: Id, tag: &str, class: &str, kids: Vec<Branch>) -> Branch {
+        with(id, Space::Html, tag, &[("class", class)], kids)
+    }
+
+    pub(crate) fn words(id: Id, t: &str) -> Branch {
         Branch { id, what: Told::Text(t.into()), inside: None, sheets: vec![], kids: vec![] }
     }
 
-    // Where the elements end up in a window that's 200 wide. Letters are 5 wide, and lines 10 tall.
-    fn places(css: &str, kids: Vec<Branch>) -> impl Fn(Id) -> [f32; 4] {
+    // A page in a window that's 200 wide. Letters are 5 wide, and lines 10 tall.
+    pub(crate) fn laid<T>(css: &str, kids: Vec<Branch>, see: impl FnOnce(&Boxes, &Looks) -> T) -> T {
         let style = Branch { sheets: vec!["s".into()], ..el(1000, "style", "", vec![]) };
         let body = el(1001, "body", "", kids);
         let mut t = Tree::default();
@@ -891,16 +900,24 @@ mod tests {
         let mut letters = Square::new();
         let mut b = Boxes::new(&looks, &mut letters, &natural);
         b.lay_out([200.0, 100.0]);
-        let mut all: HashMap<Id, [f32; 4]> = HashMap::new();
-        for (i, x) in b.all.iter().enumerate() {
-            let p = b.place(i);
-            if let Some(n) = x.node {
-                all.insert(looks.page.nodes[n as usize].id, [p[0], p[1], x.layout.size.width, x.layout.size.height]);
+        see(&b, &looks)
+    }
+
+    // Where the elements end up.
+    fn places(css: &str, kids: Vec<Branch>) -> impl Fn(Id) -> [f32; 4] {
+        let all = laid(css, kids, |b, looks| {
+            let mut all: HashMap<Id, [f32; 4]> = HashMap::new();
+            for (i, x) in b.all.iter().enumerate() {
+                let p = b.place(i);
+                if let Some(n) = x.node {
+                    all.insert(looks.page.nodes[n as usize].id, [p[0], p[1], x.layout.size.width, x.layout.size.height]);
+                }
+                for (n, r) in x.laid.iter().flat_map(|l| &l.spans) {
+                    all.insert(looks.page.nodes[*n as usize].id, [r[0] + p[0], r[1] + p[1], r[2], r[3]]);
+                }
             }
-            for (n, r) in x.laid.iter().flat_map(|l| &l.spans) {
-                all.insert(looks.page.nodes[*n as usize].id, [r[0] + p[0], r[1] + p[1], r[2], r[3]]);
-            }
-        }
+            all
+        });
         move |id| all[&id]
     }
 
