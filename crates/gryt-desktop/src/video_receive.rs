@@ -25,6 +25,37 @@ enum Out {
 }
 
 static OUTBOX: Mutex<Option<tokio::sync::mpsc::UnboundedSender<Out>>> = Mutex::new(None);
+static LINKED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+// One call's outbox. It opens before the link is up, so an ask made meanwhile waits, and it closes with the call.
+struct Outbox(tokio::sync::mpsc::UnboundedSender<Out>);
+
+impl Outbox {
+    fn open() -> (Outbox, tokio::sync::mpsc::UnboundedReceiver<Out>) {
+        let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
+        let mut held = OUTBOX.lock().unwrap();
+        *held = Some(tx.clone());
+        LINKED.store(false, std::sync::atomic::Ordering::Relaxed);
+        (Outbox(tx), rx)
+    }
+
+    fn linked(&self) {
+        let held = OUTBOX.lock().unwrap();
+        if held.as_ref().is_some_and(|tx| tx.same_channel(&self.0)) {
+            LINKED.store(true, std::sync::atomic::Ordering::Relaxed);
+        }
+    }
+}
+
+impl Drop for Outbox {
+    fn drop(&mut self) {
+        let mut held = OUTBOX.lock().unwrap();
+        if held.as_ref().is_some_and(|tx| tx.same_channel(&self.0)) {
+            *held = None;
+            LINKED.store(false, std::sync::atomic::Ordering::Relaxed);
+        }
+    }
+}
 
 pub static THROUGH_WEB: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
@@ -160,7 +191,8 @@ fn picture_size(p: &crate::h264::Picture) -> (u32, u32) {
 static SENDERS: Mutex<Option<HashMap<u64, String>>> = Mutex::new(None);
 
 pub fn send(head: Header, data: Vec<u8>) {
-    if let Some(tx) = OUTBOX.lock().unwrap().as_ref() {
+    let held = OUTBOX.lock().unwrap();
+    if LINKED.load(std::sync::atomic::Ordering::Relaxed) && let Some(tx) = held.as_ref() {
         let _ = tx.send(Out::Frame(head, data));
     }
 }
@@ -305,10 +337,12 @@ impl Missing {
 }
 
 pub async fn run(offer: VideoOffer) {
+    let (outbox, mut outgoing) = Outbox::open();
     let link = match VideoLink::connect(&offer).await {
         Ok(l) => l,
         Err(e) => return eprintln!("video    {e}"),
     };
+    outbox.linked();
     THROUGH_WEB.store(link.is_websocket(), std::sync::atomic::Ordering::Relaxed);
     match (&offer.udp, link.is_websocket()) {
         (Some(u), false) => eprintln!("video    session {} to {}", u.session, u.addrs.join(", ")),
@@ -317,8 +351,6 @@ pub async fn run(offer: VideoOffer) {
     let (frames, decode) = mpsc::channel::<(Frame, Instant)>();
     std::thread::Builder::new().name("video-decode".into()).spawn(move || decode_and_present(decode)).ok();
     crate::shared_browser::reset();
-    let (outbox, mut outgoing) = tokio::sync::mpsc::unbounded_channel();
-    *OUTBOX.lock().unwrap() = Some(outbox);
     for (user, track) in crate::share_ui::watched() {
         watch(&user, track, true);
     }
@@ -610,6 +642,27 @@ mod tests {
         assert!(m.due(vec![]).is_empty());
         assert_eq!(asked(&mut m, 2), 1, "stopped, and watched once more");
         assert!(asked(&mut m, 1000) < 32, "nobody is asked for ever");
+    }
+
+    #[test]
+    fn an_ask_waits_for_the_link_and_the_outbox_closes_with_its_call() {
+        let head = super::Header { keyframe: false, track: 1, codec: 0, frame: 0, piece: 0, pieces: 1, layer: 0, timestamp: 0 };
+        let (first, mut rx) = super::Outbox::open();
+        super::request(vec![1]);
+        super::send(head, vec![2]);
+        assert!(matches!(rx.try_recv(), Ok(super::Out::Request(r)) if r == [1]), "an ask made before the link was thrown away");
+        assert!(rx.try_recv().is_err(), "a frame from before the link waits to go out late");
+        first.linked();
+        super::send(head, vec![3]);
+        assert!(matches!(rx.try_recv(), Ok(super::Out::Frame(_, d)) if d == [3]), "a frame was held back once the link was up");
+        let (second, mut second_rx) = super::Outbox::open();
+        first.linked();
+        super::send(head, vec![4]);
+        assert!(second_rx.try_recv().is_err(), "the last call's link let frames into the next one before its own link was up");
+        drop(first);
+        assert!(super::OUTBOX.lock().unwrap().as_ref().is_some_and(|tx| tx.same_channel(&second.0)), "the call that ended closed the next one's outbox");
+        drop(second);
+        assert!(super::OUTBOX.lock().unwrap().is_none(), "asks still go to a call that has ended");
     }
 
     #[test]

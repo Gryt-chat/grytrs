@@ -261,7 +261,9 @@ pub(crate) fn stream_set(state: &State, conn: &Conn, p: &Value) {
                 }
             }
         }
-        if let Some(sfu) = sfu {
+        // The SFU's peer_joined can land first; replacing its room with the placeholder leaves channel_joined unable to admit.
+        let seated = sfu.is_some_and(|s| s.tracked(&sid).is_some_and(|t| t.room_id == sfu_room_id(state, &c.voice.voice_channel_id)));
+        if let Some(sfu) = sfu.filter(|_| !seated) {
             sfu.untrack(&sid);
             if !sfu.track(&format!("{sid}:{stream}"), &sid) {
                 return conn.emit("voice:error", json!({ "type": "duplicate_connection", "message": "Already connected to a voice channel.", "source": "sfu" }));
@@ -1313,6 +1315,25 @@ mod peer_tests {
         super::stream_set(&state, &b, &json!("s1"));
         assert_eq!(sfu.tracked("ua").map(|t| t.room_id), Some("ua:s1".into()), "the reconnected socket lost its seat");
         assert_eq!(state.clients.lock().unwrap()["b"].voice.stream_id, "s1");
+    }
+
+    #[test]
+    fn a_stream_set_after_the_sfu_saw_the_peer_keeps_its_room() {
+        let state = State::new(crate::Config::from_map(&Default::default()), None);
+        let (sfu, _rx) = crate::sfu::attached(&state.cfg.server_id);
+        let _ = state.sfu.set(sfu.clone());
+        let lounge = super::sfu_room_id(&state, "lounge");
+        let mut c = Client { server_user_id: Some("ua".into()), ..Default::default() };
+        c.voice.voice_channel_id = "lounge".into();
+        state.clients.lock().unwrap().insert("a".into(), c);
+        super::on_peer_joined(&state, &lounge, "ua");
+        super::stream_set(&state, &crate::socket::Conn::test("a"), &json!("s1"));
+        assert_eq!(sfu.tracked("ua").map(|t| t.room_id), Some(lounge), "channel_joined can't admit until the next sync");
+
+        sfu.untrack("ua");
+        sfu.track(&super::sfu_room_id(&state, "den"), "ua");
+        super::stream_set(&state, &crate::socket::Conn::test("a"), &json!("s2"));
+        assert_eq!(sfu.tracked("ua").map(|t| t.room_id), Some("ua:s2".into()), "a peer still in another room kept it");
     }
 
     #[test]
