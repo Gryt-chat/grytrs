@@ -84,6 +84,7 @@ pub fn spawn(rt: &tokio::runtime::Runtime, seed: [u8; 32], nickname: String, sto
         crate::notify::dm_notice(prefs.as_ref(), &host, &mut event);
         with_blocks(&st, &mut event);
         with_reactions(&st, &kept, &mut event);
+        own_copies_unmarked(&st.me, &mut event);
         drop(st);
         push(&events, event);
         missed.into_iter().for_each(|n| push(&events, n));
@@ -418,6 +419,16 @@ pub fn contact_prefs(commands: &UnboundedSender<Command>, host: &str, command: &
     None
 }
 
+fn own_copies_unmarked(me: &str, event: &mut Value) {
+    for key in ["messages", "parents"] {
+        for m in event.get_mut(key).and_then(Value::as_array_mut).into_iter().flatten() {
+            if m.get("shared_by").and_then(Value::as_str) == Some(me) {
+                m["shared_by"] = Value::Null;
+            }
+        }
+    }
+}
+
 fn with_blocks(st: &ServerState, event: &mut Value) {
     let fill = |o: &mut Value, text: Option<String>| {
         let files = o["files"].as_array().map_or(0, Vec::len);
@@ -483,7 +494,7 @@ fn event_json(e: DmEvent) -> Value {
             let start = page_start(&messages, &page);
             let importers: BTreeSet<&str> = messages.iter().filter(|m| m.imported_from.is_some()).map(|m| m.sender_id.as_str()).collect();
             let importers = json!(importers);
-            let row = |m: &dm_archive::Archived| json!({ "id": m.message_id, "sender_id": m.sender_id, "text": m.text, "sent_at": m.sent_at, "created_at": ms_to_iso(m.sent_at), "files": files(m.attachments.as_ref()), "reply_to": m.reply_to, "edited": m.edited_at.is_some(), "imported_from": m.imported_from });
+            let row = |m: &dm_archive::Archived| json!({ "id": m.message_id, "sender_id": m.sender_id, "text": m.text, "sent_at": m.sent_at, "created_at": ms_to_iso(m.sent_at), "files": files(m.attachments.as_ref()), "reply_to": m.reply_to, "edited": m.edited_at.is_some(), "imported_from": m.imported_from, "shared_by": m.shared_by });
             let (before, shown) = messages.split_at(start);
             let answered: BTreeSet<&str> = shown.iter().filter_map(|m| m.reply_to.as_deref()).chain(pending.iter().filter_map(|o| o.reply_to.as_deref())).collect();
             let parents: Vec<Value> = before.iter().filter(|m| answered.contains(m.message_id.as_str())).map(row).collect();
@@ -643,6 +654,17 @@ mod tests {
         let messages = archive.conversations.get("c").cloned().unwrap_or_default();
         let h = event_json(DmEvent::History { conversation_id: "c".into(), messages, pending: vec![], page: Page::default() });
         assert_eq!((&h["messages"][0]["text"], &h["messages"][0]["edited"]), (&json!("new"), &json!(true)));
+    }
+
+    #[test]
+    fn a_copy_from_my_own_device_is_not_marked_as_shared() {
+        let mut e = json!({ "type": "dm_history", "messages": [{ "shared_by": "me" }, { "shared_by": "friend" }, { "shared_by": null }], "parents": [{ "shared_by": "me" }] });
+        super::own_copies_unmarked("me", &mut e);
+        assert_eq!(e["messages"], json!([{ "shared_by": null }, { "shared_by": "friend" }, { "shared_by": null }]));
+        assert_eq!(e["parents"], json!([{ "shared_by": null }]));
+        let mut sent = json!({ "type": "dm_sent" });
+        super::own_copies_unmarked("me", &mut sent);
+        assert_eq!(sent, json!({ "type": "dm_sent" }));
     }
 
     #[test]

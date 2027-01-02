@@ -2,7 +2,7 @@ use std::collections::BTreeMap;
 use std::sync::{LazyLock, Mutex};
 
 use gryt_core::dm_archive::Content;
-use gryt_core::history_ask::{Asks, Limits};
+use gryt_core::history_ask::Asks;
 use gryt_core::peer_pins::Decision;
 
 fn path() -> Option<std::path::PathBuf> {
@@ -12,8 +12,6 @@ fn path() -> Option<std::path::PathBuf> {
 static ASKS: LazyLock<Mutex<BTreeMap<String, Asks>>> = LazyLock::new(|| {
     Mutex::new(path().and_then(|p| std::fs::read(p).ok()).and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default())
 });
-
-static LIMITS: LazyLock<Mutex<Limits>> = LazyLock::new(Default::default);
 
 fn change<T>(host: &str, f: impl FnOnce(&mut Asks) -> T) -> T {
     let mut all = ASKS.lock().expect("asks");
@@ -66,16 +64,16 @@ pub fn next_due(host: &str) -> Option<i64> {
     ASKS.lock().expect("asks").get(host).and_then(Asks::next_due)
 }
 
-pub fn answer(conversation_id: &str, members: &[String], me: &str, from: &str, decision: Option<&Decision>, waiting: bool, now: i64) -> Option<String> {
+pub fn answer(host: &str, conversation_id: &str, members: &[String], me: &str, from: &str, decision: Option<&Decision>, waiting: bool, now: i64) -> Option<String> {
     if waiting {
         return None;
     }
     let known = matches!(decision, Some(Decision::Known { .. }));
-    LIMITS.lock().expect("limits").copy_to(conversation_id, members, me, from, known, now)
+    change(host, |a| a.limits.copy_to(conversation_id, members, me, from, known, now))
 }
 
-pub fn admit(conversation_id: &str, members: &[String], have: impl Fn(&str) -> bool, content: Content, now: i64) -> Content {
-    LIMITS.lock().expect("limits").admit(conversation_id, members, have, content, now)
+pub fn admit(host: &str, conversation_id: &str, members: &[String], have: impl Fn(&str) -> bool, content: Content, now: i64) -> Content {
+    change(host, |a| a.limits.admit(conversation_id, members, have, content, now))
 }
 
 #[cfg(test)]
@@ -98,25 +96,29 @@ mod tests {
     fn the_desktop_copies_a_chat_to_a_pinned_friend_once_per_gap() {
         let (c, members) = pair("desk-a", "friend");
         let known = pinned(true);
-        assert_eq!(answer(&c, &members, "desk-a", "friend", Some(&known), false, 0).as_deref(), Some("friend"));
-        assert_eq!(answer(&c, &members, "desk-a", "friend", Some(&known), false, 1), None);
-        assert_eq!(answer(&c, &members, "desk-a", "desk-a", None, false, 2).as_deref(), Some("friend"), "my own device needs no pin");
+        assert_eq!(answer("a.test", &c, &members, "desk-a", "friend", Some(&known), false, 0).as_deref(), Some("friend"));
+        assert_eq!(answer("a.test", &c, &members, "desk-a", "friend", Some(&known), false, 1), None);
+        assert_eq!(answer("a.test", &c, &members, "desk-a", "desk-a", None, false, 2).as_deref(), Some("friend"), "my own device needs no pin");
+        let saved: BTreeMap<String, Asks> = serde_json::from_slice(&std::fs::read(path().unwrap()).unwrap()).unwrap();
+        assert!(saved.get("a.test").is_some_and(|a| !a.is_empty()), "kept for the next start");
+        forget_host("a.test");
+        assert_eq!(answer("a.test", &c, &members, "desk-a", "friend", Some(&known), false, 3).as_deref(), Some("friend"), "a removed server forgets them");
     }
 
     #[test]
     fn the_desktop_copies_nothing_while_a_request_waits_or_to_a_key_only_seen_once() {
         let (c, members) = pair("desk-b", "friend");
-        assert_eq!(answer(&c, &members, "desk-b", "friend", Some(&pinned(false)), false, 0), None);
-        assert_eq!(answer(&c, &members, "desk-b", "friend", None, false, 0), None);
-        assert_eq!(answer(&c, &members, "desk-b", "friend", Some(&pinned(true)), true, 0), None);
-        assert_eq!(answer(&c, &members, "desk-b", "friend", Some(&pinned(true)), false, 0).as_deref(), Some("friend"));
+        assert_eq!(answer("b.test", &c, &members, "desk-b", "friend", Some(&pinned(false)), false, 0), None);
+        assert_eq!(answer("b.test", &c, &members, "desk-b", "friend", None, false, 0), None);
+        assert_eq!(answer("b.test", &c, &members, "desk-b", "friend", Some(&pinned(true)), true, 0), None);
+        assert_eq!(answer("b.test", &c, &members, "desk-b", "friend", Some(&pinned(true)), false, 0).as_deref(), Some("friend"));
     }
 
     #[test]
     fn the_desktop_copies_nothing_when_the_server_relists_the_chat_with_someone_else() {
         let (c, _) = pair("desk-c", "friend");
         let relisted = vec!["desk-c".to_string(), "mallory".to_string()];
-        assert_eq!(answer(&c, &relisted, "desk-c", "mallory", Some(&pinned(true)), false, 0), None);
-        assert_eq!(answer(&c, &relisted, "desk-c", "desk-c", None, false, 0), None);
+        assert_eq!(answer("c.test", &c, &relisted, "desk-c", "mallory", Some(&pinned(true)), false, 0), None);
+        assert_eq!(answer("c.test", &c, &relisted, "desk-c", "desk-c", None, false, 0), None);
     }
 }

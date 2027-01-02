@@ -1513,6 +1513,8 @@ public struct Message: Decodable, Sendable, Equatable {
     public var sealed: String? = nil
     public var draft: String? = nil
     public var importedFrom: String? = nil
+    public var sharedBy: String? = nil
+    public var sharedName: String? = nil
     public var threadId: String? = nil
     public var poll: PollView? = nil
     public var reactions: [ReactionView]? = nil
@@ -1975,6 +1977,7 @@ public struct DirectMessage: Decodable, Sendable, Equatable {
     public var edited: Bool? = nil
     public var draft: String? = nil
     public var importedFrom: String? = nil
+    public var sharedBy: String? = nil
     public var reactions: [ReactionView]? = nil
     public var links: [String]? = nil
 }

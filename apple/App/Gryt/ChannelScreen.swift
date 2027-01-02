@@ -347,7 +347,7 @@ struct MessageRow: View {
                 if let links = message.links, !links.isEmpty {
                     LinkCards(urls: links, message: message, mine: mine, connection: connection)
                 }
-                let marks = [pinned ? tr("pinned") : nil, message.edited == true ? tr("edited") : nil].compactMap { $0 }
+                let marks = [pinned ? tr("pinned") : nil, message.edited == true ? tr("edited") : nil, message.sharedBy.map { _ in trf("shared by {name}", ["name": message.sharedName ?? tr("them")]) }].compactMap { $0 }
                 if !marks.isEmpty { Text(verbatim: marks.joined(separator: " · ")).font(Theme.font(12)).foregroundStyle(Theme.muted).onPill() }
                 if let r = message.reactions, !r.isEmpty {
                     let can = connection.may(message.conversationId, "add_reactions")

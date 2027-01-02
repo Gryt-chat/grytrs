@@ -172,7 +172,7 @@ fun BubbleRow(
     val right = mine && shell.ownSide == "right"
     val pull = rememberDmPull(right)
     val bounds = remember { arrayOf(Rect.Zero) }
-    val marks = pinned || message.edited
+    val marks = pinned || message.edited || message.sharedBy != null
     val drop = if (message.reactions.isEmpty()) 0.dp else BADGE_DROP
     val card = shell.cardOf(connection, message.sender)?.let { Modifier.clickable(onClickLabel = tr("Show card"), onClick = it) } ?: Modifier
     Box(Modifier.fillMaxWidth().dmPull(pull, reply.takeIf { right })) {
@@ -195,7 +195,7 @@ fun BubbleRow(
                     Modifier.padding(bottom = drop).dmPull(pull, reply.takeIf { !right }).onGloballyPositioned { bounds[0] = Rect(it.positionInWindow(), it.size.toSize()) }
                         .onHold(message.id) { shell.held = Held(message, bounds[0].top, bounds[0], place) },
                 ) { DmBody(shell, connection, message, place, right, mine) }
-                if (marks) Txt(listOfNotNull(tr("pinned").takeIf { pinned }, tr("edited").takeIf { message.edited }).joinToString(" · "), c.muted, 12.sp, Modifier.onPill())
+                if (marks) Txt(marksOf(message, pinned), c.muted, 12.sp, Modifier.onPill())
                 thread?.let { RepliesLine(shell, connection, it) }
             }
         }
