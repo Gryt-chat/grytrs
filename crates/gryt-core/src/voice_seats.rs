@@ -36,6 +36,10 @@ pub fn seats(roster: &crate::held_presence::Roster, channel: &str) -> Vec<Seat> 
         .collect()
 }
 
+pub fn still_connecting(seat: &Seat, carried: impl Fn(&str) -> bool) -> bool {
+    seat.connecting && (seat.user.is_empty() || !carried(&seat.user))
+}
+
 // The server marks a seat connected only when an app in the call reports its stream, and WebRTC did that before.
 pub fn unreported(roster: &crate::held_presence::Roster, carried: impl Fn(&str) -> bool) -> Vec<String> {
     let text = |c: &Value, k: &str| c.get(k).and_then(Value::as_str).filter(|s| !s.is_empty()).map(str::to_string);
@@ -70,6 +74,18 @@ mod tests {
         let seat = |user: &str, stream: &str, up: bool| (user.to_string(), json!({ "serverUserId": user, "streamID": stream, "isConnectedToVoice": up }));
         let roster = vec![seat("a", "s-a", false), seat("b", "s-b", true), seat("c", "", false), seat("d", "s-d", false)];
         assert_eq!(unreported(&roster, |u| u != "d"), ["s-a"]);
+    }
+
+    #[test]
+    fn a_seat_whose_media_arrives_stops_connecting_before_the_server_says_so() {
+        let roster = vec![
+            ("c1".to_string(), json!({ "serverUserId": "a", "voiceChannelId": "voice", "hasJoinedChannel": true, "isConnectedToVoice": false })),
+            ("c2".to_string(), json!({ "serverUserId": "b", "voiceChannelId": "voice", "hasJoinedChannel": true, "isConnectedToVoice": false })),
+            ("c3".to_string(), json!({ "voiceChannelId": "voice", "hasJoinedChannel": true, "isConnectedToVoice": false })),
+        ];
+        let here = seats(&roster, "voice");
+        let carried = |u: &str| u == "a" || u.is_empty();
+        assert_eq!(here.iter().map(|s| still_connecting(s, carried)).collect::<Vec<_>>(), [false, true, true]);
     }
 
     #[test]
