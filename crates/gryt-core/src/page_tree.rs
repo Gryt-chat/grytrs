@@ -105,6 +105,7 @@ impl Tree {
         self.nodes.is_empty()
     }
 
+
     // A root that was given this sheet by code, and which of its sheets it is.
     pub fn adopted(&self, sheet: &str) -> Option<(Id, usize)> {
         self.nodes.iter().filter(|(_, n)| !matches!(n.what, What::Element { .. })).find_map(|(id, n)| Some((*id, n.sheets.iter().position(|s| s == sheet)?)))

@@ -16,6 +16,7 @@ pub mod hub;
 pub mod launch;
 pub mod nv12;
 pub mod page;
+pub mod page_attrs;
 pub mod page_feed;
 pub mod pages;
 pub mod shelf;
