@@ -975,6 +975,7 @@ pub struct Flight {
     preview: Option<DmPreview>,
     message: Option<Vec<u8>>,
     previews: Option<Value>,
+    local: BTreeMap<String, String>,
     pub give_up: std::time::Instant,
 }
 
@@ -989,6 +990,7 @@ impl Flight {
             preview: None,
             message: None,
             previews: None,
+            local: BTreeMap::new(),
             give_up: std::time::Instant::now() + SEND_GIVE_UP,
         }
     }
@@ -1011,6 +1013,26 @@ impl Flight {
 
     pub fn renew(&mut self) {
         self.give_up = std::time::Instant::now() + SEND_GIVE_UP;
+    }
+
+    pub fn with_local(mut self, local: BTreeMap<String, String>) -> Self {
+        self.local = local;
+        self
+    }
+
+    pub fn local(&self) -> &BTreeMap<String, String> {
+        &self.local
+    }
+
+    pub async fn refile(&mut self, uploads: &dyn crate::refile::Uploads, content: &mut Content) -> bool {
+        let (mut ids, mut local) = (self.attachment_ids.clone(), self.local.clone());
+        if !crate::refile::refile(uploads, &self.conversation_id, content, &mut ids, &mut local).await {
+            return false;
+        }
+        let name = self.preview.as_ref().map(|p| p.t.clone());
+        let fresh = Self::for_content(&self.conversation_id, &self.peer, content, name.as_deref(), &ids).with_local(local);
+        *self = Self { give_up: self.give_up, ..fresh };
+        true
     }
 }
 

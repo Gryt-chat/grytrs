@@ -1188,11 +1188,11 @@ impl Composer {
                             }
                         }
                         Some(id) if !text_empty => {
-                            let _ = mls.send(Job::Send { conversation_id, content: gryt_core::dm_archive::Content::Edit { id, text: text.clone(), attachments: None }, attachment_ids: Vec::new() });
+                            let _ = mls.send(Job::Send { conversation_id, content: gryt_core::dm_archive::Content::Edit { id, text: text.clone(), attachments: None }, attachment_ids: Vec::new(), local: Default::default() });
                         }
                         Some(_) => {}
                         None if self.staged.is_empty() => {
-                            let _ = mls.send(Job::Send { conversation_id, content: crate::mls_desktop::message(text.clone(), reply_to), attachment_ids: Vec::new() });
+                            let _ = mls.send(Job::Send { conversation_id, content: crate::mls_desktop::message(text.clone(), reply_to), attachment_ids: Vec::new(), local: Default::default() });
                         }
                         None => {
                             let auth = (st.http_base(), st.token.clone());

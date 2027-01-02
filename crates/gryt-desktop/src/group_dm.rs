@@ -246,10 +246,12 @@ pub fn send(shared: &Arc<Mutex<Shared>>, commands: UnboundedSender<Command>, mut
         (st.http_base(), st.token.clone())
     };
     std::thread::spawn(move || {
-        let (ids, files) = match crate::attach_upload::upload_sealed(&base, &token, &conversation_id, &files) {
+        let (ids, uploaded) = match crate::attach_upload::upload_sealed(&base, &token, &conversation_id, &files) {
             Ok(up) => up,
             Err(why) => return failed(&shared, why),
         };
+        crate::attach_upload::forget_recordings(&files);
+        let files = uploaded;
         match sm::seal_for_conversation(&text, &conversation_id, &keys, &decision, &files) {
             Ok(Some(sealed)) => {
                 let _ = commands.send(Command::SendSealed { conversation_id, sealed, reply_to, attachments: ids });
@@ -282,6 +284,7 @@ fn edit_sealed(shared: &Arc<Mutex<Shared>>, commands: UnboundedSender<Command>, 
             Ok(up) => up,
             Err(why) => return crate::attach_upload::restore(&shared, draft, why),
         };
+        crate::attach_upload::forget_recordings(&fresh);
         let mut new = new_ids.iter();
         let (mut ids, mut keyed) = (Vec::with_capacity(files.len()), BTreeMap::new());
         for f in &files {

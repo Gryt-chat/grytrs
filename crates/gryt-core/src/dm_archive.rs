@@ -391,6 +391,9 @@ pub struct Outboxed {
     pub content: Option<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub files: Vec<String>,
+    // Upload id to the file on this device, to upload again if the server swept it.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub local: BTreeMap<String, String>,
 }
 
 impl Outboxed {
@@ -400,7 +403,7 @@ impl Outboxed {
             _ => (String::new(), None),
         };
         let wire = String::from_utf8(encode(content)).ok();
-        Self { conversation_id: conversation_id.into(), id: content.id().into(), text, reply_to, at, content: wire, files: files.to_vec() }
+        Self { conversation_id: conversation_id.into(), id: content.id().into(), text, reply_to, at, content: wire, files: files.to_vec(), local: BTreeMap::new() }
     }
 
     pub fn content(&self) -> Content {

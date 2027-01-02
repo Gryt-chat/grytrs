@@ -927,7 +927,8 @@ fn start(mut phone: Phone, secure: Option<bool>, storage: Option<Arc<HostStorage
         contacts::restore(store, &phone.host);
     }
     let dm_seed = phone.seed;
-    let mut mls = phone.seed.zip(storage.clone()).map(|(seed, store)| dm::spawn(&rt, seed, phone.nickname.clone(), store, phone.host.clone(), state.clone(), commands.clone(), events.clone(), files.clone()));
+    let upload = picture::Upload::default();
+    let mut mls = phone.seed.zip(storage.clone()).map(|(seed, store)| dm::spawn(&rt, seed, phone.nickname.clone(), store, phone.host.clone(), state.clone(), commands.clone(), events.clone(), files.clone(), upload.clone()));
     let mls_inputs = mls.as_ref().map(|m| m.inputs.clone());
     let dm_reactions = mls.as_ref().map(|m| m.reactions.clone()).unwrap_or_default();
     let inputs = mls_inputs.clone();
@@ -947,7 +948,6 @@ fn start(mut phone: Phone, secure: Option<bool>, storage: Option<Arc<HostStorage
             push(&events, sidebar::json(&st, notify::hidden_rows(storage.as_deref().map(|s| s as &dyn Storage), &host, &st).as_ref(), &carried));
         })
     };
-    let upload = picture::Upload::default();
     let emojis = custom_emoji::List::default();
     let emoji_list = emojis.clone();
     let token = upload.clone();

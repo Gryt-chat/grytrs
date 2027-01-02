@@ -1,6 +1,7 @@
 use gryt_core::trf;
 use gryt_core::lang::tr;
 use gryt_core::http::{boundary, multipart, send, Body};
+use gryt_core::refile::{Later, Uploads};
 use gryt_core::session::Command;
 use gryt_core::voice_note::VoiceNote;
 use gryt_session::mls_dm::{GroupFiles, Input};
@@ -44,11 +45,15 @@ fn upload(rt: &tokio::runtime::Runtime, base: &str, token: &str, f: &Staged) -> 
     post(rt, base, token, (&f.name, &f.mime), &read(f)?, &fields)
 }
 
-fn post(rt: &tokio::runtime::Runtime, base: &str, token: &str, (name, mime): (&str, &str), bytes: &[u8], fields: &[(&str, &str)]) -> Result<String, String> {
+fn post(rt: &tokio::runtime::Runtime, base: &str, token: &str, file: (&str, &str), bytes: &[u8], fields: &[(&str, &str)]) -> Result<String, String> {
+    rt.block_on(posted(base, token, file, bytes, fields))
+}
+
+async fn posted(base: &str, token: &str, (name, mime): (&str, &str), bytes: &[u8], fields: &[(&str, &str)]) -> Result<String, String> {
     let edge = boundary();
     let form = multipart(fields, "file", name, mime, bytes, &edge);
     let body = Body { content_type: &format!("multipart/form-data; boundary={edge}"), bytes: &form };
-    let r = rt.block_on(send("POST", &format!("{base}/api/uploads"), 64 * 1024, Some(token), Some(&body))).map_err(|e| e.to_string())?;
+    let r = send("POST", &format!("{base}/api/uploads"), 64 * 1024, Some(token), Some(&body)).await.map_err(|e| e.to_string())?;
     if !(200..300).contains(&r.status) {
         return Err(gryt_core::attach_files::upload_refused(&r.body, r.status));
     }
@@ -65,6 +70,26 @@ fn upload_sealed(rt: &tokio::runtime::Runtime, base: &str, token: &str, conversa
     Ok((id, serde_json::to_value(key).expect("a key serializes")))
 }
 
+pub struct Refiler {
+    pub files: crate::sealed::Files,
+    pub upload: Upload,
+}
+
+impl Uploads for Refiler {
+    fn gone<'a>(&'a self, id: &'a str) -> Later<'a, bool> {
+        let url = crate::sealed::link(&self.files, id, false);
+        Box::pin(async move { if let Some(url) = url { gryt_core::refile::gone_at(&url).await } else { false } })
+    }
+
+    fn upload(&self, sealed: Vec<u8>) -> Later<'_, Result<String, String>> {
+        let to = self.upload.lock().expect("upload").clone();
+        Box::pin(async move {
+            let (base, token) = to.ok_or_else(|| tr("Wait until you're connected to send files.").to_string())?;
+            posted(&base, &token, ("sealed.bin", "application/octet-stream"), &sealed, &[("sealed", "1")]).await
+        })
+    }
+}
+
 // Refused files answer files_sent with an error and a sent message answers dm_sent; the app deletes its copies then.
 pub fn dm_send(upload_to: &Upload, inputs: &UnboundedSender<Input>, events: &Events, command: &Value) -> Option<Value> {
     let failed = |message: &str| Some(json!({ "type": "files_sent", "conversation_id": command["conversation_id"], "error": message }));
@@ -75,11 +100,13 @@ pub fn dm_send(upload_to: &Upload, inputs: &UnboundedSender<Input>, events: &Eve
     let (inputs, events, id, text, reply_to) = (inputs.clone(), events.clone(), command["id"].clone(), command["text"].as_str().unwrap_or_default().to_string(), command["reply_to"].clone());
     std::thread::spawn(move || {
         let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().expect("runtime");
-        let sealed: Result<serde_json::Map<String, Value>, String> = files.iter().map(|f| upload_sealed(&rt, &base, &token, &conversation_id, f)).collect();
+        let sealed: Result<Vec<(String, Value)>, String> = files.iter().map(|f| upload_sealed(&rt, &base, &token, &conversation_id, f)).collect();
         let refused = match sealed {
-            Ok(attachments) => {
+            Ok(sealed) => {
+                let local: serde_json::Map<String, Value> = sealed.iter().zip(&files).map(|((id, _), f)| (id.clone(), json!(f.path))).collect();
+                let attachments: serde_json::Map<String, Value> = sealed.into_iter().collect();
                 let content = json!({ "type": "message", "id": id, "text": text, "replyTo": reply_to, "attachments": attachments });
-                crate::dm::send(&inputs, &json!({ "conversation_id": conversation_id, "content": content }))
+                crate::dm::send(&inputs, &json!({ "conversation_id": conversation_id, "content": content, "local": local }))
             }
             Err(message) => Some(json!({ "type": "files_sent", "conversation_id": conversation_id, "error": message })),
         };
@@ -231,7 +258,8 @@ mod tests {
         assert!(dm_send(&up, &tx, &Events::default(), &command).is_none());
         let sent = seen.join().unwrap();
         assert!(!sent.contains("a private picture") && !sent.contains("me.png") && !sent.contains("image/png"));
-        let Some(Input::Send { content: gryt_core::dm_archive::Content::Message { text, attachments, .. }, .. }) = rx.blocking_recv() else { panic!("no message") };
+        let Some(Input::Send { content: gryt_core::dm_archive::Content::Message { text, attachments, .. }, local, .. }) = rx.blocking_recv() else { panic!("no message") };
+        assert_eq!(local.get("f1").map(String::as_str), path.to_str(), "the file stays known, to upload again");
         let key = &attachments.unwrap()["f1"];
         assert_eq!((text.as_str(), key["name"].as_str(), key["width"].as_u64()), ("look", Some("me.png"), Some(4)));
         assert_eq!(key["voice"], json!({ "seconds": 2, "wave": "0v" }));
