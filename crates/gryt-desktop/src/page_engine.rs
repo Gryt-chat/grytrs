@@ -41,6 +41,8 @@ struct Window {
     slid: HashMap<Id, [f32; 2]>,
     // How big films and canvases are, which gives those without a size their shape.
     things: HashMap<Id, [f32; 2]>,
+    // The fonts that Chromium draws with, as a site's code can bring some that no style mentions.
+    fonts: Vec<page_list::Face>,
 }
 
 // What the thread below is asked for, and what it has.
@@ -110,7 +112,7 @@ pub fn dress(page: Arc<Page>, tab: (u32, u32), site: &Site, text: &Arc<TextSyste
         *MAP.lock().unwrap() = None;
         return page;
     }
-    let window = Window { view: page.view, wide: page.view[0] - page.bar, dark: page.dark, bars: page.boxes.iter().filter(|b| b.gutter != [0.0; 2]).map(|b| (b.id, b.gutter)).collect(), slid: page.slid.iter().copied().collect(), things: page.things.iter().filter(|t| t.at[2] > 0.0 && t.at[3] > 0.0).map(|t| (t.of, [t.at[2], t.at[3]])).collect() };
+    let window = Window { view: page.view, wide: page.view[0] - page.bar, dark: page.dark, bars: page.boxes.iter().filter(|b| b.gutter != [0.0; 2]).map(|b| (b.id, b.gutter)).collect(), slid: page.slid.iter().copied().collect(), things: page.things.iter().filter(|t| t.at[2] > 0.0 && t.at[3] > 0.0).map(|t| (t.of, [t.at[2], t.at[3]])).collect(), fonts: page.fonts.clone() };
     let mut live = LIVE.lock().unwrap();
     let made = match live.as_mut().filter(|l| l.tab == tab && l.site.0 == site.0) {
         Some(l) => {
@@ -162,7 +164,8 @@ pub fn dress(page: Arc<Page>, tab: (u32, u32), site: &Site, text: &Arc<TextSyste
         width: made.view[0].max(page.view[0]),
         height: made.tall,
         items,
-        fonts: made.fonts.clone(),
+        // Pages inside the page have fonts of their own.
+        fonts: made.fonts.iter().chain(page.fonts.iter().filter(|f| !made.fonts.iter().any(|m| same_font(m, f)))).cloned().collect(),
         boxes: made.boxes.iter().map(|b| page.boxes.iter().find(|t| t.id == b.id).map_or(*b, |t| Scroller { by: as_far(t.by, t.most, b.most), ..*b })).collect(),
         sticky: made.sticky.clone(),
         // What the server has heard is told with its own words, so those two stay together.
@@ -209,6 +212,11 @@ pub fn lasts(page: &Page) -> Option<Arc<Vec<u16>>> {
 
 pub fn there(page: &Page, n: usize) -> Option<Rect> {
     THERE.lock().unwrap().as_ref().filter(|t| std::ptr::eq(&*t.0, page))?.1.get(&n).copied()
+}
+
+fn same_font(a: &page_list::Face, b: &page_list::Face) -> bool {
+    let plain = |f: &str| f.chars().filter(|c| !"\"' ".contains(*c)).flat_map(char::to_lowercase).collect::<String>();
+    a.weight == b.weight && a.italic == b.italic && plain(&a.family) == plain(&b.family)
 }
 
 // Puts what Chromium has for each film, canvas and page inside the page where our own layout left room for it.
@@ -525,7 +533,7 @@ impl Work {
             }
         };
         looks.work_out();
-        self.fonts.start(looks.faces());
+        self.fonts.start(looks.faces(), &window.fonts);
         // Once, for a page with units like `ch`, and again when one of its fonts gets here.
         if looks.measure(&mut self.fonts) {
             looks = looks.again(&self.tree, &self.tree.sheets, screen, &Touched::all());
@@ -627,6 +635,7 @@ struct Fonts {
     lines: WindowTextSystem,
     here: HashSet<String>,
     faces: Vec<Face>,
+    theirs: Vec<page_list::Face>,
     known: HashMap<String, usize>,
     made: Vec<(gpui::Font, f32, Metrics)>,
     words: HashMap<(usize, String), Vec<(usize, f32)>>,
@@ -639,15 +648,15 @@ struct Fonts {
 impl Fonts {
     fn new(text: Arc<TextSystem>) -> Fonts {
         let here = text.all_font_names().into_iter().collect();
-        Fonts { lines: WindowTextSystem::new(text.clone()), text, here, faces: vec![], known: HashMap::new(), made: vec![], words: HashMap::new(), used: HashMap::new(), changed: false }
+        Fonts { lines: WindowTextSystem::new(text.clone()), text, here, faces: vec![], theirs: vec![], known: HashMap::new(), made: vec![], words: HashMap::new(), used: HashMap::new(), changed: false }
     }
 
-    fn start(&mut self, faces: Vec<Face>) {
+    fn start(&mut self, faces: Vec<Face>, theirs: &[page_list::Face]) {
         // Its own memory of lines only goes when a window draws, and there's none.
         self.lines = WindowTextSystem::new(self.text.clone());
-        if self.faces != faces || self.words.len() > MAX_WORDS {
+        if self.faces != faces || self.theirs != theirs || self.words.len() > MAX_WORDS {
             self.forget();
-            self.faces = faces;
+            (self.faces, self.theirs) = (faces, theirs.to_vec());
         }
     }
 
@@ -683,7 +692,8 @@ impl Letters for Fonts {
         files.sort_by_key(|f| f.0);
         let files: Vec<String> = files.into_iter().map(|f| f.1).collect();
         // shortcut: only the file with ordinary letters, until it's known which letters the page has.
-        let first = files.first().cloned();
+        let as_used = page_list::Face { family: w.css.clone(), weight: w.weight as u16, italic: w.slanted, files: vec![] };
+        let first = files.first().or_else(|| self.theirs.iter().find(|f| same_font(f, &as_used))?.files.first()).cloned();
         let gpui = match &first {
             Some(f) if has_font(f) => gpui::font(font_name(f)),
             _ => gpui::Font {
@@ -693,7 +703,7 @@ impl Letters for Fonts {
             },
         };
         if let Some(f) = first {
-            let face = page_list::Face { family: w.css.clone(), weight: w.weight as u16, italic: w.slanted, files: vec![f] };
+            let face = page_list::Face { files: vec![f], ..as_used };
             self.used.insert(format!("{} {} {}", w.css, w.weight, w.slanted), face);
         }
         let (id, size) = (self.text.resolve_font(&gpui), px(w.size));
@@ -749,6 +759,13 @@ mod tests {
     fn a_file_is_known_by_its_name_only() {
         assert_eq!([one_cut("abc", (100.0, 900.0), 700.0, 100.0), one_cut("abc", (400.0, 400.0), 700.0, 100.0), one_cut("abc", (1.0, 950.0), 740.0, 90.0)], ["abc-700", "abc", "abc-740w90"]);
         assert_eq!((plain("gryt:abc#icon"), plain("gryt:abc"), plain("data:x")), (Some("abc"), Some("abc"), None));
+    }
+
+    #[test]
+    fn a_font_is_the_same_however_its_name_is_written() {
+        let face = |family: &str, weight| page_list::Face { family: family.into(), weight, italic: false, files: vec![] };
+        assert!(same_font(&face("\"Open Sans\", Arial", 500), &face("Open Sans,arial", 500)));
+        assert!(!same_font(&face("Roboto", 500), &face("Roboto", 400)));
     }
 
     fn step(changes: &[Change]) -> Vec<u8> {
