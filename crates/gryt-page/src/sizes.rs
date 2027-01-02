@@ -19,13 +19,18 @@ fn ptr(c: &CalcLengthPercentage) -> *const () {
 
 // SAFETY: every pointer Taffy has comes from `ptr`, for a style that its box keeps.
 pub unsafe fn calc(p: *const (), basis: f32) -> f32 {
-    unsafe { &*p.cast::<CalcLengthPercentage>() }.resolve(Length::new(basis)).px()
+    under(unsafe { &*p.cast::<CalcLengthPercentage>() }.resolve(Length::new(basis)).px())
+}
+
+// A hair less for one that isn't exact, or parts that make up a whole could come out as more than it.
+fn under(v: f32) -> f32 {
+    if (v * 64.0).fract() == 0.0 { v } else { v - v.abs() * 1e-6 }
 }
 
 fn lp(v: &LengthPercentage) -> taffy::style::LengthPercentage {
     match v.unpack() {
         Unpacked::Length(l) => taffy::style::LengthPercentage::length(l.px()),
-        Unpacked::Percentage(p) => taffy::style::LengthPercentage::percent(p.0),
+        Unpacked::Percentage(p) => taffy::style::LengthPercentage::percent(under(p.0)),
         Unpacked::Calc(c) => taffy::style::LengthPercentage::calc(ptr(c)),
     }
 }
@@ -334,7 +339,7 @@ mod tests {
     fn what_css_says_is_what_the_layout_gets() {
         let s = crate::looks::tests::look_of("display:grid;position:absolute;left:10%;width:calc(50% - 4px);height:max-content;margin:auto 3px;padding-top:2px;border:4px none;border-left-style:solid;gap:5px 6px;justify-content:space-between;align-items:center;order:2;grid-template-columns:[a] 100px repeat(2, minmax(10px, 1fr));grid-column:2 / span 3;box-sizing:border-box;overflow:hidden auto");
         let t = of(&s);
-        assert_eq!((t.display, t.position, t.inset.left), (Display::Grid, Position::Absolute, LengthPercentageAuto::percent(0.1)));
+        assert_eq!((t.display, t.position, t.inset.left), (Display::Grid, Position::Absolute, LengthPercentageAuto::percent(under(0.1))));
         assert_eq!((t.size.height, t.margin.top, t.margin.left), (Dimension::max_content(), LengthPercentageAuto::auto(), LengthPercentageAuto::length(3.0)));
         // A border that isn't drawn takes no room.
         assert_eq!((t.border.left, t.border.top, t.padding.top), (length(4.0), length(0.0), length(2.0)));

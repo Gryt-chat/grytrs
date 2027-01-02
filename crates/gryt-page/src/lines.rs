@@ -398,7 +398,8 @@ impl Inline {
                 }
                 if i.kind == Kind::Space {
                     hang += i.wide;
-                } else if used + hang + width(i) > wide + 0.01 && (cut.is_some() || forced.is_some()) {
+                // A space at the end of a line hangs out, also when something ends right after it.
+                } else if used + width(i) + if matches!(i.kind, Kind::Open | Kind::Close) { 0.0 } else { hang } > wide + 0.01 && (cut.is_some() || forced.is_some()) {
                     to = cut.or(forced).unwrap_or(to);
                     break;
                 } else if matches!(i.kind, Kind::Open | Kind::Close) {

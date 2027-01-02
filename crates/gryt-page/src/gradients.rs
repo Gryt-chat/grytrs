@@ -9,12 +9,15 @@ use crate::draw::rgba;
 
 // Where each colour is, as a part of `long` pixels. Those that don't say share the room between those that do.
 fn stops(s: &ComputedValues, items: &[GradientItem<Color, LengthPercentage>], long: f32) -> Vec<Stop> {
-    let mut all: Vec<(u32, Option<f32>)> = items.iter().filter_map(|i| match i {
-        GradientItem::SimpleColorStop(c) => Some((rgba(s.resolve_color(c)), None)),
-        GradientItem::ComplexColorStop { color, position } => Some((rgba(s.resolve_color(color)), Some(position.resolve(Length::new(long)).px() / long.max(1.0)))),
-        // shortcut: where two colours meet halfway isn't looked at.
-        GradientItem::InterpolationHint(_) => None,
-    }).collect();
+    let part = |p: &LengthPercentage| p.resolve(Length::new(long)).px() / long.max(1.0);
+    let (mut all, mut halves): (Vec<(u32, Option<f32>)>, _) = (vec![], vec![]);
+    for i in items {
+        match i {
+            GradientItem::SimpleColorStop(c) => all.push((rgba(s.resolve_color(c)), None)),
+            GradientItem::ComplexColorStop { color, position } => all.push((rgba(s.resolve_color(color)), Some(part(position)))),
+            GradientItem::InterpolationHint(p) => halves.push((all.len(), part(p))),
+        }
+    }
     let Some(last) = all.len().checked_sub(1) else { return vec![] };
     all[0].1.get_or_insert(0.0);
     all[last].1.get_or_insert(1.0);
@@ -33,7 +36,22 @@ fn stops(s: &ComputedValues, items: &[GradientItem<Color, LengthPercentage>], lo
         }
         i = end;
     }
-    all.into_iter().map(|(c, at)| (c, at.unwrap_or(0.0))).collect()
+    let mut out: Vec<Stop> = vec![];
+    for (n, (c, at)) in all.into_iter().enumerate() {
+        let at = at.unwrap_or(0.0);
+        if let (Some((_, half)), Some((from, start))) = (halves.iter().find(|h| h.0 == n), out.last().copied()) {
+            out.extend(bent((from, start), (c, at), *half));
+        }
+        out.push((c, at));
+    }
+    out
+}
+
+// The way from one colour to the next, when it says where it's halfway. A few stops are as good as the curve.
+fn bent((a, from): Stop, (b, to): Stop, half: f32) -> Vec<Stop> {
+    let half = ((half - from) / (to - from).max(f32::EPSILON)).clamp(0.01, 0.99);
+    let mix = |t: f32| [24, 16, 8, 0].iter().fold(0, |c, s| { let (x, y) = ((a >> s & 0xff) as f32, (b >> s & 0xff) as f32); c << 8 | (x + (y - x) * t).round() as u32 });
+    (1..8).map(|n| n as f32 / 8.0).map(|p| (mix(p.powf(0.5f32.ln() / half.ln())), from + (to - from) * p)).collect()
 }
 
 fn sides(direction: &D, [w, h]: [f32; 2]) -> f32 {
@@ -153,6 +171,12 @@ mod tests {
     fn of(css: &str) -> Vec<(Rect, What)> {
         let all = drawn(&format!("div{{width:20px;height:10px;background:{css}}}"), vec![el(2, "div", "", vec![])]);
         all[1..].iter().map(|i| (gryt_core::page_list::cross(i.at, i.clip), i.what.clone())).collect()
+    }
+
+    #[test]
+    fn two_colours_meet_where_it_says() {
+        let (c, at) = bent((0x0000_00ff, 0.0), (0xff00_00ff, 0.5), 0.125)[1];
+        assert_eq!((c >> 24, c & 0xff, at), (128, 255, 0.125), "halfway a quarter in");
     }
 
     #[test]
