@@ -120,6 +120,8 @@ impl Draw<'_, '_> {
         let page = &self.looks.page;
         let mut out = String::new();
         let mut left = vec![(root, false)];
+        let view: Vec<f32> = page.element(root).and_then(|e| e.attr("viewBox")).unwrap_or_default().split([' ', ',']).filter_map(|n| n.parse().ok()).collect();
+        let whole = [0.0, 0.0, view.get(2).copied().unwrap_or(0.0), view.get(3).copied().unwrap_or(0.0)];
         let safe = |s: &str| s.replace('&', "&amp;").replace('<', "&lt;").replace('"', "&quot;");
         while let Some((at, end)) = left.pop() {
             let e = match &page.nodes[at as usize].kind {
@@ -143,7 +145,12 @@ impl Draw<'_, '_> {
             if at == root {
                 out += " xmlns=\"http://www.w3.org/2000/svg\" xmlns:xlink=\"http://www.w3.org/1999/xlink\"";
             }
-            for (n, v) in e.attrs.iter().filter(|(n, _)| plain(n)).filter(|(n, _)| !["class", "style", "xmlns", "fill", "stroke"].contains(&&***n) && !(at == root && ["width", "height"].contains(&&***n))) {
+            // A drawing's parts are turned around a place in the whole of it.
+            let turned = self.looks.look(at).filter(|_| at != root).and_then(|s| crate::draw::moved(&s, whole));
+            if let Some(m) = turned {
+                out += &format!(" transform=\"matrix({} {} {} {} {} {})\"", m[0], m[1], m[2], m[3], m[4], m[5]);
+            }
+            for (n, v) in e.attrs.iter().filter(|(n, _)| plain(n)).filter(|(n, _)| !["class", "style", "xmlns", "fill", "stroke", "opacity", "display"].contains(&&***n) && !(&***n == "transform" && turned.is_some()) && !(at == root && ["width", "height"].contains(&&***n))) {
                 out += &format!(" {}=\"{}\"", &***n, safe(v));
             }
             if let Some(s) = self.looks.look(at) {
@@ -206,6 +213,14 @@ mod tests {
         let tick = |id, class: &str| with(id, Space::Html, "input", &[("type", "checkbox"), ("class", class)], vec![]);
         let count = |class| drawn(".own{appearance:none;border:0}", vec![el(2, "div", "", vec![tick(50, class), words(9, "x")])]).iter().filter(|i| matches!(i.what, What::Box { .. })).count();
         assert_eq!((count(""), count("own")), (2, 1));
+    }
+
+    #[test]
+    fn a_part_of_a_drawing_is_turned_and_faded_once() {
+        let part = with(51, Space::Svg, "path", &[("opacity", ".5"), ("transform", "scale(3)"), ("class", "p")], vec![]);
+        let all = drawn(".p{transform:scale(.5);transform-origin:center}", vec![with(50, Space::Svg, "svg", &[("viewBox", "0 0 24 24"), ("width", "24")], vec![part])]);
+        let What::Picture { picture, .. } = &all[1].what else { panic!("{all:?}") };
+        assert!(picture.matches("opacity=").count() == 1 && picture.contains(" transform=\"matrix(0.5 0 0 0.5 6 6)\"") && !picture.contains("scale"), "{picture}");
     }
 
     #[test]

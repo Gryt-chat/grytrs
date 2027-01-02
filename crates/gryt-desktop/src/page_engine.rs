@@ -70,6 +70,10 @@ struct Made {
     sticky: Vec<Sticky>,
 }
 
+// How long between two steps of what moves on a page. The app draws the way from one to the next itself.
+const STEP: Duration = Duration::from_millis(50);
+const MOST: Duration = Duration::from_millis(200);
+
 static LIVE: Mutex<Option<Live>> = Mutex::new(None);
 // A page that our own layout couldn't do, which is shown as the server laid it out.
 static GAVE_UP: Mutex<Option<((u32, u32), i64)>> = Mutex::new(None);
@@ -305,11 +309,14 @@ struct Work {
     made_for: Window,
     // What's told to be under a cursor in the tree.
     marked: HashSet<(Id, &'static str)>,
+    // When the page's own animations began, and when they're due for their next step.
+    began: Instant,
+    next: Option<Instant>,
 }
 
 impl Work {
     fn new(tab: (u32, u32), text: Arc<TextSystem>) -> Work {
-        Work { tab, tree: Tree::default(), looks: None, touched: Touched::default(), fonts: Fonts::new(text), sizes: HashMap::new(), asked: HashSet::new(), coming: JoinSet::new(), made_for: Window::default(), marked: HashSet::new() }
+        Work { tab, tree: Tree::default(), looks: None, touched: Touched::default(), fonts: Fonts::new(text), sizes: HashMap::new(), asked: HashSet::new(), coming: JoinSet::new(), made_for: Window::default(), marked: HashSet::new(), began: Instant::now(), next: None }
     }
 
     async fn follow(mut self) {
@@ -345,12 +352,26 @@ impl Work {
                     }
                 }
                 () = NEWS.notified() => {}
-                () = tokio::time::sleep(Duration::from_millis(200)) => {}
+                () = tokio::time::sleep(self.next.map_or(MOST, |t| t.saturating_duration_since(Instant::now()).min(MOST))) => {}
             }
             let pointed = with_live(self.tab, |l| l.pointed.clone()).unwrap_or_default();
             new |= self.point(&pointed);
+            let (start, steps_on) = (Instant::now(), !new);
+            new |= self.next.is_some_and(|t| t <= start);
             if new && self.tree.root.is_some() {
-                let made = self.make(window, &site);
+                let mut made = self.make(window, &site);
+                // shortcut: everything is laid out again for each step, until only what moves can be.
+                let pace = (start.elapsed() * 4).clamp(STEP, MOST);
+                let old = with_live(self.tab, |l| l.made.clone()).flatten();
+                let same = steps_on && old.is_some_and(|o| o.items == made.items);
+                let moving = self.looks.as_mut().is_some_and(|l| l.is_moving(!gryt_core::spring::reduced()));
+                self.next = moving.then(|| start + if same { MOST * 2 } else { pace });
+                if same {
+                    continue;
+                }
+                if steps_on {
+                    made.lasts.fill(pace.as_millis() as u16 | crate::page_fades::EVEN);
+                }
                 with_live(self.tab, |l| l.made = Some(Arc::new(made)));
                 crate::wake();
             }
@@ -427,8 +448,15 @@ impl Work {
         let (view, room) = (window.view, [window.wide, window.view[1]]);
         let screen = Screen { size: view, scale: 1.0, dark: window.dark };
         let mut looks = match self.looks.take() {
-            Some(l) => l.again(&self.tree, &self.tree.sheets, screen, &std::mem::take(&mut self.touched)),
-            None => Looks::new(page::Page::new(&self.tree), &self.tree.sheets, screen),
+            Some(mut l) => {
+                l.tick(self.began.elapsed().as_secs_f64(), &mut self.touched);
+                l.again(&self.tree, &self.tree.sheets, screen, &std::mem::take(&mut self.touched))
+            }
+            None => {
+                let mut l = Looks::new(page::Page::new(&self.tree), &self.tree.sheets, screen);
+                l.now = self.began.elapsed().as_secs_f64();
+                l
+            }
         };
         looks.work_out();
         self.fonts.start(looks.faces());

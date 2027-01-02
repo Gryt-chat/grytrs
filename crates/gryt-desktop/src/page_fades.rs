@@ -8,11 +8,15 @@ use gryt_core::page_list::{Change, Item, Page, Text, What};
 // Which thing it's in, and which part of that.
 pub type Part = (i64, usize);
 
+// In how long something takes: it's at the same speed all the way, as one of many steps.
+pub const EVEN: u16 = 0x8000;
+
 struct Fade {
     from: Item,
     to: Item,
     since: Instant,
     lasts: Duration,
+    even: bool,
 }
 
 // Things on their way from one look to another, as the site's own transitions take them.
@@ -45,7 +49,7 @@ impl Fades {
             None => Some(c.rest.clone()),
         };
         if let Some(from) = from {
-            self.on.insert(part, Fade { from, to: to.clone(), since: now, lasts });
+            self.on.insert(part, Fade { from, to: to.clone(), since: now, lasts, even: false });
         }
         let f = &self.on[&part];
         if now.duration_since(f.since) < f.lasts {
@@ -84,9 +88,10 @@ impl Turns {
                     continue;
                 }
                 let from = going.map_or_else(|| old.as_ref().unwrap().items[a].clone(), |f| f.now(now));
-                let lasts = Duration::from_millis(lasts.get(b).copied().unwrap_or(0).into());
+                let ms = lasts.get(b).copied().unwrap_or(0);
+                let (even, lasts) = (ms & EVEN != 0, Duration::from_millis((ms & !EVEN).into()));
                 if from != *to && !lasts.is_zero() {
-                    self.on.insert(b, Fade { from, to: to.clone(), since: now, lasts });
+                    self.on.insert(b, Fade { from, to: to.clone(), since: now, lasts, even });
                 }
             }
         }
@@ -110,7 +115,7 @@ impl Fade {
     fn now(&self, now: Instant) -> Item {
         let t = now.duration_since(self.since).as_secs_f32() / self.lasts.as_secs_f32().max(0.001);
         // What CSS calls "ease", which is what a site gets when it doesn't say.
-        if t >= 1.0 { self.to.clone() } else { mixed(&self.from, &self.to, crate::theme::cubic_bezier(0.25, 0.1, 0.25, 1.0, t)) }
+        if t >= 1.0 { self.to.clone() } else { mixed(&self.from, &self.to, if self.even { t } else { crate::theme::cubic_bezier(0.25, 0.1, 0.25, 1.0, t) }) }
     }
 }
 
