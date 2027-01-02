@@ -543,6 +543,9 @@ impl<'a, 'b> Draw<'a, 'b> {
         if let Inside::Thing(_) = x.what {
             return self.thing(i, fade);
         }
+        if let Some(w) = x.marker.clone() {
+            self.words(&w, [w.at[0] + r[0], w.at[1] + r[1], w.at[2], w.at[3]], clip, fade, false);
+        }
         let Some(laid) = &x.laid else { return };
         if matches!(x.what, Inside::Table(_)) {
             return;

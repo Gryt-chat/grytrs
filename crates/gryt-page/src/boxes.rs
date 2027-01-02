@@ -14,7 +14,7 @@ use taffy::tree::{Cache, OofCandidates, OofPositioningArea, Layout, LayoutInput,
 use taffy::{BlockContext, CacheTree, LayoutBlockContainer, LayoutContainingBlock, LayoutFlexboxContainer, LayoutGridContainer, compute_block_layout, compute_cached_layout, compute_flexbox_layout, compute_grid_layout, compute_hidden_layout, compute_leaf_layout, compute_oof_layout, compute_root_layout};
 
 use crate::letters::Letters;
-use crate::lines::{Inline, Laid, Piece, Sized, Span, span};
+use crate::lines::{Inline, Laid, Piece, Sized, Span, span, Words};
 use crate::looks::Looks;
 use crate::page::{At, Kind};
 use crate::sizes;
@@ -34,6 +34,8 @@ pub struct Bx {
     pub node: Option<At>,
     pub what: What,
     pub laid: Option<Laid>,
+    // The dot or number in front of an item in a list.
+    pub marker: Option<Words>,
     // Where its first line stands, for a flex or a grid.
     first: Option<f32>,
     pub layout: Layout,
@@ -87,7 +89,7 @@ impl<'a> Boxes<'a> {
         if let What::Lines(l) = &what {
             l.pieces.iter().for_each(|p| if let Piece::Box { at, .. } = p { self.all[*at].up = Some(me) });
         }
-        self.all.push(Bx { node, look, style, what, laid: None, first: None, layout: Layout::new(), up: None, kids: kids.into_iter().map(NodeId::from).collect(), cache: Cache::new() });
+        self.all.push(Bx { node, look, style, what, laid: None, marker: None, first: None, layout: Layout::new(), up: None, kids: kids.into_iter().map(NodeId::from).collect(), cache: Cache::new() });
         me
     }
 
@@ -205,6 +207,10 @@ impl<'a> Boxes<'a> {
     }
 
     fn gather(&mut self, host: At, flow: &mut Flow, inside: usize) {
+        let look = self.looks.look(host).filter(|l| l.get_box().display.is_list_item());
+        if let Some(t) = look.and_then(|l| self.marker(host, &l, style::computed_values::list_style_position::T::Inside)) {
+            flow.now.add_text(&format!("{t} "), inside, None);
+        }
         if let Some((l, t)) = self.pseudo(host, PseudoElement::Before) {
             self.gather_made_up(l, &t, flow, inside);
         }
@@ -476,6 +482,7 @@ impl<'a> Boxes<'a> {
         let Some(root) = self.all.len().checked_sub(1) else { return };
         compute_root_layout(self, NodeId::from(root), Size { width: AvailableSpace::Definite(size[0]), height: AvailableSpace::Definite(size[1]) });
         (0..=root).for_each(|i| self.fill_field(i));
+        (0..=root).for_each(|i| self.mark(i));
     }
 
     // The words a field shows when nothing is written in it, the ones on a button, and the one that's chosen.

@@ -25,7 +25,7 @@ pub struct Span {
     pub style: Arc<ComputedValues>,
     pub inside: Option<usize>,
     pub(crate) font: usize,
-    m: Metrics,
+    pub(crate) m: Metrics,
     // Above and below the line its letters stand on, with the room that line-height gives.
     pub(crate) up: f32,
     pub(crate) down: f32,
