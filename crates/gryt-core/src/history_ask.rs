@@ -363,6 +363,7 @@ mod tests {
         assert_eq!(may_answer(C, &m, ME, "stranger", true), None);
         assert_eq!(may_answer(C, &[FRIEND.into(), ME.into()], ME, FRIEND, true).as_deref(), Some(FRIEND));
         assert_eq!(may_answer(C, &[ME.into(), ME.into()], ME, ME, true), None);
+        assert_eq!(may_answer(&crate::contact_filter::direct_conversation_id(ME, ME), &[ME.into(), ME.into()], ME, ME, true), None);
         assert_eq!(may_answer(C, &[FRIEND.into(), "stranger".into()], ME, FRIEND, true), None, "a chat I'm not in");
         assert_eq!(may_answer(C, &[ME.into(), FRIEND.into(), "third".into()], ME, FRIEND, true), None, "groups aren't on MLS");
         assert_eq!(may_answer("dm_other", &m, ME, FRIEND, true), None);
