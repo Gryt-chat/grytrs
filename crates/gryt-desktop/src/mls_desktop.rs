@@ -306,7 +306,9 @@ impl Store {
             }
         }
         self.archive = Archive::default();
-        crate::inbox::forget(&self.shared.lock().expect("ui state").host.clone());
+        let host = self.shared.lock().expect("ui state").host.clone();
+        crate::inbox::forget(&host);
+        crate::history_asks::forget_host(&host);
         let ids: Vec<String> = self.shared.lock().expect("ui state").dm_messages.keys().cloned().collect();
         for id in ids {
             self.show(&id);
@@ -1025,15 +1027,12 @@ pub fn start(seed: [u8; 32], wire: Wire, shared: Arc<Mutex<Shared>>, session: Un
                             let (conversation_id, from) = (s("conversationId"), s("from"));
                             let in_chat = conversations.get(&conversation_id).cloned().unwrap_or_default();
                             // Our copy goes out as a message from us, which would answer a request that's still waiting.
-                            if crate::dm_feeds::store().requests().iter().any(|e| e.conversation.conversation_id == conversation_id) {
-                                continue;
-                            }
-                            let trusted = matches!(key_states.get(&from).map(|k| &k.decision), Some(gryt_core::peer_pins::Decision::Known { .. }));
+                            let waiting = crate::dm_feeds::store().requests().iter().any(|e| e.conversation.conversation_id == conversation_id);
+                            let decision = key_states.get(&from).map(|k| &k.decision);
                             if let (Some(p), Some(st)) = (&people, &store)
-                                && crate::history_asks::may_answer(&conversation_id, &in_chat, &p.me, &from, trusted, now_ms())
-                                && let Some(peer) = in_chat.iter().find(|u| **u != p.me)
+                                && let Some(peer) = crate::history_asks::answer(&conversation_id, &in_chat, &p.me, &from, decision, waiting, now_ms())
                             {
-                                let sent = share_history(d, st, &conversation_id, peer).await;
+                                let sent = share_history(d, st, &conversation_id, &peer).await;
                                 eprintln!("mls      sent our copy of {conversation_id}: {sent}");
                             }
                             Ok(())

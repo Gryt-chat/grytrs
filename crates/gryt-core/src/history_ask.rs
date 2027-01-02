@@ -12,7 +12,7 @@ pub const TRIES: u32 = 3;
 const KEEP: i64 = 7 * DAY;
 const AGAIN: [i64; TRIES as usize] = [10 * MINUTE, HOUR, 6 * HOUR];
 const UNHEARD_AGAIN: i64 = 6 * HOUR;
-const ONLINE_GAP: i64 = MINUTE;
+const ONLINE_GAPS: [i64; 4] = [MINUTE, 10 * MINUTE, HOUR, 6 * HOUR];
 pub const PER_MINUTE: usize = 3;
 pub const SHARE_MAX: usize = 1000;
 const ANSWER_GAP: i64 = 10 * MINUTE;
@@ -26,7 +26,7 @@ pub struct Ask {
     pub tries: u32,
     pub next: i64,
     pub last: i64,
-    pub unheard: bool,
+    pub unheard: u32,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -38,12 +38,12 @@ pub struct Asks {
 
 impl Asks {
     pub fn want(&mut self, conversation_id: &str, peer: &str, now: i64) {
-        self.asks.entry(conversation_id.into()).or_insert_with(|| Ask { peer: peer.into(), since: now, tries: 0, next: now, last: 0, unheard: false });
+        self.asks.entry(conversation_id.into()).or_insert_with(|| Ask { peer: peer.into(), since: now, tries: 0, next: now, last: 0, unheard: 0 });
     }
 
     // Asked by hand: tried again from the start, and it goes now rather than from `due`.
     pub fn again(&mut self, conversation_id: &str, peer: &str, now: i64) {
-        self.asks.insert(conversation_id.into(), Ask { peer: peer.into(), since: now, tries: 0, next: now + UNHEARD_AGAIN, last: now, unheard: false });
+        self.asks.insert(conversation_id.into(), Ask { peer: peer.into(), since: now, tries: 0, next: now + UNHEARD_AGAIN, last: now, unheard: 0 });
         self.sent.push_back(now);
     }
 
@@ -57,7 +57,7 @@ impl Asks {
             if self.sent.len() >= PER_MINUTE {
                 break;
             }
-            let came_online = a.unheard && now - a.last >= ONLINE_GAP && online(&a.peer);
+            let came_online = a.unheard > 0 && now - a.last >= ONLINE_GAPS[(a.unheard as usize - 1).min(ONLINE_GAPS.len() - 1)] && online(&a.peer);
             if a.tries < TRIES && (now >= a.next || came_online) {
                 (a.next, a.last) = (now + UNHEARD_AGAIN, now);
                 self.sent.push_back(now);
@@ -70,11 +70,12 @@ impl Asks {
     // `heard` is the server's answer: whether any device of theirs was there to be asked.
     pub fn sent(&mut self, conversation_id: &str, heard: bool, now: i64) {
         let Some(a) = self.asks.get_mut(conversation_id) else { return };
-        a.unheard = !heard;
         if heard {
+            a.unheard = 0;
             a.tries += 1;
             a.next = now + AGAIN[(a.tries as usize - 1).min(AGAIN.len() - 1)];
         } else {
+            a.unheard += 1;
             a.next = now + UNHEARD_AGAIN;
         }
     }
@@ -97,8 +98,12 @@ impl Asks {
     }
 }
 
-pub fn may_answer(members: &[String], me: &str, from: &str, trusted: bool) -> bool {
-    members.len() == 2 && members.iter().any(|m| m == me) && members.iter().any(|m| m == from) && (from == me || trusted)
+// Both servers derive a 1:1 chat's id from its pair, so a chat relisted with someone else fails here.
+pub fn may_answer(conversation_id: &str, members: &[String], me: &str, from: &str, known: bool) -> Option<String> {
+    let [a, b] = members else { return None };
+    let peer = if a == me { b } else if b == me { a } else { return None };
+    let ok = peer != me && crate::contact_filter::direct_conversation_id(me, peer) == conversation_id && (from == me || (from == peer && known));
+    ok.then(|| peer.clone())
 }
 
 pub fn share(mut entries: Vec<HistoryEntry>) -> Vec<Content> {
@@ -114,6 +119,11 @@ pub struct Limits {
 }
 
 impl Limits {
+    pub fn copy_to(&mut self, conversation_id: &str, members: &[String], me: &str, from: &str, known: bool, now: i64) -> Option<String> {
+        let peer = may_answer(conversation_id, members, me, from, known)?;
+        self.answer(conversation_id, from, now).then_some(peer)
+    }
+
     pub fn answer(&mut self, conversation_id: &str, from: &str, now: i64) -> bool {
         let given = self.answers.entry((conversation_id.into(), from.into())).or_default();
         while given.front().is_some_and(|t| now - t >= DAY) {
@@ -155,7 +165,8 @@ mod tests {
 
     const ME: &str = "me";
     const FRIEND: &str = "friend";
-    const C: &str = "dm_c";
+    const C: &str = "dm_2f3186226ca901b71ff36a6b9cd6baa0";
+    const MALLORY: &str = "mallory";
 
     fn line(id: &str, sender: &str, at: i64) -> HistoryEntry {
         HistoryEntry { id: id.into(), sender_id: sender.into(), sent_at: at, text: format!("line {id}"), reply_to: None, attachments: None, reactions: Vec::new() }
@@ -187,7 +198,7 @@ mod tests {
         }
 
         fn answer(&mut self, from: &str, trusted: bool, now: i64) -> Vec<Vec<u8>> {
-            if !may_answer(&members(), self.me, from, trusted) || !self.limits.answer(C, from, now) {
+            if self.limits.copy_to(C, &members(), self.me, from, trusted, now).is_none() {
                 return Vec::new();
             }
             share(self.archive.history(C)).iter().map(dm_archive::encode).collect()
@@ -247,7 +258,7 @@ mod tests {
         friend.online = false;
         phone.asks.want(C, FRIEND, 100);
         assert!(!relay(&mut phone, &mut friend, 100));
-        assert_eq!(phone.asks.get(C).map(|a| (a.tries, a.unheard)), Some((0, true)), "an ask nobody heard isn't a try");
+        assert_eq!(phone.asks.get(C).map(|a| (a.tries, a.unheard)), Some((0, 1)), "an ask nobody heard isn't a try");
         phone.say(FRIEND, "live", 101);
         phone.say(ME, "reply", 102);
         assert_eq!(phone.ids(), ["m0", "m1", "m2", "live", "reply"]);
@@ -346,15 +357,77 @@ mod tests {
     #[test]
     fn only_the_other_person_in_the_chat_or_your_own_device_is_answered() {
         let m = members();
-        assert!(may_answer(&m, ME, FRIEND, true));
-        assert!(!may_answer(&m, ME, FRIEND, false), "a key nobody has checked gets nothing");
-        assert!(may_answer(&m, ME, ME, false));
-        assert!(!may_answer(&m, ME, "stranger", true));
-        assert!(!may_answer(&[ME.into(), "stranger".into()], ME, FRIEND, true));
-        assert!(!may_answer(&[ME.into(), FRIEND.into(), "third".into()], ME, FRIEND, true), "groups aren't on MLS");
+        assert_eq!(may_answer(C, &m, ME, FRIEND, true).as_deref(), Some(FRIEND));
+        assert_eq!(may_answer(C, &m, ME, FRIEND, false), None, "a key nobody has pinned gets nothing");
+        assert_eq!(may_answer(C, &m, ME, ME, false).as_deref(), Some(FRIEND));
+        assert_eq!(may_answer(C, &m, ME, "stranger", true), None);
+        assert_eq!(may_answer(C, &[FRIEND.into(), ME.into()], ME, FRIEND, true).as_deref(), Some(FRIEND));
+        assert_eq!(may_answer(C, &[ME.into(), ME.into()], ME, ME, true), None);
+        assert_eq!(may_answer(C, &[FRIEND.into(), "stranger".into()], ME, FRIEND, true), None, "a chat I'm not in");
+        assert_eq!(may_answer(C, &[ME.into(), FRIEND.into(), "third".into()], ME, FRIEND, true), None, "groups aren't on MLS");
+        assert_eq!(may_answer("dm_other", &m, ME, FRIEND, true), None);
         let mut friend = Device::new(FRIEND);
         friend.say(FRIEND, "secret", 1);
         assert!(friend.answer("stranger", true, 0).is_empty());
+    }
+
+    // A server relists the chat as [me, mallory], lets her devices take the friend's place, and asks in her name.
+    #[test]
+    fn a_chat_relisted_with_someone_else_gets_no_copy() {
+        let relisted = [ME.to_string(), MALLORY.to_string()];
+        let mut l = Limits::default();
+        assert_eq!(l.copy_to(C, &relisted, ME, MALLORY, true, 0), None);
+        assert_eq!(l.copy_to(C, &relisted, ME, ME, true, 0), None, "nor in my own name");
+        assert_eq!(l.copy_to("dm_a7636ef720b101f0591d694653f1c5ac", &relisted, ME, MALLORY, true, 0).as_deref(), Some(MALLORY), "her own chat with me is hers");
+        assert_eq!(l.copy_to(C, &members(), ME, FRIEND, true, 0).as_deref(), Some(FRIEND), "and a refusal costs the friend nothing");
+    }
+
+    #[test]
+    fn a_refused_ask_uses_up_no_answer() {
+        let mut l = Limits::default();
+        assert_eq!(l.copy_to(C, &members(), ME, FRIEND, false, 0), None);
+        assert_eq!(l.copy_to(C, &members(), ME, FRIEND, true, 1).as_deref(), Some(FRIEND));
+        assert_eq!(l.copy_to(C, &members(), ME, FRIEND, true, 2), None, "the next has to wait");
+    }
+
+    #[test]
+    fn an_ask_nobody_hears_backs_off_to_six_hours() {
+        let mut asks = Asks::default();
+        asks.want(C, FRIEND, 0);
+        let mut at = 0;
+        let mut went = Vec::new();
+        while at < 12 * HOUR {
+            for c in asks.due(at, |_| true) {
+                asks.sent(&c, false, at);
+                went.push(at);
+            }
+            at += 10_000;
+        }
+        let after = 71 * MINUTE;
+        assert_eq!(went, [0, MINUTE, 11 * MINUTE, after, after + 6 * HOUR]);
+        assert_eq!(asks.get(C).map(|a| a.tries), Some(0));
+    }
+
+    #[test]
+    fn a_heard_ask_starts_the_backoff_over() {
+        let mut asks = Asks::default();
+        asks.want(C, FRIEND, 0);
+        for (at, heard) in [(0, false), (MINUTE, false), (11 * MINUTE, true), (21 * MINUTE, false)] {
+            let due = asks.due(at, |_| true);
+            assert_eq!(due.len(), 1, "at {at}");
+            asks.sent(&due[0], heard, at);
+        }
+        assert_eq!(asks.get(C).map(|a| (a.tries, a.unheard)), Some((1, 1)));
+        assert!(asks.due(22 * MINUTE - 1, |_| true).is_empty());
+        assert_eq!(asks.due(22 * MINUTE, |_| true).len(), 1);
+    }
+
+    #[test]
+    fn a_line_twice_in_one_copy_is_kept_once() {
+        let mut l = Limits::default();
+        let twice = Content::History { id: "h".into(), entries: vec![line("x", FRIEND, 1), line("x", FRIEND, 2), line("y", ME, 3)] };
+        let Content::History { entries, .. } = l.admit(C, &members(), |_| false, twice, 0) else { panic!("a copy") };
+        assert_eq!(entries.iter().map(|e| (e.id.as_str(), e.sent_at)).collect::<Vec<_>>(), [("x", 1), ("y", 3)]);
     }
 
     #[test]

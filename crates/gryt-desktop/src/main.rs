@@ -5726,6 +5726,7 @@ impl Client {
             let server = self.servers.remove(ix);
             user_store_file::forget_server(host);
             cloud_sync::forget(host);
+            history_asks::forget_host(host);
             {
                 let mut st = server.shared.lock().expect("ui state");
                 st.closing = true;

@@ -398,16 +398,21 @@ impl Running {
         }
     }
 
-    async fn answer_ask(&mut self, conversation_id: &str, from: &str) {
+    fn copy_for(&mut self, conversation_id: &str, from: &str, waiting: bool, now: i64) -> Option<(String, Vec<Content>)> {
+        if waiting {
+            return None;
+        }
         let members = self.people.members.lock().unwrap().get(conversation_id).cloned().unwrap_or_default();
-        let trusted = matches!(self.key_states.get(from).map(|k| &k.decision), Some(Decision::Known { .. }));
+        let known = matches!(self.key_states.get(from).map(|k| &k.decision), Some(Decision::Known { .. }));
+        let peer = self.limits.copy_to(conversation_id, &members, &self.people.me, from, known, now)?;
+        Some((peer, history_ask::share(self.archive.history(conversation_id))))
+    }
+
+    async fn answer_ask(&mut self, conversation_id: &str, from: &str) {
         // Our copy goes out as a message from us, which would answer a request that's still waiting.
         let waiting = crate::dm_feeds::store().requests().iter().any(|e| e.conversation.conversation_id == conversation_id);
-        if waiting || !history_ask::may_answer(&members, &self.people.me, from, trusted) || !self.limits.answer(conversation_id, from, now_ms()) {
-            return;
-        }
-        let Some(peer) = self.peer_in(conversation_id) else { return };
-        for batch in history_ask::share(self.archive.history(conversation_id)) {
+        let Some((peer, batches)) = self.copy_for(conversation_id, from, waiting, now_ms()) else { return };
+        for batch in batches {
             if self.driver.send(conversation_id, &peer, &dm_archive::encode(&batch), &[]).await.is_err() {
                 break;
             }
@@ -498,7 +503,7 @@ pub async fn run(host: String, seed: [u8; 32], device_name: String, wire: Wire, 
                 None => return,
                 Some(Input::Ready { scope, me, mls }) => {
                     if store.get(&key(&scope, "removed")).ok().flatten().is_some() {
-                        for kind in ["archive", "state"] {
+                        for kind in ["archive", "state", "asks"] {
                             let _ = store.delete(&key(&scope, kind));
                         }
                         (publish_again, last_wait, running) = (None, None, None);
@@ -1303,9 +1308,11 @@ mod mode_tests {
         let (mut events, kept) = start_with(store.clone(), std::array::from_fn(|i| i as u8 + 65), "srv:gone", answer);
         assert!(matches!(soon(&mut events).await, DmEvent::Error(_)));
         store.put(&key("srv:gone", "removed"), b"1").unwrap();
+        store.put(&key("srv:gone", "asks"), b"{}").unwrap();
         kept.0.send(Input::Ready { scope: "srv:gone".into(), me: "me".into(), mls: true }).unwrap();
         let e = tokio::time::timeout(std::time::Duration::from_secs(2), events.recv()).await.expect("not held back").expect("open");
         assert_eq!(e, DmEvent::Removed);
+        assert!(store.get(&key("srv:gone", "asks")).unwrap().is_none());
     }
 
     async fn register(store: &Arc<dyn Storage>, seed: [u8; 32], scope: &str) {
@@ -1633,6 +1640,82 @@ mod mode_tests {
             _ => refused("too_many_devices"),
         };
         assert_eq!(mode_after_ready(answer, true).await, mode("refused", "no_own_device"));
+    }
+
+    const FRIEND_CHAT: &str = "dm_2f3186226ca901b71ff36a6b9cd6baa0";
+
+    async fn opened(store: Arc<dyn Storage>) -> Running {
+        let (tx, mut rx) = unbounded_channel::<gryt_core::transport::Request>();
+        tokio::spawn(async move {
+            while let Some(r) = rx.recv().await {
+                let body = if matches!(r.name.as_str(), "dm:key:publish" | "mls:person:publish") { json!({ "ok": true }) } else { refused("too_many_devices") };
+                let _ = r.reply.send(gryt_core::transport::Reply { data: vec![body], binary: vec![] });
+            }
+        });
+        let (inbox, _) = unbounded_channel();
+        match open("copy.test", &std::array::from_fn(|i| i as u8 + 70), "phone", "srv:copy", "me", &Wire::new(tx), &store, inbox).await {
+            Ok(Ok(r)) => r,
+            _ => panic!("not opened"),
+        }
+    }
+
+    fn pinned(known: bool) -> member_keys::MemberKeyState {
+        let verified = gryt_core::dm_binding::Verified { dm_public_key: [1; 32], identity_thumbprint: "t".into(), scope: "srv:copy".into(), signed_at: 0.0, proven: true, prev: None };
+        let pin = gryt_core::peer_pins::PeerPin { thumbprint: "t".into(), dm_public_key: "k".into(), person_public_key: None, first_seen_at: 0, last_seen_at: 0, compared_at: None, dm_proven_at: None, person_proven_at: None };
+        let decision = if known { Decision::Known { verified, pin } } else { Decision::First(verified) };
+        member_keys::MemberKeyState { decision, is_self: false, own_key_rewritten: None, person_key: gryt_core::peer_pins::PersonDecision::None, own_person_key_rewritten: None }
+    }
+
+    async fn talked() -> Running {
+        let mut r = opened(Arc::new(Memory::default())).await;
+        r.people.members.lock().unwrap().insert(FRIEND_CHAT.into(), vec!["me".into(), "friend".into()]);
+        for (i, who) in ["me", "friend"].into_iter().enumerate() {
+            r.archive.apply(FRIEND_CHAT, who, None, Content::Message { id: format!("m{i}"), text: format!("line {i}"), reply_to: None, attachments: None }, i as i64 + 1);
+        }
+        r
+    }
+
+    fn lines(copy: &[Content]) -> Vec<String> {
+        copy.iter().flat_map(|c| if let Content::History { entries, .. } = c { entries.iter().map(|e| e.id.clone()).collect() } else { Vec::new() }).collect()
+    }
+
+    #[tokio::test]
+    async fn the_phone_copies_a_chat_to_a_pinned_friend_who_asks() {
+        let mut r = talked().await;
+        r.key_states.insert("friend".into(), pinned(true));
+        let (peer, copy) = r.copy_for(FRIEND_CHAT, "friend", false, 0).expect("a copy");
+        assert_eq!((peer.as_str(), lines(&copy)), ("friend", vec!["m0".to_string(), "m1".to_string()]));
+        assert!(r.copy_for(FRIEND_CHAT, "friend", false, 1).is_none(), "the next one waits");
+    }
+
+    #[tokio::test]
+    async fn the_phone_copies_nothing_while_a_request_waits_or_to_a_key_only_seen_once() {
+        let mut r = talked().await;
+        r.key_states.insert("friend".into(), pinned(false));
+        assert!(r.copy_for(FRIEND_CHAT, "friend", false, 0).is_none(), "first seen isn't known");
+        r.key_states.insert("friend".into(), pinned(true));
+        assert!(r.copy_for(FRIEND_CHAT, "friend", true, 0).is_none(), "a request still waiting");
+        assert!(r.copy_for(FRIEND_CHAT, "friend", false, 0).is_some(), "and neither refusal used up the answer");
+    }
+
+    #[tokio::test]
+    async fn the_phone_copies_nothing_when_the_server_relists_the_chat_with_someone_else() {
+        let mut r = talked().await;
+        r.people.members.lock().unwrap().insert(FRIEND_CHAT.into(), vec!["me".into(), "mallory".into()]);
+        r.key_states.insert("mallory".into(), pinned(true));
+        assert!(r.copy_for(FRIEND_CHAT, "mallory", false, 0).is_none());
+        assert!(r.copy_for(FRIEND_CHAT, "me", false, 0).is_none(), "nor to my own device through her");
+    }
+
+    #[tokio::test]
+    async fn a_removed_phone_forgets_its_asks() {
+        let store: Arc<dyn Storage> = Arc::new(Memory::default());
+        let mut r = opened(store.clone()).await;
+        r.asks.want(FRIEND_CHAT, "friend", 0);
+        r.save_asks(&*store);
+        r.wipe(&*store);
+        assert!(r.asks.is_empty());
+        assert!(store.get(&key("srv:copy", "asks")).unwrap().is_none());
     }
 
     fn unheard_ask(store: &Arc<dyn Storage>, scope: &str) {
