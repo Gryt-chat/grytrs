@@ -5,7 +5,7 @@ use std::time::{Duration, Instant};
 
 use gpui::{TextRun, TextSystem, WindowTextSystem, px};
 use gryt_core::http::get_with;
-use gryt_core::page_list::{self, Field, Item, Page, What, font_name};
+use gryt_core::page_list::{self, Field, Item, Page, Scroller, Sticky, What, font_name};
 use gryt_core::page_tree::{Change, Id, Tree};
 use gryt_core::tab_book::TREE;
 use gryt_page::boxes::Boxes;
@@ -15,7 +15,7 @@ use gryt_page::page::{self, Kind};
 use tokio::task::JoinSet;
 
 use crate::drawn_page::Site;
-use crate::page_map::Map;
+use crate::page_map::{Map, Now, Pair};
 
 // Pages are laid out in the app itself, and not by the server.
 pub static ON: AtomicBool = AtomicBool::new(false);
@@ -28,12 +28,14 @@ const AT_ONCE: usize = 8;
 const MAX_WORDS: usize = 50_000;
 
 // The window that the page is in, as the site knows it.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 struct Window {
     view: [f32; 2],
     // Without the scrollbar that Chromium has beside it.
     wide: f32,
     dark: bool,
+    // The room that the scrollbars of boxes in the page take. Only Chromium knows, as a site can make them as wide as it likes.
+    bars: HashMap<Id, [f32; 2]>,
 }
 
 // What the thread below is asked for, and what it has.
@@ -53,7 +55,9 @@ struct Made {
     fonts: Vec<page_list::Face>,
     field: Option<Field>,
     // Where each element is, and if it stays there when the page scrolls.
-    spots: Vec<(Id, page_list::Rect, bool)>,
+    spots: Vec<gryt_page::draw::Spot>,
+    boxes: Vec<Scroller>,
+    sticky: Vec<Sticky>,
 }
 
 static LIVE: Mutex<Option<Live>> = Mutex::new(None);
@@ -79,7 +83,7 @@ pub fn dress(page: Arc<Page>, tab: (u32, u32), site: &Site, text: &Arc<TextSyste
         *MAP.lock().unwrap() = None;
         return page;
     }
-    let window = Window { view: page.view, wide: page.view[0] - page.bar, dark: page.dark };
+    let window = Window { view: page.view, wide: page.view[0] - page.bar, dark: page.dark, bars: page.boxes.iter().filter(|b| b.gutter != [0.0; 2]).map(|b| (b.id, b.gutter)).collect() };
     let mut live = LIVE.lock().unwrap();
     let made = match live.as_mut().filter(|l| l.tab == tab && l.site.0 == site.0) {
         Some(l) => {
@@ -115,9 +119,8 @@ pub fn dress(page: Arc<Page>, tab: (u32, u32), site: &Site, text: &Arc<TextSyste
         height: made.tall,
         items: made.items.clone(),
         fonts: made.fonts.clone(),
-        // shortcut: what scrolls by itself or sticks comes when the layout knows of it.
-        boxes: vec![],
-        sticky: vec![],
+        boxes: made.boxes.iter().map(|b| page.boxes.iter().find(|t| t.id == b.id).map_or(*b, |t| Scroller { by: as_far(t.by, t.most, b.most), ..*b })).collect(),
+        sticky: made.sticky.clone(),
         // What the server has heard is told with its own words, so those two stay together.
         field: made.field.clone().map(|f| match &page.field {
             Some(s) => Field { words: page_list::Text { text: s.words.text.clone(), ..f.words }, chosen: s.chosen, ..f },
@@ -133,7 +136,35 @@ pub fn dress(page: Arc<Page>, tab: (u32, u32), site: &Site, text: &Arc<TextSyste
 
 // The page as it's shown, when our own layout is used.
 pub fn shown() -> Option<Arc<Page>> {
-    MAP.lock().unwrap().is_some().then(|| DRESSED.lock().unwrap().as_ref().map(|d| d.2.clone())).flatten()
+    let on = MAP.lock().unwrap().is_some();
+    on.then(|| DRESSED.lock().unwrap().as_ref().map(|d| d.2.clone())).flatten()
+}
+
+// The same part of the way in another layout of the same box.
+fn as_far(by: [f32; 2], most: [f32; 2], other: [f32; 2]) -> [f32; 2] {
+    [0, 1].map(|i| if most[i] > 0.0 { by[i] * other[i] / most[i] } else { by[i] })
+}
+
+// How far the server is told that a box has scrolled.
+pub fn box_there(id: i64, to: [f32; 2]) -> [f32; 2] {
+    let Some((page, _)) = MAP.lock().unwrap().clone() else { return to };
+    let Some(shown) = shown() else { return to };
+    let most = |p: &Page| p.boxes.iter().find(|b| b.id == id).map(|b| b.most);
+    most(&shown).zip(most(&page)).map_or(to, |(here, there)| as_far(to, here, there))
+}
+
+// Where something is in both layouts, for somebody who has scrolled this far in each.
+fn now(page: &Page, shown: &Page, map: &Map, p: &Pair, here: [f32; 2], there: [f32; 2], gone: &dyn Fn(&Scroller) -> [f32; 2]) -> Now {
+    let ours = shown.laid(p.here, p.here, p.held, here[1], gone);
+    let by = |b: &Scroller| shown.boxes.iter().find(|s| s.id == b.id).map_or(b.by, |s| as_far(gone(s), s.most, b.most));
+    let mut theirs = page.laid(p.there, p.there, [p.inner, None], there[1], by);
+    // What sticks stands as far from the top in both while it does.
+    if p.held[0].is_none() && p.held[1].is_some() {
+        let more = ours.0[1] - p.here[1];
+        let to = if more != 0.0 { ours.0[1] - here[1] + there[1] } else { map.down(ours.0[1], false) };
+        theirs = ([theirs.0[0], to, theirs.0[2], theirs.0[3]], [theirs.0[0], to, theirs.0[2], theirs.0[3]]);
+    }
+    [ours, theirs]
 }
 
 // Where the server is told that this person has scrolled to, or clicked as a part of the window.
@@ -143,8 +174,10 @@ pub fn place_there([x, y]: [f32; 2]) -> [f32; 2] {
 
 pub fn spot_there(at: (u16, u16)) -> (u16, u16) {
     let Some((page, map)) = MAP.lock().unwrap().clone() else { return at };
+    let Some(shown) = shown() else { return at };
     let (v, on) = (page.view, crate::drawn_page::scrolled());
-    let to = map.across([f32::from(at.0) / 65535.0 * v[0], f32::from(at.1) / 65535.0 * v[1]], on, [on[0], map.down(on[1], false)], false);
+    let (there, gone) = ([on[0], map.down(on[1], false)], crate::drawn_page::gone(&shown));
+    let to = map.across([f32::from(at.0) / 65535.0 * v[0], f32::from(at.1) / 65535.0 * v[1]], on, there, false, |p| now(&page, &shown, &map, p, on, there, &gone));
     let part = |i: usize| ((to[i] / v[i]).clamp(0.0, 1.0) * 65535.0).round() as u16;
     (part(0), part(1))
 }
@@ -152,8 +185,10 @@ pub fn spot_there(at: (u16, u16)) -> (u16, u16) {
 // Where somebody else's cursor is in this layout, as a part of their window.
 pub fn spot_here(who: u32, at: (f32, f32)) -> (f32, f32) {
     let Some((page, map)) = MAP.lock().unwrap().clone() else { return at };
+    let Some(shown) = shown() else { return at };
     let (v, on) = (page.view, page.place_of(who));
-    let to = map.across([at.0 * v[0], at.1 * v[1]], on, [on[0], map.down(on[1], true)], true);
+    let (here, gone) = ([on[0], map.down(on[1], true)], crate::drawn_page::gone(&shown));
+    let to = map.across([at.0 * v[0], at.1 * v[1]], on, here, true, |p| now(&page, &shown, &map, p, here, on, &gone));
     (to[0] / v[0], to[1] / v[1])
 }
 
@@ -191,7 +226,7 @@ impl Work {
         let mut after = 0;
         let mut steps = None;
         loop {
-            let Some((site, window)) = with_live(self.tab, |l| (l.site.clone(), l.window)) else { break };
+            let Some((site, window)) = with_live(self.tab, |l| (l.site.clone(), l.window.clone())) else { break };
             let url = crate::shared_browser::page_url(&site.0, &format!("?tab={}&after={after}", tab | TREE));
             let token = site.1.clone();
             let next = steps.get_or_insert_with(|| tokio::spawn(async move { get_with(&url, MAX_STEPS, Some(&token)).await.ok().map(|r| (r.status, r.body.to_vec())) }));
@@ -263,7 +298,7 @@ impl Work {
     }
 
     fn make(&mut self, window: Window, site: &Site) -> Made {
-        self.made_for = window;
+        self.made_for = window.clone();
         let (view, room) = (window.view, [window.wide, window.view[1]]);
         let screen = Screen { size: view, scale: 1.0, dark: window.dark };
         let mut looks = match self.looks.take() {
@@ -287,12 +322,13 @@ impl Work {
         }
         // A style can ask how big a box is, and the box can grow because of it.
         let mut left = 3;
-        let ((mut items, field), spots) = loop {
+        let (gryt_page::draw::Drawn { mut items, field, boxes, sticky }, spots) = loop {
             let mut b = Boxes::new(&looks, &mut self.fonts, &natural);
+            b.give_bars(&window.bars);
             b.lay_out(room);
             let rooms = b.rooms();
             if left == 0 || !looks.is_news(&rooms) {
-                break (gryt_page::draw::page(&b, &looks, room), gryt_page::draw::spots(&b, &looks));
+                break (gryt_page::draw::page(&b, &looks, room), gryt_page::draw::spots(&b, &looks, room));
             }
             drop(b);
             looks.give_room(&rooms);
@@ -310,7 +346,7 @@ impl Work {
             }
         }
         let tall = items.first().map_or(view[1], |i| i.at[3]);
-        Made { view, tall, items, field, spots, fonts: self.fonts.used.values().cloned().collect() }
+        Made { view, tall, items, field, boxes, sticky, spots, fonts: self.fonts.used.values().cloned().collect() }
     }
 }
 

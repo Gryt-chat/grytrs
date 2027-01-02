@@ -119,7 +119,13 @@ impl<'a> Boxes<'a> {
                 self.push(Some(at), look, style, What::Box, kids)
             }
             DisplayInside::Table => self.table(at, look, style),
-            _ => self.block(at, look, style),
+            _ => {
+                // What's on a button stands in the middle of it.
+                if e.what == Space::Html && e.is("button") {
+                    style.align_content = taffy::style::AlignContent::CENTER;
+                }
+                self.block(at, look, style)
+            }
         })
     }
 
@@ -455,6 +461,17 @@ impl<'a> Boxes<'a> {
         style.border = Rect { left: length(outer[3] / 2.0), right: length(outer[1] / 2.0), top: length(outer[0] / 2.0), bottom: length(outer[2] / 2.0) };
     }
 
+    // How much room Chromium has given the scrollbars of some boxes: below, and beside.
+    pub fn give_bars(&mut self, all: &HashMap<Id, [f32; 2]>) {
+        for b in self.all.iter_mut().filter(|_| !all.is_empty()) {
+            let Some([below, beside]) = b.node.and_then(|n| all.get(&self.looks.page.nodes[n as usize].id)) else { continue };
+            b.style.scrollbar_width = below.max(*beside);
+            // A way that has none is still cut off there.
+            let way = |room: &f32, o: Overflow| if *room <= 0.0 && o == Overflow::Scroll { Overflow::Hidden } else { o };
+            b.style.overflow = taffy::geometry::Point { x: way(below, b.style.overflow.x), y: way(beside, b.style.overflow.y) };
+        }
+    }
+
     pub fn lay_out(&mut self, size: [f32; 2]) {
         let Some(root) = self.all.len().checked_sub(1) else { return };
         compute_root_layout(self, NodeId::from(root), Size { width: AvailableSpace::Definite(size[0]), height: AvailableSpace::Definite(size[1]) });
@@ -603,6 +620,8 @@ impl<'a> Boxes<'a> {
             size
         });
         if let Some(laid) = done {
+            let free = out.size.height - top - fix(style.padding.bottom) - fix(style.border.bottom) - laid.tall;
+            let top = if style.align_content == taffy::style::AlignContent::CENTER { top + free.max(0.0) / 2.0 } else { top };
             out.baselines = taffy::tree::Baselines { first: laid.first.map(|b| b + top), last: laid.last.map(|b| b + top) };
             if whole {
                 for (k, [x, y]) in &laid.boxes {
@@ -1017,6 +1036,10 @@ pub(crate) mod tests {
 
     // A page in a window that's 200 wide. Letters are 5 wide, and lines 10 tall.
     pub(crate) fn laid<T>(css: &str, kids: Vec<Branch>, see: impl FnOnce(&Boxes, &Looks) -> T) -> T {
+        laid_with(css, kids, &HashMap::new(), see)
+    }
+
+    pub(crate) fn laid_with<T>(css: &str, kids: Vec<Branch>, bars: &HashMap<Id, [f32; 2]>, see: impl FnOnce(&Boxes, &Looks) -> T) -> T {
         let style = Branch { sheets: vec!["s".into()], ..el(1000, "style", "", vec![]) };
         let body = el(1001, "body", "", kids);
         let mut t = Tree::default();
@@ -1027,6 +1050,7 @@ pub(crate) mod tests {
         let natural = HashMap::from([(50, [40.0, 20.0])]);
         let mut letters = Square::new();
         let mut b = Boxes::new(&looks, &mut letters, &natural);
+        b.give_bars(bars);
         b.lay_out([200.0, 100.0]);
         see(&b, &looks)
     }
@@ -1047,6 +1071,12 @@ pub(crate) mod tests {
             all
         });
         move |id| all[&id]
+    }
+
+    #[test]
+    fn words_stand_in_the_middle_of_a_button() {
+        let at = places("button{display:block;width:60px;height:40px;padding:0 0 10px;border:0;font:10px/1 x}", vec![el(2, "button", "", vec![el(3, "b", "", vec![words(4, "owl")])]), el(5, "button", "", vec![el(6, "div", "", vec![words(7, "owl")])])]);
+        assert_eq!((at(3)[1], at(6)[1]), (10.0, 50.0));
     }
 
     #[test]

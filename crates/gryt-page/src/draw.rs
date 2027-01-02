@@ -10,17 +10,18 @@ use style::values::specified::box_::DisplayInside;
 use style::values::specified::text::TextDecorationLine;
 
 use gryt_core::page_tree::Id;
-use gryt_core::page_list::{Field, Fit, Item, Length, Rect, Text, What, cross};
+use gryt_core::page_list::{Field, Fit, Held, Item, Length, Rect, Scroller, Sticky, Text, What, cross};
 
 use crate::boxes::{Boxes, What as Inside};
 use crate::lines::{Piece, Words};
 use crate::looks::Looks;
 use crate::page::{At, Kind};
+use crate::scrolls::Scrolls;
 use crate::sizes::edges;
 
 // Where a point goes: a, b, c, d, and how far it's moved.
-type Move = [f32; 6];
-const STILL: Move = [1.0, 0.0, 0.0, 1.0, 0.0, 0.0];
+pub(crate) type Move = [f32; 6];
+pub(crate) const STILL: Move = [1.0, 0.0, 0.0, 1.0, 0.0, 0.0];
 
 // First `b`, and then `a`.
 fn then(a: Move, b: Move) -> Move {
@@ -101,55 +102,74 @@ pub(crate) struct Draw<'a, 'b> {
     within: Vec<Vec<usize>>,
     spots: Vec<[f32; 2]>,
     pub(crate) clips: Vec<Rect>,
-    moves: Vec<Move>,
+    pub(crate) moves: Vec<Move>,
     // How the box that's being drawn is moved.
     pub(crate) now: Move,
     // Those that stay where they are in the window, and if this one does.
-    fixed: Vec<bool>,
+    pub(crate) fixed: Vec<bool>,
     pub(crate) stays: bool,
     // The field that's written in.
     pub(crate) writing: Option<Field>,
     // Its cursor, which goes on top of everything.
     pub(crate) cursor: Option<Item>,
+    pub(crate) scrolls: Scrolls,
+    // What the box that's being drawn scrolls and sticks with.
+    pub(crate) with: Held,
 }
 
-// Where each element is, a place for each line of one that goes over many, and if it stays there when the page scrolls.
-pub fn spots(b: &Boxes, looks: &Looks) -> Vec<(Id, Rect, bool)> {
-    let d = Draw::new(b, looks);
+#[derive(Debug, Default)]
+pub struct Drawn {
+    // From the back to the front.
+    pub items: Vec<Item>,
+    // The field that's written in, when it has one line.
+    pub field: Option<Field>,
+    pub boxes: Vec<Scroller>,
+    pub sticky: Vec<Sticky>,
+}
+
+// Where an element is before anything has scrolled, and if it stays there when the page scrolls.
+#[derive(Clone, Copy, Debug)]
+pub struct Spot {
+    pub of: Id,
+    pub at: Rect,
+    pub fixed: bool,
+    pub held: Held,
+}
+
+// Every element, with one for each line of those that go over many.
+pub fn spots(b: &Boxes, looks: &Looks, size: [f32; 2]) -> Vec<Spot> {
+    let d = Draw::new(b, looks, size);
     let id = |at: At| looks.page.nodes[at as usize].id;
     let mut all = vec![];
     for (i, x) in b.all.iter().enumerate() {
         let (r, m) = (d.rect(i), d.moves[i]);
-        all.extend(x.node.map(|at| (id(at), around(m, r), d.fixed[i])));
-        all.extend(x.laid.iter().flat_map(|l| &l.spans).map(|(at, s)| (id(*at), around(m, [s[0] + r[0], s[1] + r[1], s[2], s[3]]), d.fixed[i])));
+        let spot = |n: At, at: Rect, held: Held| Spot { of: id(n), at: around(m, at), fixed: d.fixed[i], held };
+        all.extend(x.node.map(|at| spot(at, r, d.scrolls.held[i])));
+        all.extend(x.laid.iter().flat_map(|l| &l.spans).map(|(at, s)| spot(*at, [s[0] + r[0], s[1] + r[1], s[2], s[3]], d.scrolls.within(i))));
     }
     all
 }
 
-// Everything to draw, from the back to the front.
-pub fn all(b: &Boxes, looks: &Looks, size: [f32; 2]) -> Vec<Item> {
-    page(b, looks, size).0
-}
-
-// The same, and the field that's written in, when it has one line.
-pub fn page(b: &Boxes, looks: &Looks, size: [f32; 2]) -> (Vec<Item>, Option<Field>) {
+pub fn page(b: &Boxes, looks: &Looks, size: [f32; 2]) -> Drawn {
     let n = b.all.len();
     let of_node: std::collections::HashMap<At, usize> = b.all.iter().enumerate().filter_map(|(i, x)| Some((x.node?, i))).collect();
-    let mut d = Draw::new(b, looks);
-    let Some(root) = n.checked_sub(1) else { return (vec![], None) };
+    let mut d = Draw::new(b, looks, size);
+    let Some(root) = n.checked_sub(1) else { return Drawn::default() };
     // The page's own colour comes from its body when the page has none, and fills everything.
     let body = looks.page.nodes.iter().position(|n| matches!(&n.kind, Kind::Element(e) if e.is("body"))).and_then(|at| of_node.get(&(at as At))).copied();
     let fill = |i: usize| rgba(b.all[i].look.resolve_color(&b.all[i].look.get_background().background_color));
     let back = if fill(root) & 0xff == 0 { body.unwrap_or(root) } else { root };
-    let tall = (0..n).map(|i| d.spots[i][1] + b.all[i].layout.size.height).fold(size[1], f32::max);
+    // What's in a box that scrolls by itself doesn't make the page longer, and neither does what nobody sees.
+    let down = |i: usize| (d.spots[i][1] + b.all[i].layout.size.height).min(d.clips[i][1] + d.clips[i][3]);
+    let tall = (0..n).filter(|i| d.scrolls.held[*i][0].is_none() && !d.fixed[*i]).map(down).fold(size[1], f32::max);
     d.push([0.0, 0.0, size[0], tall], EVERYWHERE, 1.0, What::Box { round: [0.0; 4], fill: if fill(back) & 0xff == 0 { 0xffff_ffff } else { fill(back) } });
     d.stack(root, 1.0, true);
     d.out.extend(d.cursor);
-    (d.out, d.writing)
+    Drawn { items: d.out, field: d.writing, boxes: d.scrolls.boxes, sticky: d.scrolls.sticky }
 }
 
 impl<'a, 'b> Draw<'a, 'b> {
-    fn new(b: &'a Boxes<'b>, looks: &'a Looks) -> Draw<'a, 'b> {
+    fn new(b: &'a Boxes<'b>, looks: &'a Looks, size: [f32; 2]) -> Draw<'a, 'b> {
         let n = b.all.len();
         let mut within = vec![vec![]; n];
         for (i, x) in b.all.iter().enumerate() {
@@ -162,21 +182,19 @@ impl<'a, 'b> Draw<'a, 'b> {
             within[i].extend(own.chain(lines));
         }
         let spots = (0..n).map(|i| b.place(i)).collect();
-        let mut d = Draw { b, looks, out: vec![], within, spots, clips: vec![EVERYWHERE; n], moves: vec![STILL; n], now: STILL, fixed: vec![false; n], stays: false, writing: None, cursor: None };
+        let mut d = Draw { b, looks, out: vec![], within, spots, clips: vec![EVERYWHERE; n], moves: vec![STILL; n], now: STILL, fixed: vec![false; n], stays: false, writing: None, cursor: None, scrolls: Scrolls::new(n), with: [None; 2] };
         for i in (0..n).rev() {
             // What a box is in comes after it in the list.
             let up = b.all[i].up;
             let out = up.map_or(STILL, |u| d.moves[u]);
             d.moves[i] = d.moved(i).map_or(out, |m| then(out, m));
             d.fixed[i] = d.is_fixed(i) || up.is_some_and(|u| d.fixed[u]);
-        }
-        for i in 0..n {
-            d.clips[i] = d.clip(i);
+            d.hold(i, size);
         }
         d
     }
 
-    fn is_fixed(&self, i: usize) -> bool {
+    pub(crate) fn is_fixed(&self, i: usize) -> bool {
         let x = &self.b.all[i];
         x.node.is_some() && x.look.get_box().position == style::values::computed::PositionProperty::Fixed
     }
@@ -240,7 +258,7 @@ impl<'a, 'b> Draw<'a, 'b> {
                 wide.iter_mut().for_each(|w| *w *= x.min(y));
             }
         }
-        Some(Item { at, clip, fade, fixed: self.stays, sticky: None, turn, inner: None, what })
+        Some(Item { at, clip, fade, fixed: self.stays, sticky: self.with[1], turn, inner: self.with[0], what })
     }
 
     pub(crate) fn rect(&self, i: usize) -> Rect {
@@ -249,11 +267,14 @@ impl<'a, 'b> Draw<'a, 'b> {
     }
 
     // What the boxes around it leave to be seen.
-    fn clip(&self, i: usize) -> Rect {
+    pub(crate) fn clip(&self, i: usize) -> Rect {
         let mut clip = EVERYWHERE;
         let (mut at, mut up) = (i, self.b.all[i].up);
         // Nothing around it cuts off one that stays in the window.
         while let Some(u) = up.filter(|_| !self.is_fixed(at)) {
+            if let Some(s) = self.scrolls.own[u] {
+                return cross(clip, self.scrolls.rooms[usize::from(s)]);
+            }
             let (x, r) = (&self.b.all[u], self.rect(u));
             let [t, rt, bt, l] = edges(&x.look);
             let inner = around(self.moves[u], [r[0] + l, r[1] + t, r[2] - l - rt, r[3] - t - bt]);
@@ -363,7 +384,7 @@ impl<'a, 'b> Draw<'a, 'b> {
 
     // Its shadow, colour, picture and border.
     fn back(&mut self, i: usize, fade: f32) {
-        (self.now, self.stays) = (self.moves[i], self.fixed[i]);
+        (self.now, self.stays, self.with) = (self.moves[i], self.fixed[i], self.scrolls.held[i]);
         let x = &self.b.all[i];
         if x.node.is_none() && matches!(x.what, Inside::Lines(_)) && x.style.position == taffy::style::Position::Static {
             return;
@@ -487,7 +508,7 @@ impl<'a, 'b> Draw<'a, 'b> {
 
     // Its words, or the picture that it is.
     fn front(&mut self, i: usize, fade: f32) {
-        (self.now, self.stays) = (self.moves[i], self.fixed[i]);
+        (self.now, self.stays, self.with) = (self.moves[i], self.fixed[i], self.scrolls.held[i]);
         let x = &self.b.all[i];
         let (r, mut clip) = (self.rect(i), self.clips[i]);
         let look = x.look.clone();
@@ -499,7 +520,9 @@ impl<'a, 'b> Draw<'a, 'b> {
             return;
         }
         let b = look.get_box();
-        if b.overflow_x != style::values::computed::Overflow::Visible && x.node.is_some() {
+        if let Some(s) = self.scrolls.own[i] {
+            (self.with, clip) = (self.scrolls.within(i), self.scrolls.rooms[usize::from(s)]);
+        } else if b.overflow_x != style::values::computed::Overflow::Visible && x.node.is_some() {
             clip = cross(clip, around(self.now, r));
         }
         let ends = look.get_text().text_overflow.second == style::values::specified::text::TextOverflowSide::Ellipsis || look.get_text().text_overflow.first == style::values::specified::text::TextOverflowSide::Ellipsis;
@@ -564,7 +587,7 @@ pub(crate) mod tests {
     use crate::boxes::tests::{el, laid, words};
 
     pub(crate) fn drawn(css: &str, kids: Vec<Branch>) -> Vec<Item> {
-        laid(css, kids, |b, looks| all(b, looks, [200.0, 100.0]))
+        laid(css, kids, |b, looks| page(b, looks, [200.0, 100.0]).items)
     }
 
     // The colours of the boxes, from the back to the front.
@@ -654,8 +677,8 @@ pub(crate) mod tests {
         let kids = || vec![box_of(2, "o", vec![box_of(3, "f", vec![box_of(4, "i", vec![])])])];
         let all = drawn(css, kids());
         assert_eq!(all[1..].iter().map(|i| (i.at, i.fixed, cross(i.at, i.clip) == i.at)).collect::<Vec<_>>(), [([5.0, 5.0, 50.0, 20.0], true, true), ([5.0, 5.0, 50.0, 5.0], true, true)]);
-        let spots = laid(css, kids(), |b, l| spots(b, l));
-        let of = |id| spots.iter().filter(|s| s.0 == id).map(|s| (s.1, s.2)).collect::<Vec<_>>();
+        let spots = laid(css, kids(), |b, l| spots(b, l, [200.0, 100.0]));
+        let of = |id| spots.iter().filter(|s| s.of == id).map(|s| (s.at, s.fixed)).collect::<Vec<_>>();
         assert_eq!((of(2), of(4)), (vec![([0.0, 0.0, 10.0, 10.0], false)], vec![([5.0, 5.0, 50.0, 5.0], true)]));
     }
 }
