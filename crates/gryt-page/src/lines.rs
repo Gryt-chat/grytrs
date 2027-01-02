@@ -179,7 +179,9 @@ impl Inline {
         let case = t.text_transform;
         let from = self.text.len();
         let keep = t.white_space_collapse;
-        let mut last = self.text.chars().last().is_none_or(|c| c == ' ' || c == '\n') && !matches!(self.pieces.last(), Some(Piece::Box { .. }));
+        // What's before it on the line, and not only the end of a link around that.
+        let before = self.pieces.iter().rev().find(|p| !matches!(p, Piece::Open(_) | Piece::Close(_)));
+        let mut last = self.text.chars().last().is_none_or(|c| c == ' ' || c == '\n') && !matches!(before, Some(Piece::Box { .. }));
         if matches!(self.pieces.last(), Some(Piece::NewLine(_))) {
             last = true;
         }
