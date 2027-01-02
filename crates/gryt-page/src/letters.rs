@@ -32,6 +32,19 @@ pub struct Wanted {
     pub size: f32,
     pub weight: f32,
     pub slanted: bool,
+    // How wide its letters are, in percent.
+    pub wide: f32,
+}
+
+// The families a style asks for, with the width after them when that isn't the usual one.
+pub fn families(font: &Font) -> String {
+    let wide = width(font);
+    font.font_family.to_css_string() + &if wide == 100.0 { String::new() } else { format!(", wdth {wide}") }
+}
+
+fn width(font: &Font) -> f32 {
+    let set = font.font_variation_settings.0.iter().find(|v| v.tag.0 == u32::from_be_bytes(*b"wdth"));
+    set.map_or(font.font_width.to_percentage().0 * 100.0, |v| v.value).round()
 }
 
 pub fn wanted(font: &Font) -> Wanted {
@@ -39,7 +52,7 @@ pub fn wanted(font: &Font) -> Wanted {
         SingleFontFamily::FamilyName(n) => n.name.to_string(),
         SingleFontFamily::Generic(g) => g.to_css_string(),
     });
-    Wanted { css: font.font_family.to_css_string(), names: names.collect(), size: font.font_size.computed_size().px(), weight: font.font_weight.value(), slanted: font.font_style != FontStyle::NORMAL }
+    Wanted { css: families(font), wide: width(font), names: names.collect(), size: font.font_size.computed_size().px(), weight: font.font_weight.value(), slanted: font.font_style != FontStyle::NORMAL }
 }
 
 // The page's own fonts for this name: the right slant first, and then the weight itself or the nearest on the side that CSS prefers.
@@ -92,10 +105,16 @@ mod tests {
     use super::*;
 
     #[test]
+    fn how_wide_letters_are_goes_with_the_family() {
+        let of = |css: &str| families(&crate::looks::tests::look_of(css).get_font().clone());
+        assert_eq!([of("font-family:Owl"), of("font-family:Owl;font-variation-settings:'wdth' 90"), of("font-family:Owl;font-stretch:75%")], ["Owl", "Owl, wdth 90", "Owl, wdth 75"]);
+    }
+
+    #[test]
     fn the_nearest_weight_is_taken_from_the_side_that_css_prefers() {
         let face = |from: f32, to: f32, slanted| Face { family: "Owl".into(), weight: (from, to), slanted, files: vec![], letters: vec![] };
         let all = [face(300.0, 300.0, false), face(400.0, 400.0, false), face(700.0, 900.0, false), face(400.0, 400.0, true)];
-        let of = |weight, slanted| faces_for(&all, "owl", &Wanted { css: String::new(), names: vec![], size: 10.0, weight, slanted }).iter().map(|f| (f.weight.0, f.slanted)).collect::<Vec<_>>();
+        let of = |weight, slanted| faces_for(&all, "owl", &Wanted { css: String::new(), names: vec![], size: 10.0, weight, slanted, wide: 100.0 }).iter().map(|f| (f.weight.0, f.slanted)).collect::<Vec<_>>();
         assert_eq!([of(800.0, false), of(600.0, false), of(350.0, false), of(700.0, true)], [vec![(700.0, false)], vec![(700.0, false)], vec![(300.0, false)], vec![(400.0, true)]]);
         assert!(faces_for(&all, "other", &wanted(&crate::looks::tests::look_of("")
             .get_font().clone())).is_empty());

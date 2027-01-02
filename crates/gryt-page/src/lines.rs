@@ -318,7 +318,7 @@ impl Inline {
                         let c = text[i..].chars().next().unwrap_or(' ');
                         let (blank, tab) = (c == ' ', c == '\t');
                         let hangs = blank && t.white_space_collapse != Collapse::BreakSpaces;
-                        let wide = if tab { letters.shape(s.font, " ").first().map_or(0.0, |(_, w)| *w) * 8.0 } else { w } + letter + if blank || c == '\u{a0}' { space } else { 0.0 };
+                        let wide = if c == '\u{ad}' { 0.0 } else if tab { letters.shape(s.font, " ").first().map_or(0.0, |(_, w)| *w) * 8.0 } else { w } + letter + if blank || c == '\u{a0}' { space } else { 0.0 };
                         items.push(Item { kind: if hangs { Kind::Space } else { Kind::Letter }, wide, span: *span, piece, at: from + i, end, cut: if i == 0 { ends } else { wraps } && base + i > 0 && cuts.contains(&(base + i)), force });
                     }
                 }
@@ -334,6 +334,14 @@ impl Inline {
             }
         }
         items
+    }
+
+    fn is_soft(&self, i: &Item) -> bool {
+        i.kind == Kind::Letter && self.text[i.at..].starts_with('\u{ad}')
+    }
+
+    fn hyphen(&self, letters: &mut dyn Letters, i: &Item) -> f32 {
+        letters.shape(self.spans[i.span].font, "-").iter().map(|g| g.1).sum()
     }
 
     // Which box it is, for one that stands among the words.
@@ -390,7 +398,7 @@ impl Inline {
                     ended = true;
                     break;
                 }
-                if to > from && i.cut {
+                if to > from && i.cut && (!self.is_soft(&items[to - 1]) || used + self.hyphen(letters, &items[to - 1]) <= wide + 0.01) {
                     cut = Some(to);
                 }
                 if to > from && i.force {
@@ -522,6 +530,11 @@ impl Inline {
             }
             if let Some(w) = word {
                 self.word(w, base, &mut out);
+                // A word that's broken where its writer said it may be gets a hyphen there.
+                if let (false, Some(i), Some(w)) = (last, line[..end].last().filter(|i| self.is_soft(i)), out.words.last_mut()) {
+                    w.text = format!("{}-", w.text.trim_end_matches('\u{ad}')).into();
+                    w.at[2] += self.hyphen(letters, i);
+                }
             }
             going = open.iter().map(|(s, _)| *s).collect();
             open.into_iter().rev().for_each(|(s, a)| close(s, a, at, &mut out));
@@ -702,6 +715,13 @@ mod tests {
         assert_eq!((said(&l), l.spans[0]), (vec![("ab", 0.0, 0.0), ("cd", 16.0, 0.0), ("e", 28.0, 0.0)], (1, [13.0, 0.0, 15.0, 10.0])));
         let l = text("").say("x").within("vertical-align:4px", "2").lay(100.0);
         assert_eq!((said(&l), l.tall), (vec![("x", 0.0, 4.0), ("2", 5.0, 0.0)], 14.0));
+    }
+
+    #[test]
+    fn a_word_broken_where_it_may_be_gets_a_hyphen() {
+        assert_eq!(said(&text("").say("lær\u{ad}produkter").lay(50.0)), [("lær-", 0.0, 0.0), ("produkter", 0.0, 10.0)]);
+        assert_eq!(said(&text("").say("a owl\u{ad}let").lay(25.0)), [("a", 0.0, 0.0), ("owl-", 0.0, 10.0), ("let", 0.0, 20.0)], "the hyphen has to fit too");
+        assert_eq!(text("").say("owl\u{ad}").lay(50.0).words[0].at[2], 15.0);
     }
 
     #[test]

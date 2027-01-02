@@ -30,7 +30,7 @@ use style::values::computed::font::FontSize;
 use style::values::generics::NonNegative;
 use style::values::specified::font::{KeywordInfo, QueryFontMetricsFlags};
 use style::Atom;
-use style_traits::{ParsingMode, ToCss};
+use style_traits::ParsingMode;
 
 use gryt_core::page_tree::{Branch, Change, Id, Tree, What};
 
@@ -57,7 +57,7 @@ struct Told(Asked);
 impl FontMetricsProvider for Told {
     fn query_font_metrics(&self, _: bool, font: &Font, size: CSSPixelLength, _: QueryFontMetricsFlags) -> FontMetrics {
         let mut asked = self.0.lock().unwrap();
-        let key = (format!("{} {} {:?}", font.font_family.to_css_string(), font.font_weight.value(), font.font_style), size.px().to_bits());
+        let key = (format!("{} {} {:?}", crate::letters::families(font), font.font_weight.value(), font.font_style), size.px().to_bits());
         let (_, told) = asked.entry(key).or_insert_with(|| {
             let mut font = font.clone();
             font.font_size = FontSize { computed_size: NonNegative(size), used_size: NonNegative(size), keyword_info: KeywordInfo::none() };
