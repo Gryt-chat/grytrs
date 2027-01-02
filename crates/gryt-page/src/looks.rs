@@ -261,7 +261,7 @@ fn read(page: &Page, css: &str, media: &str, origin: Origin) -> Arc<Stylesheet> 
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use gryt_core::page_tree::{Branch, Change, Id, Space, Tree, What};
     use style::properties::{PropertyDeclarationId, PropertyId};
 
@@ -290,6 +290,12 @@ mod tests {
     fn get(l: &Looks, id: Id, name: &str) -> String {
         let Ok(PropertyId::NonCustom(p)) = PropertyId::parse_unchecked(name, None) else { panic!("{name} isn't known") };
         l.look(l.page.at[&id]).unwrap().computed_value_to_string(PropertyDeclarationId::Longhand(p.longhand_or_shorthand().unwrap()))
+    }
+
+    // How a box looks that's told only this.
+    pub fn look_of(css: &str) -> Arc<ComputedValues> {
+        let l = looks(vec![el(3, "div", &[("style", css)], vec![])], &[], SCREEN);
+        l.look(l.page.at[&3]).unwrap()
     }
 
     #[test]
