@@ -101,12 +101,17 @@ pub struct Page {
 
 impl Page {
     pub fn new(tree: &Tree) -> Page {
+        Page::with_lock(tree, SharedRwLock::new())
+    }
+
+    // What's been read from styles can only be used by pages with the same lock.
+    pub fn with_lock(tree: &Tree, lock: SharedRwLock) -> Page {
         let quirks = tree.root.and_then(|r| tree.get(r)).is_some_and(|n| n.what == What::Page { quirks: true });
         let mut page = Page {
             nodes: Vec::with_capacity(tree.len()),
             at: HashMap::with_capacity(tree.len()),
             quirks: if quirks { QuirksMode::Quirks } else { QuirksMode::NoQuirks },
-            lock: SharedRwLock::new(),
+            lock,
             url: UrlExtraData(Arc::new(url::Url::parse("about:blank").unwrap())),
         };
         let mut left: Vec<(Id, Option<At>, bool)> = tree.root.map(|r| (r, None, false)).into_iter().collect();
