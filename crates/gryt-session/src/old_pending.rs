@@ -73,6 +73,14 @@ pub fn keep_old_devices(store: &dyn Storage, scope: &str, devices: &[String]) ->
     store.put(&key(scope, "old_devices"), &serde_json::to_vec(devices).map_err(|e| e.to_string())?)
 }
 
+pub fn gone_devices(store: &dyn Storage, scope: &str) -> Vec<String> {
+    store.get(&key(scope, "old_devices_gone")).ok().flatten().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default()
+}
+
+pub fn keep_gone_devices(store: &dyn Storage, scope: &str, devices: &[String]) -> Result<(), String> {
+    store.put(&key(scope, "old_devices_gone"), &serde_json::to_vec(devices).map_err(|e| e.to_string())?)
+}
+
 type Index = BTreeMap<String, usize>;
 
 fn index(store: &dyn Storage, scope: &str) -> Index {

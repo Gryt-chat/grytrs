@@ -214,7 +214,7 @@ pub(crate) fn predecessors(store: &dyn Storage, seed: &[u8; 32], scope: &str) ->
 pub fn forget(store: &dyn Storage, scope: &str) -> Result<(), String> {
     let mut first = Ok(());
     crate::old_pending::drop_logs(store, scope);
-    for kind in ["state", "archive", "seen", "removed", "asks", "predecessor", "old_groups", "old_log", "old_devices"] {
+    for kind in ["state", "archive", "seen", "removed", "asks", "predecessor", "old_groups", "old_log", "old_devices", "old_devices_gone"] {
         if let Err(e) = store.delete(&key(scope, kind)) {
             first = first.and(Err(e));
         }
@@ -279,18 +279,19 @@ impl Running {
         if !self.started || !crate::old_pending::stashed(store, seed, &scope).is_empty() {
             return;
         }
-        let mut left = Vec::new();
+        let (mut left, mut gone) = (Vec::new(), crate::old_pending::gone_devices(store, &scope));
         for old in crate::old_pending::old_devices(store, &scope) {
             if old == self.driver.device_id() {
                 continue;
             }
             match self.driver.remove_own_device(&old).await {
-                Ok(()) => {}
-                Err(e) if e.refusal.as_ref().is_some_and(|r| r.error == "unknown_device" || r.error == "device_removed") => {}
+                Ok(()) => gone.push(old),
+                Err(e) if e.refusal.as_ref().is_some_and(|r| r.error == "unknown_device" || r.error == "device_removed") => gone.push(old),
                 Err(_) => left.push(old),
             }
         }
         let _ = crate::old_pending::keep_old_devices(store, &scope, &left);
+        let _ = crate::old_pending::keep_gone_devices(store, &scope, &gone);
     }
 
     async fn drop_predecessor_if_done(&mut self, store: &dyn Storage) {
@@ -298,10 +299,17 @@ impl Running {
             return;
         }
         self.predecessors_checked = Some(std::time::Instant::now());
+        let scope = self.people.scope.clone();
+        let mut gone = crate::old_pending::gone_devices(store, &scope);
+        gone.extend(self.driver.retired().filter(|d| !gone.contains(d)).cloned().collect::<Vec<_>>());
+        if !crate::old_pending::old_devices(store, &scope).is_empty() || gone.is_empty() {
+            return;
+        }
+        let _ = crate::old_pending::keep_gone_devices(store, &scope, &gone);
         let conversations: Vec<String> = self.people.members.lock().unwrap().keys().cloned().collect();
-        let at = key(&self.people.scope, "predecessor");
+        let at = key(&scope, "predecessor");
         // An import can write a new one while this runs; only the one this session loaded goes.
-        if !self.driver.predecessors_needed(&conversations).await && store.get(&at).ok().flatten() == self.predecessor_sealed {
+        if !self.driver.predecessors_needed(&conversations, &gone).await && store.get(&at).ok().flatten() == self.predecessor_sealed {
             let _ = store.delete(&at);
             self.driver.set_predecessors(&[]);
         }
@@ -472,7 +480,7 @@ impl Running {
         let scope = &self.people.scope;
         let _ = store.put(&key(scope, "removed"), now_ms().to_string().as_bytes());
         crate::old_pending::drop_logs(store, scope);
-        for kind in ["archive", "state", "asks", "predecessor", "old_groups", "old_log", "old_devices"] {
+        for kind in ["archive", "state", "asks", "predecessor", "old_groups", "old_log", "old_devices", "old_devices_gone"] {
             let _ = store.delete(&key(scope, kind));
         }
         self.archive = Archive::default();
@@ -674,7 +682,7 @@ pub async fn run(host: String, seed: [u8; 32], device_name: String, wire: Wire, 
                 Some(Input::Ready { scope, me, mls }) => {
                     if store.get(&key(&scope, "removed")).ok().flatten().is_some() {
                         crate::old_pending::drop_logs(&*store, &scope);
-                        for kind in ["archive", "state", "asks", "predecessor", "old_groups", "old_log", "old_devices"] {
+                        for kind in ["archive", "state", "asks", "predecessor", "old_groups", "old_log", "old_devices", "old_devices_gone"] {
                             let _ = store.delete(&key(&scope, kind));
                         }
                         (publish_again, last_wait, running) = (None, None, None);
@@ -1637,6 +1645,27 @@ mod mode_tests {
         let conversations = vec![gryt_core::dm::Conversation { conversation_id: "c1".into(), ..Default::default() }];
         kept.0.send(Input::Session(Event::DirectMessages { conversations, allow_dms: None })).unwrap();
         kept.0.send(Input::Session(Event::MessageRequests(Vec::new()))).unwrap();
+    }
+
+    #[tokio::test]
+    async fn the_old_devices_key_goes_once_the_old_device_is_gone_and_no_groupinfo_needs_it() {
+        let store: Arc<dyn Storage> = Arc::new(Memory::default());
+        let seed: [u8; 32] = std::array::from_fn(|i| i as u8 + 103);
+        keep_predecessor(&*store, &seed, "srv:old");
+        crate::old_pending::keep_gone_devices(&*store, "srv:old", &["old".into()]).unwrap();
+        let (_events, kept) = start_with(store.clone(), seed, "srv:old", |name: &str, _: &Value| match name {
+            "mls:groupinfo:get" => json!({ "ok": false, "error": "no_group", "message": "None." }),
+            "mls:devices" => json!({ "ok": true, "devices": [] }),
+            _ => json!({ "ok": true }),
+        });
+        listing(&kept);
+        for _ in 0..100 {
+            if store.get(&key("srv:old", "predecessor")).unwrap().is_none() {
+                return;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+        }
+        panic!("the old device's key is still kept");
     }
 
     #[tokio::test]

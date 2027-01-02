@@ -1984,20 +1984,17 @@ impl Session {
                 let why = Refusal { voice_room: true, ..Refusal::from_value(&first) };
                 vec![Action::Event(Event::Refused(why.describe(), why.shown()))]
             }
-            events::DM_REQUESTS => {
-                let items = first.get("items").and_then(|v| serde_json::from_value(v.clone()).ok()).unwrap_or_default();
-                vec![Action::Event(Event::MessageRequests(items))]
-            }
-            events::DM_LIST => {
-                let conversations = first
-                    .get("items")
-                    .and_then(|v| serde_json::from_value(v.clone()).ok())
-                    .unwrap_or_default();
-                vec![Action::Event(Event::DirectMessages {
+            events::DM_REQUESTS => match items(&first) {
+                Ok(items) => vec![Action::Event(Event::MessageRequests(items))],
+                Err(e) => vec![Action::Event(Event::Undecodable(format!("dm:requests unreadable: {e}")))],
+            },
+            events::DM_LIST => match items(&first) {
+                Ok(conversations) => vec![Action::Event(Event::DirectMessages {
                     conversations,
                     allow_dms: first.get("allow_dms").and_then(|v| v.as_bool()),
-                })]
-            }
+                })],
+                Err(e) => vec![Action::Event(Event::Undecodable(format!("dm:list unreadable: {e}")))],
+            },
             events::SERVER_SETTINGS => match crate::server_overview::Settings::from_value(&first) {
                 Some(settings) => {
                     if first["isConfigured"] == true {
@@ -2612,6 +2609,13 @@ impl Session {
 const ACCOUNT_UNREADABLE: Msg = msg("Your saved sign-in couldn't be read. Sign in again to reconnect to this server.");
 
 // One heal per 10 s, as the web client: a server refusing every try must not get a loop.
+fn items<T: serde::de::DeserializeOwned + Default>(first: &Value) -> Result<T, serde_json::Error> {
+    match first.get("items") {
+        None | Some(Value::Null) => Ok(T::default()),
+        Some(v) => serde_json::from_value(v.clone()),
+    }
+}
+
 fn cooled(last: &mut i64, now: i64) -> bool {
     if now - *last < 10_000 {
         return false;
@@ -3346,6 +3350,17 @@ mod tests {
         };
         assert!(frame.contains(r#""accessToken":"at""#));
         assert!(frame.contains(r#""conversationId":"c""#));
+    }
+
+    #[test]
+    fn a_dm_list_that_cannot_be_read_is_not_an_empty_list() {
+        let mut s = session();
+        let out = s.on_frame(r#"42["dm:list",{"items":[{"conversationId":7}]}]"#);
+        assert!(matches!(events(&out)[0], Event::Undecodable(_)));
+        let out = s.on_frame(r#"42["dm:requests",{"items":"no"}]"#);
+        assert!(matches!(events(&out)[0], Event::Undecodable(_)));
+        let out = s.on_frame(r#"42["dm:list",{"items":[]}]"#);
+        assert!(matches!(&events(&out)[0], Event::DirectMessages { conversations, .. } if conversations.is_empty()));
     }
 
     #[test]
