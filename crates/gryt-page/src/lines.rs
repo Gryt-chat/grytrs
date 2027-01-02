@@ -45,6 +45,8 @@ pub struct Inline {
     pub text: String,
     pub spans: Vec<Span>,
     pub pieces: Vec<Piece>,
+    // How many lines a box around it lets it show. 0 for all.
+    pub most: i32,
 }
 
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -546,13 +548,8 @@ impl Inline {
             (from, first) = (to, false);
         }
         // The lines after the last one that's wanted are still there, and take no room.
-        let b = root.style.get_box();
-        let legacy = b.display.inside() == style::values::specified::box_::DisplayInside::WebkitBox;
-        let most = match &b.line_clamp.max_lines.lines {
-            style::values::generics::Optional::Some(n) => n.0,
-            _ => 0,
-        };
-        out.tall = if legacy && most > 0 { ends_at.get(most as usize - 1).copied().unwrap_or(y) } else { y };
+        let most = self.most.max(most_lines(&root.style));
+        out.tall = if most > 0 { ends_at.get(most as usize - 1).copied().unwrap_or(y) } else { y };
         self.trim(&mut out);
         out
     }
@@ -639,6 +636,15 @@ enum Stand {
     At(f32),
     Top,
     Bottom,
+}
+
+// How many lines a box shows at most, in the old way that every browser knows. 0 for all.
+pub fn most_lines(look: &ComputedValues) -> i32 {
+    let b = look.get_box();
+    match &b.line_clamp.max_lines.lines {
+        style::values::generics::Optional::Some(n) if b.display.inside() == style::values::specified::box_::DisplayInside::WebkitBox => n.0,
+        _ => 0,
+    }
 }
 
 #[cfg(test)]

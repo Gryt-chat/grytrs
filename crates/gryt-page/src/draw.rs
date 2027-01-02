@@ -576,7 +576,7 @@ impl<'a, 'b> Draw<'a, 'b> {
             clip = cross(clip, around(self.now, r));
         }
         let ends = look.get_text().text_overflow.second == style::values::specified::text::TextOverflowSide::Ellipsis || look.get_text().text_overflow.first == style::values::specified::text::TextOverflowSide::Ellipsis;
-        let most = look.get_box().line_clamp.max_lines.lines.as_ref().map(|n| n.0).filter(|_| b.display.inside() == DisplayInside::WebkitBox);
+        let most = crate::lines::most_lines(&look) > 0 || matches!(&x.what, crate::boxes::What::Lines(l) if l.most > 0);
         let (spans, words) = (laid.spans.clone(), laid.words.clone());
         for (i, (n, s)) in spans.iter().enumerate().rev() {
             if let Some(l) = self.looks.look(*n) {
@@ -590,7 +590,7 @@ impl<'a, 'b> Draw<'a, 'b> {
         let bottom = r[1] + r[3];
         for w in words {
             let at = [w.at[0] + r[0], w.at[1] + r[1], w.at[2], w.at[3]];
-            if most.is_some() && at[1] + at[3] / 2.0 > bottom {
+            if most && at[1] + at[3] / 2.0 > bottom {
                 continue;
             }
             self.words(&w, at, clip, fade, ends && x.node.is_some());
