@@ -1,7 +1,9 @@
 use std::collections::{HashMap, HashSet};
 use std::time::{Duration, Instant};
 
-use gryt_core::page_list::{Change, Item, Text, What};
+use std::sync::Arc;
+
+use gryt_core::page_list::{Change, Item, Page, Text, What};
 
 // Which thing it's in, and which part of that.
 pub type Part = (i64, usize);
@@ -59,6 +61,49 @@ impl Fades {
     pub fn going(&self, now: Instant) -> bool {
         self.on.values().any(|f| now.duration_since(f.since) < f.lasts)
     }
+}
+
+// A page that our own layout drew again. What looks different gets there as slowly as its style says.
+#[derive(Default)]
+pub struct Turns {
+    page: Option<Arc<Page>>,
+    on: HashMap<usize, Fade>,
+}
+
+impl Turns {
+    // How things look now, by their number in the list. Those not in it are as the page has them.
+    pub fn step(&mut self, page: &Arc<Page>, lasts: &[u16], now: Instant) -> HashMap<usize, Item> {
+        if !self.page.as_ref().is_some_and(|p| Arc::ptr_eq(p, page)) {
+            let old = self.page.replace(page.clone()).filter(|p| p.doc == page.doc && p.view == page.view && !gryt_core::spring::reduced());
+            let mut was = std::mem::take(&mut self.on);
+            for (a, b) in old.iter().flat_map(|old| pairs(&old.items, &page.items)) {
+                let to = &page.items[b];
+                let going = was.remove(&a);
+                if let Some(f) = going.as_ref().filter(|f| f.to == *to) {
+                    self.on.insert(b, Fade { from: f.from.clone(), to: to.clone(), ..*f });
+                    continue;
+                }
+                let from = going.map_or_else(|| old.as_ref().unwrap().items[a].clone(), |f| f.now(now));
+                let lasts = Duration::from_millis(lasts.get(b).copied().unwrap_or(0).into());
+                if from != *to && !lasts.is_zero() {
+                    self.on.insert(b, Fade { from, to: to.clone(), since: now, lasts });
+                }
+            }
+        }
+        self.on.retain(|_, f| now.duration_since(f.since) < f.lasts);
+        self.on.iter().map(|(n, f)| (*n, f.now(now))).collect()
+    }
+}
+
+// The same things in both lists, by their number in each.
+fn pairs(a: &[Item], b: &[Item]) -> Vec<(usize, usize)> {
+    let alike = |a: &Item, b: &Item| match (&a.what, &b.what) {
+        (What::Text(a), What::Text(b)) => a.text == b.text,
+        (a, b) => std::mem::discriminant(a) == std::mem::discriminant(b),
+    };
+    let first = a.iter().zip(b).take_while(|(a, b)| alike(a, b)).count();
+    let last = a[first..].iter().rev().zip(b[first..].iter().rev()).take_while(|(a, b)| alike(a, b)).count();
+    (0..first).map(|i| (i, i)).chain((1..=last).map(|i| (a.len() - i, b.len() - i))).collect()
 }
 
 impl Fade {
@@ -132,5 +177,22 @@ mod tests {
     #[test]
     fn nothing_fades_through_black() {
         assert_eq!([blend(0, 0xff00_00ff, 0.5), blend(0x0000_00ff, 0xffff_ffff, 0.5)], [0xff00_0080, 0x8080_80ff]);
+    }
+
+    #[test]
+    fn a_page_drawn_again_turns_into_its_new_looks_from_where_it_was() {
+        let page = |fills: &[u32]| Arc::new(Page { items: fills.iter().enumerate().map(|(n, f)| item(*f, n as f32)).collect(), ..Default::default() });
+        let fill = |i: &Item| if let What::Box { fill, .. } = i.what { fill } else { 0 };
+        let (mut t, start) = (Turns::default(), Instant::now());
+        let ms = |n: u64| start + Duration::from_millis(n);
+        let (rest, over) = (page(&[0x0000_00ff, 0x0000_00ff]), page(&[0xff00_00ff, 0xff00_00ff]));
+        assert!(t.step(&rest, &[100, 0], start).is_empty());
+        let now = t.step(&over, &[100, 0], start);
+        assert_eq!((now.len(), fill(&now[&0])), (1, 0x0000_00ff), "the other one changes at once");
+        let half = fill(&t.step(&over, &[100, 0], ms(50))[&0]);
+        assert!(half > 0x1000_00ff && half < 0xff00_00ff);
+        let back = t.step(&page(&[0x0000_00ff, 0x0000_00ff]), &[100, 0], ms(50));
+        assert_eq!(fill(&back[&0]), half, "and turns around on the way");
+        assert!(t.step(&over, &[100, 0], ms(60)).len() == 1 && t.step(&over, &[100, 0], ms(200)).is_empty());
     }
 }

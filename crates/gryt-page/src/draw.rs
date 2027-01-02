@@ -78,6 +78,18 @@ fn fit_of(size: &style::values::computed::BackgroundSize, x: &LengthPercentage, 
     }
 }
 
+// shortcut: the longest of them counts for everything about it, until the list can say one for each.
+fn lasts(s: &ComputedValues) -> u16 {
+    s.get_ui().transition_duration.0.iter().map(|t| (t.seconds() * 1000.0).clamp(0.0, 10_000.0) as u16).max().unwrap_or(0)
+}
+
+// Zero when it only changes its own looks, like a colour.
+fn carries(s: &ComputedValues) -> u16 {
+    let ms = lasts(s);
+    let what = if ms > 0 { style_traits::ToCss::to_css_string(&s.get_ui().transition_property) } else { String::new() };
+    if ["all", "opacity", "transform", "translate", "scale", "rotate"].iter().any(|p| what.split(", ").any(|w| w == *p)) { ms } else { 0 }
+}
+
 // How words of this look are written.
 pub(crate) fn said(s: &ComputedValues, color: u32) -> Text {
     let f = s.get_font();
@@ -98,6 +110,10 @@ pub(crate) struct Draw<'a, 'b> {
     pub(crate) b: &'a Boxes<'b>,
     pub(crate) looks: &'a Looks,
     pub(crate) out: Vec<Item>,
+    lasts: Vec<u16>,
+    // The same for what a box does to all that's in it, as when it fades or moves, and that of the box that's being drawn.
+    carried: Vec<u16>,
+    carries: u16,
     // The boxes that are in each one, in the order they're written.
     within: Vec<Vec<usize>>,
     spots: Vec<[f32; 2]>,
@@ -121,6 +137,8 @@ pub(crate) struct Draw<'a, 'b> {
 pub struct Drawn {
     // From the back to the front.
     pub items: Vec<Item>,
+    // How many milliseconds each of them takes to another look, when its style asks for that.
+    pub lasts: Vec<u16>,
     // The field that's written in, when it has one line.
     pub field: Option<Field>,
     pub boxes: Vec<Scroller>,
@@ -165,7 +183,8 @@ pub fn page(b: &Boxes, looks: &Looks, size: [f32; 2]) -> Drawn {
     d.push([0.0, 0.0, size[0], tall], EVERYWHERE, 1.0, What::Box { round: [0.0; 4], fill: if fill(back) & 0xff == 0 { 0xffff_ffff } else { fill(back) } });
     d.stack(root, 1.0, true);
     d.out.extend(d.cursor);
-    Drawn { items: d.out, field: d.writing, boxes: d.scrolls.boxes, sticky: d.scrolls.sticky }
+    d.lasts.resize(d.out.len(), 0);
+    Drawn { items: d.out, lasts: d.lasts, field: d.writing, boxes: d.scrolls.boxes, sticky: d.scrolls.sticky }
 }
 
 impl<'a, 'b> Draw<'a, 'b> {
@@ -182,7 +201,7 @@ impl<'a, 'b> Draw<'a, 'b> {
             within[i].extend(own.chain(lines));
         }
         let spots = (0..n).map(|i| b.place(i)).collect();
-        let mut d = Draw { b, looks, out: vec![], within, spots, clips: vec![EVERYWHERE; n], moves: vec![STILL; n], now: STILL, fixed: vec![false; n], stays: false, writing: None, cursor: None, scrolls: Scrolls::new(n), with: [None; 2] };
+        let mut d = Draw { b, looks, out: vec![], lasts: vec![], carried: vec![0; n], carries: 0, within, spots, clips: vec![EVERYWHERE; n], moves: vec![STILL; n], now: STILL, fixed: vec![false; n], stays: false, writing: None, cursor: None, scrolls: Scrolls::new(n), with: [None; 2] };
         for i in (0..n).rev() {
             // What a box is in comes after it in the list.
             let up = b.all[i].up;
@@ -190,6 +209,7 @@ impl<'a, 'b> Draw<'a, 'b> {
             d.moves[i] = d.moved(i).map_or(out, |m| then(out, m));
             d.fixed[i] = d.is_fixed(i) || up.is_some_and(|u| d.fixed[u]);
             d.hold(i, size);
+            d.carried[i] = up.map_or(0, |u| d.carried[u]).max(carries(&b.all[i].look));
         }
         d
     }
@@ -384,7 +404,7 @@ impl<'a, 'b> Draw<'a, 'b> {
 
     // Its shadow, colour, picture and border.
     fn back(&mut self, i: usize, fade: f32) {
-        (self.now, self.stays, self.with) = (self.moves[i], self.fixed[i], self.scrolls.held[i]);
+        (self.now, self.stays, self.with, self.carries) = (self.moves[i], self.fixed[i], self.scrolls.held[i], self.carried[i]);
         let x = &self.b.all[i];
         if x.node.is_none() && matches!(x.what, Inside::Lines(_)) && x.style.position == taffy::style::Position::Static {
             return;
@@ -403,6 +423,12 @@ impl<'a, 'b> Draw<'a, 'b> {
     }
 
     fn look(&mut self, s: &ComputedValues, r: Rect, clip: Rect, fade: f32) {
+        self.lasts.resize(self.out.len(), 0);
+        self.faces(s, r, clip, fade);
+        self.lasts.resize(self.out.len(), lasts(s).max(self.carries));
+    }
+
+    fn faces(&mut self, s: &ComputedValues, r: Rect, clip: Rect, fade: f32) {
         if s.get_inherited_box().visibility != Visible {
             return;
         }
@@ -438,7 +464,9 @@ impl<'a, 'b> Draw<'a, 'b> {
             }
             return;
         }
-        if fill & 0xff > 0 {
+        // One that can fade to a colour is there without one too.
+        let slow = lasts(s) > 0;
+        if fill & 0xff > 0 || slow {
             self.push(r, clip, fade, What::Box { round, fill });
         }
         for (n, image) in b.background_image.0.iter().enumerate().rev() {
@@ -450,7 +478,7 @@ impl<'a, 'b> Draw<'a, 'b> {
         if wide.iter().any(|w| *w > 0.0) {
             let l = s.get_border();
             let color = [&l.border_top_color, &l.border_right_color, &l.border_bottom_color, &l.border_left_color].map(|c| rgba(s.resolve_color(c)));
-            if color.iter().zip(wide).any(|(c, w)| c & 0xff > 0 && w > 0.0) {
+            if color.iter().zip(wide).any(|(c, w)| (c & 0xff > 0 || slow) && w > 0.0) {
                 self.push(r, clip, fade, What::Border { round, wide, color });
             }
         }
@@ -508,7 +536,7 @@ impl<'a, 'b> Draw<'a, 'b> {
 
     // Its words, or the picture that it is.
     fn front(&mut self, i: usize, fade: f32) {
-        (self.now, self.stays, self.with) = (self.moves[i], self.fixed[i], self.scrolls.held[i]);
+        (self.now, self.stays, self.with, self.carries) = (self.moves[i], self.fixed[i], self.scrolls.held[i], self.carried[i]);
         let x = &self.b.all[i];
         let (r, mut clip) = (self.rect(i), self.clips[i]);
         let look = x.look.clone();
@@ -558,7 +586,9 @@ impl<'a, 'b> Draw<'a, 'b> {
             return;
         }
         let text = Text { text: w.text.clone(), under, cut, ..said(s, color) };
+        self.lasts.resize(self.out.len(), 0);
         self.push(at, clip, fade, What::Text(text));
+        self.lasts.resize(self.out.len(), lasts(s).max(self.carries));
     }
 
     fn under(&self, w: &Words) -> Option<u32> {
@@ -680,5 +710,21 @@ pub(crate) mod tests {
         let spots = laid(css, kids(), |b, l| spots(b, l, [200.0, 100.0]));
         let of = |id| spots.iter().filter(|s| s.of == id).map(|s| (s.at, s.fixed)).collect::<Vec<_>>();
         assert_eq!((of(2), of(4)), (vec![([0.0, 0.0, 10.0, 10.0], false)], vec![([5.0, 5.0, 50.0, 5.0], true)]));
+    }
+
+    #[test]
+    fn a_cursor_on_something_changes_it_and_its_style_says_how_slowly() {
+        let css = "div{height:10px;transition:background .2s} div:hover{background:#00000a} .k{transition:none} .k:active{background:#00000b} .c{transition:opacity 50ms}";
+        let on = |id: i64, class: &str, names: &[&str], kids: Vec<Branch>| {
+            let mut b = box_of(id, class, kids);
+            if let gryt_core::page_tree::What::Element { attrs, .. } = &mut b.what {
+                attrs.extend(names.iter().map(|n| (n.to_string(), String::new())));
+            }
+            b
+        };
+        let kids = vec![on(2, "", &[" hover"], vec![]), on(3, "", &[], vec![]), on(4, "k", &[" hover", " active"], vec![]), on(5, "c", &[], vec![el(6, "p", "", vec![words(7, "owl")])])];
+        let d = laid(css, kids, |b, l| page(b, l, [200.0, 100.0]));
+        assert_eq!(fills(&d.items)[1..], [0xaff, 0, 0xbff, 0], "one that can get a colour is there before it has one");
+        assert_eq!(d.lasts, [0, 200, 200, 0, 50, 50], "words go with the box that fades");
     }
 }

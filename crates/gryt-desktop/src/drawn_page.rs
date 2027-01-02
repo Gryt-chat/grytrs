@@ -442,6 +442,7 @@ thread_local! {
     // For the page that was drawn last.
     static CHANGING: std::cell::RefCell<Option<(Arc<Page>, Changing)>> = const { std::cell::RefCell::new(None) };
     static FADES: std::cell::RefCell<Fades> = Default::default();
+    static TURNS: std::cell::RefCell<crate::page_fades::Turns> = Default::default();
 }
 
 struct Browser<'a> {
@@ -511,7 +512,7 @@ pub fn view(page: Arc<Page>, site: Site, me: u32, stream: Option<u64>, area: imp
             let moving = m.step(Instant::now());
             (m.shown, moving)
         });
-        let gliding = GLIDES.with_borrow_mut(|g| {
+        let mut gliding = GLIDES.with_borrow_mut(|g| {
             let tab = TAB.load(Ordering::Relaxed);
             g.retain(|t, _| *t == tab);
             g.entry(tab).or_default().step(&page, Instant::now())
@@ -527,7 +528,12 @@ pub fn view(page: Arc<Page>, site: Site, me: u32, stream: Option<u64>, area: imp
         let source = Browser { page: &page, site: &site, stream, tile: bounds, area, zoom };
         let mut spots: Vec<(i64, bool)> = MY_SPOT.lock().unwrap().map(|s| things(&page, scroll, s)).unwrap_or_default();
         spots.extend(std::mem::take(&mut *THEIRS.lock().unwrap()).into_iter().flat_map(|(who, s)| things(&page, page.place_of(who), s)));
-        let looks = CHANGING.with_borrow_mut(|c| {
+        // Our own layout works out by itself how things look under a cursor.
+        let turning = crate::page_engine::lasts(&page).map(|lasts| {
+            crate::page_engine::point_at(spots.clone());
+            TURNS.with_borrow_mut(|t| t.step(&page, &lasts, Instant::now()))
+        });
+        let mut looks = CHANGING.with_borrow_mut(|c| {
             if c.as_ref().is_none_or(|(p, _)| !Arc::ptr_eq(p, &page)) {
                 let all: Changing = page.changing().into_iter().map(|(n, (of, part, c))| (n, (of, part, c.clone()))).collect();
                 all.values().flat_map(|(_, _, c)| [&c.over, &c.down]).for_each(|i| paint_list::ready(i, &source, window, cx));
@@ -542,6 +548,11 @@ pub fn view(page: Arc<Page>, site: Site, me: u32, stream: Option<u64>, area: imp
                 looks
             })
         });
+        if let Some(turning) = turning.filter(|t| !t.is_empty()) {
+            gliding.retain(|n, _| !turning.contains_key(n));
+            looks.extend(turning);
+            window.request_animation_frame();
+        }
         let shown = Shown { area, scroll, zoom, gliding, lit: crate::page_tools::lit(&page), looks, typed: crate::typed::shown(&page, me, Instant::now()) };
         if shown.typed.is_some() {
             window.request_animation_frame();

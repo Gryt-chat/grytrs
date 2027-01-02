@@ -193,7 +193,9 @@ impl Touched {
         if looked_for.contains("\\") && (self.structure || !self.names.is_empty()) {
             return true;
         }
-        self.names.iter().any(|n| looked_for.contains(&n.to_ascii_lowercase())) || self.structure && PLACES.iter().any(|p| looked_for.contains(*p))
+        // Our own names have a space first, and the one for the cursor in a field is called something else in a style.
+        let focus = || ["focus", "focus-within", "focus-visible"].iter().any(|n| looked_for.contains(*n));
+        self.names.iter().any(|n| looked_for.contains(n.trim().to_ascii_lowercase().as_str()) || n == " caret" && focus()) || self.structure && PLACES.iter().any(|p| looked_for.contains(*p))
     }
 }
 
