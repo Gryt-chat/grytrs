@@ -18,6 +18,7 @@ pub mod nv12;
 pub mod page;
 pub mod page_attrs;
 pub mod page_feed;
+pub mod page_names;
 pub mod pages;
 pub mod shelf;
 pub mod sound;

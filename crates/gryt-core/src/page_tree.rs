@@ -51,17 +51,10 @@ pub enum Change {
     Attr { id: Id, name: String, value: Option<String> },
     Text { id: Id, text: String },
     Uses { id: Id, sheets: Vec<String> },
-    Sheet { id: String, sheet: Sheet },
+    Sheet { id: String, css: String },
     // Everything but the first `start` and the last `end` bytes is another text now.
     SheetEdit { id: String, start: usize, end: usize, css: String },
     SheetOut(String),
-}
-
-#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
-pub struct Sheet {
-    // Where the addresses in it start from.
-    pub url: String,
-    pub css: String,
 }
 
 // What's between what two texts have in common, as in SheetEdit.
@@ -89,7 +82,7 @@ pub struct Lost(pub Id);
 pub struct Tree {
     pub root: Option<Id>,
     nodes: HashMap<Id, Node>,
-    pub sheets: HashMap<String, Sheet>,
+    pub sheets: HashMap<String, String>,
 }
 
 impl Tree {
@@ -104,7 +97,6 @@ impl Tree {
     pub fn is_empty(&self) -> bool {
         self.nodes.is_empty()
     }
-
 
     // A root that was given this sheet by code, and which of its sheets it is.
     pub fn adopted(&self, sheet: &str) -> Option<(Id, usize)> {
@@ -194,9 +186,9 @@ impl Tree {
             },
             Change::Uses { id, sheets } => self.node(id)?.sheets = sheets,
             // They stay when the page is read again, as they're told by themselves.
-            Change::Sheet { id, sheet } => drop(self.sheets.insert(id, sheet)),
+            Change::Sheet { id, css } => drop(self.sheets.insert(id, css)),
             Change::SheetEdit { id, start, end, css } => {
-                let old = &mut self.sheets.get_mut(&id).ok_or(Lost(0))?.css;
+                let old = &mut self.sheets.get_mut(&id).ok_or(Lost(0))?;
                 let to = old.len().checked_sub(end).filter(|to| *to >= start).ok_or(Lost(0))?;
                 if !old.is_char_boundary(start) || !old.is_char_boundary(to) {
                     return Err(Lost(0));
@@ -282,13 +274,12 @@ mod tests {
     #[test]
     fn a_sheet_is_told_once_and_then_only_what_is_new_in_it() {
         let mut t = tree();
-        let sheet = |css: &str| Sheet { url: "https://gryt.chat/a.css".into(), css: css.into() };
-        t.apply(Change::Sheet { id: "s".into(), sheet: sheet("a{}b{}") }).unwrap();
+        t.apply(Change::Sheet { id: "s".into(), css: "a{}b{}".into() }).unwrap();
         t.apply(Change::Uses { id: 2, sheets: vec!["s".into()] }).unwrap();
         for new in ["a{}x{}b{}", "a{}x{}b{}", "é{}x{}bb{}", "è{}x{}bb{}", "", "aa", "aaa", "a"] {
-            let (start, end, css) = edit(&t.sheets["s"].css, new);
+            let (start, end, css) = edit(&t.sheets["s"], new);
             t.apply(Change::SheetEdit { id: "s".into(), start, end, css: css.into() }).unwrap();
-            assert_eq!(t.sheets["s"], sheet(new));
+            assert_eq!(t.sheets["s"], new);
         }
         assert_eq!(edit("a{}b{}", "a{}x{}b{}"), (3, 3, "x{}"));
         let wrong = |t: &mut Tree, start, end| t.apply(Change::SheetEdit { id: "s".into(), start, end, css: String::new() });
