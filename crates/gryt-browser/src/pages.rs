@@ -6,7 +6,7 @@ use base64::Engine as _;
 use futures_util::{SinkExt, StreamExt};
 use gryt_core::http::{Body, send};
 use gryt_core::tab_book::{self, Book};
-use gryt_core::page_list::{self, Item, Page, Rect, Step, Update, What, changes};
+use gryt_core::page_list::{self, Item, Page, Rect, Step, Update, What, changes, written_out};
 use serde_json::{Value, json};
 use sha2::Digest;
 use tokio::sync::watch;
@@ -87,7 +87,7 @@ enum Read {
 }
 
 // What's selected, and where the text cursor stands. Chromium's picture of the page doesn't tell.
-const MARKED: &str = r#"(()=>{const X=scrollX,Y=scrollY,out={rows:[],caret:null,field:null};
+const MARKED: &str = r#"(()=>{const X=scrollX,Y=scrollY,out={rows:[],caret:null,field:null,dark:matchMedia('(prefers-color-scheme:dark)').matches};
 const cut=(r,c)=>{if(!c)return null;const l=Math.max(r[0],c[0]),t=Math.max(r[1],c[1]),R=Math.min(r[2],c[2]),B=Math.min(r[3],c[3]);return R>l&&B>t?[l,t,R,B]:null};
 const mark=(l,t,R,B,c)=>{const q=out.rows.length<400&&cut([l,t,R,B],c);if(!q)return;const x=q[0]+X,y=q[1]+Y,w=q[2]-q[0],h=q[3]-q[1],o=out.rows.find(o=>Math.abs(o[1]-y)<o[3]/2&&x<=o[0]+o[2]+1&&x+w>=o[0]-1);
 if(o){const l=Math.min(o[0],x),t=Math.min(o[1],y);o[2]=Math.max(o[0]+o[2],x+w)-l;o[3]=Math.max(o[1]+o[3],y+h)-t;o[0]=l;o[1]=t}else out.rows.push([x,y,w,h])};
@@ -407,18 +407,6 @@ fn within(session: &str, all: &mut Vec<(String, String, i64, Value)>) -> Frames 
     *all = rest;
     let mine: Vec<(String, String, i64, Value)> = mine;
     mine.into_iter().map(|(own, _, node, shot)| (node, Frame { frames: within(&own, all), session: own, shot })).collect()
-}
-
-// A picture written into the page itself, after its "data:".
-fn written_out(data: &str) -> Option<Vec<u8>> {
-    let (head, body) = data.split_once(',')?;
-    let mut out = vec![];
-    let mut b = body.bytes();
-    while let Some(c) = b.next() {
-        let hex = |c: Option<u8>| char::from(c?).to_digit(16);
-        out.push(if c == b'%' { (hex(b.next())? << 4 | hex(b.next())?) as u8 } else { c });
-    }
-    if head.ends_with(";base64") { base64::engine::general_purpose::STANDARD.decode(out).ok() } else { Some(out) }
 }
 
 // The apps never learn a picture's address, as it can say who the browser is signed in as.

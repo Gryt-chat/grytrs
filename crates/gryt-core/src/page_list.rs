@@ -11,6 +11,12 @@ pub struct Page {
     pub width: f32,
     pub height: f32,
     pub view: [f32; 2],
+    // How much of the window's width is taken by Chromium's scrollbar.
+    #[serde(default)]
+    pub bar: f32,
+    // Whether sites are told that dark is preferred.
+    #[serde(default)]
+    pub dark: bool,
     // Where Chromium itself has scrolled to. Everybody else has a place of their own.
     pub scroll: [f32; 2],
     // Another number is another page.
@@ -399,6 +405,18 @@ impl Fit {
             }
         }
     }
+}
+
+// A picture written into the page itself, after its "data:".
+pub fn written_out(data: &str) -> Option<Vec<u8>> {
+    let (head, body) = data.split_once(',')?;
+    let mut out = vec![];
+    let mut b = body.bytes();
+    while let Some(c) = b.next() {
+        let hex = |c: Option<u8>| char::from(c?).to_digit(16);
+        out.push(if c == b'%' { (hex(b.next())? << 4 | hex(b.next())?) as u8 } else { c });
+    }
+    if head.ends_with(";base64") { base64::Engine::decode(&base64::engine::general_purpose::STANDARD, out).ok() } else { Some(out) }
 }
 
 // The next page, told from the one before it.
