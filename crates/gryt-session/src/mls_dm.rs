@@ -185,6 +185,9 @@ struct Running {
     asks: Asks,
     sharing: VecDeque<(String, String, Content)>,
     old_task: Option<tokio::task::JoinHandle<()>>,
+    predecessors_checked: Option<std::time::Instant>,
+    predecessor_sealed: Option<Vec<u8>>,
+    lists_seen: u8,
 }
 
 pub const OWN_IDS_KEY: &str = "mls/own-ids.json";
@@ -258,6 +261,9 @@ pub fn finish_reset(store: &dyn Storage) {
     let _ = store.delete(RESET);
 }
 
+const CHECK_PREDECESSORS_AGAIN: std::time::Duration = std::time::Duration::from_secs(600);
+const BOTH_LISTS: u8 = 3;
+
 impl Drop for Running {
     fn drop(&mut self) {
         if let Some(t) = &self.old_task {
@@ -285,6 +291,20 @@ impl Running {
             }
         }
         let _ = crate::old_pending::keep_old_devices(store, &scope, &left);
+    }
+
+    async fn drop_predecessor_if_done(&mut self, store: &dyn Storage) {
+        if !self.started || self.lists_seen != BOTH_LISTS || self.driver.predecessor_count() == 0 || self.predecessors_checked.is_some_and(|t| t.elapsed() < CHECK_PREDECESSORS_AGAIN) {
+            return;
+        }
+        self.predecessors_checked = Some(std::time::Instant::now());
+        let conversations: Vec<String> = self.people.members.lock().unwrap().keys().cloned().collect();
+        let at = key(&self.people.scope, "predecessor");
+        // An import can write a new one while this runs; only the one this session loaded goes.
+        if !self.driver.predecessors_needed(&conversations).await && store.get(&at).ok().flatten() == self.predecessor_sealed {
+            let _ = store.delete(&at);
+            self.driver.set_predecessors(&[]);
+        }
     }
 
     fn judge_keys<T>(&mut self, store: &dyn Storage, change: impl FnOnce(&mut Pins) -> T) -> Result<T, String> {
@@ -744,6 +764,7 @@ pub async fn run(host: String, seed: [u8; 32], device_name: String, wire: Wire, 
                             out(DmEvent::Ready { device_id: r.driver.device_id().into() });
                             r.flush(&*store, &seed, &device_name, uploads.as_deref(), &mut out).await;
                             r.retire_old(&*store, &seed).await;
+                            r.drop_predecessor_if_done(&*store).await;
                         }
                         Err(e) => {
                             out(DmEvent::DeviceLimit(e.error == "too_many_devices"));
@@ -753,6 +774,7 @@ pub async fn run(host: String, seed: [u8; 32], device_name: String, wire: Wire, 
                 }
                 Some(Input::Session(e)) => if let Some(r) = running.as_mut() {
                     let listed = matches!(e, Event::DirectMessages { .. } | Event::DirectOpened(_));
+                    let a_list = matches!(e, Event::DirectMessages { .. } | Event::MessageRequests(_));
                     let who_is_on = matches!(e, Event::Members(_));
                     let requests = crate::dm_feeds::store().requests().len();
                     if let Err(error) = session_event(r, &*store, e).await {
@@ -768,6 +790,9 @@ pub async fn run(host: String, seed: [u8; 32], device_name: String, wire: Wire, 
                     out(DmEvent::Keys(r.key_states.clone()));
                     if listed {
                         r.flush(&*store, &seed, &device_name, uploads.as_deref(), &mut out).await;
+                    }
+                    if a_list {
+                        r.drop_predecessor_if_done(&*store).await;
                     }
                 } else if matches!(e, Event::Members(_)) {
                     members = Some(e);
@@ -1184,9 +1209,10 @@ async fn open(host: &str, seed: &[u8; 32], device_name: &str, scope: &str, me: &
     });
     let mut driver = Driver::open(sealed.as_deref(), *seed, scope, device_name, me, wire.clone(), people.clone(), Box::new(Inbox(inbox)), save)?;
     driver.set_predecessors(&predecessors(&**store, seed, scope));
+    let predecessor_sealed = store.get(&key(scope, "predecessor")).ok().flatten();
     let resume = archive.outbox.clone();
     let asks = store.get(&key(scope, "asks")).ok().flatten().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
-    Ok(Ok(Running { driver, people, held: Vec::new(), archive, archive_damaged, removed, started: false, server_has_mls: false, waiting: Vec::new(), unjoined: Vec::new(), resume, other_identity, keys_pending, publish_refused, pushed: Default::default(), host: host.into(), key_states: BTreeMap::new(), listed: Vec::new(), own_key, plaintext_ok: HashSet::new(), noting: None, asks, sharing: VecDeque::new(), old_task: None }))
+    Ok(Ok(Running { driver, people, held: Vec::new(), archive, archive_damaged, removed, started: false, server_has_mls: false, waiting: Vec::new(), unjoined: Vec::new(), resume, other_identity, keys_pending, publish_refused, pushed: Default::default(), host: host.into(), key_states: BTreeMap::new(), listed: Vec::new(), own_key, plaintext_ok: HashSet::new(), noting: None, asks, sharing: VecDeque::new(), old_task: None, predecessors_checked: None, predecessor_sealed, lists_seen: 0 }))
 }
 
 async fn session_event(r: &mut Running, store: &dyn Storage, e: Event) -> Result<(), String> {
@@ -1197,12 +1223,14 @@ async fn session_event(r: &mut Running, store: &dyn Storage, e: Event) -> Result
             r.judge_keys(store, |_| ())?;
         }
         Event::DirectMessages { conversations, .. } => {
+            r.lists_seen |= 1;
             for c in conversations {
                 p.members.lock().unwrap().insert(c.conversation_id.clone(), c.members.iter().map(|m| m.server_user_id.clone()).collect());
             }
             take_held(r).await;
         }
         Event::MessageRequests(list) => {
+            r.lists_seen |= 2;
             for c in list {
                 p.members.lock().unwrap().insert(c.conversation_id.clone(), c.members.iter().map(|m| m.server_user_id.clone()).collect());
             }
@@ -1603,6 +1631,29 @@ mod mode_tests {
         r.retire_old(&*store, &seed).await;
         assert_eq!(*removed.lock().unwrap(), ["old", "gone", "removed", "offline"]);
         assert_eq!(crate::old_pending::old_devices(&*store, "srv:retire"), ["offline"]);
+    }
+
+    fn listing(kept: &Kept) {
+        let conversations = vec![gryt_core::dm::Conversation { conversation_id: "c1".into(), ..Default::default() }];
+        kept.0.send(Input::Session(Event::DirectMessages { conversations, allow_dms: None })).unwrap();
+        kept.0.send(Input::Session(Event::MessageRequests(Vec::new()))).unwrap();
+    }
+
+    #[tokio::test]
+    async fn the_old_devices_key_stays_while_no_group_shows_which_device_was_the_old_one() {
+        let store: Arc<dyn Storage> = Arc::new(Memory::default());
+        let seed: [u8; 32] = std::array::from_fn(|i| i as u8 + 97);
+        keep_predecessor(&*store, &seed, "srv:old");
+        let asked = Arc::new(std::sync::Mutex::new(Vec::new()));
+        let log = asked.clone();
+        let (_events, kept) = start_with(store.clone(), seed, "srv:old", move |name: &str, _: &Value| {
+            log.lock().unwrap().push(name.to_string());
+            json!({ "ok": true })
+        });
+        listing(&kept);
+        tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+        assert!(store.get(&key("srv:old", "predecessor")).unwrap().is_some());
+        assert!(!asked.lock().unwrap().iter().any(|n| n == "mls:groupinfo:get"));
     }
 
     async fn register(store: &Arc<dyn Storage>, seed: [u8; 32], scope: &str) {

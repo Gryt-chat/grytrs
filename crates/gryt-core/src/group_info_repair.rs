@@ -207,6 +207,12 @@ pub fn signature_checks_out(bytes: &[u8]) -> bool {
     VerifyingKey::from_bytes(&key).is_ok_and(|k| k.verify_strict(&sign_content(p.tbs), &signature).is_ok())
 }
 
+pub fn has_leaf_of(bytes: &[u8], keys: &[SigningKey]) -> bool {
+    let Some(p) = parts(bytes) else { return false };
+    let Some(leaves) = extension(&p, RATCHET_TREE).and_then(leaf_keys) else { return false };
+    leaves.iter().flatten().any(|leaf| keys.iter().any(|k| *leaf == &k.verifying_key().to_bytes()[..]))
+}
+
 pub fn resign(bytes: &[u8], keys: &[SigningKey]) -> Result<Vec<u8>, String> {
     let p = parts(bytes).filter(bare_external_pub).ok_or("That isn't one whole MLS message.")?;
     if !signature_checks_out(bytes) {
