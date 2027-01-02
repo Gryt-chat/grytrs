@@ -1,5 +1,6 @@
 use std::collections::{HashMap, HashSet};
 use std::hash::{DefaultHasher, Hash, Hasher};
+use std::sync::Mutex;
 use std::sync::atomic::Ordering;
 
 use euclid::{Scale, Size2D};
@@ -24,13 +25,16 @@ use style::traversal::{DomTraversal, recalc_style_at};
 use style::traversal_flags::TraversalFlags;
 use style::values::computed::font::GenericFontFamily;
 use style::values::computed::{CSSPixelLength, Length};
-use style::values::specified::font::QueryFontMetricsFlags;
+use style::values::computed::font::FontSize;
+use style::values::generics::NonNegative;
+use style::values::specified::font::{KeywordInfo, QueryFontMetricsFlags};
 use style::Atom;
-use style_traits::ParsingMode;
+use style_traits::{ParsingMode, ToCss};
 
 use gryt_core::page_tree::{Branch, Change, Id, Tree, What};
 
 use crate::dom::{E, N};
+use crate::letters::Letters;
 use crate::lines::Memory;
 use crate::page::{At, Kind, Page};
 
@@ -42,13 +46,29 @@ pub struct Screen {
     pub dark: bool,
 }
 
-// shortcut: no real letters are measured yet, until the lines are laid out.
-#[derive(Debug)]
-struct Letters;
+// What styles asked about letters, for units like `ch`, and what they were told.
+type Asked = std::sync::Arc<Mutex<HashMap<(String, u32), (Font, Option<[f32; 4]>)>>>;
 
-impl FontMetricsProvider for Letters {
-    fn query_font_metrics(&self, _: bool, _: &Font, _: CSSPixelLength, _: QueryFontMetricsFlags) -> FontMetrics {
-        FontMetrics::default()
+// Styles are worked out without the one that measures letters, so the first time they go by a guess.
+#[derive(Debug)]
+struct Told(Asked);
+
+impl FontMetricsProvider for Told {
+    fn query_font_metrics(&self, _: bool, font: &Font, size: CSSPixelLength, _: QueryFontMetricsFlags) -> FontMetrics {
+        let mut asked = self.0.lock().unwrap();
+        let key = (format!("{} {} {:?}", font.font_family.to_css_string(), font.font_weight.value(), font.font_style), size.px().to_bits());
+        let (_, told) = asked.entry(key).or_insert_with(|| {
+            let mut font = font.clone();
+            font.font_size = FontSize { computed_size: NonNegative(size), used_size: NonNegative(size), keyword_info: KeywordInfo::none() };
+            (font, None)
+        });
+        told.map_or_else(FontMetrics::default, |[zero, x, cap, up]| FontMetrics {
+            zero_advance_measure: Some(Length::new(zero)),
+            x_height: Some(Length::new(x)),
+            cap_height: Some(Length::new(cap)),
+            ascent: Length::new(up),
+            ..FontMetrics::default()
+        })
     }
 
     fn base_size_for_generic(&self, generic: GenericFontFamily) -> Length {
@@ -235,13 +255,14 @@ pub struct Looks {
     screen: Screen,
     // The words that were measured for it.
     pub(crate) lines: Memory,
+    asked: Asked,
 }
 
-fn device(page: &Page, screen: Screen) -> Device {
+fn device(page: &Page, screen: Screen, asked: Asked) -> Device {
     let size = Size2D::new(screen.size[0], screen.size[1]);
     Device::new(
         ComputedValues::initial_values_with_font_override(Font::initial_values()),
-        Box::new(Letters),
+        Box::new(Told(asked)),
         "Submit".into(),
         // Only for random() in a style, where any two numbers do.
         (1, 2),
@@ -290,6 +311,19 @@ impl Looks {
         looks
     }
 
+    // Measures the letters that styles asked about. True when a style went by something else, and has to be worked out again.
+    pub fn measure(&self, letters: &mut dyn Letters) -> bool {
+        let mut news = false;
+        for (font, told) in self.asked.lock().unwrap().values_mut() {
+            let f = letters.font(font);
+            let (m, zero) = (letters.metrics(f), letters.shape(f, "0").iter().map(|g| g.1).sum());
+            let now = Some([zero, m.x, m.cap, m.up]);
+            news |= *told != now;
+            *told = now;
+        }
+        news
+    }
+
     // For when letters are as wide as another font has them.
     pub fn forget_words(&mut self) {
         self.lines = Memory::default();
@@ -336,6 +370,7 @@ impl Looks {
         let quirks = page.quirks;
         // What was read for a page in quirks mode means something else in another.
         let old = old.filter(|o| o.page.quirks == quirks);
+        let asked = old.as_ref().map(|o| o.asked.clone()).unwrap_or_default();
         let mut read_already = HashMap::new();
         let (order, stylist) = old.map_or((None, None), |o| {
             read_already = o.sheets;
@@ -379,7 +414,7 @@ impl Looks {
                 s
             }
             None => {
-                let mut s = Stylist::new(device(&page, screen), quirks);
+                let mut s = Stylist::new(device(&page, screen, asked.clone()), quirks);
                 main.into_iter().for_each(|(_, sheet)| s.append_stylesheet(sheet, &guard));
                 s
             }
@@ -391,7 +426,7 @@ impl Looks {
             }
         }
         drop(guard);
-        Looks { page, stylist, sheets, order: now, screen, lines: Memory::default() }
+        Looks { page, stylist, sheets, order: now, screen, lines: Memory::default(), asked }
     }
 
     // Works out the look of everything that's shown and hasn't one yet.

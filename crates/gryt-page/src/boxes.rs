@@ -618,7 +618,8 @@ impl<'a> Boxes<'a> {
         let right = fix(style.padding.right) + fix(style.border.right);
         let whole = inputs.run_mode == RunMode::PerformLayout;
         // How tall it is inside, when that's known, for what's as tall as a part of it.
-        let said = inputs.known_dimensions.height.or_else(|| style.size.height.maybe_resolve(inputs.parent_size.height, calc).map(|h| if style.box_sizing == BoxSizing::BorderBox { h } else { h + top + fix(style.padding.bottom) + fix(style.border.bottom) }));
+        let nameless = self.all[me].node.is_none() && style.size.height.is_auto();
+        let said = inputs.known_dimensions.height.or(inputs.parent_size.height.filter(|_| nameless)).or_else(|| style.size.height.maybe_resolve(inputs.parent_size.height, calc).map(|h| if style.box_sizing == BoxSizing::BorderBox { h } else { h + top + fix(style.padding.bottom) + fix(style.border.bottom) }));
         let tall = said.map(|h| (h - top - fix(style.padding.bottom) - fix(style.border.bottom)).max(0.0));
         let boxes: Vec<usize> = lines.pieces.iter().filter_map(|p| if let Piece::Box { at, .. } = p { Some(*at) } else { None }).collect();
         let mut done: Option<Laid> = None;
@@ -765,8 +766,16 @@ impl<'a> Boxes<'a> {
     }
 
     // A row is as wide as all that's in it, also when its items say they start from nothing and grow. Taffy goes by what they start from.
-    fn row(&mut self, me: usize, inputs: LayoutInput) -> LayoutOutput {
+    fn row(&mut self, me: usize, mut inputs: LayoutInput) -> LayoutOutput {
         let id = NodeId::from(me);
+        // Once it's known how wide it gets, a part of that is a real width for what's in it.
+        if inputs.run_mode == RunMode::PerformLayout {
+            if inputs.known_dimensions.width.is_none() {
+                let size = self.row(me, LayoutInput { run_mode: RunMode::ComputeSize, axis: taffy::tree::RequestedAxis::Horizontal, ..inputs }).size;
+                inputs.known_dimensions.width = Some(size.width);
+            }
+            inputs.known_dimensions_are_definite.width = true;
+        }
         let across = matches!(self.all[me].style.flex_direction, FlexDirection::Row | FlexDirection::RowReverse);
         let by_itself = inputs.known_dimensions.width.is_none();
         if !across || !by_itself {
@@ -1118,6 +1127,10 @@ pub(crate) mod tests {
         looks.work_out();
         let natural = HashMap::from([(50, [40.0, 20.0])]);
         let mut letters = Square::new();
+        if looks.measure(&mut letters) {
+            looks = looks.again(&t, &sheets, Screen { size: [200.0, 100.0], scale: 1.0, dark: false }, &crate::looks::Touched::all());
+            looks.work_out();
+        }
         let mut b = Boxes::new(&looks, &mut letters, &natural);
         b.give_bars(bars);
         b.lay_out([200.0, 100.0]);
@@ -1255,6 +1268,23 @@ pub(crate) mod tests {
         let css = ".o{height:80px} .h{display:inline-block;height:100%;vertical-align:middle} .d{display:inline-block;height:20px;width:10px;vertical-align:middle}";
         let at = places(css, vec![el(2, "div", "o", vec![el(3, "span", "h", vec![]), el(4, "div", "d", vec![])])]);
         assert_eq!((at(3)[3], at(4)[1]), (80.0, 30.0));
+        // Also when it's in a pinned box, and there's a block before it.
+        let css = ".o{position:fixed;top:0;bottom:0} .o::after{content:'';display:inline-block;height:100%;vertical-align:middle} .d{display:inline-block;height:20px;width:10px;vertical-align:middle}";
+        let at = places(css, vec![el(2, "div", "o", vec![el(3, "div", "", vec![]), el(4, "span", "", vec![el(5, "div", "d", vec![])])])]);
+        assert_eq!(at(5)[1], 40.0);
+    }
+
+    #[test]
+    fn a_length_can_be_counted_in_letters() {
+        let at = places(".o{width:4cap;height:2ch}", vec![el(2, "div", "o", vec![])]);
+        assert_eq!(at(2)[2..], [25.0, 10.0]);
+    }
+
+    #[test]
+    fn a_field_in_a_row_that_hugs_it_keeps_to_the_most_it_may_be() {
+        let css = "*{box-sizing:border-box} .a{display:inline-flex;float:right} .n{display:contents} .w{display:flex;width:100%;max-width:60px;padding:0 10px} .f{display:flex;width:100%;position:relative} .f input{flex:1;width:100%;min-width:0;padding:0 2px 0 8px;border:0}";
+        let at = places(css, vec![el(2, "div", "a", vec![el(3, "div", "", vec![words(4, "owl")]), el(5, "b", "n", vec![el(6, "div", "w", vec![el(7, "div", "f", vec![el(8, "input", "", vec![])])])])])]);
+        assert_eq!((at(6)[2], at(7)[2], at(8)[2]), (60.0, 40.0, 40.0));
     }
 
     #[test]
