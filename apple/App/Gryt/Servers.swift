@@ -868,7 +868,7 @@ final class ServerConnection {
         case let .dmPictures(conversationId, files): dmPictures[conversationId] = files
         case let .dmHistory(conversationId, page):
             let (list, pending) = (page.messages, page.pending)
-            let row = { (m: DirectMessage) in Message(conversationId: conversationId, messageId: m.id, senderId: m.senderId, nickname: nil, text: m.text, links: m.links, createdAt: m.createdAt, blocks: m.blocks, files: m.files, reactions: m.reactions).replying(m.replyTo, m.quote).marked(edited: m.edited, draft: m.draft, imported: m.importedFrom) }
+            let row = { (m: DirectMessage) in Message(conversationId: conversationId, messageId: m.id, senderId: m.senderId, nickname: nil, text: m.text, links: m.links, createdAt: m.createdAt, blocks: m.blocks, files: m.files, reactions: m.reactions).replying(m.replyTo, m.quote).marked(edited: m.edited, draft: m.draft, imported: m.importedFrom).shared(by: m.sharedBy) }
             dmAsking.remove(conversationId)
             if page.hasOlder { dmOlder.insert(conversationId) } else { dmOlder.remove(conversationId) }
             dmParents[conversationId] = page.parents.map(row)
@@ -881,7 +881,7 @@ final class ServerConnection {
             dmLoaded.insert(conversationId)
         case let .dmMessage(conversationId, message):
             if dms[conversationId]?.contains(where: { $0.messageId == message.id }) != true {
-                dms[conversationId, default: []].append(Message(conversationId: conversationId, messageId: message.id, senderId: message.senderId, nickname: nil, text: message.text, links: message.links, createdAt: message.createdAt, blocks: message.blocks, files: message.files).replying(message.replyTo, message.quote).marked(edited: nil, draft: message.draft, imported: message.importedFrom))
+                dms[conversationId, default: []].append(Message(conversationId: conversationId, messageId: message.id, senderId: message.senderId, nickname: nil, text: message.text, links: message.links, createdAt: message.createdAt, blocks: message.blocks, files: message.files).replying(message.replyTo, message.quote).marked(edited: nil, draft: message.draft, imported: message.importedFrom).shared(by: message.sharedBy))
             }
             if let notice = message.notice, message.senderId != me {
                 onNotice(Notice(channel: nil, sender: people[message.senderId]?.name ?? "", text: notice.text, sound: notice.sound))

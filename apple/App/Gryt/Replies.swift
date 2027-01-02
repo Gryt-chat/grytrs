@@ -17,6 +17,11 @@ extension Message {
         (m.edited, m.sealed, m.draft, m.importedFrom) = (edited, sealed, draft, imported)
         return m
     }
+    func shared(by id: String?, as name: String? = nil) -> Message {
+        var m = self
+        (m.sharedBy, m.sharedName) = (id, name)
+        return m
+    }
     func named(_ name: String?) -> Message {
         Message(conversationId: conversationId, messageId: messageId, senderId: senderId, nickname: name, text: text, createdAt: createdAt).replying(replyTo, quote)
     }

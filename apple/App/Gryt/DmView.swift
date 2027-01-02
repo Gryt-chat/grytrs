@@ -147,7 +147,7 @@ struct BubbleRow: View {
 
     var body: some View {
         let right = mine && shell.ownSide == "right"
-        let marks = [pinned ? tr("pinned") : nil, message.edited == true ? tr("edited") : nil].compactMap { $0 }
+        let marks = [pinned ? tr("pinned") : nil, message.edited == true ? tr("edited") : nil, message.sharedBy.map { _ in trf("shared by {name}", ["name": message.sharedName ?? tr("them")]) }].compactMap { $0 }
         let reacted = message.reactions?.isEmpty == false
         HStack(alignment: .bottom, spacing: 12) {
             if !right {

@@ -1,4 +1,4 @@
-use std::collections::{BTreeMap, HashMap, VecDeque};
+use std::collections::{BTreeMap, VecDeque};
 
 use serde::{Deserialize, Serialize};
 
@@ -34,6 +34,8 @@ pub struct Asks {
     asks: BTreeMap<String, Ask>,
     #[serde(skip)]
     sent: VecDeque<i64>,
+    #[serde(default, skip_serializing_if = "Limits::is_empty")]
+    pub limits: Limits,
 }
 
 impl Asks {
@@ -48,6 +50,7 @@ impl Asks {
     }
 
     pub fn due(&mut self, now: i64, online: impl Fn(&str) -> bool) -> Vec<String> {
+        self.limits.forget_old(now);
         self.asks.retain(|_, a| now - a.since < KEEP && (a.tries < TRIES || now < a.next));
         while self.sent.front().is_some_and(|t| now - t >= MINUTE) {
             self.sent.pop_front();
@@ -94,7 +97,7 @@ impl Asks {
     }
 
     pub fn is_empty(&self) -> bool {
-        self.asks.is_empty()
+        self.asks.is_empty() && self.limits.is_empty()
     }
 }
 
@@ -112,10 +115,12 @@ pub fn share(mut entries: Vec<HistoryEntry>) -> Vec<Content> {
     dm_archive::history_batches(newest, || crate::bug_report::uuid_v4(crate::seed::generate_seed()[..16].try_into().expect("16 of 32")))
 }
 
-#[derive(Debug, Default)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct Limits {
-    answers: HashMap<(String, String), VecDeque<i64>>,
-    adopted: HashMap<String, (i64, usize)>,
+    #[serde(default)]
+    answers: BTreeMap<String, VecDeque<i64>>,
+    #[serde(default)]
+    adopted: BTreeMap<String, (i64, usize)>,
 }
 
 impl Limits {
@@ -124,8 +129,17 @@ impl Limits {
         self.answer(conversation_id, from, now).then_some(peer)
     }
 
+    pub fn is_empty(&self) -> bool {
+        self.answers.is_empty() && self.adopted.is_empty()
+    }
+
+    pub fn forget_old(&mut self, now: i64) {
+        self.answers.retain(|_, given| given.back().is_some_and(|t| now - t < DAY));
+        self.adopted.retain(|_, (start, _)| now - *start < DAY);
+    }
+
     pub fn answer(&mut self, conversation_id: &str, from: &str, now: i64) -> bool {
-        let given = self.answers.entry((conversation_id.into(), from.into())).or_default();
+        let given = self.answers.entry(format!("{conversation_id} {from}")).or_default();
         while given.front().is_some_and(|t| now - t >= DAY) {
             given.pop_front();
         }
@@ -421,6 +435,20 @@ mod tests {
         assert_eq!(asks.get(C).map(|a| (a.tries, a.unheard)), Some((1, 1)));
         assert!(asks.due(22 * MINUTE - 1, |_| true).is_empty());
         assert_eq!(asks.due(22 * MINUTE, |_| true).len(), 1);
+    }
+
+    #[test]
+    fn the_limits_are_kept_with_the_asks_and_forgotten_after_a_day() {
+        let mut asks = Asks::default();
+        assert!(asks.limits.copy_to(C, &members(), ME, ME, false, 0).is_some());
+        assert!(!asks.is_empty());
+        let old: Asks = serde_json::from_str(r#"{"asks":{}}"#).unwrap();
+        assert!(old.is_empty(), "a file from before the limits were kept still reads");
+        let mut again: Asks = serde_json::from_slice(&serde_json::to_vec(&asks).unwrap()).unwrap();
+        assert!(again.limits.copy_to(C, &members(), ME, ME, false, 1).is_none(), "a relaunch doesn't start them over");
+        assert!(again.due(DAY, |_| true).is_empty());
+        assert!(again.is_empty());
+        assert!(again.limits.copy_to(C, &members(), ME, ME, false, DAY).is_some());
     }
 
     #[test]

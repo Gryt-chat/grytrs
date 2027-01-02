@@ -161,8 +161,9 @@ class Follow(private val list: LazyListState) {
 // The same copy each time, so a row that hasn't changed isn't drawn again.
 @Composable
 fun ServerConnection.named(m: ChatMessage, c: Conversation): ChatMessage {
+    val sharer = m.sharedBy?.let { name(it, c) }.orEmpty()
     val name = name(m.sender, c)
-    return remember(m, name) { m.copy(name = name) }
+    return remember(m, name, sharer) { m.copy(name = name, sharedName = sharer) }
 }
 
 @Composable

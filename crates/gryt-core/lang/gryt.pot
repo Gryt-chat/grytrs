@@ -1708,7 +1708,6 @@ msgstr ""
 
 #. Android, iPhone, Desktop
 #: android/app/src/main/kotlin/chat/gryt/app/Chat.kt
-#: android/app/src/main/kotlin/chat/gryt/app/DmView.kt
 #: apple/App/Gryt/ChannelScreen.swift
 #: apple/App/Gryt/DmView.swift
 #: crates/gryt-desktop/src/chat/bubbles.rs
@@ -1717,12 +1716,28 @@ msgstr ""
 
 #. Android, iPhone, Desktop
 #: android/app/src/main/kotlin/chat/gryt/app/Chat.kt
-#: android/app/src/main/kotlin/chat/gryt/app/DmView.kt
 #: apple/App/Gryt/ChannelScreen.swift
 #: apple/App/Gryt/DmView.swift
 #: crates/gryt-desktop/src/chat.rs
 #: crates/gryt-desktop/src/chat/bubbles.rs
 msgid "pinned"
+msgstr ""
+
+#. Android, iPhone, Desktop
+#: android/app/src/main/kotlin/chat/gryt/app/Chat.kt
+#: apple/App/Gryt/ChannelScreen.swift
+#: apple/App/Gryt/DmView.swift
+#: crates/gryt-desktop/src/chat.rs
+#: crates/gryt-desktop/src/mls_desktop.rs
+msgid "shared by {name}"
+msgstr ""
+
+#. Android, iPhone, Desktop
+#: android/app/src/main/kotlin/chat/gryt/app/Chat.kt
+#: apple/App/Gryt/ChannelScreen.swift
+#: apple/App/Gryt/DmView.swift
+#: crates/gryt-desktop/src/mls_desktop.rs
+msgid "them"
 msgstr ""
 
 #. Android, iPhone
@@ -23460,12 +23475,6 @@ msgstr ""
 
 #. Desktop
 #: crates/gryt-desktop/src/chat.rs
-#: crates/gryt-desktop/src/mls_desktop.rs
-msgid "shared by {name}"
-msgstr ""
-
-#. Desktop
-#: crates/gryt-desktop/src/chat.rs
 msgid "{channel} is open."
 msgstr ""
 
@@ -25334,11 +25343,6 @@ msgstr ""
 #: crates/gryt-desktop/src/mls_desktop.rs
 #: crates/gryt-session/src/mls_dm.rs
 msgid "This device's message archive isn't open."
-msgstr ""
-
-#. Desktop
-#: crates/gryt-desktop/src/mls_desktop.rs
-msgid "them"
 msgstr ""
 
 #. Desktop

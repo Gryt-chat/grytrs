@@ -1,6 +1,6 @@
 use gryt_core::lang::tr;
 use gryt_core::trf;
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use std::sync::{Arc, LazyLock, Mutex};
 
 use gryt_core::dm::Conversation;
@@ -350,7 +350,7 @@ impl Store {
                     "attachments": files.iter().map(|f| f["file_id"].clone()).collect::<Vec<_>>(), "enriched_attachments": files,
                     "conversationId": conversation_id, "messageId": m.message_id, "senderServerUserId": m.sender_id,
                     "senderNickname": name(&m.sender_id), "text": m.text, "createdAt": m.sent_at, "replyToMessageId": m.reply_to, "editedAt": m.edited_at, "reactions": m.reactions, "imported_from": m.imported_from,
-                    "shared_by": m.shared_by.as_ref().filter(|s| **s != m.sender_id).map(|s| Some(name(s)).filter(|n| !n.is_empty()).unwrap_or_else(|| "them".into())),
+                    "shared_by": m.shared_by.as_ref().map(|s| Some(name(s)).filter(|n| !n.is_empty()).unwrap_or_else(|| "them".into())),
                 }))
                 .ok()
             })
@@ -376,7 +376,7 @@ impl Store {
             let voice = last.text.trim().is_empty() && last.attachments.iter().flatten().any(|(_, f)| f["voice"].is_object());
             let text = if voice { tr(gryt_core::voice_note::LINE) } else { &last.text };
             let mut line = gryt_core::dm_rows::one_to_one_preview(&last.sender_id, text, has_files, Some(&st.me));
-            if let Some(by) = last.shared_by.as_ref().filter(|by| **by != last.sender_id && !line.is_empty()) {
+            if let Some(by) = last.shared_by.as_ref().filter(|_| !line.is_empty()) {
                 let by = Some(name(by)).filter(|n| !n.is_empty()).unwrap_or_else(|| tr("them").into());
                 line = format!("{line} ({})", trf!("shared by {name}", name = by));
             }
@@ -450,7 +450,7 @@ impl MlsEvents for Events {
             let listed = crate::dm_feeds::store().for_host(&host).into_iter().find(|c| c.conversation_id == m.conversation_id);
             let members = listed.map_or_else(|| vec![me.clone(), m.sender_server_user_id.clone()], |c| c.members.iter().map(|u| u.server_user_id.clone()).collect());
             let s = self.0.lock().expect("archive");
-            crate::history_asks::admit(&m.conversation_id, &members, |id| s.archive.messages(&m.conversation_id).iter().any(|x| x.message_id == id), content, now_ms())
+            crate::history_asks::admit(&host, &m.conversation_id, &members, |id| s.archive.messages(&m.conversation_id).iter().any(|x| x.message_id == id), content, now_ms())
         } else {
             content
         };
@@ -632,6 +632,15 @@ fn ask_due(wire: &Wire, again: &UnboundedSender<Job>, host: &str, members: &[Mem
     }
 }
 
+async fn share_next(driver: &mut Option<Driver>, sharing: &mut VecDeque<(String, String, Content)>) {
+    let Some((conversation_id, peer, batch)) = sharing.pop_front() else { return };
+    let Some(d) = driver.as_mut() else { return sharing.clear() };
+    if let Err(e) = d.send(&conversation_id, &peer, &dm_archive::encode(&batch), &[]).await {
+        eprintln!("mls      history not sent: {}", e.message);
+        sharing.retain(|(c, ..)| *c != conversation_id);
+    }
+}
+
 async fn share_history(d: &mut Driver, store: &Arc<Mutex<Store>>, conversation_id: &str, peer: &str) -> usize {
     let entries = store.lock().expect("archive").archive.history(conversation_id);
     let mut sent = 0;
@@ -757,6 +766,7 @@ pub fn start(seed: [u8; 32], wire: Wire, shared: Arc<Mutex<Shared>>, session: Un
         // A Welcome for a DM not listed yet: its members are needed to check anyone in it.
         let mut held: Vec<WelcomeDelivery> = Vec::new();
         let mut waiting: Vec<(Flight, Content)> = Vec::new();
+        let mut sharing: VecDeque<(String, String, Content)> = VecDeque::new();
         let mut asked_own: HashMap<String, u32> = HashMap::new();
         let mut tried_own: HashMap<String, std::time::Instant> = HashMap::new();
         let mut key_states: std::collections::BTreeMap<String, member_keys::MemberKeyState> = Default::default();
@@ -769,6 +779,14 @@ pub fn start(seed: [u8; 32], wire: Wire, shared: Arc<Mutex<Shared>>, session: Un
             let host = shared.lock().expect("ui state").host.clone();
             let ask_at = crate::history_asks::next_due(&host).map(|at| std::time::Instant::now() + std::time::Duration::from_millis(at.saturating_sub(now_ms()).max(0) as u64));
             let next = match waiting.iter().map(|(f, _)| f.give_up).chain(driver.as_ref().and_then(Driver::next_due)).chain(keys_again.as_ref().map(|k| k.at)).chain(ask_at).min() {
+                _ if !sharing.is_empty() => match rx.try_recv() {
+                    Ok(job) => Some(job),
+                    Err(tokio::sync::mpsc::error::TryRecvError::Empty) => {
+                        share_next(&mut driver, &mut sharing).await;
+                        continue;
+                    }
+                    Err(_) => None,
+                },
                 None => rx.recv().await,
                 Some(at) => match tokio::time::timeout_at(at.into(), rx.recv()).await {
                     Ok(job) => job,
@@ -1030,10 +1048,10 @@ pub fn start(seed: [u8; 32], wire: Wire, shared: Arc<Mutex<Shared>>, session: Un
                             let waiting = crate::dm_feeds::store().requests().iter().any(|e| e.conversation.conversation_id == conversation_id);
                             let decision = key_states.get(&from).map(|k| &k.decision);
                             if let (Some(p), Some(st)) = (&people, &store)
-                                && let Some(peer) = crate::history_asks::answer(&conversation_id, &in_chat, &p.me, &from, decision, waiting, now_ms())
+                                && let Some(peer) = crate::history_asks::answer(&host, &conversation_id, &in_chat, &p.me, &from, decision, waiting, now_ms())
                             {
-                                let sent = share_history(d, st, &conversation_id, &peer).await;
-                                eprintln!("mls      sent our copy of {conversation_id}: {sent}");
+                                let entries = st.lock().expect("archive").archive.history(&conversation_id);
+                                sharing.extend(gryt_core::history_ask::share(entries).into_iter().map(|b| (conversation_id.clone(), peer.clone(), b)));
                             }
                             Ok(())
                         }

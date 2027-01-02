@@ -273,6 +273,11 @@ private fun MessageList(shell: Shell, connection: ServerConnection, conversation
 
 val MENTION = Regex("""\[([^\]]+)\]\(mention:[^)]*\)""")
 
+fun marksOf(message: ChatMessage, pinned: Boolean): String {
+    val shared = message.sharedBy?.let { trf("shared by {name}", "name" to message.sharedName.ifEmpty { tr("them") }) }
+    return listOfNotNull(tr("pinned").takeIf { pinned }, tr("edited").takeIf { message.edited }, shared).joinToString(" · ")
+}
+
 @Composable
 fun MessageRow(
     shell: Shell, connection: ServerConnection, message: ChatMessage, showHeader: Boolean, mine: Boolean, pinned: Boolean, picture: ImageBitmap?,
@@ -326,7 +331,7 @@ fun MessageRow(
             if (message.cards.isNotEmpty()) WebhookCards(shell, connection, message)
             if (message.links.isNotEmpty()) Box(Modifier.onHold(message.id) { onHold(top) }) { LinkCards(shell, connection, message, mine) }
             thread?.let { RepliesLine(shell, connection, it) }
-            if (pinned || message.edited) Txt(listOfNotNull(tr("pinned").takeIf { pinned }, tr("edited").takeIf { message.edited }).joinToString(" · "), c.muted, 12.sp, Modifier.onPill())
+            if (pinned || message.edited || message.sharedBy != null) Txt(marksOf(message, pinned), c.muted, 12.sp, Modifier.onPill())
             if (message.reactions.isNotEmpty()) ReactionChips(shell, connection, message)
         }
         if (face && right) avatar()

@@ -79,7 +79,7 @@ data class Channel(val id: String, val name: String, val kind: String, val may: 
 
 data class Member(val id: String, val name: String, val presence: String, val picture: String? = null, val color: String? = null, val colorLight: String? = null, val banner: String? = null, val tag: String? = null, val bannerVideo: String? = null, val voiceChannel: String? = null)
 
-data class ChatMessage(val id: String, val conversation: String, val sender: String, val name: String, val text: String, val sealedNote: String? = null, val links: List<String> = emptyList(), val createdAt: String? = null, val blocks: List<MdBlock>? = null, val files: List<MessageFile> = emptyList(), val replyTo: String? = null, val quote: String = "", val edited: Boolean = false, val sealed: Boolean = false, val draft: String? = null, val importedFrom: String? = null, val threadId: String? = null, val poll: JSONObject? = null, val reactions: List<ReactionView> = emptyList(), val placeholder: Boolean = false, val bot: Boolean = false, val senderPicture: String? = null, val cards: List<WebhookCard> = emptyList()) {
+data class ChatMessage(val id: String, val conversation: String, val sender: String, val name: String, val text: String, val sealedNote: String? = null, val links: List<String> = emptyList(), val createdAt: String? = null, val blocks: List<MdBlock>? = null, val files: List<MessageFile> = emptyList(), val replyTo: String? = null, val quote: String = "", val edited: Boolean = false, val sealed: Boolean = false, val draft: String? = null, val importedFrom: String? = null, val sharedBy: String? = null, val sharedName: String = "", val threadId: String? = null, val poll: JSONObject? = null, val reactions: List<ReactionView> = emptyList(), val placeholder: Boolean = false, val bot: Boolean = false, val senderPicture: String? = null, val cards: List<WebhookCard> = emptyList()) {
     // A webhook with no picture shows its first letter, since it's nobody with an owl.
     val initial get() = name.take(1).uppercase().takeIf { bot }
     val cardOnly get() = blocks?.isEmpty() == true
@@ -1031,7 +1031,7 @@ class ServerConnection(val server: JoinedServer, private val scope: CoroutineSco
             "dm_pictures" -> dmPictures[event.getString("conversation_id")] = event.getJSONArray("messages").objects().flatMap(::files)
             "dm_history" -> {
                 val id = event.getString("conversation_id")
-                val row = { it: JSONObject -> ChatMessage(it.getString("id"), id, it.optString("sender_id"), "", it.optString("text"), links = links(it), createdAt = it.text("created_at"), blocks = blocks(it), files = files(it), replyTo = it.text("reply_to"), quote = it.optString("quote"), edited = it.optBoolean("edited"), draft = it.text("draft"), importedFrom = it.text("imported_from"), reactions = reactions(it)) }
+                val row = { it: JSONObject -> ChatMessage(it.getString("id"), id, it.optString("sender_id"), "", it.optString("text"), links = links(it), createdAt = it.text("created_at"), blocks = blocks(it), files = files(it), replyTo = it.text("reply_to"), quote = it.optString("quote"), edited = it.optBoolean("edited"), draft = it.text("draft"), importedFrom = it.text("imported_from"), sharedBy = it.text("shared_by"), reactions = reactions(it)) }
                 dmAsking.remove(id)
                 dmOlder[id] = event.optBoolean("has_older")
                 dmParents[id] = event.getJSONArray("parents").objects().map(row)

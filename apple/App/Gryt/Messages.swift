@@ -312,7 +312,7 @@ extension ServerConnection {
 
     // A message in a DM comes without its sender's name, and its files are sealed.
     func shown(_ m: Message, in conversation: Conversation) -> Message {
-        Message(conversationId: m.conversationId, messageId: m.messageId, senderId: m.senderId, nickname: name(m.senderId, in: conversation), text: m.text, sealedNote: m.sealedNote, links: m.links, createdAt: m.createdAt, blocks: m.blocks, files: opened(m.files), reactions: m.reactions).replying(m.replyTo, m.quote).marked(edited: m.edited, sealed: m.sealed, draft: m.draft, imported: m.importedFrom)
+        Message(conversationId: m.conversationId, messageId: m.messageId, senderId: m.senderId, nickname: name(m.senderId, in: conversation), text: m.text, sealedNote: m.sealedNote, links: m.links, createdAt: m.createdAt, blocks: m.blocks, files: opened(m.files), reactions: m.reactions).replying(m.replyTo, m.quote).marked(edited: m.edited, sealed: m.sealed, draft: m.draft, imported: m.importedFrom).shared(by: m.sharedBy, as: m.sharedBy.flatMap { name($0, in: conversation) })
     }
 }
 

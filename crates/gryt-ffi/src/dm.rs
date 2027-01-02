@@ -483,7 +483,7 @@ fn event_json(e: DmEvent) -> Value {
             let start = page_start(&messages, &page);
             let importers: BTreeSet<&str> = messages.iter().filter(|m| m.imported_from.is_some()).map(|m| m.sender_id.as_str()).collect();
             let importers = json!(importers);
-            let row = |m: &dm_archive::Archived| json!({ "id": m.message_id, "sender_id": m.sender_id, "text": m.text, "sent_at": m.sent_at, "created_at": ms_to_iso(m.sent_at), "files": files(m.attachments.as_ref()), "reply_to": m.reply_to, "edited": m.edited_at.is_some(), "imported_from": m.imported_from });
+            let row = |m: &dm_archive::Archived| json!({ "id": m.message_id, "sender_id": m.sender_id, "text": m.text, "sent_at": m.sent_at, "created_at": ms_to_iso(m.sent_at), "files": files(m.attachments.as_ref()), "reply_to": m.reply_to, "edited": m.edited_at.is_some(), "imported_from": m.imported_from, "shared_by": m.shared_by });
             let (before, shown) = messages.split_at(start);
             let answered: BTreeSet<&str> = shown.iter().filter_map(|m| m.reply_to.as_deref()).chain(pending.iter().filter_map(|o| o.reply_to.as_deref())).collect();
             let parents: Vec<Value> = before.iter().filter(|m| answered.contains(m.message_id.as_str())).map(row).collect();
