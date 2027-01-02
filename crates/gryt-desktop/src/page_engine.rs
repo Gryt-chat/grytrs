@@ -36,6 +36,8 @@ struct Window {
     dark: bool,
     // The room that the scrollbars of boxes in the page take. Only Chromium knows, as a site can make them as wide as it likes.
     bars: HashMap<Id, [f32; 2]>,
+    // How far the site's own code has scrolled boxes that nobody else can.
+    slid: HashMap<Id, [f32; 2]>,
     // How big films and canvases are, which gives those without a size their shape.
     things: HashMap<Id, [f32; 2]>,
 }
@@ -91,7 +93,7 @@ pub fn dress(page: Arc<Page>, tab: (u32, u32), site: &Site, text: &Arc<TextSyste
         *MAP.lock().unwrap() = None;
         return page;
     }
-    let window = Window { view: page.view, wide: page.view[0] - page.bar, dark: page.dark, bars: page.boxes.iter().filter(|b| b.gutter != [0.0; 2]).map(|b| (b.id, b.gutter)).collect(), things: page.things.iter().filter(|t| t.at[2] > 0.0 && t.at[3] > 0.0).map(|t| (t.of, [t.at[2], t.at[3]])).collect() };
+    let window = Window { view: page.view, wide: page.view[0] - page.bar, dark: page.dark, bars: page.boxes.iter().filter(|b| b.gutter != [0.0; 2]).map(|b| (b.id, b.gutter)).collect(), slid: page.slid.iter().copied().collect(), things: page.things.iter().filter(|t| t.at[2] > 0.0 && t.at[3] > 0.0).map(|t| (t.of, [t.at[2], t.at[3]])).collect() };
     let mut live = LIVE.lock().unwrap();
     let made = match live.as_mut().filter(|l| l.tab == tab && l.site.0 == site.0) {
         Some(l) => {
@@ -421,6 +423,7 @@ impl Work {
             let mut b = Boxes::new(&looks, &mut self.fonts, &natural);
             b.give_bars(&window.bars);
             b.lay_out(room);
+            b.slide(&window.slid);
             let rooms = b.rooms();
             if left == 0 || !looks.is_news(&rooms) {
                 break (gryt_page::draw::page(&b, &looks, room), gryt_page::draw::spots(&b, &looks, room));

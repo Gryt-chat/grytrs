@@ -37,6 +37,9 @@ pub struct Page {
     // Where the films, canvases and pages inside the page are.
     #[serde(default)]
     pub things: Vec<Touch>,
+    // Boxes that only the site's own code scrolls, and how far they've gone.
+    #[serde(default)]
+    pub slid: Vec<(i64, [f32; 2])>,
     pub films: Vec<Film>,
     #[serde(default)]
     pub fonts: Vec<Face>,
@@ -338,7 +341,7 @@ impl Page {
     }
 
     pub fn head(&self) -> Page {
-        Page { items: vec![], places: self.places.clone(), scrollers: self.scrollers.clone(), boxes: self.boxes.clone(), sticky: self.sticky.clone(), things: self.things.clone(), films: self.films.clone(), fonts: self.fonts.clone(), touch: self.touch.clone(), reacts: self.reacts.clone(), zones: self.zones.clone(), field: self.field.clone(), heard: self.heard.clone(), url: self.url.clone(), over: self.over.clone(), ..*self }
+        Page { items: vec![], places: self.places.clone(), scrollers: self.scrollers.clone(), boxes: self.boxes.clone(), sticky: self.sticky.clone(), things: self.things.clone(), slid: self.slid.clone(), films: self.films.clone(), fonts: self.fonts.clone(), touch: self.touch.clone(), reacts: self.reacts.clone(), zones: self.zones.clone(), field: self.field.clone(), heard: self.heard.clone(), url: self.url.clone(), over: self.over.clone(), ..*self }
     }
 
     pub fn next(&self, u: Update) -> Option<Page> {
