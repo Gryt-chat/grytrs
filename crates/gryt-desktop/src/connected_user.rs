@@ -129,7 +129,7 @@ pub fn row(view: &Shared, seat: &Seat, channel: &str, leaving: bool, gap: f32, c
     let connecting = if me {
         view.in_voice.as_deref() == Some(channel) && view.voice_state == gryt_core::voice_lifecycle::Connection::Connecting
     } else {
-        seat.connecting
+        gryt_core::voice_seats::still_connecting(seat, |u| view.voice_senders.values().any(|s| s == u))
     };
     let hue = gryt_core::tile_tint::tile_tint(&seat.name, None, Some((Some(&seat.name), worn.as_deref()))).hue;
     let speaking = crate::member_card::speaking(&seat.user, level);
