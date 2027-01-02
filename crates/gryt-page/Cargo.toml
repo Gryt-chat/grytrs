@@ -19,3 +19,7 @@ euclid = "0.22"
 app_units = "0.7"
 cssparser = "0.38"
 url = "2.5"
+# The same version that GPUI lays out the whole app with.
+taffy = { version = "0.15", default-features = false, features = ["std", "flexbox", "grid", "block_layout", "float_layout", "calc", "content_size"] }
+# Where a line can break. Stylo brings it too.
+icu_segmenter = "2"
