@@ -413,7 +413,9 @@ impl Inline {
         let most = self.most.max(most_lines(&root.style));
         let mut going: Vec<usize> = vec![];
         while from < items.len() {
-            let (x, top, wide) = room(y, width(&items[from]));
+            // It goes below what floats when there isn't room beside it for all that comes before the first place it can break.
+            let whole = items[from..].iter().enumerate().take_while(|(n, i)| *n == 0 || !(i.cut || i.force || matches!(i.kind, Kind::NewLine | Kind::Space)));
+            let (x, top, wide) = room(y, whole.map(|(_, i)| width(i)).sum());
             y = top;
             let until = wide.min(cap);
             // How far this line goes.

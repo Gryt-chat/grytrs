@@ -108,6 +108,19 @@ impl<'a> Boxes<'a> {
             if style.aspect_ratio.is_none() {
                 style.aspect_ratio = ratio;
             }
+            // Taffy takes the shape into account for a limit too, so one that says nothing new would limit the other side.
+            let p = look.get_position();
+            let part = |w: &style::values::computed::Size| if let style::values::computed::Size::LengthPercentage(l) = w { l.0.to_percentage().map(|p| p.0) } else { None };
+            let most = |w: &style::values::computed::MaxSize| if let style::values::computed::MaxSize::LengthPercentage(l) = w { l.0.to_percentage().map(|p| p.0) } else { None };
+            if part(&p.width).zip(most(&p.max_width)).is_some_and(|(w, m)| w <= m) {
+                style.max_size.width = LengthPercentageAuto::auto();
+            }
+            if part(&p.height).zip(most(&p.max_height)).is_some_and(|(h, m)| h <= m) {
+                style.max_size.height = LengthPercentageAuto::auto();
+            }
+            if style.position.is_out_of_flow() && !style.size.width.is_auto() && !style.size.height.is_auto() {
+                style.aspect_ratio = None;
+            }
             // A drawing that only says its shape is as wide as there's room for.
             if e.what == Space::Svg && ratio.is_some() && style.size.width.is_auto() && style.size.height.is_auto() {
                 style.size.width = percent(1.0);
@@ -1270,6 +1283,32 @@ pub(crate) mod tests {
             all
         });
         move |id| all[&id]
+    }
+
+    #[test]
+    fn a_row_of_buttons_in_an_inline_box_starts_below_the_words() {
+        let css = ".row{width:200px} .in{display:inline;position:relative;width:44%;top:50%;transform:translateY(-50%);margin:0 0 0 4%} .words{height:20px} .group{display:inline-block;width:95%} button{float:left;width:30px;height:10px;margin:0;padding:0;border:0}";
+        let at = places(css, vec![el(2, "div", "row", vec![el(3, "div", "in", vec![el(4, "div", "", vec![]), el(5, "div", "words", vec![words(6, "owl")])]), el(7, "div", "in", vec![el(8, "div", "group", vec![el(9, "button", "", vec![]), words(10, " "), el(11, "button", "", vec![])])])])]);
+        assert_eq!((at(8)[0], at(8)[2].round(), at(9)[0], at(11)[0]), (8.0, 190.0, 8.0, 38.0));
+        assert!(at(9)[1] >= 20.0);
+    }
+
+    #[test]
+    fn what_has_no_room_beside_a_float_goes_below_it() {
+        let css = ".l{float:left;width:95%;height:30px} .in{display:inline;margin-left:2px} .b{display:inline-block;width:20px;height:10px} .s{width:5px}";
+        let at = places(css, vec![el(2, "div", "l", vec![]), el(3, "div", "in", vec![el(4, "div", "b", vec![])])]);
+        assert_eq!([at(4)[0], at(4)[1].round()], [2.0, 30.0]);
+        let at = places(css, vec![el(2, "div", "l", vec![]), el(3, "div", "in", vec![el(4, "div", "b s", vec![])])]);
+        assert_eq!([at(4)[0].round(), at(4)[1]], [192.0, 0.0]);
+    }
+
+    #[test]
+    fn a_picture_that_fills_its_box_does_so_whatever_its_shape() {
+        let css = ".in{position:relative;width:30px;height:60px} img{width:100%;height:100%;max-width:100%} .p{position:absolute;max-width:20px}";
+        let at = places(css, vec![el(3, "div", "in", vec![el(50, "img", "p", vec![])])]);
+        assert_eq!(at(50)[2..], [20.0, 60.0]);
+        let at = places(css, vec![el(2, "div", "in", vec![el(50, "img", "", vec![])])]);
+        assert_eq!(at(50)[2..], [30.0, 60.0]);
     }
 
     #[test]
