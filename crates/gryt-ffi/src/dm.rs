@@ -84,6 +84,7 @@ pub fn spawn(rt: &tokio::runtime::Runtime, seed: [u8; 32], nickname: String, sto
         crate::notify::dm_notice(prefs.as_ref(), &host, &mut event);
         with_blocks(&st, &mut event);
         with_reactions(&st, &kept, &mut event);
+        own_copies_unmarked(&st.me, &mut event);
         drop(st);
         push(&events, event);
         missed.into_iter().for_each(|n| push(&events, n));
@@ -418,6 +419,16 @@ pub fn contact_prefs(commands: &UnboundedSender<Command>, host: &str, command: &
     None
 }
 
+fn own_copies_unmarked(me: &str, event: &mut Value) {
+    for key in ["messages", "parents"] {
+        for m in event.get_mut(key).and_then(Value::as_array_mut).into_iter().flatten() {
+            if m.get("shared_by").and_then(Value::as_str) == Some(me) {
+                m["shared_by"] = Value::Null;
+            }
+        }
+    }
+}
+
 fn with_blocks(st: &ServerState, event: &mut Value) {
     let fill = |o: &mut Value, text: Option<String>| {
         let files = o["files"].as_array().map_or(0, Vec::len);
@@ -643,6 +654,17 @@ mod tests {
         let messages = archive.conversations.get("c").cloned().unwrap_or_default();
         let h = event_json(DmEvent::History { conversation_id: "c".into(), messages, pending: vec![], page: Page::default() });
         assert_eq!((&h["messages"][0]["text"], &h["messages"][0]["edited"]), (&json!("new"), &json!(true)));
+    }
+
+    #[test]
+    fn a_copy_from_my_own_device_is_not_marked_as_shared() {
+        let mut e = json!({ "type": "dm_history", "messages": [{ "shared_by": "me" }, { "shared_by": "friend" }, { "shared_by": null }], "parents": [{ "shared_by": "me" }] });
+        super::own_copies_unmarked("me", &mut e);
+        assert_eq!(e["messages"], json!([{ "shared_by": null }, { "shared_by": "friend" }, { "shared_by": null }]));
+        assert_eq!(e["parents"], json!([{ "shared_by": null }]));
+        let mut sent = json!({ "type": "dm_sent" });
+        super::own_copies_unmarked("me", &mut sent);
+        assert_eq!(sent, json!({ "type": "dm_sent" }));
     }
 
     #[test]

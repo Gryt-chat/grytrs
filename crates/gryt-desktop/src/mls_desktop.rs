@@ -350,7 +350,7 @@ impl Store {
                     "attachments": files.iter().map(|f| f["file_id"].clone()).collect::<Vec<_>>(), "enriched_attachments": files,
                     "conversationId": conversation_id, "messageId": m.message_id, "senderServerUserId": m.sender_id,
                     "senderNickname": name(&m.sender_id), "text": m.text, "createdAt": m.sent_at, "replyToMessageId": m.reply_to, "editedAt": m.edited_at, "reactions": m.reactions, "imported_from": m.imported_from,
-                    "shared_by": m.shared_by.as_ref().map(|s| Some(name(s)).filter(|n| !n.is_empty()).unwrap_or_else(|| "them".into())),
+                    "shared_by": m.shared_by.as_ref().filter(|s| **s != st.me).map(|s| Some(name(s)).filter(|n| !n.is_empty()).unwrap_or_else(|| "them".into())),
                 }))
                 .ok()
             })
@@ -376,7 +376,7 @@ impl Store {
             let voice = last.text.trim().is_empty() && last.attachments.iter().flatten().any(|(_, f)| f["voice"].is_object());
             let text = if voice { tr(gryt_core::voice_note::LINE) } else { &last.text };
             let mut line = gryt_core::dm_rows::one_to_one_preview(&last.sender_id, text, has_files, Some(&st.me));
-            if let Some(by) = last.shared_by.as_ref().filter(|_| !line.is_empty()) {
+            if let Some(by) = last.shared_by.as_ref().filter(|by| **by != st.me && !line.is_empty()) {
                 let by = Some(name(by)).filter(|n| !n.is_empty()).unwrap_or_else(|| tr("them").into());
                 line = format!("{line} ({})", trf!("shared by {name}", name = by));
             }
@@ -1493,6 +1493,23 @@ mod tests {
         assert!(crate::history_asks::next_due("wipe.test").is_some());
         s.wipe();
         assert_eq!(crate::history_asks::next_due("wipe.test"), None);
+    }
+
+    #[test]
+    fn only_a_friends_copy_is_marked_as_shared() {
+        let shared = std::sync::Arc::new(std::sync::Mutex::new(crate::Shared::default()));
+        let mut st = shared.lock().unwrap();
+        (st.host, st.me) = ("marks.test".into(), "me".into());
+        drop(st);
+        let mut s = super::Store { archive: Default::default(), held: vec![], failed_sends: vec![], resume: vec![], unsaved: vec![], pushed: Default::default(), failed: false, seed: [0; 32], scope: "m".into(), shared: shared.clone() };
+        let line = |id: &str, at: i64, by: &str| gryt_core::dm_archive::Archived { message_id: id.into(), sent_at: at, sender_id: by.into(), sender_device_id: None, text: id.into(), reply_to: None, attachments: None, reactions: Default::default(), edited_at: None, shared_by: Some(by.into()), imported_from: None };
+        s.archive.adopt("dm_1", line("friends", 1, "friend"));
+        s.archive.adopt("dm_1", line("mine", 2, "me"));
+        s.show("dm_1");
+        let marks: Vec<_> = shared.lock().unwrap().dm_messages["dm_1"].iter().map(|m| m.shared_by.clone()).collect();
+        assert_eq!(marks, [Some("them".into()), None]);
+        let preview = gryt_session::dm_feeds::store().preview(&gryt_core::dm_rows::preview_key("marks.test", "dm_1")).unwrap();
+        assert!(!preview.contains("shared by"), "{preview}");
     }
 
     #[test]
