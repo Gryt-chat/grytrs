@@ -462,6 +462,9 @@ pub fn owner(name: &str) -> (Option<&str>, &str) {
     (session, rest)
 }
 
+// Anything wider is the page's own doing.
+const MAX_BAR: f32 = 20.0;
+
 pub fn page(snapshot: &Value, frames: &Frames) -> Page {
     page_of(snapshot, frames, Ghosts::new(), &HashSet::new()).0
 }
@@ -475,7 +478,10 @@ pub fn page_of(snapshot: &Value, frames: &Frames, ghosts: Ghosts, cards: &HashSe
     let window = numbers(&main["layout"]["bounds"][0]);
     let view = [2, 3].map(|i| window.get(i).copied().unwrap_or(0.0) as f32);
     let scroll = [long("scrollOffsetX"), long("scrollOffsetY")];
-    let mut out = Page { width: long("contentWidth").max(view[0]), height: long("contentHeight").max(view[1]), view, scroll, doc: main["nodes"]["backendNodeId"][0].as_i64().unwrap_or(0), url: main["documentURL"].as_u64().and_then(|i| strings.get(i as usize)).and_then(Value::as_str).unwrap_or_default().into(), ..Default::default() };
+    // The next one is the page's outermost element, and that stops at the scrollbar.
+    let bar = Some(view[0] - numbers(&main["layout"]["bounds"][1]).get(2).copied().unwrap_or(0.0) as f32).filter(|b| (1.0..=MAX_BAR).contains(b)).unwrap_or(0.0);
+    let dark = snapshot["marked"]["dark"] == true;
+    let mut out = Page { bar, dark, width: long("contentWidth").max(view[0]), height: long("contentHeight").max(view[1]), view, scroll, doc: main["nodes"]["backendNodeId"][0].as_i64().unwrap_or(0), url: main["documentURL"].as_u64().and_then(|i| strings.get(i as usize)).and_then(Value::as_str).unwrap_or_default().into(), ..Default::default() };
     let all = [0.0, 0.0, out.width, out.height];
     let mut aside = Aside { ghosts, cards: cards.clone(), ..Default::default() };
     document(snapshot, frames, 0, (0.0, 0.0), Around { clip: all, fade: 1.0, fixed: false, icon: false, cut: false, sticky: None, turn: STRAIGHT, curve: None, behind: 0xffffffff, inner: None, reach: None, held: false }, 0, &mut out.items, &mut aside);
