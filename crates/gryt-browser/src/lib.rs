@@ -18,6 +18,7 @@ pub mod nv12;
 pub mod page;
 pub mod page_attrs;
 pub mod page_feed;
+mod page_moves;
 pub mod page_names;
 mod page_send;
 pub mod pages;

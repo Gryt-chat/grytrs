@@ -253,6 +253,8 @@ pub struct Looks {
     // What's been read of the sheets, with what they look for inside elements, and which of them the page itself has.
     sheets: HashMap<u64, (Arc<Stylesheet>, HashSet<String>)>,
     order: Vec<u64>,
+    // The steps of what the site's code moves, that the stylist knows.
+    steps: HashSet<String>,
     screen: Screen,
     // The words that were measured for it.
     pub(crate) lines: Memory,
@@ -378,9 +380,9 @@ impl Looks {
         let old = old.filter(|o| o.page.quirks == quirks);
         let asked = old.as_ref().map(|o| o.asked.clone()).unwrap_or_default();
         let mut read_already = HashMap::new();
-        let (order, stylist) = old.map_or((None, None), |o| {
+        let (order, stylist, mut steps) = old.map_or_else(Default::default, |o| {
             read_already = o.sheets;
-            ((o.screen == screen).then_some(o.order), Some(o.stylist))
+            ((o.screen == screen).then_some(o.order), Some(o.stylist), o.steps)
         });
         let mut sheets: HashMap<u64, (Arc<Stylesheet>, HashSet<String>)> = HashMap::new();
         let mut sheet = |page: &Page, css: &str, media: &str, origin: Origin| {
@@ -413,18 +415,26 @@ impl Looks {
         let lock = page.lock.clone();
         let guard = lock.read();
         let now: Vec<u64> = main.iter().map(|s| s.0).collect();
-        let mut stylist = match stylist.filter(|_| order.as_ref() == Some(&now)) {
+        let mut stylist = match stylist.filter(|_| order.as_ref() == Some(&now) && steps.len() < 500) {
             Some(s) => {
                 // SAFETY: this is the only thread that knows this tree. The page before is gone, so what its looks were made of can go.
                 unsafe { s.rule_tree().root().maybe_gc() };
                 s
             }
             None => {
+                steps.clear();
                 let mut s = Stylist::new(device(&page, screen, asked.clone()), quirks);
                 main.into_iter().for_each(|(_, sheet)| s.append_stylesheet(sheet, &guard));
                 s
             }
         };
+        for n in &page.nodes {
+            let Kind::Element(e) = &n.kind else { continue };
+            let Some((_, css)) = e.attr(" moves").and_then(|m| m.split_once('\n')) else { continue };
+            if steps.insert(css.into()) {
+                stylist.append_stylesheet(DocumentStyleSheet(read(&page, css, "", Origin::Author)), &guard);
+            }
+        }
         for (root, sheets) in shadows {
             if let Kind::Shadow(s) = &mut page.nodes[root as usize].kind {
                 sheets.into_iter().for_each(|sheet| s.styles.stylesheets.append_stylesheet(sheet, &guard));
@@ -432,7 +442,7 @@ impl Looks {
             }
         }
         drop(guard);
-        Looks { page, stylist, sheets, order: now, screen, lines: Memory::default(), asked, moving: Default::default(), now: 0.0 }
+        Looks { page, stylist, sheets, order: now, steps, screen, lines: Memory::default(), asked, moving: Default::default(), now: 0.0 }
     }
 
     // Goes on to this time. What moved since the last one has to be looked at again.
@@ -791,6 +801,31 @@ pub(crate) mod tests {
         let l = step(l, vec![Change::SheetOut("a".into())]);
         let l = step(l, vec![whole(1, "b"), sheet("b", "p{color:#00f}"), sheet("in", "p{color:#0f0}")]);
         assert_eq!(get(&l, 2, "color"), "rgb(0, 0, 255)");
+    }
+
+    #[test]
+    fn what_the_sites_code_moves_goes_on_from_where_it_was() {
+        let (mut t, css) = menu();
+        let mut l = Looks::new(Page::new(&t), &css, SCREEN);
+        l.work_out();
+        let mut step = |mut l: Looks, now: f64, value: Option<&str>| {
+            let mut touched = Touched::default();
+            if let Some(v) = value {
+                let c = Change::Attr { id: 10, name: " moves".into(), value: Some(v.into()) };
+                touched.note(&t, &c);
+                t.apply(c).unwrap();
+            }
+            l.tick(now, &mut touched);
+            let mut l = l.again(&t, &css, SCREEN, &touched);
+            l.work_out();
+            let seen = l.look(l.page.at[&10]).unwrap().get_effects().opacity;
+            (l, seen)
+        };
+        let (l, seen) = step(l, 0.0, Some("animation:gryt-1 1000ms linear -500ms 1 normal none running\n@keyframes gryt-1{0%{opacity:0;}100%{opacity:0.5;}}"));
+        assert_eq!(seen, 0.25);
+        let (l, seen) = step(l, 0.25, None);
+        assert_eq!(seen, 0.375);
+        assert_eq!(step(l, 2.0, None).1, 1.0, "it's over");
     }
 
     #[test]

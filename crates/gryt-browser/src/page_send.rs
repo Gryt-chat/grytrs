@@ -12,6 +12,7 @@ use tokio::task::JoinHandle;
 use tokio_tungstenite::tungstenite::Message;
 
 use crate::page_feed::{self, Ask, CHOSEN, Feed, RULES, Told};
+use crate::page_moves::{self, MOVES, Moves};
 use crate::pages::{Devtools, MAX_PICTURE, Socket, connect, give, packed};
 
 // At most one step in this time. The first one doesn't wait, so an answer to a click is on its way at once.
@@ -59,6 +60,9 @@ enum For {
     Find(Box<For>),
     Rules(String, i32),
     Chosen(Id),
+    Moves(Id),
+    // The elements that moved before anybody listened.
+    Moving,
     // A field as Chromium's own code knows it, and then what they all say.
     Field(Id),
     Fields(Vec<Id>),
@@ -76,6 +80,7 @@ struct Talk {
     own: HashMap<Id, Id>,
     fields: HashMap<Id, String>,
     asking: bool,
+    moves: Moves,
     // To send to Chromium, in this order.
     say: Vec<Value>,
 }
@@ -111,7 +116,7 @@ impl Talk {
 
     fn start(&mut self) {
         // The styles come after the page, or Chromium says nothing about them.
-        for ask in [("Page.enable", json!({})), page_feed::listen(), ("CSS.enable", json!({}))] {
+        for ask in [("Page.enable", json!({})), page_feed::listen(), ("CSS.enable", json!({})), ("Animation.enable", json!({}))] {
             self.ask(ask, None);
         }
         self.ask(page_feed::read(), Some(For::Whole));
@@ -135,6 +140,13 @@ impl Talk {
             }
         }
         told.changes
+    }
+
+    fn look_at_moves(&mut self, id: Id) {
+        // One that's being found already is read after this.
+        if self.feed.tree.get(id).is_some() && !self.asked.values().any(|f| matches!(f, For::Find(then) if **then == For::Moves(id))) {
+            self.ask(("DOM.resolveNode", json!({ "backendNodeId": id })), Some(For::Find(Box::new(For::Moves(id)))));
+        }
     }
 
     fn retry(&mut self) {
@@ -190,13 +202,19 @@ impl Talk {
                 return vec![];
             }
             let method = method.to_string();
+            if method.starts_with("Animation.") {
+                if let Some(id) = self.moves.hear(&method, &v["params"]) {
+                    self.look_at_moves(id);
+                }
+                return vec![];
+            }
             self.last(&mut v["params"]);
             let told = self.feed.hear(&method, &v["params"]);
             return self.told(told);
         }
         let Some(what) = v["id"].as_u64().and_then(|id| self.asked.remove(&id)) else { return vec![] };
         if what == For::Whole {
-            (self.lasting, self.own, self.fields) = Default::default();
+            (self.lasting, self.own, self.fields, self.moves) = Default::default();
             self.last(&mut v["result"]);
         }
         let got = &v["result"];
@@ -204,6 +222,9 @@ impl Talk {
             For::Whole => {
                 let whole = self.feed.whole(got);
                 self.ready = whole.is_some();
+                if self.ready {
+                    self.ask(page_moves::now(), Some(For::Moving));
+                }
                 whole.ok_or(Lost(0))
             }
             For::Attrs(n) if self.ready => self.feed.style(n, got),
@@ -211,7 +232,11 @@ impl Talk {
             For::Css(s) => self.feed.sheet(&s, got["text"].as_str()),
             For::Find(then) => match (got["object"]["objectId"].as_str(), *then) {
                 (Some(o), then) => {
-                    let (run, with) = if let For::Rules(_, at) = then { (RULES, vec![json!({ "value": at })]) } else { (CHOSEN, vec![]) };
+                    let (run, with) = match then {
+                        For::Rules(_, at) => (RULES, vec![json!({ "value": at })]),
+                        For::Moves(_) => (MOVES, vec![]),
+                        _ => (CHOSEN, vec![]),
+                    };
                     self.ask(("Runtime.callFunctionOn", json!({ "objectId": o, "functionDeclaration": run, "arguments": with, "returnByValue": true, "awaitPromise": true })), Some(then));
                     return vec![];
                 }
@@ -220,6 +245,14 @@ impl Talk {
             },
             For::Rules(s, _) => self.feed.sheet(&s, got["result"]["value"].as_str()),
             For::Chosen(n) => self.feed.chosen(n, got["result"]["value"].as_str()),
+            For::Moves(n) => match self.moves.say(n, got["result"]["value"].as_str()) {
+                Some(css) => self.feed.moves(n, css),
+                None => return vec![],
+            },
+            For::Moving => {
+                page_moves::elements(got).into_iter().for_each(|id| self.look_at_moves(id));
+                return vec![];
+            }
             For::Field(n) => {
                 // One that can't be found isn't looked for again.
                 self.fields.insert(n, got["object"]["objectId"].as_str().unwrap_or_default().into());
@@ -443,10 +476,10 @@ mod tests {
         let (mut t, mut theirs) = (Talk::default(), Tree::default());
         t.start();
         let asked = said(&mut t);
-        assert_eq!(asked.iter().map(|a| a.1.as_str()).collect::<Vec<_>>(), ["Page.enable", "DOM.enable", "CSS.enable", "DOM.getDocument"]);
+        assert_eq!(asked.iter().map(|a| a.1.as_str()).collect::<Vec<_>>(), ["Page.enable", "DOM.enable", "CSS.enable", "Animation.enable", "DOM.getDocument"]);
         let change = json!({ "method": "DOM.characterDataModified", "params": { "nodeId": 3, "characterData": "two" } });
         assert!(t.hear(change.clone()).is_empty(), "the page isn't here yet");
-        for v in [json!({ "id": asked[3].0, "result": page("one") }), change] {
+        for v in [json!({ "id": asked[4].0, "result": page("one") }), change] {
             t.hear(v).into_iter().for_each(|c| theirs.apply(c).unwrap());
         }
         assert_eq!(words(&theirs), ["two"]);
@@ -456,7 +489,7 @@ mod tests {
     fn a_page_that_got_lost_is_read_again() {
         let mut t = Talk::default();
         t.start();
-        let first = said(&mut t)[3].0;
+        let first = said(&mut t)[4].0;
         t.hear(json!({ "id": first, "result": page("one") }));
         said(&mut t);
         t.hear(json!({ "method": "DOM.documentUpdated", "params": {} }));
@@ -487,7 +520,7 @@ mod tests {
     fn elements_are_told_by_their_lasting_numbers() {
         let mut t = Talk::default();
         t.start();
-        let first = said(&mut t)[3].0;
+        let first = said(&mut t)[4].0;
         let words = json!({ "nodeId": 3, "backendNodeId": 103, "nodeType": 3, "nodeName": "#text", "nodeValue": "a" });
         let list = json!({ "nodeId": 2, "backendNodeId": 102, "nodeType": 1, "nodeName": "UL", "localName": "ul", "attributes": [], "childNodeCount": 1, "children": [words] });
         t.hear(json!({ "id": first, "result": { "root": { "nodeId": 1, "backendNodeId": 101, "nodeType": 9, "nodeName": "#document", "childNodeCount": 1, "children": [list] } } }));
@@ -495,7 +528,7 @@ mod tests {
         let late = json!({ "nodeId": 4, "backendNodeId": 104, "nodeType": 1, "nodeName": "LI", "localName": "li", "attributes": [], "childNodeCount": 2 });
         t.hear(json!({ "method": "DOM.childNodeInserted", "params": { "parentNodeId": 2, "previousNodeId": 3, "node": late } }));
         assert_eq!(t.feed.tree.get(102).unwrap().kids, [103, 104]);
-        assert_eq!(t.say[0]["params"]["nodeId"], 4, "Chromium is asked by its own");
+        assert_eq!(t.say.last().unwrap()["params"]["nodeId"], 4, "Chromium is asked by its own");
         t.hear(json!({ "method": "DOM.childNodeRemoved", "params": { "parentNodeId": 2, "nodeId": 3 } }));
         assert_eq!(t.feed.tree.get(102).unwrap().kids, [104]);
     }
@@ -504,7 +537,7 @@ mod tests {
     fn fields_are_asked_together_and_only_news_is_told() {
         let mut t = Talk::default();
         t.start();
-        let first = said(&mut t)[3].0;
+        let first = said(&mut t)[4].0;
         let el = |id: i64, tag: &str| json!({ "nodeId": id, "backendNodeId": id + 100, "nodeType": 1, "nodeName": tag.to_uppercase(), "localName": tag, "attributes": [], "childNodeCount": 0 });
         t.hear(json!({ "id": first, "result": { "root": { "nodeId": 1, "backendNodeId": 101, "nodeType": 9, "nodeName": "#document", "childNodeCount": 2, "children": [el(2, "input"), el(3, "select"), el(4, "p")] } } }));
         said(&mut t);
