@@ -1603,7 +1603,6 @@ msgstr ""
 #: crates/gryt-core/src/tour.rs
 #: crates/gryt-desktop/src/compare_codes.rs
 #: crates/gryt-desktop/src/discord_import.rs
-#: crates/gryt-desktop/src/mls_desktop.rs
 #: crates/gryt-desktop/src/shared_browser.rs
 msgid "Not now"
 msgstr ""
@@ -13784,11 +13783,6 @@ msgid "{peer} has a new key, usually from a new phone or computer. Before you re
 msgstr ""
 
 #. Everywhere
-#: crates/gryt-core/src/mls_notice.rs
-msgid "{peer} is missing messages from your chat. Their device can’t open what was sent before it joined. You can send them your copy. It’s encrypted to them, like any message."
-msgstr ""
-
-#. Everywhere
 #: crates/gryt-core/src/moderation.rs
 #: crates/gryt-core/src/server_roles.rs
 msgid "Join the server first."
@@ -25328,11 +25322,6 @@ msgstr ""
 #. Desktop
 #: crates/gryt-desktop/src/mls_desktop.rs
 msgid "Offline. Your message goes when the connection is back."
-msgstr ""
-
-#. Desktop
-#: crates/gryt-desktop/src/mls_desktop.rs
-msgid "Send my copy"
 msgstr ""
 
 #. Desktop, Everywhere

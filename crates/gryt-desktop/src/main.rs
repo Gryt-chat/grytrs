@@ -5754,6 +5754,7 @@ impl Client {
             let server = self.servers.remove(ix);
             user_store_file::forget_server(host);
             cloud_sync::forget(host);
+            history_asks::forget_host(host);
             {
                 let mut st = server.shared.lock().expect("ui state");
                 st.closing = true;
@@ -8449,14 +8450,6 @@ impl Client {
                 st.friend_request_open =
                     Some((host.clone(), server_user_id.clone()));
             }
-            toasts::Action::SendHistory { host, conversation_id, to, name } => {
-                let to_server = |s: &Server| s.host == *host;
-                let mls = if st.host == *host { st.mls.clone() } else { self.servers.iter().find(|s| to_server(s)).and_then(|s| s.shared.lock().expect("ui state").mls.clone()) };
-                if let Some(mls) = mls {
-                    let _ = mls.send(mls_desktop::Job::ShareHistory { conversation_id: conversation_id.clone(), to: to.clone(), name: name.clone() });
-                }
-            }
-            toasts::Action::NotNow => {}
             toasts::Action::NotMe { host, ask_id } => {
                 if let Some(s) = self.servers.iter().find(|s| s.host == *host) {
                     let _ = s.commands.send(Command::ApproveDeny(ask_id.clone()));

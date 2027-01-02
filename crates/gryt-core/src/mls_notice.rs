@@ -111,10 +111,6 @@ pub fn asked_text(peer: &str) -> String {
     trf!("Asked {peer}. Their copy comes in the next time their app is open.", peer)
 }
 
-pub fn ask_card_text(peer: &str) -> String {
-    trf!("{peer} is missing messages from your chat. Their device can\u{2019}t open what was sent before it joined. You can send them your copy. It\u{2019}s encrypted to them, like any message.", peer)
-}
-
 pub fn sent_copy_text(peer: &str, n: usize) -> String {
     trn!(n, "Sent {peer} your copy: {count} message", "Sent {peer} your copy: {count} messages", peer)
 }

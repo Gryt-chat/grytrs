@@ -55,6 +55,8 @@ pub enum Job {
     SendHistory { conversation_id: String, content: Content, done: std::sync::mpsc::Sender<Result<(), String>> },
     Keep { conversation_id: String, entries: Vec<dm_archive::HistoryEntry>, done: std::sync::mpsc::Sender<Result<(), String>> },
     PeerSpoke { conversation_id: String, peer: String, done: std::sync::mpsc::Sender<bool> },
+    Joined { conversation_id: String },
+    Asked { conversation_id: String, heard: bool },
 }
 
 // Every answer is a full copy in the server's log, so a device whose copy never opens here isn't asked for ever.
@@ -304,7 +306,9 @@ impl Store {
             }
         }
         self.archive = Archive::default();
-        crate::inbox::forget(&self.shared.lock().expect("ui state").host.clone());
+        let host = self.shared.lock().expect("ui state").host.clone();
+        crate::inbox::forget(&host);
+        crate::history_asks::forget_host(&host);
         let ids: Vec<String> = self.shared.lock().expect("ui state").dm_messages.keys().cloned().collect();
         for id in ids {
             self.show(&id);
@@ -439,12 +443,17 @@ impl MlsEvents for Events {
             self.open_bundle(m, id, attachments);
             return;
         }
-        if matches!(content, Content::History { .. }) {
+        let content = if matches!(content, Content::History { .. }) {
             self.problem(Some(&m.conversation_id), |p| p.undecryptable = 0);
-            let host = self.0.lock().expect("archive").shared.lock().expect("ui state").host.clone();
             crate::history_asks::forget(&host, &m.conversation_id);
             set_copy(&self.0.lock().expect("archive").shared, &m.conversation_id, None);
-        }
+            let listed = crate::dm_feeds::store().for_host(&host).into_iter().find(|c| c.conversation_id == m.conversation_id);
+            let members = listed.map_or_else(|| vec![me.clone(), m.sender_server_user_id.clone()], |c| c.members.iter().map(|u| u.server_user_id.clone()).collect());
+            let s = self.0.lock().expect("archive");
+            crate::history_asks::admit(&m.conversation_id, &members, |id| s.archive.messages(&m.conversation_id).iter().any(|x| x.message_id == id), content, now_ms())
+        } else {
+            content
+        };
         let at = gryt_core::protocol::iso_to_ms(&m.created_at).unwrap_or_else(now_ms);
         let arrived = match &content {
             Content::Message { text, attachments, .. } => Some((text.clone(), attachments.as_ref().map_or(0, |a| a.len()))),
@@ -484,6 +493,10 @@ impl MlsEvents for Events {
 
     fn on_joined(&mut self, conversation_id: &str, _group_id: &str) {
         self.problem(Some(conversation_id), |p| p.lost = None);
+        let mls = self.0.lock().expect("archive").shared.lock().expect("ui state").mls.clone();
+        if let Some(mls) = mls {
+            let _ = mls.send(Job::Joined { conversation_id: conversation_id.into() });
+        }
     }
 
     fn on_held(&mut self, conversation_id: &str, count: usize) {
@@ -609,10 +622,20 @@ async fn check_own_devices(d: &mut Driver, shared: &Arc<Mutex<Shared>>, scope: &
     crate::wake();
 }
 
+fn ask_due(wire: &Wire, again: &UnboundedSender<Job>, host: &str, members: &[Member]) {
+    for conversation_id in crate::history_asks::due(host, |id| members.iter().any(|m| m.server_user_id == id && m.status != "offline"), now_ms()) {
+        let (wire, again) = (wire.clone(), again.clone());
+        tokio::spawn(async move {
+            let heard = wire.call("dm:history:ask", json!({ "conversationId": conversation_id }), vec![]).await.is_ok();
+            let _ = again.send(Job::Asked { conversation_id, heard });
+        });
+    }
+}
+
 async fn share_history(d: &mut Driver, store: &Arc<Mutex<Store>>, conversation_id: &str, peer: &str) -> usize {
     let entries = store.lock().expect("archive").archive.history(conversation_id);
     let mut sent = 0;
-    for batch in dm_archive::history_batches(entries, new_id) {
+    for batch in gryt_core::history_ask::share(entries) {
         let n = if let Content::History { entries, .. } = &batch { entries.len() } else { 0 };
         match d.send(conversation_id, peer, &dm_archive::encode(&batch), &[]).await {
             Ok(_) => sent += n,
@@ -736,7 +759,6 @@ pub fn start(seed: [u8; 32], wire: Wire, shared: Arc<Mutex<Shared>>, session: Un
         let mut waiting: Vec<(Flight, Content)> = Vec::new();
         let mut asked_own: HashMap<String, u32> = HashMap::new();
         let mut tried_own: HashMap<String, std::time::Instant> = HashMap::new();
-        let mut answered: std::collections::HashSet<String> = Default::default();
         let mut key_states: std::collections::BTreeMap<String, member_keys::MemberKeyState> = Default::default();
         let mut unopened: Option<(String, String)> = None;
         let mut listed = false;
@@ -744,7 +766,9 @@ pub fn start(seed: [u8; 32], wire: Wire, shared: Arc<Mutex<Shared>>, session: Un
         let mut before_list: Option<(String, String)> = None;
         let mut keys_again: Option<KeyWait> = None;
         loop {
-            let next = match waiting.iter().map(|(f, _)| f.give_up).chain(driver.as_ref().and_then(Driver::next_due)).chain(keys_again.as_ref().map(|k| k.at)).min() {
+            let host = shared.lock().expect("ui state").host.clone();
+            let ask_at = crate::history_asks::next_due(&host).map(|at| std::time::Instant::now() + std::time::Duration::from_millis(at.saturating_sub(now_ms()).max(0) as u64));
+            let next = match waiting.iter().map(|(f, _)| f.give_up).chain(driver.as_ref().and_then(Driver::next_due)).chain(keys_again.as_ref().map(|k| k.at)).chain(ask_at).min() {
                 None => rx.recv().await,
                 Some(at) => match tokio::time::timeout_at(at.into(), rx.recv()).await {
                     Ok(job) => job,
@@ -755,6 +779,7 @@ pub fn start(seed: [u8; 32], wire: Wire, shared: Arc<Mutex<Shared>>, session: Un
                         if let Some(d) = driver.as_mut() {
                             d.run_due().await;
                         }
+                        ask_due(&wire, &again, &host, &members);
                         let now = std::time::Instant::now();
                         let (gone, kept): (Vec<_>, Vec<_>) = std::mem::take(&mut waiting).into_iter().partition(|(f, _)| f.give_up <= now);
                         waiting = kept;
@@ -937,9 +962,7 @@ pub fn start(seed: [u8; 32], wire: Wire, shared: Arc<Mutex<Shared>>, session: Un
                         d.retry_unattributed();
                     }
                     let host = shared.lock().expect("ui state").host.clone();
-                    for conversation_id in crate::history_asks::due(&host, |id| list.iter().any(|m| m.server_user_id == id && m.status != "offline"), now_ms()) {
-                        let _ = wire.call("dm:history:ask", json!({ "conversationId": conversation_id }), vec![]).await;
-                    }
+                    ask_due(&wire, &again, &host, &list);
                     members = list;
                 }
                 Job::Conversations(list, full) => {
@@ -1002,34 +1025,15 @@ pub fn start(seed: [u8; 32], wire: Wire, shared: Arc<Mutex<Shared>>, session: Un
                         "dm:history:asked" => {
                             let s = |k: &str| v[k].as_str().unwrap_or_default().to_string();
                             let (conversation_id, from) = (s("conversationId"), s("from"));
-                            let peer = conversations.get(&conversation_id).and_then(|m| m.iter().find(|u| **u != from).cloned());
+                            let in_chat = conversations.get(&conversation_id).cloned().unwrap_or_default();
                             // Our copy goes out as a message from us, which would answer a request that's still waiting.
-                            if crate::dm_feeds::store().requests().iter().any(|e| e.conversation.conversation_id == conversation_id) {
-                                continue;
-                            }
-                            if let (Some(p), Some(st), Some(peer)) = (&people, &store, peer) && p.me == from {
+                            let waiting = crate::dm_feeds::store().requests().iter().any(|e| e.conversation.conversation_id == conversation_id);
+                            let decision = key_states.get(&from).map(|k| &k.decision);
+                            if let (Some(p), Some(st)) = (&people, &store)
+                                && let Some(peer) = crate::history_asks::answer(&conversation_id, &in_chat, &p.me, &from, decision, waiting, now_ms())
+                            {
                                 let sent = share_history(d, st, &conversation_id, &peer).await;
-                                eprintln!("mls      sent our copy of {conversation_id} to our other device: {sent}");
-                            } else if let Some(p) = &people {
-                                let trusted = matches!(key_states.get(&from).map(|k| &k.decision), Some(gryt_core::peer_pins::Decision::Known { .. }));
-                                let name = members.iter().find(|m| m.server_user_id == from).map(|m| m.nickname.clone()).filter(|n| !n.is_empty()).unwrap_or_else(|| "Someone".into());
-                                if trusted && from != p.me && answered.insert(format!("{conversation_id} {from}")) {
-                                    let mut st = shared.lock().expect("ui state");
-                                    let host = st.host.clone();
-                                    crate::toasts::push(&mut st, crate::toasts::Toast {
-                                        id: format!("history-ask-{conversation_id}-{from}"),
-                                        text: gryt_core::mls_notice::ask_card_text(&name),
-                                        action: Some((tr("Not now").into(), crate::toasts::Action::NotNow)),
-                                        until: i64::MAX,
-                                        tone: crate::toasts::Tone::Plain,
-                                        stacked: true,
-                                        close: false,
-                                        second: Some((tr("Send my copy").into(), crate::toasts::Action::SendHistory { host, conversation_id, to: from, name })),
-                                        place: None,
-                                        icon: None,
-                                    });
-                                    crate::wake();
-                                }
+                                eprintln!("mls      sent our copy of {conversation_id}: {sent}");
                             }
                             Ok(())
                         }
@@ -1254,12 +1258,26 @@ pub fn start(seed: [u8; 32], wire: Wire, shared: Arc<Mutex<Shared>>, session: Un
                     let peer = people.as_ref().and_then(|p| conversations.get(&conversation_id).and_then(|m| m.iter().find(|u| **u != p.me).cloned()));
                     let Some(peer) = peer else { continue };
                     let host = shared.lock().expect("ui state").host.clone();
-                    crate::history_asks::remember(&host, &conversation_id, &peer, now_ms());
-                    let (text, tone) = match wire.call("dm:history:ask", json!({ "conversationId": conversation_id }), vec![]).await {
+                    let asked = wire.call("dm:history:ask", json!({ "conversationId": conversation_id }), vec![]).await;
+                    crate::history_asks::asked_by_hand(&host, &conversation_id, &peer, asked.is_ok(), now_ms());
+                    let (text, tone) = match asked {
                         Ok(_) => (gryt_core::mls_notice::asked_text(&name), crate::toasts::Tone::Good),
                         Err(e) => (trf!("Couldn't ask: {why}", why = e.message), crate::toasts::Tone::Bad),
                     };
                     send_toast(&shared, Some((&text, tone)));
+                }
+                Job::Joined { conversation_id } => {
+                    let have = store.as_ref().is_some_and(|s| !s.lock().expect("archive").archive.messages(&conversation_id).is_empty());
+                    let peer = people.as_ref().and_then(|p| conversations.get(&conversation_id)?.iter().find(|u| **u != p.me).cloned());
+                    if let Some(peer) = peer.filter(|_| have) {
+                        let host = shared.lock().expect("ui state").host.clone();
+                        crate::history_asks::want(&host, &conversation_id, &peer, now_ms());
+                        ask_due(&wire, &again, &host, &members);
+                    }
+                }
+                Job::Asked { conversation_id, heard } => {
+                    let host = shared.lock().expect("ui state").host.clone();
+                    crate::history_asks::sent(&host, &conversation_id, heard, now_ms());
                 }
                 Job::ShareHistory { conversation_id, to, name } => {
                     let (Some(d), Some(s)) = (driver.as_mut(), &store) else { continue };
@@ -1446,6 +1464,17 @@ mod tests {
         assert_eq!(left(), 0);
         assert!(!mls.join("reset-pending").exists());
         let _ = std::fs::remove_dir_all(base);
+    }
+
+    #[test]
+    fn a_removed_device_forgets_its_history_asks() {
+        let shared = std::sync::Arc::new(std::sync::Mutex::new(crate::Shared::default()));
+        shared.lock().unwrap().host = "wipe.test".into();
+        let mut s = super::Store { archive: Default::default(), held: vec![], failed_sends: vec![], resume: vec![], unsaved: vec![], pushed: Default::default(), failed: false, seed: [0; 32], scope: "w".into(), shared };
+        crate::history_asks::want("wipe.test", "dm_1", "friend", 0);
+        assert!(crate::history_asks::next_due("wipe.test").is_some());
+        s.wipe();
+        assert_eq!(crate::history_asks::next_due("wipe.test"), None);
     }
 
     #[test]

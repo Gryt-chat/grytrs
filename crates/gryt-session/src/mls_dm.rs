@@ -6,6 +6,7 @@ use std::sync::{Arc, Mutex};
 
 use gryt_core::dm_archive::{self, Archive, Archived, Content, Outboxed};
 use gryt_core::member_keys::{self, PinnedPeople};
+use gryt_core::history_ask::{self, Asks, Limits};
 use gryt_core::history_chunks::Record;
 use gryt_core::peer_pins::{codes_match, codes_match_text, Decision, Pins};
 use gryt_core::mls_driver::{Decrypted, Driver, Flight, GroupPosition, LogEntry, MlsEvents, OwnDevice, OwnDeviceAdd, SealingMode, WelcomeDelivery, Wire};
@@ -131,6 +132,7 @@ enum Inbound {
     Message(Decrypted),
     DeviceRemoved,
     Problem(DmEvent),
+    Asked(String, bool),
 }
 
 struct Inbox(UnboundedSender<Inbound>);
@@ -175,6 +177,8 @@ struct Running {
     own_key: (String, String),
     plaintext_ok: HashSet<String>,
     noting: Option<(String, std::sync::mpsc::Sender<Noted>)>,
+    asks: Asks,
+    limits: Limits,
 }
 
 fn message(o: &Outboxed) -> Content {
@@ -196,7 +200,7 @@ pub fn key(scope: &str, kind: &str) -> String {
 
 pub fn forget(store: &dyn Storage, scope: &str) -> Result<(), String> {
     let mut first = Ok(());
-    for kind in ["state", "archive", "seen", "removed"] {
+    for kind in ["state", "archive", "seen", "removed", "asks"] {
         if let Err(e) = store.delete(&key(scope, kind)) {
             first = first.and(Err(e));
         }
@@ -353,10 +357,78 @@ impl Running {
         self.removed.store(true, Ordering::SeqCst);
         let scope = &self.people.scope;
         let _ = store.put(&key(scope, "removed"), now_ms().to_string().as_bytes());
-        for kind in ["archive", "state"] {
+        for kind in ["archive", "state", "asks"] {
             let _ = store.delete(&key(scope, kind));
         }
         self.archive = Archive::default();
+        self.asks = Asks::default();
+    }
+
+    fn save_asks(&self, store: &dyn Storage) {
+        if let Ok(b) = serde_json::to_vec(&self.asks) {
+            let _ = store.put(&key(&self.people.scope, "asks"), &b);
+        }
+    }
+
+    fn peer_in(&self, conversation_id: &str) -> Option<String> {
+        self.people.members.lock().unwrap().get(conversation_id).and_then(|ms| ms.iter().find(|m| **m != self.people.me).cloned())
+    }
+
+    // A device that joins a chat it already has messages from may have missed some.
+    fn joined(&mut self, store: &dyn Storage, wire: &Wire, inbox: &UnboundedSender<Inbound>, conversation_id: &str) {
+        let Some(peer) = self.peer_in(conversation_id).filter(|_| !self.archive.messages(conversation_id).is_empty()) else { return };
+        self.asks.want(conversation_id, &peer, now_ms());
+        self.save_asks(store);
+        self.ask_due(store, wire, inbox);
+    }
+
+    fn ask_due(&mut self, store: &dyn Storage, wire: &Wire, inbox: &UnboundedSender<Inbound>) {
+        let listed = &self.listed;
+        let due = self.asks.due(now_ms(), |id| listed.iter().any(|m| m.server_user_id == id && m.status != "offline"));
+        if due.is_empty() {
+            return;
+        }
+        self.save_asks(store);
+        for conversation_id in due {
+            let (wire, inbox) = (wire.clone(), inbox.clone());
+            tokio::spawn(async move {
+                let heard = wire.call("dm:history:ask", json!({ "conversationId": conversation_id }), vec![]).await.is_ok();
+                let _ = inbox.send(Inbound::Asked(conversation_id, heard));
+            });
+        }
+    }
+
+    fn copy_for(&mut self, conversation_id: &str, from: &str, waiting: bool, now: i64) -> Option<(String, Vec<Content>)> {
+        if waiting {
+            return None;
+        }
+        let members = self.people.members.lock().unwrap().get(conversation_id).cloned().unwrap_or_default();
+        let known = matches!(self.key_states.get(from).map(|k| &k.decision), Some(Decision::Known { .. }));
+        let peer = self.limits.copy_to(conversation_id, &members, &self.people.me, from, known, now)?;
+        Some((peer, history_ask::share(self.archive.history(conversation_id))))
+    }
+
+    async fn answer_ask(&mut self, conversation_id: &str, from: &str) {
+        // Our copy goes out as a message from us, which would answer a request that's still waiting.
+        let waiting = crate::dm_feeds::store().requests().iter().any(|e| e.conversation.conversation_id == conversation_id);
+        let Some((peer, batches)) = self.copy_for(conversation_id, from, waiting, now_ms()) else { return };
+        for batch in batches {
+            if self.driver.send(conversation_id, &peer, &dm_archive::encode(&batch), &[]).await.is_err() {
+                break;
+            }
+        }
+    }
+
+    fn admit(&mut self, store: &dyn Storage, conversation_id: &str, content: Content) -> Content {
+        if !matches!(content, Content::History { .. }) {
+            return content;
+        }
+        if self.asks.answered(conversation_id) {
+            self.save_asks(store);
+        }
+        let members = self.people.members.lock().unwrap().get(conversation_id).cloned().unwrap_or_default();
+        let archive = &self.archive;
+        self.limits.admit(conversation_id, &members, |id| archive.messages(conversation_id).iter().any(|m| m.message_id == id), content, now_ms())
     }
 }
 
@@ -408,6 +480,7 @@ pub async fn run(host: String, seed: [u8; 32], device_name: String, wire: Wire, 
     loop {
         let give_up = running.as_ref().and_then(|r| r.waiting.iter().map(|(f, _, _)| f.give_up).min());
         let not_added = running.as_ref().and_then(|r| r.driver.next_due());
+        let ask_at = running.as_ref().and_then(|r| r.asks.next_due()).map(|at| tokio::time::Instant::now() + std::time::Duration::from_millis(at.saturating_sub(now_ms()).max(0) as u64));
         tokio::select! {
             // trap: the server lists the requests before their messages, so its events are read before those.
             biased;
@@ -421,11 +494,16 @@ pub async fn run(host: String, seed: [u8; 32], device_name: String, wire: Wire, 
                     r.driver.run_due().await;
                 }
             }
+            _ = tokio::time::sleep_until(ask_at.unwrap_or_else(tokio::time::Instant::now)), if ask_at.is_some() => {
+                if let Some(r) = running.as_mut() {
+                    r.ask_due(&*store, &wire, &inbox_tx);
+                }
+            }
             input = next(&mut later, &mut inputs) => match input {
                 None => return,
                 Some(Input::Ready { scope, me, mls }) => {
                     if store.get(&key(&scope, "removed")).ok().flatten().is_some() {
-                        for kind in ["archive", "state"] {
+                        for kind in ["archive", "state", "asks"] {
                             let _ = store.delete(&key(&scope, kind));
                         }
                         (publish_again, last_wait, running) = (None, None, None);
@@ -507,9 +585,13 @@ pub async fn run(host: String, seed: [u8; 32], device_name: String, wire: Wire, 
                 }
                 Some(Input::Session(e)) => if let Some(r) = running.as_mut() {
                     let listed = matches!(e, Event::DirectMessages { .. } | Event::DirectOpened(_));
+                    let who_is_on = matches!(e, Event::Members(_));
                     let requests = crate::dm_feeds::store().requests().len();
                     if let Err(error) = session_event(r, &*store, e).await {
                         out(DmEvent::Error(error));
+                    }
+                    if who_is_on {
+                        r.ask_due(&*store, &wire, &inbox_tx);
                     }
                     // Somebody's key changed, so their chat may have to be answered again.
                     if requests != crate::dm_feeds::store().requests().len() {
@@ -683,7 +765,13 @@ pub async fn run(host: String, seed: [u8; 32], device_name: String, wire: Wire, 
                     }
                 },
                 Some(Input::AskCopy { conversation_id, name }) => {
-                    let text = match wire.call("dm:history:ask", json!({ "conversationId": conversation_id }), vec![]).await {
+                    let asked = wire.call("dm:history:ask", json!({ "conversationId": conversation_id }), vec![]).await;
+                    if let Some(r) = running.as_mut() && let Some(peer) = r.peer_in(&conversation_id) {
+                        r.asks.again(&conversation_id, &peer, now_ms());
+                        r.asks.sent(&conversation_id, asked.is_ok(), now_ms());
+                        r.save_asks(&*store);
+                    }
+                    let text = match asked {
                         Ok(_) => gryt_core::mls_notice::asked_text(&name),
                         Err(e) => trf!("Couldn't ask: {why}", why = e.message),
                     };
@@ -758,7 +846,16 @@ pub async fn run(host: String, seed: [u8; 32], device_name: String, wire: Wire, 
                 }
             },
             Some(inbound) = inbox.recv() => match inbound {
-                Inbound::Problem(e) => out(e),
+                Inbound::Problem(e) => {
+                    if let (DmEvent::Joined { conversation_id }, Some(r)) = (&e, running.as_mut()) {
+                        r.joined(&*store, &wire, &inbox_tx, conversation_id);
+                    }
+                    out(e);
+                }
+                Inbound::Asked(conversation_id, heard) => if let Some(r) = running.as_mut() {
+                    r.asks.sent(&conversation_id, heard, now_ms());
+                    r.save_asks(&*store);
+                },
                 Inbound::DeviceRemoved => if let Some(r) = running.as_mut() {
                     r.wipe(&*store);
                     (publish_again, last_wait, running) = (None, None, None);
@@ -782,6 +879,10 @@ pub async fn run(host: String, seed: [u8; 32], device_name: String, wire: Wire, 
                         }
                         continue;
                     }
+                    let content = match running.as_mut() {
+                        Some(r) => r.admit(&*store, &m.conversation_id, content),
+                        None => content,
+                    };
                     if let Some(r) = running.as_mut() {
                         // Only your own devices hold the key this was signed with.
                         if m.sender_server_user_id == r.people.me && gryt_core::message_requests::kept(&content) {
@@ -912,7 +1013,8 @@ async fn open(host: &str, seed: &[u8; 32], device_name: &str, scope: &str, me: &
     });
     let driver = Driver::open(sealed.as_deref(), *seed, scope, device_name, me, wire.clone(), people.clone(), Box::new(Inbox(inbox)), save)?;
     let resume = archive.outbox.clone();
-    Ok(Ok(Running { driver, people, held: Vec::new(), archive, archive_damaged, removed, started: false, server_has_mls: false, waiting: Vec::new(), resume, other_identity, keys_pending, publish_refused, pushed: Default::default(), host: host.into(), key_states: BTreeMap::new(), listed: Vec::new(), own_key, plaintext_ok: HashSet::new(), noting: None }))
+    let asks = store.get(&key(scope, "asks")).ok().flatten().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
+    Ok(Ok(Running { driver, people, held: Vec::new(), archive, archive_damaged, removed, started: false, server_has_mls: false, waiting: Vec::new(), resume, other_identity, keys_pending, publish_refused, pushed: Default::default(), host: host.into(), key_states: BTreeMap::new(), listed: Vec::new(), own_key, plaintext_ok: HashSet::new(), noting: None, asks, limits: Limits::default() }))
 }
 
 async fn session_event(r: &mut Running, store: &dyn Storage, e: Event) -> Result<(), String> {
@@ -979,6 +1081,11 @@ async fn push(r: &mut Running, p: Push, commands: &UnboundedSender<Command>) -> 
         "mls:add:requested" => {
             let s = |k: &str| v[k].as_str().unwrap_or_default();
             r.driver.handle_add_request(s("conversationId"), s("serverUserId"), s("deviceId")).await.map_err(|e| e.message)
+        }
+        "dm:history:asked" => {
+            let s = |k: &str| v[k].as_str().unwrap_or_default();
+            r.answer_ask(s("conversationId"), s("from")).await;
+            Ok(())
         }
         _ => Ok(()),
     }
@@ -1201,9 +1308,11 @@ mod mode_tests {
         let (mut events, kept) = start_with(store.clone(), std::array::from_fn(|i| i as u8 + 65), "srv:gone", answer);
         assert!(matches!(soon(&mut events).await, DmEvent::Error(_)));
         store.put(&key("srv:gone", "removed"), b"1").unwrap();
+        store.put(&key("srv:gone", "asks"), b"{}").unwrap();
         kept.0.send(Input::Ready { scope: "srv:gone".into(), me: "me".into(), mls: true }).unwrap();
         let e = tokio::time::timeout(std::time::Duration::from_secs(2), events.recv()).await.expect("not held back").expect("open");
         assert_eq!(e, DmEvent::Removed);
+        assert!(store.get(&key("srv:gone", "asks")).unwrap().is_none());
     }
 
     async fn register(store: &Arc<dyn Storage>, seed: [u8; 32], scope: &str) {
@@ -1531,6 +1640,183 @@ mod mode_tests {
             _ => refused("too_many_devices"),
         };
         assert_eq!(mode_after_ready(answer, true).await, mode("refused", "no_own_device"));
+    }
+
+    const FRIEND_CHAT: &str = "dm_2f3186226ca901b71ff36a6b9cd6baa0";
+
+    async fn opened(store: Arc<dyn Storage>) -> Running {
+        let (tx, mut rx) = unbounded_channel::<gryt_core::transport::Request>();
+        tokio::spawn(async move {
+            while let Some(r) = rx.recv().await {
+                let body = if matches!(r.name.as_str(), "dm:key:publish" | "mls:person:publish") { json!({ "ok": true }) } else { refused("too_many_devices") };
+                let _ = r.reply.send(gryt_core::transport::Reply { data: vec![body], binary: vec![] });
+            }
+        });
+        let (inbox, _) = unbounded_channel();
+        match open("copy.test", &std::array::from_fn(|i| i as u8 + 70), "phone", "srv:copy", "me", &Wire::new(tx), &store, inbox).await {
+            Ok(Ok(r)) => r,
+            _ => panic!("not opened"),
+        }
+    }
+
+    fn pinned(known: bool) -> member_keys::MemberKeyState {
+        let verified = gryt_core::dm_binding::Verified { dm_public_key: [1; 32], identity_thumbprint: "t".into(), scope: "srv:copy".into(), signed_at: 0.0, proven: true, prev: None };
+        let pin = gryt_core::peer_pins::PeerPin { thumbprint: "t".into(), dm_public_key: "k".into(), person_public_key: None, first_seen_at: 0, last_seen_at: 0, compared_at: None, dm_proven_at: None, person_proven_at: None };
+        let decision = if known { Decision::Known { verified, pin } } else { Decision::First(verified) };
+        member_keys::MemberKeyState { decision, is_self: false, own_key_rewritten: None, person_key: gryt_core::peer_pins::PersonDecision::None, own_person_key_rewritten: None }
+    }
+
+    async fn talked() -> Running {
+        let mut r = opened(Arc::new(Memory::default())).await;
+        r.people.members.lock().unwrap().insert(FRIEND_CHAT.into(), vec!["me".into(), "friend".into()]);
+        for (i, who) in ["me", "friend"].into_iter().enumerate() {
+            r.archive.apply(FRIEND_CHAT, who, None, Content::Message { id: format!("m{i}"), text: format!("line {i}"), reply_to: None, attachments: None }, i as i64 + 1);
+        }
+        r
+    }
+
+    fn lines(copy: &[Content]) -> Vec<String> {
+        copy.iter().flat_map(|c| if let Content::History { entries, .. } = c { entries.iter().map(|e| e.id.clone()).collect() } else { Vec::new() }).collect()
+    }
+
+    #[tokio::test]
+    async fn the_phone_copies_a_chat_to_a_pinned_friend_who_asks() {
+        let mut r = talked().await;
+        r.key_states.insert("friend".into(), pinned(true));
+        let (peer, copy) = r.copy_for(FRIEND_CHAT, "friend", false, 0).expect("a copy");
+        assert_eq!((peer.as_str(), lines(&copy)), ("friend", vec!["m0".to_string(), "m1".to_string()]));
+        assert!(r.copy_for(FRIEND_CHAT, "friend", false, 1).is_none(), "the next one waits");
+    }
+
+    #[tokio::test]
+    async fn the_phone_copies_nothing_while_a_request_waits_or_to_a_key_only_seen_once() {
+        let mut r = talked().await;
+        r.key_states.insert("friend".into(), pinned(false));
+        assert!(r.copy_for(FRIEND_CHAT, "friend", false, 0).is_none(), "first seen isn't known");
+        r.key_states.insert("friend".into(), pinned(true));
+        assert!(r.copy_for(FRIEND_CHAT, "friend", true, 0).is_none(), "a request still waiting");
+        assert!(r.copy_for(FRIEND_CHAT, "friend", false, 0).is_some(), "and neither refusal used up the answer");
+    }
+
+    #[tokio::test]
+    async fn the_phone_copies_nothing_when_the_server_relists_the_chat_with_someone_else() {
+        let mut r = talked().await;
+        r.people.members.lock().unwrap().insert(FRIEND_CHAT.into(), vec!["me".into(), "mallory".into()]);
+        r.key_states.insert("mallory".into(), pinned(true));
+        assert!(r.copy_for(FRIEND_CHAT, "mallory", false, 0).is_none());
+        assert!(r.copy_for(FRIEND_CHAT, "me", false, 0).is_none(), "nor to my own device through her");
+    }
+
+    #[tokio::test]
+    async fn a_removed_phone_forgets_its_asks() {
+        let store: Arc<dyn Storage> = Arc::new(Memory::default());
+        let mut r = opened(store.clone()).await;
+        r.asks.want(FRIEND_CHAT, "friend", 0);
+        r.save_asks(&*store);
+        r.wipe(&*store);
+        assert!(r.asks.is_empty());
+        assert!(store.get(&key("srv:copy", "asks")).unwrap().is_none());
+    }
+
+    fn unheard_ask(store: &Arc<dyn Storage>, scope: &str) {
+        let mut asks = Asks::default();
+        let then = now_ms() - 2 * 60_000;
+        asks.want("dm_c", "friend", then);
+        asks.due(then, |_| false);
+        asks.sent("dm_c", false, then);
+        store.put(&key(scope, "asks"), &serde_json::to_vec(&asks).unwrap()).unwrap();
+    }
+
+    fn chat_with_friend() -> Input {
+        let who = |id: &str| gryt_core::dm::Participant { server_user_id: id.into(), ..Default::default() };
+        let chat = gryt_core::dm::Conversation { conversation_id: "dm_c".into(), members: vec![who("me"), who("friend")], ..Default::default() };
+        Input::Session(Event::DirectMessages { conversations: vec![chat], allow_dms: None })
+    }
+
+    fn friend_is(status: &str) -> Input {
+        Input::Session(Event::Members(vec![serde_json::from_value(json!({ "serverUserId": "friend", "status": status })).unwrap()]))
+    }
+
+    fn asking(store: Arc<dyn Storage>, answers: bool) -> (UnboundedSender<Input>, UnboundedReceiver<DmEvent>, UnboundedReceiver<String>) {
+        let (tx, mut rx) = unbounded_channel::<gryt_core::transport::Request>();
+        let (called, calls) = unbounded_channel::<String>();
+        tokio::spawn(async move {
+            let mut never = Vec::new();
+            while let Some(r) = rx.recv().await {
+                let _ = called.send(r.name.clone());
+                let body = match (r.name.as_str(), answers) {
+                    ("dm:history:ask", false) => {
+                        never.push(r.reply);
+                        continue;
+                    }
+                    ("dm:history:ask" | "dm:key:publish" | "mls:person:publish", _) => json!({ "ok": true }),
+                    _ => refused("too_many_devices"),
+                };
+                let _ = r.reply.send(gryt_core::transport::Reply { data: vec![body], binary: vec![] });
+            }
+        });
+        let (inputs, input_rx) = unbounded_channel();
+        let (commands, _) = unbounded_channel();
+        let (_pushes, pushes) = unbounded_channel();
+        let (events, event_rx) = unbounded_channel();
+        tokio::spawn(run("ask.test".into(), std::array::from_fn(|i| i as u8 + 90), "phone".into(), Wire::new(tx), store, commands, input_rx, pushes, move |e| {
+            let _ = events.send(e);
+        }));
+        inputs.send(Input::Ready { scope: "srv:ask".into(), me: "me".into(), mls: true }).unwrap();
+        (inputs, event_rx, calls)
+    }
+
+    async fn asked_within(calls: &mut UnboundedReceiver<String>, ms: u64) -> bool {
+        let until = tokio::time::Instant::now() + std::time::Duration::from_millis(ms);
+        while let Ok(Some(name)) = tokio::time::timeout_at(until, calls.recv()).await {
+            if name == "dm:history:ask" {
+                return true;
+            }
+        }
+        false
+    }
+
+    #[tokio::test]
+    async fn an_ask_nobody_heard_goes_again_when_the_friend_comes_online_and_never_holds_up_a_send() {
+        let store: Arc<dyn Storage> = Arc::new(Memory::default());
+        unheard_ask(&store, "srv:ask");
+        let (inputs, mut events, mut calls) = asking(store, false);
+        while !matches!(soon(&mut events).await, DmEvent::DeviceLimit(_)) {}
+        inputs.send(chat_with_friend()).unwrap();
+        inputs.send(friend_is("offline")).unwrap();
+        assert!(!asked_within(&mut calls, 500).await, "not while they're away");
+        inputs.send(friend_is("online")).unwrap();
+        assert!(asked_within(&mut calls, 5_000).await);
+        inputs.send(Input::Send { conversation_id: "dm_c".into(), content: Content::Message { id: "m1".into(), text: "hi".into(), reply_to: None, attachments: None } }).unwrap();
+        loop {
+            match soon(&mut events).await {
+                DmEvent::Sent { id, .. } | DmEvent::Waiting { id, .. } | DmEvent::Failed { id, .. } if id == "m1" => break,
+                _ => {}
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn a_heard_ask_is_a_try_and_is_kept_for_the_next_start() {
+        let store: Arc<dyn Storage> = Arc::new(Memory::default());
+        unheard_ask(&store, "srv:ask");
+        let (inputs, mut events, mut calls) = asking(store.clone(), true);
+        while !matches!(soon(&mut events).await, DmEvent::DeviceLimit(_)) {}
+        inputs.send(chat_with_friend()).unwrap();
+        inputs.send(friend_is("online")).unwrap();
+        assert!(asked_within(&mut calls, 5_000).await);
+        let saved = || store.get(&key("srv:ask", "asks")).unwrap().and_then(|b| serde_json::from_slice::<Asks>(&b).ok());
+        let mut tries = 0;
+        for _ in 0..50 {
+            tries = saved().and_then(|a| a.get("dm_c").map(|a| a.tries)).unwrap_or(0);
+            if tries == 1 {
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+        }
+        assert_eq!(tries, 1);
+        inputs.send(friend_is("online")).unwrap();
+        assert!(!asked_within(&mut calls, 500).await, "asked once, then it waits");
     }
 }
 
